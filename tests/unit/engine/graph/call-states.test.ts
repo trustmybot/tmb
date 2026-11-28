@@ -9,6 +9,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { formatCard } from "../../../../src/cli/commands/graph.ts";
 import { GRAPH_SCHEMA_VERSION, openGraphDb } from "../../../../src/engine/graph/db.ts";
 import { indexProject, openView } from "../../../../src/engine/graph/fresh.ts";
 import { BUILTINS_FILE, builtinsText, pythonBuiltins } from "../../../../src/engine/graph/languages/python/builtins.gen.ts";
@@ -121,6 +122,24 @@ describe("TypeScript", () => {
       expect(card(db, layer, "notAMember", "src/use.ts").calls).toEqual(counts(0, 0, 1));
       expect(card(db, layer, "surface", "src/shapes.ts").calls).toEqual(counts(0, 0, 0));
       expect(card(db, layer, "surface", "src/shapes.ts").callsNote).toBeUndefined();
+    } finally {
+      close();
+    }
+  });
+
+  test("each call a card lists says its state, and the command shows it (trustmybot/tmb#477)", async () => {
+    const { db, layer, close } = await build(FILES);
+    try {
+      const measure = card(db, layer, "measure", "src/use.ts");
+      const callee = (name: string) => measure.callees.find((c) => c.name === name);
+      expect(callee("surface")).toMatchObject({ state: "linked", target: { path: "src/shapes.ts" } });
+      expect(callee("parseFloat")).toMatchObject({ state: "outside", target: null });
+      expect(callee("gone")).toMatchObject({ state: "not_known", target: null });
+      const text = formatCard(measure);
+      expect(text).toMatch(/^ {4}surface {2}src\/shapes\.ts {2}at /m);
+      expect(text).toMatch(/^ {4}parseFloat {2}outside the repo {2}at /m);
+      expect(text).toMatch(/^ {4}gone {2}not known {2}at /m);
+      expect(text).not.toContain("unresolved");
     } finally {
       close();
     }

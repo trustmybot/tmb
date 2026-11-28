@@ -26,6 +26,10 @@ const PROJECT: Record<string, string> = {
   "src/shop/pricing.ts": `export function applyDiscount(price: number): number {
   return price * 0.9;
 }
+
+export function rounded(price: number): number {
+  return Math.round(price) + parseFloat("0");
+}
 `,
   "src/shop/cart.ts": `import { applyDiscount } from "./pricing";
 
@@ -153,6 +157,7 @@ describe("a small project", () => {
         "src/shop/cart.ts:makeCart",
         "src/shop/cart.ts:seed",
         "src/shop/pricing.ts:applyDiscount",
+        "src/shop/pricing.ts:rounded",
         "test/cart.test.ts:callback of `test` 'a cart'",
       ].sort(),
     );
@@ -160,7 +165,7 @@ describe("a small project", () => {
 
   test("the top folder shows its own folders and files only, with function counts and proven links", () => {
     const top = new CodeGraphView(db, layer).tree(".")!;
-    expect(top.children.map((c) => `${c.kind}:${c.path}:${c.functions}`)).toEqual(["dir:src:7", "dir:test:1", "file:README.md:0"]);
+    expect(top.children.map((c) => `${c.kind}:${c.path}:${c.functions}`)).toEqual(["dir:src:8", "dir:test:1", "file:README.md:0"]);
     expect(top.links).toContainEqual({ from: "test", to: "src", calls: 1, imports: 1 });
     const src = new CodeGraphView(db, layer).tree("src")!;
     expect(src.children.map((c) => c.path)).toEqual(["src/shop", "src/huge.ts", "src/main.ts"]);
@@ -222,6 +227,17 @@ describe("a small project", () => {
     const view = new CodeGraphView(db, layer).functionView(by("Cart.total").id)!;
     expect(view.card.calls).toEqual({ linked: 1, outside: 0, notKnown: 2 });
     expect(view.card.callsNote).toContain("Calls not known: 2 of 3.");
+  });
+
+  test("a call outside the repo is not counted as not resolved (trustmybot/tmb#477)", () => {
+    const pricing = new CodeGraphView(db, layer).file("src/shop/pricing.ts")!;
+    const rounded = pricing.symbols.find((s) => s.qualifiedName === "rounded")!;
+    expect(rounded.calls).toEqual({ linked: 0, outside: 2, notKnown: 0 });
+    expect(rounded.unresolved).toBe(0);
+    expect(new CodeGraphView(db, layer).functionView(rounded.id)!.unresolved).toBe(0);
+    // Calls not known still count.
+    const total = new CodeGraphView(db, layer).file("src/shop/cart.ts")!.symbols.find((s) => s.qualifiedName === "Cart.total")!;
+    expect(total.unresolved).toBe(2);
   });
 
   test("search finds a function by part of its name, named ones first", () => {

@@ -42,6 +42,8 @@ export type CalleeRow = {
   name: string;
   edge: string;
   resolution: string;
+  /** A call's state: linked, outside the repo, or not known; null for a reference that is no call (trustmybot/tmb#477). */
+  state: CallState | null;
   target: { qualifiedName: string; path: string } | null;
   lines: number[];
   moreLines: number;
@@ -305,19 +307,20 @@ export function symbolCard(db: Database, layer: string, row: SymbolRow): SymbolC
   const importers = refsInto(db, targetIds, ["imports"]).filter((r) => r.path !== row.path);
   const calleeEdges = db
     .query(
-      `SELECT e.dst_name, e.kind, e.line, e.resolution, e.dst_id, d.qualified_name AS target_name, d.path AS target_path
+      `SELECT e.dst_name, e.kind, e.line, e.resolution, e.call_state, e.dst_id, d.qualified_name AS target_name, d.path AS target_path
          FROM edges e LEFT JOIN symbols d ON d.id = e.dst_id
         WHERE e.src_id = ? OR e.src_id IN (SELECT id FROM symbols WHERE named_id = ?) ORDER BY e.line`,
     )
-    .all(row.id, row.id) as { dst_name: string; kind: string; line: number | null; resolution: string; dst_id: number | null; target_name: string | null; target_path: string | null }[];
+    .all(row.id, row.id) as { dst_name: string; kind: string; line: number | null; resolution: string; call_state: CallState | null; dst_id: number | null; target_name: string | null; target_path: string | null }[];
   const callees = grouped(
     calleeEdges,
-    (e) => JSON.stringify([e.dst_name, e.kind, e.resolution, e.dst_id]),
+    (e) => JSON.stringify([e.dst_name, e.kind, e.resolution, e.call_state, e.dst_id]),
     (e) => e.line,
   ).map(({ first: e, lines }): CalleeRow => ({
     name: e.dst_name,
     edge: e.kind,
     resolution: e.resolution,
+    state: e.call_state,
     target: e.target_name === null ? null : { qualifiedName: e.target_name, path: e.target_path! },
     ...cutLines(lines),
   }));

@@ -118,7 +118,7 @@ export { indexProject, openView } from "./graph/fresh.ts";
 export { baseCommit } from "./graph/git-source.ts";
 export { SYMBOL_KINDS } from "./graph/languages/contract.ts";
 export { languageNamed } from "./graph/languages/registry.ts";
-export { type CallCounts, countsOf, type Hit, type MapResult, type RefRow, type ScopeResult, type SymbolCard, symbolCard } from "./graph/lookups.ts";
+export { type CalleeRow, type CallCounts, countsOf, type Hit, type MapResult, type RefRow, type ScopeResult, type SymbolCard, symbolCard } from "./graph/lookups.ts";
 export { notReadLines, type NotReadNote, notReadSummary } from "./graph/not-read.ts";
 export type { CallState } from "./graph/resolve.ts";
 export { installsOff, machinePlaces } from "./graph/tool-copy.ts";
