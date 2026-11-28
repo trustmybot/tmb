@@ -86,15 +86,20 @@ async function askOne(ask: Ask, question: Question, check: Check, out: (line: st
   }
 }
 
+/** Whether a question is passed over, unasked and unanswered, given the answers so far. */
+export type PassedOver = (question: Question, answers: Answers) => boolean;
+
 /**
  * Walks the questions on a terminal, in order, and returns the answers by question id. With no
  * terminal, and from the question at which input ends, each question takes its default; one only
- * the Human may answer is left out, so what is stored stays.
+ * the Human may answer is left out, so what is stored stays. A question `passedOver` names, by the
+ * answers before it, is not asked and has no answer.
  */
-export async function walkQuestions(ask: Ask | null, questions: readonly Question[], out: (line: string) => void, check: Check = checkAnswer): Promise<Answers> {
+export async function walkQuestions(ask: Ask | null, questions: readonly Question[], out: (line: string) => void, check: Check = checkAnswer, passedOver: PassedOver = () => false): Promise<Answers> {
   const answers: Answers = {};
   let open = ask;
   for (const question of questions) {
+    if (passedOver(question, answers)) continue;
     let answer: Answer | null;
     if (open === null) {
       answer = unansweredAnswer(question);

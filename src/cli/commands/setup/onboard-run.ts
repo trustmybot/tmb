@@ -11,6 +11,7 @@ import {
   ONBOARD_KINDS,
   type OnboardAnswers,
   onboardAnswers,
+  onboardPassedOver,
   onboardQuestionnaire,
   onboardQuestionOf,
   openProjectStore,
@@ -93,7 +94,7 @@ export class OnboardRun extends SetupRun {
     if (flags.repo !== undefined || flags.exempt === true) throw new SetupError("this project is one repo, so --repo and --exempt are not taken; --base and --check set its settings");
 
     // A flag answers its question, which is then not asked.
-    const flagged = new Set<string>(ONBOARD_KINDS.filter((kind) => kind !== "push_gate" && answered[kind] !== undefined));
+    const flagged = new Set<string>(ONBOARD_KINDS.filter((kind) => kind !== "push_gate" && kind !== "repo_modes" && answered[kind] !== undefined));
     const given = await this.walk(questionnaire.questions.filter((question) => !flagged.has(question.id)), ask);
     const base = answered.base_branch ?? given.base_branch ?? stored.base_branch;
     // The review mode is the Human's choice: with no one to ask and no --review-mode, it stays as it is, set or not.
@@ -116,7 +117,7 @@ export class OnboardRun extends SetupRun {
   private async walk(questions: readonly Question[], ask: Ask | null): Promise<OnboardAnswers> {
     // The Human's yes to a hook is --add-push-gate when given, which the run's end reads.
     const asked = this.flags.addPushGate === true ? questions.filter((question) => onboardQuestionOf(question.id)?.kind !== "push_gate") : questions;
-    return onboardAnswers(await walkQuestions(ask, asked, this.out, checkOnboardAnswer));
+    return onboardAnswers(await walkQuestions(ask, asked, this.out, checkOnboardAnswer, onboardPassedOver));
   }
 
   /** The adapters of the hosts set up in the project. */
@@ -149,12 +150,15 @@ export class OnboardRun extends SetupRun {
 
     // Asked: the workspace's questions no flag answers, and of each repo the flags or the terminal reach, the ones no flag answers.
     // A repo's own review mode is asked only on a terminal (trustmybot/tmb#216); --review-mode with --repo sets it.
+    // The workspace's mode is asked once; a mode per repo is offered once, and asked of each repo only on a yes.
+    const ownModes = repoMode === null && ask !== null && targets.length > 0 && flags.exempt !== true;
     const questions = questionnaire.questions.filter((question) => {
       const { kind, about } = onboardQuestionOf(question.id)!;
       if (kind === "push_gate") return true;
+      if (kind === "repo_modes") return ownModes;
       if (about === null) return answered[kind] === undefined;
       if (!targets.includes(about) || flags.exempt === true) return false;
-      return kind === "review_mode" ? repoMode === null && ask !== null : answered[kind] === undefined;
+      return kind === "review_mode" ? ownModes : answered[kind] === undefined;
     });
     const given = await this.walk(questions, ask);
     const reviewMode = answered.review_mode ?? given.review_mode ?? stored.review_mode;
@@ -170,12 +174,18 @@ export class OnboardRun extends SetupRun {
       const base = answered.base_branch ?? own.base_branch ?? policy.base_branch ?? FALLBACK_BASE_BRANCH;
       const checks = answered.checks ?? own.checks ?? policy.checks ?? [];
       const sharedFolders = answered.shared_folders ?? own.shared_folders ?? policy.shared_folders;
-      const chosen = repoMode !== null ? { mode: repoMode.mode } : own.review_mode === undefined ? { mode: policy.review_mode } : { mode: own.review_mode === WORKSPACE_REVIEW_MODE ? undefined : own.review_mode };
+      // A no to the offer takes the repo's own mode away, so it follows the workspace's; an offer no one answered leaves it.
+      const ownMode =
+        repoMode !== null
+          ? repoMode.mode
+          : given.repo_modes === false || own.review_mode === WORKSPACE_REVIEW_MODE
+            ? undefined
+            : (own.review_mode ?? policy.review_mode);
       repos[repo] = {
         base_branch: base,
         checks,
         ...(sharedFolders === undefined || sharedFolders.length === 0 ? {} : { shared_folders: sharedFolders }),
-        ...(chosen.mode === undefined ? {} : { review_mode: chosen.mode }),
+        ...(ownMode === undefined ? {} : { review_mode: ownMode }),
       };
     }
 

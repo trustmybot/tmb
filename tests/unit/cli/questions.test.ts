@@ -108,6 +108,17 @@ describe("walking a questionnaire on a terminal", () => {
     expect(closed.output.some((line) => line.startsWith("Checks."))).toBe(false);
   });
 
+  test("a question passed over by the answers before it is not asked and has no answer", async () => {
+    const output: string[] = [];
+    const ask = scripted(["2", "1", "1"]);
+    const afterDev = (question: Question, answers: Record<string, unknown>) => question.id === "mode" && answers.branch === "dev";
+    expect(await walkQuestions(ask, [BRANCH, MODE, CONSENT], (line) => output.push(line), undefined, afterDev)).toEqual({ branch: "dev", consent: YES });
+    expect(ask.prompts).toHaveLength(2);
+    expect(output.some((line) => line.startsWith("Mode."))).toBe(false);
+    const asked = scripted(["1", "2", "1"]);
+    expect(await walkQuestions(asked, [BRANCH, MODE, CONSENT], () => {}, undefined, afterDev)).toEqual({ branch: "main", mode: "always", consent: YES });
+  });
+
   test("with no terminal, asks nothing and takes each default", async () => {
     const none = await walk([BRANCH, MODE, CHECKS, CONSENT], null);
     expect(none.given).toEqual({ branch: "main", checks: ["lint", "test"] });

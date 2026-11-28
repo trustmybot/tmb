@@ -10,6 +10,8 @@ import { HandlerError, OPERATIONS, onboardAnswer, onboardQuestions } from "../..
 import {
   defaultAnswer,
   ISSUE_SYNC_COSTS,
+  onboardAnswers,
+  onboardPassedOver,
   onboardQuestionnaire,
   onboardRecommended,
   openProjectStore,
@@ -167,12 +169,52 @@ describe("onboard's questionnaire", () => {
   test("in a workspace, each repo tmb works in has its own questions, named for it", () => {
     const settings: Settings = { ...readSettings(store), repos: { api: { base_branch: "dev", checks: ["make"], review_mode: "truest" }, web: { base_branch: "main" }, old: { exempt: true } } };
     const ids = questions(settings).map((question) => question.id);
-    expect(ids).toEqual(["review_mode", "base_branch:api", "checks:api", "shared_folders:api", "review_mode:api", "base_branch:web", "checks:web", "shared_folders:web", "review_mode:web", "issue_sync"]);
+    expect(ids).toEqual(["review_mode", "repo_modes", "base_branch:api", "checks:api", "shared_folders:api", "review_mode:api", "base_branch:web", "checks:web", "shared_folders:web", "review_mode:web", "issue_sync"]);
     const own = byId("review_mode:api", settings);
     expect(own.options.map((option) => option.value)).toEqual(["truest", "workspace", "agile"]);
     expect(own.question).toBe("How often should changes in api be reviewed?");
     expect(byId("base_branch:api", settings).options[0]).toMatchObject({ value: "dev", stored: true });
+    // The session's cards are as before: the offer is the terminal's.
+    expect(sessionQuestions(onboardQuestionnaire(project, settings)).questions.map((question) => question.id)).toEqual(["review_mode", "issue_sync"]);
     expect(onboardRecommended(onboardQuestionnaire(project, settings), settings)).toEqual({});
+  });
+});
+
+describe("the offer of a review mode per repo", () => {
+  const workspace = (apiMode?: "truest"): Settings => ({ ...readSettings(store), repos: { api: { base_branch: "dev", ...(apiMode === undefined ? {} : { review_mode: apiMode }) }, web: { base_branch: "main" } } });
+
+  test("is one yes or no question in plain words, and Enter is yes only while a repo has a mode of its own", () => {
+    const none = byId("repo_modes", workspace());
+    expect(none.kind).toBe("pick_one");
+    expect(none.question).toBe("Should any repo be reviewed more or less often than the rest of the workspace?");
+    expect(none.options.map((option) => option.value)).toEqual(["no", "yes"]);
+    expect(defaultAnswer(none)).toBe("no");
+    expect(none.humanOnly).toBe(true);
+    expect(none.asked).toBe("terminal");
+    const own = byId("repo_modes", workspace("truest"));
+    expect(own.options.map((option) => option.value)).toEqual(["yes", "no"]);
+    expect(defaultAnswer(own)).toBe("yes");
+    const text = shown(none).join("\n");
+    for (const key of SETTING_NAMES.filter((name) => name.includes("_"))) expect(text).not.toContain(key);
+    expect(text).not.toMatch(/\b(planner|worker|worktree|settings?|bro|onboard|claude|terminal|card)\b/i);
+  });
+
+  test("is not made in a single-repo project or a workspace of one repo tmb works in", () => {
+    expect(questions().some((question) => question.id === "repo_modes")).toBe(false);
+    const one: Settings = { ...readSettings(store), repos: { api: { base_branch: "dev" }, old: { exempt: true } } };
+    expect(questions(one).some((question) => question.id === "repo_modes")).toBe(false);
+  });
+
+  test("a repo's own mode is passed over until the offer is answered yes, and a no is sorted as one", () => {
+    const settings = workspace();
+    const own = byId("review_mode:api", settings);
+    expect(onboardPassedOver(own, {})).toBe(true);
+    expect(onboardPassedOver(own, { repo_modes: "no" })).toBe(true);
+    expect(onboardPassedOver(own, { repo_modes: "yes" })).toBe(false);
+    expect(onboardPassedOver(byId("review_mode", settings), {})).toBe(false);
+    expect(onboardPassedOver(byId("base_branch:api", settings), {})).toBe(false);
+    expect(onboardAnswers({ repo_modes: "no" })).toEqual({ repo_modes: false, repos: {}, pushGates: [] });
+    expect(onboardAnswers({ repo_modes: "yes", "review_mode:api": "truest" })).toEqual({ repo_modes: true, repos: { api: { review_mode: "truest" } }, pushGates: [] });
   });
 });
 

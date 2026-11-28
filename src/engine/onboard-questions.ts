@@ -23,7 +23,7 @@ import {
 
 /** The questionnaire's name, and the kinds of question it holds: a question's id is its kind, or `<kind>:<repo or folder>`. */
 export const ONBOARD = "onboard";
-export const ONBOARD_KINDS = ["review_mode", "issue_sync", "base_branch", "checks", "shared_folders", "push_gate"] as const;
+export const ONBOARD_KINDS = ["review_mode", "repo_modes", "issue_sync", "base_branch", "checks", "shared_folders", "push_gate"] as const;
 export type OnboardKind = (typeof ONBOARD_KINDS)[number];
 
 /** A question's id: its kind, and the repo or folder it is about when it is not about the whole project. */
@@ -73,6 +73,42 @@ function reviewModeQuestion(stored: ReviewMode | null): Question {
     other: null,
     humanOnly: true,
     asked: "everywhere",
+  };
+}
+
+/**
+ * The one offer in a workspace of several repos, asked after the workspace's review mode: whether
+ * any repo takes a mode of its own. Each repo is asked its mode only on a yes; a no leaves every
+ * repo asked about on the workspace's. Enter is yes while a repo has a mode of its own, else no.
+ */
+function repoModesQuestion(anyOwn: boolean): Question {
+  return {
+    id: onboardQuestionId("repo_modes"),
+    topic: "Repo reviews",
+    leadIn:
+      "This workspace holds several repos. How often changes are reviewed is answered once for the whole workspace, and a repo can have an answer of its own, to be reviewed more or less often than the rest.",
+    question: "Should any repo be reviewed more or less often than the rest of the workspace?",
+    kind: "pick_one",
+    options: inOrder([
+      {
+        value: NO,
+        label: "No, one answer for every repo",
+        detail: "Every repo follows the workspace's answer, and a repo that has its own now gives it up.",
+        recommended: true,
+        reason: "one answer for every repo is the simplest to follow",
+        ...(anyOwn ? {} : { stored: true as const }),
+      },
+      {
+        value: YES,
+        label: "Yes, ask me for each repo",
+        detail: "tmb asks about each repo in turn, and each one keeps the workspace's answer or takes its own.",
+        ...(anyOwn ? { stored: true as const } : {}),
+      },
+    ]),
+    found: [],
+    other: null,
+    humanOnly: true,
+    asked: "terminal",
   };
 }
 
@@ -249,6 +285,7 @@ export function onboardQuestionnaire(projectDir: string, settings: Settings): Qu
   } else {
     questions.push(reviewModeQuestion(settings.review_mode));
     const working = workingRepos(repos);
+    if (working.length > 1) questions.push(repoModesQuestion(working.some((repo) => repos[repo]!.review_mode !== undefined)));
     for (const repo of working) {
       const policy = repos[repo]!;
       const dir = repoDirOf(projectDir, repo);
@@ -264,6 +301,12 @@ export function onboardQuestionnaire(projectDir: string, settings: Settings): Qu
   // A hook in another language is left alone, so it takes no question.
   for (const hook of foreignHooks(projectDir, repos)) if (hook.program === null) questions.push(pushGateQuestion(hook.dir, hook.file));
   return { name: ONBOARD, questions };
+}
+
+/** Whether a question is passed over, given the answers so far: a repo's own review mode is asked only after a yes to the offer. */
+export function onboardPassedOver(question: Question, answers: Answers): boolean {
+  const named = onboardQuestionOf(question.id);
+  return named?.kind === "review_mode" && named.about !== null && answers[onboardQuestionId("repo_modes")] !== YES;
 }
 
 /** The questions a session asks on the host's cards; the rest are asked only on a terminal. */
@@ -317,6 +360,8 @@ export type OnboardAnswers = {
   checks?: string[];
   shared_folders?: string[];
   issue_sync?: IssueSync;
+  /** In a workspace of several repos: whether any repo takes a review mode of its own; a no takes each asked repo's own away. */
+  repo_modes?: boolean;
   /** In a workspace: each repo's answers, by the repo's name. */
   repos: Record<string, RepoAnswers>;
   /** The folders whose pre-push hook the Human said yes to. */
@@ -332,6 +377,10 @@ export function onboardAnswers(answers: Answers): OnboardAnswers {
     const { kind, about } = named;
     if (kind === "push_gate") {
       if (answer === YES && about !== null) sorted.pushGates.push(about);
+      continue;
+    }
+    if (kind === "repo_modes") {
+      sorted.repo_modes = answer === YES;
       continue;
     }
     const into: Record<string, unknown> = about === null ? sorted : (sorted.repos[about] ??= {});
