@@ -67,14 +67,23 @@ const isFunctionValue = (ts: TypeScriptModule, e: TS.Expression | undefined): bo
   e !== undefined && (ts.isArrowFunction(e) || ts.isFunctionExpression(e) || ts.isClassExpression(e));
 
 /**
- * Whether a variable, or a name a destructuring binds, is declared by a statement of the file
- * itself, exported or not: a name the whole file can see. One bound by a loop, a block, a catch or
- * a function is a local.
+ * Whether a variable, or a name a destructuring binds, is one the whole file can see, exported or
+ * not: declared by a statement of the file itself, or a `var` no function holds, in whatever block
+ * or loop it is written. A `let` or `const` bound by a loop or a block, a catch's name, and any
+ * name bound in a function is a local.
  */
 function fileLevel(ts: TypeScriptModule, d: TS.VariableDeclaration | TS.BindingElement): boolean {
   let n: TS.Node = d;
   while (ts.isBindingElement(n) || ts.isObjectBindingPattern(n) || ts.isArrayBindingPattern(n)) n = n.parent;
   if (!ts.isVariableDeclaration(n)) return false;
+  // A `var` is scoped to the function, static block or namespace around it, else to the file,
+  // whatever block or loop it is written in; a `let` or `const` to its own block or loop, and a
+  // catch's name to its catch.
+  if (ts.isVariableDeclarationList(n.parent) && (n.parent.flags & ts.NodeFlags.BlockScoped) === 0) {
+    let scope: TS.Node = n.parent;
+    while (!ts.isSourceFile(scope) && !ts.isFunctionLike(scope) && !ts.isClassStaticBlockDeclaration(scope) && !ts.isModuleBlock(scope)) scope = scope.parent;
+    return ts.isSourceFile(scope);
+  }
   const statement = n.parent.parent;
   return ts.isVariableStatement(statement) && ts.isSourceFile(statement.parent);
 }
@@ -84,9 +93,10 @@ function fileLevel(ts: TypeScriptModule, d: TS.VariableDeclaration | TS.BindingE
  * with a body (a function written as a variable's, a field's or a property's value included), a
  * method that has only a declaration (compiler.ts, isBodilessMethod), a type that makes objects,
  * or file-level data, a name a statement of the file declares, each name a destructuring binds
- * included (trustmybot/tmb#322). A local is no node: a parameter, or a variable whose value is no
- * function written there, bound inside a callable or by a loop, a block or a catch at the top of
- * the file; nor is any other signature with no body, such as an overload beside its body.
+ * included (trustmybot/tmb#322), and a `var` no function holds (trustmybot/tmb#341). A local is no
+ * node: a parameter, or a variable whose value is no function written there, bound inside a
+ * callable, or by a `let` or `const` of a loop or a block, or a catch, at the top of the file; nor
+ * is any other signature with no body, such as an overload beside its body.
  */
 function isNodeDeclaration(ts: TypeScriptModule, d: TS.Declaration): boolean {
   if (ts.isFunctionLike(d)) return ("body" in d && d.body !== undefined) || isBodilessMethod(ts, d);

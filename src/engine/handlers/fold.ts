@@ -5,7 +5,9 @@ import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { gitFailure, runGit } from "../git.ts";
 import { pushActorEnv } from "../push-actor.ts";
+import { isManaged, workspaceRepos } from "../repos.ts";
 import type { Actor, Store, Task } from "../store/index.ts";
+import { PLUGIN_IMPORT } from "../task-repos.ts";
 import { DROPPED, PR_OPEN, TRUEST } from "./common.ts";
 import { HandlerError } from "./errors.ts";
 
@@ -212,6 +214,34 @@ export function removeTaskCheckout(projectDir: string, worktree: string, branch:
     if (!deleted.ok) problems.push(`the branch ${branch} was not deleted: ${gitFailure(deleted)}`);
   }
   return { problems, dropped };
+}
+
+/** The tasks a migration copied into the record, by id: each import keeps the ids it gave. */
+function migratedTasks(store: Store): Set<string> {
+  const ids = new Set<string>();
+  for (const entry of store.listImports(PLUGIN_IMPORT)) {
+    const detail = (entry.detail ?? {}) as { ids?: { tasks?: Record<string, string> } };
+    for (const id of Object.values(detail.ids?.tasks ?? {})) ids.add(id);
+  }
+  return ids;
+}
+
+/**
+ * Why tmb leaves a task's branch and worktree as they are; null when they are tmb's to clean up.
+ * A migrated task is history: tmb did not make its branch or its worktree, so it never removes
+ * them, in any repo. And tmb runs no git in a repo that is exempt or a folder that is no repo.
+ */
+export function checkoutLeftAlone(store: Store, task: Task, migrated: ReadonlySet<string> = migratedTasks(store)): string | null {
+  if (migrated.has(task.id)) return `task ${task.id} was migrated from the plugin, so tmb did not make its branch or its worktree and leaves them as they are`;
+  const policy = task.repo === null ? undefined : workspaceRepos(store)?.[task.repo];
+  if (policy === undefined || isManaged(policy)) return null;
+  return policy.git === false ? `the folder ${task.repo} is not a repo, so tmb does no work in it` : `the repo ${task.repo} is exempt, so tmb does no work in it`;
+}
+
+/** The tasks whose branch and worktree are tmb's to clean up: those it leaves alone are taken out. */
+export function tasksToCleanUp(store: Store, tasks: readonly Task[]): Task[] {
+  const migrated = migratedTasks(store);
+  return tasks.filter((task) => checkoutLeftAlone(store, task, migrated) === null);
 }
 
 /**

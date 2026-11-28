@@ -9,9 +9,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { HostAdapter } from "../../../src/adapters/index.ts";
 import { graphDbPath } from "../../../src/engine/graph/db.ts";
-import { featureStart, featureUpdate, HandlerError, issueCreate, settingsSet, taskClose, taskStart } from "../../../src/engine/handlers/index.ts";
+import { featureStart, featureUpdate, HandlerError, issueCreate, settingsSet, taskClose, taskDrop, taskStart } from "../../../src/engine/handlers/index.ts";
 import { judgePush, openProjectStore, readSettings, removePushGates, TMB_EVENT_TYPES, writeSetting } from "../../../src/engine/index.ts";
 import { resolveRepo, scanWorkspace } from "../../../src/engine/repos.ts";
+import { sessionStartContext } from "../../../src/engine/session-start.ts";
 import type { Actor, Store } from "../../../src/engine/store/index.ts";
 import { runInit, runOnboard, type SetupFlags } from "../../../src/cli/commands/setup.ts";
 import { SRC, TMB_COMMAND } from "../../lib/paths.ts";
@@ -223,6 +224,20 @@ describe("features and tasks in a workspace", () => {
     expect(git(b, "branch", "--list", "feat/x")).toBe("");
     // A feature name is unique in the whole record, whichever repo it is in.
     expect(refusal(() => featureStart(store, PLANNER, { name: "feat/x", repo: "b" }, context())).message).toContain("already holds a feature branch");
+  });
+
+  test("once a repo is exempt, a drop of its task only ends it in the record, and no session start cleans up there", () => {
+    featureStart(store, PLANNER, { name: "feat/x", repo: "a" }, context());
+    const started = taskStart(store, PLANNER, { issue_id: issueId, kind: "code", feature: "feat/x", intent: "Change a", files: ["src"], criteria: ["SC1"] }, context());
+    writeSetting(store, HUMAN, "repos", { a: { exempt: true }, b: { base_branch: "main" }, notes: { git: false } });
+
+    const dropped = taskDrop(store, PLANNER, { id: started.id, reason: "the repo is exempt now" }, context());
+    expect(dropped).toMatchObject({ leftAlone: "the repo a is exempt, so tmb does no work in it", cleanupProblems: [], cleanedUp: [], keptBranch: null });
+    expect(dropped.brief).toMatchObject({ state: "dropped", branch: started.brief.branch, worktree: started.worktree });
+
+    sessionStartContext(workspace, false);
+    expect(existsSync(started.worktree)).toBe(true);
+    expect(git(a, "branch", "--list", started.brief.branch!)).not.toBe("");
   });
 
   test("an agile task inherits its feature's repo, runs that repo's checks, folds and pushes there", async () => {

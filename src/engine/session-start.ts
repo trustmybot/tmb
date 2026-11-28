@@ -7,7 +7,7 @@ import reviewerRole from "../../roles/reviewer.md" with { type: "text" };
 import { namingProgram, runningName } from "./program.ts";
 import { firstRunSection } from "./feedback/first-run.ts";
 import type { FeedbackEnv } from "./feedback/index.ts";
-import { retryKeptCheckouts } from "./handlers/fold.ts";
+import { retryKeptCheckouts, tasksToCleanUp } from "./handlers/fold.ts";
 import { featureBriefOf, reviewLine } from "./handlers/reviews.ts";
 import { detectedSettings, emptySettings } from "./handlers/settings.ts";
 import { ensureHostReviewerRun, isReviewerHost } from "./host-runs.ts";
@@ -353,14 +353,15 @@ function feedbackSection(feedback: FeedbackEnv): string {
 
 /**
  * With no task open, tries again to remove the worktrees and branches closed and dropped tasks
- * kept (trustmybot/tmb#132, trustmybot/tmb#170), so one goes once its files are gone or ignored. Never throws.
+ * kept (trustmybot/tmb#132, trustmybot/tmb#170), so one goes once its files are gone or ignored.
+ * Only those tmb made, in a repo it works in. Never throws.
  */
 function tidyClosedTasks(store: Store, projectDir: string): void {
   try {
     if (store.listTasks("open").length > 0 || store.listTasks("in_review").length > 0) return;
-    // Each repo's git holds its own tasks' worktrees and branches.
+    // Each repo's git holds its own tasks' worktrees and branches. A migrated task's, and those in an exempt repo, are left alone.
     const byRepo = new Map<string | null, Task[]>();
-    for (const task of [...store.listTasks("closed"), ...store.listTasks("dropped")]) byRepo.set(task.repo, [...(byRepo.get(task.repo) ?? []), task]);
+    for (const task of tasksToCleanUp(store, [...store.listTasks("closed"), ...store.listTasks("dropped")])) byRepo.set(task.repo, [...(byRepo.get(task.repo) ?? []), task]);
     for (const [repo, tasks] of byRepo) retryKeptCheckouts(repoDirOf(projectDir, repo), tasks);
   } catch {
     // A session start never fails over a cleanup; the next one tries again.

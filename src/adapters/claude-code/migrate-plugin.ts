@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type Actor, createIdFactory, isManaged, PLUGIN_IMPORT, type RepoPolicies, type Role, type Store } from "../../engine/index.ts";
+import { type Actor, createIdFactory, PLUGIN_IMPORT, type RepoPolicies, type Role, type Store } from "../../engine/index.ts";
 import { HOST_ID } from "./host.ts";
 
 /** The plugin schema this tool reads: the last one the plugin shipped before tmb. */
@@ -325,12 +325,14 @@ export function migratePluginProject(store: Store, options: { pluginDbPath: stri
 /** What a workspace migration did: one result per plugin repo copied, and each plugin repo it left out, with why. */
 export type WorkspaceMigration = { results: MigrationResult[]; leftOut: { repo: string; reason: string }[] };
 
-/** Why a workspace folder cannot take a plugin repo's rows; null when it can. */
+/**
+ * Why a workspace folder cannot take a plugin repo's rows; null when it can. An exempt repo can:
+ * copying history into the record is not work in the repo, and the repo stays exempt.
+ */
 function targetRefusal(repos: RepoPolicies, name: string): string | null {
   const policy = repos[name];
   if (policy === undefined) return `the workspace has no repo ${JSON.stringify(name)}; its repos are ${Object.keys(repos).join(", ") || "none"}`;
   if (policy.git === false) return `${name} is a folder that is not a repo, so tmb does no work in it`;
-  if (!isManaged(policy)) return `${name} is exempt, so tmb does no work in it`;
   return null;
 }
 
@@ -338,8 +340,10 @@ function targetRefusal(repos: RepoPolicies, name: string): string | null {
  * Copies a multi-repo plugin project into a workspace's one record (trustmybot/tmb#193), in one
  * transaction. A plugin repo goes to the workspace repo of the same name, or to `into` when
  * `repo` names it; nothing else is guessed. With no `repo`, every plugin repo that maps is
- * copied and each one left out is named. A plugin repo already migrated into the record is
- * refused, and the plugin's issues of no repo are copied once, with the first migration.
+ * copied and each one left out is named. An exempt workspace repo takes the rows like any other
+ * and stays exempt; a folder that is not a repo is refused. A plugin repo already migrated into
+ * the record is refused, and the plugin's issues of no repo are copied once, with the first
+ * migration.
  * Each copied task names its workspace repo; issues stay repo-less.
  */
 export function migratePluginWorkspace(
