@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { openProjectStore } from "../../../src/engine/project.ts";
+import { workspaceRepos } from "../../../src/engine/repos.ts";
 import type { Store } from "../../../src/engine/store/index.ts";
 import { tmbProcesses } from "../../lib/tmb-processes.ts";
 
@@ -392,11 +393,65 @@ describe("a multi-repo plugin project into a workspace", () => {
     expect(tasksByRepo(workspace)).toEqual({ web: ["docs/dark-mode", "feat/dark-mode", "perf/search"], other: ["other/x"] });
   });
 
-  test("an exempt repo takes no rows", () => {
+  /** Whether the workspace's settings still hold the repo as exempt. */
+  function isExempt(workspace: string, name: string): boolean {
+    const store = openRecord(workspace);
+    try {
+      return workspaceRepos(store)?.[name]?.exempt === true;
+    } finally {
+      store.close();
+    }
+  }
+
+  test("an exempt repo named with --repo takes its plugin repo's history and stays exempt", () => {
+    const { workspace } = workspaceOver(["app", "other"]);
+    t.tmb(["onboard", "--repo", "app", "--exempt", "--yes"], workspace);
+    const before = t.run(["doctor"], workspace).stdout;
+    expect(before).toContain("migrate --repo app");
+
+    const migrated = t.run(["migrate", "--repo", "app"], workspace);
+    expect(migrated.status).toBe(0);
+    expect(migrated.stdout).toContain("(repo app)");
+    expect(migrated.stdout).toContain("2 issues, 2 notes and decisions, 3 tasks, 2 reviews, 1 check runs, 2 agent runs");
+    expect(tasksByRepo(workspace)).toEqual({ app: ["docs/dark-mode", "feat/dark-mode", "perf/search"] });
+    expect(isExempt(workspace, "app")).toBe(true);
+
+    // doctor no longer offers the migrate that is done.
+    expect(t.run(["doctor"], workspace).stdout).not.toContain("migrate --repo app");
+
+    const again = t.run(["migrate", "--repo", "app"], workspace);
+    expect(again.status).toBe(1);
+    expect(again.stderr).toContain("the plugin's repo app is already migrated into this record");
+  });
+
+  test("with no --repo, an exempt repo of the same name is copied and not listed as left out", () => {
     const { workspace } = workspaceOver(["app", "other"]);
     t.tmb(["onboard", "--repo", "app", "--exempt", "--yes"], workspace);
     const output = t.tmb(["migrate"], workspace);
-    expect(output).toContain("Not copied: the plugin's repo app: app is exempt, so tmb does no work in it; map it with --repo app --into <workspace repo>.");
+    expect(output).toContain("(repo app)");
+    expect(output).toContain("(repo other)");
+    expect(output).not.toContain("Not copied");
+    expect(tasksByRepo(workspace)).toEqual({ app: ["docs/dark-mode", "feat/dark-mode", "perf/search"], other: ["other/x"] });
+    expect(isExempt(workspace, "app")).toBe(true);
+  });
+
+  test("an exempt repo takes another plugin repo's history with --into", () => {
+    const { workspace } = workspaceOver(["web", "other"]);
+    t.tmb(["onboard", "--repo", "web", "--exempt", "--yes"], workspace);
+    expect(t.tmb(["migrate", "--repo", "app", "--into", "web"], workspace)).toContain("(repo app, into web)");
+    expect(tasksByRepo(workspace)).toEqual({ web: ["docs/dark-mode", "feat/dark-mode", "perf/search"] });
+    expect(isExempt(workspace, "web")).toBe(true);
+  });
+
+  test("a folder that is not a repo is refused as a target, and left out with no --repo", () => {
+    const { workspace } = workspaceOver(["other"]);
+    mkdirSync(path.join(workspace, "app"));
+    t.tmb(["init"], workspace);
+    const named = t.run(["migrate", "--repo", "app"], workspace);
+    expect(named.status).toBe(1);
+    expect(named.stderr).toContain("the plugin's repo app cannot go to app: app is a folder that is not a repo, so tmb does no work in it");
+    const output = t.tmb(["migrate"], workspace);
+    expect(output).toContain("Not copied: the plugin's repo app: app is a folder that is not a repo, so tmb does no work in it; map it with --repo app --into <workspace repo>.");
     expect(tasksByRepo(workspace)).toEqual({ other: ["other/x"] });
   });
 
