@@ -138,7 +138,7 @@ flowchart TD
 
 - **Example 1.** The review mode gets a card: one option per mode with what it costs, agile marked as recommended.
 - **Example 2.** The feedback program on stable gets a card. The base branch, the checks and the areas get none.
-- **Example 3.** Repo modes are asked only in a multi-repo workspace. A project of one repo takes the project's mode.
+- **Example 3.** A repo's own mode is asked only in a multi-repo workspace, by `tmb onboard` on a terminal. It gets no card. A project of one repo takes the project's mode.
 - **Edge case.** A card that asks for consent recommends nothing.
 
 **tmb writes the card, not the planner.** Onboarding's questions are one questionnaire, and the same one is asked everywhere ([ADAPTERS.md](../architecture/ADAPTERS.md#questions-reach-the-human-the-hosts-way)):
@@ -146,7 +146,7 @@ flowchart TD
 | Where the Human is | What they see |
 |---|---|
 | In a session | The planner's cards, with the recommended option first |
-| On a bare terminal, running `tmb onboard` | The same questions one at a time, as numbered choices, then the settings a session gets no card for: the base branch, the checks and the shared folders |
+| On a bare terminal, running `tmb onboard` | The same questions one at a time, as numbered choices, among the settings a session gets no card for: the base branch, the checks and the shared folders |
 | Typing `tmb onboard` inside a session | One line saying the planner asks, then the cards |
 
 - **Example.** The Human runs `tmb onboard` inside a session. It asks nothing on the command line. The planner shows the review mode card.
