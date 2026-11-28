@@ -18,7 +18,7 @@ import { CLOSED, CLOSED_UNMERGED, DROPPED, IN_REVIEW, OPEN, type OperationContex
 import { workElsewhere } from "./adopt.ts";
 import { HandlerError } from "./errors.ts";
 import { baseBranchTip, featureForTask, featureTip, noBaseBranch } from "./features.ts";
-import { type PushOutcome, backupPush, branchHoldsWork, isAncestor, moveFeature, rebaseOnto, removeTaskCheckout, undoRebase } from "./fold.ts";
+import { type PushOutcome, backupPush, branchHoldsWork, checkoutLeftAlone, isAncestor, moveFeature, rebaseOnto, removeTaskCheckout, undoRebase } from "./fold.ts";
 import { type InputSchema, NOT_BLANK, RECORD_ID, validateInput } from "./input.ts";
 import { dropMainFolderSnapshot, type MainFolderReport, mainFolderNotes, mainFolderReport, snapshotMainFolder } from "./main-folder.ts";
 import { refreshLocalMerges } from "../pull-request-state.ts";
@@ -548,6 +548,8 @@ export type TaskDropResult = {
   cleanedUp: string[];
   /** The branch kept because it holds the task's commits, with how to delete it; null when none was kept. */
   keptBranch: string | null;
+  /** Why tmb left the task's branch and worktree as they were: a migrated task's, or one in a repo tmb does no work in; null when it cleaned up. */
+  leftAlone: string | null;
 };
 
 
@@ -783,7 +785,8 @@ export class TaskService {
   /**
    * Ends an open task, or a truest task in review or ready, without its work, with the reason. The task's
    * worktree goes as a closed task's does, unless it holds work nobody committed; its branch stays
-   * while it holds commits past the task's base, so nothing committed is lost.
+   * while it holds commits past the task's base, so nothing committed is lost. A migrated task, or
+   * one in a repo tmb does no work in, only ends in the record: its branch and worktree are left alone.
    */
   drop(input: unknown): TaskDropResult {
     const { store, actor } = this;
@@ -797,6 +800,8 @@ export class TaskService {
       store.updateTask(actor, id, { state: DROPPED, dropReason: reason.trim() });
     });
     const task = requireTask(store, id);
+    const leftAlone = checkoutLeftAlone(store, task);
+    if (leftAlone !== null) return { brief: briefOf(store, task, this.projectDir()), cleanupProblems: [], cleanedUp: [], keptBranch: null, leftAlone };
     const dir = taskDir(store, this.projectDir(), task);
     dropMainFolderSnapshot(dir, id);
     const holdsWork = branchHoldsWork(dir, task);
@@ -804,7 +809,7 @@ export class TaskService {
       ? `the branch ${task.branch} was kept: it holds the dropped task's commits. Delete it once nothing there is needed: git branch -D ${task.branch}`
       : null;
     const cleanup = task.worktree === null ? { problems: [], dropped: [] } : removeTaskCheckout(dir, task.worktree, holdsWork ? null : task.branch);
-    return { brief: briefOf(store, task, this.projectDir()), cleanupProblems: cleanup.problems, cleanedUp: cleanup.dropped, keptBranch };
+    return { brief: briefOf(store, task, this.projectDir()), cleanupProblems: cleanup.problems, cleanedUp: cleanup.dropped, keptBranch, leftAlone: null };
   }
 
   /** The project folder; every operation but a list needs one. */

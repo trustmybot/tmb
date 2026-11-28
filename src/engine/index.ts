@@ -127,7 +127,7 @@ export { baseLanguages, toolLine, type ToolRow, toolRows } from "./graph/tool-re
 export { DEFAULT_LINK_WAY } from "./graph/ways.ts";
 export { endReadyLine, type OperationContext, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter } from "./handlers/common.ts";
 export { HandlerError } from "./handlers/errors.ts";
-export { keptCheckouts, removeTaskCheckout } from "./handlers/fold.ts";
+export { keptCheckouts, removeTaskCheckout, tasksToCleanUp } from "./handlers/fold.ts";
 export { type FeatureBrief, type FeatureDropResult, type FeaturePrResult, type FeatureSummary, type FeatureUpdateResult, type GraphAnswer, type IssueDetail, type IssueList, type IssueUpdateResult, markLine, markRequiredLine, type OperationName, type RoleChangeResult, type RoleView, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskPrResult, type TaskStartResult, type TaskSummary, type TaskWaiveResult, type WaiveResult } from "./handlers/index.ts";
 export { MARK_CONTEXT, requiredMarkOn, requireMarkHowTo } from "./handlers/marks.ts";
 export { emptySettings } from "./handlers/settings.ts";
