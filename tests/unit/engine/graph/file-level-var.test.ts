@@ -1,0 +1,175 @@
+// The language's scope rule decides what is file-level data (CODE_GRAPH.md, "Kinds of symbol:
+// cases"; trustmybot/tmb#341): a name the whole file can see is a node, wherever it is written.
+// In TypeScript and JavaScript a `var` is scoped to the function around it, or to the file when no
+// function holds it, so a `var` written in a file-level block or loop head is seen by the whole
+// file: it is a node. A `let` or `const` there is scoped to its block or loop, so it is a local.
+// A `var` inside a function, or inside a `namespace`, is scoped to that function or namespace.
+//
+// Calls to such a name link only on proof ("Two ways to make links"): both ways link a call whose
+// declaration is the file-level `var`, from anywhere in the file, and leave a call of a local not
+// known. The fixtures use names of their own; each expectation is read off the page, not off the
+// graph's output.
+import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import type { Database } from "bun:sqlite";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { buildLayer } from "../../../../src/engine/graph/build.ts";
+import { openGraphDb } from "../../../../src/engine/graph/db.ts";
+import { checkLayer, commitTexts, compilerProgram } from "../../../../src/engine/graph/languages/typescript/links.ts";
+import { installPinnedTools } from "../../../lib/pinned-tools.ts";
+import { git } from "../../../lib/git.ts";
+import { commitFiles, RECORD_IGNORE } from "../../../lib/project.ts";
+
+setDefaultTimeout(30_000);
+
+// Way B loads the TypeScript compiler from tmb's tools folder; the setup installs tmb's pinned copy.
+beforeAll(installPinnedTools);
+
+let project: string;
+
+/** Commits the files with the record ignored, as the first commit, and returns it. */
+function commit(files: Record<string, string>): string {
+  return commitFiles(project, { ".gitignore": `${RECORD_IGNORE}node_modules/\n`, ...files });
+}
+
+beforeEach(() => {
+  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-file-var-")));
+  git(project, "init", "-q", "-b", "main");
+});
+
+afterEach(() => {
+  rmSync(project, { recursive: true, force: true });
+});
+
+const lines = (...l: string[]): string => `${l.join("\n")}\n`;
+
+const FILES = {
+  "src/lamp.ts": lines(
+    "if (Math.random() > 2) {", //                     1
+    "  var glow = () => 1;", //                        2
+    "  let dim = [Math.random()];", //                3
+    "  const fade = dim.length;", //                  4
+    "  glow() + fade;", //                            5
+    "}", //                                            6
+    "for (var wick of [() => 4]) {", //                7
+    "  wick();", //                                    8
+    "}", //                                            9
+    "for (const ember of [() => 5]) {", //             10
+    "  ember();", //                                   11
+    "}", //                                            12
+    "for (var flick = () => 6; ; ) {", //              13
+    "  break;", //                                     14
+    "}", //                                            15
+    "{", //                                            16
+    "  var { spark } = kit();", //                     17
+    "}", //                                            18
+    "export function shine(): number {", //            19
+    "  return glow() + wick() + flick() + spark();", // 20
+    "}", //                                            21
+    "function own(): number {", //                     22
+    "  if (Math.random() > 2) {", //                   23
+    "    var inner = Math.random;", //                 24
+    "  }", //                                          25
+    "  return inner();", //                            26
+    "}", //                                            27
+    "namespace Shade {", //                            28
+    "  if (Math.random() > 2) {", //                   29
+    "    var tint = 9;", //                            30
+    "  }", //                                          31
+    "}", //                                            32
+    "function kit() {", //                             33
+    "  return { spark: () => 7 };", //                 34
+    "}", //                                            35
+  ),
+};
+
+type Node = { kind: string; qualified_name: string; start_line: number; end_line: number };
+type Row = { src: string; name: string; dst: string | null; state: string | null };
+
+function nodesOf(db: Database, layer: string): Node[] {
+  return db
+    .query("SELECT kind, qualified_name, start_line, end_line FROM symbols WHERE layer = ? AND path = 'src/lamp.ts' AND kind != 'file' ORDER BY start_line, qualified_name")
+    .all(layer) as Node[];
+}
+
+function rows(db: Database, layer: string): Row[] {
+  return db
+    .query(
+      `SELECT s.path || ':' || s.qualified_name AS src, e.dst_name AS name, d.path || ':' || d.qualified_name AS dst, e.call_state AS state
+         FROM edges e JOIN symbols s ON s.id = e.src_id LEFT JOIN symbols d ON d.id = e.dst_id
+        WHERE e.layer = ? AND e.kind = 'calls' AND e.call_state IS NOT NULL`,
+    )
+    .all(layer) as Row[];
+}
+
+/** The one call of `name` that `src` makes: where it links and its state. */
+function callOf(all: Row[], src: string, name: string): { dst: string | null; state: string | null } {
+  const found = all.filter((r) => r.src === src && r.name === name);
+  if (found.length !== 1) throw new Error(`${found.length} calls of ${name} in ${src}`);
+  return { dst: found[0]!.dst, state: found[0]!.state };
+}
+
+async function built() {
+  const sha = commit(FILES);
+  const db = openGraphDb(project, null);
+  await buildLayer(db, project, sha, "a", { force: true, links: "built-in" });
+  await buildLayer(db, project, sha, "b", { force: true, links: "language-tool" });
+  return { db, sha };
+}
+
+const FILE = "src/lamp.ts:src/lamp.ts";
+const LINKED = (name: string) => ({ dst: `src/lamp.ts:${name}`, state: "linked" });
+const NOT_KNOWN = { dst: null, state: "not_known" };
+
+describe("a `var` in a file-level block or loop is seen by the whole file", () => {
+  test("it is a node: a function when its value is one written there, else file-level data", async () => {
+    const { db } = await built();
+    const names = nodesOf(db, "a").map((n) => [n.kind, n.qualified_name]);
+    expect(names).toContainEqual(["function", "glow"]);
+    expect(names).toContainEqual(["function", "flick"]);
+    const data = nodesOf(db, "a").filter((n) => n.kind === "file_level_data");
+    // A loop's `var` and a destructured `var` span the declaration that binds them.
+    expect(data).toEqual([
+      { kind: "file_level_data", qualified_name: "wick", start_line: 7, end_line: 7 },
+      { kind: "file_level_data", qualified_name: "spark", start_line: 17, end_line: 17 },
+    ]);
+    db.close();
+  });
+
+  test("a `let` or `const` in a block or loop, and a `var` in a function or a namespace, is no node", async () => {
+    const { db } = await built();
+    const names = nodesOf(db, "a").map((n) => n.qualified_name);
+    for (const none of ["dim", "fade", "ember", "inner", "tint"]) expect(names).not.toContain(none);
+    db.close();
+  });
+
+  test("both ways make the same nodes", async () => {
+    const { db } = await built();
+    expect(nodesOf(db, "b")).toEqual(nodesOf(db, "a"));
+    db.close();
+  });
+
+  for (const [layer, way] of [["a", "way A"], ["b", "way B"]] as const) {
+    test(`${way} links a call of it from anywhere in the file, and leaves a call of a local not known`, async () => {
+      const { db } = await built();
+      const all = rows(db, layer);
+      for (const name of ["glow", "wick", "flick", "spark"]) expect(callOf(all, "src/lamp.ts:shine", name)).toEqual(LINKED(name));
+      expect(callOf(all, FILE, "glow")).toEqual(LINKED("glow"));
+      expect(callOf(all, FILE, "wick")).toEqual(LINKED("wick"));
+      expect(callOf(all, FILE, "ember")).toEqual(NOT_KNOWN);
+      expect(callOf(all, "src/lamp.ts:own", "inner")).toEqual(NOT_KNOWN);
+      db.close();
+    });
+  }
+
+  test("the compiler judges every link right", async () => {
+    const { db, sha } = await built();
+    const texts = commitTexts(project, sha);
+    const { links, calls } = checkLayer(db, compilerProgram(project, sha, texts), texts, "a");
+    expect(links.wrong).toEqual([]);
+    expect(links.right).toBe(links.links);
+    expect(calls.differ).toEqual([]);
+    db.close();
+  });
+});

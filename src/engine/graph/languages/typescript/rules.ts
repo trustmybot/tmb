@@ -317,6 +317,14 @@ function moduleBindings(root: Node): ModuleBindings {
     declared.add(n);
     if (MODULE_CALLABLES.has(decl.type)) names.add(n);
   }
+  // A `var` in a block or a loop's head at the top of the file is the file's name too.
+  for (const d of root.descendantsOfType('variable_declarator')) {
+    const n = d?.childForFieldName('name');
+    if (!d?.parent || !fileVar(d.parent) || n?.type !== 'identifier') continue;
+    declared.add(n.text);
+    const value = d.childForFieldName('value');
+    if (value && FUNCTION_VALUES.has(value.type)) names.add(n.text);
+  }
   for (const [alias, original] of aliases) if (declared.has(original)) aliases.delete(alias);
   return { aliases, names };
 }
@@ -334,6 +342,22 @@ const FUNCTION_SCOPES = new Set([
 const BLOCK_SCOPES = new Set(['statement_block', 'switch_case', 'switch_default']);
 /** Where a `var` is scoped: the function, the class's static block, or the file around it. */
 const VAR_SCOPES = new Set([...FUNCTION_SCOPES, 'class_static_block', 'program']);
+/** A `namespace` or `declare module` body: a `var` in it is that namespace's member, not the file's. */
+const NAMESPACES = new Set(['internal_module', 'module']);
+/**
+ * Whether a `var` written in `at` (its declaration, or the loop whose head declares it) is scoped to
+ * the file: no function, static block or namespace holds it, whatever block or loop it is in. The
+ * whole file sees such a name, so it is file-level data ("Kinds of symbol: cases").
+ */
+function varOfFile(at: Node): boolean {
+  let scope = at.parent;
+  while (scope && !VAR_SCOPES.has(scope.type) && !NAMESPACES.has(scope.type)) scope = scope.parent;
+  return scope?.type === 'program';
+}
+/** Whether a statement is a `var` declaration the whole file sees ({@link varOfFile}). */
+const fileVar = (stmt: Node): boolean => stmt.type === 'variable_declaration' && varOfFile(stmt);
+/** Whether a `for … in` or `for … of` declares its name with a `var` the whole file sees. */
+const loopVarOfFile = (loop: Node): boolean => loop.childForFieldName('kind')?.text === 'var' && varOfFile(loop);
 // Whether a pattern binds `name`: a plain name, or one inside a destructuring, a default or a
 // rest. A default value, a key and a type annotation bind nothing.
 function bindsName(pattern: Node | null, name: string): boolean {
@@ -407,15 +431,16 @@ function localBinding(node: Node, name: string): LocalBinding | null {
       // A declaration's name and a method's name bind nothing inside it; a function expression's own name does.
       if (!NAME_BINDS_OUTSIDE.has(a.type) && a.childForFieldName('name')?.text === name) return { bound: 'function', line: lineOf(a) };
     } else if (BLOCK_SCOPES.has(a.type)) {
+      // A `var` the whole file sees is the file's own name, not the block's.
       for (const s of named(a)) {
-        const bound = declaredAs(s, name);
+        const bound = fileVar(s) ? null : declaredAs(s, name);
         if (bound !== null) return bound;
       }
     } else if (a.type === 'for_statement') {
       const init = a.childForFieldName('initializer');
-      if (init && declaredAs(init, name) !== null) return VALUE;
+      if (init && !fileVar(init) && declaredAs(init, name) !== null) return VALUE;
     } else if (a.type === 'for_in_statement') {
-      if (a.childForFieldName('kind') && bindsName(a.childForFieldName('left'), name)) return VALUE;
+      if (a.childForFieldName('kind') && !loopVarOfFile(a) && bindsName(a.childForFieldName('left'), name)) return VALUE;
     } else if (a.type === 'catch_clause') {
       if (bindsName(a.childForFieldName('parameter'), name)) return VALUE;
     }
@@ -987,8 +1012,10 @@ export function extractTs(file: SourceFile, out: Collector): void {
       // A statement of the file itself, exported or not; one in a `namespace` declares a member of
       // that namespace, which is a type, so it is no file-level data ("Kinds of symbol").
       const holder = decl?.parent?.type === 'export_statement' && decl.parent.parent?.type !== 'program' ? undefined : decl?.parent?.type;
+      // A `var` in a block or a loop's head at the top of the file is the file's too.
+      const ofFile = holder === 'program' || holder === 'export_statement' || (decl !== null && fileVar(decl));
       const n = node.childForFieldName('name');
-      if (decl && (holder === 'program' || holder === 'export_statement') && n?.type === 'identifier') {
+      if (decl && ofFile && n?.type === 'identifier') {
         let value = node.childForFieldName('value');
         while (value && VALUE_WRAPPERS.has(value.type)) value = value.namedChildren[0] ?? null;
         const isFn = value !== null && FUNCTION_NODES.has(value.type);
@@ -1008,7 +1035,7 @@ export function extractTs(file: SourceFile, out: Collector): void {
         inner = isFn ? out.symbol(symbol, fnKey(value!)) : out.symbol(symbol);
         innerOwner = inner;
         if (isFn) made.set(value!.id, inner);
-      } else if (decl && (holder === 'program' || holder === 'export_statement') && n) {
+      } else if (decl && ofFile && n) {
         // Each name a file-level destructuring binds is file-level data (trustmybot/tmb#322), and its
         // lines are the whole declaration, shared by every name it binds. No one of those names owns
         // the calls of the value: the file does.
@@ -1027,6 +1054,26 @@ export function extractTs(file: SourceFile, out: Collector): void {
             parent: moduleSymbol,
           });
         }
+      }
+    } else if (t === 'for_in_statement' && scope === moduleSymbol && loopVarOfFile(node)) {
+      // Each name a file-level `for (var x of …)` binds is file-level data; its lines and its
+      // signature are the loop's head, up to its body.
+      const head = node.childForFieldName('kind')!;
+      const left = node.childForFieldName('left');
+      const bound = new Set<string>();
+      patternNames(left, bound);
+      for (const each of bound) {
+        out.symbol({
+          kind: SYMBOL_KINDS.fileData,
+          qualified_name: each,
+          signature: dataSignature(node, node.childForFieldName('body')?.startIndex),
+          doc: docOf(node),
+          start_line: head.startPosition.row + 1,
+          end_line: (left ?? head).endPosition.row + 1,
+          body_hash: normalizedHash(left ?? head),
+          exported: 0,
+          parent: moduleSymbol,
+        });
       }
     } else if ((t === 'call_expression' || t === 'new_expression') && !importType(node)) {
       const fn = calleeOf(node);

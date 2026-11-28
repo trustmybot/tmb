@@ -173,9 +173,10 @@ const USE: [string, string, string | null][] = [
   ["}", "", null],
 ];
 
-// "Kinds of symbol": only a name the whole file can see is file-level data. A name bound by a
-// loop, a block or a catch at the top of a file is a local, which is no node; a function written
-// as a value is a node wherever it is bound. Each callee, and whether the compiler's declaration
+// "Kinds of symbol": only a name the whole file can see is file-level data. A name a `let` or
+// `const` of a loop or a block, or a catch, binds at the top of a file is a local, which is no
+// node; a `var` there is seen by the whole file, so it is file-level data (trustmybot/tmb#341); a
+// function written as a value is a node wherever it is bound. Each callee, and whether the compiler's declaration
 // of it is a node of the graph.
 const TOP = [
   "function pick() { return () => 1; }",
@@ -201,7 +202,7 @@ const TOP_WANT: Record<string, boolean> = {
   fn: false,
   step: false,
   key: false,
-  hoisted: false,
+  hoisted: true,
   inBlock: false,
   failed: false,
   handle: false,
