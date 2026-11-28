@@ -106,6 +106,8 @@ export {
   writeSetting,
 } from "./settings.ts";
 export { detectBaseBranchWithEvidence } from "./base-branch.ts";
+export * from "./questionnaire.ts";
+export * from "./onboard-questions.ts";
 export { feedbackExplanation } from "./feedback/first-run.ts";
 export { channelFor, draftReport, draftText, GH_FEEDBACK_GITHUB, keepLastError, recentLastError, routeLine, sendDraft, setFeedback, statusOf } from "./feedback/index.ts";
 export { runGit } from "./git.ts";

@@ -125,7 +125,12 @@ const chosenVia = () => {
   }
 };
 
-const REVIEW_MODE_PROMPT = "Review mode, one of: agile, truest [agile]: ";
+/** The prompts of a question with a default: one answer, the checks, the shared folders, and a further value of a list. */
+const PICK_ONE = "Type a number, or press Enter for 1: ";
+const PICK_CHECKS = "Type the numbers, separated by commas, or type another shell command, or press Enter for 1: ";
+const PICK_FOLDERS = "Type the numbers, separated by commas, or type a folder's path inside the repo, or press Enter for 1: ";
+const ANOTHER = "Type another, or its number, or press Enter to finish: ";
+const TYPE_BRANCH = "Type another branch's name: ";
 const NO_REVIEW_MODE_LINE =
   "No review mode is chosen, so no task starts yet: it is your choice, as it decides how many tokens the project uses. Run tmb onboard, or tmb onboard --review-mode <agile|truest>, on a terminal.";
 const auditCount = () => record((_, audit) => audit.length);
@@ -272,14 +277,16 @@ describe("tmb onboard", () => {
   test("changes a setting, and can be run twice", async () => {
     await init();
     const before = auditCount();
-    await onboard({ ask: scripted(["", "release", "", ""]) });
+    // The base branch typed, Enter for the recommended review mode and for no checks, then input ends.
+    await onboard({ ask: scripted(["release", "", ""]) });
     expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: "release", review_mode: "agile", checks: [], shared_folders: null, graph_links: null, repos: null, issue_sync: null });
     // Three settings; the review mode's change names which way it was chosen.
     expect(auditCount()).toBe(before + 3);
     expect(chosenVia()).toBe("onboard");
-    await onboard({ ask: scripted(["reviewer", "", "truest", "make test", ""]) });
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "reviewer" }, base_branch: "release", review_mode: "truest", checks: ["make test"], shared_folders: null, graph_links: null, repos: null, issue_sync: null });
-    expect(auditCount()).toBe(before + 6);
+    // Enter keeps the stored base branch; the stored mode is 1 now, so truest is 2; a typed check, and Enter to finish the list.
+    await onboard({ ask: scripted(["", "2", "make test", ""]) });
+    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: "release", review_mode: "truest", checks: ["make test"], shared_folders: null, graph_links: null, repos: null, issue_sync: null });
+    expect(auditCount()).toBe(before + 5);
   });
 
   test("sets the role of the host --host names, keeping the others'", async () => {
@@ -307,53 +314,62 @@ describe("the questions", () => {
     expect(output).toContain("No base branch is set: this folder is not a git work tree. Run tmb onboard --base <branch> to set one.");
   });
 
-  test("on a terminal, are asked in turn showing their default, and the answers stored", async () => {
+  test("on a terminal, are asked one at a time as numbered choices, and the answers stored", async () => {
     writeFileSync(path.join(project, "Cargo.toml"), "");
-    const ask = scripted(["", "trunk", "", "cargo test", "cargo clippy", "", "target", "all"]);
+    // A typed branch; Enter for the recommended mode; a typed check, the found one by its number, Enter to finish; a typed folder; issue sync by number.
+    const ask = scripted(["trunk", "", "cargo clippy", "1", "", "target", "", "2"]);
     await initAndOnboardOutsideGit({ ask });
-    expect(ask.prompts).toEqual([
-      "Role of Host A's main agent, one of: planner, reviewer [planner]: ",
-      "Base branch, the branch pull requests merge into: ",
-      REVIEW_MODE_PROMPT,
-      "> ",
-      "> ",
-      "> ",
-      "> ",
-      "Issue sync, one of: open, all, off [open]: ",
-    ]);
-    expect(output).toContain("  all: open and closed issues; a big repo with thousands of closed issues takes longer and makes a bigger record");
-    expect(output).toContain("  Detected:");
-    expect(output).toContain("    cargo test");
-    expect(output).toContain("  Stored: none.");
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: "trunk", review_mode: "agile", checks: ["cargo test", "cargo clippy"], shared_folders: ["target"], graph_links: null, repos: null, issue_sync: "all" });
+    expect(ask.prompts).toEqual([TYPE_BRANCH, PICK_ONE, PICK_CHECKS, ANOTHER, ANOTHER, PICK_FOLDERS, ANOTHER, PICK_ONE]);
+    expect(output).toContain("How often should changes be reviewed?");
+    expect(output).toContain("  2. Every task (truest): A review of every task before its push; more tokens, as every task is reviewed.");
+    expect(output).toContain("tmb found: the command `cargo test`.");
+    expect(output).toContain("  1. cargo test (recommended): A command the project's own files name. Recommended because the project already runs it.");
+    expect(output).toContain("  2. All issues: Open and closed issues; a big repo with thousands of closed issues takes longer and makes a bigger record.");
+    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: "trunk", review_mode: "agile", checks: ["cargo clippy", "cargo test"], shared_folders: ["target"], graph_links: null, repos: null, issue_sync: "all" });
+  });
+
+  // The role is no question: --role sets it, and it keeps its default or what is stored.
+  test("never ask the role of the host's main agent", async () => {
+    const ask = scripted(["main", "", "", "", ""]);
+    await initAndOnboard({ ask });
+    expect(ask.prompts.some((prompt) => /role/i.test(prompt))).toBe(false);
+    expect(output.some((line) => line.includes("Role of"))).toBe(false);
+    expect(settings().host_roles).toEqual({ a: "planner" });
   });
 
   test("with no detected base branch, asks again until it gets one", async () => {
-    const ask = scripted(["", "", "  ", "main"]);
+    const ask = scripted(["", "  ", "main"]);
     await initAndOnboardOutsideGit({ ask });
-    expect(ask.prompts.slice(1, 4)).toEqual(Array(3).fill("Base branch, the branch pull requests merge into: "));
+    expect(ask.prompts.slice(0, 3)).toEqual(Array(3).fill(TYPE_BRANCH));
+    expect(output).toContain("This question has no answer Enter takes.");
     expect(settings().base_branch).toBe("main");
   });
 
-  test("refuse a role or review mode that does not exist, and ask again", async () => {
-    const ask = scripted(["boss", "reviewer", "main", "strict", "truest", ""]);
+  test("refuse an answer that is no option, and ask again", async () => {
+    const ask = scripted(["main", "strict", "9", "2", ""]);
     await initAndOnboard({ ask });
-    expect(output).toContain('a host\'s role must be planner or reviewer, got "boss"');
-    expect(output).toContain('review mode must be agile or truest, got "strict"');
+    expect(output).toContain("Answer with a number from the list, 1 to 2.");
+    expect(output).toContain("9 is not a number in the list; the numbers are 1 to 2.");
     expect(settings().review_mode).toBe("truest");
-    expect(settings().host_roles).toEqual({ a: "reviewer" });
   });
 
-  test("none clears the checks; Enter keeps the default", async () => {
+  test("a shared folder outside the repo is refused, and asked again", async () => {
+    const ask = scripted(["main", "", "", "../elsewhere", "", "node_modules", ""]);
+    await initAndOnboard({ ask });
+    expect(output.some((line) => line.startsWith("Shared folders: a shared folder is named by its path inside the repo"))).toBe(true);
+    expect(settings().shared_folders).toEqual(["node_modules"]);
+  });
+
+  test("none clears the checks; Enter keeps what is stored", async () => {
     writeFileSync(path.join(project, "go.mod"), "");
-    await initAndOnboard({ ask: scripted(["", "main", "", "none"]) });
+    await initAndOnboard({ ask: scripted(["main", "", "none"]) });
     expect(settings().checks).toEqual([]);
-    await initAndOnboard({ ask: scripted(["", "", "", ""]) });
-    expect(output).toContain("  Stored: none.");
+    await initAndOnboard({ ask: scripted(["", "", ""]) });
+    expect(output).toContain("  1. No checks (stored now): tmb accepts work without running anything, so nothing catches a broken change before the review.");
     expect(settings().checks).toEqual([]);
   });
 
-  test("a re-run offers the stored answers as defaults and, given them back, records nothing", async () => {
+  test("a re-run offers the stored answers first and, input ending at the first question, records nothing", async () => {
     writeFileSync(path.join(project, "go.mod"), "");
     await initAndOnboard({ flags: { base: "develop", reviewMode: "agile", checks: ["make check"] } });
     const recorded = auditCount();
@@ -362,10 +378,26 @@ describe("the questions", () => {
     output = [];
     const ask = scripted([]);
     await initAndOnboard({ ask });
-    expect(ask.prompts[1]).toBe("Base branch, the branch pull requests merge into [develop]: ");
-    expect(output).toContain("    make check");
+    expect(ask.prompts).toEqual(["Type a number, or type another branch's name, or press Enter for 1: "]);
+    expect(output).toContain("  1. develop (stored now): The branch pull requests merge into today.");
+    // Input ended at the first question: it and the rest take their defaults, and no later question is shown.
+    expect(output).toContain("Input ended, so this question and the ones after it take their defaults; the ones only you may answer stay as they are.");
+    expect(output.some((line) => line.includes("make check (stored now)"))).toBe(false);
     expect(output).toContain("No setting changed, so nothing was recorded.");
     expect(auditCount()).toBe(recorded);
+  });
+
+  // In a host's session there is no terminal: the planner asks the same questions on the host's cards.
+  test("without a terminal inside a host's session, say in one line that the planner asks them", async () => {
+    const inSession: HostAdapter = { ...A, askHuman: { layOut: () => [], readAnswers: () => ({}), inSession: (env) => env.IN_HOST_A === "1" } };
+    const line = "This runs inside a Host A session, where the planner asks you these questions itself: ask it to.";
+    await init({ adapters: [inSession] });
+    await runOnboard({ ...optionsOf({ adapters: [inSession] }), env: { IN_HOST_A: "1" } });
+    expect(output.filter((said) => said === line)).toHaveLength(1);
+    expect(settings().review_mode).toBeNull();
+    output = [];
+    await runOnboard({ ...optionsOf({ adapters: [inSession] }), env: {} });
+    expect(output).not.toContain(line);
   });
 });
 
@@ -424,10 +456,10 @@ describe("flags", () => {
 
   test("answer only their own question on a terminal", async () => {
     await init();
-    const ask = scripted([""]);
+    const ask = scripted(["", ""]);
     await onboard({ ask, flags: { base: "main", reviewMode: "agile", role: "planner" } });
     // The checks, the shared folders and issue sync, whose end of input keeps it unset.
-    expect(ask.prompts).toEqual(["> ", "> ", "Issue sync, one of: open, all, off [open]: "]);
+    expect(ask.prompts).toEqual([PICK_CHECKS, PICK_FOLDERS, PICK_ONE]);
     expect(settings().base_branch).toBe("main");
     expect(settings().issue_sync).toBeNull();
   });
@@ -436,7 +468,7 @@ describe("flags", () => {
     await init();
     const ask = scripted([""]);
     await onboard({ ask, flags: { base: "main", reviewMode: "agile", role: "planner", issueSync: "off" } });
-    expect(ask.prompts).toEqual(["> ", "> "]);
+    expect(ask.prompts).toEqual([PICK_CHECKS, PICK_FOLDERS]);
     expect(settings().issue_sync).toBe("off");
     await expect(onboard({ flags: { issueSync: "on" } })).rejects.toThrow(SettingError);
   });

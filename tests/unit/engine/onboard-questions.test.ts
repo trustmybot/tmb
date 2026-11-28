@@ -1,0 +1,266 @@
+// Onboard's questionnaire: built once in the engine from the project's state, and the two tools
+// the planner reads it and answers it with (trustmybot/tmb#535).
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { askUserQuestion, type AskUserQuestionLayout } from "../../../src/adapters/claude-code/ask-user-question.ts";
+import { HandlerError, OPERATIONS, onboardAnswer, onboardQuestions } from "../../../src/engine/handlers/index.ts";
+import {
+  defaultAnswer,
+  ISSUE_SYNC_COSTS,
+  onboardQuestionnaire,
+  onboardRecommended,
+  openProjectStore,
+  type Question,
+  readSettings,
+  REVIEW_MODE_COSTS,
+  reviewModeChosenVia,
+  sessionQuestions,
+  SETTING_NAMES,
+  type Settings,
+  writeSetting,
+} from "../../../src/engine/index.ts";
+import type { Actor, Store } from "../../../src/engine/store/index.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const PLANNER: Actor = { kind: "agent", role: "planner", host: "test" };
+const WORKER: Actor = { kind: "agent", role: "worker", host: "test" };
+const HUMAN: Actor = { kind: "human" };
+
+let project: string;
+let store: Store;
+
+beforeEach(() => {
+  project = mkdtempSync(path.join(tmpdir(), "tmb-onboard-questions-"));
+  execFileSync("git", ["init", "-q", "-b", "trunk", project]);
+  writeFileSync(path.join(project, "Cargo.toml"), "");
+  const opened = openProjectStore(project, { create: true });
+  if (!opened.ok) throw opened.error;
+  store = opened.store;
+});
+
+afterEach(() => {
+  store.close();
+  rmSync(project, { recursive: true, force: true });
+});
+
+const context = (more: { unattended?: boolean; ui?: boolean } = {}) => ({ projectDir: project, unattended: more.unattended, questionUi: more.ui === false ? undefined : askUserQuestion });
+const questions = (settings: Settings = readSettings(store)) => onboardQuestionnaire(project, settings).questions;
+const byId = (id: string, settings?: Settings) => questions(settings).find((question) => question.id === id)!;
+
+function refusal(run: () => unknown): HandlerError {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof HandlerError) return error;
+    throw error;
+  }
+  throw new Error("expected a refusal");
+}
+
+/** Every piece of text a question shows the Human. */
+function shown(question: Question): string[] {
+  return [question.topic, question.leadIn, question.question, ...question.found, ...(question.other === null ? [] : [question.other]), ...question.options.flatMap((option) => [option.label, option.detail, option.reason ?? ""])];
+}
+
+describe("onboard's questionnaire", () => {
+  test("is one list of every question, each with a lead-in, a question, and options with the recommended one first and its reason", () => {
+    const all = questions();
+    expect(all.map((question) => question.id)).toEqual(["base_branch", "review_mode", "checks", "shared_folders", "issue_sync"]);
+    for (const question of all) {
+      expect(question.leadIn.length).toBeGreaterThan(40);
+      expect(question.question.endsWith("?")).toBe(true);
+      for (const option of question.options) expect(option.detail.length).toBeGreaterThan(10);
+    }
+    const mode = byId("review_mode");
+    expect(mode.kind).toBe("pick_one");
+    expect(mode.options.map((option) => option.value)).toEqual(["agile", "truest"]);
+    expect(mode.options[0]).toMatchObject({ recommended: true, reason: "the whole branch is still reviewed before it merges, for the fewer tokens" });
+    // The costs are the ones tmb states everywhere, as a sentence.
+    expect(mode.options.map((option) => option.detail.toLowerCase())).toEqual([`${REVIEW_MODE_COSTS.agile}.`, `${REVIEW_MODE_COSTS.truest}.`]);
+    const sync = byId("issue_sync");
+    expect(sync.options.map((option) => option.value)).toEqual(["open", "all", "off"]);
+    expect(sync.options[0]!.recommended).toBe(true);
+    expect(sync.options[0]!.reason).toBeDefined();
+    expect(sync.options[1]!.detail.toLowerCase()).toBe(`${ISSUE_SYNC_COSTS.all}.`);
+  });
+
+  test("carries the actual values tmb found: the branch git points at and the commands the project's files name", () => {
+    const base = byId("base_branch");
+    expect(base.found).toEqual(["git points at the branch trunk (the current branch, as origin names no default branch)"]);
+    expect(base.options[0]).toMatchObject({ value: "trunk", recommended: true });
+    expect(base.other).toBe("another branch's name");
+    const checks = byId("checks");
+    expect(checks.kind).toBe("pick_several");
+    expect(checks.found).toEqual(["the command `cargo test`"]);
+    expect(checks.options.map((option) => option.value)).toEqual(["cargo test", "none"]);
+    expect(checks.options[0]).toMatchObject({ recommended: true, reason: "the project already runs it" });
+    expect(checks.options[1]!.clears).toBe(true);
+    expect(defaultAnswer(checks)).toEqual(["cargo test"]);
+  });
+
+  test("on a second run puts the stored value first, marked, and Enter keeps it", () => {
+    writeSetting(store, HUMAN, "review_mode", "truest", "onboard");
+    writeSetting(store, HUMAN, "base_branch", "release");
+    writeSetting(store, HUMAN, "checks", ["make check"]);
+    writeSetting(store, HUMAN, "shared_folders", []);
+    writeSetting(store, HUMAN, "issue_sync", "off");
+    const mode = byId("review_mode");
+    expect(mode.options.map((option) => option.value)).toEqual(["truest", "agile"]);
+    expect(mode.options[0]!.stored).toBe(true);
+    // The recommendation stays, on its own option.
+    expect(mode.options[1]!.recommended).toBe(true);
+    expect(byId("base_branch").options.map((option) => [option.value, option.stored ?? false])).toEqual([["release", true], ["trunk", false]]);
+    expect(byId("issue_sync").options[0]).toMatchObject({ value: "off", stored: true });
+    const checks = byId("checks");
+    expect(checks.options.map((option) => option.value)).toEqual(["make check", "cargo test", "none"]);
+    expect(defaultAnswer(checks)).toEqual(["make check"]);
+    const folders = byId("shared_folders");
+    expect(folders.options[0]).toMatchObject({ label: "No shared folders", stored: true });
+    expect(defaultAnswer(folders)).toEqual([]);
+  });
+
+  test("a consent question recommends nothing and has no answer Enter takes", () => {
+    const hook = path.join(project, ".git", "hooks", "pre-push");
+    writeFileSync(hook, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    const consent = questions().at(-1)!;
+    expect(consent.id).toBe(`push_gate:${project}`);
+    expect(consent.kind).toBe("consent");
+    expect(consent.options.map((option) => option.value)).toEqual(["yes", "no"]);
+    expect(consent.options.some((option) => option.recommended)).toBe(false);
+    expect(defaultAnswer(consent)).toBeNull();
+    expect(consent.leadIn).toContain(hook);
+  });
+
+  test("words no question with a settings key or a term of tmb's it does not explain", () => {
+    const hook = path.join(project, ".git", "hooks", "pre-push");
+    writeFileSync(hook, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    for (const question of questions()) {
+      // The folder's own path is the Human's, not tmb's wording.
+      const text = shown(question).join("\n").replaceAll(project, "");
+      // A settings key is told from plain words by its underscore.
+      for (const key of SETTING_NAMES.filter((name) => name.includes("_"))) expect(text).not.toContain(key);
+      expect(text).not.toMatch(/\b(planner|worker|worktree|settings?|bro|onboard)\b/i);
+    }
+    // Each of tmb's own terms is said in the lead-in of the question that uses it.
+    expect(byId("review_mode").leadIn).toContain("which tmb calls the review mode");
+    expect(byId("review_mode").leadIn).toContain("splits a feature into tasks");
+    expect(byId("base_branch").leadIn).toContain("the base branch");
+    expect(byId("checks").leadIn).toStartWith("Checks are the shell commands");
+    expect(byId("shared_folders").leadIn).toContain("Shared folders are the folders");
+    expect(questions().at(-1)!.leadIn).toStartWith("tmb's push gate stops a push");
+  });
+
+  test("a session asks the review mode and issue sync; tmb recommends values for the empty settings with no card", () => {
+    const whole = onboardQuestionnaire(project, readSettings(store));
+    expect(sessionQuestions(whole).questions.map((question) => question.id)).toEqual(["review_mode", "issue_sync"]);
+    expect(onboardRecommended(whole, readSettings(store))).toEqual({ base_branch: "trunk", checks: ["cargo test"] });
+    writeSetting(store, HUMAN, "base_branch", "release");
+    writeSetting(store, HUMAN, "checks", []);
+    expect(onboardRecommended(onboardQuestionnaire(project, readSettings(store)), readSettings(store))).toEqual({});
+  });
+
+  test("in a workspace, each repo tmb works in has its own questions, named for it", () => {
+    const settings: Settings = { ...readSettings(store), repos: { api: { base_branch: "dev", checks: ["make"], review_mode: "truest" }, web: { base_branch: "main" }, old: { exempt: true } } };
+    const ids = questions(settings).map((question) => question.id);
+    expect(ids).toEqual(["review_mode", "base_branch:api", "checks:api", "shared_folders:api", "review_mode:api", "base_branch:web", "checks:web", "shared_folders:web", "review_mode:web", "issue_sync"]);
+    const own = byId("review_mode:api", settings);
+    expect(own.options.map((option) => option.value)).toEqual(["truest", "workspace", "agile"]);
+    expect(own.question).toBe("How often should changes in api be reviewed?");
+    expect(byId("base_branch:api", settings).options[0]).toMatchObject({ value: "dev", stored: true });
+    expect(onboardRecommended(onboardQuestionnaire(project, settings), settings)).toEqual({});
+  });
+});
+
+describe("onboard_questions", () => {
+  test("returns the whole questionnaire as one document, laid out for the host's question UI, with the recommended values", () => {
+    const result = onboardQuestions(store, PLANNER, {}, context());
+    const layout = result.ask as AskUserQuestionLayout;
+    expect(layout.tool).toBe("AskUserQuestion");
+    expect(layout.cards).toHaveLength(1);
+    expect(layout.cards[0]!.questions.map((question) => question.header)).toEqual(["Review mode", "Issue sync"]);
+    expect(result.recommended).toEqual({ base_branch: "trunk", checks: ["cargo test"] });
+    expect(result.no_question).toContain("Apply `recommended` with settings_set");
+    expect(result.then).toContain("onboard_answer in one call");
+    // It is one JSON document: what the tool server sends is its text.
+    expect(JSON.parse(JSON.stringify(result))).toEqual(result);
+  });
+
+  test("with no question UI, gives the questions as tmb words them, answered by id", () => {
+    const result = onboardQuestions(store, PLANNER, {}, context({ ui: false }));
+    expect((result.ask as Question[]).map((question) => question.id)).toEqual(["review_mode", "issue_sync"]);
+    expect(result.then).toContain("each under its question's id");
+  });
+
+  test("in an unattended run, gives nothing to ask", () => {
+    const result = onboardQuestions(store, PLANNER, {}, context({ unattended: true }));
+    expect(result.ask).toEqual([]);
+    expect(result.then).toContain("No one can answer in this run");
+    expect(result.recommended).toEqual({ base_branch: "trunk", checks: ["cargo test"] });
+  });
+});
+
+describe("onboard_answer", () => {
+  /** The Human's picks on the cards: each question's text with the label picked. */
+  function picks(labels: Record<string, string>): Record<string, string> {
+    const layout = onboardQuestions(store, PLANNER, {}, context()).ask as AskUserQuestionLayout;
+    const answers: Record<string, string> = {};
+    for (const question of layout.cards.flatMap((card) => card.questions)) {
+      const label = labels[question.header];
+      if (label !== undefined) answers[question.question] = question.options.find((option) => option.label.startsWith(label))!.label;
+    }
+    return answers;
+  }
+
+  test("stores every answer in one call, the review mode as the Human's through the planner", () => {
+    const result = onboardAnswer(store, PLANNER, { answers: picks({ "Review mode": "Every task", "Issue sync": "All issues" }) }, context());
+    expect(result).toEqual({ stored: ["Review mode", "Issue sync"], unchanged: [] });
+    expect(readSettings(store)).toMatchObject({ review_mode: "truest", issue_sync: "all" });
+    expect(reviewModeChosenVia(store)).toBe("planner");
+    expect(store.listSettingChanges().map((change) => change.createdBy)).toEqual([PLANNER, PLANNER]);
+    // The same answers again change nothing, and the stored ones are now the first options.
+    expect(onboardAnswer(store, PLANNER, { answers: picks({ "Review mode": "Every task" }) }, context())).toEqual({ stored: [], unchanged: ["Review mode"] });
+    const layout = onboardQuestions(store, PLANNER, {}, context()).ask as AskUserQuestionLayout;
+    expect(layout.cards[0]!.questions[0]!.options[0]!.label).toBe("Every task (truest) (stored now)");
+  });
+
+  test("takes answers by question id and option value too", () => {
+    onboardAnswer(store, PLANNER, { answers: { review_mode: "agile" } }, context());
+    onboardAnswer(store, PLANNER, { answers: { issue_sync: "off" } }, context({ ui: false }));
+    expect(readSettings(store)).toMatchObject({ review_mode: "agile", issue_sync: "off" });
+  });
+
+  test("with one bad answer, stores none of them", () => {
+    const answers = { ...picks({ "Review mode": "Once per feature" }), issue_sync: "sometimes" };
+    const refused = refusal(() => onboardAnswer(store, PLANNER, { answers }, context()));
+    expect(refused.code).toBe("invalid_input");
+    expect(refused.message).toContain('"sometimes" is not an answer');
+    expect(refused.message).toContain("Its answers are: Open issues, All issues, None.");
+    expect(refused.message).toEndWith("Nothing was stored.");
+    expect(readSettings(store)).toMatchObject({ review_mode: null, issue_sync: null });
+    expect(store.listSettingChanges()).toEqual([]);
+    // A question that is not on the cards, and a call with no answer, are refused the same way.
+    expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { "Which colour?": "blue", review_mode: "agile" } }, context())).code).toBe("invalid_input");
+    expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { base_branch: "main", review_mode: "agile" } }, context({ ui: false }))).message).toContain("is not one of the questions onboard_questions gave");
+    expect(refusal(() => onboardAnswer(store, PLANNER, { answers: {} }, context())).message).toContain("needs at least one answer");
+    expect(readSettings(store).review_mode).toBeNull();
+  });
+
+  test("in an unattended run, refuses the review mode and stores nothing", () => {
+    const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { review_mode: "agile", issue_sync: "all" } }, context({ unattended: true })));
+    expect(refused.code).toBe("refused");
+    expect(refused.message).toBe(
+      "the review mode is the Human's choice, and no one can answer in this run; the Human sets it with `tmb onboard` (`tmb onboard --review-mode <mode>`, once they type yes on their terminal)",
+    );
+    expect(readSettings(store)).toMatchObject({ review_mode: null, issue_sync: null });
+  });
+
+  test("is the planner's: another role is refused", () => {
+    expect(refusal(() => OPERATIONS.onboard_answer.run(store, WORKER, { answers: { review_mode: "agile" } }, context())).message).toContain("the worker may not set the review mode");
+    expect(readSettings(store).review_mode).toBeNull();
+  });
+});

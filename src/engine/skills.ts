@@ -3,7 +3,6 @@
 // stays short. Each host adapter writes them in its host's own format.
 import codeGraphKnowledge from "../../skills/tmb-code-graph-knowledge.md" with { type: "text" };
 import feedback from "../../skills/tmb-feedback.md" with { type: "text" };
-import onboarding from "../../skills/tmb-onboarding.md" with { type: "text" };
 import recovery from "../../skills/tmb-recovery.md" with { type: "text" };
 import spec from "../../skills/tmb-spec.md" with { type: "text" };
 import truest from "../../skills/tmb-truest.md" with { type: "text" };
@@ -30,11 +29,6 @@ function skill(name: string, description: string, text: string): Skill {
 }
 
 export const SKILLS: readonly Skill[] = [
-  skill(
-    "tmb-onboarding",
-    "For tmb's planner: when a session starts with the project's settings empty, or the Human asks to change the base branch, the checks or the review mode. How to apply the settings you recommend and ask the Human for the review mode.",
-    onboarding,
-  ),
   skill(
     "tmb-spec",
     "For tmb's planner: before each task_start. How to scope the task from tmb's code graph and write its spec: intent, files, success criteria and checks.",

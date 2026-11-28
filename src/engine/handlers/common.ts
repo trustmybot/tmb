@@ -1,6 +1,7 @@
 // What the feature and task operations share: where they run, who may call them, and the
 // states and branch names they use.
 import type { FeedbackEnv } from "../feedback/index.ts";
+import type { QuestionUi } from "../questionnaire.ts";
 import type { Actor, Role } from "../store/index.ts";
 import { HandlerError } from "./errors.ts";
 
@@ -8,7 +9,8 @@ import { HandlerError } from "./errors.ts";
 /** `unattended` is true when no one can answer in the run the call comes from. */
 /** `feedback` is the feedback program's environment, given by the door that runs the planner's tools. */
 /** `remoteIssues` writes a change to a mirrored issue on its remote; given by the door, which wires the syncer. */
-export type OperationContext = { projectDir: string; checkTimeoutMs?: number; unattended?: boolean; feedback?: FeedbackEnv; remoteIssues?: RemoteIssueWriter };
+/** `questionUi` is the host's own way to ask the Human, given by the door from the host's adapter; without it a questionnaire goes out as tmb words it. */
+export type OperationContext = { projectDir: string; checkTimeoutMs?: number; unattended?: boolean; feedback?: FeedbackEnv; remoteIssues?: RemoteIssueWriter; questionUi?: QuestionUi };
 
 /** Which remote issue a write is for: the remote repository as host/owner/name, and the issue's address there. */
 export type RemoteIssueTarget = { remote: string; url: string };

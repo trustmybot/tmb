@@ -27,6 +27,7 @@ export abstract class PrepareCommand extends ParsedCommand<SetupFlags> {
       out: runtime.out,
       colour: colourOn(runtime.ports.stdout, runtime.env),
       feedback,
+      env: runtime.env,
     };
   }
 }

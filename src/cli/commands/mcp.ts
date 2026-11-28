@@ -88,7 +88,7 @@ export class McpCommand extends ParsedCommand<McpOptions> {
     const onRecordRead = syncTrigger();
     // A change to a mirrored issue is written to its remote first, through the syncer.
     const remoteIssues = remoteIssueWriter(projectDir);
-    return serveTools({ projectDir, host, version: this.runtime.version, unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues });
+    return serveTools({ projectDir, host, version: this.runtime.version, unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, questionUi: adapter?.askHuman });
   }
 
   /** A session's front: its engine serves the tools; a session start looks for an update in the background, and the session's end may apply it. */

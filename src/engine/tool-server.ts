@@ -4,6 +4,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, type CallToolResult, ListToolsRequestSchema, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import { runningName } from "./program.ts";
+import type { QuestionUi } from "./questionnaire.ts";
 import type { FeedbackEnv } from "./feedback/index.ts";
 import type { RemoteIssueWriter } from "./handlers/common.ts";
 import { HandlerError, isOperationName, OPERATIONS } from "./handlers/index.ts";
@@ -104,6 +105,8 @@ export class ToolSession {
     private readonly onRecordRead?: RecordReadListener,
     /** Writes a change to a mirrored issue on its remote: the command line hands it the syncer's writer. */
     private readonly remoteIssues?: RemoteIssueWriter,
+    /** The host's own way to ask the Human: the command line hands it the adapter's. */
+    private readonly questionUi?: QuestionUi,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -132,7 +135,7 @@ export class ToolSession {
     try {
       const store = this.openStore();
       const actor: Actor = { kind: "agent", role: (role as string | undefined) ?? hostRole(store, this.host), host: this.host };
-      const result = await OPERATIONS[name].run(store, actor, input, { projectDir: this.projectDir, unattended: this.unattended, feedback: this.feedback, remoteIssues: this.remoteIssues });
+      const result = await OPERATIONS[name].run(store, actor, input, { projectDir: this.projectDir, unattended: this.unattended, feedback: this.feedback, remoteIssues: this.remoteIssues, questionUi: this.questionUi });
       if (name === "settings_set" && (result as { changed: string[] }).changed.includes("shared_folders")) {
         try {
           this.onSharedFolders?.(this.projectDir, sharedFoldersOf(readSettings(store), null));
@@ -182,6 +185,7 @@ export async function serveTools(options: {
   onRoles?: RolesListener;
   onRecordRead?: RecordReadListener;
   remoteIssues?: RemoteIssueWriter;
+  questionUi?: QuestionUi;
 }): Promise<void> {
   const session = new ToolSession(
     options.projectDir,
@@ -192,6 +196,7 @@ export async function serveTools(options: {
     options.onRoles,
     options.onRecordRead,
     options.remoteIssues,
+    options.questionUi,
   );
   const server = new Server({ name: SERVER_NAME, version: options.version }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listTools() }));
