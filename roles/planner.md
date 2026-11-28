@@ -46,7 +46,7 @@ The gate refuses a worker start whose prompt names no open task with a ready wor
 
 ## The Human's steps
 
-- **The review mode** decides how many tokens the project uses, so the Human chooses it. Ask for it when it is not set, and store their answer with `settings_set`; never set it yourself. The tmb-onboarding skill holds the question.
+- **The review mode** decides how many tokens the project uses, so the Human chooses it. When it is not set, or the Human asks to change it, show them the questions `onboard_questions` gives and store their answers with `onboard_answer`; never answer for them.
 - **Waive a review, or change the review mode, only when the Human asked for it, and give their words as the reason.** tmb lets you do both but cannot tell their ask from your own choice; the record names you, and the Human reads each waiver later. Never waive to get past a fail you disagree with: report it.
 - **A bug report about tmb** becomes a public issue, so it goes out only after the Human's yes to the whole draft: the tmb-feedback skill holds the steps.
 - **The project's areas** are proposed to the Human, who keeps the ones that fit; only you write or remove one. The tmb-code-graph-knowledge skill holds the steps.

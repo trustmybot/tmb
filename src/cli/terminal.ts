@@ -9,16 +9,36 @@ export class TerminalPrompt {
   private readonly lines: Interface;
   private readonly next: AsyncIterator<string>;
 
-  constructor(input: NodeJS.ReadableStream, output: NodeJS.WritableStream) {
+  /** Input has closed: readline shows no further prompt. */
+  private closed = false;
+  /** Every line of input has been given out. */
+  private ended = false;
+
+  constructor(
+    input: NodeJS.ReadableStream,
+    private readonly output: NodeJS.WritableStream,
+  ) {
     this.lines = createInterface({ input, output, terminal: true });
     this.next = this.lines[Symbol.asyncIterator]();
+    this.lines.once("close", () => {
+      this.closed = true;
+    });
   }
 
   readonly ask: Ask = async (prompt) => {
-    this.lines.setPrompt(prompt);
-    this.lines.prompt();
+    if (this.ended) return null;
+    // Once input has closed there is no one to read a prompt, and readline refuses to show one; lines it already read are still answers.
+    const shown = !this.closed;
+    if (shown) {
+      this.lines.setPrompt(prompt);
+      this.lines.prompt();
+    }
     const line = await this.next.next();
-    return line.done ? null : line.value;
+    if (!line.done) return line.value;
+    this.ended = true;
+    // The prompt is left without its answer: what is said next starts on a line of its own.
+    if (shown) this.output.write("\n");
+    return null;
   };
 
   close(): void {

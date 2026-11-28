@@ -39,6 +39,8 @@ export type SetupOptions = {
   colour?: boolean;
   /** The feedback program's environment: init's end on a terminal gives its notice once; the question is the planner's. Nothing is said unless given. */
   feedback?: FeedbackEnv;
+  /** The environment the command runs in, which tells onboard whether a host's session runs it; none unless given. */
+  env?: NodeJS.ProcessEnv;
   /** Where init looks for the tools the repo's languages miss; this machine's places unless given. */
   tools?: Pick<InstallOptions, "places">;
 };

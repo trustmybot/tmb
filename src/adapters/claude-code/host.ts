@@ -54,5 +54,21 @@ export const HOOK_TEXT_CAP = 10_000;
 /** The most each session-start text may have: below the cap, so a text tmb fits is never cut by Claude Code. */
 export const SESSION_TEXT_BUDGET = 8_000;
 
+/**
+ * Claude Code's question tool, and what one call of it takes: at most four questions, each with two
+ * to four options and a header of at most twelve characters. `sessionVariable` is the variable
+ * Claude Code sets, to 1, for every command a session runs.
+ */
+export const ASK_TOOL = {
+  name: "AskUserQuestion",
+  maxQuestions: 4,
+  minOptions: 2,
+  maxOptions: 4,
+  headerLength: 12,
+  /** An option's label is a few words; a longer one is cut. */
+  labelLength: 60,
+  sessionVariable: "CLAUDECODE",
+} as const;
+
 /** The subagent Claude Code starts when the call names no subagent_type. */
 export const DEFAULT_SUBAGENT = "general-purpose";

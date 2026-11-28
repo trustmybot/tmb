@@ -10,6 +10,7 @@ import type { InputSchema } from "./input.ts";
 import * as op from "./operations.ts";
 import * as review from "./reviews.ts";
 import * as roles from "./roles.ts";
+import * as onboard from "./onboard.ts";
 import * as settings from "./settings.ts";
 import * as task from "./tasks.ts";
 import * as truest from "./truest.ts";
@@ -204,6 +205,21 @@ const DEFINITIONS = {
     inputSchema: settings.settingsSetSchema,
     run: settings.settingsSet,
   },
+  onboard_questions: {
+    action: "record.read",
+    description:
+      "Read every question onboarding has for the Human as one document, laid out for your host's question UI: the review mode and issue sync, each with its options, the recommended one first, and the stored answer first once there is one. " +
+      "It also gives tmb's values for the empty settings that have no question. Use it when a session starts with the review mode not set, and when the Human asks to change one of these answers; then onboard_answer.",
+    inputSchema: onboard.onboardQuestionsSchema,
+    run: onboard.onboardQuestions,
+  },
+  onboard_answer: {
+    action: () => onboard.ONBOARD_ANSWER_ACTIONS,
+    description:
+      "Store the Human's answers to onboard_questions' questions, all in one call: every answer is checked first, and when one is not an answer its question takes, nothing is stored. Only answers the Human gave; never your own. For the planner.",
+    inputSchema: onboard.onboardAnswerSchema,
+    run: onboard.onboardAnswer,
+  },
   role_list: {
     action: "record.read",
     description:
@@ -347,6 +363,7 @@ export * from "./features.ts";
 export * from "./feedback.ts";
 export * from "./graph.ts";
 export * from "./marks.ts";
+export * from "./onboard.ts";
 export { type PushOutcome, type PushResult } from "./fold.ts";
 export * from "./operations.ts";
 export * from "./reviews.ts";

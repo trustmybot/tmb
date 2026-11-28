@@ -41,7 +41,7 @@ flowchart LR
     L --> P["The skill carries the procedure"]
 ```
 
-- **Example 1.** A session starts in a project whose settings are empty. The planner loads the onboarding skill.
+- **Example 1.** The planner is about to start a task. It loads the spec skill.
 - **Example 2.** A check fails at a task's close. The planner loads the recovery skill.
 - **Edge case.** No trigger fires. The role works from its prompt alone.
 
@@ -51,7 +51,6 @@ The procedures tmb's skills hold:
 
 | Procedure | Loaded by | When |
 |---|---|---|
-| Onboarding: the base branch, the checks, the review mode question, the project's areas | Planner | A session starts in a project whose settings are empty (flow 2.1) |
 | Writing a spec and scoping it from the code graph | Planner | Before each code task (flow 3.1) |
 | The code graph's areas and concepts | Planner | It adds, changes or removes an area or a concept (flow 2.2) |
 | Retry and escalation | Planner | A check fails at close, a review fails, a fold or rebase conflicts, or a run never ended ([3_TASKS.md](3_TASKS.md#retry-and-escalation)) |

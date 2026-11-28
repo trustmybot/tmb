@@ -217,12 +217,13 @@ describe("empty settings", () => {
     expect(text).toContain("work out the base branch and checks you recommend");
     expect(text).toContain("The review mode is the Human's choice");
     expect(text).toContain("do not set it yourself");
-    // trustmybot/tmb#162: init asks nothing, so the planner asks among its onboarding questions.
-    expect(text).toContain("Ask the Human for it among your onboarding questions, with your host's question tool, such as AskUserQuestion: one option per mode with what it costs, agile marked as recommended.");
+    // trustmybot/tmb#162: init asks nothing, so the planner asks, with the questionnaire tmb words and its host lays out.
+    expect(text).toContain("Show the Human the questions onboard_questions gives, and store their answers with onboard_answer. task_start is refused until it is set.");
+    expect(text).toContain("onboard_questions gives tmb's values for them, and says how to name the shared folders.");
     expect(text.indexOf(OPEN_WORK_HEADING)).toBeLessThan(text.indexOf(EMPTY_SETTINGS_HEADING));
     // Issue sync is the Human's too, asked in the same questions with what each choice costs.
     expect(text).toContain("Issue sync is the Human's choice too, as a big repo with thousands of closed issues takes longer to bring in and makes a bigger record: do not set it yourself.");
-    expect(text).toContain("one option per choice with what it costs, open marked as the default");
+    expect(text).toContain("onboard_questions asks it too; until it is answered it reads as open.");
     expect(text).toContain("- issue sync: open (only the issues open on the remote, and those that close later; fast, and a small record), or all (");
   });
 

@@ -26,6 +26,8 @@ const TOOLS = [
   "history",
   "settings_get",
   "settings_set",
+  "onboard_questions",
+  "onboard_answer",
   "role_list",
   "role_change",
   "role_create",

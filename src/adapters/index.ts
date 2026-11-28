@@ -29,5 +29,5 @@ export {
   type MigrationResult,
   type WorkspaceMigration,
 } from "./claude-code/migrate-plugin.ts";
-export type { HookRun, HostAdapter, HostDetection, HostLimits, SessionTextLimit } from "./host-adapter.ts";
+export type { AskHuman, HookRun, HostAdapter, HostDetection, HostLimits, SessionTextLimit } from "./host-adapter.ts";
 export { HostRegistry } from "./registry.ts";

@@ -368,7 +368,7 @@ export function noReviewMode(): string {
   const name = runningName();
   return (
     "no review mode is chosen, and it is the Human's choice, as it decides how many tokens the project uses. " +
-    "Ask the Human which mode they choose (agile or truest) and set their answer with settings_set; " +
+    "Ask the Human with the questions onboard_questions gives, and store their answers with onboard_answer; " +
     `with no one to ask, the Human runs \`${name} onboard\` first (\`${name} onboard --review-mode <mode>\` sets it once they type yes on their terminal)`
   );
 }

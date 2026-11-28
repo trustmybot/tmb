@@ -3,7 +3,8 @@
 import { type ModelUsage, projectSubagentRoles, SKILLS, type SubagentRole, TMB_EVENT_TYPES } from "../../engine/index.ts";
 import { detectProgram } from "../common/detect.ts";
 import { keptRecordLine, listed, setUpRecord, shown } from "../common/record.ts";
-import type { HookRun, HostAdapter, HostDetection, HostLimits, SessionTextLimit } from "../host-adapter.ts";
+import type { AskHuman, HookRun, HostAdapter, HostDetection, HostLimits, SessionTextLimit } from "../host-adapter.ts";
+import { askUserQuestion, inSession } from "./ask-user-question.ts";
 import { HookTranslator } from "./hook.ts";
 import { HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, RECONNECT_TOOL_SERVER, SESSION_TEXT_BUDGET } from "./host.ts";
 import { McpJsonFile } from "./mcp-json.ts";
@@ -50,6 +51,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
     events: TMB_EVENT_TYPES,
   };
   readonly sessionText: SessionTextLimit = { cap: HOOK_TEXT_CAP, budget: SESSION_TEXT_BUDGET };
+  readonly askHuman: AskHuman = { ...askUserQuestion, inSession };
 
   constructor(readonly parts: ClaudeCodeParts = defaultParts()) {}
 

@@ -1,6 +1,6 @@
 // What the command line asks of a host, whichever it is. An adapter implements this and keeps its
 // host's files, formats and numbers to itself: nothing outside src/adapters names them.
-import type { FeedbackEnv, ModelUsage, SubagentRole, TmbEventType } from "../engine/index.ts";
+import type { FeedbackEnv, ModelUsage, QuestionUi, SubagentRole, TmbEventType } from "../engine/index.ts";
 
 /** Whether the host is installed on this machine, and its version when it says. */
 export type HostDetection = { readonly installed: boolean; readonly version?: string };
@@ -42,6 +42,15 @@ export type HookRun = {
   doctor?: (projectDir: string) => string | null;
 };
 
+/**
+ * "Ask the Human": the host's own question UI. It lays a whole questionnaire out as the UI takes
+ * it, reads the UI's answers back, and tells whether this tmb runs inside one of the host's sessions.
+ */
+export type AskHuman = QuestionUi & {
+  /** Whether the environment is that of a command one of the host's sessions runs. */
+  inSession(env: NodeJS.ProcessEnv): boolean;
+};
+
 /** What every host adapter gives the command line. */
 export interface HostAdapter {
   /** The host's id: what `--host` takes and what the record stores as the project's host. */
@@ -66,6 +75,8 @@ export interface HostAdapter {
    * role no longer listed, as setup does; returns what changed, one line each.
    */
   writeRoles?(projectDir: string, roles: readonly SubagentRole[]): string[];
+  /** The host's question UI; absent when it has none, and a questionnaire then goes out as tmb words it. */
+  readonly askHuman?: AskHuman;
   /** Undoes exactly what init added; returns what changed, one line each. */
   remove(projectDir: string): string[];
   /**

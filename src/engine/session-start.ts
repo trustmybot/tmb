@@ -17,7 +17,7 @@ import { takeOutsideChanges } from "./outside-changes.ts";
 import { openProjectStore } from "./project.ts";
 import { refreshPullRequestStates } from "./pull-request-state.ts";
 import { repoDirOf, workspaceRepos } from "./repos.ts";
-import { DEFAULT_ISSUE_SYNC, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, readSettings, RECOMMENDED_REVIEW_MODE, REVIEW_MODE_COSTS, type RepoPolicies, type RepoPolicy, type ReviewMode } from "./settings.ts";
+import { DEFAULT_ISSUE_SYNC, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, readSettings, REVIEW_MODE_COSTS, type RepoPolicies, type RepoPolicy, type ReviewMode } from "./settings.ts";
 import { type Actor, type Store, type Task, clip } from "./store/index.ts";
 
 export const OPEN_WORK_HEADING = "## Open work in the record";
@@ -152,9 +152,9 @@ const SETTING_LABELS = { base_branch: "base branch", review_mode: "review mode",
 /**
  * When the project's settings are empty, as `tmb init` leaves them, the planner onboards the
  * project itself: it applies the base branch and checks it recommends and shows them. The review
- * mode is the Human's choice: init asks nothing, so the planner asks for it among its onboarding
- * questions, and with no one to ask leaves it unset, so task_start is refused. Issue sync is the
- * Human's too, asked among the same questions; unset, it reads as open. Empty when all are set.
+ * mode is the Human's choice: init asks nothing, so the planner asks for it with onboard's
+ * questionnaire, and with no one to ask leaves it unset, so task_start is refused. Issue sync is the
+ * Human's too, asked in the same questionnaire; unset, it reads as open. Empty when all are set.
  */
 function emptySettingsSection(store: Store, projectDir: string, unattended: boolean): string {
   const settings = readSettings(store);
@@ -174,7 +174,7 @@ function emptySettingsSection(store: Store, projectDir: string, unattended: bool
   const parts: string[] = [];
   if (others.length > 0) {
     parts.push(
-      `Before other work, work out the ${others.map((name) => SETTING_LABELS[name]).join(" and ")} you recommend for this project, reading what you need of it, and apply them with settings_set.`,
+      `Before other work, work out the ${others.map((name) => SETTING_LABELS[name]).join(" and ")} you recommend for this project, reading what you need of it, and apply them with settings_set. onboard_questions gives tmb's values for them, and says how to name the shared folders.`,
       unattended
         ? "Name each value you applied in your answer."
         : `Then show the Human what you applied, and remind them that \`${runningName()} onboard\` can be run again at any time to change the settings, and that you can change a value when they ask.`,
@@ -186,8 +186,7 @@ function emptySettingsSection(store: Store, projectDir: string, unattended: bool
         ? "The review mode is the Human's choice, as it decides how many tokens the project uses, and no one can answer in this run: do not set it. " +
             `task_start is refused until the Human runs \`${runningName()} onboard\`; say so in your answer.`
         : "The review mode is the Human's choice, as it decides how many tokens the project uses: do not set it yourself. " +
-            `Ask the Human for it among your onboarding questions, with your host's question tool, such as AskUserQuestion: one option per mode with what it costs, ${RECOMMENDED_REVIEW_MODE} marked as recommended. ` +
-            "Set their answer with settings_set. task_start is refused until it is set.",
+            "Show the Human the questions onboard_questions gives, and store their answers with onboard_answer. task_start is refused until it is set.",
     );
   }
   if (settings.issue_sync === null) {
@@ -195,7 +194,7 @@ function emptySettingsSection(store: Store, projectDir: string, unattended: bool
       unattended
         ? `Issue sync is the Human's choice too: leave it unset, and it reads as ${DEFAULT_ISSUE_SYNC}.`
         : "Issue sync is the Human's choice too, as a big repo with thousands of closed issues takes longer to bring in and makes a bigger record: do not set it yourself. " +
-            `Ask for it in the same questions: one option per choice with what it costs, ${DEFAULT_ISSUE_SYNC} marked as the default. Set their answer with settings_set; until then it reads as ${DEFAULT_ISSUE_SYNC}.`,
+            `onboard_questions asks it too; until it is answered it reads as ${DEFAULT_ISSUE_SYNC}.`,
     );
   }
   return `\n\n${EMPTY_SETTINGS_HEADING}\n\nNot set yet: ${empty.map((name) => SETTING_LABELS[name]).join(", ")}. ${parts.join(" ")}\n\nWhat tmb found in the project:\n\n${found.map((line) => `- ${line}`).join("\n")}`;

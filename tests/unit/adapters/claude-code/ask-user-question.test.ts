@@ -1,0 +1,133 @@
+// "Ask the Human" on Claude Code: a questionnaire laid out as AskUserQuestion cards, within the
+// tool's limits, and the tool's answers read back by question (trustmybot/tmb#535).
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { askUserQuestion, type AskUserQuestionLayout, inSession } from "../../../../src/adapters/claude-code/ask-user-question.ts";
+import { ClaudeCodeAdapter } from "../../../../src/adapters/claude-code/index.ts";
+import { AnswerError, type Question, type Questionnaire, type QuestionOption } from "../../../../src/engine/index.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const option = (value: string, more: Partial<QuestionOption> = {}): QuestionOption => ({ value, label: `Label ${value}`, detail: `What ${value} gives and costs.`, ...more });
+
+function question(id: string, more: Partial<Question> = {}): Question {
+  return {
+    id,
+    topic: `Topic ${id}`,
+    leadIn: `What tmb does about ${id}.`,
+    question: `Which ${id}?`,
+    kind: "pick_one",
+    options: [option("a", { recommended: true, reason: "it is the usual one" }), option("b")],
+    found: [],
+    other: null,
+    humanOnly: false,
+    asked: "everywhere",
+    ...more,
+  };
+}
+
+/** Six questions: more than one card holds, with one of six options to pick several of and one of five to pick one of. */
+const LONG: Questionnaire = {
+  name: "test",
+  questions: [
+    question("one", { found: ["the branch main", "the branch dev"] }),
+    question("two", { topic: "A topic far longer than twelve characters" }),
+    question("several", { kind: "pick_several", topic: "Checks", options: ["a", "b", "c", "d", "e", "f"].map((value) => option(value)), other: "another command" }),
+    question("five", { topic: "Branch", options: ["a", "b", "c", "d", "e"].map((value) => option(value)) }),
+    question("stored", { options: [option("b", { stored: true }), option("a", { recommended: true, reason: "it is the usual one" })] }),
+    question("lone", { options: [option("a")] }),
+    question("typed", { options: [], other: "a name" }),
+  ],
+};
+
+const layout = () => askUserQuestion.layOut(LONG) as AskUserQuestionLayout;
+const cardQuestions = () => layout().cards.flatMap((card) => card.questions);
+const textOf = (header: string) => cardQuestions().find((card) => card.header === header)!.question;
+
+describe("laying a questionnaire out for AskUserQuestion", () => {
+  test("splits it into cards of at most four questions, each with two to four options and a header of at most twelve characters", () => {
+    const { tool, cards } = layout();
+    expect(tool).toBe("AskUserQuestion");
+    expect(cards.length).toBeGreaterThan(1);
+    for (const card of cards) {
+      expect(card.questions.length).toBeGreaterThanOrEqual(1);
+      expect(card.questions.length).toBeLessThanOrEqual(4);
+      for (const asked of card.questions) {
+        expect(asked.header.length).toBeLessThanOrEqual(12);
+        expect(asked.options.length).toBeGreaterThanOrEqual(2);
+        expect(asked.options.length).toBeLessThanOrEqual(4);
+      }
+    }
+    // Eight card questions: the six-option one is two, the five-option one is two, and the one with no option has no card.
+    expect(cards.map((card) => card.questions.length)).toEqual([4, 4]);
+    const texts = cardQuestions().map((asked) => asked.question);
+    expect(new Set(texts).size).toBe(texts.length);
+  });
+
+  test("a question's text is the lead-in, what tmb found, then the question; the recommended option is marked with its reason", () => {
+    const first = cardQuestions()[0]!;
+    expect(first.question).toBe("What tmb does about one. tmb found: the branch main; the branch dev. Which one?");
+    expect(first.header).toBe("Topic one");
+    expect(first.multiSelect).toBe(false);
+    expect(first.options).toEqual([
+      { label: "Label a (Recommended)", description: "What a gives and costs. Recommended because it is the usual one." },
+      { label: "Label b", description: "What b gives and costs." },
+    ]);
+    expect(cardQuestions()[1]!.header).toBe("A topic far…");
+    expect(textOf("Topic stored")).toContain("Which stored?");
+    expect(cardQuestions().find((asked) => asked.header === "Topic stored")!.options.map((asked) => asked.label)).toEqual(["Label b (stored now)", "Label a (Recommended)"]);
+  });
+
+  test("a question with more options than a card question holds becomes numbered parts", () => {
+    const several = cardQuestions().filter((asked) => asked.header.startsWith("Checks"));
+    expect(several.map((asked) => asked.header)).toEqual(["Checks 1/2", "Checks 2/2"]);
+    expect(several.map((asked) => asked.options.map((each) => each.label))).toEqual([["Label a", "Label b", "Label c", "Label d"], ["Label e", "Label f"]]);
+    expect(several.every((asked) => asked.multiSelect)).toBe(true);
+    expect(several[0]!.question).toContain("Pick Other to type another command.");
+    expect(several[0]!.question).toEndWith("(Part 1 of 2: the options do not fit one card.)");
+    // A pick-one question's parts each offer "None of these", as its answer is in one part only.
+    const five = cardQuestions().filter((asked) => asked.header.startsWith("Branch"));
+    expect(five.map((asked) => asked.options.map((each) => each.label))).toEqual([["Label a", "Label b", "Label c", "None of these"], ["Label d", "Label e", "None of these"]]);
+    // One option alone gets "None of these" beside it; no option at all is asked in a message.
+    expect(cardQuestions().find((asked) => asked.header === "Topic lone")!.options.map((each) => each.label)).toEqual(["Label a", "None of these"]);
+    expect(layout().in_a_message).toEqual([{ question: "What tmb does about typed. Which typed? Pick Other to type a name." }]);
+  });
+});
+
+describe("reading AskUserQuestion's answers", () => {
+  test("gives each answer by question id, a label as its option's value", () => {
+    const answers = askUserQuestion.readAnswers(LONG, {
+      [textOf("Topic one")]: "Label a (Recommended)",
+      [textOf("Topic stored")]: "label b (stored now)",
+      [layout().in_a_message[0]!.question]: "something typed",
+    });
+    expect(answers).toEqual({ one: "a", stored: "b", typed: "something typed" });
+  });
+
+  test("joins the parts of a split question, and takes the tool's comma list and typed text", () => {
+    const answers = askUserQuestion.readAnswers(LONG, {
+      [textOf("Checks 1/2")]: "Label a, Label c",
+      [textOf("Checks 2/2")]: ["Label f", "make lint"],
+      [textOf("Branch 1/2")]: "None of these",
+      [textOf("Branch 2/2")]: "Label e",
+    });
+    expect(answers).toEqual({ several: ["a", "c", "f", "make lint"], five: "e" });
+    // "None of these" in every part is no answer: what is stored stays.
+    expect(askUserQuestion.readAnswers(LONG, { [textOf("Branch 1/2")]: "None of these", [textOf("Topic lone")]: "None of these" })).toEqual({});
+  });
+
+  test("refuses a question that is not on the cards, and two answers to a pick-one question", () => {
+    expect(() => askUserQuestion.readAnswers(LONG, { "Which colour?": "blue" })).toThrow(AnswerError);
+    expect(() => askUserQuestion.readAnswers(LONG, { [textOf("Branch 1/2")]: "Label a", [textOf("Branch 2/2")]: "Label e" })).toThrow("the question takes one answer");
+    expect(() => askUserQuestion.readAnswers(LONG, { [textOf("Topic one")]: 3 })).toThrow(AnswerError);
+  });
+});
+
+describe("the adapter's ask-the-Human part", () => {
+  test("is the adapter's own, and tells a Claude Code session by the variable it sets", () => {
+    const adapter = new ClaudeCodeAdapter();
+    expect((adapter.askHuman.layOut(LONG) as AskUserQuestionLayout).cards).toEqual(layout().cards);
+    expect(adapter.askHuman.inSession({ CLAUDECODE: "1" })).toBe(true);
+    expect(inSession({})).toBe(false);
+  });
+});

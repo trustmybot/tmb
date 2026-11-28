@@ -1,0 +1,148 @@
+// "Ask the Human" on Claude Code: a questionnaire laid out as the cards its AskUserQuestion tool
+// takes, and that tool's answers read back by question. The tool's limits live in host.ts.
+import { AnswerError, type Answers, foundSentence, type Question, type Questionnaire, type QuestionOption, type QuestionUi } from "../../engine/index.ts";
+import { ASK_TOOL } from "./host.ts";
+
+/** One option of a card's question, as AskUserQuestion takes it. */
+export type CardOption = { label: string; description: string };
+/** One question of a card, as AskUserQuestion takes it. */
+export type CardQuestion = { question: string; header: string; multiSelect: boolean; options: CardOption[] };
+/** One AskUserQuestion call. */
+export type Card = { questions: CardQuestion[] };
+/** A whole questionnaire for Claude Code: the cards in order, and the questions no card can hold. */
+export type AskUserQuestionLayout = {
+  tool: string;
+  how: string;
+  cards: Card[];
+  /** Questions with no option to offer: asked in a plain message, each answered with what the Human types. */
+  in_a_message: { question: string }[];
+};
+
+/** The option a part of a split question adds, for an answer that is in another part or not on the card. */
+const NOT_HERE = "None of these";
+
+/** A card question with what its labels mean in the questionnaire. */
+type Part = { id: string; card: CardQuestion; values: Map<string, string> };
+
+function clip(text: string, length: number): string {
+  return text.length <= length ? text : `${text.slice(0, length - 1).trimEnd()}…`;
+}
+
+function labelOf(option: QuestionOption): string {
+  const mark = option.stored && option.recommended ? " (stored now, recommended)" : option.stored ? " (stored now)" : option.recommended ? " (Recommended)" : "";
+  return `${clip(option.label, ASK_TOOL.labelLength - mark.length)}${mark}`;
+}
+
+function descriptionOf(option: QuestionOption): string {
+  return option.reason === undefined ? option.detail : `${option.detail} Recommended because ${option.reason}.`;
+}
+
+function header(topic: string, part: number, parts: number): string {
+  if (parts === 1) return clip(topic, ASK_TOOL.headerLength);
+  const count = ` ${part}/${parts}`;
+  return `${clip(topic, ASK_TOOL.headerLength - count.length)}${count}`;
+}
+
+/** The question as one text: what tmb does here, what it found, then the decision. */
+function textOf(question: Question, part: number, parts: number): string {
+  const text = [question.leadIn, foundSentence(question), question.question].filter((piece) => piece !== "").join(" ");
+  const typed = question.other === null ? "" : ` Pick Other to type ${question.other}.`;
+  return parts === 1 ? `${text}${typed}` : `${text}${typed} (Part ${part} of ${parts}: the options do not fit one card.)`;
+}
+
+/** A question as card questions: one, or several when it has more options than a card question holds. */
+function partsOf(question: Question): Part[] {
+  const { maxOptions, minOptions } = ASK_TOOL;
+  // A part of a split pick-one question, and a question with one option, carries the "none of these" option.
+  const split = question.options.length > maxOptions;
+  const padded = (split && question.kind !== "pick_several") || question.options.length < minOptions;
+  const size = padded ? maxOptions - 1 : maxOptions;
+  const groups: QuestionOption[][] = [];
+  for (let at = 0; at < question.options.length; at += size) groups.push(question.options.slice(at, at + size));
+  return groups.map((group, at) => {
+    const values = new Map<string, string>();
+    const options = group.map((option) => {
+      const label = labelOf(option);
+      values.set(label.toLowerCase(), option.value);
+      return { label, description: descriptionOf(option) };
+    });
+    if (padded) options.push({ label: NOT_HERE, description: split ? "The answer is in another part of this question, or is not listed." : "Leave this as it is." });
+    return {
+      id: question.id,
+      card: { question: textOf(question, at + 1, groups.length), header: header(question.topic, at + 1, groups.length), multiSelect: question.kind === "pick_several", options },
+      values,
+    };
+  });
+}
+
+function layOutParts(questionnaire: Questionnaire): { parts: Part[]; typed: { id: string; question: string }[] } {
+  const parts: Part[] = [];
+  const typed: { id: string; question: string }[] = [];
+  for (const question of questionnaire.questions) {
+    if (question.options.length === 0) typed.push({ id: question.id, question: textOf(question, 1, 1) });
+    else parts.push(...partsOf(question));
+  }
+  return { parts, typed };
+}
+
+/** What the Human picked in one card question: the labels, as the tool gives them or as a list. */
+function picked(part: Part, given: unknown): string[] {
+  const texts = Array.isArray(given) ? given : [given];
+  return texts.flatMap((text) => {
+    if (typeof text !== "string") throw new AnswerError(`${part.card.header}: an answer is the label the Human picked or the text they typed, got ${JSON.stringify(text)}`);
+    const known = (label: string) => part.values.has(label.trim().toLowerCase()) || label.trim().toLowerCase() === NOT_HERE.toLowerCase();
+    // The tool joins the labels picked in a pick-several question with commas.
+    const labels = text.split(",");
+    return part.card.multiSelect && !known(text) && labels.every(known) ? labels : [text];
+  });
+}
+
+export const askUserQuestion: QuestionUi = {
+  layOut(questionnaire: Questionnaire): AskUserQuestionLayout {
+    const { parts, typed } = layOutParts(questionnaire);
+    const cards: Card[] = [];
+    for (let at = 0; at < parts.length; at += ASK_TOOL.maxQuestions) cards.push({ questions: parts.slice(at, at + ASK_TOOL.maxQuestions).map((part) => part.card) });
+    return {
+      tool: ASK_TOOL.name,
+      how: `Call ${ASK_TOOL.name} once per card, in order, with the card's questions exactly as they are. Its answers come back by question text.`,
+      cards,
+      in_a_message: typed.map(({ question }) => ({ question })),
+    };
+  },
+
+  readAnswers(questionnaire: Questionnaire, given: Record<string, unknown>): Answers {
+    const { parts, typed } = layOutParts(questionnaire);
+    const kinds = new Map(questionnaire.questions.map((question) => [question.id, question.kind]));
+    const lists = new Map<string, string[]>();
+    for (const [key, answer] of Object.entries(given)) {
+      const part = parts.find((candidate) => candidate.card.question === key);
+      if (part !== undefined) {
+        const values = picked(part, answer)
+          .filter((label) => label.trim().toLowerCase() !== NOT_HERE.toLowerCase())
+          .map((label) => part.values.get(label.trim().toLowerCase()) ?? label.trim());
+        lists.set(part.id, [...(lists.get(part.id) ?? []), ...values]);
+        continue;
+      }
+      const id = typed.find((candidate) => candidate.question === key)?.id ?? (kinds.has(key) ? key : undefined);
+      if (id === undefined) throw new AnswerError(`${JSON.stringify(clip(key, 80))} is not the text of a question on the cards; pass each answer under its question's text, exactly as the card had it.`);
+      const texts = Array.isArray(answer) ? answer : [answer];
+      lists.set(id, [...(lists.get(id) ?? []), ...texts.map((text) => (typeof text === "string" ? text : JSON.stringify(text)))]);
+    }
+    const answers: Answers = {};
+    for (const [id, values] of lists) {
+      if (kinds.get(id) === "pick_several") {
+        if (values.length > 0) answers[id] = values;
+      } else if (values.length > 1) {
+        throw new AnswerError(`${id}: the question takes one answer, got ${values.map((value) => JSON.stringify(value)).join(" and ")}`);
+      } else if (values.length === 1) {
+        answers[id] = values[0]!;
+      }
+    }
+    return answers;
+  },
+};
+
+/** Whether this tmb runs inside a Claude Code session: Claude Code sets the variable for every command it runs. */
+export function inSession(env: NodeJS.ProcessEnv): boolean {
+  return env[ASK_TOOL.sessionVariable] === "1";
+}
