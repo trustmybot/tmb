@@ -116,7 +116,7 @@ export function bodyTerms(text: string): string {
 
 function moduleDoc(comment: 'hash' | 'slash', src: string): string {
   const out: string[] = [];
-  const marker = comment === 'hash' ? /^\s*(?:#|--)\s?(.*)$/ : /^\s*(?:\/\/|\/\*\*?|\*)\s?(.*?)(\*\/)?$/;
+  const marker = comment === 'hash' ? /^\s*(?:#|--)\s?(.*)$/ : /^\s*(?:\/\/[/!]?|\/\*[*!]?|\*)\s?(.*?)(\*\/)?$/;
   for (const l of src.split('\n')) {
     if (/^#!/.test(l)) continue;
     const m = l.match(marker);
