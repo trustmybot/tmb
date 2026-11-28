@@ -3,11 +3,17 @@
 // covers the whole story with real builds.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
+import { CommandLine } from "../../../src/cli/command-line.ts";
+import { pinnedVersionLine } from "../../../src/cli/hand-over.ts";
+import type { CommandTable } from "../../../src/cli/registry.ts";
+import { type ProcessPorts, Runtime } from "../../../src/cli/runtime.ts";
 import { Updater } from "../../../src/cli/updater.ts";
+import { type Actor, openProjectStore, projectDbPath, SCHEMA_VERSION, version, versionLine } from "../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -38,9 +44,28 @@ function liveProcess(): number {
   return alive.pid!;
 }
 
+const HUMAN: Actor = { kind: "human" };
+
+/** Opens a task in the project's record, making the record; returns a function that closes the task. */
+function openTask(project: string): () => void {
+  mkdirSync(project, { recursive: true });
+  const opened = openProjectStore(project, { create: true });
+  if (!opened.ok) throw opened.error;
+  const issueId = opened.store.createIssue(HUMAN, { title: "Work in progress" });
+  const taskId = opened.store.appendTask(HUMAN, { issueId, title: "A task in the middle", state: "open" });
+  opened.store.close();
+  return () => {
+    const again = openProjectStore(project, { create: false });
+    if (!again.ok) throw again.error;
+    again.store.updateTask(HUMAN, taskId, { state: "closed" });
+    again.store.close();
+  };
+}
+
 describe("a running session pins its project (trustmybot/tmb#159)", () => {
   test("a session on another build pins its project; a session on this build, or one that ended, does not", async () => {
     const project = path.join(scratch, "a");
+    openTask(project);
     const old = updater("0.1.0-dev.1");
     const pid = liveProcess();
     old.startSession(project, pid);
@@ -61,6 +86,7 @@ describe("a running session pins its project (trustmybot/tmb#159)", () => {
 
   test("once one session of a project is on the installed build, the others no longer pin it", () => {
     const project = path.join(scratch, "a");
+    openTask(project);
     const old = updater("0.1.0-dev.1");
     const lagging = liveProcess();
     old.startSession(project, lagging);
@@ -87,10 +113,99 @@ describe("a running session pins its project (trustmybot/tmb#159)", () => {
     const installed = updater("0.1.0-dev.2");
     const pid = liveProcess();
     installed.startSession(path.join(scratch, "a"), pid, { build: "0.1.0-dev.1" });
-    expect(installed.waiting("0.1.0-dev.2").map((entry) => entry.reason)).toEqual(["it moves at its next tool call"]);
+    expect(installed.waiting("0.1.0-dev.2").map((entry) => entry.reason)).toEqual(["it moves at its next tool call; no task is open there, so commands typed there already run 0.1.0-dev.2"]);
+    const close = openTask(path.join(scratch, "a"));
+    expect(installed.waiting("0.1.0-dev.2").map((entry) => entry.reason)).toEqual(["a task is open there; it moves once the task closes"]);
+    close();
     installed.updateSession(pid, { moveError: "no answer to initialize within 30s" });
     expect(installed.waiting("0.1.0-dev.2").map((entry) => entry.reason)).toEqual(["it could not move: no answer to initialize within 30s"]);
     expect(installed.waiting("0.1.0-dev.1")).toEqual([]);
+  });
+});
+
+describe("a project with no open task is not pinned", () => {
+  test("lagging sessions pin their project only while a task is open there", () => {
+    const project = path.join(scratch, "a");
+    const close = openTask(project);
+    updater("0.1.0-dev.1").startSession(project, liveProcess());
+    const installed = updater("0.1.0-dev.2");
+    expect(installed.pinOf(project)).toBe("0.1.0-dev.1");
+    close();
+    expect(installed.pinOf(project)).toBeNull();
+  });
+
+  test("a project with no record is not pinned", () => {
+    const project = path.join(scratch, "a");
+    updater("0.1.0-dev.1").startSession(project, liveProcess());
+    expect(updater("0.1.0-dev.2").pinOf(project)).toBeNull();
+  });
+
+  test("a record that cannot say keeps the pin: one that is not a database, or one a newer tmb made", () => {
+    const project = path.join(scratch, "a");
+    const close = openTask(project);
+    close();
+    updater("0.1.0-dev.1").startSession(project, liveProcess());
+    const installed = updater("0.1.0-dev.2");
+    expect(installed.pinOf(project)).toBeNull();
+    const db = new Database(projectDbPath(project));
+    db.run(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
+    db.close();
+    expect(installed.pinOf(project)).toBe("0.1.0-dev.1");
+    for (const suffix of ["", "-wal", "-shm"]) rmSync(projectDbPath(project) + suffix, { force: true });
+    writeFileSync(projectDbPath(project), "not a database");
+    expect(installed.pinOf(project)).toBe("0.1.0-dev.1");
+  });
+
+  test("asking never makes or upgrades a record", () => {
+    const project = path.join(scratch, "a");
+    openTask(project);
+    const db = new Database(projectDbPath(project));
+    db.run(`PRAGMA user_version = ${SCHEMA_VERSION - 1}`);
+    db.close();
+    updater("0.1.0-dev.1").startSession(project, liveProcess());
+    const installed = updater("0.1.0-dev.2");
+    expect(installed.pinOf(project)).toBe("0.1.0-dev.1");
+    const after = new Database(projectDbPath(project), { readonly: true });
+    expect((after.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(SCHEMA_VERSION - 1);
+    after.close();
+    const bare = path.join(scratch, "b");
+    updater("0.1.0-dev.1").startSession(bare, process.ppid);
+    expect(installed.pinOf(bare)).toBeNull();
+    expect(existsSync(path.dirname(projectDbPath(bare)))).toBe(false);
+  });
+});
+
+describe("tmb --version in a project", () => {
+  /** Runs `tmb --version` as the installed build in `project`, with a kept build standing in for the old one; what it printed itself. */
+  async function versionOutput(project: string): Promise<string> {
+    const stateDir = path.join(scratch, "state");
+    const target = path.join(scratch, "bin", "tmb-dev");
+    const env = { TMB_UPDATE_FILE: target, TMB_STATE_DIR: stateDir, PATH: process.env.PATH };
+    let printed = "";
+    const stream = { write: (text: string) => ((printed += text), true), isTTY: false };
+    const ports = { env, stdout: stream, stderr: stream, cwd: () => project, main: "/src/main.ts", pid: process.pid, ppid: process.ppid, platform: process.platform, execPath: process.execPath } as unknown as ProcessPorts;
+    const runtime = new Runtime(ports);
+    const kept = runtime.updater().keptFile("0.1.0-dev.1");
+    mkdirSync(path.dirname(kept), { recursive: true });
+    writeFileSync(kept, "#!/bin/sh\nexit 0\n");
+    chmodSync(kept, 0o755);
+    const table = { get: () => undefined, help: {} } as unknown as CommandTable;
+    expect(await new CommandLine(runtime, table).run(["--version"])).toBe(0);
+    return printed;
+  }
+
+  test.skipIf(process.platform === "win32")("pinned, it names the installed build and why the project waits; not pinned, it prints its own line alone", async () => {
+    const project = path.join(scratch, "a");
+    const close = openTask(project);
+    updater("0.1.0-dev.1").startSession(project, liveProcess());
+    // The kept build prints its own line; the installed one adds the reason below it.
+    expect(await versionOutput(project)).toBe(`tmb-dev ${version} is installed; this project stays on 0.1.0-dev.1 while a task is open there, and its sessions move at their next tool call once the task closes.\n`);
+    close();
+    expect(await versionOutput(project)).toBe(`${versionLine({ name: "tmb-dev", channel: "dev" })}\n`);
+  });
+
+  test("the added line names both builds", () => {
+    expect(pinnedVersionLine("tmb", "1.2.0", "1.1.0")).toBe("tmb 1.2.0 is installed; this project stays on 1.1.0 while a task is open there, and its sessions move at their next tool call once the task closes.");
   });
 });
 

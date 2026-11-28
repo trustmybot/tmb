@@ -2,7 +2,7 @@
 // `--version`) are read here; every command's own work is the command's.
 import { isParseArgsError } from "./arguments.ts";
 import { UsageError } from "./command.ts";
-import { HandOver } from "./hand-over.ts";
+import { HandOver, pinnedVersionLine } from "./hand-over.ts";
 import { HumanGate } from "./human-gate.ts";
 import type { CommandTable } from "./registry.ts";
 import type { Runtime } from "./runtime.ts";
@@ -43,7 +43,11 @@ export class CommandLine {
     const command = table.get(name);
     if (command?.handsOver !== false) {
       const handed = this.handOver.run(name, command, rest);
-      if (handed !== null) return handed;
+      if (handed !== null) {
+        // The kept build printed its own line; this one says which build is installed, and why the project waits.
+        if (handed.status === 0 && command === undefined && VERSION_WORDS.has(name)) runtime.out(pinnedVersionLine(runtime.program().name, runtime.version, handed.build));
+        return handed.status;
+      }
     }
     if (command === undefined) {
       if (!VERSION_WORDS.has(name)) return table.help.writeUnknown(name);
