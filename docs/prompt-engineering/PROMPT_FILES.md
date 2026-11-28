@@ -59,22 +59,22 @@ What a role file contains, in order:
 - **Example 3.** "The worker cannot open a pull request" is a fact code can enforce. It belongs in the permission check, and the role file does not repeat it once the check holds.
 - **Edge case.** A role file is near its size limit and a new every-run rule must go in. Apply rule 1 of [`PROMPT_ENGINEERING.md`](PROMPT_ENGINEERING.md#core-rules): cut a rule before adding one.
 
-A subagent's role file also carries a description, which the model that starts it reads to decide when to delegate. It says what the role does and what its start prompt must carry. The tool list, the model and the other host fields are not written in `roles/`: the adapter adds them ([`ADAPTERS.md`](../architecture/ADAPTERS.md#what-an-adapter-provides)).
+A subagent role also has a description, which the model that starts it reads to decide when to delegate. It says what the role does and what its start prompt must carry. The description is not in the role's file: it sits beside the role's registration in the engine (`src/engine/roles.ts`), and the adapter writes it, the tool list, the model and the other host fields into the host's file ([`ADAPTERS.md`](../architecture/ADAPTERS.md#what-an-adapter-provides)).
 
 ## 4. `skills/`: one situational procedure
 
-**A skill holds one procedure for one situation, and its description is the only part the model sees before it decides to load it.** So a skill has two parts that are written with equal care: the description, which is always in context, and the body, which is not [Anthropic-Skills] [Anthropic-SkillAuthoring].
+**A skill holds one procedure for one situation, and its description is the only part the model sees before it decides to load it.** So a skill has two parts that are written with equal care: the description, which is always in context, and the body, which is not [Anthropic-Skills] [Anthropic-SkillAuthoring]. The body is the skill's file in `skills/`. The name and the description sit beside the skill's registration in the engine (`src/engine/skills.ts`), and the adapter writes all three into the host's skill file.
 
 ### The description
 
-It answers three questions in this order: who loads it, when, and what it gives.
+It answers three questions in this order: who loads it, when, and what it gives. The first three Good cells are from tmb's own descriptions; the fourth is constructed.
 
 | Rule | Good | Bad |
 |---|---|---|
 | Name the situation in the words that will be in context when it happens | "when `task_close` or `feature_update` is refused, the reviewer failed a branch, a run never ended" | "Helps with problems" |
 | Say what the reader gets | "What to do for each, and how to drop a task or a feature branch." | A description that only repeats the name |
 | Put the main case first | "before each `task_start`" | The rare case first, the common one last |
-| Name the neighbour it is not for, when two skills could both fit | "Not for a failure that is tmb's own fault: that is the feedback skill." | Two skills whose descriptions both match one situation |
+| Name the neighbour it is not for, when two skills could both fit | Constructed: "Not for a failure that is tmb's own fault: that is the feedback skill." | Two skills whose descriptions both match one situation |
 | Stay under 1,024 characters | One or two sentences | A paragraph that restates the body |
 
 ### The body
@@ -120,7 +120,7 @@ How a rule reaches a host is the adapter's job. A host with no session start eve
 
 **A file in `roles/`, `skills/` or `rules/` is plain prose that names no host, no host tool and no model. The adapter writes it in each host's format at init.**
 
-- **Example 1.** A skill in `skills/` has no header block. For Claude Code the adapter writes it as a skill folder with the name and description on top.
+- **Example 1.** A skill in `skills/` has no header block. For Claude Code the adapter writes it as a skill folder, with the name and description from the engine on top of the body.
 - **Example 2.** A role says "ask the Human a question with a short list of options". It does not name the host's question tool.
 - **Edge case.** A procedure exists on one host only. It lives in that host's adapter, not in `skills/`.
 
@@ -144,7 +144,7 @@ The formats and what each host can load are in [`ADAPTERS.md`](../architecture/A
 
 ## 8. Placing a line: worked examples
 
-| The line | Goes to | Why |
+| The line (the first four are from tmb's files, the rest constructed) | Goes to | Why |
 |---|---|---|
 | "You plan the work, route it, and gate every step of it." | `roles/planner.md` | Identity: every run |
 | "When you disagree with the Human, say so once with your reasons, then yield." | `roles/planner.md` | Judgment on any turn |
