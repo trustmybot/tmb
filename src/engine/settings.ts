@@ -156,14 +156,37 @@ function roleModels(value: unknown): RoleModels {
   return models;
 }
 
+/** Whether a role runs as a subagent, so takes a model of its own: the worker, the reviewer and the roles the project created. */
+function takesRoleModel(role: string, created: ReadonlySet<string>): boolean {
+  return (isShippedRole(role) && role !== HUMAN_ROLE && role !== "planner") || created.has(role);
+}
+
+/**
+ * The role models with each stored pair of a role that no longer exists dropped: a pair left from a
+ * deleted role is carried by every merge, and is not the caller's to answer for. A pair that differs
+ * from the stored one is the caller's own, so it stays to be refused.
+ */
+function withoutStalePairs(store: Store, models: RoleModels): RoleModels {
+  const stored = store.newestSettingChange("role_models", null, true)?.newValue;
+  if (stored === undefined || stored === null) return models;
+  const before = JSON.parse(stored) as RoleModels;
+  const created = new Set(store.listRoles().map((role) => role.name));
+  const kept: RoleModels = {};
+  for (const [role, pair] of Object.entries(models)) {
+    const was = before[role];
+    const stale = !takesRoleModel(role, created) && was !== undefined && was.model === pair.model && was.effort === pair.effort;
+    if (!stale) kept[role] = pair;
+  }
+  return kept;
+}
+
 /**
  * Why a role in `models` takes no model of its own, or null when each may: the worker, the reviewer
  * and the roles the project created run as subagents; the planner and the Human do not.
  */
 function roleModelsRefusal(store: Store, models: RoleModels): string | null {
   const created = new Set(store.listRoles().map((role) => role.name));
-  const subagent = (role: string) => (isShippedRole(role) && role !== HUMAN_ROLE && role !== "planner") || created.has(role);
-  const others = Object.keys(models).filter((role) => !subagent(role));
+  const others = Object.keys(models).filter((role) => !takesRoleModel(role, created));
   if (others.length === 0) return null;
   return `a model is set for the worker, the reviewer or a role the project created, not ${others.join(", ")}${created.size === 0 ? "" : `; the project's roles are ${[...created].join(", ")}`}`;
 }
@@ -244,8 +267,9 @@ export function readSettings(store: Store): Settings {
  * change was recorded.
  */
 export function writeSetting<N extends SettingName>(store: Store, actor: Actor, name: N, value: unknown, how: ReviewModeChooser | null = null): boolean {
-  const valid = validateSetting(name, value);
+  let valid = validateSetting(name, value);
   if (name === "role_models") {
+    valid = withoutStalePairs(store, valid as RoleModels) as SettingValues[N];
     const refusal = roleModelsRefusal(store, valid as RoleModels);
     if (refusal !== null) throw new SettingError(refusal);
   }

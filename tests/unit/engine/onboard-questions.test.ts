@@ -381,6 +381,15 @@ describe("the questions on each role's model", () => {
     expect(readSettings(store).role_models).toEqual({ worker: { model: "model-a", effort: "mid" }, reviewer: { model: "model-b" } });
   });
 
+  test("onboard_answer stores the pairs when the setting holds a pair of a role deleted since", () => {
+    store.createRole(HUMAN, { name: "docs-writer", purpose: "Writes docs.", prompt: "You write docs." });
+    writeSetting(store, HUMAN, "role_models", { "docs-writer": { model: "m1" } });
+    store.deleteRole(HUMAN, store.listRoles().find((role) => role.name === "docs-writer")!.id);
+    const ui = { ...context({ ui: false }), modelAdvice: ADVICE };
+    expect(onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "model-a:mid" } }, ui)).toEqual({ stored: ["Worker model"], unchanged: [] });
+    expect(readSettings(store).role_models).toEqual({ worker: { model: "model-a", effort: "mid" } });
+  });
+
   test("onboard_answer with one bad answer stores none of them", () => {
     const ui = { ...context({ ui: false }), modelAdvice: ADVICE };
     const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { issue_sync: "all", "role_model:worker": "model-a:" } }, ui));

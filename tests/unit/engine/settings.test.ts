@@ -120,6 +120,19 @@ describe("validation", () => {
     expect(writeSetting(store, HUMAN, "role_models", { designer: { model: "m" }, worker: { model: "m", effort: "e" } })).toBe(true);
   });
 
+  test("drops a stored pair of a role that no longer exists, and still refuses one the caller names", () => {
+    store.createRole(HUMAN, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." });
+    writeSetting(store, HUMAN, "role_models", { designer: { model: "m1" } });
+    // A role deleted before role_delete took its pair away leaves the pair stored.
+    store.deleteRole(HUMAN, store.listRoles().find((role) => role.name === "designer")!.id);
+    expect(writeSetting(store, HUMAN, "role_models", { designer: { model: "m1" }, worker: { model: "m2" } })).toBe(true);
+    expect(readSettings(store).role_models).toEqual({ worker: { model: "m2" } });
+    // A pair for the deleted role that is not the stored one is the caller's, so it is refused.
+    expect(() => writeSetting(store, HUMAN, "role_models", { designer: { model: "m3" }, worker: { model: "m2" } })).toThrow(/not designer/);
+    expect(() => writeSetting(store, HUMAN, "role_models", { painter: { model: "m1" } })).toThrow(/not painter/);
+    expect(readSettings(store).role_models).toEqual({ worker: { model: "m2" } });
+  });
+
   test("refuses an unknown setting", () => {
     expect(() => validateSetting("colour" as never, "red")).toThrow(/unknown setting "colour"/);
   });

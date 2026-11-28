@@ -3,7 +3,8 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { CAPABILITIES, SUBAGENT_ROLES, subagentRolesOf, withRoleModels, writeSetting } from "../../../src/engine/index.ts";
+import { roleCreate, roleDelete } from "../../../src/engine/handlers/roles.ts";
+import { CAPABILITIES, readSettings, SUBAGENT_ROLES, subagentRolesOf, withRoleModels, writeSetting } from "../../../src/engine/index.ts";
 import { type Actor, openStore, ROLES } from "../../../src/engine/store/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
@@ -76,6 +77,29 @@ describe("each role's own model", () => {
         ["reviewer", "model-b", "low"],
         ["designer", "model-c", undefined],
       ]);
+    } finally {
+      opened.store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("role_delete takes the deleted role's pair out of the setting, and leaves the others", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "tmb-role-models-"));
+    const opened = openStore(path.join(dir, "tmb.db"), { create: true });
+    if (!opened.ok) throw opened.error;
+    try {
+      roleCreate(opened.store, HUMAN, { name: "docs-writer", purpose: "Writes docs.", prompt: "You write docs.", actions: [] });
+      writeSetting(opened.store, HUMAN, "role_models", { "docs-writer": { model: "m1" }, reviewer: { model: "m3", effort: "low" } });
+      roleDelete(opened.store, HUMAN, { name: "docs-writer" });
+      expect(readSettings(opened.store).role_models).toEqual({ reviewer: { model: "m3", effort: "low" } });
+      // The setting names no deleted role, so the next write of another role's pair stores.
+      expect(writeSetting(opened.store, HUMAN, "role_models", { worker: { model: "m2" } })).toBe(true);
+      expect(readSettings(opened.store).role_models).toEqual({ worker: { model: "m2" } });
+      // A role with no pair is deleted without a setting change.
+      roleCreate(opened.store, HUMAN, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", actions: [] });
+      const changes = opened.store.listSettingChanges().length;
+      roleDelete(opened.store, HUMAN, { name: "designer" });
+      expect(opened.store.listSettingChanges()).toHaveLength(changes);
     } finally {
       opened.store.close();
       rmSync(dir, { recursive: true, force: true });
