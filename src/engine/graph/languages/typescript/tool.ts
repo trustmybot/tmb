@@ -6,7 +6,8 @@
 // - a node, when they are exactly one node of the graph: a declaration of a value in the repo that
 //   is a node by "Kinds of symbol", in the same file, of the same name, its lines overlapping the
 //   node's. An overload set and a merged declaration are one symbol, whose one node is the
-//   declaration that runs, or, for a method that has only a declaration, that declaration;
+//   declaration that runs, or, for a method that has only declarations, each of them, as a method
+//   of an interface declared twice (trustmybot/tmb#373);
 // - outside, when every declaration is outside the repo: the compiler's lib, or an installed
 //   package;
 // - nothing known, otherwise: a declaration that is no node (a parameter, a local value, an
@@ -166,7 +167,7 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
     const roots = checker.getRootSymbols(sym);
     for (const root of roots) {
       const answer = symbolAnswer(root);
-      if ("node" in answer) linked.add(answer.node);
+      if ("nodes" in answer) for (const node of answer.nodes) linked.add(node);
       else if (answer.state === "outside") outside++;
     }
     const [first, ...more] = [...linked];
@@ -174,8 +175,12 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
     return outside === roots.length && roots.length > 0 ? OUTSIDE : NOT_KNOWN;
   };
 
-  /** One symbol's answer: its one node, outside when every declaration is, else not known. */
-  const symbolAnswer = (sym: TS.Symbol): { node: number } | NotLinked => {
+  /**
+   * One symbol's answer: its nodes, outside when every declaration is, else not known. A symbol
+   * whose code runs in one place is that one node; a method that has only declarations, as one
+   * of an interface declared twice (trustmybot/tmb#373), is each of them.
+   */
+  const symbolAnswer = (sym: TS.Symbol): { nodes: number[] } | NotLinked => {
     const decls = sym.declarations ?? [];
     if (decls.length === 0) return NOT_KNOWN;
     const own = decls.filter((d) => inRepo(d.getSourceFile()));
@@ -184,8 +189,10 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
     // is the definition, the code that runs; its declarations are its nodes only when it has none.
     const defined = own.filter((d) => !isBodilessMethod(ts, d));
     const definedNodes = new Set(defined.flatMap(nodesOf));
-    const nodes = definedNodes.size > 0 ? definedNodes : new Set(own.flatMap(nodesOf));
-    return nodes.size === 1 ? { node: [...nodes][0]! } : NOT_KNOWN;
+    if (definedNodes.size > 0) return definedNodes.size === 1 ? { nodes: [...definedNodes] } : NOT_KNOWN;
+    // None runs: a call of it goes to each of its declarations that is a node.
+    const declared = new Set(own.flatMap(nodesOf));
+    return declared.size > 0 ? { nodes: [...declared] } : NOT_KNOWN;
   };
 
   // Each file's calls, by their position, where the name each calls is written, and that name: the

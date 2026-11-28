@@ -5,10 +5,12 @@
 //   can go to each (the compiler gives one symbol per member type);
 // - an overload set is one function: its signatures have no body, so its one definition is the node;
 // - a merged declaration (a class with an interface and a namespace of its name, a function with a
-//   namespace) is one name: a call of it goes to the declaration that runs, the class or the function.
+//   namespace) is one name: a call of it goes to the declaration that runs, the class or the function;
+//   when none runs, as a method of an interface declared twice, to each declaration (trustmybot/tmb#373).
 // Several declarations that merely share a name, such as a function declared twice in one scope,
 // stay unlinked: only one of them runs, and which is not proven here.
-// The built-in rules (way A) have no type for a value of a union, so they leave those calls unlinked.
+// The built-in rules (way A) have no type for a value of a union, so they leave those calls unlinked,
+// and they take an interface declared twice for two types of one name, so its method too.
 // Each expectation is read off the rule, not off the graph's output.
 import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Database } from "bun:sqlite";
@@ -123,6 +125,18 @@ const FILES = {
     "  return bag.total();",
     "}",
   ),
+  // An interface declared twice in one file: one merged interface, whose method has two declarations and no body (trustmybot/tmb#373).
+  "src/store.ts": lines(
+    "export interface Store {",
+    "  get(k: string): string;",
+    "}",
+    "export interface Store {",
+    "  get(k: number): string;",
+    "}",
+    "export function fetchOne(s: Store): string {",
+    '  return s.get("a");',
+    "}",
+  ),
   // A function declared twice in one scope: only the second runs, so the two merely share a name.
   "src/legacy.js": lines("function pick() {", "  return 1;", "}", "function pick() {", "  return 2;", "}", "export function choose() {", "  return pick();", "}"),
 };
@@ -193,6 +207,12 @@ describe("way B: a call that can go to more than one declaration", () => {
     db.close();
   });
 
+  test("an interface declared twice is one merged interface: a call of its method links to each declaration of it", async () => {
+    const { db, all } = await build("language-tool");
+    expect(callOf(all, "src/store.ts:fetchOne", "get")).toEqual({ state: "linked", links: ["src/store.ts:Store.get", "src/store.ts:Store.get"] });
+    db.close();
+  });
+
   test("a function declared twice in one scope merely shares its name: the call is not known", async () => {
     const { db, all } = await build("language-tool");
     expect(callOf(all, "src/legacy.js:choose", "pick")).toEqual({ state: "not_known", links: [] });
@@ -218,6 +238,8 @@ describe("way A: the built-in rules have no type for a value of a union", () => 
     expect(callOf(all, "src/use.ts:grow", "scale").links).toEqual([]);
     expect(callOf(all, "src/use.ts:sum", "total").links).toEqual([]);
     expect(callOf(all, "src/legacy.js:choose", "pick")).toEqual({ state: "not_known", links: [] });
+    // An interface declared twice is two types of one name to the built-in rules, which prove no one of them.
+    expect(callOf(all, "src/store.ts:fetchOne", "get")).toEqual({ state: "not_known", links: [] });
     db.close();
   });
 });
