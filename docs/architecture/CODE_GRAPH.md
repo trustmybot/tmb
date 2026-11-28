@@ -488,6 +488,7 @@ flowchart LR
   - **Example.** The compiler says `c.total()` is declared at lines 40 to 52 of `cart.ts`. The node `Cart.total` covers those lines, so the call links to it.
 - **A call that can go to more than one declaration links to each one that is a node.** It is linked when at least one is. This holds only where the language's rule proves each one, such as a union, an intersection, an overload or a merged declaration; several declarations that merely share the name stay unlinked.
   - **Example.** `element?.toString()`, where `element` is either a class of the repo or a built-in. The call links to the repo's `toString`.
+  - **Example 2.** A merged declaration links to the declaration that runs. When none runs, it links to each declaration. An interface `Store` declared twice in one file, each declaration listing `get` with no body, is one interface: `s.get("a")` links to both `Store.get` nodes. The built-in rules take the two declarations for two types of one name and leave the call not known.
 - **A call is identified by its position in the file**, so two calls of one name on one line each get their own answer. The position is where the name it calls is written, else where the call starts.
   - **Example.** In `await get<string>(key)` and `a && b!.f()` the position is where `get` and `f` are written, which every parser agrees on.
 - **Every link has a position, a use that is no call too.** The position is where the used name is written, in every language.
