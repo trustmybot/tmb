@@ -1,9 +1,10 @@
 // The engine's subagent roles: what each may do, in host-neutral terms, and the prompt it is written with.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { CAPABILITIES, SUBAGENT_ROLES } from "../../../src/engine/index.ts";
-import { ROLES } from "../../../src/engine/store/index.ts";
+import { CAPABILITIES, SUBAGENT_ROLES, subagentRolesOf, withRoleModels, writeSetting } from "../../../src/engine/index.ts";
+import { type Actor, openStore, ROLES } from "../../../src/engine/store/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -44,6 +45,40 @@ describe("subagent roles", () => {
     for (const entry of SUBAGENT_ROLES) {
       expect(entry.model).toBeUndefined();
       expect(entry.effort).toBeUndefined();
+    }
+  });
+});
+
+describe("each role's own model", () => {
+  const HUMAN: Actor = { kind: "human" };
+
+  test("a role carries the model and effort the project set for it, and one left out carries neither", () => {
+    const roles = withRoleModels(SUBAGENT_ROLES, { worker: { model: "model-a", effort: "mid" } });
+    expect(roles.map((entry) => [entry.name, entry.model, entry.effort])).toEqual([
+      ["worker", "model-a", "mid"],
+      ["reviewer", undefined, undefined],
+    ]);
+    expect(roles[0]!.prompt).toBe(role("worker").prompt);
+    expect(withRoleModels(SUBAGENT_ROLES, { reviewer: { model: "model-b" } })[1]).not.toHaveProperty("effort");
+    expect(withRoleModels(SUBAGENT_ROLES, null).every((entry) => entry.model === undefined && entry.effort === undefined)).toBe(true);
+  });
+
+  test("the project's roles carry the stored setting, a created role's too", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "tmb-role-models-"));
+    const opened = openStore(path.join(dir, "tmb.db"), { create: true });
+    if (!opened.ok) throw opened.error;
+    try {
+      opened.store.createRole(HUMAN, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." });
+      expect(subagentRolesOf(opened.store).every((entry) => entry.model === undefined)).toBe(true);
+      writeSetting(opened.store, HUMAN, "role_models", { reviewer: { model: "model-b", effort: "low" }, designer: { model: "model-c" } });
+      expect(subagentRolesOf(opened.store).map((entry) => [entry.name, entry.model, entry.effort])).toEqual([
+        ["worker", undefined, undefined],
+        ["reviewer", "model-b", "low"],
+        ["designer", "model-c", undefined],
+      ]);
+    } finally {
+      opened.store.close();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

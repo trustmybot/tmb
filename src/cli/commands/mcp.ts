@@ -82,13 +82,13 @@ export class McpCommand extends ParsedCommand<McpOptions> {
     const feedback = this.runtime.feedbackEnvironment(adapter === undefined ? [] : [adapter]);
     // A change to the shared folders reaches the host's own files, so the worktrees it makes link them too.
     const onSharedFolders = adapter?.shareFolders === undefined ? undefined : (dir: string, folders: readonly string[]) => void adapter.shareFolders!(dir, folders);
-    // A role created or deleted reaches the host's agent files, so the host can start its agent.
+    // A role created or deleted, or a role's model changed, reaches the host's agent files, so the host starts the agent on it.
     const onRoles = adapter?.writeRoles === undefined ? undefined : (dir: string, roles: readonly SubagentRole[]) => void adapter.writeRoles!(dir, roles);
     // The session's start and the planner's reads of the issues bring the remote's changes in, at most once a floor.
     const onRecordRead = syncTrigger();
     // A change to a mirrored issue is written to its remote first, through the syncer.
     const remoteIssues = remoteIssueWriter(projectDir);
-    return serveTools({ projectDir, host, version: this.runtime.version, unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, questionUi: adapter?.askHuman });
+    return serveTools({ projectDir, host, version: this.runtime.version, unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, questionUi: adapter?.askHuman, modelAdvice: adapter?.recommendModels });
   }
 
   /** A session's front: its engine serves the tools; a session start looks for an update in the background, and the session's end may apply it. */

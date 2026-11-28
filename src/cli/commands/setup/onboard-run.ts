@@ -6,12 +6,14 @@ import {
   DEFAULT_HOST_ROLE,
   foreignHooks,
   handCallLine,
+  mergedRoleModels,
   type HostRole,
   MARK_CONTEXT,
   ONBOARD_KINDS,
   type OnboardAnswers,
   onboardAnswers,
   onboardPassedOver,
+  onboardQuestionId,
   onboardQuestionnaire,
   onboardQuestionOf,
   openProjectStore,
@@ -22,6 +24,8 @@ import {
   requiredMarkOn,
   requireMarkHowTo,
   type ReviewMode,
+  type RoleModel,
+  type RoleModels,
   runningName,
   type Settings,
   tiedProgram,
@@ -76,12 +80,12 @@ export class OnboardRun extends SetupRun {
       throw new SetupError(`${name} is not set up in this project; run ${runningName()} init --host ${hostId} first`);
     }
     const ask = this.ask();
+    const host = this.options.adapters.find((adapter) => adapter.id === hostId);
     if (!ask) {
       out(
-        `${flags.yes === true ? "--yes was given" : "There is no terminal to ask on"}, so each question takes its default, except the review mode, which is yours to choose, and issue sync, which stays as it is; ` +
-          "--role, --base, --review-mode, --issue-sync, --check and --shared-folder set them.",
+        `${flags.yes === true ? "--yes was given" : "There is no terminal to ask on"}, so each question takes its default, except the review mode, which is yours to choose, and issue sync and each role's model, which stay as they are; ` +
+          "--role, --base, --review-mode, --issue-sync, --check, --shared-folder and --role-model set them.",
       );
-      const host = this.options.adapters.find((adapter) => adapter.id === hostId);
       if (flags.yes !== true && host?.askHuman?.inSession(this.options.env ?? {}) === true) {
         out(`This runs inside a ${name} session, where the planner asks you these questions itself: ask it to.`);
       }
@@ -89,12 +93,14 @@ export class OnboardRun extends SetupRun {
 
     // The role is no question: --role sets it, else it stays as it is.
     const role = answered.role ?? stored.host_roles?.[hostId] ?? DEFAULT_HOST_ROLE;
-    const questionnaire = onboardQuestionnaire(projectDir, stored);
+    // The roles' models are asked from the advice of the host being onboarded.
+    const questionnaire = onboardQuestionnaire(projectDir, stored, host?.recommendModels);
     if (stored.repos !== null) return this.onboardWorkspace(stored, stored.repos, { id: hostId, role }, answered, ask, questionnaire);
     if (flags.repo !== undefined || flags.exempt === true) throw new SetupError("this project is one repo, so --repo and --exempt are not taken; --base and --check set its settings");
 
     // A flag answers its question, which is then not asked.
-    const flagged = new Set<string>(ONBOARD_KINDS.filter((kind) => kind !== "push_gate" && kind !== "repo_modes" && answered[kind] !== undefined));
+    const flagged = new Set<string>(ONBOARD_KINDS.filter((kind) => kind !== "push_gate" && kind !== "repo_modes" && kind !== "role_model" && answered[kind] !== undefined));
+    for (const role of Object.keys(answered.role_models ?? {})) flagged.add(onboardQuestionId("role_model", role));
     const given = await this.walk(questionnaire.questions.filter((question) => !flagged.has(question.id)), ask);
     const base = answered.base_branch ?? given.base_branch ?? stored.base_branch;
     // The review mode is the Human's choice: with no one to ask and no --review-mode, it stays as it is, set or not.
@@ -105,9 +111,15 @@ export class OnboardRun extends SetupRun {
     const sharedFolders = stored.shared_folders === null && askedFolders?.length === 0 ? undefined : askedFolders;
     const issueSync = answered.issue_sync ?? given.issue_sync;
 
+    const roleModels = this.roleModels(stored.role_models, given.role_models, answered.role_models);
+
     const hostRoles = { ...(stored.host_roles ?? {}), [hostId]: role };
-    const recorded = this.storeAnswers({ host_roles: hostRoles, base_branch: base ?? undefined, review_mode: reviewMode ?? undefined, checks, shared_folders: sharedFolders, issue_sync: issueSync }, "onboard");
+    const recorded = this.storeAnswers(
+      { host_roles: hostRoles, base_branch: base ?? undefined, review_mode: reviewMode ?? undefined, checks, shared_folders: sharedFolders, issue_sync: issueSync, role_models: roleModels },
+      "onboard",
+    );
     if (sharedFolders !== undefined) this.shareFolders(this.hostAdapters(stored), sharedFolders);
+    this.rewriteRoles(stored, roleModels);
     // A new base branch has its own code graph; init indexed the old one.
     if (base !== null && base !== stored.base_branch) await this.indexCodeGraph();
     return { recorded, base, role, reviewMode, pushGates: given.pushGates };
@@ -118,6 +130,20 @@ export class OnboardRun extends SetupRun {
     // The Human's yes to a hook is --add-push-gate when given, which the run's end reads.
     const asked = this.flags.addPushGate === true ? questions.filter((question) => onboardQuestionOf(question.id)?.kind !== "push_gate") : questions;
     return onboardAnswers(await walkQuestions(ask, asked, this.out, checkOnboardAnswer, onboardPassedOver));
+  }
+
+  /**
+   * The roles' models with the answers and then the flags applied: a pair sets a role's own, null
+   * takes it away. Undefined when neither names a role, so the setting stays as it is.
+   */
+  private roleModels(stored: RoleModels | null, given: Record<string, RoleModel | null>, flagged: Record<string, RoleModel | null> | undefined): RoleModels | undefined {
+    const changes = { ...given, ...(flagged ?? {}) };
+    return Object.keys(changes).length === 0 ? undefined : mergedRoleModels(stored, changes);
+  }
+
+  /** Rewrites each host's role files when the roles' models changed, so each role runs on its own. */
+  private rewriteRoles(stored: Settings, roleModels: RoleModels | undefined): void {
+    if (roleModels !== undefined && JSON.stringify(roleModels) !== JSON.stringify(stored.role_models)) this.writeRoles(this.hostAdapters(stored));
   }
 
   /** The adapters of the hosts set up in the project. */
@@ -156,6 +182,7 @@ export class OnboardRun extends SetupRun {
       const { kind, about } = onboardQuestionOf(question.id)!;
       if (kind === "push_gate") return true;
       if (kind === "repo_modes") return ownModes;
+      if (kind === "role_model") return answered.role_models?.[about!] === undefined;
       if (about === null) return answered[kind] === undefined;
       if (!targets.includes(about) || flags.exempt === true) return false;
       return kind === "review_mode" ? ownModes : answered[kind] === undefined;
@@ -190,8 +217,10 @@ export class OnboardRun extends SetupRun {
     }
 
     const issueSync = answered.issue_sync ?? given.issue_sync;
+    const roleModels = this.roleModels(stored.role_models, given.role_models, answered.role_models);
     const hostRoles = { ...(stored.host_roles ?? {}), [host.id]: host.role };
-    const recorded = this.storeAnswers({ host_roles: hostRoles, review_mode: reviewMode ?? undefined, repos, issue_sync: issueSync }, "onboard");
+    const recorded = this.storeAnswers({ host_roles: hostRoles, review_mode: reviewMode ?? undefined, repos, issue_sync: issueSync, role_models: roleModels }, "onboard");
+    this.rewriteRoles(stored, roleModels);
     // A repo with a new base branch, or newly worked in, has its own code graph to index.
     for (const repo of workingRepos(repos)) {
       if (repos[repo]!.base_branch !== before[repo]?.base_branch || before[repo]?.exempt === true) {

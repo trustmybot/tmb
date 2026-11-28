@@ -1,11 +1,12 @@
 // Onboard's questionnaire through the record's tools: the planner reads it whole, laid out for
 // its host's question UI, shows it to the Human, and passes every answer back in one call.
 // `tmb onboard` walks the same questionnaire on a terminal.
-import { ONBOARD, checkOnboardAnswer, onboardAnswers, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, sessionQuestions } from "../onboard-questions.ts";
+import { ONBOARD, checkOnboardAnswer, onboardAnswers, onboardQuestionnaire, onboardQuestionOf, type OnboardRecommended, onboardRecommended, sessionQuestions } from "../onboard-questions.ts";
 import type { Action } from "../permissions.ts";
 import { runningName } from "../program.ts";
 import { AnswerError, type Answers, type Question, type Questionnaire } from "../questionnaire.ts";
-import { chooseReviewMode, readSettings, SettingError, writeSetting } from "../settings.ts";
+import { mergedRoleModels, sameRoleModel } from "../role-models.ts";
+import { chooseReviewMode, readSettings, type RoleModels, SettingError, writeSetting } from "../settings.ts";
 import type { Actor, Store } from "../store/index.ts";
 import { type OperationContext } from "./common.ts";
 import { HandlerError } from "./errors.ts";
@@ -30,13 +31,13 @@ export type OnboardQuestionsResult = {
 
 /** The questions a session asks, with the stored answers first. */
 function sessionQuestionnaire(store: Store, context: OperationContext): Questionnaire {
-  return sessionQuestions(onboardQuestionnaire(context.projectDir, readSettings(store)));
+  return sessionQuestions(onboardQuestionnaire(context.projectDir, readSettings(store), context.modelAdvice));
 }
 
 export function onboardQuestions(store: Store, _actor: Actor, input: unknown, context: OperationContext): OnboardQuestionsResult {
   validateInput("onboard_questions", onboardQuestionsSchema, input);
   const settings = readSettings(store);
-  const whole = onboardQuestionnaire(context.projectDir, settings);
+  const whole = onboardQuestionnaire(context.projectDir, settings, context.modelAdvice);
   const session = sessionQuestions(whole);
   const others = emptySettings(settings).filter((name: ProjectSetting) => name !== "review_mode");
   const recommended = onboardRecommended(whole, settings);
@@ -129,15 +130,27 @@ export function onboardAnswer(store: Store, actor: Actor, input: unknown, contex
   const unchanged: string[] = [];
   try {
     store.transaction(() => {
+      // The roles' models are one setting: each answered role's pair changes, and the others stay.
+      const before: RoleModels | null = readSettings(store).role_models;
+      const roles = Object.keys(answers.role_models);
+      if (roles.length > 0) writeSetting(store, actor, "role_models", mergedRoleModels(before, answers.role_models));
+      const after = readSettings(store).role_models;
+      const roleChanged = (role: string) => {
+        const was = before?.[role];
+        const now = after?.[role];
+        return before === null || (was === undefined ? now !== undefined : now === undefined || !sameRoleModel(was, now));
+      };
       for (const id of Object.keys(checked)) {
-        const topic = byId.get(id)!.topic;
+        const question = onboardQuestionOf(id)!;
         const wrote =
           id === "review_mode"
             ? chooseReviewMode(store, actor, answers.review_mode, "planner")
             : id === "issue_sync"
               ? writeSetting(store, actor, "issue_sync", answers.issue_sync)
-              : false;
-        (wrote ? stored : unchanged).push(topic);
+              : question.kind === "role_model"
+                ? roleChanged(question.about!)
+                : false;
+        (wrote ? stored : unchanged).push(byId.get(id)!.topic);
       }
     });
   } catch (error) {

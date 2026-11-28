@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type HostAdapter, SUPPORTED_HOST_IDS } from "../../../src/adapters/index.ts";
-import { openProjectStore, readSettings, reviewModeChosenVia, SettingError, type Settings, tiedProgram, TMB_EVENT_TYPES } from "../../../src/engine/index.ts";
+import { type ModelAdvice, openProjectStore, readSettings, reviewModeChosenVia, SettingError, type Settings, type SubagentRole, tiedProgram, TMB_EVENT_TYPES } from "../../../src/engine/index.ts";
 import type { SettingChange } from "../../../src/engine/store/index.ts";
 import { type Ask, runInit, runOnboard, SetupError, type SetupFlags, type SetupOptions } from "../../../src/cli/commands/setup.ts";
 
@@ -192,7 +192,7 @@ describe("tmb init", () => {
   test("with no terminal, asks nothing, sets only the host and its role, and ends saying how the settings get filled and that no task starts without a review mode", async () => {
     writeFileSync(path.join(project, "go.mod"), "module x\n");
     await init({ flags: { base: "main", reviewMode: "truest", checks: ["x"] } });
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_links: null, repos: null, issue_sync: null });
+    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_links: null, repos: null, issue_sync: null, role_models: null });
     expect(output).toContain("Settings in the record:");
     expect(output.slice(-5)).toEqual([
       "tmb is set up for Host A. Next:",
@@ -208,7 +208,7 @@ describe("tmb init", () => {
     const ask = scripted(["truest"]);
     await init({ ask });
     expect(ask.prompts).toEqual([]);
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_links: null, repos: null, issue_sync: null });
+    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_links: null, repos: null, issue_sync: null, role_models: null });
     expect(chosenVia()).toBeNull();
     expect(output.at(-1)).toContain("bro asks you among its onboarding questions at the first session");
   });
@@ -237,7 +237,7 @@ describe("tmb init", () => {
     const recorded = auditCount();
     output.length = 0;
     await init({ ask: scripted(["agile"]) });
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "reviewer" }, base_branch: "trunk", review_mode: "truest", checks: ["make check"], shared_folders: null, graph_links: null, repos: null, issue_sync: null });
+    expect(settings()).toEqual({ host: "a", host_roles: { a: "reviewer" }, base_branch: "trunk", review_mode: "truest", checks: ["make check"], shared_folders: null, graph_links: null, repos: null, issue_sync: null, role_models: null });
     expect(auditCount()).toBe(recorded);
     expect(output).toContain("No setting changed, so nothing was recorded.");
     expect(output.slice(-3)).toEqual(["tmb is set up for Host A. Next:", "  1. Run `host-a` in this folder; it starts as the reviewer.", "To change the settings, run `tmb onboard`."]);
@@ -279,13 +279,13 @@ describe("tmb onboard", () => {
     const before = auditCount();
     // The base branch typed, Enter for the recommended review mode and for no checks, then input ends.
     await onboard({ ask: scripted(["release", "", ""]) });
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: "release", review_mode: "agile", checks: [], shared_folders: null, graph_links: null, repos: null, issue_sync: null });
+    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: "release", review_mode: "agile", checks: [], shared_folders: null, graph_links: null, repos: null, issue_sync: null, role_models: null });
     // Three settings; the review mode's change names which way it was chosen.
     expect(auditCount()).toBe(before + 3);
     expect(chosenVia()).toBe("onboard");
     // Enter keeps the stored base branch; the stored mode is 1 now, so truest is 2; a typed check, and Enter to finish the list.
     await onboard({ ask: scripted(["", "2", "make test", ""]) });
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: "release", review_mode: "truest", checks: ["make test"], shared_folders: null, graph_links: null, repos: null, issue_sync: null });
+    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: "release", review_mode: "truest", checks: ["make test"], shared_folders: null, graph_links: null, repos: null, issue_sync: null, role_models: null });
     expect(auditCount()).toBe(before + 5);
   });
 
@@ -301,9 +301,9 @@ describe("the questions", () => {
   test("without a terminal, take the defaults but never choose the review mode, and print each value stored", async () => {
     writeFileSync(path.join(project, "go.mod"), "module x\n");
     await initAndOnboardOutsideGit();
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: null, review_mode: null, checks: ["go test ./..."], shared_folders: null, graph_links: null, repos: null, issue_sync: null });
+    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: null, review_mode: null, checks: ["go test ./..."], shared_folders: null, graph_links: null, repos: null, issue_sync: null, role_models: null });
     expect(output).toContain(
-      "There is no terminal to ask on, so each question takes its default, except the review mode, which is yours to choose, and issue sync, which stays as it is; --role, --base, --review-mode, --issue-sync, --check and --shared-folder set them.",
+      "There is no terminal to ask on, so each question takes its default, except the review mode, which is yours to choose, and issue sync and each role's model, which stay as they are; --role, --base, --review-mode, --issue-sync, --check, --shared-folder and --role-model set them.",
     );
     expect(output).toContain("Settings in the record:");
     expect(output).toContain("  host: a");
@@ -325,7 +325,7 @@ describe("the questions", () => {
     expect(output).toContain("tmb found: the command `cargo test`.");
     expect(output).toContain("  1. cargo test (recommended): A command the project's own files name. Recommended because the project already runs it.");
     expect(output).toContain("  2. All issues: Open and closed issues; a big repo with thousands of closed issues takes longer and makes a bigger record.");
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: "trunk", review_mode: "agile", checks: ["cargo clippy", "cargo test"], shared_folders: ["target"], graph_links: null, repos: null, issue_sync: "all" });
+    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: "trunk", review_mode: "agile", checks: ["cargo clippy", "cargo test"], shared_folders: ["target"], graph_links: null, repos: null, issue_sync: "all", role_models: null });
   });
 
   // The role is no question: --role sets it, and it keeps its default or what is stored.
@@ -434,6 +434,105 @@ describe("the program the project is tied to (trustmybot/tmb#89)", () => {
   });
 });
 
+/** A host that offers models for the worker and the reviewer, with made-up names, and keeps each set of role files it is asked to write. */
+function modelHost(): HostAdapter & { written: SubagentRole[][] } {
+  const advice: ModelAdvice = {
+    choices: (role) =>
+      role === "worker" || role === "reviewer"
+        ? [
+            { model: "model-a", effort: "mid", label: "Model A, mid effort", detail: "A fair pair for most work.", reason: "it suits this work" },
+            { model: "model-b", label: "Model B", detail: "A cheaper model for light work." },
+          ]
+        : [],
+    startOn: "Name the model on that one start.",
+  };
+  const written: SubagentRole[][] = [];
+  return Object.assign(fakeHost("a", true), {
+    recommendModels: advice,
+    written,
+    writeRoles(_projectDir: string, roles: readonly SubagentRole[]) {
+      written.push([...roles]);
+      return ["wrote the role files"];
+    },
+  });
+}
+
+const pairOf = (roles: SubagentRole[] | undefined, name: string) => {
+  const role = roles?.find((entry) => entry.name === name);
+  return role?.model === undefined ? null : role.effort === undefined ? role.model : `${role.model}:${role.effort}`;
+};
+
+describe("each role's model", () => {
+  test("on a terminal, is asked after issue sync, Enter taking the host's recommended pair, and the role files are rewritten", async () => {
+    const host = modelHost();
+    await init({ adapters: [host] });
+    // Enter for the branch, the mode, the checks, the folders and issue sync; Enter for the worker's model, the session's for the reviewer.
+    const ask = scripted(["main", "", "", "", "", "", "3"]);
+    await onboard({ adapters: [host], ask });
+    const pickModel = "Type a number, or type a model's name as your host knows it, or a model's name, a colon and an effort, or press Enter for 1: ";
+    expect(ask.prompts.slice(-2)).toEqual([pickModel, pickModel]);
+    expect(output).toContain("Which model and effort should the worker run on?");
+    expect(output).toContain("  3. Same as this session: No model of its own: it runs on whatever model and effort the session that starts it runs on, which may be the dearest one.");
+    expect(settings().role_models).toEqual({ worker: { model: "model-a", effort: "mid" } });
+    expect(output).toContain("  role models: worker model-a:mid");
+    expect(output).toContain("wrote the role files");
+    expect(pairOf(host.written.at(-1), "worker")).toBe("model-a:mid");
+    expect(pairOf(host.written.at(-1), "reviewer")).toBeNull();
+  });
+
+  test("a re-run offers the stored pair first, Enter keeps it, and the role files are left alone", async () => {
+    const host = modelHost();
+    await init({ adapters: [host] });
+    await onboard({ adapters: [host], flags: { roleModels: ["worker=model-b", "reviewer=own-model:deep"], yes: true } });
+    const writes = host.written.length;
+    const ask = scripted(["", "", "", "", "", "", ""]);
+    await onboard({ adapters: [host], ask, flags: { base: "main" } });
+    expect(output).toContain("  1. Model B (stored now): A cheaper model for light work.");
+    expect(output).toContain("  1. own-model, deep effort (stored now): The model you typed earlier.");
+    expect(settings().role_models).toEqual({ worker: { model: "model-b" }, reviewer: { model: "own-model", effort: "deep" } });
+    expect(host.written).toHaveLength(writes);
+  });
+
+  test("--role-model sets a role's pair without asking, <role>=session takes it away, and the role files follow", async () => {
+    const host = modelHost();
+    await init({ adapters: [host] });
+    const ask = scripted([]);
+    await onboard({ adapters: [host], ask, flags: { roleModels: ["worker=model-a:mid", "reviewer=Model-X"], yes: true } });
+    expect(ask.prompts).toEqual([]);
+    expect(settings().role_models).toEqual({ worker: { model: "model-a", effort: "mid" }, reviewer: { model: "Model-X" } });
+    expect(pairOf(host.written.at(-1), "reviewer")).toBe("Model-X");
+    await onboard({ adapters: [host], flags: { roleModels: ["reviewer=session"], yes: true } });
+    expect(settings().role_models).toEqual({ worker: { model: "model-a", effort: "mid" } });
+    expect(pairOf(host.written.at(-1), "reviewer")).toBeNull();
+    expect(pairOf(host.written.at(-1), "worker")).toBe("model-a:mid");
+  });
+
+  test("--yes and a run with no terminal leave the role models as they are", async () => {
+    const host = modelHost();
+    await init({ adapters: [host] });
+    await onboard({ adapters: [host], flags: { yes: true } });
+    await onboard({ adapters: [host] });
+    expect(settings().role_models).toBeNull();
+    await onboard({ adapters: [host], flags: { roleModels: ["worker=model-b"], yes: true } });
+    const writes = host.written.length;
+    await onboard({ adapters: [host], flags: { yes: true } });
+    await onboard({ adapters: [host] });
+    expect(settings().role_models).toEqual({ worker: { model: "model-b" } });
+    expect(host.written).toHaveLength(writes);
+  });
+
+  test("--role-model refuses a flag with no role, an empty model, and a role that runs no subagent, storing nothing", async () => {
+    const host = modelHost();
+    await init({ adapters: [host] });
+    const before = auditCount();
+    await expect(onboard({ adapters: [host], flags: { roleModels: ["model-a"] } })).rejects.toThrow(SettingError);
+    await expect(onboard({ adapters: [host], flags: { roleModels: ["worker=:mid"] } })).rejects.toThrow(SettingError);
+    await expect(onboard({ adapters: [host], flags: { roleModels: ["planner=model-a"], base: "release", yes: true } })).rejects.toThrow(/not planner/);
+    expect(auditCount()).toBe(before);
+    expect(settings().base_branch).toBeNull();
+  });
+});
+
 describe("flags", () => {
   test("answer their questions without asking and override the defaults; --yes takes the rest but not the review mode", async () => {
     writeFileSync(path.join(project, "go.mod"), "");
@@ -442,9 +541,9 @@ describe("flags", () => {
     await onboard({ ask, flags: { base: "release", checks: ["make lint", "make test"], yes: true } });
     expect(ask.prompts).toEqual([]);
     expect(output).toContain(
-      "--yes was given, so each question takes its default, except the review mode, which is yours to choose, and issue sync, which stays as it is; --role, --base, --review-mode, --issue-sync, --check and --shared-folder set them.",
+      "--yes was given, so each question takes its default, except the review mode, which is yours to choose, and issue sync and each role's model, which stay as they are; --role, --base, --review-mode, --issue-sync, --check, --shared-folder and --role-model set them.",
     );
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: "release", review_mode: null, checks: ["make lint", "make test"], shared_folders: null, graph_links: null, repos: null, issue_sync: null });
+    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: "release", review_mode: null, checks: ["make lint", "make test"], shared_folders: null, graph_links: null, repos: null, issue_sync: null, role_models: null });
     expect(output.at(-1)).toBe(NO_REVIEW_MODE_LINE);
 
     // --review-mode with --yes sets it without a question, for scripts.

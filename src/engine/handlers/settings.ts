@@ -110,6 +110,18 @@ export const settingsSetSchema: InputSchema = {
         "How much of the remote's issues is brought into the record: open, the issues open on the remote and their later closes (the default); all, open and closed; or off, nothing from the remote. Only the Human's answer.",
       enum: ISSUE_SYNC_MODES,
     },
+    role_models: {
+      type: "object",
+      description:
+        "Only the Human's answer: the model and effort each subagent role runs on, by role (worker, reviewer or a role the project created), with the names the host uses. " +
+        "Replaces the stored pairs; a role left out runs on the session's model. onboard_questions offers the host's choices.",
+      additionalProperties: {
+        type: "object",
+        properties: { model: { type: "string", pattern: NOT_BLANK }, effort: { type: "string", pattern: NOT_BLANK } },
+        required: ["model"],
+        additionalProperties: false,
+      },
+    },
     repos: {
       type: "object",
       description:
@@ -140,8 +152,8 @@ export const settingsSetSchema: InputSchema = {
   additionalProperties: false,
 };
 
-type SetName = ProjectSetting | "shared_folders" | "graph_links" | "repos" | "issue_sync";
-const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_links", "repos", "issue_sync"];
+type SetName = ProjectSetting | "shared_folders" | "graph_links" | "repos" | "issue_sync" | "role_models";
+const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_links", "repos", "issue_sync", "role_models"];
 
 export type SettingsSetResult = SettingsView & { changed: SetName[] };
 

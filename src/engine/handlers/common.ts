@@ -2,6 +2,7 @@
 // states and branch names they use.
 import type { FeedbackEnv } from "../feedback/index.ts";
 import type { QuestionUi } from "../questionnaire.ts";
+import type { ModelAdvice } from "../role-models.ts";
 import type { Actor, Role } from "../store/index.ts";
 import { HandlerError } from "./errors.ts";
 
@@ -10,7 +11,8 @@ import { HandlerError } from "./errors.ts";
 /** `feedback` is the feedback program's environment, given by the door that runs the planner's tools. */
 /** `remoteIssues` writes a change to a mirrored issue on its remote; given by the door, which wires the syncer. */
 /** `questionUi` is the host's own way to ask the Human, given by the door from the host's adapter; without it a questionnaire goes out as tmb words it. */
-export type OperationContext = { projectDir: string; checkTimeoutMs?: number; unattended?: boolean; feedback?: FeedbackEnv; remoteIssues?: RemoteIssueWriter; questionUi?: QuestionUi };
+/** `modelAdvice` is the host's advice on the models its subagents run on, given by the door from the host's adapter; without it no role's model is asked. */
+export type OperationContext = { projectDir: string; checkTimeoutMs?: number; unattended?: boolean; feedback?: FeedbackEnv; remoteIssues?: RemoteIssueWriter; questionUi?: QuestionUi; modelAdvice?: ModelAdvice };
 
 /** Which remote issue a write is for: the remote repository as host/owner/name, and the issue's address there. */
 export type RemoteIssueTarget = { remote: string; url: string };

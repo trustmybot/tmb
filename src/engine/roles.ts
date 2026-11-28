@@ -4,6 +4,7 @@ import reviewerPrompt from "../../roles/reviewer.md" with { type: "text" };
 import workerPrompt from "../../roles/worker.md" with { type: "text" };
 import { namingProgram } from "./program.ts";
 import { openProjectStore } from "./project.ts";
+import { readSettings, type RoleModels } from "./settings.ts";
 import type { ProjectRole, Store } from "./store/index.ts";
 
 /** What a role may do, in host-neutral terms; each adapter maps these onto its host's tools. Every role also gets tmb's own tools. */
@@ -20,7 +21,9 @@ export type SubagentRole = {
   capabilities: readonly Capability[];
   /** The host starts the role in a worktree of its own, which tmb adopts as the task's. */
   ownWorktree?: boolean;
+  /** The model the host runs the role on, as the project set it; absent, the session's. */
   model?: string;
+  /** The effort, as the project set it; absent, the host's own choice. */
   effort?: string;
 };
 
@@ -62,9 +65,21 @@ export function createdSubagentRole(role: ProjectRole): SubagentRole {
   };
 }
 
-/** Every subagent role in a project: the ones tmb ships, then the ones the project created. */
+/** Each role with the model and effort `models` sets for it, and a role `models` leaves out with neither. */
+export function withRoleModels(roles: readonly SubagentRole[], models: RoleModels | null): SubagentRole[] {
+  return roles.map((role) => {
+    const { model: _model, effort: _effort, ...rest } = role;
+    // Spread reads each getter once, so the prompt names the program running now.
+    const own = { ...rest, prompt: role.prompt };
+    const pair = models?.[role.name];
+    if (pair === undefined) return own;
+    return { ...own, model: pair.model, ...(pair.effort === undefined ? {} : { effort: pair.effort }) };
+  });
+}
+
+/** Every subagent role in a project, each on the model the project set for it: the ones tmb ships, then the ones the project created. */
 export function subagentRolesOf(store: Store): SubagentRole[] {
-  return [...SUBAGENT_ROLES, ...store.listRoles().map(createdSubagentRole)];
+  return withRoleModels([...SUBAGENT_ROLES, ...store.listRoles().map(createdSubagentRole)], readSettings(store).role_models);
 }
 
 /**

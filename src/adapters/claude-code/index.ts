@@ -1,6 +1,6 @@
 // The Claude Code adapter: one class over small collaborators, each owning one of the host's files
 // or formats. Its names, paths and caps are in host.ts.
-import { type ModelUsage, projectSubagentRoles, SKILLS, type SubagentRole, TMB_EVENT_TYPES } from "../../engine/index.ts";
+import { type ModelAdvice, type ModelUsage, projectSubagentRoles, SKILLS, type SubagentRole, TMB_EVENT_TYPES } from "../../engine/index.ts";
 import { detectProgram } from "../common/detect.ts";
 import { keptRecordLine, listed, setUpRecord, shown } from "../common/record.ts";
 import type { AskHuman, HookRun, HostAdapter, HostDetection, HostLimits, SessionTextLimit } from "../host-adapter.ts";
@@ -8,6 +8,7 @@ import { askUserQuestion, inSession } from "./ask-user-question.ts";
 import { HookTranslator } from "./hook.ts";
 import { HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, RECONNECT_TOOL_SERVER, SESSION_TEXT_BUDGET } from "./host.ts";
 import { McpJsonFile } from "./mcp-json.ts";
+import { claudeCodeModels } from "./models.ts";
 import { RoleFiles } from "./role-files.ts";
 import { SettingsFile } from "./settings.ts";
 import { SkillFiles } from "./skill-files.ts";
@@ -52,6 +53,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
   };
   readonly sessionText: SessionTextLimit = { cap: HOOK_TEXT_CAP, budget: SESSION_TEXT_BUDGET };
   readonly askHuman: AskHuman = { ...askUserQuestion, inSession };
+  readonly recommendModels: ModelAdvice = claudeCodeModels;
 
   constructor(readonly parts: ClaudeCodeParts = defaultParts()) {}
 
