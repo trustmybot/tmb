@@ -1,5 +1,5 @@
 // `tmb graph`: find code by symbol, file or topic in the code graph.
-import { type Area, type CallCounts, type Concept, DEFAULT_LINK_WAY, type GraphAnswer, type Hit, type MapResult, notReadLines, type NotReadNote, type RefRow, repoOf, type ScopeResult, type Store, SYMBOL_KINDS, type SymbolCard, workspaceRepos } from "../../engine/index.ts";
+import { type Area, type CalleeRow, type CallCounts, type Concept, DEFAULT_LINK_WAY, type GraphAnswer, type Hit, type MapResult, notReadLines, type NotReadNote, type RefRow, repoOf, type ScopeResult, type Store, SYMBOL_KINDS, type SymbolCard, workspaceRepos } from "../../engine/index.ts";
 import { only, parseWithJson, words } from "../arguments.ts";
 import { listed, UsageError } from "../command.ts";
 import { JSON_NOTE, RecordCommand, type RecordRequest } from "./record.ts";
@@ -164,14 +164,22 @@ function callCountsText(calls: CallCounts): string {
   return `calls written: ${total} (${calls.linked} linked, ${calls.outside} outside the repo, ${calls.notKnown} not known)`;
 }
 
-function formatCard(card: SymbolCard): string {
+/** Where a listed call goes: its definition's file, outside the repo, not known, or unresolved for a reference that is no call (trustmybot/tmb#477). */
+function calleeWhere(c: CalleeRow): string {
+  if (c.target) return c.target.path;
+  if (c.state === "outside") return "outside the repo";
+  if (c.state === "not_known") return "not known";
+  return "unresolved";
+}
+
+export function formatCard(card: SymbolCard): string {
   const s = card.symbol;
   const lines = [`${s.kind} ${s.qualifiedName}  ${s.path}:${s.startLine ?? "?"}-${s.endLine ?? "?"}`];
   if (s.signature && s.kind !== SYMBOL_KINDS.file) lines.push(`  ${s.signature}`);
   if (card.areas.length > 0) lines.push(`  areas: ${card.areas.join(", ")}`);
   lines.push(...refLines("called by", card.callers, card.more.callers), ...refLines("imported by", card.importers, card.more.importers));
   const calls = card.callees.filter((c) => c.edge !== "imports");
-  if (calls.length > 0) lines.push("  calls:", ...calls.map((c) => `    ${c.name}  ${c.target ? `${c.target.path}` : "unresolved"}  at ${linesText(c)}`));
+  if (calls.length > 0) lines.push("  calls:", ...calls.map((c) => `    ${c.name}  ${calleeWhere(c)}  at ${linesText(c)}`));
   if (card.more.callees > 0) lines.push(`    …and ${card.more.callees} more`);
   if (card.calls.linked + card.calls.outside + card.calls.notKnown > 0) lines.push(`  ${callCountsText(card.calls)}`);
   if (card.callsNote) lines.push(`  ${card.callsNote}`);

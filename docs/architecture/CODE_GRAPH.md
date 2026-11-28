@@ -176,6 +176,8 @@ Every call is in exactly one state, and a function's answer gives the count of e
 
 - **What a call is.** A place where the code runs a callable: a call, a construction with `new` or by a class's name, a tagged template, a dynamic import, a call to the parent's constructor, and a decorator written as a call, `@cache()`.
   - **Not a call.** Naming a parent class, a JSX element, and a decorator written as a bare name, `@cache`. They are uses, and belong with what depends on a symbol beyond calls (trustmybot/tmb#148).
+- **A function's answer lists each call with its state.** A linked call names the file of its definition. Any other call says outside the repo or not known, as its count does. Unresolved is said only of a reference that is not a call. A call outside the repo is never counted as unresolved.
+  - **Example.** `return items.reduce(add, 0)` with the language's tool: the answer lists `reduce  outside the repo`, and the count says 1 outside the repo.
 - **The nearest callable around a call owns it.** A call in an unnamed function is answered under the nearest named one. A field's value, a decorator and a parameter's default each have their own owner ([Who owns a call](#who-owns-a-call)).
 - **A built-in is outside only when nothing nearer declares the name.** The scope and the repo are looked up first, so a repo function named `parse` is never taken for the built-in.
 - **The lists of built-ins are generated, never written by hand.** Each language module's list comes from the language's own tool, and a test fails when it is stale.
