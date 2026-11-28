@@ -101,8 +101,8 @@ What each mode does, where the mode is kept and the one case where a run with no
 
 - **Example 1.** The Human answers the planner's question with all. The closed issues come in at the next poll.
 - **Example 2.** The Human answers `tmb onboard` on a terminal, or passes it the issue-sync flag.
-- **Edge case.** An unattended run leaves it unset, and the syncer brings in the open issues.
-- **Edge case.** The Human changes all back to open. Nothing already in the record is removed.
+- **Edge case 1.** An unattended run leaves it unset, and the syncer brings in the open issues.
+- **Edge case 2.** The Human changes all back to open. Nothing already in the record is removed.
 
 How the syncer reads each answer is in [TRAJECTORY.md](../architecture/TRAJECTORY.md#how-much-of-the-remote-comes-in).
 
@@ -140,7 +140,7 @@ flowchart TD
 - **Example 1.** The review mode gets a card: one option per mode with what it costs, agile marked as recommended.
 - **Example 2.** Issue sync and each role's model get a card, with the recommended option first. The base branch, the checks and the areas get none.
 - **Example 3.** A repo's own mode is asked only in a multi-repo workspace, by `tmb onboard` on a terminal. It gets no card. A project of one repo takes the project's mode.
-- **Edge case.** A card that asks for consent recommends nothing.
+- **Edge case 1.** A card that asks for consent recommends nothing.
 
 **tmb writes the card, not the planner.** Onboarding's questions are one questionnaire, and the same one is asked everywhere ([ADAPTERS.md](../architecture/ADAPTERS.md#questions-reach-the-human-the-hosts-way)):
 
@@ -151,7 +151,7 @@ flowchart TD
 | Typing `tmb onboard` inside a session | One line saying the planner asks, then the cards |
 
 - **Example.** The Human runs `tmb onboard` inside a session. It asks nothing on the command line. The planner shows the review mode card.
-- **Edge case.** The questionnaire also lists the values tmb recommends for the settings that get no card. The planner applies and shows them ([The planner onboards by itself](#the-planner-onboards-by-itself)).
+- **Edge case 2.** The questionnaire also lists the values tmb recommends for the settings that get no card. The planner applies and shows them ([The planner onboards by itself](#the-planner-onboards-by-itself)).
 
 Planned (trustmybot/tmb#441):
 

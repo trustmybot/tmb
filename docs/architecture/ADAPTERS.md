@@ -153,8 +153,8 @@ The wording is written once, in the engine. No role prompt or skill words a ques
 - **Example 1.** Onboarding in Claude Code recommends Opus at medium effort for the worker and for the reviewer. The Human keeps both. Every worker and reviewer then runs on them, whatever model the planner's session uses.
 - **Example 2.** A feature branch holds only docs tasks. The planner starts the reviewer on a cheaper model for that review. The reviewer's stored pair does not change.
 - **Example 3.** A task is hard. The planner starts its worker at a higher effort.
-- **Edge case.** A role has no pair. Its subagents run on the session's model and effort.
-- **Edge case.** The Human types a model the adapter did not list, such as a local one. The engine stores the name as given and never checks it, and the model's provider is the host's own setup.
+- **Edge case 1.** A role has no pair. Its subagents run on the session's model and effort.
+- **Edge case 2.** The Human types a model the adapter did not list, such as a local one. The engine stores the name as given and never checks it, and the model's provider is the host's own setup.
 
 Every record names the role that made it. How the role is checked is in [ROLES.md](ROLES.md#how-roles-are-enforced).
 

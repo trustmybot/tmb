@@ -77,23 +77,23 @@ flowchart LR
 
 - **Example 1.** A worker closes its task. Nothing more is asked, and the record names the worker.
 - **Example 2.** A worker's run ended with its work committed but the task open. The planner closes it with the reason "its worker ended before closing", and the issue shows that note.
-- **Edge case.** The planner closes a worker's task with no reason. The close is refused and says to pass one; the task stays open.
+- **Edge case 1.** The planner closes a worker's task with no reason. The close is refused and says to pass one; the task stays open.
 
 **Checks never fail open.**
 
 - **Example 1.** A check could not run. It is recorded as not run, with the reason, and the task stays open.
-- **Edge case.** A task with no checks never closes.
+- **Edge case 2.** A task with no checks never closes.
 
 **A close reports two things without refusing.**
 
 - **Example 1.** The commit changes a file the spec does not list. The close names the file and the spec stays as written. The planner or the reviewer checks those names with git.
 - **Example 2.** A file in the main folder changed since the task started. The close lists each one with the command that puts it back, and the planner raises the list to the Human.
-- **Edge case.** tmb puts nothing back in the main folder, because the change may be the Human's own.
+- **Edge case 3.** tmb puts nothing back in the main folder, because the change may be the Human's own.
 
 **Two tasks may change the same file. There is no lock.**
 
 - **Example 1.** A task starts while another open task lists the same file. The engine names that task, as information, and starts the new one.
-- **Edge case.** Both tasks change the file. git settles it at the fold, and a clash holds back the later task's close.
+- **Edge case 4.** Both tasks change the file. git settles it at the fold, and a clash holds back the later task's close.
 
 **The planner closes the issue.** Planned (trustmybot/tmb#438): it closes itself once all its tasks' commits reach the base branch.
 
@@ -227,14 +227,14 @@ stateDiagram-v2
 
 - **Example 1.** Closed agile work needs rework. The rework is a new fix task on the feature branch.
 - **Example 2.** A task is dropped. Its work reaches no branch. A new task can name the dropped task it replaces, so a chain of retries reads as one line.
-- **Edge case.** Dropping keeps what holds work ([3_GIT.md](3_GIT.md#closing-a-task)).
+- **Edge case 1.** Dropping keeps what holds work ([3_GIT.md](3_GIT.md#closing-a-task)).
 
 **Review is the default, and a waiver is the Human's call.** The Human waives on a terminal, or asks the planner to waive ([PERMISSIONS.md](../architecture/PERMISSIONS.md#3-the-planner-takes-the-humans-steps-only-when-asked)).
 
 - **Example 1.** A truest task is in review. It keeps its worktree. Only a reviewer run records the verdict, and only on the task's current commit.
 - **Example 2.** An agile task closes unreviewed. Its review state is on the feature branch, not the task ([3_WORKFLOW.md](3_WORKFLOW.md#review-state)).
 - **Example 3.** The Human waives a review. A waiver is given per truest task or per feature branch, with a reason, on a terminal with a typed yes. It counts as a pass on the current commit and is kept in the record as a waiver. The planner waives only on the Human's ask.
-- **Edge case.** The repo has no remote, so the reviewed task is ready. The Human merges locally with the command tmb gives, and tmb then counts the work as merged ([3_WORKFLOW.md](3_WORKFLOW.md#a-project-with-no-remote)). A ready task the Human will not merge is dropped.
+- **Edge case 2.** The repo has no remote, so the reviewed task is ready. The Human merges locally with the command tmb gives, and tmb then counts the work as merged ([3_WORKFLOW.md](3_WORKFLOW.md#a-project-with-no-remote)). A ready task the Human will not merge is dropped.
 
 **Auditing is a join.** A task's story is its events in order, joined with its runs, check runs and reviews.
 

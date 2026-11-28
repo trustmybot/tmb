@@ -1,6 +1,6 @@
 # Agent roles
 
-What each tmb role is for, what it may and may not do, and why the roles are split this way. Each role's prompt sits in its own role file, written once in a host-neutral form. The engine's role checks sit in the code. Ask the code graph for either.
+What each tmb role is for, what it may and may not do, and why the roles are split this way. Each role's prompt sits in its own role file, written once in a host-neutral form. What goes in a role file and what goes in a skill instead is in [PROMPT_FILES.md](../prompt-engineering/PROMPT_FILES.md), and how a prompt is worded and graded in [JUDGMENT_LAYER.md](../prompt-engineering/JUDGMENT_LAYER.md). The engine's role checks sit in the code. Ask the code graph for either.
 
 ```mermaid
 flowchart LR
@@ -89,8 +89,8 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 | **Signs off with a recorded verdict** | Pass or fail on the exact commit. Each finding is marked blocking, not blocking, or already there. |
 | **Never edits files** | It also never pushes and never opens a pull request. Planned (trustmybot/tmb#303): a verdict is taken only when git shows the tree unchanged since the reviewer's run started. |
 
-- **Edge case.** A verdict needs the reviewer run the host started.
-- **Edge case.** A verdict on a tip that has moved is not taken.
+- **Edge case 1.** A verdict needs the reviewer run the host started.
+- **Edge case 2.** A verdict on a tip that has moved is not taken.
 
 ## Each role hands the next a ready environment
 
@@ -121,13 +121,13 @@ flowchart TD
 - **Example 1.** The reviewer is given no tool that edits a file.
 - **Example 2.** The worker loses nothing. Every other tool, a project's own included, stays.
 - **Example 3.** A model per role is written into the role file by the adapter ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)).
-- **Edge case.** The reviewer writes a file from its shell. tmb watches no file write. The Planned git check (trustmybot/tmb#303, under [Reviewer](#reviewer)) covers it.
+- **Edge case 1.** The reviewer writes a file from its shell. tmb watches no file write. The Planned git check (trustmybot/tmb#303, under [Reviewer](#reviewer)) covers it.
 
 **The engine checks every action against one permission table** ([PERMISSIONS.md](PERMISSIONS.md)).
 
 - **Example 1.** The role is the one the caller gives. A subagent passes its own role. The main agent defaults to the planner.
-- **Edge case.** tmb cannot prove which agent called. So a verdict also needs an open reviewer run.
-- **Edge case.** The host cannot deny an action. A later checkpoint still holds ([ADAPTERS.md](ADAPTERS.md#what-the-host-can-deny)).
+- **Edge case 2.** tmb cannot prove which agent called. So a verdict also needs an open reviewer run.
+- **Edge case 3.** The host cannot deny an action. A later checkpoint still holds ([ADAPTERS.md](ADAPTERS.md#what-the-host-can-deny)).
 
 ## Permissions
 

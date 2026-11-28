@@ -27,7 +27,8 @@ The rule in one or two sentences.
 
 - **Example 1.** The easy, common case.
 - **Example 2.** A less obvious case.
-- **Edge case.** What happens at the boundary.
+- **Edge case 1.** What happens at the boundary.
+- **Edge case 2.** A second boundary, when the rule has one.
 
 ## 2. Next item
 
@@ -43,7 +44,7 @@ The rule in one or two sentences.
 | **High to low.** Inside a section, start with the rule, then the common case, then the edge cases. | Rule, Example 1, Example 2, Edge case | Opening a section with a corner case or the history |
 | **One item, one rule.** Each section states one rule in one or two sentences. | "What code can check, code checks." | A paragraph that holds four rules |
 | **Show it.** Every rule has at least one concrete example. | "Human: 'Make it faster.' Planner: 'Which page, and how fast is fast enough?'" | "The planner clarifies ambiguous requests." |
-| **Easy first.** Order examples from the common case to the edge case. Two to four are enough; do not cover every edge case. | Example 1, Example 2, Edge case | Ten edge cases, or the edge case first |
+| **Easy first.** Order examples from the common case to the edge case. Two to four are enough; do not cover every edge case. Number edge cases the way examples are numbered. | Example 1, Example 2, Edge case 1, Edge case 2 | Ten edge cases, the edge case first, or two lines both labelled "Edge case" |
 | **Plain English.** Short sentences, common words, active voice. | "The worker stops and reports." | "Escalation is initiated by the worker." |
 | **Precise.** One meaning per sentence. Name who does what. | "The close refuses the commit." | "It may be handled appropriately." |
 | **One word per thing.** Use the glossary's word every time. | "the record" everywhere | "the record", "the DB", "the store" for one thing |
@@ -96,7 +97,6 @@ A page is as short as its design allows. Cut words before cutting rules.
 | Page | What differs |
 |---|---|
 | Reference tables: schema, settings keys, enums | Complete lists. A short rule on top, then the table; no examples per row |
-| [prompt-engineering/](prompt-engineering/README.md) | Kept whole. These pages are the rules for prompts and are not thinned |
 | [reference/](reference/README.md) | Written for a user: what to type and what comes back |
 
 ## Before opening a pull request

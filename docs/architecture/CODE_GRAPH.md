@@ -422,11 +422,11 @@ The cases of [Kinds of symbol](#kinds-of-symbol). How two languages write each k
   - **A symbol's lines are its whole declaration.** A function written as the value of a field or of a file-level name is one callable node, and it starts where that declaration starts: its first decorator, else its first modifier or its name.
   - **Example.** `@bind() onChange = () => {}` starts at `@bind()`. A field whose type is written over three lines before the `=` starts at the field's name, not at the arrow.
   - **Example 2.** Go's file-level `var f = func() {}`, one name bound to one function, is the function `f`. So is a C++ file-level `auto f = [] {}`.
-  - **Edge case.** The reference lists the function alone, starting at its arrow. The benchmark pairs the two when the reference's function is the declaration's value. It does not move the node's start.
+  - **Edge case 1.** The reference lists the function alone, starting at its arrow. The benchmark pairs the two when the reference's function is the declaration's value. It does not move the node's start.
 - **The language's scope rule decides what is file-level data.** A name the whole file can see is a node, wherever it is written.
   - **Example 1.** TypeScript: `for (const x of xs)` at file level hides `x` from the rest of the file, so `x` is a local.
   - **Example 2.** TypeScript: `var x` inside a file-level block is seen by the whole file, so `x` is a node. Python: a file-level `for x in xs` binds a module name, so `x` is a node.
-  - **Edge case.** A TypeScript `namespace` holds members, so it is a type, and a variable in it is a field (trustmybot/tmb#312). A Rust `mod` written inside a file is the same: a type node that holds its functions.
+  - **Edge case 2.** A TypeScript `namespace` holds members, so it is a type, and a variable in it is a field (trustmybot/tmb#312). A Rust `mod` written inside a file is the same: a type node that holds its functions.
 - **A member is always inside its type.**
   - **Example 1.** A class `Cart` with a method `total` gives two nodes in either language: the type `Cart` and the method `Cart.total`.
   - **Example 2.** Python's `@property def items(self)` is read as `cart.items`, with no call marks. It is an accessor, so it is a method node. The data behind it, `self._items`, is the field.
@@ -496,19 +496,19 @@ flowchart LR
 - **Every link has a position, a use that is no call too.** The position is where the used name is written, in every language.
   - **Example 1.** In `items.map(format)` the link to `format` is at the word `format`.
   - **Example 2.** In `class B extends A` the link to `A` is at `A`; in `<Card />` it is at `Card`.
-  - **Edge case.** In a shell script, `deploy --dry-run` links to the function `deploy` at the word `deploy`.
+  - **Edge case 1.** In a shell script, `deploy --dry-run` links to the function `deploy` at the word `deploy`.
 - **Way B reads the working tree.** The installed packages on disk are how it knows a call goes outside the repo. Without them a package call is not known. It is never guessed to be outside.
 - **Way B follows the project's own configs.** A file is resolved under the config that owns it.
   - **Example.** A repo has a root config and one in `benchmarks/`. A file in `benchmarks/` is resolved by that folder's config, with whatever it extends.
-  - **Edge case.** A file under no config gets the compiler's own defaults. tmb picks none of its own.
+  - **Edge case 2.** A file under no config gets the compiler's own defaults. tmb picks none of its own.
   - **The benchmark's reference reads the same configs**, so the reference is the compiler as the project sets it up.
 - **A way B graph is stale when the tool or the installed packages change.** The layer records the tool's version, as the tool reports it, and the installed packages it read. A read that finds either changed rebuilds the layer, and the answer's freshness says so. A layer built by the built-in rules rests on neither.
   - **Example.** `npm install` moves a package to a new version. The next read rebuilds the TypeScript layer.
-  - **Edge case.** The tool could not run when the layer was built. That is recorded too, so the layer is rebuilt once the tool can run.
+  - **Edge case 3.** The tool could not run when the layer was built. That is recorded too, so the layer is rebuilt once the tool can run.
 - **tmb installs nothing while it builds a graph.** It never installs a project's dependencies, and it installs a tool only when asked ([where a language's tool comes from](#where-a-languages-tool-comes-from)), and an index is used only for the commit it was made at.
   - **Example 1.** `const c = makeCart(); c.total()`. Way A has no written type for `c`, so no link. Way B asks the compiler, which knows `makeCart` returns a `Cart`, and links to `Cart.total`.
   - **Example 2.** A Python repo with no virtual environment. Way B still links the calls inside the repo. A call into a package is not known.
-  - **Edge case.** A call decided only at run time, such as a method picked by a string. Neither way links it. It is counted as not known.
+  - **Edge case 4.** A call decided only at run time, such as a method picked by a string. Neither way links it. It is counted as not known.
 
 ### Way B per language
 
@@ -535,7 +535,7 @@ The per-language cases of [Two ways to make links](#two-ways-to-make-links).
 - **The tool's answer stands.** tmb neither adds to it nor corrects it. A link the tool proves is made, whatever the proof rests on, and a call the tool does not answer is not known.
   - **Example 1.** `cli: Group` is later given a subclass of `Group`. The tool answers with the declared type, so `cli.add()` links to `Group.add`. A call through a base class links to the base's method the same way.
   - **Example 2.** A call under `if TYPE_CHECKING:` is a call like any other. A call in code the tool finds unreachable gets no answer from it, so it is not known.
-  - **Edge case.** The tool answers for a different call than the one asked, such as the enclosing call when the called thing is a subscript or another call's result. That is no answer for this call, so it is not known.
+  - **Edge case 1.** The tool answers for a different call than the one asked, such as the enclosing call when the called thing is a subscript or another call's result. That is no answer for this call, so it is not known.
 - **A construction links to the class.** `Cart()` and `new Cart()` link to `Cart`, not to its `__init__`, `__new__` or constructor. An enum variant or a conversion written like a call, such as Go's `Celsius(x)`, links to its type the same way. So does a C++ placement `new (mem) Node(key)`, which links to `Node`.
 - **A function with a declaration and a definition is one node: the definition.** A call links to the definition, the code that runs. A method that has only a declaration, such as an interface's, a trait's or a pure virtual one, is a node, and a call through the interface links to it.
   - **Example.** TypeScript: `interface Store { get(key: string): string }` gives the node `Store.get`, and `store.get(k)` on a `Store` links to it.
@@ -560,7 +560,7 @@ The per-language cases of [Two ways to make links](#two-ways-to-make-links).
   - **Edge case 1.** A repo with several modules is read as one set of sources.
   - **Edge case 2.** A method reference, `Cart::total`, is a use and no call. A constructor is named as Java names it, `Cart.Cart`.
 - **Way B for Rust reads the Cargo workspaces the repo declares.** A file in no workspace is not loaded, and its calls are not known. No build script and no macro program is run.
-  - **Edge case.** `Self(x)` in a tuple struct's own code. The tool gives no answer for it, so it is not known.
+  - **Edge case 2.** `Self(x)` in a tuple struct's own code. The tool gives no answer for it, so it is not known.
 
 ### Finding and installing a tool: cases
 
@@ -588,13 +588,13 @@ The cases of [Where a language's tool comes from](#where-a-languages-tool-comes-
   - **Example.** A Java repo on a machine with no JDK. The built-in rules build the graph and the answer says a JDK is missing.
 - **An install is asked for, checked, and never part of a read.** `tmb tools install` installs the tools the repo's languages miss, or one language's. Running the command is the yes: it asks nothing. `tmb init` asks nothing either ([2_ONBOARD.md](../flows/2_ONBOARD.md#init-asks-nothing)): it names the missing tools and the command. A read of the graph downloads nothing: it uses the built-in rules and names the command.
   - **How.** The pinned release comes from the tool's own release page and is checked against a checksum tmb carries. A failed check installs nothing and leaves nothing behind.
-  - **Edge case.** A setting on the machine turns installs off, for a machine that may not download programs. Every tool is then the user's own or missing, and the note says installs are off.
-  - **Edge case.** The tool has no release for this machine, such as clangd on Linux arm64. The note says so and offers nothing.
-  - **Edge case.** tmb's pin moves to a newer release. A copy tmb already installed is still used; a new one is installed only when none on the machine is usable.
-  - **Edge case.** The pin of the TypeScript compiler or pyright moves. Only the pinned version is used, so the installed copy counts as missing and the note names the install command.
+  - **Edge case 1.** A setting on the machine turns installs off, for a machine that may not download programs. Every tool is then the user's own or missing, and the note says installs are off.
+  - **Edge case 2.** The tool has no release for this machine, such as clangd on Linux arm64. The note says so and offers nothing.
+  - **Edge case 3.** tmb's pin moves to a newer release. A copy tmb already installed is still used; a new one is installed only when none on the machine is usable.
+  - **Edge case 4.** The pin of the TypeScript compiler or pyright moves. Only the pinned version is used, so the installed copy counts as missing and the note names the install command.
   - **How, for the TypeScript compiler and pyright.** The pinned package comes from the npm registry and is checked the same way.
-  - **Edge case.** The repo has no index yet, and the command names no language. It refuses: the index is how tmb knows the repo's languages.
-  - **Edge case.** A tool's project publishes no checksum file. tmb's checksum is the hash of the official download, matched to the release page's own digest.
+  - **Edge case 5.** The repo has no index yet, and the command names no language. It refuses: the index is how tmb knows the repo's languages.
+  - **Edge case 6.** A tool's project publishes no checksum file. tmb's checksum is the hash of the official download, matched to the release page's own digest.
 - **The layer records whose copy built it**, with its version, so an answer can say which tool it rests on and a changed copy rebuilds the layer.
 - **`tmb tools` lists them.** For each language in the repo: the tool, whose copy, its version, or that it is missing.
 
@@ -613,8 +613,8 @@ The cases of [Where a language's tool comes from](#where-a-languages-tool-comes-
   - **The build takes none of the user's Go settings,** not the environment's and not Go's own settings file, and uses no network. The run takes them as before. The build uses the user's Go build cache.
   - **A failed build** means the built-in rules for Go, with a note that gives the whole error. It is not tried again until the user's `go` or tmb's source changes, or the user asks for a rebuild.
   - **The layer records** the user's `go` and the helper: its source and the `go` that built it, also when the build failed. `tmb tools` lists the helper with Go.
-  - **Edge case.** The user sets Go to build for another operating system. The helper is still built for this machine.
-  - **Edge case.** The helper cannot check a package at all, such as a repo or one of its dependencies that needs a newer Go than the user's. That is an error and the built-in rules are used; it is never taken as "no call is known". The helper tells these cases by Go's own signals, never by the text of a message. An ordinary type error in a file is not this case: its calls are not known, and counted.
+  - **Edge case 7.** The user sets Go to build for another operating system. The helper is still built for this machine.
+  - **Edge case 8.** The helper cannot check a package at all, such as a repo or one of its dependencies that needs a newer Go than the user's. That is an error and the built-in rules are used; it is never taken as "no call is known". The helper tells these cases by Go's own signals, never by the text of a message. An ordinary type error in a file is not this case: its calls are not known, and counted.
 
 ### Data sources: cases
 
@@ -631,38 +631,38 @@ flowchart LR
 - **A data source is one node: its kind and its name.** It has no members and no links to another data source. The links are reads and writes, from the code that touches it.
   - **Example 1.** A task changes the table `orders`. The graph answers which functions read or write `orders`, so the worker reads those and not the whole repo.
   - **Example 2.** A function sends a file to a bucket named in a setting. The name is not in the code, so the link goes to the store alone: object storage.
-  - **Edge case.** An index is inside the store, so it is no node. A trigger is code that runs in the store, so it is a function node, with a link to its table.
-  - **Edge case.** The store runs a trigger; no code calls it by name. So no call ever links to a trigger, even one that shares its name.
-  - **Edge case.** A trigger written in a string inside a method is still a function, and the method is its parent. Its kind follows SQL, where it is declared outside any type.
+  - **Edge case 1.** An index is inside the store, so it is no node. A trigger is code that runs in the store, so it is a function node, with a link to its table.
+  - **Edge case 2.** The store runs a trigger; no code calls it by name. So no call ever links to a trigger, even one that shares its name.
+  - **Edge case 3.** A trigger written in a string inside a method is still a function, and the method is its parent. Its kind follows SQL, where it is declared outside any type.
   - **A node names its own language when it differs from its file's.** A trigger in a TypeScript string is an SQL node in a TypeScript file. Every other node has its file's language.
 - **Whatever a statement names as a table is a table node.** The graph does not judge which tables matter.
   - **Example 1.** A view, a virtual table and a system table such as `sqlite_master` are each a table node.
   - **Example 2.** `CREATE TABLE orders` and `CREATE INDEX … ON orders` change `orders`, so each is a write to `orders`. The index itself is no node.
   - **Example 3.** A trigger's body reads and writes tables. Those links start at the trigger.
-  - **Edge case.** A foreign key is a link between two tables, so it is no link in the graph.
+  - **Edge case 4.** A foreign key is a link between two tables, so it is no link in the graph.
 - **A table's name is its last part.** `main.orders` and `orders` are one node. The graph does not know which database a statement runs on, so two databases that each hold an `orders` share one node.
 - **A name the code does not state gives the kind alone.** This holds for a table as for a bucket.
   - **Example 1.** A statement built around a table name held in a variable links to the store, not to a table.
   - **Example 2.** A placeholder stands where a table's name would be. The statement names no table there.
-  - **Edge case.** `COPY orders FROM 's3://reports/…'` is a write to the table `orders`. The address is not read as a bucket: tmb keeps no list of address schemes of its own.
+  - **Edge case 5.** `COPY orders FROM 's3://reports/…'` is a write to the table `orders`. The address is not read as a bucket: tmb keeps no list of address schemes of its own.
 - **A data source belongs to no file.** It is one node for the repo, wherever its name is written. A trigger is code, so it lives where it is written: in its file, or in the function that holds its string.
 - **The names come from a tool.** A table name in an SQL statement, in a file or in a string in code, comes from an SQL parser chosen as every tool is ([Two ways to make links](#two-ways-to-make-links)). A call that reaches a store is known from the call's own answer: it goes outside the repo, to a package.
   - **The parser.** tmb carries sqlparser-rs, built from its source at a pinned version and loaded only when a repo has SQL.
-  - **Edge case.** The parser cannot read a statement. The statement gives no link and is counted in the layer's note. tmb keeps no pattern of its own beside the parser.
+  - **Edge case 6.** The parser cannot read a statement. The statement gives no link and is counted in the layer's note. tmb keeps no pattern of its own beside the parser.
 - **SQL in a string is found by parsing it.** Any string that starts like a statement is given to the parser, in any letter case. An interpolated value becomes a placeholder. A table counts only when the statement parses cleanly.
   - **Example 1.** `"select * from orders where id = " + id` parses, so it is a read of `orders`.
   - **Example 2.** The label `"Insert row"` starts like a statement and does not parse, so it gives nothing.
-  - **Edge case.** The string does not say which dialect it is. The parser tries every dialect. The tables count when every dialect that parses the string names the same ones.
-  - **Edge case.** A label that is also a valid statement, such as `"Delete row"` or `"Select one from the list"`, gives a false table. Planned (trustmybot/tmb#350): the store the code uses names the dialect, so a label that is no statement in that dialect gives nothing.
+  - **Edge case 7.** The string does not say which dialect it is. The parser tries every dialect. The tables count when every dialect that parses the string names the same ones.
+  - **Edge case 8.** A label that is also a valid statement, such as `"Delete row"` or `"Select one from the list"`, gives a false table. Planned (trustmybot/tmb#350): the store the code uses names the dialect, so a label that is no statement in that dialect gives nothing.
 - **A pipeline's own graph is not rebuilt.** A tool that runs steps as a graph draws it itself. The functions its steps run are ordinary code nodes.
   - **Example.** A scheduled pipeline has five steps. The graph holds the five functions and what each reads and writes, not the order the pipeline runs them in.
 
 - **The list of store packages is generated, never written by hand.** It joins two sources from the OpenTelemetry project at pinned commits: its list of store systems, and its instrumentations, which say which package reaches which system. Planned (trustmybot/tmb#378): the list is generated, and no call is linked to a store through it yet.
   - **Example 1.** A call into `pg` is a link to a relational database. A call into `kafkajs` is a link to a queue.
   - **Example 2.** A store package the sources do not cover gives no data source node. Its SQL strings still give table nodes.
-  - **Edge case.** A package serves several stores, such as a cloud provider's SDK. The package alone does not say the kind, so the call gives no data source node.
+  - **Edge case 9.** A package serves several stores, such as a cloud provider's SDK. The package alone does not say the kind, so the call gives no data source node.
 
-  - **Edge case.** Python code imports a module, and the list names the package it was installed from. The installed package's own metadata in the working tree says which package holds the module. With no environment, the call gives no data source node.
+  - **Edge case 10.** Python code imports a module, and the list names the package it was installed from. The installed package's own metadata in the working tree says which package holds the module. With no environment, the call gives no data source node.
 
 **The graph never guesses. Four kinds of call give no link:**
 
@@ -797,8 +797,8 @@ flowchart LR
 | The questions are short | Almost every question is one step or a few: who calls this, what is in this file. A graph database earns its place on long path queries, which tmb does not ask |
 
 - **Example.** Two sessions work in one repo and a commit lands. Git's hook updates the graph while both sessions keep reading it.
-- **Edge case.** Two programs write at the same moment. The second waits for the first, then writes.
-- **Edge case.** A question that needs many steps over a very large repo would be slower than in a graph database. No such question is asked today.
+- **Edge case 1.** Two programs write at the same moment. The second waits for the first, then writes.
+- **Edge case 2.** A question that needs many steps over a very large repo would be slower than in a graph database. No such question is asked today.
 
 #### What the file holds
 

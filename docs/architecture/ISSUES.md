@@ -33,8 +33,8 @@ flowchart LR
 
 - **Example 1.** The planner files a bug it rates high. The issue's type is bug and its priority is high. It carries no label for either.
 - **Example 2.** The Human changes the priority in the browser. The record takes the field's new value ([TRAJECTORY.md](TRAJECTORY.md#what-the-record-takes-from-a-github-issue)).
-- **Edge case.** The remote has no such field, such as a repo with no issue types. The record still keeps the type and the priority, and a search through tmb still uses them. tmb makes no label to stand in for the field.
-- **Edge case.** The remote's field has a value outside tmb's four priorities. The record keeps it as it is and orders it last.
+- **Edge case 1.** The remote has no such field, such as a repo with no issue types. The record still keeps the type and the priority, and a search through tmb still uses them. tmb makes no label to stand in for the field.
+- **Edge case 2.** The remote's field has a value outside tmb's four priorities. The record keeps it as it is and orders it last.
 
 **Planned** (trustmybot/tmb#403): tmb's own board moves its type labels to issue types. Its priority is already the field.
 
@@ -77,16 +77,16 @@ A search is only as good as the labels, so the list is small and closed, with on
 
 - **Example 1.** A project drops the regression theme and adds one of its own. The Human edits the list, and the rules follow the new list at once.
 - **Example 2.** A project wants a fifth group. It adds the group to the list with its labels. tmb treats it as it treats the shipped four.
-- **Edge case.** A project already has labels. The planner offers a mapping from them to the groups, and the mapping is part of the setting. Nothing on the remote is renamed, created or removed without the Human's yes.
-- **Edge case.** A label the mapping leaves out stays on its issues and is ignored by the rules.
-- **Edge case.** The list is edited while issues carry a label it no longer has. The issues keep the label, and the next change to their labels is checked against the new list.
+- **Edge case 1.** A project already has labels. The planner offers a mapping from them to the groups, and the mapping is part of the setting. Nothing on the remote is renamed, created or removed without the Human's yes.
+- **Edge case 2.** A label the mapping leaves out stays on its issues and is ignored by the rules.
+- **Edge case 3.** The list is edited while issues carry a label it no longer has. The issues keep the label, and the next change to their labels is checked against the new list.
 
 **The record holds what each issue carries, never the list.** The list is a choice, so it is a setting. Which labels an issue has, and each change to them, is what happened, so it is in the record.
 
 **Areas come from the code graph.** The planner proposes areas only after the first index: the project's main parts, what their READMEs say they are, and the paths each one covers. The Human edits the list ([2_ONBOARD.md](../flows/2_ONBOARD.md)).
 
 - **Why the paths.** An area can later be inferred from the paths an issue names.
-- **Edge case.** A repo has no code yet. The planner proposes none and asks again when an index first finds some.
+- **Edge case 4.** A repo has no code yet. The planner proposes none and asks again when an index first finds some.
 - **Planned.** The code graph holds these areas as named groups of files ([CODE_GRAPH.md](CODE_GRAPH.md#areas)). Using them as the area labels of an issue is Planned (trustmybot/tmb#417).
 
 ## How a label is written

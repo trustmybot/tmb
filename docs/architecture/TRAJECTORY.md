@@ -46,8 +46,8 @@ A person working with agents needs a memory that a remote has no place for: whic
 
 - **Example 1, local.** A project has no remote. Its issues, decisions, tasks, runs and verdicts are all in the record. It needs no account and no network, and a new session resumes from it.
 - **Example 2, local with a remote.** The remote's issues, comments, milestones and pull requests are mirrored into the record, the issues as far as the Human chose ([how much comes in](#how-much-of-the-remote-comes-in)). The tasks, runs and verdicts under them stay local.
-- **Edge case.** The network is down. Work goes on from the record. The copy of the remote is as old as the last poll, and the record says how old.
-- **Edge case.** The remote and the record disagree about a mirrored issue. The remote wins, and the change is written as an event made by tmb.
+- **Edge case 1.** The network is down. Work goes on from the record. The copy of the remote is as old as the last poll, and the record says how old.
+- **Edge case 2.** The remote and the record disagree about a mirrored issue. The remote wins, and the change is written as an event made by tmb.
 
 | | Local | Local with a remote |
 |---|---|---|
@@ -86,13 +86,13 @@ flowchart LR
 - **Example 2.** Nothing changed on the remote. The remote answers "not modified" to the tags kept, and no event is written.
 - **Example 3.** Once a week a poll reads the issues, pull requests and milestones whole, to find what was deleted.
 - **Example 4.** The Human opens the dashboard after a day away. Its first read of the issues starts a read of the remote and waits the same moment for it. While the page stays open, its own check for new data starts each read that is due, and the page shows the changes once they are in.
-- **Edge case.** The network is slow. The planner's read waits a moment at most, then answers from the record while the poll goes on.
-- **Edge case.** A new project's first import takes longer than that moment. The planner's list or search answers from the record and adds one line: a sync with the remote is still running, so ask again shortly. An empty list then does not read as "no issues".
-- **Edge case.** The remote is slow at a session start. The start waits a few seconds at most, then briefs from the record as it is. The read is given up with its claim, as nothing runs on after the start, so the planner's next read of the issues reads the remote at once.
-- **Edge case.** Two sessions start at once. One takes the short claim and the other reads nothing. A claim left by a session that died runs out by itself.
-- **Edge case.** A session starts inside another session's two minutes. Its first read is held; its next read after those two minutes polls, without waiting two minutes of its own.
-- **Edge case.** The `gh` program is missing, or no one is signed in. Nothing fails: `tmb doctor` names the reason and its fix.
-- **Edge case.** The Human turns issue sync off ([2_ONBOARD.md](../flows/2_ONBOARD.md#issue-sync-is-the-humans-choice)). The syncer reads nothing.
+- **Edge case 1.** The network is slow. The planner's read waits a moment at most, then answers from the record while the poll goes on.
+- **Edge case 2.** A new project's first import takes longer than that moment. The planner's list or search answers from the record and adds one line: a sync with the remote is still running, so ask again shortly. An empty list then does not read as "no issues".
+- **Edge case 3.** The remote is slow at a session start. The start waits a few seconds at most, then briefs from the record as it is. The read is given up with its claim, as nothing runs on after the start, so the planner's next read of the issues reads the remote at once.
+- **Edge case 4.** Two sessions start at once. One takes the short claim and the other reads nothing. A claim left by a session that died runs out by itself.
+- **Edge case 5.** A session starts inside another session's two minutes. Its first read is held; its next read after those two minutes polls, without waiting two minutes of its own.
+- **Edge case 6.** The `gh` program is missing, or no one is signed in. Nothing fails: `tmb doctor` names the reason and its fix.
+- **Edge case 7.** The Human turns issue sync off ([2_ONBOARD.md](../flows/2_ONBOARD.md#issue-sync-is-the-humans-choice)). The syncer reads nothing.
 
 ### How much of the remote comes in
 
@@ -106,8 +106,8 @@ flowchart LR
 
 - **Example 1.** A repo has 200 open and 9,000 closed issues. Under open the import brings in 200; under all it brings in 9,200 over several polls, the record answering with what it has meanwhile.
 - **Example 2.** The Human changes open to all. The next poll reads whole and brings the closed issues in.
-- **Edge case.** The Human changes all to open. Nothing is removed; the closed issues already held stay.
-- **Edge case.** Comments, pull requests and milestones are read as before under open and all. A comment on an issue the record does not hold is not copied.
+- **Edge case 1.** The Human changes all to open. Nothing is removed; the closed issues already held stay.
+- **Edge case 2.** Comments, pull requests and milestones are read as before under open and all. A comment on an issue the record does not hold is not copied.
 
 ### A change to a mirrored issue goes to the remote first
 
@@ -125,9 +125,9 @@ flowchart LR
 - **Example 1.** The Human closes a mirrored issue on the dashboard. It is closed on the remote, then in the record by an event that names the Human. The next poll finds the record already says what the remote says and writes no event.
 - **Example 2.** The planner retitles a mirrored issue. The same path runs, and the event names the planner.
 - **Example 3.** The Human closes a local issue. It is recorded only; nothing is sent.
-- **Edge case.** The network is down, `gh` is missing or not signed in, the account has no write access, the remote's rate limit is reached, or the issue is gone. The close is refused and says which, and the issue stays open in the record.
-- **Edge case.** The milestone named is not one the record holds from that remote. The change is refused before anything is sent: a milestone is made on the remote first.
-- **Edge case.** Issue sync is off. Off stops the polls only, so a change to a mirrored issue is still written to the remote first.
+- **Edge case 1.** The network is down, `gh` is missing or not signed in, the account has no write access, the remote's rate limit is reached, or the issue is gone. The close is refused and says which, and the issue stays open in the record.
+- **Edge case 2.** The milestone named is not one the record holds from that remote. The change is refused before anything is sent: a milestone is made on the remote first.
+- **Edge case 3.** Issue sync is off. Off stops the polls only, so a change to a mirrored issue is still written to the remote first.
 - **Not sent.** A note or a decision stays local on every issue. Planned (trustmybot/tmb#409): the Human may publish one as a comment.
 
 ### Every kind of repo
@@ -136,8 +136,8 @@ flowchart LR
 
 - **Example 1.** A teammate asks for changes on the user's pull request. The comment is a discussion on that pull request, so the worker is shown it.
 - **Example 2.** A teammate's pull request closes the user's issue. It is a pull request row with an author, no task and no feature branch.
-- **Edge case.** An issue is assigned to a teammate. The planner sees the account is not the user's, which is a setting, and leaves the issue alone.
-- **Edge case.** The repo is renamed or moved on the remote. Each item keeps its remote id, so each row is kept and only its address changes.
+- **Edge case 1.** An issue is assigned to a teammate. The planner sees the account is not the user's, which is a setting, and leaves the issue alone.
+- **Edge case 2.** The repo is renamed or moved on the remote. Each item keeps its remote id, so each row is kept and only its address changes.
 
 | The project is | What the record does | |
 |---|---|---|
@@ -153,8 +153,8 @@ flowchart LR
 | A second clone of the same repo on one machine | A second project with its own record. A task's worktree is not a clone: it shares its project's record | |
 | The same repo on a second machine | The record is per machine and out of git. Mirrored issues come back with the first full pass. Local issues, tasks and runs stay on the first machine | |
 
-- **Edge case.** A repo gains a remote later. Its local issues stay local until the Human publishes each one.
-- **Edge case.** A repo loses its remote, or the user loses access. The mirrored rows are kept and marked gone from the remote; nothing is deleted.
+- **Edge case 3.** A repo gains a remote later. Its local issues stay local until the Human publishes each one.
+- **Edge case 4.** A repo loses its remote, or the user loses access. The mirrored rows are kept and marked gone from the remote; nothing is deleted.
 
 ## 1. Outcomes are recorded at checkpoints
 
@@ -201,9 +201,9 @@ flowchart TD
 - **Example 1, synced.** A teammate assigns the user an issue on the remote. The syncer brings it into the record, the planner cuts tasks under it, and its state and comments follow the remote.
 - **Example 2, local only.** The user tries an exploratory fix. The planner opens an issue in the record only, and cuts tasks under it. Nothing reaches the remote.
 - **Example 3, no record.** The user asks the planner for a throwaway review page and updates to it. That is conversation: no issue, no task, no run.
-- **Edge case.** The exploratory fix proves worth sharing. The Human says publish, and the issue is created on the remote and tied to it. From then on it is synced.
-- **Edge case.** The planner is unsure whether a request is worth a record. It asks the Human; it never opens an issue to cover a chat.
-- **Edge case.** Ad hoc work still costs tokens. The session's own cost counts them (Planned, trustmybot/tmb#254); no task does.
+- **Edge case 1.** The exploratory fix proves worth sharing. The Human says publish, and the issue is created on the remote and tied to it. From then on it is synced.
+- **Edge case 2.** The planner is unsure whether a request is worth a record. It asks the Human; it never opens an issue to cover a chat.
+- **Edge case 3.** Ad hoc work still costs tokens. The session's own cost counts them (Planned, trustmybot/tmb#254); no task does.
 
 | Work | In the record | On the remote |
 |---|---|---|
@@ -272,14 +272,14 @@ stateDiagram-v2
 
 - **Example.** A reviewer gives no verdict. Its run is stopped.
 - **Planned (trustmybot/tmb#459).** A run also ends when its task closes or a new run starts on the task, and a verdict attaches to the run that reviewed that commit.
-- **Edge case.** The gate allows a start and the host then fails to make the agent. No agent ran, so no stop would come to end the run. The run is stopped.
+- **Edge case 1.** The gate allows a start and the host then fails to make the agent. No agent ran, so no stop would come to end the run. The run is stopped.
 - **A denied start opens no run.** It is recorded as a guard decision with its reason, so "why did the worker never start?" has a record.
 - **The planner's own turns are not a run.** They belong to the session record, which is Planned (trustmybot/tmb#63).
 - **A reviewer that is a host's main agent** is in [ADAPTERS.md](ADAPTERS.md).
 
 **Cost is tokens, per model:** input, output, cache read and cache write, given by the host's adapter.
 
-- **Edge case.** A run whose usage cannot be read has no cost, and that is not an error.
+- **Edge case 2.** A run whose usage cannot be read has no cost, and that is not an error.
 - **tmb records no price.** Prices change, and a subscription has none per run.
 
 **Planned** (trustmybot/tmb#256): a stopped run names its cause from a fixed list (failed, out of turns, killed, escalated, stuck, never started), and a resumed run names the run it resumes.
@@ -379,8 +379,8 @@ The file sits inside the project's folder and is left out of git. The engine cre
 | Unreadable, empty, or made by a newer tmb | Denies, naming the cause, and for a newer one the version that wrote it | None runs. `tmb doctor` still runs and reads the record read-only |
 
 - **The nearest record wins.** A tmb call looks in its folder, then in each folder above it. A session that moved into a subfolder still finds its project. With none found, the starting folder is the project.
-  - **Edge case.** A `.tmb` folder with no database in it is passed over.
-  - **Edge case.** A second record above or below the project is listed by the health check, never merged.
+  - **Edge case 1.** A `.tmb` folder with no database in it is passed over.
+  - **Edge case 2.** A second record above or below the project is listed by the health check, never merged.
 - **A denied gate still lets the agent look.** Reading files and running shell commands go on, because tmb watches neither, so the agent can see what is wrong and tell the Human.
 - **Nothing downgrades a record.** For one made by a newer tmb, the Human runs the newer program there or updates this one.
 - **The code graph is separate.** It can be rebuilt from git at any time and lives in its own file, one per repo. Indexing is not recorded in the trajectory ([CODE_GRAPH.md](CODE_GRAPH.md)).
@@ -513,8 +513,8 @@ Table constraint: a `human` actor has no role and no host; an `agent` actor has 
 - **Example.** An upgrade moves a fact to a new record. It writes the event as `tmb`, source `upgrade`.
 - **Example.** A teammate opens an issue on the remote. The syncer writes one `created` event: actor `tmb`, source `syncer`, `actor_remote` the teammate's account.
 - **Edge case, Planned (trustmybot/tmb#70).** A pull request is merged in the browser. A list does not say who merged it, so today the `updated` event names no account.
-- **Edge case.** A write with an unknown record kind or role is still refused, by the engine.
-- **Edge case.** A tool call or a hook names itself as tmb. The engine refuses it: only the engine's own code writes as tmb. A push hook that names tmb is taken as the Human's.
+- **Edge case 1.** A write with an unknown record kind or role is still refused, by the engine.
+- **Edge case 2.** A tool call or a hook names itself as tmb. The engine refuses it: only the engine's own code writes as tmb. A push hook that names tmb is taken as the Human's.
 
 #### `issues`
 
@@ -594,8 +594,8 @@ One row per milestone, made by the syncer. Record kind `milestone`.
 Planned (trustmybot/tmb#467). **One row per remote repository of a repo, so every mirrored row names its remote by foreign key.** The table is identity only: which remote issues come from is a setting ([CONFIG.md](CONFIG.md)).
 
 - **Example.** A fork has two rows for one repo: the fork and its upstream.
-- **Edge case.** The remote repository is renamed. One row changes, found by `remote_id`; no mirrored row is touched.
-- **Edge case.** A contributor's fork is not one of the project's remotes. It gets no row, and a pull request names it as text.
+- **Edge case 1.** The remote repository is renamed. One row changes, found by `remote_id`; no mirrored row is touched.
+- **Edge case 2.** A contributor's fork is not one of the project's remotes. It gets no row, and a pull request names it as text.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -610,8 +610,8 @@ Planned (trustmybot/tmb#467). **One row per remote repository of a repo, so ever
 Planned (trustmybot/tmb#468). **One row per thing a project adds to its team: a created agent, a project skill or a cheatcode** ([4_EXTENDING.md](../flows/4_EXTENDING.md)). Record kind `extension`.
 
 - **Example.** The Human approves a drafted agent. Its row is made by the Human, and each run of that agent names the row.
-- **Edge case.** An install lands but its wiring fails. The row's state is `broken`, and the next session start reports it.
-- **Edge case.** An uninstall keeps the row, as `removed`, because its runs still point at it.
+- **Edge case 1.** An install lands but its wiring fails. The row's state is `broken`, and the next session start reports it.
+- **Edge case 2.** An uninstall keeps the row, as `removed`, because its runs still point at it.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -817,11 +817,11 @@ Planned (trustmybot/tmb#63, trustmybot/tmb#254). One row per host session. Recor
 
 - **Example 1.** The Human waives a branch's review. The gate finds one `waivers` row for that branch and commit; it parses no text.
 - **Example 2.** A setting changes. One `setting_changes` row says who changed it, from what and to what.
-- **Edge case.** A record made before these tables kept every such entry in one catch-all table. The upgrade writes each old entry again as an event of its new kind, made by tmb. The old events are never rewritten, and no entry is lost.
-- **Edge case.** An old entry on how a review mode was chosen has no setting change beside it. It becomes its own row for the key `review_mode`, with no values.
-- **Edge case.** tmb moved to a new program. Its row is history. The tie in force is the project's wiring itself, which tmb never reads from the record.
-- **Edge case.** An old review mark names a commit that no review and no waiver covers, so its parent cannot be found. It gets no row; its old event stays in `events`.
-- **Edge case.** An old entry holds a detail that has no column, such as a feedback report's title. The new event's data keeps it; the row takes only its columns.
+- **Edge case 1.** A record made before these tables kept every such entry in one catch-all table. The upgrade writes each old entry again as an event of its new kind, made by tmb. The old events are never rewritten, and no entry is lost.
+- **Edge case 2.** An old entry on how a review mode was chosen has no setting change beside it. It becomes its own row for the key `review_mode`, with no values.
+- **Edge case 3.** tmb moved to a new program. Its row is history. The tie in force is the project's wiring itself, which tmb never reads from the record.
+- **Edge case 4.** An old review mark names a commit that no review and no waiver covers, so its parent cannot be found. It gets no row; its old event stays in `events`.
+- **Edge case 5.** An old entry holds a detail that has no column, such as a feedback report's title. The new event's data keeps it; the row takes only its columns.
 - **Planned (trustmybot/tmb#305).** A `setting_changes` row is history only. The value in force is in the config file ([CONFIG.md](CONFIG.md)).
 
 | An entry for | Is |
@@ -923,8 +923,8 @@ One row per remote repository and list. It is not folded from events: a poll tha
 | `last_error` | TEXT | nullable | Why the last poll failed, which `tmb doctor` shows. NULL after a good one |
 
 - **Example.** A first read of a large repo is cut short. The row keeps where the read stopped, and the next read goes on from there. It never starts over.
-- **Edge case.** Milestones are few and come in no order of change. Every read lists them all, and no tag is kept.
-- **Edge case.** The remote cannot be read at all. `last_error` says why, and the project works as local. The reasons are told apart, because the fix differs: the host is not GitHub, the `gh` program is missing, no one is signed in, there is no network, or the remote asked for a wait.
+- **Edge case 1.** Milestones are few and come in no order of change. Every read lists them all, and no tag is kept.
+- **Edge case 2.** The remote cannot be read at all. `last_error` says why, and the project works as local. The reasons are told apart, because the fix differs: the host is not GitHub, the `gh` program is missing, no one is signed in, there is no network, or the remote asked for a wait.
 
 #### `meta`
 
@@ -950,8 +950,8 @@ One row per remote repository and list. It is not folded from events: a poll tha
 - **Example 2.** Nothing changed since the last poll. The syncer sends back the tag it kept in `sync_state`, the remote answers "not modified", and no event is written.
 - **Example 3.** A comment names its issue or pull request by number, not by id. The syncer finds the parent row by its remote and number.
 - **Example 4, Planned (trustmybot/tmb#70).** A list answer leaves out the priority, the links between issues, what a pull request closes, and its review decision and checks. The syncer asks for these in one batched ask, only for the items a list showed as changed.
-- **Edge case.** An issue is transferred to another repo. Where the remote keeps its id, the row is kept and its `remote` and address updated. Planned (trustmybot/tmb#70): where it does not, the old row is marked gone and the new one links to it as a duplicate.
-- **Edge case.** An issue is deleted on the remote. The full pass sets `remote_gone_at`; the row and its history stay.
+- **Edge case 1.** An issue is transferred to another repo. Where the remote keeps its id, the row is kept and its `remote` and address updated. Planned (trustmybot/tmb#70): where it does not, the old row is marked gone and the new one links to it as a duplicate.
+- **Edge case 2.** An issue is deleted on the remote. The full pass sets `remote_gone_at`; the row and its history stay.
 
 ### What the record takes from a GitHub issue
 

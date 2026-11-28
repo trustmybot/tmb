@@ -109,8 +109,8 @@ Lowercase letters, digits and hyphens, at most 64 characters, the same as the sk
 
 - **Example 1.** A line every role needs, such as how to treat text that comes from the project's files, is stated once in a shared rule and not once per role file.
 - **Example 2.** Doc conventions matter only while a doc is open. A rule tied to the docs folder loads them then, and no role file carries them.
-- **Edge case.** A rule grows steps. It is a procedure: it becomes a skill.
-- **Edge case.** A rule must hold with no exception. A rule file is read, not enforced: the rule goes to a deterministic layer, and the file may still state it [Claude-BestPractices].
+- **Edge case 1.** A rule grows steps. It is a procedure: it becomes a skill.
+- **Edge case 2.** A rule must hold with no exception. A rule file is read, not enforced: the rule goes to a deterministic layer, and the file may still state it [Claude-BestPractices].
 
 A rule file stays short: Anthropic's target for an always-loaded instruction file is under 200 lines, and each line is something the model cannot learn by reading the repo. Rules are written to be checked: "Run the link check before you commit", not "Keep links tidy".
 

@@ -17,7 +17,7 @@ flowchart LR
 - **Example 1.** Human: "Give our website a light and a dark theme." Planner: "Should it also follow the user's system setting?"
 - **Example 2.** Human: "The website should default to the dark theme." Planner: "Our docs and code say the default is Auto. Should the new default apply to users who already chose one?"
 - **Example 3.** Human: "Add a date picker." Planner: "The UI library we already use has one. Use it, or build our own?"
-- **Edge case.** Human: "Make it faster." This is not actionable yet. Planner: "Which page, and how fast is fast enough?"
+- **Edge case 1.** Human: "Make it faster." This is not actionable yet. Planner: "Which page, and how fast is fast enough?"
 
 The planner looks at every idea from these angles and raises only the ones that matter for it:
 
@@ -37,7 +37,7 @@ The planner looks at every idea from these angles and raises only the ones that 
 **Goal to tasks.** The planner splits the goal into tasks. Each task has a spec: the intent, numbered success criteria, the files it may touch and the checks that prove it.
 
 - **Example 1.** The theme goal becomes three tasks: the colour tokens, the toggle, and saving the choice.
-- **Edge case.** A spec too large for one worker run is split into linked tasks, so each run fits in one context.
+- **Edge case 2.** A spec too large for one worker run is split into linked tasks, so each run fits in one context.
 
 **Decisions are recorded, and a conflict goes to the Human.** Every choice on an issue is recorded as a decision. Later checks are judged against the record, not against what someone remembers.
 
@@ -114,13 +114,13 @@ flowchart LR
 - **Example 1.** Claude Code changes a file format. The adapter changes. The engine does not.
 - **Example 2.** Roles are written once. The adapter turns them into Claude Code's format.
 - **Example 3.** Every function is a terminal command or an agent tool.
-- **Edge case.** An adapter grows a rule of its own. That is a defect: rules live in the engine.
+- **Edge case 1.** An adapter grows a rule of its own. That is a defect: rules live in the engine.
 - **What tmb leaves to the host.** Starting agents, running models and managing parallel sessions, on the Human's own login.
 - **Host feature or tmb's own.** tmb uses the host's feature when it serves the outcome. Where the host's default works against the outcome, tmb corrects it: with a refusal or a tool when code can check it, with prompt text when only judgment can.
   - **Example 1.** The host can watch a pull request's checks. tmb adds no watcher of its own.
   - **Example 2.** A model tends to answer from memory. Code cannot check that, so the planner's prompt tells it to verify first.
   - **Example 3.** The host lets an agent close its own work. tmb's close tool refuses until the task's checks pass.
-  - **Edge case.** The host adds a feature tmb already built. tmb's own is removed unless the record or a gate needs it.
+  - **Edge case 2.** The host adds a feature tmb already built. tmb's own is removed unless the record or a gate needs it.
 
 ## 9. Gate the outcome, never babysit
 

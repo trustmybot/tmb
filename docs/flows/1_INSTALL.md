@@ -26,7 +26,7 @@ flowchart TD
 - **Example 1.** The program holds the engine, the command line, the tool server, the dashboard's pages and the Claude Code adapter. Nothing else is installed first: no Node, no package install.
 - **Example 2.** The script needs no login. It checks the download against the published checksums and refuses on a mismatch.
 - **Example 3.** One program serves the whole machine. Only the record and the Claude Code wiring are per project.
-- **Edge case.** The packaging test comes first: one compiled file must run on all three platforms with no network, open the record, parse code and answer a tool call from Claude Code.
+- **Edge case 1.** The packaging test comes first: one compiled file must run on all three platforms with no network, open the record, parse code and answer a tool call from Claude Code.
 
 **Each channel is its own program.** A program updates only from its own channel and keeps its machine-wide state in a folder of its own name. Channels live side by side, and one never swaps another.
 
@@ -39,13 +39,13 @@ flowchart TD
 
 - **Example 1.** `TMB_CHANNEL` picks the channel at install.
 - **Example 2.** `TMB_INSTALL_VERSION` pins one release.
-- **Edge case.** A version names its channel: `X.Y.Z-dev.N`, `X.Y.Z-rc.N` or `X.Y.Z`. A `tmb` whose version names dev or rc follows that channel.
+- **Edge case 2.** A version names its channel: `X.Y.Z-dev.N`, `X.Y.Z-rc.N` or `X.Y.Z`. A `tmb` whose version names dev or rc follows that channel.
 
 **A project runs the program that initialised it.** Claude Code's events, the tool server and git's push hook all call that program.
 
 - **Example 1.** Every printed command names the running program. A project set up by `tmb-dev` is told to run `tmb-dev init`.
 - **Example 2.** A test builds tmb as `tmb-dev` and fails on any printed `tmb <command>`.
-- **Edge case.** Running another program's `init` moves the project, in either direction, whenever that program can read the record. The record keeps every move.
+- **Edge case 3.** Running another program's `init` moves the project, in either direction, whenever that program can read the record. The record keeps every move.
 
 **Releases are plain downloads** from one public repo, separate from the source repo. What publishes each channel is in [RELEASE.md](../contributing/RELEASE.md).
 
@@ -152,8 +152,8 @@ flowchart TD
 
 - **Example 1.** `tmb update --check` only looks. `TMB_NO_UPDATE=1` turns updates off.
 - **Example 2.** `tmb --version` prints the program's name, its version, its source commit and its channel. In a project that stays on an older build it prints that build's line, then one line more: the installed build, and that the project waits for its open task to close.
-- **Edge case.** A tmb run from source never updates itself.
-- **Edge case.** tmb never deletes an old build by itself. It says how many old builds no session uses and their size. `tmb doctor` lists them and deletes them on the Human's yes.
+- **Edge case 1.** A tmb run from source never updates itself.
+- **Edge case 2.** tmb never deletes an old build by itself. It says how many old builds no session uses and their size. `tmb doctor` lists them and deletes them on the Human's yes.
 
 ### A running session keeps its build
 
@@ -161,9 +161,9 @@ flowchart TD
 
 - **Example 1.** The session has no task open. Every other tmb call in its project runs the new build at once, so `tmb --version` there shows the update. At its next tool call the session's tool server moves to the new build by itself, says so, and keeps its conversation.
 - **Example 2.** A task is open. The session and its project stay on its build. `tmb update` names each session still on an old build, with its folder, title and start time, and why it waits; several that wait alike in one folder are counted in one line.
-- **Edge case.** The move fails. The session keeps its build and says how to reconnect the tool server in Claude Code.
-- **Edge case.** tmb cannot read the project's record to see whether a task is open. The project stays on the session's build, as with a task open. A project with no record has no task, and runs the new build.
-- **Edge case.** Several sessions run in one project and one of them moves. The project runs the new build from then on, since the moved session may have upgraded the record; each other session moves at its own next tool call.
+- **Edge case 1.** The move fails. The session keeps its build and says how to reconnect the tool server in Claude Code.
+- **Edge case 2.** tmb cannot read the project's record to see whether a task is open. The project stays on the session's build, as with a task open. A project with no record has no task, and runs the new build.
+- **Edge case 3.** Several sessions run in one project and one of them moves. The project runs the new build from then on, since the moved session may have upgraded the record; each other session moves at its own next tool call.
 
 ### The record follows the program
 
@@ -179,9 +179,9 @@ flowchart TD
 - **Example 1.** The refresh changes only what tmb wrote. It asks nothing and changes no setting.
 - **Example 2.** An older version refreshes as a newer one does, so the files match the program that runs.
 - **Example 3.** The record keeps each refresh as a change of the program tie: the program, from which version to which, and what changed.
-- **Edge case.** A task is open. The refresh waits; it never runs while a task is open.
-- **Edge case.** The project is tied to another channel's program. The refresh does not run: moving a project stays the Human's `init`.
-- **Edge case.** A refresh fails. It never stops the session: the line says what failed and names `init`.
+- **Edge case 1.** A task is open. The refresh waits; it never runs while a task is open.
+- **Edge case 2.** The project is tied to another channel's program. The refresh does not run: moving a project stays the Human's `init`.
+- **Edge case 3.** A refresh fails. It never stops the session: the line says what failed and names `init`.
 
 ### Switch channels
 
@@ -228,8 +228,8 @@ flowchart TD
 - **Example 1.** GitHub's CLI is signed in. tmb files the issue, and the record keeps the report and its link.
 - **Example 2.** A link to a filled-in form is kept under 7,500 characters. A longer report is saved to a file to attach.
 - **Example 3.** With no network, the draft uses a built-in copy of the form. The build takes that copy from the same form file.
-- **Edge case.** GitHub drops the labels of an issue filed through its API by someone who cannot write to the repo. So a report filed through the CLI carries one hidden line, `<!-- tmb-feedback form=bug.yml -->`, and a workflow on the repo adds that form's labels. Labels come from the form on both routes.
-- **Edge case.** For an opened form, the record cannot know whether the user pressed submit.
+- **Edge case 1.** GitHub drops the labels of an issue filed through its API by someone who cannot write to the repo. So a report filed through the CLI carries one hidden line, `<!-- tmb-feedback form=bug.yml -->`, and a workflow on the repo adds that form's labels. Labels come from the form on both routes.
+- **Edge case 2.** For an opened form, the record cannot know whether the user pressed submit.
 - **Planned (trustmybot/tmb#446).** A check for an earlier or matching report before a new one is offered.
 
 ## Debugging
@@ -238,8 +238,8 @@ flowchart TD
 
 - **Example 1.** The record is broken. Every check that does not need the record still runs, and the others say why they were skipped.
 - **Example 2.** Leftovers. Doctor lists what tmb left on disk: old builds no session uses, entries of ended sessions, and worktrees and branches of closed and dropped tasks. `--fix` removes each on the Human's yes.
-- **Edge case.** Doctor never touches a file tmb did not write, and deletes nothing without the Human's yes. A worktree holding work nobody committed stays. A tracked repo file is deleted through a task, like any other change.
-- **Edge case.** A check that fails by itself looks like tmb's own bug. Its line says so and names the bug report command.
+- **Edge case 1.** Doctor never touches a file tmb did not write, and deletes nothing without the Human's yes. A worktree holding work nobody committed stays. A tracked repo file is deleted through a task, like any other change.
+- **Edge case 2.** A check that fails by itself looks like tmb's own bug. Its line says so and names the bug report command.
 
 | Symptom | Cause | Fix |
 |---|---|---|
