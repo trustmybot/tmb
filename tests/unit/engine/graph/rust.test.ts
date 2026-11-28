@@ -368,6 +368,8 @@ describe("nodes", () => {
       const rows = symbols(db, "a").filter((r) => r.path === LIB);
       const of = (name: string, line?: number) => rows.find((r) => r.qualified_name === name && (line === undefined || r.start_line === line))!;
       expect(of("ROWS").doc).toBe("How many rows.");
+      // The file's doc is its `//!` inner doc comment, the marker taken whole (comments.html#doc-comments; trustmybot/tmb#384).
+      expect((db.query("SELECT doc FROM symbols WHERE layer = 'a' AND kind = 'file' AND path = ?").get(LIB) as { doc: string }).doc).toBe("A garden.");
       expect(of("Bed").doc).toBe("A bed of plants.");
       expect(of("Bed.new").doc).toBe("Makes a bed.");
       // `pub` (visibility-and-privacy.html); a trait's items have its visibility (items/traits.html).
