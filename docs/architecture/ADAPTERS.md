@@ -47,7 +47,7 @@ The words host, engine, host adapter and checkpoint are in [the glossary](README
 | Share folders | Hands the host the project's shared folders, so every worktree the host makes links them from the main folder ([CONFIG.md](CONFIG.md#shared-folders-are-linked-not-installed)). Claude Code takes them as its own worktree-link setting, beside the Human's own entries. The engine gives only the list and names no host key. |
 | Name what is left | Lists the steps only the Human can take, such as trusting the project, and any wiring that is missing. |
 | Translate events | Turns a host event into the engine's neutral question, and the engine's allow or deny into the host's answer. |
-| Ask the Human | Planned (trustmybot/tmb#535). Shows a command's questionnaire with the host's own question UI and hands back the answers ([Questions reach the Human the host's way](#questions-reach-the-human-the-hosts-way)). |
+| Ask the Human | Shows a command's questionnaire with the host's own question UI and hands back the answers ([Questions reach the Human the host's way](#questions-reach-the-human-the-hosts-way)). |
 | Report limits | Says what the host cannot do, such as deny a tool call or set a model per role. The adapter states its limits. The engine reads one: how much text a session start may carry, and it cuts the project's state to fit. |
 | Reconnect | Says how a session picks up tmb's tools again after the tool server moved to a new build. |
 | Remove | Undoes exactly what setup added. |
@@ -95,7 +95,7 @@ Why this way:
 
 ## Questions reach the Human the host's way
 
-**Planned (trustmybot/tmb#535). A command that needs the Human's answers builds one questionnaire. The adapter shows it with the host's own question UI. The terminal asks only where the host has none.**
+**A command that needs the Human's answers builds one questionnaire. The adapter shows it with the host's own question UI. The terminal asks only where the host has none.**
 
 ```mermaid
 flowchart TD
@@ -129,7 +129,7 @@ A question holds everything a person new to tmb needs to answer it:
 | The stored value | On a second run, the first option keeps the value stored now |
 | The kind | Pick one, pick several, or consent. A consent question recommends nothing |
 
-- **Example 1: in a Claude Code session.** The planner asks tmb for onboard's questionnaire and gets one JSON document. The adapter has laid it out for AskUserQuestion. The planner says in two lines what tmb found, shows the cards and sends every answer back at once.
+- **Example 1: in a Claude Code session.** The planner asks tmb for onboard's questionnaire and gets one JSON document. The adapter has laid it out for AskUserQuestion. The planner says in two lines what tmb found, shows the cards and sends every answer back at once. The cards hold the Human's choices, the review mode and issue sync; the document lists the values tmb recommends for the rest.
 - **Example 2: on a bare terminal.** `tmb onboard` walks the same questionnaire one question at a time. Each option has a number, the recommended one is 1, and Enter takes it.
 - **Example 3: long output.** A command prints forty lines. In a session the planner tells the Human what matters in a few lines and offers the rest.
 - **Edge case 1: the host's limits.** AskUserQuestion takes four questions a card and four options a question. The adapter splits a longer questionnaire into cards. The engine knows no such limit.

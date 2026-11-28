@@ -99,7 +99,7 @@ At the first session the planner fills the settings init left empty ([Onboarding
 
 ### onboard
 
-`tmb onboard` asks four questions, each offering the value stored now:
+`tmb onboard` asks its questions as numbered choices, each offering the value stored now first. Its main ones:
 
 | Question | Default | Flag |
 |---|---|---|
@@ -112,7 +112,7 @@ At the first session the planner fills the settings init left empty ([Onboarding
 - Onboard asks only when it runs in a terminal. Without one, each question takes its default, so it never waits for input.
 - The review mode has no default. `--review-mode` is a [step only you may take](#steps-only-you-may-take): it asks you to type yes on the terminal, also when `--yes` is given. Without a terminal it is refused, unless unattended mode is on for the run (`TMB_UNATTENDED=1`), as in CI, and no review mode is set yet: unattended mode sets one, never changes one. Without the flag and with no terminal, the review mode stays as it is and onboard says so.
 - In a project where `tmb init` has not run, it says so and changes nothing.
-- Planned (trustmybot/tmb#535). Where you run it decides what you see, and the questions are the same in each place:
+- Where you run it decides what you see, and the questions are the same in each place:
 
   | Where | What you see |
   |---|---|
@@ -164,7 +164,7 @@ When a planner's session starts and the base branch, the review mode or the chec
 - **It applies the base branch and the checks it recommends** and shows them. It reminds you that `tmb onboard` can be run again and that it can change a value when you ask. In an unattended run it names each value it applied.
 - **It never applies the review mode.** It asks you with the host's question tool (AskUserQuestion in Claude Code), showing each mode with what it costs and marking agile as recommended, and stores your answer.
 
-`settings_get` reads the settings and what tmb found; `settings_set` is the planner's alone.
+`onboard_questions` gives the planner the questions as one document, and `onboard_answer` stores your answers, all or none. `settings_get` reads the settings and what tmb found; `settings_set` is the planner's alone.
 
 ### The review mode is yours
 

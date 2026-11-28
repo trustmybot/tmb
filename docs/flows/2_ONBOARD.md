@@ -141,12 +141,12 @@ flowchart TD
 - **Example 3.** Repo modes are asked only in a multi-repo workspace. A project of one repo takes the project's mode.
 - **Edge case.** A card that asks for consent recommends nothing.
 
-Planned (trustmybot/tmb#535). **tmb writes the card, not the planner.** Onboarding's questions are one questionnaire, and the same one is asked everywhere ([ADAPTERS.md](../architecture/ADAPTERS.md#questions-reach-the-human-the-hosts-way)):
+**tmb writes the card, not the planner.** Onboarding's questions are one questionnaire, and the same one is asked everywhere ([ADAPTERS.md](../architecture/ADAPTERS.md#questions-reach-the-human-the-hosts-way)):
 
 | Where the Human is | What they see |
 |---|---|
 | In a session | The planner's cards, with the recommended option first |
-| On a bare terminal, running `tmb onboard` | The same questions one at a time, as numbered choices |
+| On a bare terminal, running `tmb onboard` | The same questions one at a time, as numbered choices, then the settings a session gets no card for: the base branch, the checks and the shared folders |
 | Typing `tmb onboard` inside a session | One line saying the planner asks, then the cards |
 
 - **Example.** The Human runs `tmb onboard` inside a session. It asks nothing on the command line. The planner shows the review mode card.
