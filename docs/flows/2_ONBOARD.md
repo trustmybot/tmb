@@ -17,7 +17,7 @@ flowchart TD
     F --> G{Review mode set?}
     G -- yes --> J
     G -- "no, someone can answer" --> H[Planner asks the Human: each mode with its cost, agile recommended]
-    H --> I[Planner stores the Human's answer, and asks issue sync the same way]
+    H --> I[Planner stores the Human's answer, and asks issue sync and each role's model the same way]
     I --> J[Planner names the project's areas]
     G -- "no, unattended run" --> X[Stays unset: no task starts until the Human sets it]
     J --> K[Session starts say nothing more about settings]
@@ -42,6 +42,7 @@ Each step, who takes it and what it leaves in the record.
 | The areas | Once the code graph is built, the planner names the parts of the project, one line each, and writes them. It asks nothing ([CODE_GRAPH.md](../architecture/CODE_GRAPH.md#when-the-areas-change)). | the planner | the areas |
 | The design docs | Planned (trustmybot/tmb#302). Where the high-level design is, or in a project with none, where to keep it: a folder in the repo, a link outside it, or the record ([the three layers](../architecture/README.md#three-layers-of-knowledge)). | the planner's question, or `tmb onboard` | where the design is kept |
 | Issue sync | [The Human's choice](#issue-sync-is-the-humans-choice): only the open issues, all of them, or none. Open while unset. | the planner's question, or `tmb onboard` on a terminal | the issue sync setting |
+| The models | A model and an effort for the worker and for the reviewer. The host's adapter names the choices and recommends one for each role ([ADAPTERS.md](../architecture/ADAPTERS.md#each-role-runs-on-its-own-model)). Unset, a role runs on the session's model, and an unattended run leaves it unset. | the planner's question, or `tmb onboard` on a terminal | each role's model and effort |
 
 ## Init asks nothing
 
@@ -137,7 +138,7 @@ flowchart TD
 **The planner asks through the host's question tool, and only when the Human must choose. A person who has never used tmb must be able to answer from the card alone.**
 
 - **Example 1.** The review mode gets a card: one option per mode with what it costs, agile marked as recommended.
-- **Example 2.** The feedback program on stable gets a card. The base branch, the checks and the areas get none.
+- **Example 2.** Issue sync and each role's model get a card, with the recommended option first. The base branch, the checks and the areas get none.
 - **Example 3.** A repo's own mode is asked only in a multi-repo workspace, by `tmb onboard` on a terminal. It gets no card. A project of one repo takes the project's mode.
 - **Edge case.** A card that asks for consent recommends nothing.
 

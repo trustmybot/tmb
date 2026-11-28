@@ -107,6 +107,7 @@ At the first session the planner fills the settings init left empty ([Onboarding
 | The review mode | `agile` or `truest`. | `--review-mode <mode>` |
 | The checks, the shell commands that must pass before a task closes | The commands it finds in the project: the `lint`, `typecheck` and `test` scripts of `package.json`, run with bun, npm, pnpm or yarn as the lockfile shows; `pytest` for a Python project; `cargo test` for Rust; `go test ./...` for Go. | `--check <command>`, once per command; the commands given replace the list |
 | The shared folders, the folders every task worktree links from the main folder, such as `node_modules` ([CONFIG.md](../architecture/CONFIG.md#shared-folders-are-linked-not-installed)) | None: tmb detects none, and the planner names them. Without a terminal or the flag, they stay as they are. | `--shared-folder <folder>`, once per folder; the folders given replace the list |
+| Each role's model, the model and effort the worker and the reviewer run on | The pair recommended for your host: in Claude Code, Opus at medium effort for both. Without a terminal or the flag, it stays as it is. | `--role-model <role>=<model>[:<effort>]`, once per role; `--role-model <role>=session` takes the role's own away, so it runs on your session's model |
 
 - A flag answers its question without asking, and `--yes` takes the default of every question no flag answers.
 - Onboard asks only when it runs in a terminal. Without one, each question takes its default, so it never waits for input.

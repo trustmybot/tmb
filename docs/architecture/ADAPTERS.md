@@ -48,6 +48,7 @@ The words host, engine, host adapter and checkpoint are in [the glossary](README
 | Name what is left | Lists the steps only the Human can take, such as trusting the project, and any wiring that is missing. |
 | Translate events | Turns a host event into the engine's neutral question, and the engine's allow or deny into the host's answer. |
 | Ask the Human | Shows a command's questionnaire with the host's own question UI and hands back the answers ([Questions reach the Human the host's way](#questions-reach-the-human-the-hosts-way)). |
+| Recommend models | Names the host's models and efforts, the pair it recommends for each role, and how a start names another ([Each role runs on its own model](#each-role-runs-on-its-own-model)). |
 | Report limits | Says what the host cannot do, such as deny a tool call or set a model per role. The adapter states its limits. The engine reads one: how much text a session start may carry, and it cuts the project's state to fit. |
 | Reconnect | Says how a session picks up tmb's tools again after the tool server moved to a new build. |
 | Remove | Undoes exactly what setup added. |
@@ -138,13 +139,22 @@ A question holds everything a person new to tmb needs to answer it:
 
 The wording is written once, in the engine. No role prompt or skill words a question of its own, so the card and the terminal always ask the same thing.
 
-## Different models on one task
+## Each role runs on its own model
 
-**The host runs the models. The adapter writes a role's model and effort into the host's role definitions when the role names one.**
+**The host runs the models. The project sets a model and an effort for each role, the adapter writes them into the host's role definitions, and the planner may name another for one start.**
 
-- **Example 1.** No role tmb ships names a model, so each runs on the host's default.
-- **Example 2.** A role names a model and an effort. The adapter writes both into that role's definition, and the host, which already runs a different model per subagent, runs that subagent on them.
-- **Edge case.** A local model. The adapter writes the role's model as given, and the model's provider is the host's own setup.
+| Step | Who |
+|---|---|
+| Name the host's models and efforts, and the pair it recommends for each role | Adapter |
+| Choose a pair for the worker and for the reviewer, at onboarding or later ([2_ONBOARD.md](../flows/2_ONBOARD.md)) | Human |
+| Write each pair into its role's definition | Adapter |
+| Start one subagent on another pair when the task calls for it, the way the adapter says the host takes it | Planner |
+
+- **Example 1.** Onboarding in Claude Code recommends Opus at medium effort for the worker and for the reviewer. The Human keeps both. Every worker and reviewer then runs on them, whatever model the planner's session uses.
+- **Example 2.** A feature branch holds only docs tasks. The planner starts the reviewer on a cheaper model for that review. The reviewer's stored pair does not change.
+- **Example 3.** A task is hard. The planner starts its worker at a higher effort.
+- **Edge case.** A role has no pair. Its subagents run on the session's model and effort.
+- **Edge case.** The Human types a model the adapter did not list, such as a local one. The engine stores the name as given and never checks it, and the model's provider is the host's own setup.
 
 Every record names the role that made it. How the role is checked is in [ROLES.md](ROLES.md#how-roles-are-enforced).
 

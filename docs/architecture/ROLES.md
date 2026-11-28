@@ -120,7 +120,7 @@ flowchart TD
 
 - **Example 1.** The reviewer is given no tool that edits a file.
 - **Example 2.** The worker loses nothing. Every other tool, a project's own included, stays.
-- **Example 3.** A model per role is written into the role file by the adapter ([ADAPTERS.md](ADAPTERS.md#different-models-on-one-task)).
+- **Example 3.** A model per role is written into the role file by the adapter ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)).
 - **Edge case.** The reviewer writes a file from its shell. tmb watches no file write. The Planned git check (trustmybot/tmb#303, under [Reviewer](#reviewer)) covers it.
 
 **The engine checks every action against one permission table** ([PERMISSIONS.md](PERMISSIONS.md)).
