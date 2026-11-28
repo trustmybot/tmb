@@ -2,9 +2,10 @@
 // setting_changes row, and a setting's current value is its newest row (trustmybot/tmb#408).
 import { runningName } from "./program.ts";
 import { DEFAULT_LINK_WAY, LINK_WAYS, type LinkWay } from "./graph/ways.ts";
+import { HUMAN_ROLE, isRoleName, isShippedRole } from "./permissions.ts";
 import type { Actor, Role, Store } from "./store/index.ts";
 
-export const SETTING_NAMES = ["host", "host_roles", "base_branch", "review_mode", "checks", "shared_folders", "graph_links", "repos", "issue_sync"] as const;
+export const SETTING_NAMES = ["host", "host_roles", "base_branch", "review_mode", "checks", "shared_folders", "graph_links", "repos", "issue_sync", "role_models"] as const;
 export type SettingName = (typeof SETTING_NAMES)[number];
 
 /**
@@ -46,6 +47,15 @@ export type RepoPolicy = { base_branch?: string; checks?: string[]; shared_folde
 /** Each folder of a workspace by its path from the workspace folder, with forward slashes. */
 export type RepoPolicies = Record<string, RepoPolicy>;
 
+/**
+ * The model, and the effort when one is named, a role's subagents run on. The names are the host's,
+ * stored as given and never checked against a list: the host's adapter offers them, and a name the
+ * Human types is kept as typed.
+ */
+export type RoleModel = { model: string; effort?: string };
+/** Each subagent role's own model by the role's name; a role left out runs on the session's. */
+export type RoleModels = Record<string, RoleModel>;
+
 export type SettingValues = {
   host: string;
   host_roles: HostRoles;
@@ -56,6 +66,7 @@ export type SettingValues = {
   graph_links: LinkWay;
   repos: RepoPolicies;
   issue_sync: IssueSync;
+  role_models: RoleModels;
 };
 /** Each setting's current value, null while it has never been set. */
 export type Settings = { [N in SettingName]: SettingValues[N] | null };
@@ -127,6 +138,59 @@ export function validateRepoName(value: unknown): string {
   return name;
 }
 
+/** Checks the role models for shape only: each role a role's name, each pair a non-empty model and, when given, effort. Throws SettingError. */
+function roleModels(value: unknown): RoleModels {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`role models must map each role to its model and effort, got ${JSON.stringify(value)}`);
+  const models: RoleModels = {};
+  for (const role of Object.keys(value).sort()) {
+    if (!isRoleName(role)) throw new SettingError(`a role is named in lowercase letters, digits and -, got ${JSON.stringify(role)}`);
+    const given = (value as Record<string, unknown>)[role];
+    if (typeof given !== "object" || given === null || Array.isArray(given)) throw new SettingError(`the role ${role}'s model must be an object with model and effort, got ${JSON.stringify(given)}`);
+    const fields = given as Record<string, unknown>;
+    const unknown = Object.keys(fields).filter((key) => key !== "model" && key !== "effort");
+    if (unknown.length > 0) throw new SettingError(`the role ${role}'s model takes model and effort, not ${unknown.join(", ")}`);
+    const pair: RoleModel = { model: nonEmptyText(`the role ${role}'s model`, fields.model) };
+    if (fields.effort !== undefined) pair.effort = nonEmptyText(`the role ${role}'s effort`, fields.effort);
+    models[role] = pair;
+  }
+  return models;
+}
+
+/** Whether a role runs as a subagent, so takes a model of its own: the worker, the reviewer and the roles the project created. */
+function takesRoleModel(role: string, created: ReadonlySet<string>): boolean {
+  return (isShippedRole(role) && role !== HUMAN_ROLE && role !== "planner") || created.has(role);
+}
+
+/**
+ * The role models with each stored pair of a role that no longer exists dropped: a pair left from a
+ * deleted role is carried by every merge, and is not the caller's to answer for. A pair that differs
+ * from the stored one is the caller's own, so it stays to be refused.
+ */
+function withoutStalePairs(store: Store, models: RoleModels): RoleModels {
+  const stored = store.newestSettingChange("role_models", null, true)?.newValue;
+  if (stored === undefined || stored === null) return models;
+  const before = JSON.parse(stored) as RoleModels;
+  const created = new Set(store.listRoles().map((role) => role.name));
+  const kept: RoleModels = {};
+  for (const [role, pair] of Object.entries(models)) {
+    const was = before[role];
+    const stale = !takesRoleModel(role, created) && was !== undefined && was.model === pair.model && was.effort === pair.effort;
+    if (!stale) kept[role] = pair;
+  }
+  return kept;
+}
+
+/**
+ * Why a role in `models` takes no model of its own, or null when each may: the worker, the reviewer
+ * and the roles the project created run as subagents; the planner and the Human do not.
+ */
+function roleModelsRefusal(store: Store, models: RoleModels): string | null {
+  const created = new Set(store.listRoles().map((role) => role.name));
+  const others = Object.keys(models).filter((role) => !takesRoleModel(role, created));
+  if (others.length === 0) return null;
+  return `a model is set for the worker, the reviewer or a role the project created, not ${others.join(", ")}${created.size === 0 ? "" : `; the project's roles are ${[...created].join(", ")}`}`;
+}
+
 function repoPolicies(value: unknown): RepoPolicies {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`repos must map each repo to its policy, got ${JSON.stringify(value)}`);
   const repos: RepoPolicies = {};
@@ -180,6 +244,8 @@ export function validateSetting<N extends SettingName>(name: N, value: unknown):
     case "issue_sync":
       if (!ISSUE_SYNC_MODES.includes(value as IssueSync)) throw new SettingError(`issue sync must be ${ISSUE_SYNC_MODES.join(" or ")}, got ${JSON.stringify(value)}`);
       return value as SettingValues[N];
+    case "role_models":
+      return roleModels(value) as SettingValues[N];
   }
   throw new SettingError(`unknown setting ${JSON.stringify(name)}; the settings are ${SETTING_NAMES.join(", ")}`);
 }
@@ -201,7 +267,13 @@ export function readSettings(store: Store): Settings {
  * change was recorded.
  */
 export function writeSetting<N extends SettingName>(store: Store, actor: Actor, name: N, value: unknown, how: ReviewModeChooser | null = null): boolean {
-  const next = JSON.stringify(validateSetting(name, value));
+  let valid = validateSetting(name, value);
+  if (name === "role_models") {
+    valid = withoutStalePairs(store, valid as RoleModels) as SettingValues[N];
+    const refusal = roleModelsRefusal(store, valid as RoleModels);
+    if (refusal !== null) throw new SettingError(refusal);
+  }
+  const next = JSON.stringify(valid);
   const current = store.newestSettingChange(name, null, true)?.newValue ?? null;
   if (current === next) return false;
   store.recordSettingChange(actor, { key: name, oldValue: current, newValue: next, how });
@@ -262,7 +334,13 @@ const LABELS: Record<SettingName, string> = {
   graph_links: "graph links",
   repos: "repos",
   issue_sync: "issue sync",
+  role_models: "role models",
 };
+
+/** A role's model as one text: the model, then a colon and the effort when one is named. */
+export function roleModelText(pair: RoleModel): string {
+  return pair.effort === undefined ? pair.model : `${pair.model}:${pair.effort}`;
+}
 
 /**
  * One repo's policy in a line: its base branch, checks and review mode, or exempt. `workspaceMode`
@@ -294,6 +372,10 @@ export function settingLines(settings: Settings): string[] {
       return `${LABELS[name]}: ${entries.length === 0 ? "(none)" : entries.map(([host, role]) => `${host} ${role}`).join(", ")}`;
     }
     if (name === "issue_sync" && value === null) return `${LABELS[name]}: ${DEFAULT_ISSUE_SYNC} (not set)`;
+    if (name === "role_models") {
+      const entries = Object.entries((value ?? {}) as RoleModels);
+      return `${LABELS[name]}: ${entries.length === 0 ? "each role on the session's model" : entries.map(([role, pair]) => `${role} ${roleModelText(pair)}`).join(", ")}${value === null ? " (not set)" : ""}`;
+    }
     const shown =
       value === null ? "(not set)" : Array.isArray(value) ? (value.length === 0 ? "(none)" : value.map((check) => JSON.stringify(check)).join(", ")) : value;
     return `${LABELS[name]}: ${shown}`;

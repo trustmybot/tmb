@@ -284,9 +284,18 @@ export function plannerTurnContext(projectDir: string, host?: string): string {
  * How the host takes the session start. `withRole` puts the role in the same text as the state;
  * without it the host takes the role apart, from `sessionRole`. `budget` is the most characters
  * the state's text may have, below the host's cap on one text: tmb shortens its own lists to fit,
- * so the host never cuts it. The adapter names both; with no budget nothing is cut.
+ * so the host never cuts it. `hostNote` is the adapter's own line for the planner, which the
+ * state's text opens with. The adapter names them; with no budget nothing is cut.
  */
-export type SessionStartTexts = { withRole: boolean; budget?: number };
+export type SessionStartTexts = { withRole: boolean; budget?: number; hostNote?: string };
+
+/** The heading of the host's own line in the planner's state. */
+export const HOST_NOTE_HEADING = "## On this host";
+
+/** The host's own line for the planner under its heading; empty when the adapter gives none. */
+function hostNoteSection(hostNote: string | undefined): string {
+  return hostNote === undefined || hostNote.trim() === "" ? "" : `${HOST_NOTE_HEADING}\n\n${hostNote.trim()}`;
+}
 
 /** The role a session in the project takes: the reviewer's on a host set up as the reviewer, else the planner's. Reads only; never throws. */
 export function sessionRole(projectDir: string, host?: string): string {
@@ -398,24 +407,25 @@ class SessionStart {
     const reviewer = reviewsHere(projectDir, host);
     const head = unattended ? UNATTENDED_INSTRUCTION : "";
     const budget = texts.budget === undefined ? undefined : texts.budget - (head === "" ? 0 : head.length + 2);
-    const state = reviewer ? fitted([joined([reviewerState(projectDir, host!), this.hostFilesSection()])], budget) : this.plannerState(budget);
+    const state = reviewer ? fitted([joined([reviewerState(projectDir, host!), this.hostFilesSection()])], budget) : this.plannerState(budget, texts.hostNote);
     const role = texts.withRole ? namingProgram(reviewer ? reviewerRole : plannerRole) : "";
     return joined([head, role, state]);
   }
 
   /**
-   * The planner's state, fitted to the budget: the open work, the pull requests that ended, empty
-   * settings and the map, at each list size, then the findings. Each step with an effect runs once.
-   * Never throws: a missing record gives no state, a bad one a line naming the problem.
+   * The planner's state, fitted to the budget: the host's own line, then the open work, the pull
+   * requests that ended, empty settings and the map, at each list size, then the findings. Each
+   * step with an effect runs once. Never throws: a missing record gives no state, a bad one a line
+   * naming the problem.
    */
-  private plannerState(budget: number | undefined): string {
+  private plannerState(budget: number | undefined, hostNote: string | undefined): string {
     const { unattended, feedback } = this.options;
     const record = this.recordStates(budget === undefined ? [listSizes()[0]!] : listSizes());
     const findings = [this.hostFilesSection(), this.doctorSection()];
     // Only the planner's attended session tells the Human about the feedback program, once per program on this machine.
     const told = unattended || feedback === undefined ? "" : feedbackSection(feedback);
     return fitted(
-      record.map((state) => joined([state, ...findings, told])),
+      record.map((state) => joined([state === "" ? "" : hostNoteSection(hostNote), state, ...findings, told])),
       budget,
     );
   }

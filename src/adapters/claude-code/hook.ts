@@ -3,6 +3,7 @@ import { decide, handleEvent, MAIN_AGENT, type ModelUsage, projectRootOf, type T
 import type { HookRun } from "../host-adapter.ts";
 import { isObject, type JsonObject } from "../common/json-file.ts";
 import { DEFAULT_SUBAGENT, HOST_ID, SESSION_TEXT_BUDGET } from "./host.ts";
+import { START_ON_ANOTHER_MODEL } from "./models.ts";
 import { type HookName, type SettingsFile, TASK_NAMING_TOOLS } from "./settings.ts";
 
 /**
@@ -71,7 +72,7 @@ export class HookTranslator {
     const projectDir = projectDirOf(input);
     const withRole = !this.settings.wiresHook(projectDir, "session-start-role");
     const refreshed = run.refresh?.(projectDir) ?? null;
-    const texts = { withRole, budget: SESSION_TEXT_BUDGET };
+    const texts = { withRole, budget: SESSION_TEXT_BUDGET, hostNote: START_ON_ANOTHER_MODEL };
     const answer = handleEvent({ type: "session-start", projectDir, unattended: run.unattended, host: HOST_ID, feedback: run.feedback, refreshed, doctor: run.doctor, texts });
     return addedText(answer.context);
   }

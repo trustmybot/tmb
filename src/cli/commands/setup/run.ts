@@ -1,12 +1,12 @@
 // What init and onboard share: the project they work on, where they write, and their way into the
 // project's record.
-import { chooseReviewMode, HandlerError, indexProject, notReadSummary, openProjectStore, readSettings, type Repo, repoDirOf, type RepoPolicy, type ReviewModeChooser, runningName, SETTING_NAMES, settingLines, type Settings, type SettingValues, writeRepos, writeSetting } from "../../../engine/index.ts";
+import { chooseReviewMode, HandlerError, indexProject, notReadSummary, openProjectStore, projectSubagentRoles, readSettings, type Repo, repoDirOf, type RepoPolicy, type ReviewModeChooser, runningName, SETTING_NAMES, settingLines, type Settings, type SettingValues, writeRepos, writeSetting } from "../../../engine/index.ts";
 import type { HostAdapter } from "../../../adapters/index.ts";
 import { HUMAN } from "../../command.ts";
 import { Paint } from "../../help.ts";
 import { type SetupFlags, SetupError, type SetupOptions } from "./options.ts";
 
-export const NO_SETTINGS: Settings = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_links: null, repos: null, issue_sync: null };
+export const NO_SETTINGS: Settings = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_links: null, repos: null, issue_sync: null, role_models: null };
 
 export abstract class SetupRun {
   protected readonly projectDir: string;
@@ -49,22 +49,31 @@ export abstract class SetupRun {
     const opened = openProjectStore(this.projectDir, { create: false });
     if (!opened.ok) throw new SetupError(`cannot store the settings: ${opened.error.message}`);
     try {
-      let recorded = 0;
-      for (const name of SETTING_NAMES) {
-        const value = answers[name];
-        if (value === undefined) continue;
-        const wrote =
-          name === "review_mode"
-            ? chooseReviewMode(opened.store, HUMAN, value, via)
-            : name === "repos"
-              ? writeRepos(opened.store, HUMAN, value, via)
-              : writeSetting(opened.store, HUMAN, name, value);
-        if (wrote) recorded++;
-      }
-      return recorded;
+      // All or none: a setting refused late leaves the ones before it as they were.
+      return opened.store.transaction(() => {
+        let recorded = 0;
+        for (const name of SETTING_NAMES) {
+          const value = answers[name];
+          if (value === undefined) continue;
+          const wrote =
+            name === "review_mode"
+              ? chooseReviewMode(opened.store, HUMAN, value, via)
+              : name === "repos"
+                ? writeRepos(opened.store, HUMAN, value, via)
+                : writeSetting(opened.store, HUMAN, name, value);
+          if (wrote) recorded++;
+        }
+        return recorded;
+      });
     } finally {
       opened.store.close();
     }
+  }
+
+  /** Has each host's adapter rewrite the project's role files, so each role runs on the model the record sets for it. */
+  protected writeRoles(adapters: readonly HostAdapter[]): void {
+    const roles = projectSubagentRoles(this.projectDir);
+    for (const adapter of adapters) for (const line of adapter.writeRoles?.(this.projectDir, roles) ?? []) this.out(line);
   }
 
   /** Hands the project's shared folders to each host's adapter, so the worktrees the host makes link them too. */

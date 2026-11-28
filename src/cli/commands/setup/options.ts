@@ -1,6 +1,18 @@
 // What a setup run is given: the flags the command line passed, and the project and host it works on.
 import type { HostAdapter } from "../../../adapters/index.ts";
-import { type FeedbackEnv, type HostRole, type InstallOptions, type ReviewMode, type SettingValues, validateHostRole, validateSetting, WORKSPACE_REVIEW_MODE } from "../../../engine/index.ts";
+import {
+  type FeedbackEnv,
+  type HostRole,
+  type InstallOptions,
+  parseRoleModel,
+  type ReviewMode,
+  type RoleModel,
+  SettingError,
+  type SettingValues,
+  validateHostRole,
+  validateSetting,
+  WORKSPACE_REVIEW_MODE,
+} from "../../../engine/index.ts";
 import type { Ask } from "../../terminal.ts";
 
 /** Answers given on the command line; each one is used without asking. */
@@ -14,6 +26,8 @@ export type SetupFlags = {
   checks?: string[];
   /** onboard: the shared folders, each a path inside the repo, linked into every task worktree (trustmybot/tmb#286). */
   sharedFolders?: string[];
+  /** onboard: each `<role>=<model>[:<effort>]`, or `<role>=session` to take the role's own model away. */
+  roleModels?: string[];
   yes?: boolean;
   /** onboard in a workspace: the repo --base, --check and --exempt set. */
   repo?: string;
@@ -55,8 +69,20 @@ export const DEFAULT_PROGRAM_NAME = "tmb";
 /** The base branch a workspace repo takes when its own git names none. */
 export const FALLBACK_BASE_BRANCH = "main";
 
-/** The flag answers, checked. */
-export type Answered = Partial<Omit<SettingValues, "host" | "host_roles">> & { role?: HostRole };
+/** The flag answers, checked. `role_models` holds each named role's pair, or null for the session's. */
+export type Answered = Partial<Omit<SettingValues, "host" | "host_roles" | "role_models">> & { role?: HostRole; role_models?: Record<string, RoleModel | null> };
+
+/** The --role-model flags as each role's pair, or null for the session's; a role named twice takes the last. Throws SettingError. */
+function roleModelFlags(given: readonly string[]): Record<string, RoleModel | null> {
+  const pairs: Record<string, RoleModel | null> = {};
+  for (const flag of given) {
+    const at = flag.indexOf("=");
+    const role = at === -1 ? "" : flag.slice(0, at).trim();
+    if (role === "") throw new SettingError(`--role-model takes <role>=<model>[:<effort>] or <role>=session, got ${JSON.stringify(flag)}`);
+    pairs[role] = parseRoleModel(flag.slice(at + 1));
+  }
+  return pairs;
+}
 
 /** Checks the flag answers before anything is changed. Throws SettingError. */
 export function validatedFlags(flags: SetupFlags): Answered {
@@ -68,6 +94,7 @@ export function validatedFlags(flags: SetupFlags): Answered {
     issue_sync: flags.issueSync === undefined ? undefined : validateSetting("issue_sync", flags.issueSync),
     checks: flags.checks === undefined || flags.checks.length === 0 ? undefined : validateSetting("checks", flags.checks),
     shared_folders: flags.sharedFolders === undefined || flags.sharedFolders.length === 0 ? undefined : validateSetting("shared_folders", flags.sharedFolders),
+    role_models: flags.roleModels === undefined || flags.roleModels.length === 0 ? undefined : roleModelFlags(flags.roleModels),
   };
 }
 

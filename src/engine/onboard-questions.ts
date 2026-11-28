@@ -6,6 +6,8 @@ import { detectChecks } from "./check-detection.ts";
 import { foreignHooks } from "./push-gate.ts";
 import { type Answer, AnswerError, type Answers, checkAnswer, NO, type Question, type Questionnaire, type QuestionOption, YES } from "./questionnaire.ts";
 import { repoDirOf, workingRepos } from "./repos.ts";
+import { type ModelAdvice, parseRoleModel, SESSION_MODEL, sameRoleModel } from "./role-models.ts";
+import { SUBAGENT_ROLES } from "./roles.ts";
 import {
   AVAILABLE_REVIEW_MODES,
   DEFAULT_ISSUE_SYNC,
@@ -15,6 +17,9 @@ import {
   RECOMMENDED_REVIEW_MODE,
   REVIEW_MODE_COSTS,
   type ReviewMode,
+  type RoleModel,
+  roleModelText,
+  type RoleModels,
   SettingError,
   type Settings,
   validateSetting,
@@ -23,7 +28,7 @@ import {
 
 /** The questionnaire's name, and the kinds of question it holds: a question's id is its kind, or `<kind>:<repo or folder>`. */
 export const ONBOARD = "onboard";
-export const ONBOARD_KINDS = ["review_mode", "repo_modes", "issue_sync", "base_branch", "checks", "shared_folders", "push_gate"] as const;
+export const ONBOARD_KINDS = ["review_mode", "repo_modes", "issue_sync", "role_model", "base_branch", "checks", "shared_folders", "push_gate"] as const;
 export type OnboardKind = (typeof ONBOARD_KINDS)[number];
 
 /** A question's id: its kind, and the repo or folder it is about when it is not about the whole project. */
@@ -166,6 +171,58 @@ function issueSyncQuestion(stored: IssueSync | null): Question {
   };
 }
 
+/** What each subagent role tmb ships does, for the question on its model; a role not here is named alone. */
+const ROLE_WORK: Readonly<Record<string, { topic: string; does: string }>> = {
+  worker: { topic: "Worker model", does: "tmb hands each task to the worker, a separate agent that writes the task's code." },
+  reviewer: { topic: "Review model", does: "tmb has the reviewer, a separate agent, check the code your agents wrote before it can merge." },
+};
+
+/**
+ * The model and effort a subagent role runs on: the pairs the host's adapter offers, its recommended
+ * one first, then the session's own. `stored` is the role's pair, null for the session's, or
+ * undefined while the setting was never chosen.
+ */
+function roleModelQuestion(role: string, advice: ModelAdvice, stored: RoleModel | null | undefined): Question | null {
+  const choices = advice.choices(role);
+  if (choices.length === 0) return null;
+  const work = ROLE_WORK[role] ?? { topic: `${role} model`, does: `tmb starts the ${role}, a separate agent, for the work the project created it for.` };
+  const options: QuestionOption[] = choices.map((choice, at) => ({
+    value: roleModelText(choice),
+    label: choice.label,
+    detail: choice.detail,
+    ...(at === 0 ? { recommended: true as const, reason: choice.reason ?? "it is the pair your host recommends for this work" } : {}),
+    ...(stored !== null && stored !== undefined && sameRoleModel(choice, stored) ? { stored: true as const } : {}),
+  }));
+  // A pair the Human typed, which the host does not offer, is offered too, so Enter keeps it.
+  if (stored !== null && stored !== undefined && !choices.some((choice) => sameRoleModel(choice, stored))) {
+    options.push({ value: roleModelText(stored), label: stored.effort === undefined ? stored.model : `${stored.model}, ${stored.effort} effort`, detail: "The model you typed earlier.", stored: true });
+  }
+  options.push({
+    value: SESSION_MODEL,
+    label: "Same as this session",
+    detail: "No model of its own: it runs on whatever model and effort the session that starts it runs on, which may be the dearest one.",
+    ...(stored === null ? { stored: true as const } : {}),
+  });
+  return {
+    id: onboardQuestionId("role_model", role),
+    topic: work.topic,
+    leadIn: `${work.does} It can run on an AI model and an effort of its own, whatever this session runs on: a stronger model or a higher effort does harder work and uses more tokens.`,
+    question: `Which model and effort should the ${role} run on?`,
+    kind: "pick_one",
+    options: inOrder(options),
+    found: [],
+    other: "a model's name as your host knows it, or a model's name, a colon and an effort",
+    humanOnly: true,
+    asked: "everywhere",
+  };
+}
+
+/** The questions on the models of the subagent roles tmb ships, as the host's adapter offers them; none without its advice. */
+function roleModelQuestions(advice: ModelAdvice | undefined, stored: RoleModels | null): Question[] {
+  if (advice === undefined) return [];
+  return SUBAGENT_ROLES.map((role) => roleModelQuestion(role.name, advice, stored === null ? undefined : (stored[role.name] ?? null))).filter((question): question is Question => question !== null);
+}
+
 /** `repo` is null in a single-repo project; `fallback` is the branch offered when neither the record nor git names one. */
 function baseBranchQuestion(dir: string, repo: string | null, stored: string | null, fallback: string | null): Question {
   const detected = detectBaseBranchWithEvidence(dir);
@@ -270,9 +327,10 @@ function pushGateQuestion(dir: string, file: string): Question {
 /**
  * Onboard's whole questionnaire for the project as `settings` holds it. In a workspace each repo
  * tmb works in has its own base branch, checks and shared folders, and, with several of them, its
- * own review mode. Reads the project's git and files; changes nothing.
+ * own review mode. `models` is the host's advice on its models, from its adapter; without it no
+ * role's model is asked. Reads the project's git and files; changes nothing.
  */
-export function onboardQuestionnaire(projectDir: string, settings: Settings): Questionnaire {
+export function onboardQuestionnaire(projectDir: string, settings: Settings, models?: ModelAdvice): Questionnaire {
   const questions: Question[] = [];
   const repos = settings.repos;
   if (repos === null) {
@@ -297,7 +355,7 @@ export function onboardQuestionnaire(projectDir: string, settings: Settings): Qu
       if (working.length > 1) questions.push(repoReviewModeQuestion(repo, policy.review_mode));
     }
   }
-  questions.push(issueSyncQuestion(settings.issue_sync));
+  questions.push(issueSyncQuestion(settings.issue_sync), ...roleModelQuestions(models, settings.role_models));
   // A hook in another language is left alone, so it takes no question.
   for (const hook of foreignHooks(projectDir, repos)) if (hook.program === null) questions.push(pushGateQuestion(hook.dir, hook.file));
   return { name: ONBOARD, questions };
@@ -343,6 +401,10 @@ export function checkOnboardAnswer(question: Question, given: unknown): Answer {
     if (kind === "base_branch") return validateSetting("base_branch", answer);
     if (kind === "checks") return validateSetting("checks", answer);
     if (kind === "shared_folders") return validateSetting("shared_folders", answer);
+    if (kind === "role_model") {
+      const pair = parseRoleModel(answer as string);
+      return pair === null ? SESSION_MODEL : roleModelText(pair);
+    }
   } catch (error) {
     if (error instanceof SettingError) throw new AnswerError(`${question.topic}: ${error.message}`);
     throw error;
@@ -362,6 +424,8 @@ export type OnboardAnswers = {
   issue_sync?: IssueSync;
   /** In a workspace of several repos: whether any repo takes a review mode of its own; a no takes each asked repo's own away. */
   repo_modes?: boolean;
+  /** Each role's model by the role's name: its pair, or null for the session's. */
+  role_models: Record<string, RoleModel | null>;
   /** In a workspace: each repo's answers, by the repo's name. */
   repos: Record<string, RepoAnswers>;
   /** The folders whose pre-push hook the Human said yes to. */
@@ -370,7 +434,7 @@ export type OnboardAnswers = {
 
 /** Sorts checked answers, by question id, into the settings they are for. */
 export function onboardAnswers(answers: Answers): OnboardAnswers {
-  const sorted: OnboardAnswers = { repos: {}, pushGates: [] };
+  const sorted: OnboardAnswers = { role_models: {}, repos: {}, pushGates: [] };
   for (const [id, answer] of Object.entries(answers)) {
     const named = onboardQuestionOf(id);
     if (named === null) throw new AnswerError(`${JSON.stringify(id)} is not one of onboard's questions`);
@@ -381,6 +445,10 @@ export function onboardAnswers(answers: Answers): OnboardAnswers {
     }
     if (kind === "repo_modes") {
       sorted.repo_modes = answer === YES;
+      continue;
+    }
+    if (kind === "role_model") {
+      if (about !== null) sorted.role_models[about] = parseRoleModel(answer as string);
       continue;
     }
     const into: Record<string, unknown> = about === null ? sorted : (sorted.repos[about] ??= {});

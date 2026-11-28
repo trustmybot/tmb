@@ -3,6 +3,7 @@
 // naming who made it.
 import { MAIN_AGENT, UNNAMED_AGENT } from "../decide.ts";
 import { ACTIONS, type Action, agentGrantRefusal, DEFAULT_ROLES, defaultActions, effectiveActions, EVERY_ROLE, isAction, isRoleName, isShippedRole, roleChangeRefusal } from "../permissions.ts";
+import { readSettings, writeSetting } from "../settings.ts";
 import type { Actor, ProjectRole, RoleChange, Store } from "../store/index.ts";
 import type { OperationContext } from "./common.ts";
 import { HandlerError } from "./errors.ts";
@@ -150,6 +151,12 @@ export function roleDelete(store: Store, actor: Actor, input: unknown, _context?
     const granted = [...effectiveActions(name, changesInForce(store))].filter((action) => !EVERY_ROLE_SET.has(action));
     for (const action of granted) store.recordRoleChange(actor, { role: name, action, change: "revoke" });
     store.deleteRole(actor, role.id);
+    // The role's model goes with it, so the setting names only roles that exist.
+    const models = readSettings(store).role_models;
+    if (models?.[name] !== undefined) {
+      const { [name]: _gone, ...rest } = models;
+      writeSetting(store, actor, "role_models", rest);
+    }
     return { id: role.id, name, revoked: granted };
   });
 }

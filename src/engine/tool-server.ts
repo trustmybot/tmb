@@ -5,6 +5,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { CallToolRequestSchema, type CallToolResult, ListToolsRequestSchema, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import { runningName } from "./program.ts";
 import type { QuestionUi } from "./questionnaire.ts";
+import type { ModelAdvice } from "./role-models.ts";
 import type { FeedbackEnv } from "./feedback/index.ts";
 import type { RemoteIssueWriter } from "./handlers/common.ts";
 import { HandlerError, isOperationName, OPERATIONS } from "./handlers/index.ts";
@@ -43,8 +44,9 @@ function textResult(text: string, isError = false): CallToolResult {
 export type SharedFoldersListener = (projectDir: string, folders: readonly string[]) => void;
 
 /**
- * Told the project's subagent roles each time a role is created or deleted, so the host's agent
- * files catch up: the command line hands it to the host's adapter. The engine names no host.
+ * Told the project's subagent roles each time a role is created or deleted, or a role's model
+ * changes, so the host's agent files catch up: the command line hands it to the host's adapter.
+ * The engine names no host.
  */
 export type RolesListener = (projectDir: string, roles: readonly SubagentRole[]) => void;
 
@@ -84,6 +86,8 @@ export async function briefly(work: Promise<void> | void): Promise<boolean> {
 
 /** The tools whose change to the project's roles reaches the host's agent files. */
 const ROLE_TOOLS: readonly string[] = ["role_create", "role_delete"];
+/** The tools that may change a role's model, which reaches the host's agent files too. */
+const ROLE_MODEL_TOOLS: readonly string[] = ["settings_set", "onboard_answer"];
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -107,6 +111,8 @@ export class ToolSession {
     private readonly remoteIssues?: RemoteIssueWriter,
     /** The host's own way to ask the Human: the command line hands it the adapter's. */
     private readonly questionUi?: QuestionUi,
+    /** The host's advice on the models its subagents run on: the command line hands it the adapter's. */
+    private readonly modelAdvice?: ModelAdvice,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -135,7 +141,15 @@ export class ToolSession {
     try {
       const store = this.openStore();
       const actor: Actor = { kind: "agent", role: (role as string | undefined) ?? hostRole(store, this.host), host: this.host };
-      const result = await OPERATIONS[name].run(store, actor, input, { projectDir: this.projectDir, unattended: this.unattended, feedback: this.feedback, remoteIssues: this.remoteIssues, questionUi: this.questionUi });
+      const modelsBefore = ROLE_MODEL_TOOLS.includes(name) ? JSON.stringify(readSettings(store).role_models) : null;
+      const result = await OPERATIONS[name].run(store, actor, input, {
+        projectDir: this.projectDir,
+        unattended: this.unattended,
+        feedback: this.feedback,
+        remoteIssues: this.remoteIssues,
+        questionUi: this.questionUi,
+        modelAdvice: this.modelAdvice,
+      });
       if (name === "settings_set" && (result as { changed: string[] }).changed.includes("shared_folders")) {
         try {
           this.onSharedFolders?.(this.projectDir, sharedFoldersOf(readSettings(store), null));
@@ -143,7 +157,7 @@ export class ToolSession {
           // The setting is recorded either way; tmb doctor's host-files check names a host file left behind.
         }
       }
-      if (ROLE_TOOLS.includes(name)) {
+      if (ROLE_TOOLS.includes(name) || (modelsBefore !== null && modelsBefore !== JSON.stringify(readSettings(store).role_models))) {
         try {
           this.onRoles?.(this.projectDir, subagentRolesOf(store));
         } catch {
@@ -186,6 +200,7 @@ export async function serveTools(options: {
   onRecordRead?: RecordReadListener;
   remoteIssues?: RemoteIssueWriter;
   questionUi?: QuestionUi;
+  modelAdvice?: ModelAdvice;
 }): Promise<void> {
   const session = new ToolSession(
     options.projectDir,
@@ -197,6 +212,7 @@ export async function serveTools(options: {
     options.onRecordRead,
     options.remoteIssues,
     options.questionUi,
+    options.modelAdvice,
   );
   const server = new Server({ name: SERVER_NAME, version: options.version }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listTools() }));

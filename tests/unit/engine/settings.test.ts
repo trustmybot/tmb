@@ -28,7 +28,7 @@ afterEach(() => {
 
 describe("settings in the record", () => {
   test("start unset", () => {
-    expect(readSettings(store)).toEqual({ host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_links: null, repos: null, issue_sync: null });
+    expect(readSettings(store)).toEqual({ host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_links: null, repos: null, issue_sync: null, role_models: null });
   });
 
   test("each set is one setting change by the actor, and the current value is the newest", () => {
@@ -36,7 +36,7 @@ describe("settings in the record", () => {
     expect(writeSetting(store, HUMAN, "checks", ["bun run lint", "bun test"])).toBe(true);
     expect(writeSetting(store, HUMAN, "base_branch", "develop")).toBe(true);
 
-    expect(readSettings(store)).toEqual({ host: null, host_roles: null, base_branch: "develop", review_mode: null, checks: ["bun run lint", "bun test"], shared_folders: null, graph_links: null, repos: null, issue_sync: null });
+    expect(readSettings(store)).toEqual({ host: null, host_roles: null, base_branch: "develop", review_mode: null, checks: ["bun run lint", "bun test"], shared_folders: null, graph_links: null, repos: null, issue_sync: null, role_models: null });
     const audit = store.listSettingChanges();
     expect(audit).toHaveLength(3);
     expect(audit.every((entry) => entry.createdBy.kind === "human")).toBe(true);
@@ -91,6 +91,48 @@ describe("validation", () => {
     expect(validateSetting("checks", [" bun test "])).toEqual(["bun test"]);
   });
 
+  test("stores each role's model and effort as given, and a role with a model alone", () => {
+    const models = { worker: { model: "Model-X", effort: "Mid" }, reviewer: { model: "model-y" } };
+    expect(writeSetting(store, HUMAN, "role_models", models)).toBe(true);
+    expect(readSettings(store).role_models).toEqual(models);
+    expect(writeSetting(store, HUMAN, "role_models", { reviewer: { model: "model-y" }, worker: { effort: "Mid", model: "Model-X" } })).toBe(false);
+    expect(writeSetting(store, HUMAN, "role_models", {})).toBe(true);
+    expect(readSettings(store).role_models).toEqual({});
+  });
+
+  test("refuses role models of the wrong shape, recording nothing", () => {
+    expect(() => validateSetting("role_models", [])).toThrow(/role models must map each role/);
+    expect(() => validateSetting("role_models", { Worker: { model: "m" } })).toThrow(/a role is named in lowercase/);
+    expect(() => validateSetting("role_models", { worker: "m" })).toThrow(/must be an object with model and effort/);
+    expect(() => validateSetting("role_models", { worker: { model: "m", speed: "fast" } })).toThrow(/takes model and effort, not speed/);
+    expect(() => validateSetting("role_models", { worker: { model: " " } })).toThrow(SettingError);
+    expect(() => validateSetting("role_models", { worker: { effort: "mid" } })).toThrow(SettingError);
+    expect(() => validateSetting("role_models", { worker: { model: "m", effort: "" } })).toThrow(SettingError);
+    expect(store.listSettingChanges()).toHaveLength(0);
+  });
+
+  test("takes a model for the worker, the reviewer and a role the project created, not the planner, the Human or an unknown role", () => {
+    expect(() => writeSetting(store, HUMAN, "role_models", { planner: { model: "m" } })).toThrow(/not planner/);
+    expect(() => writeSetting(store, HUMAN, "role_models", { human: { model: "m" } })).toThrow(/not human/);
+    expect(() => writeSetting(store, HUMAN, "role_models", { designer: { model: "m" } })).toThrow(/not designer/);
+    expect(store.listSettingChanges()).toHaveLength(0);
+    store.createRole(HUMAN, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." });
+    expect(writeSetting(store, HUMAN, "role_models", { designer: { model: "m" }, worker: { model: "m", effort: "e" } })).toBe(true);
+  });
+
+  test("drops a stored pair of a role that no longer exists, and still refuses one the caller names", () => {
+    store.createRole(HUMAN, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." });
+    writeSetting(store, HUMAN, "role_models", { designer: { model: "m1" } });
+    // A role deleted before role_delete took its pair away leaves the pair stored.
+    store.deleteRole(HUMAN, store.listRoles().find((role) => role.name === "designer")!.id);
+    expect(writeSetting(store, HUMAN, "role_models", { designer: { model: "m1" }, worker: { model: "m2" } })).toBe(true);
+    expect(readSettings(store).role_models).toEqual({ worker: { model: "m2" } });
+    // A pair for the deleted role that is not the stored one is the caller's, so it is refused.
+    expect(() => writeSetting(store, HUMAN, "role_models", { designer: { model: "m3" }, worker: { model: "m2" } })).toThrow(/not designer/);
+    expect(() => writeSetting(store, HUMAN, "role_models", { painter: { model: "m1" } })).toThrow(/not painter/);
+    expect(readSettings(store).role_models).toEqual({ worker: { model: "m2" } });
+  });
+
   test("refuses an unknown setting", () => {
     expect(() => validateSetting("colour" as never, "red")).toThrow(/unknown setting "colour"/);
   });
@@ -98,7 +140,7 @@ describe("validation", () => {
 
 describe("settingLines", () => {
   test("shows one line per setting, quoting each check and naming what is unset", () => {
-    expect(settingLines({ host: "host-a", host_roles: { "host-a": "planner", "host-b": "reviewer" }, base_branch: "main", review_mode: "agile", checks: ["bun run lint", "go test ./..."], shared_folders: null, graph_links: null, repos: null, issue_sync: null })).toEqual([
+    expect(settingLines({ host: "host-a", host_roles: { "host-a": "planner", "host-b": "reviewer" }, base_branch: "main", review_mode: "agile", checks: ["bun run lint", "go test ./..."], shared_folders: null, graph_links: null, repos: null, issue_sync: null, role_models: null })).toEqual([
       "host: host-a",
       "host roles: host-a planner, host-b reviewer",
       "base branch: main",
@@ -107,8 +149,12 @@ describe("settingLines", () => {
       "shared folders: (not set)",
       "graph links: (not set)",
       "issue sync: open (not set)",
+      "role models: each role on the session's model (not set)",
     ]);
-    expect(settingLines({ host: null, host_roles: null, base_branch: null, review_mode: null, checks: [], shared_folders: null, graph_links: null, repos: null, issue_sync: null })).toEqual([
+    const none = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_links: null, repos: null, issue_sync: null } as const;
+    expect(settingLines({ ...none, role_models: { worker: { model: "m", effort: "e" }, reviewer: { model: "n" } } }).at(-1)).toBe("role models: worker m:e, reviewer n");
+    expect(settingLines({ ...none, role_models: {} }).at(-1)).toBe("role models: each role on the session's model");
+    expect(settingLines({ host: null, host_roles: null, base_branch: null, review_mode: null, checks: [], shared_folders: null, graph_links: null, repos: null, issue_sync: null, role_models: null })).toEqual([
       "host: (not set)",
       "host roles: (not set)",
       "base branch: (not set)",
@@ -117,6 +163,7 @@ describe("settingLines", () => {
       "shared folders: (not set)",
       "graph links: (not set)",
       "issue sync: open (not set)",
+      "role models: each role on the session's model (not set)",
     ]);
   });
 });
@@ -141,7 +188,7 @@ describe("issue sync", () => {
   });
 });
 
-const NO_SETTINGS_FOR_SYNC = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_links: null, repos: null, issue_sync: null } as const;
+const NO_SETTINGS_FOR_SYNC = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_links: null, repos: null, issue_sync: null, role_models: null } as const;
 
 describe("shared folders (trustmybot/tmb#286)", () => {
   test("are folders inside the repo, cleaned and named once", () => {

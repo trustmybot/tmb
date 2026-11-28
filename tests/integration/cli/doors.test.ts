@@ -354,7 +354,10 @@ describe("session start", () => {
       return JSON.parse(result.stdout).hookSpecificOutput.additionalContext as string;
     }) as [string, string];
     expect(role).toMatch(/^# You are bro\b/);
-    expect(work).toStartWith("## Open work in the record");
+    // The host's own line opens the state, so a cut from the end never drops it; the open work comes right after it.
+    const sections = work.split(/^(?=## )/m);
+    expect(sections[0]).toStartWith("## On this host\n\n");
+    expect(sections[1]).toStartWith("## Open work in the record");
     expect(work).toContain(`${created.id} Resume this next session`);
     expect(work).toContain("Start with the doors");
   });

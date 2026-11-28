@@ -12,6 +12,7 @@ const ONBOARD_OPTIONS = {
   "issue-sync": { type: "string" },
   check: { type: "string", multiple: true },
   "shared-folder": { type: "string", multiple: true },
+  "role-model": { type: "string", multiple: true },
   repo: { type: "string" },
   exempt: { type: "boolean" },
   "add-push-gate": { type: "boolean" },
@@ -26,12 +27,14 @@ export class OnboardCommand extends PrepareCommand {
   usage(): string {
     return `  tmb onboard [--host <id>] [--role planner|reviewer] [--base <branch>] [--review-mode <mode>]
               [--issue-sync open|all|off] [--check <command>]... [--shared-folder <folder>]...
-              [--repo <name> [--exempt]]
+              [--role-model <role>=<model>[:<effort>]]... [--repo <name> [--exempt]]
               [--add-push-gate] [--yes]
                             Set the project's settings: a host's role, the base branch, the
                             review mode, how much of the GitHub repo's issues tmb copies in
                             (--issue-sync: open, all or off), the checks and the shared folders
-                            every task worktree links from the main folder. In a workspace of several repos, --repo
+                            every task worktree links from the main folder, and the model and effort
+                            a role runs on (--role-model, once per role; <role>=session takes the
+                            role's own away). In a workspace of several repos, --repo
                             names the repo --base, --check, --shared-folder and --review-mode set (--review-mode
                             workspace makes it follow the workspace's), and --exempt makes tmb do
                             no work in it. --add-push-gate adds tmb's one line to a pre-push hook
@@ -50,6 +53,7 @@ export class OnboardCommand extends PrepareCommand {
       issueSync: values["issue-sync"],
       checks: values.check,
       sharedFolders: values["shared-folder"],
+      roleModels: values["role-model"],
       yes: values.yes,
       repo: values.repo,
       exempt: values.exempt,

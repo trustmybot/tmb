@@ -10,6 +10,7 @@ import { HandlerError, OPERATIONS, onboardAnswer, onboardQuestions } from "../..
 import {
   defaultAnswer,
   ISSUE_SYNC_COSTS,
+  type ModelAdvice,
   onboardAnswers,
   onboardPassedOver,
   onboardQuestionnaire,
@@ -22,9 +23,12 @@ import {
   sessionQuestions,
   SETTING_NAMES,
   type Settings,
+  type SubagentRole,
+  unansweredAnswer,
   writeSetting,
 } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/store/index.ts";
+import { ToolSession } from "../../../src/engine/tool-server.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -213,8 +217,8 @@ describe("the offer of a review mode per repo", () => {
     expect(onboardPassedOver(own, { repo_modes: "yes" })).toBe(false);
     expect(onboardPassedOver(byId("review_mode", settings), {})).toBe(false);
     expect(onboardPassedOver(byId("base_branch:api", settings), {})).toBe(false);
-    expect(onboardAnswers({ repo_modes: "no" })).toEqual({ repo_modes: false, repos: {}, pushGates: [] });
-    expect(onboardAnswers({ repo_modes: "yes", "review_mode:api": "truest" })).toEqual({ repo_modes: true, repos: { api: { review_mode: "truest" } }, pushGates: [] });
+    expect(onboardAnswers({ repo_modes: "no" })).toEqual({ repo_modes: false, repos: {}, pushGates: [], role_models: {} });
+    expect(onboardAnswers({ repo_modes: "yes", "review_mode:api": "truest" })).toEqual({ repo_modes: true, repos: { api: { review_mode: "truest" } }, pushGates: [], role_models: {} });
   });
 });
 
@@ -304,5 +308,111 @@ describe("onboard_answer", () => {
   test("is the planner's: another role is refused", () => {
     expect(refusal(() => OPERATIONS.onboard_answer.run(store, WORKER, { answers: { review_mode: "agile" } }, context())).message).toContain("the worker may not set the review mode");
     expect(readSettings(store).review_mode).toBeNull();
+  });
+});
+
+/** A host's advice with made-up names: the engine words the questions from whatever the adapter offers. */
+const ADVICE: ModelAdvice = {
+  choices: (role) =>
+    role === "worker" || role === "reviewer"
+      ? [
+          { model: "model-a", effort: "mid", label: "Model A, mid effort", detail: "A fair pair for most work.", reason: "it suits this work" },
+          { model: "model-b", label: "Model B", detail: "A cheaper model for light work." },
+        ]
+      : [],
+  startOn: "Name the model on that one start.",
+};
+
+describe("the questions on each role's model", () => {
+  const withAdvice = (settings: Settings = readSettings(store)) => onboardQuestionnaire(project, settings, ADVICE).questions;
+  const modelQuestion = (role: string, settings?: Settings) => withAdvice(settings).find((question) => question.id === `role_model:${role}`)!;
+
+  test("follow issue sync, one per role the host offers models for, the recommended pair first, then the others, then the session's", () => {
+    expect(withAdvice().map((question) => question.id)).toEqual(["base_branch", "review_mode", "checks", "shared_folders", "issue_sync", "role_model:worker", "role_model:reviewer"]);
+    expect(sessionQuestions(onboardQuestionnaire(project, readSettings(store), ADVICE)).questions.map((question) => question.id)).toEqual([
+      "review_mode",
+      "issue_sync",
+      "role_model:worker",
+      "role_model:reviewer",
+    ]);
+    const worker = modelQuestion("worker");
+    expect(worker.kind).toBe("pick_one");
+    expect(worker.options.map((option) => option.value)).toEqual(["model-a:mid", "model-b", "session"]);
+    expect(worker.options[0]).toMatchObject({ label: "Model A, mid effort", recommended: true, reason: "it suits this work" });
+    expect(worker.options[2]!.label).toBe("Same as this session");
+    expect(worker.leadIn).toContain("the worker, a separate agent");
+    expect(worker.question).toBe("Which model and effort should the worker run on?");
+    expect(worker.other).toContain("a colon and an effort");
+    expect(modelQuestion("reviewer").leadIn).toContain("the reviewer, a separate agent");
+    // Enter takes the recommended pair; no one to ask leaves the setting as it is.
+    expect(defaultAnswer(worker)).toBe("model-a:mid");
+    expect(worker.humanOnly).toBe(true);
+    expect(unansweredAnswer(worker)).toBeNull();
+  });
+
+  test("are not asked without the host's advice, nor for a role it offers nothing for", () => {
+    expect(questions().some((question) => question.id.startsWith("role_model"))).toBe(false);
+    const workerOnly: ModelAdvice = { choices: (role) => (role === "worker" ? ADVICE.choices(role) : []), startOn: "" };
+    expect(onboardQuestionnaire(project, readSettings(store), workerOnly).questions.filter((question) => question.id.startsWith("role_model")).map((question) => question.id)).toEqual(["role_model:worker"]);
+  });
+
+  test("on a second run put the stored pair first, a typed pair too, and the session's when the role has none", () => {
+    writeSetting(store, HUMAN, "role_models", { worker: { model: "model-b" } });
+    expect(modelQuestion("worker").options.map((option) => [option.value, option.stored ?? false])).toEqual([
+      ["model-b", true],
+      ["model-a:mid", false],
+      ["session", false],
+    ]);
+    expect(defaultAnswer(modelQuestion("worker"))).toBe("model-b");
+    expect(modelQuestion("reviewer").options[0]).toMatchObject({ value: "session", stored: true });
+    writeSetting(store, HUMAN, "role_models", { worker: { model: "own-model", effort: "deep" } });
+    expect(modelQuestion("worker").options[0]).toMatchObject({ value: "own-model:deep", label: "own-model, deep effort", stored: true });
+    expect(defaultAnswer(modelQuestion("worker"))).toBe("own-model:deep");
+  });
+
+  test("onboard_answer stores the pairs, a typed one, and the session's word takes a role's own away", () => {
+    const ui = { ...context({ ui: false }), modelAdvice: ADVICE };
+    const result = onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "model-a:mid", "role_model:reviewer": "own-model:deep" } }, ui);
+    expect(result).toEqual({ stored: ["Worker model", "Review model"], unchanged: [] });
+    expect(readSettings(store).role_models).toEqual({ worker: { model: "model-a", effort: "mid" }, reviewer: { model: "own-model", effort: "deep" } });
+    expect(onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "model-a:mid", "role_model:reviewer": "session" } }, ui)).toEqual({ stored: ["Review model"], unchanged: ["Worker model"] });
+    expect(readSettings(store).role_models).toEqual({ worker: { model: "model-a", effort: "mid" } });
+    expect(onboardAnswer(store, PLANNER, { answers: { "role_model:reviewer": "model-b" } }, ui).stored).toEqual(["Review model"]);
+    expect(readSettings(store).role_models).toEqual({ worker: { model: "model-a", effort: "mid" }, reviewer: { model: "model-b" } });
+  });
+
+  test("onboard_answer stores the pairs when the setting holds a pair of a role deleted since", () => {
+    store.createRole(HUMAN, { name: "docs-writer", purpose: "Writes docs.", prompt: "You write docs." });
+    writeSetting(store, HUMAN, "role_models", { "docs-writer": { model: "m1" } });
+    store.deleteRole(HUMAN, store.listRoles().find((role) => role.name === "docs-writer")!.id);
+    const ui = { ...context({ ui: false }), modelAdvice: ADVICE };
+    expect(onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "model-a:mid" } }, ui)).toEqual({ stored: ["Worker model"], unchanged: [] });
+    expect(readSettings(store).role_models).toEqual({ worker: { model: "model-a", effort: "mid" } });
+  });
+
+  test("onboard_answer with one bad answer stores none of them", () => {
+    const ui = { ...context({ ui: false }), modelAdvice: ADVICE };
+    const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { issue_sync: "all", "role_model:worker": "model-a:" } }, ui));
+    expect(refused.code).toBe("invalid_input");
+    expect(readSettings(store)).toMatchObject({ issue_sync: null, role_models: null });
+    expect(store.listSettingChanges()).toEqual([]);
+  });
+
+  test("the tool server tells the host's adapter the roles when settings_set or onboard_answer changes a role's model", async () => {
+    const told: SubagentRole[][] = [];
+    const session = new ToolSession(project, "host-a", false, undefined, undefined, (_dir, roles) => told.push([...roles]), undefined, undefined, undefined, ADVICE);
+    try {
+      await session.call("settings_set", { role_models: { worker: { model: "model-b" } } });
+      expect(told).toHaveLength(1);
+      expect(told[0]!.find((role) => role.name === "worker")).toMatchObject({ model: "model-b" });
+      await session.call("settings_set", { role_models: { worker: { model: "model-b" } } });
+      await session.call("onboard_answer", { answers: { issue_sync: "all" } });
+      expect(told).toHaveLength(1);
+      await session.call("onboard_answer", { answers: { "role_model:reviewer": "model-a:mid" } });
+      expect(told).toHaveLength(2);
+      expect(told[1]!.find((role) => role.name === "reviewer")).toMatchObject({ model: "model-a", effort: "mid" });
+    } finally {
+      session.close();
+    }
   });
 });

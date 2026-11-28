@@ -72,3 +72,40 @@ export const ASK_TOOL = {
 
 /** The subagent Claude Code starts when the call names no subagent_type. */
 export const DEFAULT_SUBAGENT = "general-purpose";
+
+/**
+ * The models and efforts Claude Code takes for a subagent (code.claude.com/docs/en/sub-agents). An
+ * agent file's `model:` takes an alias, a full model id or `inherit`, and its `effort:` one of the
+ * efforts. The Agent tool's own `model` and `effort` parameters set them for one start: its `model`
+ * takes an alias only, and the start's pair wins over the agent file's.
+ */
+export const MODELS = {
+  aliases: ["opus", "sonnet", "haiku", "fable"],
+  efforts: ["low", "medium", "high", "xhigh", "max"],
+  /** The tool that starts a subagent, and its parameters for one start's model and effort. */
+  startTool: "Agent",
+  startModel: "model",
+  startEffort: "effort",
+} as const;
+
+/** One pair offered for a role: Claude Code's names, and the words onboarding shows. */
+export type ModelOffer = { model: string; effort: string; label: string; detail: string; reason?: string };
+
+/**
+ * The pairs onboarding offers for the worker and the reviewer, the recommended one first. Each
+ * card question holds at most four options (ASK_TOOL), and the engine adds "same as the session".
+ */
+export const MODEL_OFFERS: readonly ModelOffer[] = [
+  {
+    model: "opus",
+    effort: "medium",
+    label: "Opus, medium effort",
+    detail: "A strong model at a measured effort: careful work for a fair number of tokens.",
+    reason: "it does a task or a review well without the tokens a higher effort or a session on the dearest model spends",
+  },
+  { model: "opus", effort: "high", label: "Opus, high effort", detail: "More thinking on each step: better on hard work, and more tokens on every task." },
+  { model: "sonnet", effort: "medium", label: "Sonnet, medium effort", detail: "A faster, cheaper model: the fewest tokens, and it may miss more on hard work." },
+];
+
+/** The roles onboarding offers the pairs for. */
+export const MODEL_OFFER_ROLES: readonly string[] = ["worker", "reviewer"];
