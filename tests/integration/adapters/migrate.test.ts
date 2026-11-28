@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { openProjectStore } from "../../../src/engine/project.ts";
 import { workspaceRepos } from "../../../src/engine/repos.ts";
+import { sessionStartContext } from "../../../src/engine/session-start.ts";
 import type { Store } from "../../../src/engine/store/index.ts";
 import { tmbProcesses } from "../../lib/tmb-processes.ts";
 
@@ -442,6 +443,96 @@ describe("a multi-repo plugin project into a workspace", () => {
     expect(tasksByRepo(workspace)).toEqual({ web: ["docs/dark-mode", "feat/dark-mode", "perf/search"] });
     expect(isExempt(workspace, "web")).toBe(true);
   });
+
+  /**
+   * A linked worktree of `repo` on a new branch that holds one commit the base branch does not, and
+   * the plugin task of that branch given the worktree and `status`, as the plugin left a task's work.
+   */
+  function pluginCheckout(workspace: string, repo: string, pluginTask: number, branch: string, status: string): { worktree: string; commit: string } {
+    const repoDir = path.join(workspace, repo);
+    const worktree = path.join(workspace, ".claude", "worktrees", branch.replace("/", "-"));
+    t.git(repoDir, "worktree", "add", "-q", "-b", branch, worktree, "main");
+    writeFileSync(path.join(worktree, "work.md"), `the work of ${branch}`);
+    t.git(worktree, "add", ".");
+    t.git(worktree, "commit", "-q", "-m", `work on ${branch}`);
+    const db = new Database(path.join(workspace, ".claude", "tmb", "trajectory.db"));
+    db.query("UPDATE tasks SET worktree_path = ?, status = ? WHERE id = ?").run(worktree, status, pluginTask);
+    db.close();
+    return { worktree, commit: t.git(worktree, "rev-parse", "HEAD") };
+  }
+
+  /** Whether the branch still holds the commit, unmerged, and git still lists its worktree with the work in it. */
+  function checkoutIntact(repoDir: string, branch: string, checkout: { worktree: string; commit: string }): boolean {
+    const branchAt = t.git(repoDir, "for-each-ref", "--format=%(objectname)", `refs/heads/${branch}`);
+    const listed = t.git(repoDir, "worktree", "list", "--porcelain").split("\n").includes(`worktree ${checkout.worktree}`);
+    return branchAt === checkout.commit && listed && existsSync(path.join(checkout.worktree, "work.md"));
+  }
+
+  function taskOfBranch(workspace: string, branch: string) {
+    const store = openRecord(workspace);
+    try {
+      return store.listTasks().find((task) => task.branch === branch)!;
+    } finally {
+      store.close();
+    }
+  }
+
+  // A migrated task is history: tmb did not make its branch or its worktree, so it never removes them.
+  for (const exempt of [true, false]) {
+    test(`a session start with no task open leaves a migrated closed task's unmerged branch and worktree in ${exempt ? "an exempt" : "a managed"} repo`, () => {
+      const { workspace } = workspaceOver(["app", "other"]);
+      const repoDir = path.join(workspace, "app");
+      // The plugin's escalated and failed tasks are closed in the record, so no task is open after the migration.
+      const escalated = pluginCheckout(workspace, "app", 11, "docs/dark-mode", "escalated");
+      const failed = pluginCheckout(workspace, "app", 12, "perf/search", "failed");
+      if (exempt) t.tmb(["onboard", "--repo", "app", "--exempt", "--yes"], workspace);
+      t.tmb(["migrate", "--repo", "app"], workspace);
+      expect(isExempt(workspace, "app")).toBe(exempt);
+
+      // The copied task still shows its branch and its worktree, as history.
+      const task = taskOfBranch(workspace, "docs/dark-mode");
+      expect(task).toMatchObject({ state: "closed", repo: "app", branch: "docs/dark-mode", worktree: escalated.worktree });
+      const store = openRecord(workspace);
+      try {
+        expect(store.listTasks("open")).toEqual([]);
+      } finally {
+        store.close();
+      }
+
+      sessionStartContext(workspace, false);
+
+      expect(checkoutIntact(repoDir, "docs/dark-mode", escalated)).toBe(true);
+      expect(checkoutIntact(repoDir, "perf/search", failed)).toBe(true);
+      expect(t.git(repoDir, "status", "--porcelain")).toBe("");
+      // doctor does not offer to remove them either.
+      const doctor = t.run(["doctor"], workspace).stdout;
+      expect(doctor).not.toContain(escalated.worktree);
+      expect(doctor).not.toContain("the branch docs/dark-mode");
+      expect(taskOfBranch(workspace, "docs/dark-mode")).toMatchObject({ branch: "docs/dark-mode", worktree: escalated.worktree });
+    });
+  }
+
+  for (const exempt of [true, false]) {
+    test(`task_drop on a migrated open task in ${exempt ? "an exempt" : "a managed"} repo ends it in the record and leaves its worktree and branch`, () => {
+      const { workspace } = workspaceOver(["app", "other"]);
+      const repoDir = path.join(workspace, "app");
+      const running = pluginCheckout(workspace, "app", 12, "perf/search", "running");
+      if (exempt) t.tmb(["onboard", "--repo", "app", "--exempt", "--yes"], workspace);
+      t.tmb(["migrate", "--repo", "app"], workspace);
+      const task = taskOfBranch(workspace, "perf/search");
+      expect(task).toMatchObject({ state: "open", worktree: running.worktree });
+
+      const dropped = t.tool(workspace, "task_drop", { id: task.id, reason: "nobody will finish it" });
+      expect(dropped.leftAlone).toBe(`task ${task.id} was migrated from the plugin, so tmb did not make its branch or its worktree and leaves them as they are`);
+      expect(dropped).toMatchObject({ cleanupProblems: [], cleanedUp: [], keptBranch: null });
+      expect(dropped.brief).toMatchObject({ state: "dropped", dropReason: "nobody will finish it", branch: "perf/search", worktree: running.worktree });
+      expect(checkoutIntact(repoDir, "perf/search", running)).toBe(true);
+
+      // With no task open now, a session start leaves the dropped task's checkout too.
+      sessionStartContext(workspace, false);
+      expect(checkoutIntact(repoDir, "perf/search", running)).toBe(true);
+    });
+  }
 
   test("a folder that is not a repo is refused as a target, and left out with no --repo", () => {
     const { workspace } = workspaceOver(["other"]);
