@@ -11,4 +11,5 @@ A rule goes deterministic whenever a check can decide it: a sequence, a default,
 
 - [DETERMINISTIC_LAYER.md](DETERMINISTIC_LAYER.md) — The rules for the deterministic layer: the six layers and what each guarantees, the boundary test for moving a rule out of a prompt, the coverage matrix, how to add a deterministic check, and the prompt cache zones.
 - [JUDGMENT_LAYER.md](JUDGMENT_LAYER.md) — The rules for the judgment layer: yes/no criteria in the order a prompt is written, the grading rubric, real examples, and the eval set a prompt needs.
+- [PROMPT_FILES.md](PROMPT_FILES.md) — Which file a prompt goes in: what belongs in `roles/`, `skills/` and `rules/`, when to split a file out, how a role file and a skill are built, and the cases a file ships with.
 - [PROMPT_ENGINEERING.md](PROMPT_ENGINEERING.md) — The research reference: each rule with how strong its evidence is and where that evidence comes from. Writing or checking a prompt does not require it.

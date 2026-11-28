@@ -177,6 +177,7 @@ In tmb two hooks inject context. The session-start hook puts the role first and 
 ## See also
 
 - [`JUDGMENT_LAYER.md`](JUDGMENT_LAYER.md) — how to write and grade the layer 6 prompts.
+- [`PROMPT_FILES.md`](PROMPT_FILES.md) — which file a layer 6 prompt goes in.
 - [`ROLES.md`](../architecture/ROLES.md) — agent roles and boundaries.
 - [`FLOWS.md`](../flows/FLOWS.md) — workflows: who acts, what each step guarantees, and the state each flow leaves.
 - [the schema in `TRAJECTORY.md`](../architecture/TRAJECTORY.md#details-schema) — schema.
