@@ -76,8 +76,9 @@ function fileLevel(ts: TypeScriptModule, d: TS.VariableDeclaration | TS.BindingE
   while (ts.isBindingElement(n) || ts.isObjectBindingPattern(n) || ts.isArrayBindingPattern(n)) n = n.parent;
   if (!ts.isVariableDeclaration(n)) return false;
   // A `var` is scoped to the function, static block or namespace around it, else to the file,
-  // whatever block or loop it is written in; a `let` or `const` to its own block or loop.
-  if ((ts.getCombinedNodeFlags(n) & ts.NodeFlags.BlockScoped) === 0) {
+  // whatever block or loop it is written in; a `let` or `const` to its own block or loop, and a
+  // catch's name to its catch.
+  if (ts.isVariableDeclarationList(n.parent) && (n.parent.flags & ts.NodeFlags.BlockScoped) === 0) {
     let scope: TS.Node = n.parent;
     while (!ts.isSourceFile(scope) && !ts.isFunctionLike(scope) && !ts.isClassStaticBlockDeclaration(scope) && !ts.isModuleBlock(scope)) scope = scope.parent;
     return ts.isSourceFile(scope);
