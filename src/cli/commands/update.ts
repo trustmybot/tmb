@@ -20,8 +20,8 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
   }
 
   usage(): string {
-    return `  tmb update [--check]      Look for a newer build on this program's channel now and apply it
-                            when no session of it is running and no task is open; with
+    return `  tmb update [--check]      Look for a newer build on this program's channel now and install
+                            it; a running session keeps its build until it moves. With
                             --check, only report. tmb follows stable, tmb-rc rc and tmb-dev
                             dev; tmb-<version> never updates`;
   }

@@ -120,7 +120,7 @@ What else a session start does:
 
 ## Upgrade
 
-**An install follows one channel and updates itself. A running session keeps the build it started with,** so a task never meets a new build half way.
+**An install follows one channel and updates itself. A running session keeps the build it started with, and a project with a task open stays on that build,** so a task never meets a new build half way.
 
 ```mermaid
 flowchart TD
@@ -133,8 +133,11 @@ flowchart TD
     E --> F["Installed at a session's end, or by the update command"]
     F --> G{"A session still running in a project?"}
     G -- no --> K["The next open of the record upgrades it"]
-    G -- yes --> H["That session and its project keep their build"]
+    G -- yes --> T{"A task open there?"}
+    T -- yes --> H["That session and its project keep their build"]
+    T -- no --> P["The session keeps its build; every other tmb call there runs the new build"]
     H --> I{"Its next tool call, with no task open?"}
+    P --> I
     I -- no --> H
     I -- yes --> J["Its tool server moves to the new build and says so"]
     J --> K
@@ -148,17 +151,18 @@ flowchart TD
 **An update installs at a session's end or on `tmb update`, whatever is running.**
 
 - **Example 1.** `tmb update --check` only looks. `TMB_NO_UPDATE=1` turns updates off.
-- **Example 2.** `tmb --version` prints the program's name, its version, its source commit and its channel.
+- **Example 2.** `tmb --version` prints the program's name, its version, its source commit and its channel. In a project that stays on an older build it prints that build's line, then one line more: the installed build, and that the project waits for its open task to close.
 - **Edge case.** A tmb run from source never updates itself.
 - **Edge case.** tmb never deletes an old build by itself. It says how many old builds no session uses and their size. `tmb doctor` lists them and deletes them on the Human's yes.
 
 ### A running session keeps its build
 
-**A running session and its project stay on the session's build.** Every tmb call there runs that build: Claude Code's events, the tool server, git's push hook, a command the Human types. The record keeps its shape and the host files stay as they are until the session moves.
+**A running session stays on its build, and so does its project while a task is open there.** Every tmb call there then runs that build: Claude Code's events, the tool server, git's push hook, a command the Human types. The record keeps its shape and the host files stay as they are until the session moves.
 
-- **Example 1.** The session has no task open. At its next tool call its tool server moves to the new build by itself, says so, and keeps its conversation.
-- **Example 2.** A task is open. The session stays on its build. `tmb update` names each session still on an old build, with its folder, title and start time, and why it waits; several that wait alike in one folder are counted in one line.
+- **Example 1.** The session has no task open. Every other tmb call in its project runs the new build at once, so `tmb --version` there shows the update. At its next tool call the session's tool server moves to the new build by itself, says so, and keeps its conversation.
+- **Example 2.** A task is open. The session and its project stay on its build. `tmb update` names each session still on an old build, with its folder, title and start time, and why it waits; several that wait alike in one folder are counted in one line.
 - **Edge case.** The move fails. The session keeps its build and says how to reconnect the tool server in Claude Code.
+- **Edge case.** tmb cannot read the project's record to see whether a task is open. The project stays on the session's build, as with a task open. A project with no record has no task, and runs the new build.
 - **Edge case.** Several sessions run in one project and one of them moves. The project runs the new build from then on, since the moved session may have upgraded the record; each other session moves at its own next tool call.
 
 ### The record follows the program

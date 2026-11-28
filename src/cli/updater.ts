@@ -1,14 +1,14 @@
 // Pushed updates: a program follows its own channel (program.ts), looks for a newer build
 // there when a session starts, keeps a verified copy next to it, and swaps it in at once
 // (trustmybot/tmb#159). A running session keeps the build it started with: the replaced build
-// is kept under its version, and every tmb call in that session's project is handed over to it
-// until the session moves to the new build or ends.
+// is kept under its version, and while a task is open in that session's project every tmb call
+// there is handed over to it, until the session moves to the new build or ends.
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { isProcessRunning, type KeptBuild, keptBuilds } from "./builds.ts";
 import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import path from "node:path";
-import { type Channel, channelOf, openProjectStore, type Program, programOf, programStateDir } from "../engine/index.ts";
+import { type Channel, channelOf, openProjectStore, type Program, programOf, programStateDir, projectHasOpenTask } from "../engine/index.ts";
 
 export { type Channel, channelOf, CHANNELS, isCompiledEntry } from "../engine/index.ts";
 
@@ -383,9 +383,10 @@ export class Updater {
   }
 
   /**
-   * The build a running session pins `projectDir` to, when it is not this tmb's: every tmb call
-   * there runs that build until the session moves or ends. Null when nothing pins it, or when
-   * another session there already runs this tmb.
+   * The build a running session pins `projectDir` to, when it is not this tmb's: while a task is
+   * open there, every tmb call there runs that build until the session moves or ends. Null when
+   * nothing pins it, when another session there already runs this tmb, or when no task is open:
+   * the pin protects work under way, and with none the sessions move at their next tool call.
    */
   pinOf(projectDir: string): string | null {
     const project = path.resolve(projectDir);
@@ -394,8 +395,11 @@ export class Updater {
       .map((candidate) => candidate.build ?? this.options.version);
     // A session already on this build may have moved the record on, which an older build cannot
     // read: the project then runs this build, and its other sessions move at their next tool call.
-    if (builds.includes(this.options.version)) return null;
-    return builds[0] ?? null;
+    if (builds.length === 0 || builds.includes(this.options.version)) return null;
+    // Asked only once a session lags, and without upgrading the record the lagging build still
+    // serves. A record that cannot say keeps the pin.
+    if (projectHasOpenTask(project) === false) return null;
+    return builds[0]!;
   }
 
   /** Where the build of `version` is kept while sessions run it, under the program's own name. */
@@ -421,7 +425,8 @@ export class Updater {
 
   /**
    * The sessions still on a build other than the installed `version`, each with why: a task is
-   * open, a move failed, or it moves at its next tool call.
+   * open, a move failed, or it moves at its next tool call. With no task open its project is not
+   * pinned (`pinOf`), which the reason says.
    */
   waiting(version: string): { lease: Lease; reason: string }[] {
     return this.leases(-1)
@@ -432,7 +437,9 @@ export class Updater {
           ? `it could not move: ${lease.moveError}`
           : this.hasOpenTask(lease.project)
             ? "a task is open there; it moves once the task closes"
-            : "it moves at its next tool call",
+            : projectHasOpenTask(path.resolve(lease.project)) === false
+              ? `it moves at its next tool call; no task is open there, so commands typed there already run ${version}`
+              : "it moves at its next tool call",
       }));
   }
 

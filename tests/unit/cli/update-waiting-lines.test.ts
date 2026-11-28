@@ -31,3 +31,10 @@ test("another project or another reason is its own line", () => {
   expect(lines[0]).toBe("2 sessions in /p stay on 1.0.0-dev.1: a task is open there; they move once the task closes.");
   expect(lines[1]).toStartWith("The session in /q (started ");
 });
+
+test("with no task open, the line says commands typed there already run the new build", () => {
+  const reason = `${NEXT_CALL}; no task is open there, so commands typed there already run 1.0.0-dev.2`;
+  const waiting = [1, 2].map((pid) => ({ lease: lease(pid, "/p"), reason }));
+  expect(waitingLines(waiting)).toEqual(["2 sessions in /p stay on 1.0.0-dev.1: they move at their next tool call; no task is open there, so commands typed there already run 1.0.0-dev.2."]);
+  expect(waitingLines(waiting.slice(1))[0]).toEndWith("stays on 1.0.0-dev.1: it moves at its next tool call; no task is open there, so commands typed there already run 1.0.0-dev.2.");
+});

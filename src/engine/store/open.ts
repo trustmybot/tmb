@@ -106,6 +106,26 @@ function upgrade(db: Database, writer: ShapeWriter): void {
 }
 
 /**
+ * Whether the database at `dbPath` holds an open task, read without changing the file: nothing is
+ * created and no schema step runs, so a newer tmb may ask of a record an older one still serves.
+ * False for a missing file; null when the file cannot say: it is not a readable tmb database, or
+ * a newer tmb made it.
+ */
+export function peekOpenTask(dbPath: string): boolean | null {
+  if (!existsSync(dbPath)) return false;
+  let db: Database | undefined;
+  try {
+    db = new Database(dbPath, { readonly: true, strict: true });
+    if (readHeader(db).version > SCHEMA_VERSION) return null;
+    return db.query("SELECT 1 FROM tasks WHERE state = 'open' LIMIT 1").get() !== null;
+  } catch {
+    return null;
+  } finally {
+    db?.close();
+  }
+}
+
+/**
  * Opens the trajectory database at `dbPath`. With `create`, a missing file is made and
  * given the current schema; a database an older tmb made is upgraded. Refuses a missing file without `create`, an empty file without `create`, a file that is not
  * a readable tmb database, and a database made by a newer tmb, naming the tmb that wrote it.

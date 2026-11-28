@@ -1,7 +1,7 @@
 // Where a project's record lives: one database file inside the project's folder.
 import { mkdirSync, statSync } from "node:fs";
 import path from "node:path";
-import { type OpenResult, openStore } from "./store/index.ts";
+import { type OpenResult, openStore, peekOpenTask } from "./store/index.ts";
 
 export const PROJECT_DIR_NAME = ".tmb";
 const DB_FILE_NAME = "trajectory.db";
@@ -41,4 +41,12 @@ export function openProjectStore(projectDir: string, options: { create: boolean 
   const dbPath = projectDbPath(projectDir);
   if (options.create) mkdirSync(path.dirname(dbPath), { recursive: true });
   return openStore(dbPath, options);
+}
+
+/**
+ * Whether the project has an open task, asked without opening its record for use: the record is
+ * neither made nor upgraded. False with no record; null when the record cannot say.
+ */
+export function projectHasOpenTask(projectDir: string): boolean | null {
+  return peekOpenTask(projectDbPath(projectDir));
 }

@@ -1,6 +1,7 @@
 // Hands a call over to the build a running session pinned its project to (trustmybot/tmb#159): a
-// hook, the tool server, git's push hook or a command typed by hand all run that build while the
-// session runs. Only the installed tmb hands over, once: the kept build never hands over again.
+// hook, the tool server, git's push hook or a command typed by hand all run that build while a
+// task is open there and the session has not moved. Only the installed tmb hands over, once: the
+// kept build never hands over again.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { projectRootOf } from "../engine/index.ts";
@@ -8,14 +9,22 @@ import type { Command } from "./command.ts";
 import type { Runtime } from "./runtime.ts";
 import { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, type Updater } from "./updater.ts";
 
+/** A call the kept build `build` ran, and its exit code. */
+export type HandedOver = { status: number; build: string };
+
+/** What `--version` adds below the kept build's own line in a pinned project: the installed build, and why this project is not on it yet. */
+export function pinnedVersionLine(program: string, installed: string, kept: string): string {
+  return `${program} ${installed} is installed; this project stays on ${kept} while a task is open there, and its sessions move at their next tool call once the task closes.`;
+}
+
 export class HandOver {
   constructor(private readonly runtime: Runtime) {}
 
   /**
-   * Runs the call `name rest` in the kept build when one holds its project; its exit code, or null
-   * to run this build. `command` is the table's command of that name, if there is one.
+   * Runs the call `name rest` in the kept build when one holds its project; that build and its exit
+   * code, or null to run this build. `command` is the table's command of that name, if there is one.
    */
-  run(name: string, command: Command | undefined, rest: readonly string[]): number | null {
+  run(name: string, command: Command | undefined, rest: readonly string[]): HandedOver | null {
     const { runtime } = this;
     if (runtime.env[HANDED_OVER_VARIABLE] === "1") return null;
     let updater: Updater;
@@ -41,6 +50,6 @@ export class HandOver {
       runtime.err(`tmb: could not run ${updater.program.name} ${pinned} for this project (${result.error.message}); this call runs ${runtime.version}.`);
       return null;
     }
-    return result.status ?? 1;
+    return { status: result.status ?? 1, build: pinned };
   }
 }

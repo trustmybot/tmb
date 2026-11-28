@@ -68,7 +68,7 @@ export { NO_VERDICT } from "./host-runs.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./outside-changes.ts";
 export { type FeedbackEnv, feedbackEnv } from "./feedback/index.ts";
 export { FEEDBACK_HEADING, firstRunAtInit } from "./feedback/first-run.ts";
-export { openProjectStore, PROJECT_DIR_NAME, projectDbPath, projectRootOf } from "./project.ts";
+export { openProjectStore, PROJECT_DIR_NAME, projectDbPath, projectHasOpenTask, projectRootOf } from "./project.ts";
 export { detectBaseBranch, FALLBACK_BASE_BRANCH } from "./base-branch.ts";
 export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./program-tie.ts";
 export { detectChecks } from "./check-detection.ts";
