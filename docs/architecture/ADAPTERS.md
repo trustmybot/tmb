@@ -47,6 +47,7 @@ The words host, engine, host adapter and checkpoint are in [the glossary](README
 | Share folders | Hands the host the project's shared folders, so every worktree the host makes links them from the main folder ([CONFIG.md](CONFIG.md#shared-folders-are-linked-not-installed)). Claude Code takes them as its own worktree-link setting, beside the Human's own entries. The engine gives only the list and names no host key. |
 | Name what is left | Lists the steps only the Human can take, such as trusting the project, and any wiring that is missing. |
 | Translate events | Turns a host event into the engine's neutral question, and the engine's allow or deny into the host's answer. |
+| Ask the Human | Planned (trustmybot/tmb#535). Shows a command's questionnaire with the host's own question UI and hands back the answers ([Questions reach the Human the host's way](#questions-reach-the-human-the-hosts-way)). |
 | Report limits | Says what the host cannot do, such as deny a tool call or set a model per role. The adapter states its limits. The engine reads one: how much text a session start may carry, and it cuts the project's state to fit. |
 | Reconnect | Says how a session picks up tmb's tools again after the tool server moved to a new build. |
 | Remove | Undoes exactly what setup added. |
@@ -91,6 +92,51 @@ Why this way:
 |---|---|---|
 | The role prompts guide | They tell the planner what to do. | Yes. An agent can ignore a prompt. |
 | The gate holds | The host asks the engine at a checkpoint. | No. |
+
+## Questions reach the Human the host's way
+
+**Planned (trustmybot/tmb#535). A command that needs the Human's answers builds one questionnaire. The adapter shows it with the host's own question UI. The terminal asks only where the host has none.**
+
+```mermaid
+flowchart TD
+    A["A command needs the Human's answers"] --> B["The engine builds one questionnaire: plain English, the recommended option first"]
+    B --> C{"Does the host have a question UI?"}
+    C -- yes --> D["The whole questionnaire goes to the adapter as one JSON document"]
+    D --> E["The adapter lays it out as the host's cards"]
+    E --> F["The planner sums up what tmb found, then shows the cards"]
+    F --> G["All the answers come back in one call"]
+    C -- no --> T["The terminal asks one question at a time, as numbered choices"]
+    G --> H["One apply step stores the answers, and who gave them"]
+    T --> H
+```
+
+| Step | Who |
+|---|---|
+| Word each question, order its options and pick the recommended one | Engine |
+| Fit the questionnaire to the host's question UI | Adapter |
+| Sum up long output and show the cards | Planner |
+| Choose | Human |
+| Check the answers and store them, all or none | Engine |
+
+A question holds everything a person new to tmb needs to answer it:
+
+| Part | What it holds |
+|---|---|
+| What tmb does here | One or two sentences before the question |
+| The question | One decision, in plain English |
+| The options | The recommended one first, with its reason. Each option says its benefit and its cost in one line |
+| What tmb found | The actual values the answer is about, such as the commands or the branch names |
+| The stored value | On a second run, the first option keeps the value stored now |
+| The kind | Pick one, pick several, or consent. A consent question recommends nothing |
+
+- **Example 1: in a Claude Code session.** The planner asks tmb for onboard's questionnaire and gets one JSON document. The adapter has laid it out for AskUserQuestion. The planner says in two lines what tmb found, shows the cards and sends every answer back at once.
+- **Example 2: on a bare terminal.** `tmb onboard` walks the same questionnaire one question at a time. Each option has a number, the recommended one is 1, and Enter takes it.
+- **Example 3: long output.** A command prints forty lines. In a session the planner tells the Human what matters in a few lines and offers the rest.
+- **Edge case 1: the host's limits.** AskUserQuestion takes four questions a card and four options a question. The adapter splits a longer questionnaire into cards. The engine knows no such limit.
+- **Edge case 2: a command typed inside a session.** No terminal is there to answer. The command prints one line saying the planner asks, and the planner shows the cards.
+- **Edge case 3: nobody can answer.** In an unattended run each question takes its recommended option. A step only the Human may take stays unset ([PERMISSIONS.md](PERMISSIONS.md)).
+
+The wording is written once, in the engine. No role prompt or skill words a question of its own, so the card and the terminal always ask the same thing.
 
 ## Different models on one task
 
