@@ -91,25 +91,58 @@ Every field is required, so a role's settings are all in one place. tmb refuses 
 
 ### The description
 
-It answers three questions in this order: who loads it, when, and what it gives. The Good cells are from tmb's own descriptions.
+It follows the guide's order: what the skill does, when to use it, and the neighbour it is not for [Anthropic-Skills]. Models tend to leave a skill out when it would help, so the "when" is generous: it names every situation and the words a Human would type for it [Anthropic-SkillCreator].
 
 | Rule | Good | Bad |
 |---|---|---|
-| Name the situation in the words that will be in context when it happens | "when a tmb step fails or stalls: task_close or feature_update is refused, the reviewer failed a branch, … a run never ended" | "Helps with problems" |
-| Say what the reader gets | "What to do for each, and how to drop a task or a feature branch." | A description that only repeats the name |
-| Put the main case first | "before each task_start" | The rare case first, the common one last |
+| Open with what it does, in one sentence | "Recovers a tmb step that failed or stalled: says who acts and which tool to call next." | "For tmb's planner:", which says who reads it and not what it does |
+| Name the situation in the words that will be in context when it happens, including what the Human says | "Use when task_close or feature_update is refused, the reviewer failed a branch, a run never ended, or the Human says a task is stuck" | "Helps with problems" |
+| Put the main case first | "Use before each task_start" | The rare case first, the common one last |
 | Name the neighbour it is not for, when two skills could both fit | "Not for a failure that is tmb's own fault rather than the project's: that is the tmb-feedback skill." | Two skills whose descriptions both match one situation |
-| Stay under 1,024 characters | One or two sentences | A paragraph that restates the body |
+| Stay under 1,024 characters, with no angle brackets | Two or three sentences | A paragraph that restates the body |
 
 ### The body
 
+Every skill body follows the guide's template [Anthropic-Skills]. Its parts, in order:
+
 | Part | Rule |
 |---|---|
-| Steps | In the order they are done. Cases that branch are a table: what happened, what to do. |
-| Calls | Each step names the tool or command it uses ([section 5](#5-a-skill-and-its-tools)). |
-| Example | One worked example where the output has a shape to copy, such as a spec or a report. |
-| When a step fails | What the reader does next, or the skill that covers it. |
+| Steps | Numbered, in the order they are done, one heading or one line each. A step that reads or changes state names its tool and says what it takes from the step before, what success looks like, and what to do when it fails ([section 5](#5-a-skill-and-its-tools)). A step of judgment says what to decide and on what evidence. Cases that branch are a table: what happened, what to do. |
+| Examples | One to three, each as the Human's request, the calls in order, and the result. Where the output has a shape to copy, such as a spec or a report, the example shows it whole. |
+| Troubleshooting | Each refusal or error a step meets, as the error, its cause and the fix. A failure another skill covers names that skill instead. |
 | Size | Past about 200 lines the skill is doing too much ([Size discipline](JUDGMENT_LAYER.md#size-discipline)). Anthropic's own ceiling is 500 lines. |
+
+A skeleton, for a skill that recovers a refused deploy in a user's project:
+
+```markdown
+---
+name: deploy-recovery
+description: Recovers a deploy the release tool refused: finds the cause and gets the release out again. Use when release_start is refused, a deploy stalls, or the Human says "the deploy is stuck". Not for a failing test before release: that is the test-triage skill.
+---
+
+# Recovering a refused deploy
+
+## Steps
+
+1. **Read why it stopped.** Call `release_status` with the release id from the refusal. Success: it names the failed stage. When it answers "no such release", the release never started: go to step 4.
+2. **Decide who fixes it.** A failed health check is the service owner's; a missing secret is the Human's. Say which, and why, from the stage `release_status` named.
+3. **Retry once the cause is fixed.** Call `release_retry` with the same id. Success: a new stage starts. A second refusal for the same cause goes to the Human, not a third retry.
+4. **Start fresh.** Call `release_start`.
+
+## Examples
+
+The Human: "the deploy to staging is stuck again"
+Calls: `release_status` names the health check stage → the planner reports the service owner's fix → `release_retry` once it lands.
+Result: the release passes the health check and finishes.
+
+## Troubleshooting
+
+| Error | Cause | Fix |
+|---|---|---|
+| `release_retry`: "release is running" | Retried before the stage ended | Wait for `release_status` to show it ended, then retry |
+```
+
+The body explains why a step matters instead of shouting it: a model that knows the reason handles the case the step did not foresee, and one told only MUST does not ([G9](JUDGMENT_LAYER.md#criteria)) [Anthropic-SkillCreator].
 
 The body does not sell the skill, describe itself or repeat its description: the reader already chose to load it ([Every line earns its place](JUDGMENT_LAYER.md#every-line-earns-its-place)).
 
@@ -139,7 +172,7 @@ All seven of tmb's skills are skills over tools, the second or third kind; none 
 
 | Skill | Class | Pattern | Tools its steps name |
 |---|---|---|---|
-| Spec | Skill over tools | Steps in order | `issue_get`, `discussion_append`, `issue_create`, `graph_map`, `graph_find`, `graph_symbol`, `graph_scope`, `graph_miss`, `task_start` |
+| Planning | Skill over tools | Steps in order | `issue_get`, `discussion_append`, `issue_create`, `graph_map`, `graph_find`, `graph_symbol`, `graph_scope`, `graph_miss`, `task_start` |
 | Recovery | Skill over tools | Pick the tool by the case | `task_close`, `feature_update`, `task_start`, `feature_pr`, `settings_set`, `task_drop`, `feature_drop` |
 | Truest | Skill over tools | Steps in order, with repeat until good | `task_start`, `task_close`, `task_review`, `task_pr`, and the Human's command `tmb task waive` |
 | Code graph knowledge | Skill over tools | Knowledge the tool lacks | `graph_map`, `graph_area_upsert`, `graph_areas`, `graph_area_remove`, `graph_concepts`, `graph_concept_upsert` |
@@ -159,7 +192,7 @@ All seven of tmb's skills are skills over tools, the second or third kind; none 
 - **Example 1.** The recovery skill tells the planner to drop a task nobody will finish with `task_drop`. The tool removes the worktree unless it holds uncommitted work, keeps a branch that holds commits and records the reason. The skill adds only the judgment: when a task is beyond finishing.
 - **Example 2.** The feedback skill has two calls with a judgment between them: draft with `feedback_draft`, show the Human the whole draft, send with `feedback_send` only after their yes. The order is the skill's; the public issue is the tool's.
 - **Edge case 1.** The tools are not loaded when the skill starts. The skill says so in its first step: "Load tmb's graph tools first if they are not loaded yet."
-- **Edge case 2.** A step changes state and tmb has no tool for it. The skill does not describe the change by hand: the missing tool is filed as an issue, and until it is built the role says plainly that tmb cannot do the step.
+- **Edge case 2.** A step reads or changes tmb's state and tmb has no tool for it. The skill does not describe the change by hand, and never has the agent query tmb's database files or piece the answer together from command output: the missing tool is filed as an issue, and until it is built the role says plainly that tmb cannot do the step ([MCP.md](MCP.md#2-a-need-goes-to-a-tool-a-skill-or-both)).
 
 ## 6. `prompts/rules/`: a standing instruction every role needs
 

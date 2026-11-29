@@ -8,9 +8,9 @@ flowchart TD
     S -- no --> A["A skill alone"]
     S -- yes --> J{"Is there judgment between the steps?"}
     J -- "no, the steps are fixed" --> T["One tool that runs them all"]
-    J -- yes --> P["A skill over tools"]
-    P --> T1["The tool: access, checks, the record"]
-    P --> S1["The skill: which call, what order, when to stop"]
+    J -- yes --> P["A skill over tools: numbered steps"]
+    P --> T1["Each fixed step: one named tool, which gives access, checks and the record"]
+    P --> S1["Each judgment step: what to decide, on what evidence, and when to stop"]
 ```
 
 ## 1. The tool server is what the agent can do; a skill is how
@@ -31,7 +31,7 @@ Each alone falls short. With tools and no skill, the agent has access but does n
 
 ## 2. A need goes to a tool, a skill, or both
 
-**Fixed steps become one tool. Judgment becomes a skill. Steps with judgment between them become a skill that names a tool for each step.** The guide's own advice for a check that must not vary is the same: move it out of the instructions into code, because "Code is deterministic; language interpretation isn't" [Anthropic-Skills]. In tmb that code is a tool, and the test for each line is [the boundary test](DETERMINISTIC_LAYER.md#the-boundary-test-apply-this-to-any-prompt-line).
+**Fixed steps become one tool. Judgment becomes a skill. Steps with judgment between them become a skill written as numbered steps, where each fixed step names the tool that does it and each judgment step says what to decide. An agent never queries tmb's database files: every read of the record a skill needs, such as a task's history or the runs that never ended, is a tool.** The guide's own advice for a check that must not vary is the same: move it out of the instructions into code, because "Code is deterministic; language interpretation isn't" [Anthropic-Skills]. In tmb that code is a tool, and the test for each line is [the boundary test](DETERMINISTIC_LAYER.md#the-boundary-test-apply-this-to-any-prompt-line).
 
 | The need | Goes to | In tmb |
 |---|---|---|
@@ -39,6 +39,9 @@ Each alone falls short. With tools and no skill, the agent has access but does n
 | A check with a yes or no answer | The tool that does the step | A close refuses when a check fails |
 | A choice that depends on the case | A skill | Whether to resume a stalled task or drop it |
 | Steps in an order that depends on the case | A skill over tools | The recovery skill: what failed, then which tool |
+| A read of the record a step needs: a task's past closes, the runs that never ended, why the gate said no | A read tool, with the filters the step needs | The recovery skill reads a task's history with `task_history` to see whether it failed twice for one cause |
+
+Why reads are tools too: a query an agent writes against the database files is a guess at the schema, differs on every run, and breaks when the schema moves. A read tool is written once, checks the caller's role, and stays the same when the storage changes.
 
 The guide names two ways in. Start from the problem ("the planner must scope a task") and the skill arranges the right calls in the right order. Start from the tools ("the role has the code graph tools") and the skill teaches their good use. Most skills lean one way [Anthropic-Skills].
 
@@ -46,6 +49,8 @@ The guide names two ways in. Start from the problem ("the planner must scope a t
 - **Example 2.** Tool first: the code graph knowledge skill. The planner already has the area and concept tools; the skill says when an area is worth writing.
 - **Edge case 1.** A skill's steps have no judgment left between them. It is a tool waiting to be written: file it, and the skill shrinks to the one call.
 - **Edge case 2.** A tool needs a judgment before it can run, such as the Human's choice. The tool stays simple and the skill holds the wait: the code graph knowledge skill proposes the project's areas to the Human and writes only the ones they keep with `graph_area_upsert`.
+- **Example 3.** A skill step needs the checks that failed on a task's last two closes. Constructed bad: "query the check runs table for this task". Good: "call `task_history` with the task's id".
+- **Edge case 3.** A skill needs a read no tool gives. File the read tool as an issue; until it is built, the skill says the step cannot be done yet, and the agent asks the Human.
 
 ## 3. What a tool owes the skill that relies on it
 
