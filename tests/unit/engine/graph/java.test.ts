@@ -417,6 +417,59 @@ describe("way A", () => {
     }
   });
 
+  test("a creation with an anonymous class body links to the class or interface it names, as a plain creation does (JLS 15.9, 15.9.5)", async () => {
+    const kit = lines(
+      "package garden;",
+      "",
+      "import java.util.ArrayList;",
+      "",
+      "class Kit {",
+      "  interface Tool { int use(); }",
+      "",
+      "  static class Base { int n() { return 0; } }",
+      "",
+      "  class Inner {}",
+      "",
+      "  void make(Kit outer) {",
+      "    Tool t = new Tool() { public int use() { return 1; } };",
+      "    Base b = new Base() { int n() { return 2; } };",
+      "    Pot p = new Pot() {};",
+      "    Base plain = new Base();",
+      "    Runnable r = new Runnable() { public void run() {} };",
+      "    Inner i = outer.new Inner() {};",
+      "    Tool scoped = new Kit.Tool() { public int use() { return 3; } };",
+      "    ArrayList<String> list = new ArrayList<String>() {};",
+      "    class Local {}",
+      "    Local l = new Local() {};",
+      "  }",
+      "}",
+      "",
+      "interface Pot {}",
+    );
+    const db = await built({ "garden/Kit.java": kit });
+    try {
+      const rows = calls(db, "a");
+      const state = (needle: string, nth = 0) => {
+        const r = callAt(rows, "garden/Kit.java", at(kit, needle, nth));
+        return [r.call_state, r.dst];
+      };
+      // A member interface, a member class and a top-level interface of the file, like `new Base()`.
+      expect(state("Tool() {")).toEqual(["linked", "garden/Kit.java:Kit.Tool"]);
+      expect(state("Base() {")).toEqual(["linked", "garden/Kit.java:Kit.Base"]);
+      expect(state("Pot() {")).toEqual(["linked", "garden/Kit.java:Pot"]);
+      expect(state("Base();")).toEqual(["linked", "garden/Kit.java:Kit.Base"]);
+      // A public type of java.lang (7.3) is outside.
+      expect(state("Runnable() {")).toEqual(["outside", null]);
+      // Through an outer object (15.9.1), a scoped name, a single-type import and a local class: not known.
+      expect(state("Inner() {")).toEqual(["not_known", null]);
+      expect(state("Tool() {", 1)).toEqual(["not_known", null]);
+      expect(state("ArrayList<String>() {")).toEqual(["not_known", null]);
+      expect(state("Local() {")).toEqual(["not_known", null]);
+    } finally {
+      db.close();
+    }
+  });
+
   test("what the language gives every program is outside: Object's, Enum's and java.lang's, unless the repo declares the name", async () => {
     const db = await built();
     try {
@@ -429,6 +482,8 @@ describe("way A", () => {
       expect(state("garden/Bed.java", BED, "ordinal()")).toBe("outside");
       // A type of java.lang, which every file imports on demand (7.3): its construction and its static methods.
       expect(state("garden/Bed.java", BED, "StringBuilder()")).toBe("outside");
+      // A creation of an anonymous class of a java.lang interface (15.9.5).
+      expect(state("garden/Bed.java", BED, "Runnable()")).toBe("outside");
       expect(state("garden/Shed.java", SHED, "valueOf(s)")).toBe("outside");
       expect(state("garden/Shed.java", SHED, "abs(-1)")).toBe("outside");
       // The package declares its own Thread, which hides java.lang's (6.4.1).
@@ -458,8 +513,7 @@ describe("way A", () => {
       // An enum's and a record's implicit members (8.9.3, 8.10.3) have no declaration to link.
       expect(state(bed, BED, "values()")).toEqual(notKnown);
       expect(state(bed, BED, "width()")).toEqual(notKnown);
-      // An anonymous class (15.9.5) and a local class's construction.
-      expect(state(bed, BED, "Runnable()")).toEqual(notKnown);
+      // A local class's construction.
       expect(state(bed, BED, "Helper()")).toEqual(notKnown);
       // A class that extends another: what it inherits is not written here.
       expect(state(shed, SHED, "super()", 0)).toEqual(notKnown);

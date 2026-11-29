@@ -411,13 +411,13 @@ function extractJava(root: Node, src: string, out: Collector, moduleSymbol: numb
       const mark: CallMark = found === null ? {} : found === 'builtin' ? { outside: { kind: 'builtin', name: supName! } } : { target: found.symbol };
       return { name, hint: null, mark };
     }
-    // A class instance creation (15.9) calls the class it names, unless it makes an anonymous class
-    // or names its class through an outer object (15.9.1).
+    // A class instance creation (15.9) calls the class or interface it names, an anonymous class's
+    // body included (15.9.5), unless it names it through an outer object (15.9.1).
     const name = createdName(call);
     if (!name) return null;
-    const plain = call.childForFieldName('body') === null && named(call).every((c) => c.type !== 'class_body') && call.child(0)?.type === 'new';
+    const unqualified = call.child(0)?.type === 'new';
     const simple = call.childForFieldName('type')?.type !== 'scoped_type_identifier' && simpleTypeName(call.childForFieldName('type')) !== null;
-    if (!plain || !simple) return { name, hint: null, mark: {} };
+    if (!unqualified || !simple) return { name, hint: null, mark: {} };
     const found = typeNamed(name.text, from);
     const mark: CallMark = found === null ? {} : found === 'builtin' ? { outside: { kind: 'builtin', name: name.text } } : { target: found.symbol };
     return { name, hint: null, mark };
