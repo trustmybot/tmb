@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { basename, posix } from "node:path";
 import { GITATTRIBUTES, GitAttributes } from "../linguist/index.ts";
 import { HEURISTICS_CONSIDER } from "../linguist/index.ts";
-import { type ExtractedExport, type Extraction, extractFile, fileLanguages, languageOf, leftOutRule, moduleOfLanguages, NODE_MODULES_RULE, type SourceLanguage, splitWords, SYMBOL_KINDS, symbolTerms } from "./extract.ts";
+import { type ExtractedExport, type ExtractedSymbol, type Extraction, extractFile, fileLanguages, languageOf, leftOutRule, moduleOfLanguages, NODE_MODULES_RULE, type SourceLanguage, splitWords, SYMBOL_KINDS, symbolTerms } from "./extract.ts";
 import { BASE_LAYER, dropLayer, layerRow } from "./db.ts";
 import { commitReader, listTree, readBlobs, type TreeEntry } from "./git-source.ts";
 import type { LanguageTool, ToolAnswer, ToolCall, ToolNode, Whose } from "./languages/contract.ts";
@@ -320,6 +320,16 @@ function* layerRows(plans: readonly FilePlan[]): Generator<{ plan: FilePlan; ext
 const ownName = (qualifiedName: string): string => qualifiedName.slice(qualifiedName.lastIndexOf(".") + 1);
 
 /**
+ * Whether a symbol goes to the language tools as a node a call may land on: not a file, an unnamed
+ * node or one nothing reaches, and not a field, since no call targets a field; a field kept in
+ * would share a name and lines with its accessor or a method, so the call's declaration would fit
+ * two nodes.
+ */
+export function isToolNode(s: ExtractedSymbol): boolean {
+  return s.kind !== SYMBOL_KINDS.file && s.kind !== SYMBOL_KINDS.field && s.unnamed !== 1 && s.reach !== "none";
+}
+
+/**
  * Way B (trustmybot/tmb#311): each language's own tool answers for the calls of its files. A
  * language with no tool, and one whose tool cannot run in this repo, keeps the built-in rules'
  * links, and the note says so. Read before the layer is written, so no write waits on the tool.
@@ -381,7 +391,7 @@ async function toolLinks(repoDir: string, commit: string, plans: readonly FilePl
       if (plan.lang === null || !mine.has(plan.lang)) continue;
       const file = plan.entry.path;
       extraction.symbols.forEach((s, i) => {
-        if (s.kind === SYMBOL_KINDS.file || s.unnamed === 1 || s.reach === "none") return;
+        if (!isToolNode(s)) return;
         nodes.push({ path: file, name: ownName(s.qualified_name), start: s.start_line, end: s.end_line });
         nodeRows.push(symbolOffset + i);
       });
