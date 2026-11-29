@@ -57,6 +57,7 @@ Setup that more than one test needs lives once in [tests/lib](lib/), and a test 
 | [isolate-state.ts](lib/isolate-state.ts) | Each test run's own state folder, removed after the run |
 | [driver.ts](lib/driver.ts) | The plain scripts' shared runner ([below](#rules-for-every-test)) |
 | [pinned-repo.ts](lib/pinned-repo.ts), [pinned-tools.ts](lib/pinned-tools.ts) | The public repos and the language tools at their pins |
+| [jdk.ts](lib/jdk.ts) | A test that needs java on PATH: skipped without it, failed when `TMB_REQUIRE_JDK` is set ([benchmark](benchmark/README.md#pinned-repos-and-tools)) |
 
 ## When each layer runs
 

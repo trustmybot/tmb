@@ -5,7 +5,8 @@
 // Usage: java java_reference.java <folder>. It reads every .java file under the folder and writes,
 // for each, the functions javac's parser finds and how many calls each holds:
 //
-//   {"version": "javac 21.0.1", "files": {path: {"functions": ["start-end", ...], "calls": {"start-end" or "": n}}
+//   {"version": "javac 21.0.1", "files": {path: {"functions": ["start-end", ...], "calls": {"start-end" or "": n},
+//                                                "fields": ["start-end", ...]}
 //                                         or {"error": "why javac's parser cannot read it"}}}
 //
 // A function, by the Java Language Specification (Java SE 21) and CODE_GRAPH.md's "Kinds of symbol":
@@ -20,6 +21,15 @@
 // lambda around it; in a named type's body outside those, to the file (""): the type that holds a
 // field's value or an initializer is no function. An anonymous class body (15.9.5) is no named type,
 // so a call there belongs to what is around it.
+//
+// A field (trustmybot/tmb#312) is each VariableTree member of a ClassTree, of a named, local or
+// anonymous class, an enum, a record or an interface: each declarator of a field declaration (JLS
+// 8.3) or an interface constant (9.3), each enum constant (8.9.3) and each record component
+// (8.10.3), all of which javac's parser holds as variables of the class. The compact constructor's
+// parameters javac makes up are its own, no member of the class. A field's lines are its whole
+// declaration: the declarators of one declaration share one ModifiersTree, and each gets the lines
+// from the first one's start, its first modifier or annotation, else its type, to the last one's end,
+// the `;`. An enum constant and a record component each have their own.
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.IdentifierTree;
@@ -29,6 +39,7 @@ import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.Tree;
+import com.sun.source.tree.VariableTree;
 import com.sun.source.tree.AnnotatedTypeTree;
 import com.sun.source.tree.ParameterizedTypeTree;
 import com.sun.source.util.JavacTask;
@@ -82,10 +93,41 @@ public final class java_reference {
       String text = cu.getSourceFile().getCharContent(true).toString();
       List<String> functions = new ArrayList<>();
       Map<String, Integer> calls = new TreeMap<>();
+      List<String> fields = new ArrayList<>();
       new TreePathScanner<Void, String>() {
-        String span(Tree t) {
-          long start = sp.getStartPosition(cu, t), end = sp.getEndPosition(cu, t);
+        String span(long start, long end) {
           return cu.getLineMap().getLineNumber(start) + "-" + cu.getLineMap().getLineNumber(Math.max(start, end - 1));
+        }
+
+        String span(Tree t) {
+          return span(sp.getStartPosition(cu, t), sp.getEndPosition(cu, t));
+        }
+
+        /** The class's fields: its variable members, each declaration's declarators sharing its lines. */
+        void fieldsOf(ClassTree t) {
+          List<VariableTree> group = new ArrayList<>();
+          for (Tree m : t.getMembers()) {
+            if (m instanceof VariableTree v && (group.isEmpty() || group.get(0).getModifiers() == v.getModifiers())) {
+              group.add(v);
+              continue;
+            }
+            declaration(group);
+            if (m instanceof VariableTree v) group.add(v);
+          }
+          declaration(group);
+        }
+
+        /** Adds one declaration's declarators, each over the whole declaration, and empties the group. */
+        void declaration(List<VariableTree> group) {
+          if (group.isEmpty()) return;
+          long start = Long.MAX_VALUE, end = Long.MIN_VALUE;
+          for (VariableTree v : group) {
+            start = Math.min(start, sp.getStartPosition(cu, v));
+            end = Math.max(end, sp.getEndPosition(cu, v));
+          }
+          String key = span(start, end);
+          for (int i = 0; i < group.size(); i++) fields.add(key);
+          group.clear();
         }
 
         void call(Tree name, String owner) {
@@ -96,6 +138,7 @@ public final class java_reference {
 
         @Override
         public Void visitClass(ClassTree t, String owner) {
+          fieldsOf(t);
           return super.visitClass(t, t.getSimpleName().isEmpty() ? owner : "");
         }
 
@@ -129,10 +172,12 @@ public final class java_reference {
         }
       }.scan(cu, "");
       functions.sort(null);
+      fields.sort(null);
       StringBuilder counts = new StringBuilder();
       for (Map.Entry<String, Integer> e : calls.entrySet()) counts.append(counts.length() == 0 ? "" : ",").append(quote(e.getKey())).append(':').append(e.getValue());
       List<String> quoted = functions.stream().map(java_reference::quote).toList();
-      files.put(file, "{\"functions\":[" + String.join(",", quoted) + "],\"calls\":{" + counts + "}}");
+      List<String> quotedFields = fields.stream().map(java_reference::quote).toList();
+      files.put(file, "{\"functions\":[" + String.join(",", quoted) + "],\"calls\":{" + counts + "},\"fields\":[" + String.join(",", quotedFields) + "]}");
     }
     StringBuilder out = new StringBuilder("{\"version\":").append(quote("javac " + Runtime.version())).append(",\"files\":{");
     String sep = "";

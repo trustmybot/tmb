@@ -31,6 +31,7 @@ import { TYPESCRIPT_PIN } from "../../../../src/engine/graph/languages/typescrip
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
 import { git } from "../../../lib/git.ts";
 import { envChanged, restoreEnv, savedEnv, setEnv } from "../../../lib/env.ts";
+import { jdkDescribe } from "../../../lib/jdk.ts";
 
 setDefaultTimeout(30_000);
 
@@ -39,7 +40,6 @@ beforeAll(installPinnedTools);
 
 const HUMAN: Actor = { kind: "human" };
 const HAS_GO = spawnSync("go", ["version"]).status === 0;
-const HAS_JAVA = spawnSync("java", ["-version"]).status === 0;
 const HAS_CLANGD = spawnSync("clangd", ["--version"]).status === 0;
 
 let project: string;
@@ -313,7 +313,7 @@ describe.skipIf(!HAS_GO)("Go: the user's go, and the module cache", () => {
   });
 });
 
-describe.skipIf(!HAS_JAVA)("Java: the user's JDK, and no packages", () => {
+jdkDescribe("Java: the user's JDK, and no packages", () => {
   const CODE = { "src/Till.java": "class Till {\n  int ring() { return weigh(); }\n  int weigh() { return 2; }\n}\n" };
 
   test("the layer records the JDK it was built with, as `java -version` reports it", async () => {

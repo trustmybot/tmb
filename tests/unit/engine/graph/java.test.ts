@@ -5,7 +5,6 @@
 // call, not off the graph's output. The fixtures are small programs of their own.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Database } from "bun:sqlite";
-import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -15,6 +14,7 @@ import { BUILTINS_FILE, builtinsText, javaBuiltins } from "../../../../src/engin
 import { BUILTINS_JAVA_VERSION } from "../../../../src/engine/graph/languages/java/builtins.ts";
 import { javaReference } from "../../../benchmark/java.ts";
 import { git } from "../../../lib/git.ts";
+import { javaFound, jdkTest } from "../../../lib/jdk.ts";
 import { commitFiles, RECORD_IGNORE } from "../../../lib/project.ts";
 
 setDefaultTimeout(30_000);
@@ -256,7 +256,7 @@ describe("nodes", () => {
     try {
       const file = "garden/Bed.java";
       const rows = symbols(db, "a").filter((r) => r.path === file);
-      const named = rows.filter((r) => r.unnamed === 0).map(({ kind, qualified_name, start_line, end_line, parent }) => ({ kind, qualified_name, start_line, end_line, parent }));
+      const named = rows.filter((r) => r.unnamed === 0 && r.kind !== "field").map(({ kind, qualified_name, start_line, end_line, parent }) => ({ kind, qualified_name, start_line, end_line, parent }));
       const want = [
         // A class (JLS 8.1) is a type; its lines start at its first modifier, not at its doc comment.
         { kind: "type", qualified_name: "Bed", start_line: 6, end_line: 106, parent: file },
@@ -302,9 +302,10 @@ describe("nodes", () => {
         { kind: "method", qualified_name: "run", start_line: 101, end_line: 103, parent: "Bed.later" },
       ];
       expect(named).toEqual(expect.arrayContaining(want));
-      // Nothing else is a node: no field, enum constant, record component, parameter or local.
+      // Nothing else but fields is a node: no parameter or local. Fields are java-fields.test.ts's.
       expect(named).toHaveLength(want.length);
-      for (const local of ["rows", "SPRING", "FALL", "width", "names", "n"]) expect(rows.map((r) => r.qualified_name)).not.toContain(local);
+      for (const local of ["names", "n", "h"]) expect(rows.map((r) => r.qualified_name)).not.toContain(local);
+      expect(rows.filter((r) => r.kind === "field").map((r) => r.qualified_name).sort()).toEqual(["Bed.Plot.width", "Bed.Season.FALL", "Bed.Season.SPRING", "Bed.rows"]);
       // A lambda (15.27) is an unnamed function, held and owned by the method it is written in.
       const unnamed = rows.filter((r) => r.unnamed === 1);
       expect(unnamed.map(({ kind, qualified_name, start_line, end_line, parent, owner }) => ({ kind, qualified_name, start_line, end_line, parent, owner }))).toEqual([
@@ -530,10 +531,8 @@ describe("way A", () => {
   });
 });
 
-const javaFound = spawnSync("java", ["-version"], { encoding: "utf8" }).status === 0;
-
 describe("Java's own parser", () => {
-  test.skipIf(!javaFound)("every method, constructor and lambda javac's parser finds is one function of the graph, and the graph has no other (skipped without java on PATH)", async () => {
+  jdkTest("every method, constructor and lambda javac's parser finds is one function of the graph, and the graph has no other (needs java on PATH, see TMB_REQUIRE_JDK)", async () => {
     const db = await built();
     try {
       const ref = javaReference(new Map(Object.entries(FILES)));
@@ -550,7 +549,7 @@ describe("Java's own parser", () => {
     }
   });
 
-  test.skipIf(!javaFound)("every call javac's parser finds has a state, in the function it belongs to (skipped without java on PATH)", async () => {
+  jdkTest("every call javac's parser finds has a state, in the function it belongs to (needs java on PATH, see TMB_REQUIRE_JDK)", async () => {
     const db = await built();
     try {
       const ref = javaReference(new Map(Object.entries(FILES)));
@@ -579,7 +578,11 @@ describe("Java's own parser", () => {
   const builtins = javaFound ? javaBuiltins() : null;
   const same = builtins !== null && builtins.version === BUILTINS_JAVA_VERSION;
   // The lists follow one Java release; another, or none on PATH, cannot check them.
-  test.skipIf(!same)(`the Java built-ins are what Java ${BUILTINS_JAVA_VERSION}'s own classes declare (skipped without that Java on PATH)`, () => {
-    expect(readFileSync(BUILTINS_FILE, "utf8")).toBe(builtinsText(builtins!));
-  });
+  jdkTest(
+    `the Java built-ins are what Java ${BUILTINS_JAVA_VERSION}'s own classes declare (needs that Java on PATH, see TMB_REQUIRE_JDK)`,
+    () => {
+      expect(readFileSync(BUILTINS_FILE, "utf8")).toBe(builtinsText(builtins!));
+    },
+    same,
+  );
 });
