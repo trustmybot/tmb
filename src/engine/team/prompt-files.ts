@@ -43,7 +43,19 @@ export type ReferenceFile = { readonly path: string; readonly text: string };
 /** A role's folder: its ROLE.md, parsed, and the reference files beside it. A subagent role's has its header; the planner's has none. */
 export type RoleFile = PromptFile & { readonly header?: RoleHeader; readonly references: readonly ReferenceFile[] };
 
-export type SkillFile = PromptFile & { readonly description: string; readonly references: readonly ReferenceFile[] };
+/**
+ * A skill's optional header fields, from the Agent Skills spec (https://agentskills.io/specification):
+ * its license, what it needs from the environment, string metadata such as the MCP server it calls, and
+ * the tools it may use, as one space-separated string. Each is kept as written, for the host's SKILL.md.
+ */
+export type SkillHeader = {
+  readonly license?: string;
+  readonly compatibility?: string;
+  readonly metadata?: Readonly<Record<string, string>>;
+  readonly allowedTools?: string;
+};
+
+export type SkillFile = PromptFile & SkillHeader & { readonly description: string; readonly references: readonly ReferenceFile[] };
 
 /** A rule's folder: its RULE.md's body and the reference files beside it. */
 export type RuleFile = { readonly name: string; readonly body: string; readonly references: readonly ReferenceFile[] };
@@ -64,10 +76,22 @@ export const RULES_HEADING = "## Rules for every role";
 /** The longest description a header may hold: what a host shows the model to pick a skill or role by. */
 const DESCRIPTION_MAX = 1_024;
 const NAME = /^[a-z][a-z0-9-]*$/;
+/** A skill's name, by the Agent Skills spec: lowercase letters and digits in runs joined by single hyphens, at most 64 characters. */
+const SKILL_NAME = { pattern: /^[a-z0-9]+(?:-[a-z0-9]+)*$/, max: 64, rule: "1-64 lowercase letters, digits and single hyphens, with no hyphen first or last" };
+/** The longest `compatibility` a skill's header may hold, by the Agent Skills spec. */
+const COMPATIBILITY_MAX = 500;
 const HEADER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n(?:\r?\n)?/;
 const FIELD = /^([a-z][a-z-]*):(?: (.*))?$/;
+/** A line of a map field: indented by spaces, then `key: value`. */
+const MAP_ENTRY = /^( +)([A-Za-z0-9][A-Za-z0-9_.-]*):(?: (.*))?$/;
+/** How a YAML value that is not a plain string starts: a flow list or map, a block scalar, an anchor, alias or tag. */
+const NOT_PLAIN = /^[[{|>&*!]/;
 /** The header fields every role's and skill's file reads. */
 const NAMING_FIELDS = ["name", "description"] as const;
+/** The header fields a skill's file reads: the Agent Skills spec's, in its order. */
+const SKILL_FIELDS = [...NAMING_FIELDS, "license", "compatibility", "metadata", "allowed-tools"] as const;
+/** The skill header fields whose value is a map of string keys to string values, one `key: value` per indented line. */
+const SKILL_MAP_FIELDS = ["metadata"] as const;
 /** The header fields a subagent role's file adds, each required. */
 export const ROLE_HEADER_FIELDS = ["tools", "skills", "model", "effort", "max-turns", "cache-ttl"] as const;
 /** The header fields whose value is a comma-separated list, which may be empty. */
@@ -80,32 +104,72 @@ const DURATION = /^[1-9][0-9]*[smh]$/;
 
 type Fail = (why: string) => never;
 
-/** A header's fields and the body after it, from a file whose header may hold only `allowed`. Throws naming the file. */
-function readHeader(file: string, text: string, allowed: readonly string[]): { fields: Map<string, string>; body: string; fail: Fail } {
+/**
+ * A header's fields and the body after it, from a file whose header may hold only `allowed`. A field in
+ * `maps` holds a map instead of a value: no value on its own line, then one `key: value` line per entry,
+ * each indented alike, each value a plain string. Throws naming the file.
+ */
+function readHeader(
+  file: string,
+  text: string,
+  allowed: readonly string[],
+  maps: readonly string[] = [],
+): { fields: Map<string, string>; maps: Map<string, Map<string, string>>; body: string; fail: Fail } {
   const fail: Fail = (why) => {
     throw new Error(`${file}: ${why}`);
   };
   const header = HEADER.exec(text);
   if (header === null) return fail("has no header: it must start with a `---` line, its fields, then another `---` line");
   const fields = new Map<string, string>();
+  const mapFields = new Map<string, Map<string, string>>();
+  // The map field the indented lines under it fill, and the indent its first entry set.
+  let open: { key: string; entries: Map<string, string>; indent?: string } | undefined;
   for (const line of header[1]!.split(/\r?\n/)) {
+    if (/^\s/.test(line)) {
+      if (open === undefined) return fail(`header line ${JSON.stringify(line)} is indented under no field that holds a map (${maps.join(", ") || "none here"})`);
+      const entry = MAP_ENTRY.exec(line);
+      const value = (entry?.[3] ?? "").trim();
+      if (entry === null || value === "" || NOT_PLAIN.test(value)) {
+        return fail(`header field ${JSON.stringify(open.key)} holds ${JSON.stringify(line.trim())}, which is not \`key: value\` with a plain string value`);
+      }
+      open.indent ??= entry[1]!;
+      if (entry[1] !== open.indent) return fail(`header field ${JSON.stringify(open.key)} holds ${JSON.stringify(line.trim())}, indented unlike its other entries`);
+      if (open.entries.has(entry[2]!)) return fail(`header field ${JSON.stringify(open.key)} gives ${JSON.stringify(entry[2])} twice`);
+      open.entries.set(entry[2]!, value);
+      continue;
+    }
+    if (open !== undefined && open.entries.size === 0) return fail(`header field ${JSON.stringify(open.key)} is empty`);
+    open = undefined;
     const field = FIELD.exec(line);
     if (field === null) return fail(`header line ${JSON.stringify(line)} is not \`name: value\``);
     const key = field[1]!;
     const value = (field[2] ?? "").trim();
     if (!allowed.includes(key)) return fail(`header field ${JSON.stringify(key)} is not one tmb reads (${allowed.join(", ")})`);
-    if (fields.has(key)) return fail(`header field ${JSON.stringify(key)} is given twice`);
+    if (fields.has(key) || mapFields.has(key)) return fail(`header field ${JSON.stringify(key)} is given twice`);
+    if (maps.includes(key)) {
+      if (value !== "") return fail(`header field ${JSON.stringify(key)} must hold a map: indented \`key: value\` lines under it, with nothing after the colon`);
+      open = { key, entries: new Map() };
+      mapFields.set(key, open.entries);
+      continue;
+    }
     if (value === "" && !LIST_FIELDS.has(key)) return fail(`header field ${JSON.stringify(key)} is empty`);
     fields.set(key, value);
   }
-  return { fields, body: text.slice(header[0].length), fail };
+  if (open !== undefined && open.entries.size === 0) return fail(`header field ${JSON.stringify(open.key)} is empty`);
+  return { fields, maps: mapFields, body: text.slice(header[0].length), fail };
 }
 
 /** The name and description from a header's fields, and the body, checked. */
-function namingOf(fields: Map<string, string>, body: string, fail: Fail, expected: { name: string; description: boolean }): PromptFile {
+function namingOf(
+  fields: Map<string, string>,
+  body: string,
+  fail: Fail,
+  expected: { name: string; description: boolean },
+  nameRule: { pattern: RegExp; max?: number; rule: string } = { pattern: NAME, rule: "lowercase letters, digits and hyphens" },
+): PromptFile {
   const name = fields.get("name");
   if (name === undefined) return fail("header has no name");
-  if (!NAME.test(name)) return fail(`name ${JSON.stringify(name)} must be lowercase letters, digits and hyphens`);
+  if (!nameRule.pattern.test(name) || name.length > (nameRule.max ?? Infinity)) return fail(`name ${JSON.stringify(name)} must be ${nameRule.rule}`);
   if (name !== expected.name) return fail(`name ${JSON.stringify(name)} is not the file's own name ${JSON.stringify(expected.name)}`);
   const description = fields.get("description");
   if (expected.description && description === undefined) return fail("header has no description");
@@ -187,10 +251,29 @@ export function parseRoleFolder(
   return { ...naming, ...header, references: referencesOf("roles", name, references) };
 }
 
-/** A skill from its folder: the main file, parsed, and the reference files beside it, by their paths inside the folder. */
+/**
+ * A skill from its folder: the main file, parsed, and the reference files beside it, by their paths inside
+ * the folder. The header follows the Agent Skills spec (https://agentskills.io/specification): `name` and
+ * `description`, then optionally `license`, `compatibility`, `metadata` and `allowed-tools`.
+ */
 export function parseSkillFolder(name: string, main: string, references: Readonly<Record<string, string>> = {}): SkillFile {
-  const file = parsePromptFile(mainFileOf("skills", name), main, { name, description: true });
-  return { name: file.name, description: file.description!, body: file.body, references: referencesOf("skills", name, references) };
+  const { fields, maps, body, fail } = readHeader(mainFileOf("skills", name), main, SKILL_FIELDS, SKILL_MAP_FIELDS);
+  const naming = namingOf(fields, body, fail, { name, description: true }, SKILL_NAME);
+  const compatibility = fields.get("compatibility");
+  if (compatibility !== undefined && compatibility.length > COMPATIBILITY_MAX) return fail(`compatibility is over ${COMPATIBILITY_MAX} characters`);
+  const license = fields.get("license");
+  const metadata = maps.get("metadata");
+  const allowedTools = fields.get("allowed-tools");
+  return {
+    name: naming.name,
+    description: naming.description!,
+    ...(license === undefined ? {} : { license }),
+    ...(compatibility === undefined ? {} : { compatibility }),
+    ...(metadata === undefined ? {} : { metadata: Object.fromEntries(metadata) }),
+    ...(allowedTools === undefined ? {} : { allowedTools }),
+    body: naming.body,
+    references: referencesOf("skills", name, references),
+  };
 }
 
 /** A rule file: its body alone, with no header. */

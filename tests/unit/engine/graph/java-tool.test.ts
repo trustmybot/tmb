@@ -166,6 +166,20 @@ const CAPTAIN = lines(
   "}", //                                                            21
 );
 
+// An anonymous class of a class (JLS 15.9.5): its creation is a construction of the class it extends.
+const RIGGING = lines(
+  "package harbor;", //                                              1
+  "", //                                                             2
+  "import harbor.crane.Crane;", //                                   3
+  "", //                                                             4
+  "class Rigging {", //                                              5
+  "  int rig() {", //                                                6
+  "    Crane c = new Crane() { public int lift() { return 3; } };", // 7
+  "    return c.lift();", //                                         8
+  "  }", //                                                          9
+  "}", //                                                            10
+);
+
 // A static import javac cannot find: a method found through another static import may be an
 // overload of one it would have named (JLS 6.4.1, 15.12.1).
 const DECK = lines(
@@ -220,6 +234,7 @@ async function built(links: "language-tool" | "built-in" = "language-tool"): Pro
     [crane("Crane.java")]: CRANE,
     [top("Captain.java")]: CAPTAIN,
     [top("Deck.java")]: DECK,
+    [top("Rigging.java")]: RIGGING,
     // A module declaration that requires a module no file declares.
     ["src/main/java11/module-info.java"]: lines("module harbor {", "  requires faraway.lib;", "}"),
   });
@@ -280,7 +295,18 @@ describe.skipIf(!HAS_JAVA)("way B for Java", () => {
     }
   });
 
-  test("a member the language declares, an anonymous class, and a class no file declares are not known", async () => {
+  test("a creation of an anonymous class links to the class it extends or the one interface it implements (JLS 15.9.5)", async () => {
+    const { db } = await built();
+    try {
+      const rows = calls(db, "b");
+      expect(call(rows, `${top("Captain.java")}:Captain.sail`, "Lifter")).toMatchObject(linked(`${crane("Lifter.java")}:Lifter@3`));
+      expect(call(rows, `${top("Rigging.java")}:Rigging.rig`, "Crane")).toMatchObject(linked(`${crane("Crane.java")}:Crane@3`));
+    } finally {
+      db.close();
+    }
+  });
+
+  test("a member the language declares and a class no file declares are not known", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
@@ -288,8 +314,6 @@ describe.skipIf(!HAS_JAVA)("way B for Java", () => {
       // An enum's `values` and a record's accessor have no declaration in the file (JLS 8.9.3, 8.10.3).
       expect(call(rows, sail, "values")).toMatchObject(notKnown);
       expect(call(rows, sail, "depth")).toMatchObject(notKnown);
-      // `new Lifter() { … }` creates a class with no name, which is no node.
-      expect(call(rows, sail, "Lifter")).toMatchObject(notKnown);
       // faraway.Charts is in no file and not in the JDK, and nothing is downloaded.
       expect(call(rows, sail, "read")).toMatchObject(notKnown);
     } finally {

@@ -43,7 +43,8 @@
 // - two files declare the same class (7.6): every call in either file, and every call that names a
 //   member of it.
 // A declaration the language makes and no file writes, such as an enum's values() (8.9.3) or a
-// record's accessor (8.10.3), and an anonymous class, which has no name, are not known too.
+// record's accessor (8.10.3), are not known too. An anonymous class has no name, so its creation
+// links to the class it extends, or the one interface it implements (15.9.5).
 import com.sun.source.tree.AnnotatedTypeTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
@@ -314,7 +315,12 @@ public final class javac_links {
       Element el = trees.getElement(path);
       if (!(el instanceof ExecutableElement)) return notKnown("javac names no constructor");
       Element cls = el.getEnclosingElement();
-      if (!(cls instanceof TypeElement) || ((TypeElement) cls).getNestingKind() == NestingKind.ANONYMOUS) return notKnown("an anonymous class has no name");
+      if (!(cls instanceof TypeElement)) return notKnown("javac names no class");
+      // An anonymous class has no name: its creation constructs the class it extends, or the one interface it implements (JLS 15.9.5).
+      if (((TypeElement) cls).getNestingKind() == NestingKind.ANONYMOUS) {
+        cls = anonymousSupertype((TypeElement) cls);
+        if (cls == null) return notKnown("javac names no type the anonymous class extends");
+      }
       if (t.getEnclosingExpression() != null) {
         TypeMirror outer = trees.getTypeMirror(new TreePath(path, t.getEnclosingExpression()));
         if (outer == null || restsOnError(outer)) return notKnown("the type the class is looked up in has a type javac cannot find");
@@ -326,6 +332,14 @@ public final class javac_links {
         if (qualifier instanceof TypeElement && restsOnError(qualifier.asType())) return notKnown("the type the class is looked up in has a type javac cannot find");
       }
       return target(cls);
+    }
+
+    /** The class an anonymous class extends, or for one of an interface, that interface; null when javac names neither. */
+    Element anonymousSupertype(TypeElement anonymous) {
+      List<? extends TypeMirror> interfaces = anonymous.getInterfaces();
+      TypeMirror sup = interfaces.size() == 1 ? interfaces.get(0) : interfaces.isEmpty() ? anonymous.getSuperclass() : null;
+      if (sup == null || sup.getKind() != TypeKind.DECLARED || hasError(sup)) return null;
+      return types.asElement(sup);
     }
 
     /**

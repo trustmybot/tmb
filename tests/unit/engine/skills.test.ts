@@ -2,7 +2,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { parsePromptFile, SKILLS, SUBAGENT_ROLES } from "../../../src/engine/index.ts";
+import { parseSkillFolder, SKILLS, SUBAGENT_ROLES } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -22,9 +22,10 @@ describe("tmb's own skills", () => {
       expect(skill.name).toMatch(/^tmb-[a-z0-9-]+$/);
       expect(skill.description).not.toContain("\n");
       expect(skill.description.length).toBeGreaterThan(0);
-      const file = parsePromptFile(skill.name, readFileSync(path.join(SKILLS_DIR, skill.name, "SKILL.md"), "utf8"), { name: skill.name, description: true });
-      expect(skill.description).toBe(file.description!);
+      const file = parseSkillFolder(skill.name, readFileSync(path.join(SKILLS_DIR, skill.name, "SKILL.md"), "utf8"));
+      expect(skill.description).toBe(file.description);
       expect(skill.prompt).toBe(file.body);
+      expect([skill.license, skill.compatibility, skill.metadata, skill.allowedTools]).toEqual([file.license, file.compatibility, file.metadata, file.allowedTools]);
       expect(skill.references).toEqual([]);
     }
   });

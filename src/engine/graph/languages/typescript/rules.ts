@@ -675,11 +675,33 @@ type FunctionName = {
 const PREFIX_OPERATORS = new Set(['await_expression', 'unary_expression']);
 
 // A call's callee expression: the node the grammar names, or, where the parser put a prefix
-// operator around it, that operator's operand. The callee is never a wider node.
+// operator around it, that operator's operand. The callee is never a wider node. A name in
+// parentheses is that name, so `(f)()` calls `f` and `(obj.m)()` calls `m` on obj (trustmybot/tmb#331).
 function calleeOf(call: Node): Node | null {
+  if (call.type === 'binary_expression') return misreadGenericCall(call)?.callee ?? null;
   let fn = call.childForFieldName(call.type === 'new_expression' ? 'constructor' : 'function');
-  while (fn && PREFIX_OPERATORS.has(fn.type)) fn = fn.childForFieldName('argument') ?? fn.namedChildren[0] ?? null;
+  while (fn && (PREFIX_OPERATORS.has(fn.type) || fn.type === 'parenthesized_expression')) {
+    fn = fn.type === 'parenthesized_expression' ? (fn.namedChildren[0] ?? null) : (fn.childForFieldName('argument') ?? fn.namedChildren[0] ?? null);
+  }
   return fn;
+}
+
+// `use<import("m").T>(a)` is a call of `use` whose type argument is an import type.
+// tree-sitter-typescript 0.23 reads it as comparisons, `(use < import("m").T) > (a)`, with no
+// parse error (trustmybot/tmb#429). The compiler reads `<`, a type, `>` and `(` after a callee as
+// a generic call, so this shape is one: its callee and the import type it misreads as a call.
+function misreadGenericCall(node: Node | null): { callee: Node; type: Node } | null {
+  if (node?.type !== 'binary_expression' || node.childForFieldName('operator')?.type !== '>') return null;
+  const left = node.childForFieldName('left');
+  if (left?.type !== 'binary_expression' || left.childForFieldName('operator')?.type !== '<') return null;
+  if (node.childForFieldName('right')?.type !== 'parenthesized_expression') return null;
+  const callee = left.childForFieldName('left');
+  const type = left.childForFieldName('right');
+  if (!callee || !type || (callee.type !== 'identifier' && callee.type !== 'member_expression')) return null;
+  let at: Node | null = type;
+  while (at?.type === 'member_expression') at = at.childForFieldName('object');
+  if (at?.type !== 'call_expression' || at.childForFieldName('function')?.type !== 'import') return null;
+  return { callee, type };
 }
 
 // The name a call's callee goes by: an identifier, or a member's property.
@@ -858,6 +880,7 @@ function importType(call: Node): boolean {
     up = up.parent;
   }
   if (up === null) return false;
+  if (misreadGenericCall(up.parent)?.type.id === top.id) return true;
   if (TYPE_AFTER.has(up.type)) return up.firstNamedChild?.id !== top.id;
   return up.type !== 'type_assertion' && TYPE_HOLDER.test(up.type);
 }
@@ -1088,7 +1111,7 @@ export function extractTs(file: SourceFile, out: Collector): void {
           parent: moduleSymbol,
         });
       }
-    } else if ((t === 'call_expression' || t === 'new_expression') && !importType(node)) {
+    } else if (((t === 'call_expression' || t === 'new_expression') && !importType(node)) || misreadGenericCall(node) !== null) {
       const fn = calleeOf(node);
       let callee: string | undefined;
       let receiver: string | undefined;
@@ -1129,7 +1152,7 @@ export function extractTs(file: SourceFile, out: Collector): void {
       const nameNode = fn?.type === 'identifier' ? fn : fn?.type === 'member_expression' ? fn.childForFieldName('property') : null;
       out.edge(
         scope,
-        t === 'call_expression' ? 'calls' : 'instantiates',
+        t === 'new_expression' ? 'instantiates' : 'calls',
         callee ?? clip(oneLine(fn?.text ?? node.text), CALLEE_TEXT_MAX),
         node.startPosition.row + 1,
         spec ?? (callee === undefined || receiver === undefined ? null : memberHint(receiver)),

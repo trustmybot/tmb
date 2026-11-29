@@ -66,6 +66,80 @@ describe("a skill's folder", () => {
   });
 });
 
+describe("a skill's header, by the Agent Skills spec", () => {
+  const FILE = "prompts/skills/tmb-fixture/SKILL.md";
+  const skillWith = (lines: string, name = "tmb-fixture") => `---\nname: ${name}\ndescription: When a test runs.\n${lines}---\n\nBody\n`;
+
+  test("license, compatibility, metadata and allowed-tools are read as written, metadata in its order", () => {
+    const folder = parseSkillFolder(
+      "tmb-fixture",
+      skillWith("license: Apache-2.0\ncompatibility: Needs git and bun\nmetadata:\n  mcp-server: tmb\n  version: 1.0\nallowed-tools: Bash(git:*) Read\n"),
+    );
+    expect(folder).toEqual({
+      name: "tmb-fixture",
+      description: "When a test runs.",
+      license: "Apache-2.0",
+      compatibility: "Needs git and bun",
+      metadata: { "mcp-server": "tmb", version: "1.0" },
+      allowedTools: "Bash(git:*) Read",
+      body: "Body\n",
+      references: [],
+    });
+    expect(Object.keys(folder.metadata!)).toEqual(["mcp-server", "version"]);
+    const skill = skillOf(folder);
+    expect([skill.license, skill.compatibility, skill.metadata, skill.allowedTools]).toEqual([folder.license, folder.compatibility, folder.metadata, folder.allowedTools]);
+  });
+
+  test("a skill with none of the optional fields has none of them", () => {
+    const folder = parseSkillFolder("tmb-fixture", SKILL);
+    for (const key of ["license", "compatibility", "metadata", "allowedTools"]) expect(folder).not.toHaveProperty(key);
+  });
+
+  test("a name of 64 characters, or of digits, is a skill's name", () => {
+    const long = `a${"-b".repeat(31)}a`;
+    expect(long).toHaveLength(64);
+    expect(parseSkillFolder(long, skillWith("", long)).name).toBe(long);
+    expect(parseSkillFolder("2-step", skillWith("", "2-step")).name).toBe("2-step");
+  });
+
+  test.each([
+    ["a trailing hyphen", "tmb-fixture-"],
+    ["a leading hyphen", "-tmb-fixture"],
+    ["a double hyphen", "tmb--fixture"],
+    ["an uppercase letter", "tmb-Fixture"],
+    ["more than 64 characters", `a${"-b".repeat(32)}`],
+  ])("a skill name with %s fails, naming the file", (_case, name) => {
+    const parse = () => parseSkillFolder(name, skillWith("", name));
+    expect(parse).toThrow(`prompts/skills/${name}/SKILL.md: name ${JSON.stringify(name)} must be 1-64 lowercase letters`);
+  });
+
+  test.each([
+    ["a description over 1,024 characters", `---\nname: tmb-fixture\ndescription: ${"x".repeat(1_025)}\n---\n\nBody\n`, "description is over 1024 characters"],
+    ["an empty description", "---\nname: tmb-fixture\ndescription:\n---\n\nBody\n", 'header field "description" is empty'],
+    ["a compatibility over 500 characters", skillWith(`compatibility: ${"x".repeat(501)}\n`), "compatibility is over 500 characters"],
+    ["an empty compatibility", skillWith("compatibility:\n"), 'header field "compatibility" is empty'],
+    ["an unknown top-level field", skillWith("model: opus\n"), 'header field "model" is not one tmb reads'],
+    ["a metadata value that is a list", skillWith("metadata:\n  tags:\n    - a\n"), 'header field "metadata" holds "tags:"'],
+    ["a metadata value in flow list form", skillWith("metadata:\n  tags: [a, b]\n"), 'header field "metadata" holds "tags: [a, b]"'],
+    ["a metadata that is a list", skillWith("metadata:\n  - a\n"), 'header field "metadata" holds "- a"'],
+    ["a metadata with a value on its own line", skillWith("metadata: tmb\n"), 'header field "metadata" must hold a map'],
+    ["a metadata with no entries", skillWith("metadata:\n"), 'header field "metadata" is empty'],
+    ["a metadata key given twice", skillWith("metadata:\n  a: 1\n  a: 2\n"), 'gives "a" twice'],
+    ["metadata entries indented unlike", skillWith("metadata:\n  a: 1\n    b: 2\n"), "indented unlike its other entries"],
+    ["an indented line under no map", skillWith("license: MIT\n  a: 1\n"), "is indented under no field that holds a map"],
+  ])("a skill header with %s fails, naming the file", (_case, text, why) => {
+    const parse = () => parseSkillFolder("tmb-fixture", text);
+    expect(parse).toThrow(`${FILE}: `);
+    expect(parse).toThrow(why);
+  });
+
+  test("a role's header still refuses the skill fields", () => {
+    expect(() => parsePromptFile("prompts/roles/planner/ROLE.md", "---\nname: planner\nlicense: MIT\n---\n\nBody\n", { name: "planner", description: false })).toThrow(
+      'prompts/roles/planner/ROLE.md: header field "license" is not one tmb reads',
+    );
+  });
+});
+
 describe("a role's and a rule's folder", () => {
   const HEADER_FIELDS = "tools: read-files, run-commands\nskills:\nmodel: opus\neffort: medium\nmax-turns: 150\ncache-ttl: 1h\n";
   const ROLE = `---\nname: fixture\ndescription: Does the fixture's work.\n${HEADER_FIELDS}---\n\n# You are the fixture\n`;

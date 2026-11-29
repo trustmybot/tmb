@@ -400,12 +400,97 @@ export function callsNote(calls: CallCounts): string {
   return `Calls not known: ${calls.notKnown} of ${total}. The graph could not prove where they go; search its body by text for them.`;
 }
 
-/** Cards for every symbol named `name` (or the file at that path), at most ten. */
-export function lookupSymbol(db: Database, layer: string, name: string, path?: string): { cards: SymbolCard[]; more: number } {
+/**
+ * Cards for every symbol named `name` (or the file at that path), at most ten. When there is
+ * none, the nearest names the layer holds, so a guessed name points at the real one.
+ */
+export function lookupSymbol(db: Database, layer: string, name: string, path?: string): { cards: SymbolCard[]; more: number; nearest?: NearName[] } {
   const trimmed = name.trim().replace(/^\.\//, "");
   const module = moduleOf(db, layer, trimmed);
   const rows = module ? [module] : symbolsNamed(db, layer, trimmed, path);
-  return { cards: rows.slice(0, SYMBOL_MATCHES_MAX).map((row) => symbolCard(db, layer, row)), more: Math.max(0, rows.length - SYMBOL_MATCHES_MAX) };
+  const answer = { cards: rows.slice(0, SYMBOL_MATCHES_MAX).map((row) => symbolCard(db, layer, row)), more: Math.max(0, rows.length - SYMBOL_MATCHES_MAX) };
+  if (rows.length > 0) return answer;
+  const nearest = nearestNames(db, layer, trimmed);
+  return nearest.length === 0 ? answer : { ...answer, nearest };
+}
+
+// --- nearest names ---
+
+/** A name the graph holds, offered when a lookup finds nothing. */
+export type NearName = { qualifiedName: string; kind: string; path: string };
+
+export const NEAREST_MAX = 5;
+// The candidates share the query's first few letters, so the SQL index bounds them in a large repo.
+const NEAR_PREFIX = 3;
+const NEAR_CANDIDATES_MAX = 2000;
+
+function editDistance(a: string, b: string): number {
+  let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++) {
+      current[j] = Math.min(previous[j]! + 1, current[j - 1]! + 1, previous[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    previous = current;
+  }
+  return previous[b.length]!;
+}
+
+/**
+ * The name part of a lookup query, lower case: the last part of a qualified name (Class.method,
+ * path#name), as names are short. Null for a file path (one holding a `/`, or ending in the
+ * extension of a file the layer holds), whose last part is no name.
+ */
+function nearKey(db: Database, layer: string, query: string): string | null {
+  const separated = query.split(/#|::/);
+  if (separated.length === 1) {
+    if (query.includes("/")) return null;
+    const extension = /\.([A-Za-z]+)$/.exec(query)?.[1];
+    if (extension && db.query("SELECT 1 FROM files WHERE layer = ? AND path LIKE ? LIMIT 1").get(layer, `%.${extension}`)) return null;
+  }
+  const key = (separated.pop() ?? "").split(".").pop()!.trim().toLowerCase();
+  return key.length === 0 || /[\s/]/.test(key) ? null : key;
+}
+
+/**
+ * Up to five symbols whose names are nearest `query`, from the names the layer holds; files and
+ * unnamed functions left out, and with `filter`, names in paths it does not allow. A name equal
+ * but for case comes first, then names that share a prefix with the query or differ by a small
+ * edit, the closest first, ties by the shorter name.
+ */
+export function nearestNames(db: Database, layer: string, query: string, filter: PathFilter | null = null): NearName[] {
+  const key = nearKey(db, layer, query);
+  if (key === null) return [];
+  const prefix = key.slice(0, NEAR_PREFIX);
+  // Names nearest the query's length first, so the cap drops the farthest in a large repo.
+  const rows = db
+    .query(
+      `SELECT s.qualified_name, s.name, s.kind, s.path FROM symbols s
+        WHERE s.layer = ? AND s.kind <> '${SYMBOL_KINDS.file}' AND s.unnamed = 0
+          AND s.name >= ? COLLATE NOCASE AND s.name < ? COLLATE NOCASE
+        ORDER BY abs(length(s.name) - ?), s.name
+        LIMIT ?`,
+    )
+    .all(layer, prefix, `${prefix}\u{10FFFF}`, key.length, NEAR_CANDIDATES_MAX) as { qualified_name: string; name: string; kind: string; path: string }[];
+  const maxEdits = Math.max(1, Math.floor(key.length / 3));
+  // Distance 0 is the name equal but for case, so it ranks first.
+  const ranked: { near: NearName; distance: number; length: number }[] = [];
+  for (const row of rows) {
+    if (filter && !filter(row.path)) continue;
+    const name = row.name.toLowerCase();
+    const distance = editDistance(key, name);
+    const sharesPrefix = name.startsWith(key) || key.startsWith(name);
+    if (distance > maxEdits && !sharesPrefix) continue;
+    ranked.push({ near: { qualifiedName: row.qualified_name, kind: row.kind, path: row.path }, distance, length: row.name.length });
+  }
+  ranked.sort(
+    (a, b) =>
+      a.distance - b.distance ||
+      a.length - b.length ||
+      a.near.qualifiedName.localeCompare(b.near.qualifiedName) ||
+      a.near.path.localeCompare(b.near.path),
+  );
+  return ranked.slice(0, NEAREST_MAX).map((r) => r.near);
 }
 
 // --- scope ---

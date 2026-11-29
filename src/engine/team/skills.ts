@@ -2,9 +2,10 @@
 // host-neutral form, which a role loads when its trigger fires so the role's always-loaded prompt
 // stays short. Each host adapter writes them in its host's own format.
 import { namingProgram } from "../platform/index.ts";
-import { type ReferenceFile, SKILL_FILES, type SkillFile } from "./prompt-files.ts";
+import { type ReferenceFile, SKILL_FILES, type SkillFile, type SkillHeader } from "./prompt-files.ts";
 
-export type Skill = {
+/** A skill, with the Agent Skills spec's optional header fields its SKILL.md gave, which the host's file carries unchanged. */
+export type Skill = SkillHeader & {
   /** The skill's name, which is also its folder's name: lowercase letters, digits and hyphens. */
   name: string;
   /** Who loads it and when: its trigger, in one line, which the host shows the model to pick it by. */
@@ -20,6 +21,10 @@ export function skillOf(file: SkillFile): Skill {
   return {
     name: file.name,
     description: file.description,
+    ...(file.license === undefined ? {} : { license: file.license }),
+    ...(file.compatibility === undefined ? {} : { compatibility: file.compatibility }),
+    ...(file.metadata === undefined ? {} : { metadata: file.metadata }),
+    ...(file.allowedTools === undefined ? {} : { allowedTools: file.allowedTools }),
     get prompt() {
       return namingProgram(file.body);
     },
