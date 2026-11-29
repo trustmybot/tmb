@@ -59,7 +59,7 @@ The guide names two ways in. Start from the problem ("the planner must scope a t
 | The tool | So the skill |
 |---|---|
 | Checks its input and its caller's role | Lists no field rules and no permission rules |
-| Refuses a wrong step, whatever the prompt says | States the judgment only, not the check |
+| Refuses a wrong step, whatever the prompt says | Names the tool and states the judgment; never restates the check |
 | Names the cause and the next step in its refusal | Says who acts on a refusal, not how to read it |
 | Records who did what | Never asks the agent to write the record by hand |
 | Has a description that says when to call it | Does not explain the tool, only its place in the order |

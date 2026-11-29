@@ -11,16 +11,17 @@ Work in the tmb repo. Every path below is from the repo's top. Why each rule hol
 
 ### 1. Decide the line is a prompt at all
 
-A prompt holds only judgment. Put each line through the boundary test before you write it:
+A tool does what code can decide. A prompt holds the rest: the judgment, and the recipe that orders the tools, which tool to call when, with what fields, and what to do when it refuses. A skill with no tools is judgment alone; a skill over tmb's tools is judgment plus that recipe (step 5). A prompt never does a fixed step by hand that a tool does or could do, such as reading the record's files or re-checking what a tool refuses. Put each line through the boundary test before you write it:
 
 1. **Strike the verb.** What is left is a fact about the world (a file exists, a role may call a tool, a value is X), or a judgment (is this good, what should I write). A fact goes to code.
 2. **Imagine the model dropping the line.** When nothing breaks in a way a check sees (a test fails, a tool refuses, a gate blocks), only prose guards the mistake: build the check.
-3. **Count the steps.** A model that follows each step with probability 0.9 finishes 5 steps 59% of the time. Fixed steps with no judgment between them become one tool.
+3. **Count the steps.** A model that follows each step with probability 0.9 finishes 5 steps 59% of the time. Fixed steps with no judgment between them become one tool, and the skill keeps one step that calls it by name.
 
 | What the line does | Do |
 |---|---|
-| A check could decide it, and a check already does | Delete the line |
+| It restates what a check already decides | Delete the line |
 | A check could decide it, and none does yet | Keep it as plain prose for now, and file the check as an issue |
+| It orders tmb's tools: which to call, with what, and what to do on a refusal | A skill, as numbered steps that name each tool (step 5) |
 | Judgment needed on every run | The role's file |
 | Judgment needed in one situation | A skill |
 | It explains, motivates or restates instead of directing | Delete it |
@@ -124,7 +125,7 @@ The tmb-planning skill, worked through:
 | Reproduce a defect | Judgment, then a write | `discussion_append` with what was seen | Planner |
 | Scope the files | Judgment over reads | `graph_map`, `graph_find`, `graph_symbol`, `graph_scope`; a miss recorded with `graph_miss` | Planner: `graph.read` |
 | Check the checks run | A fixed check | `check_dry_run` on the tip the task is cut from | Planner only: `checks.dry-run` |
-| Start the task | A fixed step | `task_start`; its refusals name a missing field or an unknown branch | Planner only: `task.start` |
+| Start the task | A fixed step | `task_start`; each refusal names its cause, such as a missing field or an unknown branch | Planner only: `task.start` |
 
 When the dry-run check did not exist yet, point 4 above applied: it was filed and built as a tool before the skill named it, instead of the skill asking the planner to run the checks by hand in a worktree.
 
