@@ -131,6 +131,13 @@ function targetNames(node: Node | null, into: string[]): void {
   else for (const c of named(node)) targetNames(c, into);
 }
 
+// The targets a `with` statement binds: each `… as target` of its clause.
+function withTargets(stmt: Node): Node[] {
+  const clause = named(stmt).find((c) => c.type === 'with_clause');
+  const items = clause ? named(clause).filter((c) => c.type === 'with_item') : [];
+  return items.map((i) => i.childForFieldName('value')).flatMap((v) => (v?.type === 'as_pattern' ? [v.childForFieldName('alias')] : [])).filter((n): n is Node => n !== null);
+}
+
 // A parameter's name: plain, defaulted, typed, or `*args` and `**kwargs`.
 function paramName(p: Node): string | null {
   if (p.type === 'identifier') return p.text;
@@ -593,6 +600,21 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
     );
   };
 
+  // A file-level data node for a name `stmt` binds, spanning `stmt` from its start to the end of `last`.
+  const fileData = (name: string, stmt: Node, last: Node = stmt): number => {
+    const text = src.slice(stmt.startIndex, last.endIndex);
+    return out.symbol({
+      kind: SYMBOL_KINDS.fileData,
+      qualified_name: name,
+      signature: clip(oneLine(text.slice(0, DATA_SIGNATURE_TEXT)), SIGNATURE_MAX),
+      doc: docOf(stmt),
+      start_line: stmt.startPosition.row + 1,
+      end_line: last.endPosition.row + 1,
+      body_hash: last === stmt ? normalizedHash(stmt) : md5(text),
+      exported: exportedName(name),
+    });
+  };
+
   const visit = (node: Node, scope: number, cls: string | null, place: PyPlace): void => {
     let inner = scope;
     let innerCls = cls;
@@ -637,26 +659,25 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
       const assignment = node.namedChildren[0];
       const hasValue = assignment?.type === 'assignment' && assignment.childForFieldName('right') !== null;
       const left = hasValue ? assignment.childForFieldName('left') : null;
-      const data = (name: string): number =>
-        out.symbol({
-          kind: SYMBOL_KINDS.fileData,
-          qualified_name: name,
-          signature: clip(oneLine(src.slice(node.startIndex, Math.min(node.endIndex, node.startIndex + DATA_SIGNATURE_TEXT))), SIGNATURE_MAX),
-          doc: docOf(node),
-          start_line: node.startPosition.row + 1,
-          end_line: node.endPosition.row + 1,
-          body_hash: normalizedHash(node),
-          exported: exportedName(name),
-        });
-      if (left?.type === 'identifier') inner = data(left.text);
+      if (left?.type === 'identifier') inner = fileData(left.text, node);
       else if (left) {
         // Each name a module-level target list binds, `a, b = …` or `(a, [b, *c]) = …`, is file-level
         // data (trustmybot/tmb#322), and its lines are the whole statement, shared by every name it
         // binds. No one of those names owns the calls of the value: the module does.
         const names: string[] = [];
         targetNames(left, names);
-        for (const name of new Set(names)) data(name);
+        for (const name of new Set(names)) fileData(name, node);
       }
+    } else if ((t === 'for_statement' || t === 'with_statement') && place === 'module') {
+      // A `for` or `with` outside any function or class binds module names, seen by the whole file
+      // wherever it is written (CODE_GRAPH.md, "Kinds of symbol: cases"; trustmybot/tmb#341). Each
+      // name its target binds is file-level data spanning the header, up to the `:` before the body;
+      // the module owns the calls in the header.
+      const targets = t === 'for_statement' ? [node.childForFieldName('left')] : withTargets(node);
+      const names: string[] = [];
+      for (const target of targets) targetNames(target, names);
+      const header = node.childForFieldName('body')?.previousSibling ?? node;
+      for (const name of new Set(names)) fileData(name, node, header);
     } else if (t === 'call') {
       const fn = node.childForFieldName('function');
       const line = node.startPosition.row + 1;
