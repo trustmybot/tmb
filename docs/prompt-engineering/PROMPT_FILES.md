@@ -25,7 +25,7 @@ flowchart TD
 | Folder | Loads | Read by | Holds |
 |---|---|---|---|
 | `prompts/roles/` | When the role's session or subagent starts, and stays for all of it | One role | What that role needs on every run |
-| `prompts/skills/` | Its one-line description always; its body only when the role meets the situation the description names | The role the description names | One situational procedure |
+| `prompts/skills/` | Its description always; its body only when the role meets the situation the description names | The role the description names | One situational procedure |
 | `prompts/rules/` | When any role's session or subagent starts | Every role | A short standing instruction that every role needs and that is no procedure |
 
 Every prompt in the three folders is a folder named for it, holding its main file and any reference files beside it: `prompts/roles/<name>/ROLE.md`, `prompts/skills/<name>/SKILL.md`, `prompts/rules/<name>/RULE.md`. A folder holds only its main file until a reference file is needed.
