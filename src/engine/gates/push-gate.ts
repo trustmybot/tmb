@@ -1,18 +1,13 @@
 // The third layer of the gate: git's own pre-push hook asks the engine about every push, an
-// agent's or one the Human types. In agile mode a commit reaches the base branch only inside a
-// feature branch tip that the reviewer passed or the Human waived, so a push to the base branch
-// is refused while it carries a commit no such tip holds, and the base branch is never deleted.
-// Every other branch, the feature branches' backups among them, pushes freely: in agile mode
-// review comes before the base branch, not before a backup. In truest mode review comes before
-// a task's push too: a push to any branch is refused while it brings a task's commit that no
-// reviewed or waived task commit holds. A commit of no task goes to a branch other than the
-// base branch freely, so the Human's own branches need no waiver.
+// agent's or one the Human types. Review gates the merge, not the push: a push to the base branch
+// is refused while it carries a commit no covered commit holds (a feature branch tip the reviewer
+// passed or the Human waived in agile mode, a task commit in truest mode), and the base branch is
+// never deleted. Every other push, a feature or task branch's backup among them, goes freely.
 import { existsSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Decision } from "./decide.ts";
 import { type Git, runGit, SYSTEM_GIT } from "../platform/index.ts";
 import { coveredCommits } from "../tools/handlers/reviews.ts";
-import { truestTaskCommits } from "../tools/handlers/truest.ts";
 import { runningName } from "../platform/index.ts";
 import { openProjectStore, projectDbPath } from "../workspace/index.ts";
 import { TRUEST } from "../tools/handlers/common.ts";
@@ -43,26 +38,19 @@ export function parsePushRefs(stdin: string): PushRef[] | null {
 
 const short = (sha: string): string => sha.slice(0, 12);
 
-/** The review a repo's push answers to: agile judges only the base branch, truest every task commit of the repo's. */
-type PushMode = { kind: "agile" } | { kind: "truest"; repo: string | null };
-
-/** How one repo's push is judged: its record, its folder, the remote and the base branch, and the review mode it follows. */
+/** How one repo's push is judged: its record, its folder, the remote and the base branch, and whether it follows truest mode. */
 class PushJudge {
   constructor(
     private readonly store: Store,
     private readonly dir: string,
     private readonly remote: string,
     private readonly base: string,
-    private readonly mode: PushMode,
+    private readonly truest: boolean,
     private readonly git: Git = SYSTEM_GIT,
   ) {}
 
-  /** Why the push of `ref` is refused, or null when it may go. */
+  /** Why the push of `ref` is refused, or null when it may go: only a push to the base branch is judged. */
   judge(ref: PushRef): string | null {
-    return this.mode.kind === "truest" ? this.judgeTruest(ref, this.mode.repo) : this.judgeAgile(ref);
-  }
-
-  private judgeAgile(ref: PushRef): string | null {
     const { base, remote } = this;
     if (ref.remoteRef !== `refs/heads/${base}`) return null;
     if (ZERO_SHA.test(ref.localSha)) return `it deletes the base branch ${base} on ${remote}, and tmb never lets the base branch go`;
@@ -71,55 +59,32 @@ class PushJudge {
     if (found.lines.length === 0) return null;
     const shown = found.lines.slice(0, SHOWN_COMMITS).map((line) => `  ${line}`);
     if (found.lines.length > SHOWN_COMMITS) shown.push(`  and ${found.lines.length - SHOWN_COMMITS} more`);
+    const holder = this.truest ? "task commit" : "feature branch tip";
+    const how = this.truest
+      ? `In truest mode work reaches the base branch through a task's own pull request: the reviewer passes the task at its commit (or the Human runs \`${runningName()} task waive <id> --reason <text>\`), then task_pr opens it.`
+      : `In agile mode work reaches the base branch through a feature branch: the reviewer passes it at its tip (or the Human runs \`${runningName()} feature waive <name> --reason <text>\`), then its pull request opens with feature_pr.`;
     return [
-      `it brings ${found.lines.length} commit${found.lines.length === 1 ? "" : "s"} onto the base branch ${base} at ${short(ref.localSha)} that no feature branch tip the reviewer passed, or the Human waived, holds:`,
+      `it brings ${found.lines.length} commit${found.lines.length === 1 ? "" : "s"} onto the base branch ${base} at ${short(ref.localSha)} that no ${holder} the reviewer passed, or the Human waived, holds:`,
       ...shown,
-      `In agile mode work reaches the base branch through a feature branch: the reviewer passes it at its tip (or the Human runs \`${runningName()} feature waive <name> --reason <text>\`), then its pull request opens with feature_pr.`,
+      how,
     ].join("\n");
   }
 
   /**
-   * In truest mode the base branch is judged as in agile mode, and every other ref too: a task's
-   * commit it brings must be held by a reviewed or waived task commit. A commit of no task passes.
+   * The commits a push to the base branch brings that no reviewed or waived commit holds: a
+   * feature branch tip, or a truest task's commit. Only what the remote says it holds, the sha git
+   * read from it, counts as already there: a local ref, the remote-tracking one or the base a
+   * feature was cut from, can hold commits that never reached the remote. Merge commits are left
+   * out: they bring no change of their own.
    */
-  private judgeTruest(ref: PushRef, repo: string | null): string | null {
-    const { base, remote } = this;
-    if (ZERO_SHA.test(ref.localSha)) {
-      return ref.remoteRef === `refs/heads/${base}` ? `it deletes the base branch ${base} on ${remote}, and tmb never lets the base branch go` : null;
-    }
-    const toBase = ref.remoteRef === `refs/heads/${base}`;
-    // Only what the remote reported holds counts as there: a local remote-tracking ref can be moved by hand.
-    const found = this.uncovered(ref);
-    if (found.error !== null) return found.error;
-    const taskCommits = toBase ? null : truestTaskCommits(this.store, this.dir, repo);
-    const lines = taskCommits === null ? found.lines : found.lines.filter((_, index) => taskCommits.has(found.shas[index]!));
-    if (lines.length === 0) return null;
-    const shown = lines.slice(0, SHOWN_COMMITS).map((line) => `  ${line}`);
-    if (lines.length > SHOWN_COMMITS) shown.push(`  and ${lines.length - SHOWN_COMMITS} more`);
-    const what = toBase ? `onto the base branch ${base}` : `of a task to ${ref.remoteRef}`;
-    return [
-      `it brings ${lines.length} commit${lines.length === 1 ? "" : "s"} ${what} at ${short(ref.localSha)} that no task commit the reviewer passed, or the Human waived, holds:`,
-      ...shown,
-      `In truest mode every task is reviewed before its push: the reviewer passes the task at its commit (or the Human runs \`${runningName()} task waive <id> --reason <text>\`), then tmb pushes it and opens its pull request with task_pr.`,
-    ].join("\n");
-  }
-
-  /**
-   * The commits a push to the base branch brings that no reviewed or waived feature branch tip
-   * holds. Only what the remote says it holds, the sha git read from it, counts as already there:
-   * a local ref, the remote-tracking one or the base a feature was cut from, can hold commits
-   * that never reached the remote. Merge commits are left out: they bring no change of their own.
-   */
-  private uncovered(ref: PushRef): { lines: string[]; shas: string[]; error: string | null } {
+  private uncovered(ref: PushRef): { lines: string[]; error: string | null } {
     const known = [
       ZERO_SHA.test(ref.remoteSha) ? null : this.commitOf(ref.remoteSha),
       ...coveredCommits(this.store).map((commit) => this.commitOf(commit)),
     ].filter((sha): sha is string => sha !== null);
-    const listed = this.git.run(this.dir, ["rev-list", "--no-merges", "--format=%H %h %s", ref.localSha, "--not", ...new Set(known)]);
-    if (!listed.ok) return { lines: [], shas: [], error: `git could not list the commits the push brings: ${listed.stderr || "no reason given"}` };
-    const rows = listed.stdout.split("\n").filter((line) => line !== "" && !line.startsWith("commit "));
-    const at = (row: string) => row.indexOf(" ");
-    return { lines: rows.map((row) => row.slice(at(row) + 1)), shas: rows.map((row) => row.slice(0, at(row))), error: null };
+    const listed = this.git.run(this.dir, ["rev-list", "--no-merges", "--format=%h %s", ref.localSha, "--not", ...new Set(known)]);
+    if (!listed.ok) return { lines: [], error: `git could not list the commits the push brings: ${listed.stderr || "no reason given"}` };
+    return { lines: listed.stdout.split("\n").filter((line) => line !== "" && !line.startsWith("commit ")), error: null };
   }
 
   private commitOf(rev: string): string | null {
@@ -161,10 +126,9 @@ export function judgePush(projectDir: string, remote: string, stdin: string, pus
     else if (repo === null) decision = { decision: "allow", reason: "the push is from a repo this workspace does not register, or registers as exempt, so tmb has no policy for it" };
     else if (base === null) decision = { decision: "allow", reason: "no base branch is set, so no push is judged" };
     else {
-      const judge = new PushJudge(store, repo.dir, remote, base, truest ? { kind: "truest", repo: repo.name } : { kind: "agile" });
+      const judge = new PushJudge(store, repo.dir, remote, base, truest);
       const why = refs.map((ref) => judge.judge(ref)).find((reason) => reason !== null);
-      const allowed = truest ? "no ref of the push brings an unreviewed task commit, or any unreviewed commit onto the base branch" : `no ref of the push brings unreviewed commits onto ${base}`;
-      decision = why === undefined ? { decision: "allow", reason: allowed } : denied(remote, why);
+      decision = why === undefined ? { decision: "allow", reason: `no ref of the push brings unreviewed commits onto ${base}` } : denied(remote, why);
     }
     store.appendGuardDecision(pusher, {
       event: JSON.stringify({ type: "before-push", raisedBy: "git", remote, ...(repo?.name ? { repo: repo.name } : {}), refs: refs ?? stdin }),

@@ -1,7 +1,7 @@
 // Flow 3.10, Truest mode (docs/flows/FLOWS.md): this file is its scenario test.
 // Workflow simulation: Truest mode, scripted as the calls a planner, a worker, a reviewer and the
 // Human make, with no model. Every task is reviewed on its own commit before its own pull request
-// opens: a task cannot be pushed unreviewed, a fail reopens it, a pass lets task_pr push it, and a
+// opens: an unreviewed task cannot reach the base branch, a fail reopens it, a pass lets task_pr push it, and a
 // base branch that moved is rebased onto with the review carried over only when the patch is the
 // same. A bare repository stands in for origin and a fake `gh` on PATH for GitHub.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -58,8 +58,8 @@ function handPush(cwd: string, ref: string): { status: number | null; stderr: st
   return { status: result.status, stderr: result.stderr };
 }
 
-describe("Truest mode: every task is reviewed before its push", () => {
-  test("a task cannot be pushed unreviewed; fail reopens, pass opens its own pull request with the review carried over a rebase", async () => {
+describe("Truest mode: every task is reviewed before its own pull request", () => {
+  test("an unreviewed task cannot reach the base branch; fail reopens, pass opens its own pull request with the review carried over a rebase", async () => {
     const project = truestProject();
     const issue = tool(project, "issue_create", { title: "Fix the lines" });
     const client = await connect(project);
@@ -82,15 +82,19 @@ describe("Truest mode: every task is reviewed before its push", () => {
       expect(git(project, "ls-remote", "origin", task.branch)).toBe("");
       expect(sessionStart(project)).toContain(`Tasks in review`);
 
-      // 3. Unreviewed, it cannot leave: not by task_pr, not by a push typed by hand.
+      // 3. Unreviewed, it opens no pull request and cannot reach the base branch; its own branch goes freely as a backup.
       expect(await callRefused(client, "task_pr", { id: task.id, title: "Fix" })).toContain("no reviewer has reviewed it");
-      const pushed = handPush(task.worktree, `HEAD:refs/heads/${task.branch}`);
-      expect(pushed.status).not.toBe(0);
-      expect(pushed.stderr).toContain("tmb task waive");
+      const unreviewed = handPush(task.worktree, `HEAD:refs/heads/${task.branch}`);
+      expect(unreviewed.stderr).not.toContain("tmb refused");
+      expect(unreviewed.status).toBe(0);
+      expect(handPush(task.worktree, `:refs/heads/${task.branch}`).status).toBe(0);
       expect(git(project, "ls-remote", "origin", task.branch)).toBe("");
+      const early = handPush(task.worktree, "HEAD:refs/heads/main");
+      expect(early.status).not.toBe(0);
+      expect(early.stderr).toContain("tmb task waive");
       // A remote-tracking ref moved by hand does not make the commit count as already on origin.
       git(project, "update-ref", "refs/remotes/origin/sneak", first);
-      expect(handPush(task.worktree, `HEAD:refs/heads/${task.branch}`).status).not.toBe(0);
+      expect(handPush(task.worktree, "HEAD:refs/heads/main").status).not.toBe(0);
       // A branch of the Human's own, with no task's commit, pushes freely; onto the base branch it is refused.
       git(project, "switch", "-q", "-c", "human/notes");
       commitFile(project, "NOTES.md", "mine\n", "notes");

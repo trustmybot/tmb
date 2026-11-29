@@ -195,15 +195,15 @@ describe("each repo's push gate asks for what its own mode requires", () => {
     }
   });
 
-  test("an unreviewed push to the base is refused in both, and only the truest repo asks for a review of each task", () => {
+  test("an unreviewed push to the base is refused in both, each in its own mode's words, and any other branch goes freely", () => {
     const agile = judge(a, "dev");
     const truest = judge(b, "main");
     expect(agile.decision).toBe("deny");
     expect(truest.decision).toBe("deny");
     expect(agile.reason).not.toContain("In truest mode");
-    expect(truest.reason).toContain("In truest mode every task is reviewed before its push");
+    expect(truest.reason).toContain("In truest mode work reaches the base branch through a task's own pull request");
     expect(judge(a, "other").reason).toBe("no ref of the push brings unreviewed commits onto dev");
-    expect(judge(b, "other").reason).toBe("no ref of the push brings an unreviewed task commit, or any unreviewed commit onto the base branch");
+    expect(judge(b, "other").reason).toBe("no ref of the push brings unreviewed commits onto main");
   });
 });
 
