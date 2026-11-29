@@ -1,6 +1,6 @@
 # MCP: tools under the skills
 
-What tmb's tool server gives an agent, what it leaves to a skill, and how the two are built to work as a pair. tmb's tools reach the agent over MCP, the Model Context Protocol. This page is the tool side of [a skill and its tools](PROMPT_FILES.md#5-a-skill-and-its-tools), which holds the skill side. Its main source is Anthropic's skills guide [Anthropic-Skills]; keys point to [References](PROMPT_ENGINEERING.md#references).
+What tmb's tool server gives an agent, what it leaves to a skill, and how the two are built to work as a pair. tmb's tools reach the agent over MCP, the Model Context Protocol. This page is why the pair is built this way; how to write the skill side is step 4 of the guide, [`PROMPT_ENGINEERING.md`](PROMPT_ENGINEERING.md#4-write-a-skill). Its main source is Anthropic's skills guide [Anthropic-Skills]; keys point to [References](PROMPT_RESEARCH.md#references).
 
 ```mermaid
 flowchart TD
@@ -63,48 +63,19 @@ The guide names two ways in. Start from the problem ("the planner must scope a t
 | Names the cause and the next step in its refusal | Says who acts on a refusal, not how to read it |
 | Records who did what | Never asks the agent to write the record by hand |
 | Has a description that says when to call it | Does not explain the tool, only its place in the order |
-| Is the same on every host | Names the tool freely ([written once](PROMPT_FILES.md#7-written-once-in-no-hosts-format)) |
+| Is the same on every host | Names the tool freely ([no host](PROMPT_ENGINEERING.md#6-word-every-line)) |
 
-A tool's description, its field descriptions and its refusal messages are prompt text too: the model picks a tool from its description and acts on a refusal from its message. They are written with the care of a prompt body (rule 11 in [`PROMPT_ENGINEERING.md`](PROMPT_ENGINEERING.md#core-rules), G15 in [`JUDGMENT_LAYER.md`](JUDGMENT_LAYER.md#criteria)).
+A tool's description, its field descriptions and its refusal messages are prompt text too: the model picks a tool from its description and acts on a refusal from its message. They are written with the care of a prompt body (rule 11 in [`PROMPT_RESEARCH.md`](PROMPT_RESEARCH.md#skill), G15 in [the guide](PROMPT_ENGINEERING.md#6-word-every-line)).
 
 - **Example 1.** A close refused on a conflict undoes its rebase and names the files and how to settle them. The recovery skill's row for it only says who settles it and that the close is called again.
 - **Example 2.** `task_start` answers with the open tasks that share a file. The planning skill says what that answer is for: "as information: git settles an overlap at the fold."
 - **Edge case.** A refusal message is vague, so a skill grows a paragraph that explains it. Fix the message, then cut the paragraph.
 
-## 4. Five patterns for a skill over tools
+## 4. Patterns, and finding which side failed
 
-**A skill over tools follows one of five patterns from the guide. Naming the pattern first tells the writer what the skill must hold** [Anthropic-Skills].
+The five patterns for a skill over tools, and the table for telling a skill's fault from a tool's, are in the guide's [step 4](PROMPT_ENGINEERING.md#4-write-a-skill) and its troubleshooting. Call the tool with no skill loaded: when that fails too, the fault is the tool's [Anthropic-Skills].
 
-| Pattern | Use when | The skill holds | In tmb |
-|---|---|---|---|
-| Steps in order | The work is several calls in a set order | The order, what each step needs from the one before, what to do when one fails | Truest: `task_start`, then `task_close`, then the review, then `task_pr` |
-| Several tool servers | One job spans more than one server | Clear phases, what passes from one to the next, a check before each move | Constructed: a skill that reads an issue with the host's GitHub tools, then starts the task with tmb's |
-| Repeat until good | The result improves by rounds | What good means, the check that measures it, when to stop | Truest: on a fail the worker reworks, the task closes again, the reviewer reviews again |
-| Pick the tool by the case | One goal, different tools by context | The cases, the tool for each, a fallback | Recovery: its table of what failed and what to call |
-| Knowledge the tool lacks | The tool can act, but the rule for acting is domain knowledge | The rule, and the check that comes before the action | Feedback: nothing private in a report, and the Human's yes before `feedback_send` |
-
-- **Example 1.** The recovery skill is "pick the tool by the case", so its body is a table and not a list of steps.
-- **Example 2.** The feedback skill is four steps in order, with one rule from the last pattern on top: what a public report may never hold.
-- **Edge case 1.** A skill mixes three patterns. It likely covers more than one situation: split it by load moment ([when to split](PROMPT_FILES.md#2-split-a-file-out-only-when-the-load-moment-differs)).
-- **Edge case 2.** "Repeat until good" has no stopping rule. The skill gives one, or the loop moves to a tool that counts the rounds.
-
-## 5. When the pair fails, find the side
-
-**A failure is the skill's or the tool's, and the fix differs. Call the tool with no skill loaded: when that fails too, the fault is the tool's** [Anthropic-Skills].
-
-| What is seen | Side | Fix |
-|---|---|---|
-| The skill never loads, or loads for the wrong situation | Skill: its description | Rewrite the description ([cases](PROMPT_FILES.md#8-a-file-ships-with-its-cases)) |
-| The skill loads, and the call fails even with no skill | Tool, or its connection | Check the server is connected and the role may call the tool; a tmb fault goes to the feedback skill |
-| The skill loads, and the call fails only with the skill | Skill: a wrong tool name or wrong arguments | Correct the name, which is matched exactly, or the step |
-| The call works, and the steps come in the wrong order or one is skipped | Skill: its body | Shorten it, put the critical step first, or move the check into the tool |
-| The agent changes state without the tool | Both | The skill names the tool; a deterministic layer refuses the other way |
-
-- **Example 1.** Constructed: a skill tells the planner to record a verdict with `review_task`. The call fails only with the skill loaded: tmb has no tool of that name, and the skill meant `task_review`.
-- **Example 2.** A skill tells the reviewer to open the pull request. The call is refused every run: the reviewer may not call that tool. The skill was written for the wrong role.
-- **Edge case.** The same call fails now and then. Read the refusal before touching the skill: a refusal that names a real cause, such as a failing check, is the tool doing its job.
-
-## 6. Test the pair, not the skill alone
+## 5. Test the pair, not the skill alone
 
 **A skill over tools is tested by running it against the real tools and counting the calls.** The guide's targets are rough benchmarks, not thresholds [Anthropic-Skills]:
 

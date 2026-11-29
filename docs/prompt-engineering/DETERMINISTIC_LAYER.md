@@ -1,6 +1,6 @@
 # Deterministic layer
 
-The rules for moving tmb doctrine out of prompts and into code: the layers, what each guarantees, which layer covers which interaction, and how to add a deterministic check. How to write the prompts that stay in layer 6 is in [`JUDGMENT_LAYER.md`](JUDGMENT_LAYER.md).
+The rules for moving tmb doctrine out of prompts and into code: the layers, what each guarantees, which layer covers which interaction, and how to add a deterministic check. How to write the prompts that stay in layer 6 is in the guide, [`PROMPT_ENGINEERING.md`](PROMPT_ENGINEERING.md).
 
 > **If a step could fail because the LLM forgot, misordered, or misunderstood it, that step does not belong in a prompt. It belongs in a deterministic layer.**
 
@@ -176,7 +176,7 @@ In tmb two hooks inject context. The session-start hook puts the role first and 
 
 ## See also
 
-- [`JUDGMENT_LAYER.md`](JUDGMENT_LAYER.md) — how to write and grade the layer 6 prompts.
+- [`PROMPT_ENGINEERING.md`](PROMPT_ENGINEERING.md) — how to write and grade the layer 6 prompts.
 - [`PROMPT_FILES.md`](PROMPT_FILES.md) — which file a layer 6 prompt goes in.
 - [`ROLES.md`](../architecture/ROLES.md) — agent roles and boundaries.
 - [`FLOWS.md`](../flows/FLOWS.md) — workflows: who acts, what each step guarantees, and the state each flow leaves.

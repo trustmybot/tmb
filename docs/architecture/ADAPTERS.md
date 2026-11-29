@@ -53,7 +53,7 @@ The words host, engine, host adapter and checkpoint are in [the glossary](README
 | Reconnect | Says how a session picks up tmb's tools again after the tool server moved to a new build. |
 | Remove | Undoes exactly what setup added. |
 
-The roles, skills and rules themselves are written once, in no host's format ([`PROMPT_FILES.md`](../prompt-engineering/PROMPT_FILES.md#7-written-once-in-no-hosts-format)). The adapter also writes a skill's reference files and names them in the skill's marked main file, the only proof it has that they are tmb's: any other file in the skill's folder is the Human's and stays. Every role gets the shared rules at its start.
+The roles, skills and rules themselves are written once, in no host's format ([the prompt guide](../prompt-engineering/PROMPT_ENGINEERING.md#6-word-every-line)). The adapter also writes a skill's reference files and names them in the skill's marked main file, the only proof it has that they are tmb's: any other file in the skill's folder is the Human's and stays. Every role gets the shared rules at its start.
 
 | Host | Support | Tools | Roles |
 |---|---|---|---|
@@ -147,7 +147,7 @@ The wording is written once, in the engine. No role prompt or skill words a ques
 
 | Step | Who |
 |---|---|
-| Name a default model and effort in each subagent role's header ([PROMPT_FILES.md](../prompt-engineering/PROMPT_FILES.md#3-promptsroles-what-one-role-needs-on-every-run)) | tmb |
+| Name a default model and effort in each subagent role's header ([the prompt guide](../prompt-engineering/PROMPT_ENGINEERING.md#3-write-a-role)) | tmb |
 | Name the host's models and efforts, and the pair it recommends for each role | Adapter |
 | Choose a pair for the worker and for the reviewer, at onboarding or later ([2_ONBOARD.md](../flows/2_ONBOARD.md)) | Human |
 | Write each role's pair into its definition: the project's when set, else the header's, with the header's other fields the host reads | Adapter |

@@ -9,8 +9,14 @@ A rule goes deterministic whenever a check can decide it: a sequence, a default,
 
 ## Index
 
-- [DETERMINISTIC_LAYER.md](DETERMINISTIC_LAYER.md) — The rules for the deterministic layer: the six layers and what each guarantees, the boundary test for moving a rule out of a prompt, the coverage matrix, how to add a deterministic check, and the prompt cache zones.
-- [JUDGMENT_LAYER.md](JUDGMENT_LAYER.md) — The rules for the judgment layer: yes/no criteria in the order a prompt is written, the grading rubric, real examples, and the eval set a prompt needs.
-- [PROMPT_FILES.md](PROMPT_FILES.md) — Which file a prompt goes in: what belongs in `prompts/roles/`, `prompts/skills/` and `prompts/rules/`, when to split a file out, how a role file and a skill are built, and the cases a file ships with.
-- [MCP.md](MCP.md) — The tools under the skills: what the tool server gives and what it leaves to a skill, where a need goes, what a tool owes the skill that relies on it, the patterns for a skill over tools, and how to find which side failed.
-- [PROMPT_ENGINEERING.md](PROMPT_ENGINEERING.md) — The research reference: each rule with how strong its evidence is and where that evidence comes from. Writing or checking a prompt does not require it.
+Writing a prompt takes two steps: place it, then write it.
+
+- [PROMPT_FILES.md](PROMPT_FILES.md) — Step 1, where a prompt goes and for whom: a flowchart that settles `prompts/roles/`, `prompts/skills/` or `prompts/rules/`, and when to split a file out.
+- [PROMPT_ENGINEERING.md](PROMPT_ENGINEERING.md) — Step 2, the one guide for writing and reviewing tmb's prompts: roles, skills, rules, tool text, cases and grading. It is itself a skill: copied to a host's skill folder as `tmb-prompt-engineering/SKILL.md`, it works unchanged.
+
+The pages below are reference for the Human: why and how tmb made its prompt decisions. Writing a prompt does not require them.
+
+- [PROMPT_RESEARCH.md](PROMPT_RESEARCH.md) — The research: each rule with its evidence tier and sources, popular advice without support, and the survey of prompt file types.
+- [DETERMINISTIC_LAYER.md](DETERMINISTIC_LAYER.md) — The deterministic layer: the six layers and what each guarantees, the boundary test, the coverage matrix, how to add a check, and the prompt cache zones.
+- [JUDGMENT_LAYER.md](JUDGMENT_LAYER.md) — Why prompts hold judgment only, with golden excerpts from tmb's prompts and constructed bad ones.
+- [MCP.md](MCP.md) — Why tools and skills are built as a pair: what each gives, where a need goes, what a tool owes a skill, and how to test the pair.
