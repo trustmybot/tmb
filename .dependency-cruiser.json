@@ -3,7 +3,7 @@
   "forbidden": [
     {
       "name": "no-circular",
-      "comment": "No import cycles in src/, dynamic imports included: imports point one way. Named exceptions, cycles not yet broken, each its own later task: (1) tools/handlers: truest.ts <-> tasks.ts, truest.ts <-> reviews.ts, features.ts <-> pull-request-state.ts, and features.ts -> pull-request-state.ts -> reviews.ts -> truest.ts -> features.ts; (2) cli: builds.ts <-> updater.ts; (3) any cycle through workspace/fresh.ts, which imports tools/handlers/common.ts, which imports team/index.ts, which imports workspace/index.ts back.",
+      "comment": "No import cycles in src/, dynamic imports included: imports point one way. Named exceptions, cycles not yet broken, each its own later task: (1) tools/handlers: truest.ts <-> tasks.ts, truest.ts <-> reviews.ts, features.ts <-> pull-request-state.ts, and features.ts -> pull-request-state.ts -> reviews.ts -> truest.ts -> features.ts; and (2) cli: builds.ts <-> updater.ts.",
       "severity": "error",
       "from": {
         "path": "^src/",
@@ -13,12 +13,7 @@
         ]
       },
       "to": {
-        "circular": true,
-        "viaOnly": {
-          "pathNot": [
-            "^src/engine/workspace/fresh\\.ts$"
-          ]
-        }
+        "circular": true
       }
     },
     {
@@ -81,8 +76,6 @@
           "^src/engine/gates/permissions\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
-          "^src/engine/workspace/fresh\\.ts$",
-          "^src/engine/workspace/repos\\.ts$",
           "^src/engine/workspace/settings\\.ts$",
           "^src/engine/session/onboard-questions\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
@@ -120,8 +113,6 @@
           "^src/engine/gates/permissions\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
-          "^src/engine/workspace/fresh\\.ts$",
-          "^src/engine/workspace/repos\\.ts$",
           "^src/engine/workspace/settings\\.ts$",
           "^src/engine/session/onboard-questions\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
@@ -143,8 +134,6 @@
           "^src/engine/gates/permissions\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
-          "^src/engine/workspace/fresh\\.ts$",
-          "^src/engine/workspace/repos\\.ts$",
           "^src/engine/workspace/settings\\.ts$",
           "^src/engine/session/onboard-questions\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
@@ -166,8 +155,6 @@
           "^src/engine/gates/permissions\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
-          "^src/engine/workspace/fresh\\.ts$",
-          "^src/engine/workspace/repos\\.ts$",
           "^src/engine/workspace/settings\\.ts$",
           "^src/engine/session/onboard-questions\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
@@ -189,8 +176,6 @@
           "^src/engine/gates/permissions\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
-          "^src/engine/workspace/fresh\\.ts$",
-          "^src/engine/workspace/repos\\.ts$",
           "^src/engine/workspace/settings\\.ts$",
           "^src/engine/session/onboard-questions\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
@@ -212,8 +197,6 @@
           "^src/engine/gates/permissions\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
-          "^src/engine/workspace/fresh\\.ts$",
-          "^src/engine/workspace/repos\\.ts$",
           "^src/engine/workspace/settings\\.ts$",
           "^src/engine/session/onboard-questions\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
@@ -293,39 +276,6 @@
           "^src/engine/tools/handlers/settings\\.ts$",
           "^src/engine/tools/handlers/pull-request-state\\.ts$",
           "^src/engine/feedback/first-run\\.ts$"
-        ]
-      }
-    },
-    {
-      "name": "engine-exception-workspace-fresh",
-      "comment": "Named exception to the one-door and one-way rules: workspace/fresh.ts -> tools/handlers/common.ts; workspace/fresh.ts -> tools/errors.ts. Why: keeping the graph fresh reads feature states from handler code (OPEN, MERGED, CLOSED) and throws the tools' HandlerError. Each pair gets its own later task; otherwise this file keeps both rules.",
-      "severity": "error",
-      "from": {
-        "path": "^src/engine/workspace/fresh\\.ts$"
-      },
-      "to": {
-        "path": "^src/engine/",
-        "pathNot": [
-          "^src/engine/workspace/",
-          "^src/engine/(record|graph|feedback|platform|linguist)/index\\.ts$",
-          "^src/engine/tools/handlers/common\\.ts$",
-          "^src/engine/tools/errors\\.ts$"
-        ]
-      }
-    },
-    {
-      "name": "engine-exception-workspace-repos",
-      "comment": "Named exception to the one-door and one-way rules: workspace/repos.ts -> tools/errors.ts. Why: repos throws the tools' HandlerError for an unknown repo. Each pair gets its own later task; otherwise this file keeps both rules.",
-      "severity": "error",
-      "from": {
-        "path": "^src/engine/workspace/repos\\.ts$"
-      },
-      "to": {
-        "path": "^src/engine/",
-        "pathNot": [
-          "^src/engine/workspace/",
-          "^src/engine/(record|graph|feedback|platform|linguist)/index\\.ts$",
-          "^src/engine/tools/errors\\.ts$"
         ]
       }
     },
