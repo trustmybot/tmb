@@ -372,6 +372,46 @@ describe("an import type in a function is no call, and a dynamic import is one",
   }
 });
 
+// A name in parentheses is that name (trustmybot/tmb#331), and `use<import("m").T>(a)` is a call
+// of `use` though tree-sitter misreads it as comparisons (trustmybot/tmb#429): each links as its
+// plain form does, in both ways, where its name is written.
+describe("a call through parentheses or with an import type argument links as its plain form", () => {
+  const WRAPPED: Record<string, string> = {
+    "tools.ts": "export function use<T>(a: T) {\n  return a;\n}\nexport class Box {\n  open() {\n    return 1;\n  }\n}\n",
+    "main.ts": [
+      "import { use, Box } from './tools';",
+      "export function main(b: Box) {",
+      "  (use)(1);",
+      "  (b.open)();",
+      '  use<import("./tools").Box>(b);',
+      "  use(2);",
+      "  b.open();",
+      "}",
+      "",
+    ].join("\n"),
+  };
+  // Written by hand: lines 3 to 7 each call `use` or `open` once, and each links into tools.ts.
+  const EXPECTED = ["3 use tools.ts:1", "4 open tools.ts:5", "5 use tools.ts:1", "6 use tools.ts:1", "7 open tools.ts:5"];
+  let repo: { dir: string; commit: string };
+  beforeAll(() => {
+    repo = makeRepo(WRAPPED);
+  });
+  afterAll(() => {
+    rmSync(repo.dir, { recursive: true, force: true });
+  });
+
+  for (const way of [BUILT_IN, LANGUAGE_TOOL]) {
+    test(`the graph built by ${way} links each where its name is written, as the compiler does`, async () => {
+      const made = (await linksOf(repo.dir, repo.commit, way)).filter((l) => l.src === "main.ts" && l.kind === "calls");
+      expect(made.map((l) => `${l.line} ${l.name} ${l.dst}:${l.start}`).sort()).toEqual(EXPECTED);
+      const lookup = compilerLookup(repo.dir, repo.commit);
+      for (const l of made) expect(judge(l, lookup).verdict).toBe("right");
+      const { calls } = await checkRepo(repo.dir);
+      expectCallsAccounted(calls);
+    });
+  }
+});
+
 function report(repo: string, r: LinkReport, c?: CallReport): void {
   console.log(
     `links vs compiler, ${repo}: ${r.links} links, ${r.right} right, ${r.wrong.length} wrong, not judged ${JSON.stringify(r.notJudged)}; ` +
