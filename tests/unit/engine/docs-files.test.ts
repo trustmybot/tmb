@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile } from "../../../src/engine/docs-files.ts";
+import { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile } from "../../../src/engine/workspace/docs-files.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).

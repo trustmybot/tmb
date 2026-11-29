@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { AWAITING_REVIEW_HEADING, handleEvent, HOST_NOTE_HEADING, openProjectStore, OUTSIDE_CHANGES_HEADING, projectDbPath, takeOutsideChanges, UNATTENDED_INSTRUCTION, writeSetting } from "../../../../src/engine/index.ts";
-import type { GuardDecision } from "../../../../src/engine/store/index.ts";
+import type { GuardDecision } from "../../../../src/engine/record/index.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import { START_ON_ANOTHER_MODEL } from "../../../../src/adapters/claude-code/models.ts";
 

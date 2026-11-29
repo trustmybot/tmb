@@ -8,11 +8,11 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { programOf } from "../../src/engine/program.ts";
+import { programOf } from "../../src/engine/platform/program.ts";
 import { assetName, channelOf, compareVersions, isCompiledEntry, Updater, updaterOptions } from "../../src/cli/updater.ts";
 import { buildTmb, cleanup, installedVersion, openTask, prepareInstall, runUpdate, type Scenario, updatesItself } from "../install/update-scenario.ts";
-import { projectDbPath } from "../../src/engine/project.ts";
-import { SCHEMA_VERSION } from "../../src/engine/store/index.ts";
+import { projectDbPath } from "../../src/engine/workspace/project.ts";
+import { SCHEMA_VERSION } from "../../src/engine/record/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);

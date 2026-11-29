@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HandlerError, OPERATIONS, openProjectStore, type RemoteIssueWriter, type Store, takeOutsideChanges } from "../../../src/engine/index.ts";
-import { ToolSession } from "../../../src/engine/tool-server.ts";
+import { ToolSession } from "../../../src/engine/tools/server.ts";
 import { type Answer, type Ask, type Change, type Changes, Folder, type Send, writeIssue } from "../../../src/syncer/index.ts";
 import { ghSendArgs, readGhOutput } from "../../../src/syncer/transport.ts";
 

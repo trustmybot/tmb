@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { indexProject, openView } from "../../../../src/engine/graph/fresh.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../../src/engine/store/index.ts";
+import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
 
 const HUMAN: Actor = { kind: "human" };

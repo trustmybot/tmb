@@ -15,10 +15,10 @@ import {
   issueCreate,
   taskClose,
   taskStart,
-} from "../../../src/engine/handlers/index.ts";
-import { OPERATIONS } from "../../../src/engine/handlers/index.ts";
+} from "../../../src/engine/tools/handlers/index.ts";
+import { OPERATIONS } from "../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, writeSetting } from "../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../src/engine/store/index.ts";
+import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { git } from "../../lib/git.ts";
 
 const HUMAN: Actor = { kind: "human" };

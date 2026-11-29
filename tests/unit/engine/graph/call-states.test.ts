@@ -17,7 +17,7 @@ import { BUILTINS_PYTHON_VERSION } from "../../../../src/engine/graph/languages/
 import { GLOBALS_FILE, globalsText } from "../../../../src/engine/graph/languages/typescript/globals.gen.ts";
 import { type CallCounts, callCounts, lookupSymbol } from "../../../../src/engine/graph/lookups.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../../src/engine/store/index.ts";
+import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
 
 setDefaultTimeout(30_000);

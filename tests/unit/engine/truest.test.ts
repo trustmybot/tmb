@@ -16,10 +16,10 @@ import {
   taskStart,
   taskWaive,
   truestCoveredCommits,
-} from "../../../src/engine/handlers/index.ts";
-import { OPERATIONS } from "../../../src/engine/handlers/index.ts";
+} from "../../../src/engine/tools/handlers/index.ts";
+import { OPERATIONS } from "../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, writeSetting } from "../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../src/engine/store/index.ts";
+import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { git } from "../../lib/git.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).

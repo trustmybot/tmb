@@ -6,8 +6,8 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import { newId } from "../ids.ts";
-import { PROJECT_DIR_NAME } from "../project.ts";
+import { newId } from "../platform/index.ts";
+import { PROJECT_DIR_NAME } from "../workspace/project.ts";
 import { SYMBOL_KINDS, type SymbolKind } from "./languages/contract.ts";
 import { BUILT_IN, LINK_WAYS } from "./ways.ts";
 

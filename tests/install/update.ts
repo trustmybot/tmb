@@ -7,7 +7,7 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { programName } from "../../src/engine/program.ts";
+import { programName } from "../../src/engine/platform/program.ts";
 import { CHANNELS, type Channel, Updater, updaterOptions } from "../../src/cli/updater.ts";
 import { buildTmb, cleanup, prepareInstall, updatesItself } from "./update-scenario.ts";
 

@@ -5,10 +5,10 @@ import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { openProjectStore } from "../../../src/engine/project.ts";
-import { workspaceRepos } from "../../../src/engine/repos.ts";
-import { sessionStartContext } from "../../../src/engine/session-start.ts";
-import type { Store } from "../../../src/engine/store/index.ts";
+import { openProjectStore } from "../../../src/engine/workspace/project.ts";
+import { workspaceRepos } from "../../../src/engine/workspace/repos.ts";
+import { sessionStartContext } from "../../../src/engine/session/start.ts";
+import type { Store } from "../../../src/engine/record/index.ts";
 import { tmbProcesses } from "../../lib/tmb-processes.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).

@@ -14,7 +14,7 @@ import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts"
 import { GitAttributes } from "../../../../src/engine/linguist/gitattributes.ts";
 import { interpreterOf, Linguist, LINGUIST_RELEASE } from "../../../../src/engine/linguist/index.ts";
 import { unreadLanguage } from "../../../../src/engine/graph/languages/unread.ts";
-import type { Actor, Store } from "../../../../src/engine/store/index.ts";
+import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { SRC } from "../../../lib/paths.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).

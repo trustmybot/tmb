@@ -7,7 +7,7 @@ name: windows-hook
 on:
   pull_request:
     paths:
-      - src/engine/push-gate.ts
+      - src/engine/gates/push-gate.ts
       - tests/unit/engine/push-gate-line.test.ts
       - .github/workflows/windows-hook.yml
   workflow_dispatch:

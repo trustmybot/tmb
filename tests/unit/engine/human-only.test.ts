@@ -1,6 +1,6 @@
 // Steps only the Human may take (trustmybot/tmb#179): which commands they are.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { humanOnlyStep } from "../../../src/engine/human-only.ts";
+import { humanOnlyStep } from "../../../src/engine/gates/human-only.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);

@@ -10,9 +10,9 @@ import { askUserQuestion, type AskUserQuestionLayout } from "../../../../src/ada
 import { ASK_TOOL, MODELS } from "../../../../src/adapters/claude-code/host.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import { START_ON_ANOTHER_MODEL } from "../../../../src/adapters/claude-code/models.ts";
-import { onboardAnswer, onboardQuestions } from "../../../../src/engine/handlers/index.ts";
+import { onboardAnswer, onboardQuestions } from "../../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, readSettings, subagentRolesOf, writeSetting } from "../../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../../src/engine/store/index.ts";
+import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);

@@ -9,11 +9,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { HostAdapter } from "../../../src/adapters/index.ts";
 import { graphDbPath } from "../../../src/engine/graph/db.ts";
-import { featureStart, featureUpdate, HandlerError, issueCreate, settingsSet, taskClose, taskDrop, taskStart } from "../../../src/engine/handlers/index.ts";
+import { featureStart, featureUpdate, HandlerError, issueCreate, settingsSet, taskClose, taskDrop, taskStart } from "../../../src/engine/tools/handlers/index.ts";
 import { judgePush, openProjectStore, readSettings, removePushGates, TMB_EVENT_TYPES, writeSetting } from "../../../src/engine/index.ts";
-import { resolveRepo, scanWorkspace } from "../../../src/engine/repos.ts";
-import { sessionStartContext } from "../../../src/engine/session-start.ts";
-import type { Actor, Store } from "../../../src/engine/store/index.ts";
+import { resolveRepo, scanWorkspace } from "../../../src/engine/workspace/repos.ts";
+import { sessionStartContext } from "../../../src/engine/session/start.ts";
+import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { runInit, runOnboard, type SetupFlags } from "../../../src/cli/commands/setup.ts";
 import { SRC, TMB_COMMAND } from "../../lib/paths.ts";
 import { git } from "../../lib/git.ts";
@@ -419,6 +419,6 @@ describe("one rule for where the record is", () => {
     walk(src);
     // migrate-plugin.ts names the plugin's own database, which is not tmb's record; the dashboard's help
     // copy names the file to the Human and opens nothing.
-    expect(offenders.sort()).toEqual(["adapters/claude-code/migrate-plugin.ts", "dashboard/web/shared/help-copy.ts", "engine/project.ts"]);
+    expect(offenders.sort()).toEqual(["adapters/claude-code/migrate-plugin.ts", "dashboard/web/shared/help-copy.ts", "engine/workspace/project.ts"]);
   });
 });

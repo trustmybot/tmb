@@ -10,7 +10,7 @@ The engine, the role prompts and the planner decide what to do from these values
 
 A vocabulary is owned in one of three places:
 
-- **By the engine, for the record.** The record's schema has no `CHECK` on a list of values ([`TRAJECTORY.md`](../architecture/TRAJECTORY.md#details-schema)). Its lists are in `src/engine/store/values.ts`, with the actor's lists in `src/engine/store/actor.ts`, and each record's fold checks them (`src/engine/store/projections.ts`).
+- **By the engine, for the record.** The record's schema has no `CHECK` on a list of values ([`TRAJECTORY.md`](../architecture/TRAJECTORY.md#details-schema)). Its lists are in `src/engine/record/values.ts`, with the actor's lists in `src/engine/record/actor.ts`, and each record's fold checks them (`src/engine/record/projections.ts`).
 - **By a `CHECK` in the schema, for the code graph** (`src/engine/graph/db.ts`).
 - **By the code that writes it**, for the rest. `tasks.state`, `features.state`, `reviews.verdict`, and `runs.outcome` are such columns. Each table below names its source.
 
@@ -51,7 +51,7 @@ The engine checks it.
 | `created` | The record's first event; it makes the projection row |
 | `updated` | A change to the columns the record kind allows to change. `repo`, `review`, `guard_decision`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `discussion` changes only when it is a mirrored comment |
 
-Owned by the code (`src/engine/store/projections.ts`); no `CHECK`.
+Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
 
 ### `events.actor_kind` and `actor_role` — who wrote
 
@@ -115,7 +115,7 @@ The engine checks it.
 | `closed` | tmb | Done |
 | `dropped` | tmb | Ended by the planner or the Human without its work; `drop_reason` says why |
 
-Owned by the code (`src/engine/handlers/common.ts`); no `CHECK`. [`3_TASKS.md`](../flows/3_TASKS.md) holds the lifecycle. `task_list` also takes `all` as a filter; it is not a state.
+Owned by the code (`src/engine/tools/handlers/common.ts`); no `CHECK`. [`3_TASKS.md`](../flows/3_TASKS.md) holds the lifecycle. `task_list` also takes `all` as a filter; it is not a state.
 
 ### `tasks.kind` — who writes the task
 
@@ -124,7 +124,7 @@ Owned by the code (`src/engine/handlers/common.ts`); no `CHECK`. [`3_TASKS.md`](
 | `code` | The change touches code; a worker writes it |
 | `docs` | The change touches only docs or prompts and no behaviour; the planner writes it itself |
 
-Owned by the code (`src/engine/handlers/tasks.ts`). NULL on a task started before kinds.
+Owned by the code (`src/engine/tools/handlers/tasks.ts`). NULL on a task started before kinds.
 
 ### `tasks.review_mode` — the mode a task follows
 
@@ -143,7 +143,7 @@ The same two values as the `review_mode` setting. A task keeps the mode of its s
 | `failed` | The push failed; `push_detail` says why |
 | `skipped` | Nothing was pushed, such as in a repo with no remote |
 
-Owned by the code (`src/engine/handlers/fold.ts`).
+Owned by the code (`src/engine/tools/handlers/fold.ts`).
 
 ### `features.state` — feature branch lifecycle
 
@@ -156,7 +156,7 @@ Owned by the code (`src/engine/handlers/fold.ts`).
 | `closed` | GitHub | Its pull request closed without a merge; a task or a new pull request reopens it |
 | `dropped` | tmb | Ended without its work; `drop_reason` says why |
 
-Owned by the code (`src/engine/handlers/common.ts`); no `CHECK`.
+Owned by the code (`src/engine/tools/handlers/common.ts`); no `CHECK`.
 
 ### `reviews.verdict` — reviewer verdict
 
@@ -165,7 +165,7 @@ Owned by the code (`src/engine/handlers/common.ts`); no `CHECK`.
 | `pass` | tmb | The commit may go on to its pull request |
 | `fail` | tmb | Blocking findings; a truest task goes back to `open` |
 
-Owned by the code (`src/engine/handlers/reviews.ts`). There is no `escalate`. Each entry of `reviews.findings` is `{text, blocking}`.
+Owned by the code (`src/engine/tools/handlers/reviews.ts`). There is no `escalate`. Each entry of `reviews.findings` is `{text, blocking}`.
 
 ### `reviews.target_kind` — what a review judged
 
@@ -183,7 +183,7 @@ The engine checks it.
 | `finished` | The run did what it was started for: a worker's task left `open`, or a reviewer recorded a verdict |
 | `stopped` | The run ended any other way, including a reviewer host's session that ended before a verdict |
 
-Owned by the code (`src/engine/host-runs.ts`). NULL while the run is open.
+Owned by the code (`src/engine/team/host-runs.ts`). NULL while the run is open.
 
 ### `check_runs.result` — result of a task's checks
 
@@ -193,7 +193,7 @@ Owned by the code (`src/engine/host-runs.ts`). NULL while the run is open.
 | `failed` | A command failed |
 | `not_run` | A command could not start, or was not reached after an earlier one did not pass |
 
-Owned by the code (`src/engine/checks.ts`). Each entry of `check_runs.commands` carries the same three values as its `status`.
+Owned by the code (`src/engine/gates/checks.ts`). Each entry of `check_runs.commands` carries the same three values as its `status`.
 
 ### `guard_decisions.decision` — the gate's answer
 
@@ -206,7 +206,7 @@ The engine checks it.
 
 ### `guard_decisions.event` — host events
 
-`event` holds JSON whose `type` is one of the host-neutral events below. Every host adapter raises the same ones (`src/engine/decide.ts`).
+`event` holds JSON whose `type` is one of the host-neutral events below. Every host adapter raises the same ones (`src/engine/gates/decide.ts`).
 
 | Value | Raised when |
 |---|---|
@@ -297,9 +297,9 @@ Symbol and edge kinds are the one contract every language of the code graph meet
 
 | Vocabulary | Values | Where |
 |---|---|---|
-| Channel | `dev`, `rc`, `stable` | `src/engine/program.ts` |
-| Operation refusal code | `invalid_input`, `not_found`, `refused` | `src/engine/handlers/errors.ts` |
-| Why the record did not open | `missing`, `unreadable`, `newer` | `src/engine/store/open.ts` |
+| Channel | `dev`, `rc`, `stable` | `src/engine/platform/program.ts` |
+| Operation refusal code | `invalid_input`, `not_found`, `refused` | `src/engine/tools/errors.ts` |
+| Why the record did not open | `missing`, `unreadable`, `newer` | `src/engine/record/open.ts` |
 | `tmb doctor` check status | `ok`, `warn`, `fail` | `src/cli/commands/doctor/types.ts` |
 | Feedback program setting | `on`, `off` | `src/engine/feedback/setting.ts` |
 

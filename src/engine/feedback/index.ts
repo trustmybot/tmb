@@ -8,8 +8,8 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir, platform, release } from "node:os";
 import path from "node:path";
-import { type Channel, channelOf, type Program } from "../program.ts";
-import { type Actor, type Store } from "../store/index.ts";
+import { type Channel, channelOf, type Program } from "../platform/index.ts";
+import { type Actor, type Store } from "../record/index.ts";
 import { type BugForm, FEEDBACK_REPO, type FeedbackRepo, fetchBugForm, type KnownField, readBugForm } from "./form.ts";
 import { type CleanPaths, formLink, issueBody, type ReportFacts, type ReportInput, reportTitle, reportValues } from "./report.ts";
 import { feedbackStatus, type FeedbackStatus } from "./setting.ts";
@@ -305,3 +305,4 @@ export function recentLastError(stateDir: string, now: Date): LastError | null {
     return null;
   }
 }
+

@@ -3,9 +3,9 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { roleCreate, roleDelete } from "../../../src/engine/handlers/roles.ts";
+import { roleCreate, roleDelete } from "../../../src/engine/tools/handlers/roles.ts";
 import { CAPABILITIES, readSettings, SUBAGENT_ROLES, subagentRolesOf, withRoleModels, writeSetting } from "../../../src/engine/index.ts";
-import { type Actor, openStore, ROLES } from "../../../src/engine/store/index.ts";
+import { type Actor, openStore, ROLES } from "../../../src/engine/record/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).

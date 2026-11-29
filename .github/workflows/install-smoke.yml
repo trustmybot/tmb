@@ -9,7 +9,7 @@ on:
     paths:
       - tests/install/smoke.ts
       - tests/lib/**
-      - src/engine/program.ts
+      - src/engine/platform/program.ts
       - .github/workflows/install-smoke.yml
   workflow_dispatch:
     inputs:

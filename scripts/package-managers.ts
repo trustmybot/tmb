@@ -13,7 +13,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { programName } from "../src/engine/program.ts";
+import { programName } from "../src/engine/platform/program.ts";
 import { channelOf, compareVersions, type Channel, Updater } from "../src/cli/updater.ts";
 
 const root = path.resolve(import.meta.dir, "..");

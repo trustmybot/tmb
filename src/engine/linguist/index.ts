@@ -54,3 +54,5 @@ export function languageOf(filePath: string): LanguageMatch | null {
 export function isProgrammingFile(filePath: string): boolean {
   return languageOf(filePath)?.programming ?? false;
 }
+
+export { attributeFlag, type Attributes, GitAttributes, GITATTRIBUTES } from "./gitattributes.ts";

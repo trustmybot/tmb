@@ -13,7 +13,7 @@ import { indexProject, openView } from "../../../../src/engine/graph/fresh.ts";
 import { resolveCommit } from "../../../../src/engine/graph/git-source.ts";
 import { compilerLookup, judge } from "../../../../src/engine/graph/languages/typescript/links.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../../src/engine/store/index.ts";
+import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
 
 const HUMAN: Actor = { kind: "human" };

@@ -8,7 +8,7 @@ import { OUTSIDE_CHANGES_HEADING, openProjectStore, type Store, takeOutsideChang
 import { type Answer, type Ask, type Changes, Folder, type Request, syncBriefly, syncProject, syncTrigger, UNTITLED } from "../../../src/syncer/index.ts";
 import { readGhOutput } from "../../../src/syncer/transport.ts";
 import { RECORD_READ_WAIT_MS, SYNC_RUNNING_NOTE } from "../../../src/engine/index.ts";
-import { ToolSession } from "../../../src/engine/tool-server.ts";
+import { ToolSession } from "../../../src/engine/tools/server.ts";
 
 setDefaultTimeout(30_000);
 

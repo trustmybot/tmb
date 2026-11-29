@@ -4,7 +4,7 @@
 import { basename } from 'node:path';
 import { Collector, type Extraction, type LanguageModule, type SourceLanguage, SYMBOL_KINDS, type SymbolKind } from './languages/contract.ts';
 import { clip, DOC_MAX, md5, splitWords, STOPWORDS } from './languages/kit.ts';
-import { attributeFlag, type Attributes } from '../linguist/gitattributes.ts';
+import { attributeFlag, type Attributes } from '../linguist/index.ts';
 import { linguist } from '../linguist/index.ts';
 import { endingOwner, languageNamed, moduleReading } from './languages/registry.ts';
 import type { Parsers } from './loader.ts';

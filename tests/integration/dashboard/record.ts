@@ -1,7 +1,7 @@
 // A prepared record for the dashboard tests: one of each thing the pages show, written
 // through the store the way the engine writes it.
-import { openProjectStore } from "../../../src/engine/project.ts";
-import type { Actor } from "../../../src/engine/store/index.ts";
+import { openProjectStore } from "../../../src/engine/workspace/project.ts";
+import type { Actor } from "../../../src/engine/record/index.ts";
 
 const HUMAN: Actor = { kind: "human" };
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };

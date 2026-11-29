@@ -1,7 +1,7 @@
 import type { FeedbackEnv } from "./feedback/index.ts";
-import { endHostReviewerRun, isReviewerHost, NO_VERDICT } from "./host-runs.ts";
-import { openProjectStore } from "./project.ts";
-import { plannerTurnContext, type SessionStartTexts, sessionRole, sessionStartContext } from "./session-start.ts";
+import { endHostReviewerRun, isReviewerHost, NO_VERDICT } from "./team/host-runs.ts";
+import { openProjectStore } from "./workspace/project.ts";
+import { plannerTurnContext, type SessionStartTexts, sessionRole, sessionStartContext } from "./session/start.ts";
 
 /**
  * A host-neutral event, raised by a host adapter. `unattended` is true when no one can answer
@@ -45,12 +45,12 @@ export function handleEvent(event: EngineEvent): EngineAnswer {
   }
 }
 
-export { type Decision, decide, MAIN_AGENT, UNNAMED_AGENT, TMB_EVENT_TYPES, type TmbEvent, type TmbEventType } from "./decide.ts";
-export { CAPABILITIES, type Capability, createdSubagentRole, projectSubagentRoles, SUBAGENT_ROLES, type SubagentRole, subagentRolesOf, withRoleModels } from "./roles.ts";
-export { mergedRoleModels, type ModelAdvice, type ModelChoice, parseRoleModel, sameRoleModel, SESSION_MODEL } from "./role-models.ts";
-export { type Skill, SKILLS } from "./skills.ts";
-export { OPERATIONS } from "./handlers/index.ts";
-export { installPushGate, installPushGates, judgePush, pushGateGaps, parsePushRefs, type PushRef, removePushGate, removePushGates } from "./push-gate.ts";
+export { type Decision, decide, MAIN_AGENT, UNNAMED_AGENT, TMB_EVENT_TYPES, type TmbEvent, type TmbEventType } from "./gates/decide.ts";
+export { CAPABILITIES, type Capability, createdSubagentRole, projectSubagentRoles, SUBAGENT_ROLES, type SubagentRole, subagentRolesOf, withRoleModels } from "./team/roles.ts";
+export { mergedRoleModels, type ModelAdvice, type ModelChoice, parseRoleModel, sameRoleModel, SESSION_MODEL } from "./team/role-models.ts";
+export { type Skill, SKILLS } from "./team/skills.ts";
+export { OPERATIONS } from "./tools/handlers/index.ts";
+export { installPushGate, installPushGates, judgePush, pushGateGaps, parsePushRefs, type PushRef, removePushGate, removePushGates } from "./gates/push-gate.ts";
 export {
   AWAITING_REVIEW_HEADING,
   DOCTOR_HEADING,
@@ -65,15 +65,15 @@ export {
   reviewerRole,
   type SessionStartTexts,
   UNATTENDED_INSTRUCTION,
-} from "./session-start.ts";
-export { NO_VERDICT } from "./host-runs.ts";
-export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./outside-changes.ts";
+} from "./session/start.ts";
+export { NO_VERDICT } from "./team/host-runs.ts";
+export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./session/outside-changes.ts";
 export { type FeedbackEnv, feedbackEnv } from "./feedback/index.ts";
 export { FEEDBACK_HEADING, firstRunAtInit } from "./feedback/first-run.ts";
-export { openProjectStore, PROJECT_DIR_NAME, projectDbPath, projectHasOpenTask, projectRootOf } from "./project.ts";
-export { detectBaseBranch, FALLBACK_BASE_BRANCH } from "./base-branch.ts";
-export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./program-tie.ts";
-export { detectChecks } from "./check-detection.ts";
+export { openProjectStore, PROJECT_DIR_NAME, projectDbPath, projectHasOpenTask, projectRootOf } from "./workspace/project.ts";
+export { detectBaseBranch, FALLBACK_BASE_BRANCH } from "./workspace/base-branch.ts";
+export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./record/program-tie.ts";
+export { detectChecks } from "./gates/check-detection.ts";
 export {
   AVAILABLE_REVIEW_MODES,
   chooseReviewMode,
@@ -109,14 +109,14 @@ export {
   sharedFoldersOf,
   validateSetting,
   writeSetting,
-} from "./settings.ts";
-export { detectBaseBranchWithEvidence } from "./base-branch.ts";
-export * from "./questionnaire.ts";
-export * from "./onboard-questions.ts";
+} from "./workspace/settings.ts";
+export { detectBaseBranchWithEvidence } from "./workspace/base-branch.ts";
+export * from "./session/questionnaire.ts";
+export * from "./session/onboard-questions.ts";
 export { feedbackExplanation } from "./feedback/first-run.ts";
 export { channelFor, draftReport, draftText, GH_FEEDBACK_GITHUB, keepLastError, recentLastError, routeLine, sendDraft, setFeedback, statusOf } from "./feedback/index.ts";
-export { runGit } from "./git.ts";
-export { githubRepoOf, parseRemoteUrl } from "./github.ts";
+export { runGit } from "./platform/git.ts";
+export { githubRepoOf, parseRemoteUrl } from "./platform/github.ts";
 export { type Area, areasOf, listAreas } from "./graph/areas.ts";
 export { EXTRACTOR_VERSION, FUNCTION_KINDS, MINIFIED } from "./graph/build.ts";
 export type { Concept } from "./graph/concepts.ts";
@@ -132,22 +132,22 @@ export { installsOff, machinePlaces } from "./graph/tool-copy.ts";
 export { type InstallOptions, installTool, missingTools } from "./graph/tool-install.ts";
 export { baseLanguages, toolLine, type ToolRow, toolRows } from "./graph/tool-report.ts";
 export { DEFAULT_LINK_WAY } from "./graph/ways.ts";
-export { endReadyLine, type OperationContext, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter } from "./handlers/common.ts";
-export { HandlerError } from "./handlers/errors.ts";
-export { keptCheckouts, removeTaskCheckout, tasksToCleanUp } from "./handlers/fold.ts";
-export { type FeatureBrief, type FeatureDropResult, type FeaturePrResult, type FeatureSummary, type FeatureUpdateResult, type GraphAnswer, type IssueDetail, type IssueList, type IssueUpdateResult, markLine, markRequiredLine, type OperationName, type RoleChangeResult, type RoleView, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskPrResult, type TaskStartResult, type TaskSummary, type TaskWaiveResult, type WaiveResult } from "./handlers/index.ts";
-export { MARK_CONTEXT, requiredMarkOn, requireMarkHowTo } from "./handlers/marks.ts";
-export { emptySettings } from "./handlers/settings.ts";
-export { ACTIONS, type Action, DEFAULT_ROLES, defaultActions, effectiveActions, EVERY_ROLE, FIXED_HUMAN_ACTIONS, HUMAN_ROLE, isAction, isHumanStep, mayTake, requirePermission, type RoleActionChange, roleChangeRefusal, type RoleName } from "./permissions.ts";
-export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal, unattendedChangeRefusal } from "./human-only.ts";
-export { createIdFactory } from "./ids.ts";
-export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, programName, programOf, programStateDir, runningName, runningProgram } from "./program.ts";
-export { type PullRequestReader, refreshPullRequestStates } from "./pull-request-state.ts";
-export { pushActorFrom } from "./push-actor.ts";
-export { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, NO_RECORD, otherProjectInRepo, pushGateOffLine, repoTopOf } from "./push-gate.ts";
-export { inGitWorkTree, isManaged, type Repo, repoDirOf, repoOf, repoOfRow, type Scan, scanRepos, scanWorkspace, unnamedRepos, unnamedReposFix, workingRepos, workspaceRepos } from "./repos.ts";
-export { type RepoPolicies, type RepoPolicy, repoPolicyLine, validateRepoName, WORKSPACE_REVIEW_MODE, writeRepos } from "./settings.ts";
-export { type Actor, type ClaimRefusal, type Discussion, emptySyncRow, type Issue, type IssueSummary, type MirrorKind, type MirroredRow, type ModelUsage, type Role, SCHEMA_VERSION, type SearchHit, SHAPE_WRITER_KEY, Store, type StoredEvent, type SyncRow, type Task } from "./store/index.ts";
-export { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "./task-repos.ts";
-export { briefly, RECORD_READ_WAIT_MS, type RecordReadListener, SYNC_RUNNING_NOTE, type RolesListener, serveTools, type SharedFoldersListener } from "./tool-server.ts";
-export { version, versionLine } from "./version.ts";
+export { endReadyLine, type OperationContext, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter } from "./tools/handlers/common.ts";
+export { HandlerError } from "./tools/errors.ts";
+export { keptCheckouts, removeTaskCheckout, tasksToCleanUp } from "./tools/handlers/fold.ts";
+export { type FeatureBrief, type FeatureDropResult, type FeaturePrResult, type FeatureSummary, type FeatureUpdateResult, type GraphAnswer, type IssueDetail, type IssueList, type IssueUpdateResult, markLine, markRequiredLine, type OperationName, type RoleChangeResult, type RoleView, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskPrResult, type TaskStartResult, type TaskSummary, type TaskWaiveResult, type WaiveResult } from "./tools/handlers/index.ts";
+export { MARK_CONTEXT, requiredMarkOn, requireMarkHowTo } from "./tools/handlers/marks.ts";
+export { emptySettings } from "./tools/handlers/settings.ts";
+export { ACTIONS, type Action, DEFAULT_ROLES, defaultActions, effectiveActions, EVERY_ROLE, FIXED_HUMAN_ACTIONS, HUMAN_ROLE, isAction, isHumanStep, mayTake, requirePermission, type RoleActionChange, roleChangeRefusal, type RoleName } from "./gates/permissions.ts";
+export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal, unattendedChangeRefusal } from "./gates/human-only.ts";
+export { createIdFactory } from "./platform/ids.ts";
+export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, programName, programOf, programStateDir, runningName, runningProgram } from "./platform/program.ts";
+export { type PullRequestReader, refreshPullRequestStates } from "./tools/handlers/pull-request-state.ts";
+export { pushActorFrom } from "./gates/push-actor.ts";
+export { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, NO_RECORD, otherProjectInRepo, pushGateOffLine, repoTopOf } from "./gates/push-gate.ts";
+export { inGitWorkTree, isManaged, type Repo, repoDirOf, repoOf, repoOfRow, type Scan, scanRepos, scanWorkspace, unnamedRepos, unnamedReposFix, workingRepos, workspaceRepos } from "./workspace/repos.ts";
+export { type RepoPolicies, type RepoPolicy, repoPolicyLine, validateRepoName, WORKSPACE_REVIEW_MODE, writeRepos } from "./workspace/settings.ts";
+export { type Actor, type ClaimRefusal, type Discussion, emptySyncRow, type Issue, type IssueSummary, type MirrorKind, type MirroredRow, type ModelUsage, type Role, SCHEMA_VERSION, type SearchHit, SHAPE_WRITER_KEY, Store, type StoredEvent, type SyncRow, type Task } from "./record/index.ts";
+export { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "./workspace/task-repos.ts";
+export { briefly, RECORD_READ_WAIT_MS, type RecordReadListener, SYNC_RUNNING_NOTE, type RolesListener, serveTools, type SharedFoldersListener } from "./tools/server.ts";
+export { version, versionLine } from "./platform/version.ts";

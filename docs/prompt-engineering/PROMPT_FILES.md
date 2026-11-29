@@ -62,11 +62,11 @@ What a role file contains, in order:
 - **Example 3.** "The worker cannot open a pull request" is a fact code can enforce. It belongs in the permission check, and the role file does not repeat it once the check holds.
 - **Edge case.** A role file is near its size limit and a new every-run rule must go in. Apply rule 1 of [`PROMPT_ENGINEERING.md`](PROMPT_ENGINEERING.md#core-rules): cut a rule before adding one.
 
-A subagent role also has a description, which the model that starts it reads to decide when to delegate. It says what the role does and what its start prompt must carry. The description is not in the role's file: it sits beside the role's registration in the engine (`src/engine/roles.ts`), and the adapter writes it, the tool list, the model and the other host fields into the host's file ([`ADAPTERS.md`](../architecture/ADAPTERS.md#what-an-adapter-provides)).
+A subagent role also has a description, which the model that starts it reads to decide when to delegate. It says what the role does and what its start prompt must carry. The description is not in the role's file: it sits beside the role's registration in the engine (`src/engine/team/roles.ts`), and the adapter writes it, the tool list, the model and the other host fields into the host's file ([`ADAPTERS.md`](../architecture/ADAPTERS.md#what-an-adapter-provides)).
 
 ## 4. `skills/`: one situational procedure
 
-**A skill holds one procedure for one situation, and its description is the only part the model sees before it decides to load it.** So a skill has two parts that are written with equal care: the description, which is always in context, and the body, which is not [Anthropic-Skills] [Anthropic-SkillAuthoring]. The body is the skill's file in `skills/`. The name and the description sit beside the skill's registration in the engine (`src/engine/skills.ts`), and the adapter writes all three into the host's skill file.
+**A skill holds one procedure for one situation, and its description is the only part the model sees before it decides to load it.** So a skill has two parts that are written with equal care: the description, which is always in context, and the body, which is not [Anthropic-Skills] [Anthropic-SkillAuthoring]. The body is the skill's file in `skills/`. The name and the description sit beside the skill's registration in the engine (`src/engine/team/skills.ts`), and the adapter writes all three into the host's skill file.
 
 ### The description
 
