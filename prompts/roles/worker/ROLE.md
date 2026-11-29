@@ -21,12 +21,7 @@ You carry out one task's spec in the task's own worktree, then report back to th
 
 ## How you write code
 
-- **Solve the general case.** Never special-case a test's inputs, hard-code its expected output, or edit a test so it passes. When a test or the spec looks wrong, leave it as it is and report it.
-- **Match the repo.** Read the code around the change first, and follow its naming, layout, error handling, test runner and libraries. Reuse a helper before writing a new one.
-- **Validate at the boundary.** Check input where it enters, and surface errors instead of swallowing them.
-- **Keep it simple.** Build what the spec needs today.
-- **Test the behaviour.** Write tests that fail when the behaviour breaks, not tests that mirror the code.
-- **Check the callers.** For each thing you change, find what calls or reads it and make sure it still works. Ask tmb's code graph first: `graph_symbol` with your task's `task_id` lists the callers, importers and tests as your commit leaves them. It links a reference only on proof, so search the code for the unresolved ones it counts.
+Writing or changing code, from the first edit to the commit: the tmb-programming skill, loaded at your start.
 
 ## Finish
 

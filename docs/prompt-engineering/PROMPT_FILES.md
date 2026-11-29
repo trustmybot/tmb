@@ -72,7 +72,7 @@ A subagent role also has a description, which the model that starts it reads to 
 | `name` | The folder's own name | `worker` |
 | `description` | When to start the role, and what its start prompt carries | "Carries out one task's spec in the task's own worktree…" |
 | `tools` | What the role may do, as capabilities: `read-files`, `edit-files`, `run-commands`. Every role also gets tmb's own tools | `read-files, run-commands` for the reviewer |
-| `skills` | The tmb skills loaded at the role's start, by name; may be empty | Empty for the worker today |
+| `skills` | The tmb skills loaded at the role's start, by name; may be empty | `tmb-programming` for the worker |
 | `model` | The model the role runs on, unless the project sets one | `opus` |
 | `effort` | The effort, unless the project sets one | `medium` |
 | `max-turns` | The most turns the role takes before the host stops it | `150` |
@@ -179,6 +179,7 @@ All seven of tmb's skills are skills over tools, the second or third kind; none 
 | Feedback | Skill over tools | Knowledge the tool lacks | `feedback_draft`, `feedback_send`, and the commands `tmb feedback on` and `tmb feedback off` |
 | Onboarding | Skill over tools | Steps in order | `onboard_questions`, `settings_set`, `onboard_answer` |
 | Docs | Skill over tools | Steps in order, with knowledge the tool lacks: what makes a docs change good | `task_start`, `graph_find`, `graph_miss`, `task_close` |
+| Programming | Skill over tools | Steps in order, with knowledge the tool lacks: what makes code readable and general. Preloaded in the worker's header | `graph_find`, `graph_symbol` |
 
 ### What a skill that uses tools holds
 
