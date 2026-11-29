@@ -1,4 +1,4 @@
-// Truest mode: every task is reviewed before its push. A task is cut from the base branch, and
+// Truest mode: every task is reviewed before its own pull request opens. A task is cut from the base branch, and
 // its close runs the checks and leaves it in review at that commit, with its worktree kept. The
 // reviewer passes or fails that exact commit; a fail reopens the task for rework. Once a pass or
 // a Human waiver covers the commit, the engine pushes the task's branch and opens its own pull
@@ -150,7 +150,7 @@ export function truestReviewOf(store: Store, task: Task): TruestReview {
   };
 }
 
-/** Every commit of a truest task that a pass, a waiver or a carried pass covers: the push gate lets these through. */
+/** Every commit of a truest task that a pass, a waiver or a carried pass covers: the push gate lets these onto the base branch. */
 export function truestCoveredCommits(store: Store): string[] {
   const commits = new Set<string>();
   const audits = auditCoverage(store);
@@ -165,33 +165,6 @@ export function truestCoveredCommits(store: Store): string[] {
     for (const commit of candidates) if (coverageAt(records, commit) !== null) commits.add(commit);
   }
   return [...commits];
-}
-
-/**
- * Every commit that is a truest task's work: from the commit the task was cut from to its
- * branch and to each commit of it the record names (a rebase leaves the reviewed one behind).
- * The push gate holds these to review on any branch; a commit of no task it lets through.
- */
-export function truestTaskCommits(store: Store, projectDir: string, repo: string | null = null): Set<string> {
-  const commits = new Set<string>();
-  const audits = auditCoverage(store);
-  // Only the tasks cut in the repo at projectDir: another repo's commits are not in its git.
-  for (const task of store.listTasks().filter((each) => each.repo === repo)) {
-    // A closed task's branch is on origin with its pull request, its commits covered, so only live tasks are listed.
-    if (task.reviewMode !== TRUEST || task.baseCommit === null || task.state === CLOSED) continue;
-    const records = coverageRecords(store, task.id, audits);
-    const tips = [
-      task.branch === null ? null : `refs/heads/${task.branch}`,
-      task.commitSha,
-      ...records.reviews.map((review) => review.commitSha),
-      ...records.waivers.map((waiver) => waiver.commit),
-      ...records.carries.flatMap((carry) => [carry.from, carry.to]),
-    ].filter((tip): tip is string => tip !== null && runGit(projectDir, ["rev-parse", "--verify", "--quiet", `${tip}^{commit}`]).ok);
-    if (tips.length === 0) continue;
-    const listed = runGit(projectDir, ["rev-list", "--no-merges", ...new Set(tips), "--not", task.baseCommit]);
-    if (listed.ok) for (const sha of listed.stdout.split("\n")) if (sha !== "") commits.add(sha);
-  }
-  return commits;
 }
 
 /**
@@ -422,7 +395,7 @@ export class TruestService {
     const coveredBy = truestReviewOf(store, task).coveredBy;
     if (coveredBy === null) throw new HandlerError("refused", `task ${task.id} at ${commit} is no longer covered by a pass or a waiver; review it again`);
 
-    // git's pre-push hook judges this push like any other, so the record must already cover the commit.
+    // git's pre-push hook lets a task branch go freely; the pull request opens only on a covered commit.
     const push = pushFeature(dir, task.branch!, actor);
     store.updateTask(actor, task.id, { pushResult: push.result, pushDetail: push.detail });
     if (push.result !== "pushed") throw new HandlerError("refused", `the pull request of task ${task.id} needs its branch on origin, and the push did not happen: ${push.detail}`);
