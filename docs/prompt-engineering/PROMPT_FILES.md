@@ -133,11 +133,10 @@ All five of tmb's skills are the second or third kind:
 | The judgment the tool cannot make | It is the only reason the skill exists | "Read a file only to settle what the graph cannot answer." | A list of the tool's fields, which its description already gives |
 | No check the tool makes | Stated twice, the two drift, and the tool is the one that holds | The skill says when to close | Constructed: "make sure the checks pass before you close", when the close runs them |
 
-- **Example 1.** The recovery skill tells the planner to drop a task nobody will finish with `task_drop`. The tool removes the worktree, keeps a branch that holds commits and records the reason. The skill adds only the judgment: when a task is beyond finishing.
+- **Example 1.** The recovery skill tells the planner to drop a task nobody will finish with `task_drop`. The tool removes the worktree unless it holds uncommitted work, keeps a branch that holds commits and records the reason. The skill adds only the judgment: when a task is beyond finishing.
 - **Example 2.** The feedback skill has two calls with a judgment between them: draft with `feedback_draft`, show the Human the whole draft, send with `feedback_send` only after their yes. The order is the skill's; the public issue is the tool's.
 - **Edge case 1.** The tools are not loaded when the skill starts. The skill says so in its first step: "Load tmb's graph tools first if they are not loaded yet."
 - **Edge case 2.** A step changes state and tmb has no tool for it. The skill does not describe the change by hand: the missing tool is filed as an issue, and until it is built the role says plainly that tmb cannot do the step.
-- **Edge case 3.** A skill names a tool its role is not permitted to call. The skill is written for the wrong role, or the permission is wrong: fix one, since the refusal would stall every run.
 
 ## 6. `rules/`: a standing instruction that is no procedure
 

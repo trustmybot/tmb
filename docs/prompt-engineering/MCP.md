@@ -25,7 +25,7 @@ flowchart TD
 
 Each alone falls short. With tools and no skill, the agent has access but does not know what to do next, so two runs of the same job differ. With a skill and no tool, the agent is asked to change state by hand, and nothing checks or records the change.
 
-- **Example 1.** `task_drop` ends a task, removes its worktree and records the reason. It cannot tell when a task is beyond finishing: the recovery skill does.
+- **Example 1.** `feature_update` merges the base branch in and, on a conflict, changes nothing and names the files. It cannot tell whether the conflict is settled in a task or raised to the Human: the recovery skill does.
 - **Example 2.** The spec skill says a spec holds what to change, the files and the success criteria. It cannot cut the task's branch or refuse a missing field: `task_start` does.
 - **Edge case.** A skill's job needs no state: it writes text in a wanted shape. It needs no tool, and this page does not apply to it.
 
@@ -35,7 +35,7 @@ Each alone falls short. With tools and no skill, the agent has access but does n
 
 | The need | Goes to | In tmb |
 |---|---|---|
-| Steps that always run in the same order | One tool that runs them all, so they land together or not at all | A close: run the checks, fold the commit, remove the worktree, push |
+| Steps that always run in the same order | One tool that runs them all, so they land together or not at all | A close in agile mode: run the checks, fold the commit, remove the worktree, push |
 | A check with a yes or no answer | The tool that does the step | A close refuses when a check fails |
 | A choice that depends on the case | A skill | Whether to resume a stalled task or drop it |
 | Steps in an order that depends on the case | A skill over tools | The recovery skill: what failed, then which tool |
@@ -45,7 +45,7 @@ The guide names two ways in. Start from the problem ("the planner must scope a t
 - **Example 1.** Problem first: the spec skill. The goal is a task with a sound spec; the skill walks from `graph_scope` to `task_start`.
 - **Example 2.** Tool first: the code graph knowledge skill. The planner already has the area and concept tools; the skill says when an area is worth writing.
 - **Edge case 1.** A skill's steps have no judgment left between them. It is a tool waiting to be written: file it, and the skill shrinks to the one call.
-- **Edge case 2.** A tool needs a judgment before it can run, such as the Human's yes. The tool stays simple and the skill holds the wait: the feedback skill sends with `feedback_send` "only after their yes to that draft".
+- **Edge case 2.** A tool needs a judgment before it can run, such as the Human's choice. The tool stays simple and the skill holds the wait: the code graph knowledge skill proposes the project's areas to the Human and writes only the ones they keep with `graph_area_upsert`.
 
 ## 3. What a tool owes the skill that relies on it
 
@@ -64,8 +64,7 @@ A tool's description, its field descriptions and its refusal messages are prompt
 
 - **Example 1.** A close refused on a conflict undoes its rebase and names the files and how to settle them. The recovery skill's row for it only says who settles it and that the close is called again.
 - **Example 2.** `task_start` answers with the open tasks that share a file. The spec skill says what that answer is for: "as information: git settles an overlap at the fold."
-- **Edge case 1.** A refusal message is vague, so a skill grows a paragraph that explains it. Fix the message, then cut the paragraph.
-- **Edge case 2.** A skill repeats a check the tool makes. Stated twice, the two drift, and the tool is the one that holds: cut the skill's copy.
+- **Edge case.** A refusal message is vague, so a skill grows a paragraph that explains it. Fix the message, then cut the paragraph.
 
 ## 4. Five patterns for a skill over tools
 
@@ -96,7 +95,7 @@ A tool's description, its field descriptions and its refusal messages are prompt
 | The call works, and the steps come in the wrong order or one is skipped | Skill: its body | Shorten it, put the critical step first, or move the check into the tool |
 | The agent changes state without the tool | Both | The skill names the tool; a deterministic layer refuses the other way |
 
-- **Example 1.** A role's tools are not loaded when its skill starts. The spec skill covers it in its first line: "Load tmb's graph tools first if they are not loaded yet."
+- **Example 1.** Constructed: a skill tells the planner to record a verdict with `review_task`. The call fails only with the skill loaded: tmb has no tool of that name, and the skill meant `task_review`.
 - **Example 2.** A skill tells the reviewer to open the pull request. The call is refused every run: the reviewer may not call that tool. The skill was written for the wrong role.
 - **Edge case.** The same call fails now and then. Read the refusal before touching the skill: a refusal that names a real cause, such as a failing check, is the tool doing its job.
 
