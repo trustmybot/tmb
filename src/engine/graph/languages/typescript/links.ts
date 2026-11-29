@@ -16,7 +16,7 @@ import { BASE_LAYER, openGraphDb } from "../../db.ts";
 import { commitReader, listTree, readBlobs, resolveCommit } from "../../git-source.ts";
 import { isImportConfigPath } from "../../import-config.ts";
 import { calleeOf as calleeIn, isCallNode, originalNames as originalIn } from "./compiler.ts";
-import { coveredLanguage, scriptKind } from "./coverage.ts";
+import { coveredLanguage, functionStartLine, scriptKind } from "./coverage.ts";
 import { projectsOf } from "./projects.ts";
 
 /** Files larger than this the graph does not parse, so the compiler does not read them either. */
@@ -344,7 +344,7 @@ export function compilerCalls(relPath: string, text: string): Map<string, number
   // `around` is what encloses the nearest function: a parameter is defined with its function.
   const visit = (node: ts.Node, fn: string, around: string): void => {
     const isFn = ts.isFunctionLike(node);
-    const here = isFn && "body" in node && node.body !== undefined ? `${lineOf(file, node.getStart(file))}-${lineOf(file, node.getEnd())}` : ts.isClassLike(node) ? "" : fn;
+    const here = isFn && "body" in node && node.body !== undefined ? `${functionStartLine(file, node)}-${lineOf(file, node.getEnd())}` : ts.isClassLike(node) ? "" : fn;
     if (isCall(node)) out.set(here, (out.get(here) ?? 0) + 1);
     // A decorator runs when the thing it decorates is defined, so its call belongs to what encloses that thing.
     const decoratorOwner = ts.isParameter(node) ? around : fn;

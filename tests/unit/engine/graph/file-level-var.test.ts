@@ -173,3 +173,111 @@ describe("a `var` in a file-level block or loop is seen by the whole file", () =
     db.close();
   });
 });
+
+// In Python a module-level `for`, `async for`, `with … as` or `async with … as` binds a module
+// name, seen by the whole file: each name its target binds is file-level data, by the same
+// target-list walk an assignment uses. The same statements in a function or a class bind a local.
+// The node's lines are the statement's header, up to the `:` before its body.
+const PY_FILES = {
+  "kiln/__init__.py": "",
+  "kiln/wick.py": lines(
+    "def light():", //                                    1
+    "    return [lambda: 1]", //                          2
+    "", //                                                3
+    "", //                                                4
+    "for name in light():", //                            5
+    "    name()", //                                      6
+    "for a, (b, c) in [(len, (len, len))]:", //           7
+    "    pass", //                                        8
+    'with open("x") as fh:', //                           9
+    "    pass", //                                        10
+    "async for flare in light():", //                     11
+    "    pass", //                                        12
+    'async with open("y") as glow, open("v") as (dim, faint):', // 13
+    "    pass", //                                        14
+    "for (", //                                           15
+    "    dusk", //                                        16
+    ") in light():", //                                   17
+    "    pass", //                                        18
+    "if light():", //                                     19
+    "    for deep in light():", //                        20
+    "        pass", //                                    21
+    "", //                                                22
+    "", //                                                23
+    "def shine():", //                                    24
+    "    for own in light():", //                         25
+    "        pass", //                                    26
+    '    with open("z") as own_fh:', //                   27
+    "        pass", //                                    28
+    "    return name() + a() + b() + c() + fh() + flare() + glow() + dim() + dusk() + deep() + own() + own_fh()", // 29
+    "", //                                                30
+    "", //                                                31
+    "class Lamp:", //                                     32
+    "    for slot in light():", //                        33
+    "        pass", //                                    34
+    '    with open("w") as cap:', //                      35
+    "        pass", //                                    36
+  ),
+};
+
+describe("a name a module-level Python `for` or `with` binds is seen by the whole module", () => {
+  async function builtPy() {
+    const sha = commitFiles(project, { ".gitignore": RECORD_IGNORE, ...PY_FILES });
+    const db = openGraphDb(project, null);
+    await buildLayer(db, project, sha, "a", { force: true, links: "built-in" });
+    return db;
+  }
+  const pyNodes = (db: Database): Node[] =>
+    db
+      .query("SELECT kind, qualified_name, start_line, end_line FROM symbols WHERE layer = 'a' AND path = 'kiln/wick.py' AND kind != 'file' ORDER BY start_line, qualified_name")
+      .all() as Node[];
+  const data = (qualified_name: string, start_line: number, end_line: number): Node => ({ kind: "file_level_data", qualified_name, start_line, end_line });
+
+  test("each name its target binds is file-level data spanning the statement's header", async () => {
+    const db = await builtPy();
+    expect(pyNodes(db).filter((n) => n.kind === "file_level_data")).toEqual([
+      data("name", 5, 5),
+      data("a", 7, 7),
+      data("b", 7, 7),
+      data("c", 7, 7),
+      data("fh", 9, 9),
+      data("flare", 11, 11),
+      data("dim", 13, 13),
+      data("faint", 13, 13),
+      data("glow", 13, 13),
+      data("dusk", 15, 17),
+      data("deep", 20, 20),
+    ]);
+    db.close();
+  });
+
+  test("the same statements in a function or a class make no node", async () => {
+    const db = await builtPy();
+    const names = pyNodes(db).map((n) => n.qualified_name);
+    for (const none of ["own", "own_fh", "slot", "cap"]) expect(names).not.toContain(none);
+    db.close();
+  });
+
+  test("a call of such a name links to its node from anywhere in the module; a call of a local stays not known", async () => {
+    const db = await builtPy();
+    const all = rows(db, "a");
+    const linked = (name: string) => ({ dst: `kiln/wick.py:${name}`, state: "linked" });
+    for (const name of ["name", "a", "b", "c", "fh", "flare", "glow", "dim", "dusk", "deep"]) expect(callOf(all, "kiln/wick.py:shine", name)).toEqual(linked(name));
+    expect(callOf(all, "kiln/wick.py:kiln/wick.py", "name")).toEqual(linked("name"));
+    expect(callOf(all, "kiln/wick.py:shine", "own")).toEqual(NOT_KNOWN);
+    expect(callOf(all, "kiln/wick.py:shine", "own_fh")).toEqual(NOT_KNOWN);
+    db.close();
+  });
+
+  test("the module owns the calls in a loop's or a `with`'s header", async () => {
+    const db = await builtPy();
+    const all = rows(db, "a");
+    const fromModule = all.filter((r) => r.src === "kiln/wick.py:kiln/wick.py" && r.name === "light");
+    // Lines 5, 11, 17, 19 and 20 call `light` at module level, in a header or an `if`; no name the
+    // header binds owns one.
+    expect(fromModule.length).toBe(5);
+    const bound = ["name", "a", "b", "c", "fh", "flare", "glow", "dim", "faint", "dusk", "deep"].map((n) => `kiln/wick.py:${n}`);
+    expect(all.filter((r) => bound.includes(r.src))).toEqual([]);
+    db.close();
+  });
+});

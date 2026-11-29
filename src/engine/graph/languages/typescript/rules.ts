@@ -649,6 +649,17 @@ function bodilessMethod(sig: Node): { type: string; name: string; key: string } 
 const VALUE_WRAPPERS = new Set(['parenthesized_expression', 'as_expression', 'satisfies_expression', 'non_null_expression', 'type_assertion']);
 const UNNAMED_LABEL_MAX = 80;
 
+/** The class field a function is the value of, through the wrappers around a value, or null. */
+function fieldOf(fn: Node): Node | null {
+  let at = fn;
+  let p = fn.parent;
+  while (p && VALUE_WRAPPERS.has(p.type)) {
+    at = p;
+    p = p.parent;
+  }
+  return (p?.type === 'public_field_definition' || p?.type === 'field_definition') && isField(p, 'value', at) ? p : null;
+}
+
 type FunctionName = {
   kind: 'function' | 'method';
   name: string;
@@ -983,7 +994,8 @@ export function extractTs(file: SourceFile, out: Collector): void {
             qualified_name: fn.name,
             signature: clip(oneLine(src.slice(anchor.startIndex, body ? body.startIndex : Math.min(node.endIndex, anchor.startIndex + 160))), SIGNATURE_MAX),
             doc: fn.unnamed ? '' : docOf(anchor),
-            start_line: symbolStart(node),
+            // A field's function is the whole field: it starts at its first decorator, modifier or name.
+            start_line: symbolStart(fieldOf(node) ?? node),
             end_line: node.endPosition.row + 1,
             body_hash: normalizedHash(node),
             exported: anchor.parent?.type === 'export_statement' || node.parent?.type === 'export_statement' ? 1 : 0,
@@ -1048,7 +1060,8 @@ export function extractTs(file: SourceFile, out: Collector): void {
           qualified_name: n.text,
           signature: dataSignature(decl, bodyStart),
           doc: docOf(decl),
-          start_line: (isFn ? value! : decl).startPosition.row + 1,
+          // A function is the whole declaration, from its `export` or its keyword (CODE_GRAPH.md, "Kinds of symbol").
+          start_line: (holder === 'export_statement' ? decl.parent! : decl).startPosition.row + 1,
           end_line: (isFn ? value! : decl).endPosition.row + 1,
           body_hash: normalizedHash(node),
           exported: holder === 'export_statement' ? 1 : 0,

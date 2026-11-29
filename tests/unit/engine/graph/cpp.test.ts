@@ -532,6 +532,34 @@ describe("a lambda bound to a file-level name", () => {
   });
 });
 
+// The function is the whole declaration, so it starts at the declaration's first word, not at the
+// lambda's `[` (CODE_GRAPH.md, "Kinds of symbol: cases", trustmybot/tmb#321).
+const SPOON = lines(
+  "int Stir(int n) { return n; }", //                          1
+  "static auto Whisk =", //                                    2
+  "    [] { return Stir(1); };", //                            3
+  "auto Fold =", //                                            4
+  "    [](int n) {", //                                        5
+  "      return Stir(n);", //                                  6
+  "    };", //                                                 7
+);
+
+describe("a lambda bound to a file-level name on another line", () => {
+  test("the function `f` of `auto f =` with its lambda on the next line starts at the declaration", async () => {
+    const db = await built({ "tea/spoon.cc": SPOON });
+    try {
+      const rows = symbols(db, "a").filter((r) => r.path === "tea/spoon.cc" && r.kind === "function");
+      expect(rows.map(({ qualified_name, start_line, end_line, unnamed }) => ({ qualified_name, start_line, end_line, unnamed }))).toEqual([
+        { qualified_name: "Stir", start_line: 1, end_line: 1, unnamed: 0 },
+        { qualified_name: "Whisk", start_line: 2, end_line: 3, unnamed: 0 },
+        { qualified_name: "Fold", start_line: 4, end_line: 7, unnamed: 0 },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+});
+
 // A conditional directive is processed before the code is parsed ([cpp.pre], [cpp.cond]): the
 // compiler reads one group of each conditional, and the directive may stand between any two tokens,
 // here inside a constructor's member initializer list. Way A reads the constructor with the

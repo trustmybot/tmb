@@ -29,10 +29,48 @@ export function coveredLanguage(relPath: string): SourceLanguage | null {
   return lang === "typescript" || lang === "tsx" || lang === "javascript" ? lang : null;
 }
 
+/** Whether a `var` is scoped to the file: no function, static block or namespace holds it. */
+function varOfFile(node: ts.Node): boolean {
+  for (let p = node.parent; p !== undefined; p = p.parent) {
+    if (ts.isSourceFile(p)) return true;
+    if (ts.isFunctionLike(p) || ts.isClassStaticBlockDeclaration(p) || ts.isModuleDeclaration(p)) return false;
+  }
+  return false;
+}
+
+/**
+ * The declaration a function is the value of, when the graph makes the two one node: a class
+ * field, or a name the whole file sees. The compiler lists the function alone, from its arrow or
+ * its `function`; the graph's node starts where the declaration starts (CODE_GRAPH.md, "Kinds of
+ * symbol: cases"), so the function is paired with that declaration. Null for any other function.
+ */
+export function valueDeclaration(fn: ts.Node): ts.Node | null {
+  let at: ts.Node = fn;
+  let p = fn.parent;
+  while (p !== undefined && (ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isSatisfiesExpression(p) || ts.isNonNullExpression(p) || ts.isTypeAssertionExpression(p))) {
+    at = p;
+    p = p.parent;
+  }
+  if (p === undefined) return null;
+  if (ts.isPropertyDeclaration(p) && p.initializer === at) return p;
+  if (!ts.isVariableDeclaration(p) || p.initializer !== at || !ts.isIdentifier(p.name) || !ts.isVariableDeclarationList(p.parent)) return null;
+  const list = p.parent;
+  const stmt = ts.isVariableStatement(list.parent) ? list.parent : null;
+  const isVar = (list.flags & ts.NodeFlags.BlockScoped) === 0;
+  const ofFile = stmt !== null && ts.isSourceFile(stmt.parent) ? true : isVar && varOfFile(list);
+  return ofFile ? (stmt ?? list) : null;
+}
+
+/** The line a function starts on as the graph counts it: its paired declaration's, else its own. */
+export function functionStartLine(file: ts.SourceFile, fn: ts.Node): number {
+  return file.getLineAndCharacterOfPosition((valueDeclaration(fn) ?? fn).getStart(file)).line + 1;
+}
+
 /**
  * Each function the TypeScript compiler finds, as `start-end` lines: each with a body, and each
  * method that has only a declaration, an overload set of them once, from its first signature to
- * its last (compiler.ts, bodilessMethods).
+ * its last (compiler.ts, bodilessMethods). A function that is a field's or a file-level name's
+ * value starts at that declaration ({@link valueDeclaration}).
  */
 export function compilerFunctions(relPath: string, text: string): string[] {
   const file = ts.createSourceFile(relPath, text, ts.ScriptTarget.Latest, true, scriptKind(relPath));
@@ -40,7 +78,7 @@ export function compilerFunctions(relPath: string, text: string): string[] {
   const line = (pos: number) => file.getLineAndCharacterOfPosition(pos).line + 1;
   const visit = (node: ts.Node): void => {
     if (ts.isFunctionLike(node) && "body" in node && node.body !== undefined) {
-      out.push(`${line(node.getStart(file))}-${line(node.getEnd())}`);
+      out.push(`${functionStartLine(file, node)}-${line(node.getEnd())}`);
     }
     for (const set of bodilessMethods(ts, node)) out.push(`${line(set[0]!.getStart(file))}-${line(set[set.length - 1]!.getEnd())}`);
     ts.forEachChild(node, visit);

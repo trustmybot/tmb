@@ -29,8 +29,11 @@ const BUILD: Record<Way, BuildOptions> = {
 /** Way B's links are judged by clang, the compiler clangd is built on. */
 export const SAME_COMPILER = "clang, the compiler clangd is built on, is the reference";
 
-/** The version of the C and C++ reference, raised when the reference changes what it counts. */
-export const REFERENCE_VERSION = 1;
+/**
+ * The version of the C and C++ reference, raised when the reference changes what it counts.
+ * 2: a lambda that is a file-level name's value is paired with that declaration (trustmybot/tmb#321).
+ */
+export const REFERENCE_VERSION = 2;
 
 const PROGRAM = path.join(import.meta.dir, "c_reference.py");
 
