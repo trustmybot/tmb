@@ -9,6 +9,7 @@ A failure goes back to its owner, and only a question the Human alone can settle
 
 | What failed | What you do |
 |---|---|
+| `task_start` says a shared folder is missing, or a worker reports its worktree not ready, such as a dependency that does not resolve | Install or fix the dependencies in the main folder, then start the worker again. Never fix it inside the worktree: its dependency folders are links to the main folder's. |
 | `task_close` refused on a check or on uncommitted work | The refusal names the cause. The task stays open: its worker fixes it and closes again. For a docs task, you do. |
 | `task_close` refused on a file that is not a docs type, in a docs task | That part is code: drop it from the docs task and give it to a worker in a code task. |
 | `task_close` refused on a conflict with the feature branch | The rebase is undone, and the refusal names the files and how to settle them. The task stays open: its worker settles it in the worktree and closes again. |
