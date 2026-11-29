@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
 import { openGraphDb } from "../../../../src/engine/graph/db.ts";
-import { checkLayer, commitTexts, compilerProgram } from "../../../../src/engine/graph/languages/typescript/links.ts";
+import { checkLayer, commitTexts, compilerProgram } from "../../../benchmark/typescript_links.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
 import { git } from "../../../lib/git.ts";
 import { commitFiles, RECORD_IGNORE } from "../../../lib/project.ts";

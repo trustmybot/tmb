@@ -8,7 +8,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
-import { compilerProgram } from "../../src/engine/graph/languages/typescript/links.ts";
+import { compilerProgram } from "./typescript_links.ts";
 import { pythonReference, referenceCounts } from "./python.ts";
 import { CAUSES, causeOf, declaresANode } from "./typescript.ts";
 

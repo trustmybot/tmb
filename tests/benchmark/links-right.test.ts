@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { BASE_LAYER } from "../../src/engine/graph/db.ts";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
-import { compilerProgram } from "../../src/engine/graph/languages/typescript/links.ts";
+import { compilerProgram } from "./typescript_links.ts";
 import { BUILT_IN } from "../../src/engine/graph/ways.ts";
 import { withGraph } from "./graph.ts";
 import { linksRight } from "./typescript.ts";
