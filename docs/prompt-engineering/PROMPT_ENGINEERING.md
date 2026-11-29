@@ -51,9 +51,9 @@ They hold for a role file, a skill and a rule file alike.
 
 ### Rule
 
-A standing instruction that loads at every start, or with the files it is tied to.
+A standing instruction every role needs, loaded at every start.
 
-- **19. A rule file holds only what the model cannot learn from the project, written so it can be checked.** "Run the link check before you commit" can be checked; "keep links tidy" cannot. A line the model would get right by reading the code is cut. A rule that matters only for certain files loads with those files, not at every start. *T3* [Claude-Memory] [Claude-BestPractices]
+- **19. A rule file holds only what the model cannot learn from the project, written so it can be checked.** "Cite the file and line a claim rests on" can be checked; "be careful" cannot. A line the model would get right by reading the code is cut. A line only some roles or situations need is a role file's or a skill's, not a rule. *T3* [Claude-Memory] [Claude-BestPractices]
 
 ### Skill
 

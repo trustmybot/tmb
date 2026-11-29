@@ -38,12 +38,12 @@ The words host, engine, host adapter and checkpoint are in [the glossary](README
 
 ## What an adapter provides
 
-**The adapter works with the host's three building blocks: a tool server, role files and events.** Its parts, in full:
+**The adapter works with the host's building blocks: a tool server, role and skill files, and events.** Its parts, in full:
 
 | Part | What it does |
 |---|---|
 | Detect | Finds the host's program on the machine. |
-| Set up | Registers tmb's tool server with the host, writes the role definitions in the host's format, and wires the host's events to the engine. Per project, when the Human runs init. |
+| Set up | Registers tmb's tool server with the host, writes the roles and the skills in the host's format, and wires the host's events to the engine. Per project, when the Human runs init. |
 | Share folders | Hands the host the project's shared folders, so every worktree the host makes links them from the main folder ([CONFIG.md](CONFIG.md#shared-folders-are-linked-not-installed)). Claude Code takes them as its own worktree-link setting, beside the Human's own entries. The engine gives only the list and names no host key. |
 | Name what is left | Lists the steps only the Human can take, such as trusting the project, and any wiring that is missing. |
 | Translate events | Turns a host event into the engine's neutral question, and the engine's allow or deny into the host's answer. |
@@ -52,6 +52,8 @@ The words host, engine, host adapter and checkpoint are in [the glossary](README
 | Report limits | Says what the host cannot do, such as deny a tool call or set a model per role. The adapter states its limits. The engine reads one: how much text a session start may carry, and it cuts the project's state to fit. |
 | Reconnect | Says how a session picks up tmb's tools again after the tool server moved to a new build. |
 | Remove | Undoes exactly what setup added. |
+
+The roles, skills and rules themselves are written once, in no host's format ([`PROMPT_FILES.md`](../prompt-engineering/PROMPT_FILES.md#7-written-once-in-no-hosts-format)). **Planned (trustmybot/tmb#540):** the adapter also writes a skill's reference files, and gives every role the shared rules at its start.
 
 | Host | Support | Tools | Roles |
 |---|---|---|---|
