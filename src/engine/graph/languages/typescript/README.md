@@ -14,6 +14,12 @@ A signature with no body (an overload, an abstract method, a declaration in a `.
 
 A function with no name of its own is still one node. It is named by where it is used, such as "callback of `map`", and its owner is the nearest named symbol around it.
 
+## What counts as a field
+
+Every field a class declares whose value is no function, in a class declaration or a class expression: an instance or a `static` field, a `#private` field under its name as written, a `declare` or `readonly` field, and one with no initial value. A constructor's parameter property, `constructor(private owner: User)`, is a field of its class too, and its lines are the parameter's. A field is one node held by its class and named through it, as `Cart.items`. A field of a class expression is named on its own, as that class's methods are.
+
+A field whose value is a function, `onChange = () => {}`, is a method, not a field. A property of an interface, of an object type or of an object literal is no field: it stores nothing on a class. A field is no scope: a call in its initial value belongs to its class.
+
 ## A repair of one parser misreading
 
 tree-sitter-typescript 0.23 reads a `<` that starts a line as type arguments of the type on the line before. A generic call signature on its own line in an interface then breaks the parse to the end of the file, and every function after it is lost (trustmybot/tmb#247). [repair.ts](repair.ts) writes a `;` over the space before each such `<`, so every line and column stays where it was, and keeps the repaired tree only when it has fewer errors. It runs for TypeScript and TSX only. It goes when the parser is fixed upstream.
@@ -41,6 +47,6 @@ A call is outside the repo only on the same proof a link needs. Its name, or the
 
 ## Its tests
 
-[functions.test.ts](../../../../../tests/unit/engine/graph/typescript/functions.test.ts) checks the rules on fixtures and on tmb's own repo. [coverage.ts](coverage.ts) compares them against the TypeScript compiler, a second and independent parser: every function the compiler finds must be one node of the graph, and the graph must hold no other.
+[functions.test.ts](../../../../../tests/unit/engine/graph/typescript/functions.test.ts) checks the rules on fixtures and on tmb's own repo. [coverage.ts](coverage.ts) compares them against the TypeScript compiler, a second and independent parser: every function the compiler finds must be one node of the graph, and the graph must hold no other. [fields.test.ts](../../../../../tests/unit/engine/graph/typescript/fields.test.ts) checks the fields the same way, against the compiler's class property declarations and parameter properties.
 
 [links.test.ts](../../../../../tests/unit/engine/graph/typescript/links.test.ts) checks the links (trustmybot/tmb#242): every cross-file `calls` and `instantiates` link the graph makes with resolution `exact` must name a declaration the TypeScript compiler gives for that name, by file and overlapping lines: the compiler's answer for the reference at the link's position, where the name it links is written, for a call and for a use that is no call alike, such as a function passed as a value or a parent class (trustmybot/tmb#357). [links.ts](links.ts) builds the graph as tmb does and the compiler's program over the same commit. A link the graph did not make is no failure; a link the compiler cannot answer for is counted, not judged. A link where the compiler names only a declaration outside the repo is wrong, since every link of the graph is into the repo (trustmybot/tmb#287). The same test checks the call states: each function's linked, outside and not known calls add up to the calls and constructions the compiler finds written in it, and no call put outside the repo is one the compiler finds declared in it. A call in a class body outside its methods, such as a field's initial value, counts for the class. Both tests run on tmb's own repo and on hono pinned ([tests/lib/pinned-repo.ts](../../../../../tests/lib/pinned-repo.ts)).

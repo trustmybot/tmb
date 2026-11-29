@@ -14,6 +14,7 @@ export const SYMBOL_KINDS = {
   type: 'type',
   function: 'function',
   method: 'method',
+  field: 'field',
   fileData: 'file_level_data',
   dataSource: 'data_source',
 } as const;

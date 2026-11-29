@@ -88,6 +88,40 @@ export function compilerFunctions(relPath: string, text: string): string[] {
 }
 
 /**
+ * Each class field the TypeScript compiler finds, as `start-end` lines (CODE_GRAPH.md, "Kinds of
+ * symbol": Field): each property declaration of a class whose value is no function, and each
+ * parameter property of a constructor. A property declaration whose value is a function is a
+ * function, listed by {@link compilerFunctions} instead.
+ */
+export function compilerFields(relPath: string, text: string): string[] {
+  const file = ts.createSourceFile(relPath, text, ts.ScriptTarget.Latest, true, scriptKind(relPath));
+  const out: string[] = [];
+  const lines = (node: ts.Node) => `${file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1}-${file.getLineAndCharacterOfPosition(node.getEnd()).line + 1}`;
+  const isFunction = (value: ts.Expression | undefined): boolean => {
+    let v = value;
+    while (v !== undefined && (ts.isParenthesizedExpression(v) || ts.isAsExpression(v) || ts.isSatisfiesExpression(v) || ts.isNonNullExpression(v) || ts.isTypeAssertionExpression(v))) v = v.expression;
+    return v !== undefined && (ts.isArrowFunction(v) || ts.isFunctionExpression(v));
+  };
+  const visit = (node: ts.Node): void => {
+    if (ts.isPropertyDeclaration(node) && ts.isClassLike(node.parent) && !isFunction(node.initializer)) out.push(lines(node));
+    if (ts.isParameter(node) && ts.isParameterPropertyDeclaration(node, node.parent)) out.push(lines(node));
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return out.sort();
+}
+
+/** Each TypeScript or JavaScript class field the code graph's extractor finds, as `start-end` lines. */
+export function graphFields(parsers: Parsers, relPath: string, text: string): string[] {
+  const lang = coveredLanguage(relPath);
+  if (lang === null) throw new Error(`${relPath} is not TypeScript or JavaScript`);
+  return extractFile(parsers, relPath, lang, text)
+    .symbols.filter((s) => s.kind === "field" && s.lang === undefined)
+    .map((s) => `${s.start_line}-${s.end_line}`)
+    .sort();
+}
+
+/**
  * Each TypeScript or JavaScript function the code graph's extractor finds, as `start-end` lines: the
  * nodes in the file's own language. A node of another language found inside a string, such as an
  * SQL trigger, is not counted: the compiler does not read it (CODE_GRAPH.md, "Benchmark").
