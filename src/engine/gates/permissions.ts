@@ -32,6 +32,7 @@ export const ACTIONS = {
   "task.pr": "open a task's pull request",
   "task.waive": "waive a task's review",
   "review.record": "record a review verdict",
+  "checks.dry-run": "run the checks on a branch tip in a throwaway worktree, without closing a task",
   "graph.write": "record concepts and areas in the code graph",
   "feedback.send": "draft and send feedback to tmb",
   "record.read": "read the record",
@@ -91,7 +92,8 @@ const PLANNER_AND_AGENTS: readonly Action[] = ["task.start", "task.close", "task
 export const DEFAULT_ROLES: Readonly<Record<RoleName, readonly Action[]>> = {
   [HUMAN_ROLE]: [...FIXED_HUMAN_ACTIONS, ...SHARED_WITH_PLANNER],
   // The planner closes any task, as a recovery: the close records its reason as a note on the task's issue.
-  planner: [...SHARED_WITH_PLANNER, ...PLANNER_AND_AGENTS],
+  // It dry-runs the checks before it starts a task, so a check that cannot pass is caught first.
+  planner: [...SHARED_WITH_PLANNER, ...PLANNER_AND_AGENTS, "checks.dry-run"],
   worker: ["task.close"],
   reviewer: ["review.record"],
 };

@@ -4,8 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter, roleFiles, settingsFile } from "../../../../src/adapters/claude-code/index.ts";
-import { roleFileText } from "../../../../src/adapters/claude-code/role-files.ts";
-import type { SubagentRole } from "../../../../src/engine/index.ts";
+import { roleFileLimits, roleFileText } from "../../../../src/adapters/claude-code/role-files.ts";
+import { type SubagentRole, SUBAGENT_ROLES, withRoleModels } from "../../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -121,6 +121,62 @@ describe("role files", () => {
     writeFileSync(roleFiles.filePath(project, "plain"), earlier);
     roleFiles.remove(project);
     expect(existsSync(roleFiles.dir(project))).toBe(false);
+  });
+
+  test("the role header's skills, turns and cache time are written under Claude Code's own keys; an empty skill list is left out", () => {
+    const headed: SubagentRole = { ...PLAIN, skills: ["tmb-a", "tmb-b"], maxTurns: 150, cacheTtl: "1h" };
+    const frontmatter = roleFileText(headed).split(/^---$/m)[1]!;
+    expect(frontmatter).toContain('skills: ["tmb-a","tmb-b"]');
+    expect(frontmatter).toMatch(/^maxTurns: 150$/m);
+    expect(frontmatter).toContain('experimental:\n  cacheTtl: "1h"\n');
+    expect(roleFileLimits(headed)).toEqual([]);
+    const none = roleFileText({ ...headed, skills: [] });
+    expect(none).not.toContain("skills:");
+    expect(roleFileText(PLAIN)).not.toMatch(/maxTurns|experimental|skills/);
+  });
+
+  test("a cache time Claude Code does not take is not written, and is reported as a limit", () => {
+    const odd: SubagentRole = { ...PLAIN, cacheTtl: "30m" };
+    expect(roleFileText(odd)).not.toMatch(/experimental|cacheTtl/);
+    expect(roleFileLimits(odd)).toEqual(["The plain role's cache time 30m is not written: Claude Code takes 5m or 1h, so it keeps its own."]);
+    expect(adapter.setup(project, BINARY, [odd])).toContain(roleFileLimits(odd)[0]!);
+  });
+
+  test("the shipped roles' files carry the header's model and effort, unless the project set its own", () => {
+    const [worker, reviewer] = SUBAGENT_ROLES;
+    const headerOnly = roleFileText(worker!);
+    expect(headerOnly).toContain(`model: ${JSON.stringify(worker!.model)}`);
+    expect(headerOnly).toContain(`effort: ${JSON.stringify(worker!.effort)}`);
+    expect(headerOnly).toMatch(new RegExp(`^maxTurns: ${worker!.maxTurns}$`, "m"));
+    const [, overridden] = withRoleModels(SUBAGENT_ROLES, { reviewer: { model: "sonnet", effort: "high" } });
+    const text = roleFileText(overridden!);
+    expect(text).toContain('model: "sonnet"');
+    expect(text).toContain('effort: "high"');
+    expect(text).not.toContain(`model: ${JSON.stringify(reviewer!.model)}`);
+  });
+
+  test("a role on the session's pair gets inherit and no effort; a model with no effort gets no effort; a role with nothing stored keeps its header's", () => {
+    const [worker, reviewer] = withRoleModels(SUBAGENT_ROLES, { worker: { model: "session" }, reviewer: { model: "sonnet" } });
+    const onSession = roleFileText(worker!).split(/^---$/m)[1]!;
+    expect(onSession).toMatch(/^model: "inherit"$/m);
+    expect(onSession).not.toMatch(/^effort:/m);
+    const modelOnly = roleFileText(reviewer!).split(/^---$/m)[1]!;
+    expect(modelOnly).toMatch(/^model: "sonnet"$/m);
+    expect(modelOnly).not.toMatch(/^effort:/m);
+    const [unset] = withRoleModels(SUBAGENT_ROLES, { reviewer: { model: "session" } });
+    const header = SUBAGENT_ROLES[0]!;
+    expect(unset).toMatchObject({ model: header.model, effort: header.effort });
+    // A role the project created has no header: with nothing stored it names no model, so it runs on the session's.
+    const [created, createdOnSession] = withRoleModels([PLAIN, { ...PLAIN, name: "other" }], { other: { model: "session" } });
+    expect(roleFileText(created!)).not.toMatch(/^(model|effort):/m);
+    expect(roleFileText(createdOnSession!)).toMatch(/^model: "inherit"$/m);
+  });
+
+  test("the shipped worker's agent file preloads the tmb-programming skill, and the reviewer's preloads none", () => {
+    adapter.setup(project, BINARY);
+    const frontmatterOf = (name: string) => readFileSync(roleFiles.filePath(project, name), "utf8").split(/^---$/m)[1]!;
+    expect(frontmatterOf("worker")).toMatch(/^skills: \["tmb-programming"\]$/m);
+    expect(frontmatterOf("reviewer")).not.toMatch(/^skills:/m);
   });
 
   test("refuse a role name that is not a plain file name", () => {

@@ -1,8 +1,8 @@
 # Deterministic layer
 
-The rules for moving tmb doctrine out of prompts and into code: the layers, what each guarantees, which layer covers which interaction, and how to add a deterministic check. How to write the prompts that stay in layer 6 is in [`JUDGMENT_LAYER.md`](JUDGMENT_LAYER.md).
+The rules for moving tmb doctrine out of prompts and into code: the layers, what each guarantees, which layer covers which interaction, and how to add a deterministic check. How to write the prompts that stay in layer 6 is in the guide, [`PROMPT_ENGINEERING.md`](PROMPT_ENGINEERING.md).
 
-> **If a step could fail because the LLM forgot, misordered, or misunderstood it, that step does not belong in a prompt. It belongs in a deterministic layer.**
+> **If a run of fixed steps, with no judgment between them, could fail because the LLM forgot, misordered, or misunderstood one, those steps do not belong in a prompt. They belong in a deterministic layer, usually one tool, and the prompt keeps one step that calls it by name. What stays in a prompt is the judgment and the recipe that orders the tools around it.**
 
 ## The 6 layers (hardest → softest)
 
@@ -13,13 +13,13 @@ The rules for moving tmb doctrine out of prompts and into code: the layers, what
 | 3 | **Role file** | The tool list in each role file, written by the host's adapter from what the role may do. | The host withholds the listed tools at spawn. Claude Code does. |
 | 4 | **Schema constraints** | `CHECK`, `UNIQUE`, `NOT NULL`, FK on the trajectory DB. | Rejects malformed writes at the storage layer, including raw-SQL bypasses of MCP handlers. |
 | 5 | **Skill `paths:`** | Skill auto-loads when matching files are in the active context. | Soft — reduces prompt noise; the model can still ignore loaded content. tmb's own skills set no `paths:`; each loads on its description. |
-| 6 | **Prompts** | The role prompts in `roles/`, skill prose: the judgment layer. | None — accept the compliance ceiling. |
+| 6 | **Prompts** | The role prompts in `prompts/roles/` and the skills: the judgment, and the recipe that orders the tools. | None — accept the compliance ceiling. |
 
 **Doctrine: prefer the hardest layer that fits.** Layer 6 is the fallback, not the default. Move a constraint to a harder layer as soon as the softer layer it sits in fails to enforce it.
 
 The layers stack: a rule a prompt states should also be caught by a harder layer, so a dropped prompt line fails loudly (a block, a rejection) instead of silently. Layers 1 and 4 and git's pre-push hook hold in every host configuration; the rest of layer 2 depends on the host firing tmb's hooks.
 
-Source of truth for each layer's implementation: the gate's rules in `src/engine/gates/decide.ts` and `src/engine/gates/push-gate.ts` (each host's hooks are wired under `src/adapters/`), tools under `src/engine/tools/handlers/`, role files from `roles/` and `src/engine/team/roles.ts`, constraints in `src/engine/record/schema.ts`, tmb's settings in [`CONFIG.md`](../architecture/CONFIG.md).
+Source of truth for each layer's implementation: the gate's rules in `src/engine/gates/decide.ts` and `src/engine/gates/push-gate.ts` (each host's hooks are wired under `src/adapters/`), tools under `src/engine/tools/handlers/`, role files from `prompts/roles/` and `src/engine/team/roles.ts`, constraints in `src/engine/record/schema.ts`, tmb's settings in [`CONFIG.md`](../architecture/CONFIG.md).
 
 ## What stays in layer 6
 
@@ -32,22 +32,23 @@ Recognizable by the verb. **Anything that is *classifying*, *composing*, or *wei
 | **Weigh / trade off** | "Should I raise this concern with the human?" "Is the simpler alternative acceptable?" "Should the scope split into multiple tasks?" |
 | **Synthesize from novel context** | Code review qualitative assessment, consultant-style analysis (consultants: Planned, trustmybot/tmb#437) |
 | **Recognize patterns in unfamiliar input** | "Does this diff match the spec?" "Is this a regression in the diff?" |
+| **Order the tools around a judgment** | "Read the issue with `issue_get`; when the goal is vague, ask the Human; then draft the scope with `graph_scope`": the recipe a skill over tmb's tools holds, each fixed step naming its tool |
 
 Code cannot replace these: each needs judgment in context, and the possible inputs are open-ended.
 
 ## What migrates out of layer 6
 
-Recognizable by mechanism. **Anything that is *sequencing*, *defaulting*, *constraining*, or *measuring* against a stable specification.**
+Recognizable by mechanism. **Anything that is *sequencing* fixed steps with no judgment between them, *defaulting*, *constraining*, or *measuring* against a stable specification.**
 
 | Pattern in prompt prose | Migrates to |
 |---|---|
-| "Then call X with Y" (multi-step) | Layer 1 atomic composite |
+| "Then call X with Y" (multi-step, no judgment between the steps) | Layer 1 atomic composite |
 | "If config has X, use it; otherwise default Y" | Layer 1 server-side default |
 | "Tool X is forbidden for role Y" | Layer 1 role check |
 | "Validate input matches schema" | Layer 1 input validation, or a layer 4 constraint |
 | "Probe the environment for X, Y, Z" | Layer 1 tool that runs deterministic code |
 | "Don't proceed until Z has happened" | Layer 2 PreToolUse block |
-| "After A, also do B" | Layer 1 composite; a layer 2 PostToolUse side effect is Planned |
+| "After A, always do B" (no judgment between) | Layer 1 composite; a layer 2 PostToolUse side effect is Planned |
 | "Use this file naming / commit format" | A check at task close; tmb has no lint hook on each edit |
 
 ## The boundary test (apply this to any prompt line)
@@ -56,7 +57,7 @@ For every numbered step or imperative in a skill or a role file:
 
 1. **Strike the verb.** Is what remains a *fact about the world* (file exists, role has access, value is X)? → migrate. Is it a *judgment* (is this good, what should I write)? → keep.
 2. **Imagine the LLM dropping this line.** Does the workflow break in a deterministic way (test fails, hook blocks, server rejects)? If not, only the prose guards against the mistake: build a check that catches it.
-3. **Count the steps.** Failures compound in a multi-step workflow: if the model follows each step with probability p, an N-step procedure succeeds with probability pᴺ.
+3. **Count the steps.** Failures compound in a multi-step workflow: if the model follows each step with probability p, an N-step procedure succeeds with probability pᴺ. Fixed steps with no judgment between them become one tool, and the prompt keeps one step that calls it by name.
 
 | N (steps) | P(success) at p=0.95 | P(success) at p=0.90 |
 |---:|---:|---:|
@@ -166,7 +167,7 @@ Claude Code's prompt cache matches from the start of the assembled prompt and st
 
 | Zone | Content | Stability |
 |------|---------|-----------|
-| **A — stable identity** | The planner's role (`roles/planner/ROLE.md`), tool descriptions, fixed across all sessions and users | Stable |
+| **A — stable identity** | The planner's role (`prompts/roles/planner/ROLE.md`), tool descriptions, fixed across all sessions and users | Stable |
 | **B — semi-stable bodies** | Skill bodies, which change only on tmb updates | Semi-stable |
 | **C — volatile hook tails** | Hook-injected context (counts, banners, branch, last commits), which changes every session or turn | Volatile |
 
@@ -176,7 +177,7 @@ In tmb two hooks inject context. The session-start hook puts the role first and 
 
 ## See also
 
-- [`JUDGMENT_LAYER.md`](JUDGMENT_LAYER.md) — how to write and grade the layer 6 prompts.
+- [`PROMPT_ENGINEERING.md`](PROMPT_ENGINEERING.md) — how to write and grade the layer 6 prompts.
 - [`PROMPT_FILES.md`](PROMPT_FILES.md) — which file a layer 6 prompt goes in.
 - [`ROLES.md`](../architecture/ROLES.md) — agent roles and boundaries.
 - [`FLOWS.md`](../flows/FLOWS.md) — workflows: who acts, what each step guarantees, and the state each flow leaves.

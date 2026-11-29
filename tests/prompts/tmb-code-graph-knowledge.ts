@@ -13,7 +13,7 @@ export default {
     { message: "@bro the code map is a mess, can you sort it out?" },
   ],
   skip: [
-    { message: "@bro can we make the loyalty discount 15% instead of 10%?", neighbour: "tmb-spec" },
+    { message: "@bro can we make the loyalty discount 15% instead of 10%?", neighbour: "tmb-planning" },
     { message: "@bro our main branch is called trunk now, please switch to it", neighbour: "tmb-onboarding" },
   ],
   function: {

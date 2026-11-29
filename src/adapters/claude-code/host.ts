@@ -86,7 +86,15 @@ export const MODELS = {
   startTool: "Agent",
   startModel: "model",
   startEffort: "effort",
+  /** The agent file's model that runs the subagent on the main conversation's model. */
+  inherit: "inherit",
 } as const;
+
+/**
+ * The prompt cache lifetimes an agent file's `experimental.cacheTtl` takes (code.claude.com/docs/en/sub-agents).
+ * A role's cache time outside them is not written, and tmb init says so.
+ */
+export const CACHE_TTLS: readonly string[] = ["5m", "1h"];
 
 /** One pair offered for a role: Claude Code's names, and the words onboarding shows. */
 export type ModelOffer = { model: string; effort: string; label: string; detail: string; reason?: string };

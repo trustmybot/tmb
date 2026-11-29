@@ -1,10 +1,10 @@
-// The tmb-spec skill's cases. The messages are Human-approved: never edit one to make a case pass.
+// The tmb-planning skill's cases. The messages are Human-approved: never edit one to make a case pass.
 import type { SkillCases } from "./cases.ts";
 
 type Brief = { spec: { intent: string; criteria: string[] } };
 
 export default {
-  skill: "tmb-spec",
+  skill: "tmb-planning",
   setup: "agile",
   load: [
     { message: "@bro can we make the loyalty discount 15% instead of 10%?" },

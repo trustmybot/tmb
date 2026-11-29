@@ -53,7 +53,7 @@ The words host, engine, host adapter and checkpoint are in [the glossary](README
 | Reconnect | Says how a session picks up tmb's tools again after the tool server moved to a new build. |
 | Remove | Undoes exactly what setup added. |
 
-The roles, skills and rules themselves are written once, in no host's format ([`PROMPT_FILES.md`](../prompt-engineering/PROMPT_FILES.md#7-written-once-in-no-hosts-format)). The adapter also writes a skill's reference files and names them in the skill's marked main file, the only proof it has that they are tmb's: any other file in the skill's folder is the Human's and stays. Every role gets the shared rules at its start.
+The roles, skills and rules themselves are written once, in no host's format ([the prompt guide](../prompt-engineering/PROMPT_ENGINEERING.md#7-word-every-line)). The adapter also writes a skill's reference files and names them in the skill's marked main file, the only proof it has that they are tmb's: any other file in the skill's folder is the Human's and stays. Every role gets the shared rules at its start.
 
 | Host | Support | Tools | Roles |
 |---|---|---|---|
@@ -143,20 +143,23 @@ The wording is written once, in the engine. No role prompt or skill words a ques
 
 ## Each role runs on its own model
 
-**The host runs the models. The project sets a model and an effort for each role, the adapter writes them into the host's role definitions, and the planner may name another for one start.**
+**The host runs the models. Each subagent role's header names its default model and effort, the project may set its own pair for a role, which wins, the adapter writes the result into the host's role definitions, and the planner may name another for one start.**
 
 | Step | Who |
 |---|---|
+| Name a default model and effort in each subagent role's header ([the prompt guide](../prompt-engineering/PROMPT_ENGINEERING.md#3-write-a-role)) | tmb |
 | Name the host's models and efforts, and the pair it recommends for each role | Adapter |
 | Choose a pair for the worker and for the reviewer, at onboarding or later ([2_ONBOARD.md](../flows/2_ONBOARD.md)) | Human |
-| Write each pair into its role's definition | Adapter |
+| Write each role's pair into its definition: the project's when set, else the header's, with the header's other fields the host reads | Adapter |
 | Start one subagent on another pair when the task calls for it, the way the adapter says the host takes it | Planner |
 
 - **Example 1.** Onboarding in Claude Code recommends Opus at medium effort for the worker and for the reviewer. The Human keeps both. Every worker and reviewer then runs on them, whatever model the planner's session uses.
 - **Example 2.** A feature branch holds only docs tasks. The planner starts the reviewer on a cheaper model for that review. The reviewer's stored pair does not change.
 - **Example 3.** A task is hard. The planner starts its worker at a higher effort.
-- **Edge case 1.** A role has no pair. Its subagents run on the session's model and effort.
-- **Edge case 2.** The Human types a model the adapter did not list, such as a local one. The engine stores the name as given and never checks it, and the model's provider is the host's own setup.
+- **Edge case 1.** The Human picks "same as this session". The project stores that choice, and the adapter writes the role to run on the session's model and effort, whatever its header names. In Claude Code the role's model is `inherit`, with no effort.
+- **Edge case 2.** A role has no pair. A shipped role runs on its header's pair; a role the project created has no header, so it runs on the session's model and effort.
+- **Edge case 3.** A pair names a model but no effort. The role takes no effort, so the host uses its default for that model: the header's effort may not suit another model.
+- **Edge case 4.** The Human types a model the adapter did not list, such as a local one. The engine stores the name as given and never checks it, and the model's provider is the host's own setup.
 
 Every record names the role that made it. How the role is checked is in [ROLES.md](ROLES.md#how-roles-are-enforced).
 

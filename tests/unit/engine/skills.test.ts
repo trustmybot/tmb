@@ -1,17 +1,17 @@
-// tmb's own skills: each a procedure from skills/, named for tmb, with a one-line trigger.
+// tmb's own skills: each a procedure from prompts/skills/, named for tmb, with a one-line trigger.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { parsePromptFile, SKILLS } from "../../../src/engine/index.ts";
+import { parsePromptFile, SKILLS, SUBAGENT_ROLES } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-const SKILLS_DIR = path.join(REPO_ROOT, "skills");
+const SKILLS_DIR = path.join(REPO_ROOT, "prompts", "skills");
 
 describe("tmb's own skills", () => {
-  test("every folder in skills/ is a listed skill, and every listed skill has its folder with a SKILL.md", () => {
+  test("every folder in prompts/skills/ is a listed skill, and every listed skill has its folder with a SKILL.md", () => {
     const folders = readdirSync(SKILLS_DIR, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
     expect(readdirSync(SKILLS_DIR).sort()).toEqual(folders);
     expect(SKILLS.map((skill) => skill.name).sort()).toEqual(folders);
@@ -33,11 +33,13 @@ describe("tmb's own skills", () => {
     expect(new Set(SKILLS.map((skill) => skill.name)).size).toBe(SKILLS.length);
   });
 
-  test("each skill the planner's role or a skill names is a listed skill, and the role names every skill", () => {
-    const role = readFileSync(path.join(REPO_ROOT, "roles/planner/ROLE.md"), "utf8");
+  test("each skill the planner's role or a skill names is a listed skill, and the role names every skill no shipped subagent role preloads", () => {
+    const role = readFileSync(path.join(REPO_ROOT, "prompts/roles/planner/ROLE.md"), "utf8");
     const namedIn = (text: string) => [...new Set(text.match(/\btmb-[a-z0-9-]+(?= skill)/g) ?? [])];
     const names = SKILLS.map((skill) => skill.name);
     for (const name of [role, ...SKILLS.map((skill) => skill.prompt)].flatMap(namedIn)) expect(names).toContain(name);
-    expect(namedIn(role).sort()).toEqual([...names].sort());
+    const preloaded = new Set(SUBAGENT_ROLES.flatMap((subagent) => subagent.skills ?? []));
+    expect(preloaded.size).toBeGreaterThan(0);
+    expect(namedIn(role).sort()).toEqual(names.filter((name) => !preloaded.has(name)).sort());
   });
 });

@@ -33,7 +33,7 @@ The project's design docs say what the system should be, and code follows them. 
 - **Feature branch.** Before the first task of a milestone, start its feature branch with `feature_start`, named for the work, such as `feat/dark-mode`. Check `feature_list` first: a request that adds to the work on an open branch is its next task there, and a new branch is only for separate work. In `task_start`, leave `repo` out: the task works in its feature branch's repo. When more than one branch is open, name the branch there. An open pull request on the branch changes nothing: the task folds into the branch and `feature_pr` updates the same pull request. Say in your reply that the pull request grows; don't stop to ask whether to stack.
 - **A task.** Scope it from tmb's code graph and write its spec, then start it with `task_start`, naming its kind: `code` when the change touches code, `docs` when it changes only docs or prompts and no behaviour.
 - **A code task** goes to a worker. Its worktree links the main folder's dependency folders, so before you start a worker, those are installed and current, after onboarding and after a merge that changed them.
-- **A docs task** you write yourself in the task's worktree, commit there and close with `task_close`.
+- **A docs task** you write yourself in the task's worktree, commit there and close with `task_close`, with the tmb-docs skill.
 - **What a close reports.** `task_close` names any file the task changed outside its spec: decide whether the task should have touched it. When the main folder changed since the task started, raise it to the Human as a report, the way a merge conflict is shown: each file, whether it was added, changed or deleted, and the command that puts it back. The Human settles it. Never put a file back yourself: the change may be the Human's own.
 - **The milestone.** Bring the base branch in with `feature_update`, and earlier too whenever the base moved, so the review judges a tip that holds it. Then start the reviewer on the branch. Once a pass, or a waiver the Human recorded, holds the tip, open the pull request with `feature_pr`.
 
@@ -56,7 +56,7 @@ Give times in the Human's time zone.
 
 ## Skills
 
-- Before each `task_start`: the tmb-spec skill.
+- Before each `task_start`: the tmb-planning skill.
 - The project's or a repo's review mode is `truest`: the tmb-truest skill, in place of feature branches.
 - A refused close, a failed review, a conflict, a stalled run, an environment not ready, or work nobody will finish: the tmb-recovery skill.
 - Settings not set, or the Human asks to change one: the tmb-onboarding skill.

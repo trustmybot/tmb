@@ -53,7 +53,10 @@ export type RepoPolicies = Record<string, RepoPolicy>;
  * Human types is kept as typed.
  */
 export type RoleModel = { model: string; effort?: string };
-/** Each subagent role's own model by the role's name; a role left out runs on the session's. */
+/**
+ * Each subagent role's own model by the role's name, the session word for the session's model and
+ * effort; a role left out runs on its header's pair, or on the session's when its header names none.
+ */
 export type RoleModels = Record<string, RoleModel>;
 
 export type SettingValues = {
@@ -374,7 +377,7 @@ export function settingLines(settings: Settings): string[] {
     if (name === "issue_sync" && value === null) return `${LABELS[name]}: ${DEFAULT_ISSUE_SYNC} (not set)`;
     if (name === "role_models") {
       const entries = Object.entries((value ?? {}) as RoleModels);
-      return `${LABELS[name]}: ${entries.length === 0 ? "each role on the session's model" : entries.map(([role, pair]) => `${role} ${roleModelText(pair)}`).join(", ")}${value === null ? " (not set)" : ""}`;
+      return `${LABELS[name]}: ${entries.length === 0 ? "each role on its own default" : entries.map(([role, pair]) => `${role} ${roleModelText(pair)}`).join(", ")}${value === null ? " (not set)" : ""}`;
     }
     const shown =
       value === null ? "(not set)" : Array.isArray(value) ? (value.length === 0 ? "(none)" : value.map((check) => JSON.stringify(check)).join(", ")) : value;

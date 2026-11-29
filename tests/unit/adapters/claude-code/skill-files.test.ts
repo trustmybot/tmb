@@ -267,7 +267,7 @@ describe("adapter setup, doctor and remove with skills", () => {
   test("setup writes tmb's skills and says so, a second setup changes nothing, doctor finds no gap, and remove deletes them", () => {
     const human = writeHumanSkill("helper", "---\nname: helper\ndescription: mine\n---\n\nHelp.\n");
     const first = adapter.setup(project, BINARY);
-    expect(SKILLS.map((skill) => skill.name)).toEqual(["tmb-spec", "tmb-truest", "tmb-recovery", "tmb-code-graph-knowledge", "tmb-feedback", "tmb-onboarding"]);
+    expect(SKILLS.map((skill) => skill.name)).toEqual(["tmb-planning", "tmb-docs", "tmb-truest", "tmb-recovery", "tmb-code-graph-knowledge", "tmb-feedback", "tmb-onboarding", "tmb-programming"]);
     for (const skill of SKILLS) {
       expect(first).toContain(`Wrote the ${skill.name} skill to ${path.join(".claude", "skills", skill.name, "SKILL.md")}.`);
       expect(readFileSync(skillFiles.filePath(project, skill.name), "utf8")).toBe(skillFileText(skill));
@@ -287,18 +287,36 @@ describe("adapter setup, doctor and remove with skills", () => {
     const agents = readdirSync(path.dirname(roleFiles.filePath(project, "worker"))).sort();
     expect(agents).toEqual(SUBAGENT_ROLES.map((role) => `${role.name}.md`).sort());
     for (const role of SUBAGENT_ROLES) {
-      const file = parseRoleFolder(role.name, readFileSync(path.join(REPO_ROOT, "roles", role.name, "ROLE.md"), "utf8"), { description: true });
+      const file = parseRoleFolder(role.name, readFileSync(path.join(REPO_ROOT, "prompts", "roles", role.name, "ROLE.md"), "utf8"), { subagent: true });
       const fromDisk = { ...role, description: file.description!, prompt: withRules(file.body) };
       expect(readFileSync(roleFiles.filePath(project, role.name), "utf8")).toBe(roleFileText(fromDisk, { hostWorktree: false }));
     }
     expect(readdirSync(skillFiles.dir(project)).sort()).toEqual(SKILLS.map((skill) => skill.name).sort());
     for (const skill of SKILLS) {
-      const folder = path.join(REPO_ROOT, "skills", skill.name);
+      const folder = path.join(REPO_ROOT, "prompts", "skills", skill.name);
       expect(readdirSync(folder)).toEqual(["SKILL.md"]);
       const fromDisk = skillOf(parseSkillFolder(skill.name, readFileSync(path.join(folder, "SKILL.md"), "utf8")));
       expect(readdirSync(path.dirname(skillFiles.filePath(project, skill.name)))).toEqual(["SKILL.md"]);
       expect(readFileSync(skillFiles.filePath(project, skill.name), "utf8")).toBe(skillFileText(fromDisk));
     }
+  });
+
+  test("setup over an earlier build's tmb-spec skill removes tmb's folder, writes tmb-planning, and never removes a tmb-spec folder the Human made", () => {
+    const old: Skill = { name: "tmb-spec", description: "An earlier build's skill", prompt: "Write the spec." };
+    skillFiles.write(project, [old]);
+    const oldFolder = path.dirname(skillFiles.filePath(project, "tmb-spec"));
+    expect(existsSync(oldFolder)).toBe(true);
+
+    const lines = adapter.setup(project, BINARY);
+    expect(existsSync(oldFolder)).toBe(false);
+    expect(lines.join("\n")).toContain("tmb-spec");
+    expect(readdirSync(skillFiles.dir(project)).sort()).toEqual(SKILLS.map((skill) => skill.name).sort());
+    expect(readdirSync(skillFiles.dir(project))).toContain("tmb-planning");
+
+    const human = writeHumanSkill("tmb-spec", "---\nname: tmb-spec\ndescription: mine\n---\n\nThe Human's own spec skill.\n");
+    adapter.setup(project, BINARY);
+    expect(readFileSync(human, "utf8")).toBe("---\nname: tmb-spec\ndescription: mine\n---\n\nThe Human's own spec skill.\n");
+    expect(readdirSync(skillFiles.dir(project))).toContain("tmb-planning");
   });
 
   test("remove leaves no .claude folder when only tmb's files were in it", () => {

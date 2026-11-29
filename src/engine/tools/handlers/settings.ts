@@ -114,7 +114,7 @@ export const settingsSetSchema: InputSchema = {
       type: "object",
       description:
         "Only the Human's answer: the model and effort each subagent role runs on, by role (worker, reviewer or a role the project created), with the names the host uses. " +
-        "Replaces the stored pairs; a role left out runs on the session's model. onboard_questions offers the host's choices.",
+        "Replaces the stored pairs; a role left out runs on the model and effort its role header names. onboard_questions offers the host's choices.",
       additionalProperties: {
         type: "object",
         properties: { model: { type: "string", pattern: NOT_BLANK }, effort: { type: "string", pattern: NOT_BLANK } },

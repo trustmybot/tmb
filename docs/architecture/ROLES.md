@@ -1,6 +1,6 @@
 # Agent roles
 
-What each tmb role is for, what it may and may not do, and why the roles are split this way. Each role's prompt sits in its own folder in `roles/`, as the folder's `ROLE.md`, written once in a host-neutral form. What goes in a role file and what goes in a skill instead is in [PROMPT_FILES.md](../prompt-engineering/PROMPT_FILES.md), and how a prompt is worded and graded in [JUDGMENT_LAYER.md](../prompt-engineering/JUDGMENT_LAYER.md). The engine's role checks sit in the code. Ask the code graph for either.
+What each tmb role is for, what it may and may not do, and why the roles are split this way. Each role's prompt sits in its own folder in `prompts/roles/`, as the folder's `ROLE.md`, written once in a host-neutral form. What goes in a role file and what goes in a skill instead is in [PROMPT_FILES.md](../prompt-engineering/PROMPT_FILES.md), and how a prompt is written and graded in [the prompt guide](../prompt-engineering/PROMPT_ENGINEERING.md). The engine's role checks sit in the code. Ask the code graph for either.
 
 ```mermaid
 flowchart LR

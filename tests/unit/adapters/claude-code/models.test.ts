@@ -11,7 +11,7 @@ import { ASK_TOOL, MODELS } from "../../../../src/adapters/claude-code/host.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import { START_ON_ANOTHER_MODEL } from "../../../../src/adapters/claude-code/models.ts";
 import { onboardAnswer, onboardQuestions } from "../../../../src/engine/tools/handlers/index.ts";
-import { openProjectStore, readSettings, subagentRolesOf, writeSetting } from "../../../../src/engine/index.ts";
+import { openProjectStore, readSettings, SUBAGENT_ROLES, subagentRolesOf, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -108,13 +108,14 @@ describe("the session's questions on Claude Code", () => {
       if (question.header === "Review model") answers[question.question] = "Same as this session";
     }
     onboardAnswer(store, PLANNER, { answers }, context());
-    expect(readSettings(store).role_models).toEqual({ worker: { model: "opus", effort: "medium" } });
+    expect(readSettings(store).role_models).toEqual({ worker: { model: "opus", effort: "medium" }, reviewer: { model: "session" } });
     adapter.writeRoles(project, subagentRolesOf(store));
     const worker = readFileSync(path.join(project, ".claude", "agents", "worker.md"), "utf8");
     const reviewer = readFileSync(path.join(project, ".claude", "agents", "reviewer.md"), "utf8");
     expect(worker).toContain('model: "opus"');
     expect(worker).toContain('effort: "medium"');
-    expect(reviewer).not.toContain("model:");
-    expect(reviewer).not.toContain("effort:");
+    // "Same as this session" runs the reviewer on the session's model and effort, whatever its header names.
+    expect(reviewer).toContain('model: "inherit"');
+    expect(reviewer).not.toMatch(/^effort:/m);
   });
 });

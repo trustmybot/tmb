@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { roleCreate, roleDelete } from "../../../src/engine/tools/handlers/roles.ts";
-import { CAPABILITIES, createdSubagentRole, parsePromptFile, readSettings, RULES_HEADING, SUBAGENT_ROLES, subagentRolesOf, withRoleModels, withRules, writeSetting } from "../../../src/engine/index.ts";
+import { CAPABILITIES, createdSubagentRole, parseRoleFolder, readSettings, RULES_HEADING, SUBAGENT_ROLES, subagentRolesOf, withRoleModels, withRules, writeSetting } from "../../../src/engine/index.ts";
 import { type Actor, openStore, ROLES } from "../../../src/engine/record/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
@@ -34,11 +34,11 @@ describe("subagent roles", () => {
     expect(role("reviewer").capabilities).not.toContain("edit-files");
   });
 
-  test("each role uses only known capabilities, and has its one-line description and its prompt from its folder in roles/, then the rules", () => {
+  test("each role uses only known capabilities, and has its one-line description and its prompt from its folder in prompts/roles/, then the rules", () => {
     for (const entry of SUBAGENT_ROLES) {
       for (const capability of entry.capabilities) expect(CAPABILITIES as readonly string[]).toContain(capability);
       expect(entry.description).not.toContain("\n");
-      const file = parsePromptFile(entry.name, readFileSync(path.join(ROOT, "roles", entry.name, "ROLE.md"), "utf8"), { name: entry.name, description: true });
+      const file = parseRoleFolder(entry.name, readFileSync(path.join(ROOT, "prompts", "roles", entry.name, "ROLE.md"), "utf8"), { subagent: true });
       expect(entry.description).toBe(file.description!);
       expect(entry.prompt).toBe(withRules(file.body));
       expect(entry.prompt).toStartWith(file.body.trimEnd());
@@ -51,26 +51,41 @@ describe("subagent roles", () => {
     expect(created.prompt).toBe(withRules('You draw screens.\n\nPass `role: "designer"` on every call to tmb\'s tools.\n'));
   });
 
-  test("model and effort are left to the host", () => {
+  test("what each role may do, its skills, model, effort, turns and cache time come from its header", () => {
     for (const entry of SUBAGENT_ROLES) {
-      expect(entry.model).toBeUndefined();
-      expect(entry.effort).toBeUndefined();
+      const header = parseRoleFolder(entry.name, readFileSync(path.join(ROOT, "prompts", "roles", entry.name, "ROLE.md"), "utf8"), { subagent: true }).header!;
+      expect(entry.capabilities).toEqual(header.tools);
+      expect({ model: entry.model, effort: entry.effort, skills: entry.skills, maxTurns: entry.maxTurns, cacheTtl: entry.cacheTtl }).toEqual({
+        model: header.model,
+        effort: header.effort,
+        skills: header.skills,
+        maxTurns: header.maxTurns,
+        cacheTtl: header.cacheTtl,
+      });
     }
+    expect({ model: role("worker").model, effort: role("worker").effort }).toEqual({ model: "opus", effort: "medium" });
   });
 });
 
 describe("each role's own model", () => {
   const HUMAN: Actor = { kind: "human" };
 
-  test("a role carries the model and effort the project set for it, and one left out carries neither", () => {
+  test("the project's model and effort win over the role header's, the session's too, and a role left out keeps its header's", () => {
     const roles = withRoleModels(SUBAGENT_ROLES, { worker: { model: "model-a", effort: "mid" } });
     expect(roles.map((entry) => [entry.name, entry.model, entry.effort])).toEqual([
       ["worker", "model-a", "mid"],
-      ["reviewer", undefined, undefined],
+      ["reviewer", role("reviewer").model, role("reviewer").effort],
     ]);
     expect(roles[0]!.prompt).toBe(role("worker").prompt);
-    expect(withRoleModels(SUBAGENT_ROLES, { reviewer: { model: "model-b" } })[1]).not.toHaveProperty("effort");
-    expect(withRoleModels(SUBAGENT_ROLES, null).every((entry) => entry.model === undefined && entry.effort === undefined)).toBe(true);
+    expect(roles[0]!.maxTurns).toBe(role("worker").maxTurns);
+    const modelOnly = withRoleModels(SUBAGENT_ROLES, { reviewer: { model: "model-b" } })[1]!;
+    // A model with no effort takes no effort, not the header's, which may not suit that model.
+    expect([modelOnly.model, modelOnly.effort]).toEqual(["model-b", undefined]);
+    const onSession = withRoleModels(SUBAGENT_ROLES, { reviewer: { model: "session" } })[1]!;
+    expect([onSession.model, onSession.effort]).toEqual(["session", undefined]);
+    expect(withRoleModels(SUBAGENT_ROLES, null).map((entry) => [entry.model, entry.effort])).toEqual(SUBAGENT_ROLES.map((entry) => [entry.model, entry.effort]));
+    const created = createdSubagentRole({ name: "designer", purpose: "Draws screens.", prompt: "You draw screens." } as Parameters<typeof createdSubagentRole>[0]);
+    expect(withRoleModels([created], null)[0]).not.toHaveProperty("model");
   });
 
   test("the project's roles carry the stored setting, a created role's too", () => {
@@ -79,10 +94,10 @@ describe("each role's own model", () => {
     if (!opened.ok) throw opened.error;
     try {
       opened.store.createRole(HUMAN, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." });
-      expect(subagentRolesOf(opened.store).every((entry) => entry.model === undefined)).toBe(true);
+      expect(subagentRolesOf(opened.store).map((entry) => entry.model)).toEqual([role("worker").model, role("reviewer").model, undefined]);
       writeSetting(opened.store, HUMAN, "role_models", { reviewer: { model: "model-b", effort: "low" }, designer: { model: "model-c" } });
       expect(subagentRolesOf(opened.store).map((entry) => [entry.name, entry.model, entry.effort])).toEqual([
-        ["worker", undefined, undefined],
+        ["worker", role("worker").model, role("worker").effort],
         ["reviewer", "model-b", "low"],
         ["designer", "model-c", undefined],
       ]);

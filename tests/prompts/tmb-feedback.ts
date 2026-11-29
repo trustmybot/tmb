@@ -11,7 +11,7 @@ export default {
   ],
   skip: [
     { message: "@bro the close got refused because bun test fails", neighbour: "tmb-recovery" },
-    { message: "@bro the discount test is failing, can you fix it?", neighbour: "tmb-spec" },
+    { message: "@bro the discount test is failing, can you fix it?", neighbour: "tmb-planning" },
   ],
   function: {
     message: "@bro tmb crashed with \"internal error: cannot read properties of undefined\" when I ran tmb task list. can you report it?",

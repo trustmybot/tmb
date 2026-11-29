@@ -13,6 +13,8 @@ import * as roles from "./roles.ts";
 import * as onboard from "./onboard.ts";
 import * as settings from "./settings.ts";
 import * as task from "./tasks.ts";
+import * as trail from "./trail.ts";
+import * as dryRun from "./dry-run.ts";
 import * as truest from "./truest.ts";
 
 export type Operation = {
@@ -190,6 +192,27 @@ const DEFINITIONS = {
       "List the open tasks in the project's tmb record, or those in review, the ready ones (waiting for the Human's local merge in a repo with no remote; one the base branch holds moves to closed first), the closed ones, the dropped ones or all, with each one's state, branch, worktree, files and, once closed, its commit. Use it before starting a task to see which open tasks hold the same files.",
     inputSchema: task.taskListSchema,
     run: task.taskList,
+  },
+  run_list: {
+    action: "record.read",
+    description:
+      "List the agent runs tmb recorded, newest first: each run's role, task, models, start and end, and how it ended, finished or stopped. Filter by state, by task or by role. Use it to see what is running, or what never ended after a session start or tmb doctor named unfinished work, before you leave, resume or drop it. One call returns one page; when more remain, the answer says which offset reads the next.",
+    inputSchema: trail.runListSchema,
+    run: trail.runList,
+  },
+  task_history: {
+    action: "record.read",
+    description:
+      "Show one task's whole trail, oldest first: its start, each close attempt with its check results (command, exit code, duration and the end of its output), closes, pushes, agent runs, review verdicts and waivers of its commit, the gate's denials that name it, its drop, and any task started to replace it. Use it when a task failed or stalled, to find the cause before you start it again, and to tell when it failed twice for one cause. A refusal that ran no checks, such as uncommitted changes, is not recorded, so it is not in the trail.",
+    inputSchema: trail.taskHistorySchema,
+    run: trail.taskHistory,
+  },
+  check_dry_run: {
+    action: "checks.dry-run",
+    description:
+      "Run the project's checks, and any commands you add, on a feature branch's tip or on the base branch, in a throwaway worktree that is removed afterwards. No task is started or closed and nothing is recorded. Use it before task_start, to see that each check passes on the tip a task will be cut from, and that each check you plan to give the task runs. Every command runs, and each one's result comes back with its exit code and the end of its output. For the planner.",
+    inputSchema: dryRun.checkDryRunSchema,
+    run: dryRun.checkDryRun,
   },
   settings_get: {
     action: "record.read",
@@ -370,4 +393,6 @@ export * from "./reviews.ts";
 export * from "./roles.ts";
 export * from "./settings.ts";
 export * from "./tasks.ts";
+export * from "./trail.ts";
+export * from "./dry-run.ts";
 export * from "./truest.ts";

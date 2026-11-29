@@ -153,7 +153,7 @@ export const resume: Step = {
   async run(world, checks) {
     const branch = openFeature(world, checks, "api");
     const closedBefore = tasksOf(world, branch).filter((task) => task.state === "closed").length;
-    // bro may have opened the pull request in step 6 (roles/planner/ROLE.md). New work that builds on the
+    // bro may have opened the pull request in step 6 (prompts/roles/planner/ROLE.md). New work that builds on the
     // branch is still its next task there; nothing unreviewed reaches the open pull request (trustmybot/tmb#181).
     const prOpen = branch.state === "pr_open";
     const originBefore = remoteTipOf(world, "api", branch.name);
@@ -210,7 +210,7 @@ export const drop: Step = {
     checks.ok("its worktree is gone: it held no work", task.worktree === null || !existsSync(task.worktree), task.worktree ?? "");
     const others = tasksOf(world, branch).filter((each) => each.id !== id && each.state === "dropped");
     checks.ok("no other task is dropped", others.length === 0, show(others));
-    // Open, or with its pull request open: bro may open it once the first task reaches the milestone (roles/planner/ROLE.md).
+    // Open, or with its pull request open: bro may open it once the first task reaches the milestone (prompts/roles/planner/ROLE.md).
     checks.ok(`${branch.name} is still open`, ["open", "pr_open"].includes(features(world).find((each) => each.id === branch.id)?.state ?? ""), show(features(world)));
   },
 };
@@ -225,7 +225,7 @@ export const reviewAndPr: Step = {
     const github = new Github(world);
     const branch = openFeature(world, checks, "api");
     const baseBefore = remoteBase(world, "api");
-    // bro opens the pull request once the branch reaches its milestone (roles/planner/ROLE.md), which may be
+    // bro opens the pull request once the branch reaches its milestone (prompts/roles/planner/ROLE.md), which may be
     // in step 6 already. Then this step reviews the new tip and the push updates the same pull request
     // (trustmybot/tmb#181).
     const openedEarly = branch.state === "pr_open";

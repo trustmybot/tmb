@@ -231,10 +231,10 @@ describe("empty settings", () => {
     expect(onboarding.description).toContain("the project's settings are not set");
     // The skill's meaning, not its wording: what the planner applies, what it shows, and what stays the Human's.
     expect(onboarding.prompt).toContain("`recommended`");
-    expect(onboarding.prompt).toContain("Apply them with `settings_set`");
+    expect(onboarding.prompt).toContain("Call `settings_set` with your values");
     expect(onboarding.prompt).toContain("Show the Human what you applied");
     expect(onboarding.prompt).toContain("`tmb onboard` changes the settings at any time");
-    expect(onboarding.prompt).toContain("In an unattended run, name each value you applied");
+    expect(onboarding.prompt).toContain("In an unattended run, name each value");
     expect(onboarding.prompt).toContain("store their answers with `onboard_answer`");
     expect(onboarding.prompt).toContain("Leave both unset");
     expect(onboarding.prompt).toContain("`task_start` is refused until the Human runs `tmb onboard`");

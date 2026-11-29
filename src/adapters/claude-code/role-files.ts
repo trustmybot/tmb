@@ -3,9 +3,9 @@
 // it did not write.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { CAPABILITIES, type Capability, inGitWorkTree, type SubagentRole } from "../../engine/index.ts";
+import { CAPABILITIES, type Capability, inGitWorkTree, SESSION_MODEL, type SubagentRole } from "../../engine/index.ts";
 import { MarkedFiles } from "../common/marked-files.ts";
-import { FILES, MARKERS } from "./host.ts";
+import { CACHE_TTLS, FILES, MARKERS, MODELS } from "./host.ts";
 
 const ROLE_FILE_EXTENSION = ".md";
 
@@ -38,9 +38,21 @@ export function isTmbFile(file: string): boolean {
 export type RoleFileOptions = { readonly hostWorktree: boolean };
 
 /**
+ * What of the role the agent file leaves out because Claude Code does not take it, one line each.
+ * Claude Code reads every field of a role's header (code.claude.com/docs/en/sub-agents); a cache time
+ * it does not offer is the one value it cannot take.
+ */
+export function roleFileLimits(role: SubagentRole): string[] {
+  if (role.cacheTtl === undefined || CACHE_TTLS.includes(role.cacheTtl)) return [];
+  return [`The ${role.name} role's cache time ${role.cacheTtl} is not written: Claude Code takes ${CACHE_TTLS.join(" or ")}, so it keeps its own.`];
+}
+
+/**
  * The role as a Claude Code agent file. Values are JSON strings, which YAML reads as quoted
  * scalars; the deny list is one comma-separated string, the form Claude Code documents, and
- * a role that lacks no capability has none.
+ * a role that lacks no capability has none. Skills are a JSON list, which YAML reads as a list,
+ * and the cache time sits in the `experimental` map, as Claude Code documents. A role on the
+ * session's model gets `inherit` and no effort, so it runs on the session's model and effort.
  */
 export function roleFileText(role: SubagentRole, options: RoleFileOptions = { hostWorktree: true }): string {
   const lines = ["---", MARKERS.current, `name: ${JSON.stringify(role.name)}`, `description: ${JSON.stringify(role.description)}`];
@@ -49,8 +61,12 @@ export function roleFileText(role: SubagentRole, options: RoleFileOptions = { ho
   // Claude Code makes the worktree the role's working folder and keeps its edits there; tmb adopts it as the task's.
   // Where it cannot make one, the start would fail, so the role starts without and works in the worktree tmb cut.
   if (role.ownWorktree && options.hostWorktree) lines.push(`isolation: "worktree"`);
-  if (role.model) lines.push(`model: ${JSON.stringify(role.model)}`);
-  if (role.effort) lines.push(`effort: ${JSON.stringify(role.effort)}`);
+  const onSession = role.model === SESSION_MODEL;
+  if (role.model) lines.push(`model: ${JSON.stringify(onSession ? MODELS.inherit : role.model)}`);
+  if (role.effort && !onSession) lines.push(`effort: ${JSON.stringify(role.effort)}`);
+  if (role.skills !== undefined && role.skills.length > 0) lines.push(`skills: ${JSON.stringify(role.skills)}`);
+  if (role.maxTurns !== undefined) lines.push(`maxTurns: ${role.maxTurns}`);
+  if (role.cacheTtl !== undefined && CACHE_TTLS.includes(role.cacheTtl)) lines.push("experimental:", `  cacheTtl: ${JSON.stringify(role.cacheTtl)}`);
   lines.push("---", "", role.prompt.trimEnd(), "");
   return lines.join("\n");
 }
@@ -72,6 +88,11 @@ export class RoleFiles extends MarkedFiles<SubagentRole> {
   /** Whether Claude Code can make a role's worktree in the project, as its agent files are written for. */
   options(projectDir: string): RoleFileOptions {
     return { hostWorktree: inGitWorkTree(projectDir) };
+  }
+
+  /** Writes the roles as setup does, then says what of each role Claude Code could not take. */
+  override setUp(projectDir: string, roles: readonly SubagentRole[]): string[] {
+    return [...super.setUp(projectDir, roles), ...roles.flatMap(roleFileLimits)];
   }
 
   protected override textOf(projectDir: string): (role: SubagentRole) => string {

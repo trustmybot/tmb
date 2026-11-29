@@ -99,6 +99,10 @@ export class SettingChangeRepository {
   }
 }
 
+function toGuardDecision(row: GuardDecisionRow): GuardDecision {
+  return { id: row.id, event: row.event, decision: row.decision, reason: row.reason, createdBy: actorOf(row.created_by), createdAt: row.created_at };
+}
+
 /** Freezes, feedback reports, imports and guard decisions: entries kept for the trail. */
 export class AuditRepository {
   constructor(private readonly log: EventLog) {}
@@ -154,14 +158,15 @@ export class AuditRepository {
   /** Every guard decision, oldest first. */
   listGuardDecisions(): GuardDecision[] {
     const rows = this.log.db.query("SELECT * FROM guard_decisions ORDER BY id").all() as GuardDecisionRow[];
-    return rows.map((row) => ({
-      id: row.id,
-      event: row.event,
-      decision: row.decision,
-      reason: row.reason,
-      createdBy: actorOf(row.created_by),
-      createdAt: row.created_at,
-    }));
+    return rows.map(toGuardDecision);
+  }
+
+  /** The gate's denials whose event names `taskId`, in any case, oldest first: a start prompt or a folder that names the task. */
+  guardDenialsNaming(taskId: string): GuardDecision[] {
+    const rows = this.log.db
+      .query("SELECT * FROM guard_decisions WHERE decision = 'deny' AND instr(upper(event), ?) > 0 ORDER BY id")
+      .all(taskId.toUpperCase()) as GuardDecisionRow[];
+    return rows.map(toGuardDecision);
   }
 }
 

@@ -1,0 +1,298 @@
+// The record-read tools and the checks' dry run: run_list, task_history and check_dry_run. Each
+// reads the record through its repositories, and the dry run leaves no worktree and no record
+// behind. Runs against a real git repository.
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { featureStart, HandlerError, issueCreate, OPERATIONS, taskClose, taskDrop, taskStart } from "../../../src/engine/tools/handlers/index.ts";
+import { checkDryRun, type CheckDryRunResult } from "../../../src/engine/tools/handlers/dry-run.ts";
+import { runList, taskHistory, type TrailEntry } from "../../../src/engine/tools/handlers/trail.ts";
+import { openProjectStore, writeSetting } from "../../../src/engine/index.ts";
+import { unfinishedWork } from "../../../src/cli/commands/doctor/project.ts";
+import type { Actor, Store } from "../../../src/engine/record/index.ts";
+import { git } from "../../lib/git.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const HUMAN: Actor = { kind: "human" };
+const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };
+const WORKER: Actor = { kind: "agent", role: "worker", host: "host-a" };
+const REVIEWER: Actor = { kind: "agent", role: "reviewer", host: "host-a" };
+const FEATURE = "feat/goal";
+const UNKNOWN_ID = "01KA0000000000000000000000";
+
+let project: string;
+let store: Store;
+let issueId: string;
+
+beforeEach(() => {
+  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-trail-")));
+  git(project, "init", "-q", "-b", "main");
+  git(project, "config", "user.name", "t");
+  git(project, "config", "user.email", "t@example.com");
+  writeFileSync(path.join(project, ".gitignore"), ".tmb/\ndeps/\n");
+  writeFileSync(path.join(project, "README.md"), "hello\n");
+  git(project, "add", ".");
+  git(project, "commit", "-q", "-m", "first");
+  const opened = openProjectStore(project, { create: true });
+  if (!opened.ok) throw opened.error;
+  store = opened.store;
+  writeSetting(store, HUMAN, "base_branch", "main");
+  writeSetting(store, HUMAN, "checks", ["echo project check"]);
+  writeSetting(store, HUMAN, "review_mode", "agile");
+  featureStart(store, HUMAN, { name: FEATURE }, context());
+  issueId = issueCreate(store, HUMAN, { title: "The goal" }).id;
+});
+
+afterEach(() => {
+  store.close();
+  rmSync(project, { recursive: true, force: true });
+});
+
+const context = () => ({ projectDir: project });
+
+function spec(fields: Record<string, unknown> = {}) {
+  return { issue_id: issueId, kind: "code", intent: "Add the feature", files: ["src/a"], criteria: ["SC1: it works"], ...fields };
+}
+
+async function refusal(call: () => unknown): Promise<HandlerError> {
+  try {
+    await call();
+  } catch (error) {
+    if (error instanceof HandlerError) return error;
+    throw error;
+  }
+  throw new Error("expected a HandlerError, but the call succeeded");
+}
+
+function commitWork(worktree: string): string {
+  mkdirSync(path.join(worktree, "src/a"), { recursive: true });
+  writeFileSync(path.join(worktree, "src/a/work.ts"), "export const work = 1;\n");
+  git(worktree, "add", ".");
+  git(worktree, "commit", "-q", "-m", "work");
+  return git(worktree, "rev-parse", "HEAD");
+}
+
+/** The worktrees git lists beside the main folder. */
+function extraWorktrees(): string[] {
+  return git(project, "worktree", "list", "--porcelain")
+    .split("\n")
+    .filter((line) => line.startsWith("worktree "))
+    .map((line) => line.slice("worktree ".length))
+    .filter((dir) => realpathSync(dir) !== project);
+}
+
+function dryRunFolders(): string[] {
+  const dir = path.join(project, ".tmb", "worktrees");
+  return existsSync(dir) ? readdirSync(dir).filter((name) => name.startsWith("dry-run-")) : [];
+}
+
+describe("run_list", () => {
+  test("an empty record lists no runs", () => {
+    expect(runList(store, PLANNER, {})).toEqual({ runs: [], total: 0 });
+    expect(runList(store, PLANNER, { state: "stale" })).toEqual({ runs: [], total: 0 });
+  });
+
+  test("filters by state, task and role, newest first", () => {
+    const open = taskStart(store, PLANNER, spec(), context());
+    const other = taskStart(store, PLANNER, spec(), context());
+    const ended = store.appendRun(WORKER, { taskId: open.id, role: "worker" });
+    store.endRun(WORKER, ended, { outcome: "stopped", cost: [{ model: "model-x", inputTokens: 1, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 }] });
+    const running = store.appendRun(WORKER, { taskId: open.id, role: "worker" });
+    const reviewer = store.appendRun(REVIEWER, { role: "reviewer" });
+    const onDropped = store.appendRun(WORKER, { taskId: other.id, role: "worker" });
+    taskDrop(store, PLANNER, { id: other.id, reason: "not needed" }, context());
+
+    const all = runList(store, PLANNER, {});
+    expect(all.total).toBe(4);
+    expect(all.runs.map((run) => run.id)).toEqual([onDropped, reviewer, running, ended]);
+    expect(all.runs.at(-1)).toMatchObject({ role: "worker", taskId: open.id, host: "host-a", models: ["model-x"], outcome: "stopped" });
+
+    expect(runList(store, PLANNER, { state: "ended" }).runs.map((run) => run.id)).toEqual([ended]);
+    // Running: no end, and nothing says it is over; a run on a dropped task is not.
+    expect(runList(store, PLANNER, { state: "running" }).runs.map((run) => run.id)).toEqual([reviewer, running]);
+    expect(runList(store, PLANNER, { state: "stale" }).runs.map((run) => run.id)).toEqual([onDropped, reviewer, running]);
+    expect(runList(store, PLANNER, { task_id: open.id }).runs.map((run) => run.id)).toEqual([running, ended]);
+    expect(runList(store, PLANNER, { run_role: "reviewer" }).runs.map((run) => run.id)).toEqual([reviewer]);
+    expect(runList(store, PLANNER, { task_id: open.id, state: "stale" }).runs.map((run) => run.id)).toEqual([running]);
+  });
+
+  test("the stale filter lists exactly the runs session start and tmb doctor name as never ended", () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+    const a = store.appendRun(WORKER, { taskId: started.id, role: "worker" });
+    store.appendRun(REVIEWER, { role: "reviewer" });
+    store.endRun(WORKER, a, { outcome: "finished" });
+    store.appendRun(WORKER, { taskId: started.id, role: "worker" });
+
+    const stale = runList(store, PLANNER, { state: "stale" }).runs.map((run) => run.id).sort();
+    expect(stale).toEqual(store.unendedRuns().map((run) => run.id).sort());
+    const named = unfinishedWork(store).filter((line) => line.startsWith("run "));
+    expect(named.length).toBe(stale.length);
+    for (const id of stale) expect(named.some((line) => line.includes(id))).toBe(true);
+  });
+
+  test("pages like issue_list", () => {
+    for (let i = 0; i < 5; i += 1) store.appendRun(REVIEWER, { role: "reviewer" });
+    const first = runList(store, PLANNER, { limit: 2 });
+    expect(first.runs.length).toBe(2);
+    expect(first).toMatchObject({ total: 5, nextOffset: 2 });
+    expect(first.more).toContain("offset 2");
+    const last = runList(store, PLANNER, { limit: 2, offset: 4 });
+    expect(last.runs.length).toBe(1);
+    expect(last.more).toBeUndefined();
+  });
+
+  test("refuses an unknown task and a malformed filter", async () => {
+    expect((await refusal(() => runList(store, PLANNER, { task_id: UNKNOWN_ID }))).code).toBe("not_found");
+    expect((await refusal(() => runList(store, PLANNER, { state: "sleeping" }))).code).toBe("invalid_input");
+  });
+
+  test("every role reads it", () => {
+    for (const actor of [PLANNER, WORKER, REVIEWER]) expect(OPERATIONS.run_list.run(store, actor, {})).toEqual({ runs: [], total: 0 });
+  });
+});
+
+describe("task_history", () => {
+  test("refuses an unknown task", async () => {
+    const refused = await refusal(() => taskHistory(store, PLANNER, { id: UNKNOWN_ID }));
+    expect(refused.code).toBe("not_found");
+  });
+
+  test("a task with nothing done holds its start alone", () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+    const history = taskHistory(store, PLANNER, { id: started.id });
+    expect(history).toMatchObject({ id: started.id, state: "open" });
+    expect(history.trail.map((entry) => entry.what)).toEqual(["start", "change"]);
+    expect((history.trail[0] as { detail: Record<string, unknown> }).detail.spec).toBeUndefined();
+  });
+
+  test("holds the start, failed and passed close attempts with their output, the close, push, runs, reviews, denials and replacement, oldest first", async () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+    const run = store.appendRun(WORKER, { taskId: started.id, role: "worker" });
+    store.appendGuardDecision(WORKER, {
+      event: JSON.stringify({ type: "before-agent-start", role: "worker", action: `task_id=${started.id.toLowerCase()}` }),
+      decision: "deny",
+      reason: "the worktree is missing",
+    });
+    store.appendGuardDecision(WORKER, { event: JSON.stringify({ type: "before-agent-start", role: "worker", action: `task_id=${started.id}` }), decision: "allow", reason: "ok" });
+    store.appendGuardDecision(WORKER, { event: JSON.stringify({ type: "before-agent-start", role: "worker", action: `task_id=${UNKNOWN_ID}` }), decision: "deny", reason: "other" });
+    commitWork(started.worktree);
+
+    writeSetting(store, HUMAN, "checks", ["echo it broke here && exit 3"]);
+    const refused = await refusal(() => taskClose(store, WORKER, { id: started.id }, context()));
+    expect(refused.message).toContain("exited 3");
+    writeSetting(store, HUMAN, "checks", ["echo project check"]);
+    await taskClose(store, WORKER, { id: started.id }, context());
+    store.endRun(WORKER, run, { outcome: "finished" });
+    store.appendReview(REVIEWER, { target: { kind: "commit", ref: started.id }, verdict: "pass", commitSha: "abc" });
+
+    const history = taskHistory(store, WORKER, { id: started.id });
+    const kinds = history.trail.map((entry) => entry.what);
+    expect(kinds[0]).toBe("start");
+    for (const kind of ["run", "gate_denial", "check_run", "close", "push", "review"] as const) expect(kinds).toContain(kind);
+    expect(kinds.filter((kind) => kind === "gate_denial").length).toBe(1);
+    const ats = history.trail.map((entry) => entry.at);
+    expect([...ats].sort()).toEqual(ats);
+
+    const checks = history.trail.filter((entry): entry is Extract<TrailEntry, { what: "check_run" }> => entry.what === "check_run");
+    expect(checks.map((check) => check.result)).toEqual(["failed", "passed"]);
+    expect(checks[0]!.refusal).toBe("`echo it broke here && exit 3` exited 3");
+    expect(checks[0]!.commands[0]).toMatchObject({ command: "echo it broke here && exit 3", status: "failed", exitCode: 3 });
+    expect(checks[0]!.commands[0]!.outputTail).toContain("it broke here");
+    expect(typeof checks[0]!.commands[0]!.durationMs).toBe("number");
+    expect(checks[1]!.refusal).toBeNull();
+    expect(kinds.indexOf("check_run")).toBeLessThan(kinds.indexOf("close"));
+  });
+
+  test("holds the drop with its reason and the task started to replace it", () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+    taskDrop(store, PLANNER, { id: started.id, reason: "the approach is wrong" }, context());
+    const replacement = taskStart(store, PLANNER, spec({ replaces: started.id }), context());
+
+    const trail = taskHistory(store, REVIEWER, { id: started.id }).trail;
+    const drop = trail.find((entry) => entry.what === "drop") as { detail: Record<string, unknown> };
+    expect(drop.detail).toEqual({ state: "dropped", drop_reason: "the approach is wrong" });
+    expect(trail.at(-1)).toMatchObject({ what: "replaced_by", task: replacement.id });
+  });
+});
+
+describe("check_dry_run", () => {
+  test("runs the project's checks and the given commands on the base branch, records nothing, and removes its worktree", async () => {
+    const tasksBefore = store.listTasks().length;
+    const eventsBefore = store.newestEventId();
+    const result: CheckDryRunResult = await checkDryRun(store, PLANNER, { commands: ["test -f README.md && echo found"] }, context());
+    expect(result.tip).toEqual({ feature: null, baseBranch: "main", commit: git(project, "rev-parse", "main") });
+    expect(result.passed).toBe(true);
+    expect(result.results.map((one) => [one.command, one.status, one.exitCode])).toEqual([
+      ["echo project check", "passed", 0],
+      ["test -f README.md && echo found", "passed", 0],
+    ]);
+    expect(result.results[1]!.outputTail).toContain("found");
+    expect(result.cleanupProblem).toBeUndefined();
+    expect(store.listTasks().length).toBe(tasksBefore);
+    expect(store.newestEventId()).toBe(eventsBefore);
+    expect(extraWorktrees()).toEqual([]);
+    expect(dryRunFolders()).toEqual([]);
+  });
+
+  test("checks a feature branch's tip, runs every command after a failure, and removes its worktree", async () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+    commitWork(started.worktree);
+    await taskClose(store, WORKER, { id: started.id }, context());
+    const tip = git(project, "rev-parse", FEATURE);
+
+    const result = await checkDryRun(store, PLANNER, { feature: FEATURE, commands: ["echo bad && exit 4", "test -f src/a/work.ts"] }, context());
+    expect(result.tip).toEqual({ feature: FEATURE, baseBranch: null, commit: tip });
+    expect(result.passed).toBe(false);
+    expect(result.results.map((one) => one.status)).toEqual(["passed", "failed", "passed"]);
+    expect(result.results[1]).toMatchObject({ exitCode: 4 });
+    expect(result.results[1]!.outputTail).toContain("bad");
+    expect(extraWorktrees().filter((dir) => dir.includes("dry-run-"))).toEqual([]);
+    expect(dryRunFolders()).toEqual([]);
+  });
+
+  test("links the shared folders into its worktree and leaves the main folder's copy whole", async () => {
+    mkdirSync(path.join(project, "deps"));
+    writeFileSync(path.join(project, "deps", "lib.txt"), "shared\n");
+    writeSetting(store, HUMAN, "shared_folders", ["deps"]);
+    const result = await checkDryRun(store, PLANNER, { commands: ["test -f deps/lib.txt"] }, context());
+    expect(result.passed).toBe(true);
+    expect(existsSync(path.join(project, "deps", "lib.txt"))).toBe(true);
+    expect(dryRunFolders()).toEqual([]);
+  });
+
+  test("removes its worktree when the run errors part way", async () => {
+    // The feature branch holds a file where the main folder holds a shared folder, so linking it fails.
+    const started = taskStart(store, PLANNER, spec({ files: ["deps"] }), context());
+    writeFileSync(path.join(started.worktree, "deps"), "a file\n");
+    git(started.worktree, "add", "-f", "deps");
+    git(started.worktree, "commit", "-q", "-m", "a file named deps");
+    await taskClose(store, WORKER, { id: started.id }, context());
+    mkdirSync(path.join(project, "deps", "inner"), { recursive: true });
+    writeSetting(store, HUMAN, "shared_folders", ["deps/inner"]);
+
+    await expect(checkDryRun(store, PLANNER, { feature: FEATURE }, context())).rejects.toThrow();
+    expect(extraWorktrees().filter((dir) => dir.includes("dry-run-"))).toEqual([]);
+    expect(dryRunFolders()).toEqual([]);
+    expect(existsSync(path.join(project, "deps", "inner"))).toBe(true);
+  });
+
+  test("refuses an unknown feature branch, both feature and repo, and nothing to run", async () => {
+    expect((await refusal(() => checkDryRun(store, PLANNER, { feature: "feat/none" }, context()))).code).toBe("not_found");
+    expect((await refusal(() => checkDryRun(store, PLANNER, { feature: FEATURE, repo: "." }, context()))).code).toBe("invalid_input");
+    writeSetting(store, HUMAN, "checks", []);
+    expect((await refusal(() => checkDryRun(store, PLANNER, {}, context()))).message).toContain("nothing to run");
+    expect(dryRunFolders()).toEqual([]);
+  });
+
+  test("is the planner's: a worker and the reviewer are refused", async () => {
+    for (const actor of [WORKER, REVIEWER]) {
+      const refused = await refusal(() => OPERATIONS.check_dry_run.run(store, actor, {}, context()));
+      expect(refused.message).toContain("(checks.dry-run)");
+    }
+    const result = (await OPERATIONS.check_dry_run.run(store, PLANNER, {}, context())) as CheckDryRunResult;
+    expect(result.passed).toBe(true);
+  });
+});

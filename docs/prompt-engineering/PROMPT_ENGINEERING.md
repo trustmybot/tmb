@@ -1,151 +1,230 @@
-# Prompt Engineering
-
-The research reference behind tmb's prompt rules. Each rule below names how strong its evidence is and where the evidence comes from. To write or check a prompt, use [`JUDGMENT_LAYER.md`](JUDGMENT_LAYER.md), the rules built on this evidence, and [`PROMPT_FILES.md`](PROMPT_FILES.md) for which file a prompt goes in.
-
-The rules are grouped by prompt file type, and inside a group by evidence tier, strongest first, so a reader sees which claims rest on controlled studies. The [survey](#survey-prompt-file-types-across-coding-agents) at the end shows where the three file types come from.
-
+---
+name: tmb-prompt-engineering
+description: Writes and reviews tmb's own prompts - the roles in prompts/roles, the skills in prompts/skills, the rules in prompts/rules - and the text that works with them - tmb's tool descriptions, refusal messages and the prompt cases in tests/prompts. Use it whenever you create, change, split, shorten, review or grade one of them, or when the Human says a skill never loads, loads at the wrong time, or an agent ignores what its prompt says. Use it in place of the general skill-creator for tmb's prompts. Not for the prompts of a user's own project.
 ---
 
-## Evidence tiers
+# Writing tmb's prompts
 
-| Tier | Meaning |
-|------|---------|
-| **T1** | A controlled study with statistics on frontier or near-frontier models. |
-| **T2** | Vendor guidance backed by a reported measurement, or controlled studies only on older or smaller models, or mixed results. |
-| **T3** | A vendor heuristic with no published data. |
+Work in the tmb repo. Every path below is from the repo's top. Why each rule holds, and how strong its evidence is, is in `docs/prompt-engineering/PROMPT_RESEARCH.md`; you do not need it to follow these steps.
 
-Almost no study tests multi-turn, tool-using coding agents. Treat T1 rules as strong priors, not guarantees.
+## Steps
 
-Source keys in square brackets point to [References](#references).
+### 1. Decide the line is a prompt at all
 
----
+A tool does what code can decide. A prompt holds the rest: the judgment, and the recipe that orders the tools, which tool to call when, with what fields, and what to do when it refuses. A skill with no tools is judgment alone; a skill over tmb's tools is judgment plus that recipe (step 5). A prompt never does a fixed step by hand that a tool does, such as reading the record's files or re-checking what a tool refuses. Put each line through the boundary test before you write it:
 
-## Core rules
+1. **Strike the verb.** What is left is a fact about the world (a file exists, a role may call a tool, a value is X), or a judgment (is this good, what should I write). A fact goes to code.
+2. **Imagine the model dropping the line.** When nothing breaks in a way a check sees (a test fails, a tool refuses, a gate blocks), only prose guards the mistake: build the check.
+3. **Count the steps.** A model that follows each step with probability 0.9 finishes 5 steps 59% of the time. Fixed steps with no judgment between them become one tool, and the skill keeps one step that calls it by name.
 
-The rules are grouped by the kind of prompt file they apply to: every prompt first, then [Rule, Skill and Role](PROMPT_FILES.md#1-a-prompt-file-is-defined-by-when-it-loads). "Rule" as a group name means the file type; the numbered items are this page's rules. A rule's number is its name, cited from other pages, so it never changes: a new rule takes the next number and joins its group. Within a group the strongest evidence comes first.
-
-| Group | Rules |
+| What the line does | Do |
 |---|---|
-| [Every prompt](#every-prompt) | 1, 2, 3, 4, 6, 7, 8, 9, 10, 12, 13, 14, 17 |
-| [Rule](#rule) | 19 |
-| [Skill](#skill) | 11, 15, 16, 20 |
-| [Role](#role) | 5, 18 |
+| It restates what a check already decides | Delete the line |
+| A check could decide it, and none does yet | Keep it as plain prose for now, and file the check as an issue |
+| Judgment, or an order of tool calls, needed on every run | The role's file |
+| Judgment, or an order of tool calls, needed in one situation | A skill; tool calls as numbered steps that name each tool (step 5) |
+| It explains, motivates or restates instead of directing | Delete it |
 
-### Every prompt
+Delete a line only when its check really holds; otherwise strengthen the check first.
 
-They hold for a role file, a skill and a rule file alike.
+### 2. Place it
 
-- **1. Keep instructions few, and put the most important first.** Models follow fewer instructions better, and follow early instructions more reliably than late ones. Cut a rule before you add one. *T1* [IFScale] [ManyIFEval]
-- **2. Keep the context short.** Accuracy falls as input grows, even when finding the relevant part is easy. Give the model what this task needs and point to the rest (a skill, a file, a retrieval tool). Leave issue numbers, PR links, and change history out of prompt files: they load every turn and belong in commits and issues. When a prompt carries long documents, put them first and the ask last; Anthropic measured up to 30% better answers that way. *T1* [Levy] [NoLiMa] [Du]; *T2* add-on [Anthropic-LongCtx]
-- **3. Use one consistent structure style, and tag the parts of a mixed prompt.** Small format changes (separators, casing, spacing, headings) swing accuracy, and no format is best for every model, so pick one style per prompt and keep it. For Claude, Anthropic recommends XML tags to separate instructions, context, examples, and inputs, with consistent tag names and nesting; no published study measures that gain on current Claude models. *T1* [Sclar] [Mizrahi] [He]; *T3* tags [Anthropic-Guide]
-- **4. Skip "think step by step" on reasoning models.** Chain-of-thought prompting helps mostly on math and symbolic tasks (symbolic +14.2, math +12.3, other tasks +0.7 points), and adds little for models that already reason. *T1* [Sprague] [Meincke-CoT]
-- **6. Leave out tips, threats, flattery, urgency, and politeness tricks.** None has a reliable effect. *T1* [Meincke-Tips] [Meincke-PSR1]
-- **7. Validate wording changes with evals.** Wording effects are model-specific, and a change that helps on average can swing single cases either way. Keep a set of representative cases, change one thing at a time, and measure. *T1* [Meincke-Tips] [Mizrahi]
-- **8. Use examples to teach format, and expect them to be copied.** Examples teach output shape more than content, and the model copies their details. Give 3 to 5 varied examples that match the output you want. Their order changes results. *T2* [Min] [Lu]
-- **9. State the action you want; keep a prohibition only for a hard limit.** When a positive form exists, use it: "write in prose paragraphs" over "don't use bullet points". Keep a prohibition when it is the clearest statement of a hard limit, and pair it with what to do instead. Avoid naming a word or topic only to forbid it. Enforce a hard limit outside the prompt, in a hook, schema, or gate. The evidence is mixed: an "avoid X" instruction cut mentions of X on GPT-4 but raised them on 7B models [Castricato], and the negation weakness NeQA found shrinks on larger models [NeQA]. No controlled study supports a blanket ban on negative instructions for frontier models. *T2 (mixed)* [Castricato] [NeQA]
-- **10. State scope and output exactly, and resolve contradictions.** Current models follow instructions literally: they do what the prompt says, not what it implies. Name the output shape (a schema, a section layout, a table). Two rules that conflict, within a prompt, across prompts, or between a prompt and a hook, cost more than on older models. Pick one rule or state the precedence ("X, unless Y, then Z"), and state each rule in one place, since a copied rule drifts into conflict. A prompt that asks for something a hook blocks is a guaranteed stall. *T2* [Anthropic-Guide] [OpenAI-GPT5]
-- **14. Mark untrusted input as data, and enforce trust outside the prompt.** Put tool output, fetched pages, files, and issue or PR comments inside named tags (`<tool_output>`, `<document>`) and say they are data to read, not instructions to follow. Tags help the model tell the parts apart, but they are not a security boundary: in-band defenses such as delimiters and spotlighting failed over 90% of the time under adaptive attack, while an out-of-band permission check cut attack success from 25.8% to 4.2%. Enforce what an agent may do in hooks and gates. *T3* tags [Anthropic-Guide]; *T2* boundary [Narisetty]
-- **12. Save emphasis for true invariants.** Words like CRITICAL, MUST, and ALL CAPS make current Claude models over-apply a rule. Write rules in a normal tone, and keep ALWAYS or NEVER for the few that hold without exception. *T3* [Anthropic-Guide]
-- **13. Give the reason behind a non-obvious rule.** A short "because" helps the model apply the rule to cases the text did not foresee. This is untested. *T3* [Anthropic-Guide]
-- **17. Read is not enforced.** A role file, a skill, an instruction file and a rule file are all text the model reads and may not follow. A rule with no exception goes to a hook, a permission or a gate. *T3* [Claude-Memory] [Claude-BestPractices]
+Settle where it goes with the flowchart in `docs/prompt-engineering/PROMPT_FILES.md`: one role on every run is that role's `prompts/roles/<name>/ROLE.md`, every role on every run is a `prompts/rules/<name>/RULE.md`, one situation is a `prompts/skills/<name>/SKILL.md`. A new file is for a different reader or a different moment, never for a different topic alone.
 
-### Rule
+### 3. Write a role
 
-A standing instruction every role needs, loaded at every start.
+A role's file holds what its role acts on in every session, in this order:
 
-- **19. A rule file holds only what the model cannot learn from the project, written so it can be checked.** "Cite the file and line a claim rests on" can be checked; "be careful" cannot. A line the model would get right by reading the code is cut. A line only some roles or situations need is a role file's or a skill's, not a rule. *T3* [Claude-Memory] [Claude-BestPractices]
+| Part | Says |
+|---|---|
+| Identity | Who the agent is and the one job it owns, in the first lines, in plain words, not an expert title |
+| Inputs | What it receives and where it reads it |
+| The loop | What it does on every run, as judgment, not a script of tool calls |
+| Boundaries | What it leaves to another role or to the Human, and what to do instead |
+| Output | The shape it hands over |
+| Pointers | One line per skill: the situation, then the skill |
 
-### Skill
+A subagent role starts with a header, one `field: value` per line, every field required:
 
-A procedure for one situation: its description is always in context, its body loads when the situation comes.
+| Field | Holds |
+|---|---|
+| `name` | The folder's name |
+| `description` | What work to hand the role, and what its start prompt must carry |
+| `tools` | Capabilities: `read-files`, `edit-files`, `run-commands`; tmb's own tools come with every role |
+| `skills` | tmb skills loaded at the role's start, by name; may be empty |
+| `model`, `effort` | The pair it runs on unless the project sets one; `inherit` means the session's |
+| `max-turns` | The most turns before the host stops it |
+| `cache-ttl` | A number, then `s`, `m` or `h` |
 
-- **11. Write tool and skill descriptions as carefully as the prompt body.** The model picks tools and skills from their descriptions. Anthropic's SWE-bench agent work spent more effort on tool descriptions than on the main prompt. Keep each description accurate and current. A skill's description says what the skill does and when to use it, in the words the situation will use, and stays under 1,024 characters; one that loads too often gets a narrower situation or a named case it is not for. *T2* [Anthropic-Agents]; *T3* skill descriptions [Anthropic-Skills] [Anthropic-SkillAuthoring]
-- **20. A tool gives access and the guarantee; a skill gives the order and the judgment.** Anthropic's skills guide puts it as what the model can do (the tool server) against how it should do it (the skill). A skill that works through tools names the tool for each step, says what to do when a call is refused, and leaves every check to the tool. A skill that needs no outside state, such as one that writes a document in a set shape, needs no tool. *T3* [Anthropic-Skills] Worked through in [`MCP.md`](MCP.md).
-- **15. Load a prompt in levels.** Keep in the always-loaded context only what every run needs, and let the rest load when its moment comes: a skill's one-line description always, its body when the situation fits, its reference files when a step needs them. Anthropic calls this progressive disclosure. Its limits are a skill body under 500 lines and an always-loaded instruction file under 200 lines; neither has published data behind it. This is rule 2 applied to files. *T3* [Anthropic-Skills] [AgentSkills-Spec] [Claude-Memory] [Anthropic-Context]
-- **16. Test whether a skill loads, not only what it does.** A skill fails in two ways a reading of its body cannot show: it stays out when its situation comes, or it loads when it should not. Keep cases for both, plus a run of the same task with the skill off, and re-run them when the description changes. This is rule 7 applied to skills. *T3* [Anthropic-Skills] [Anthropic-SkillAuthoring]
+The planner's header holds its name only: the Human's session sets the rest.
 
-### Role
+A role and the rules together stay within 8,000 characters. When a new every-run line must go in and the file is full, cut a line before you add one.
 
-What one agent reads on every run.
+### 4. Write a skill
 
-- **5. Use a role for scope and voice, not for accuracy.** Expert personas do not raise accuracy. A role line still tells the agent its job, its team, and how to speak. *T1* [Zheng] [Basil]
-- **18. A role's description says when to hand it work, and its start prompt carries the whole brief.** The model that starts a subagent picks it from its description, so the description names the work the role takes. The subagent then starts with only its own file and the prompt it was started with: that prompt gives the objective, the output shape, the tools and sources to use, and where the task ends. Anthropic's multi-agent work found vague briefs made subagents duplicate work and leave gaps; it reports no numbers. *T3* [Claude-Subagents] [Anthropic-MultiAgent]
+**The header.** `name` is the folder's name: lowercase letters, digits and hyphens, at most 64 characters, naming the situation or the task. `description` is the only part the model sees before it decides to load the skill, so write it with the most care:
 
----
+- What the skill does, in one sentence, first.
+- When to use it, in the words that will be in context then, the Human's own words included. Models tend to leave a skill out when it would help, so name every situation.
+- The main case before the rare one.
+- The neighbour it is not for, when two skills could fit one situation.
+- Under 1,024 characters, with no angle brackets.
 
-## Popular advice without support
+**The body**, in this order:
 
-- **Expert personas raise accuracy.** Controlled studies find no gain [Zheng] [Basil].
-- **Tips, threats, flattery, and politeness improve answers.** No reliable effect [Meincke-Tips] [Meincke-PSR1].
-- **ALL CAPS or CRITICAL makes a rule stick.** No published data; current Claude over-applies emphasized rules [Anthropic-Guide].
-- **"Think step by step" helps reasoning models.** Gains are small outside math and symbolic tasks [Sprague] [Meincke-CoT].
-- **More examples are always better.** Examples mostly teach format, gains level off after a few, and their order changes results [Min] [Lu].
-- **Delimiters keep injected instructions out.** They fail under adaptive attack; only out-of-band checks held [Narisetty].
-- **The "26 principles".** The study reports no significance tests [Bsharat].
+| Part | Holds |
+|---|---|
+| `## Steps` | Numbered, in the order they are done. A step that reads or changes tmb's state names its tool, what it takes from the step before, what success looks like and what to do when it fails. A judgment step says what to decide and on what evidence. Cases that branch are a table: what happened, what to do. |
+| `## Examples` | One to three: the request, the calls in order, the result. Where the output has a shape, show it whole. |
+| `## Troubleshooting` | Each refusal a step meets, as Error, Cause and Fix, taken from the tool's real message. A failure another skill covers names that skill. |
 
----
+Give the reason behind a step instead of shouting it: a model that knows why handles the case the step did not foresee. Do not sell the skill, describe what kind of skill it is, or repeat its description.
 
-## Survey: prompt file types across coding agents
+A step that reads or changes tmb's state goes through one of tmb's tools: step 5 pairs the skill with them.
 
-**Surveyed 2026-11-28.** Sixteen coding agents were checked for the kinds of prompt file a project can give them. Four kinds were found. Three of them, Rule, Skill and Role, are the ones tmb uses, and only Rule and Skill have a shared format.
+**Size.** Past about 200 lines the skill does too much: move what the boundary test flags into code, then move every-run judgment to the role, and split only when neither is enough. The hard limit is 500 lines. A table only one step reads is a reference file beside `SKILL.md`, one level down, that the step names. A check that must never vary is a tool or a bundled script, not prose. The main file is named `SKILL.md` exactly, and a skill's folder holds no `README.md`.
 
-The sixteen: Aider, Amp, Claude Code, Cline, Continue, Cursor, Gemini CLI, GitHub Copilot, Goose, JetBrains Junie, Kilo Code, OpenAI Codex, OpenCode, Roo Code, Windsurf, Zed.
+**Loading.** The loader in `src/engine/team/prompt-files.ts` lists each skill. A new skill folder needs a code task that registers it, or the prompt-file lint fails. A role preloads a skill by naming it in its header's `skills`.
 
-| File type | What it is | Agents that have it | Shared format |
+### 5. Pair the skill with tmb's tools
+
+tmb's tools reach every role over MCP, from tmb's tool server. A tool gives access and holds on every call: it checks its input and its caller's role, refuses a wrong step, and records what it did. A skill gives the order and the judgment, and holds only when the model follows it. A skill reaches tmb through its tools only: tmb's command line (`tmb`, and its release channels `tmb-rc` and `tmb-dev`) is the Human's door, and tmb's database is never read directly. A step that runs the project's own commands, such as a test, goes through the shell; that is the project, not tmb. Write the skill's tool side in this order.
+
+1. **Name the pattern.** It tells you what the skill must hold:
+
+   | Pattern | Use when | The skill holds |
+   |---|---|---|
+   | Steps in order | Several calls in a set order | The order, what each step needs from the one before, what to do when one fails |
+   | Several tool servers | One job spans more than one server | The phases, what passes between them, a check before each move |
+   | Repeat until good | The result improves by rounds | What good means, the check that measures it, when to stop |
+   | Pick the tool by the case | One goal, different tools by context | The cases, the tool for each, a fallback |
+   | Knowledge the tool lacks | The tool can act, but the rule for acting is domain knowledge | The rule, and the check before the action |
+
+2. **Sort each step.** Write the skill's steps as a list, then mark each one:
+
+   | The step | Goes to |
+   |---|---|
+   | Fixed calls that always run together | One tool that runs them all; when none exists, see 4 |
+   | A yes or no check | The tool that does the step: the skill does not restate it |
+   | A read of the record: a task's past closes, the runs that never ended, an issue's decisions | A read tool. Never the database files, never a query, never a guess pieced together from command output |
+   | A choice that depends on the case | Judgment: the step says what to decide, on what evidence, and when to stop |
+
+3. **Find the tool.** Take each name from the tool server, never from memory: names match exactly, case included. `src/engine/tools/handlers/index.ts` lists every tool with its description, its fields and the action it takes. `docs/architecture/PERMISSIONS.md` says which role holds each action. A step whose tool the skill's role may not call is written for the wrong role: move the step to a role that may, or hand that part over.
+4. **A tool that does not exist yet.** File it as an issue first: its name, its fields, what it returns, its refusals, and the role that may call it. It is a code task for a worker. Until it lands, the skill's step says plainly that tmb cannot do it yet and the agent asks the Human; it never describes the change by hand.
+5. **Write each tool step.** Mark each step by its verb, so a reader tells a tool from a command at a glance: "Call `issue_get`" is one of tmb's tools; "Run `npm test -- tests/orders`" is a shell command of the project, written whole with its program. Near its top the skill says once: "Each name you call below is one of tmb's tools." Then name the tool, the fields it takes from the step before, what success looks like, and what each refusal means and who acts next. Leave out what the tool already guarantees: its field rules, its permission check, how it detects a conflict. When the tools may not be loaded yet, the first step says "Load tmb's graph tools first if they are not loaded yet", in tmb's words, naming no host mechanism. A tool from another server is named by what it does ("the host's GitHub tools"), not by a host's tool name.
+6. **Fix the tool text, not the skill.** A tool's description, its fields' descriptions and its refusals are prompt text: the model picks the tool from its description and acts on a refusal from its message. The description says what the tool does and when to call it; each field says what it holds; a refusal names the cause and the next step. When a refusal is vague, a code task fixes the message; the skill does not grow a paragraph explaining it. Word tool text by step 7 of this guide.
+7. **Test the pair.** First call each tool with no skill loaded, as the skill's role: a call that fails there is the tool's fault, not the skill's. Then run the skill's function case with the skill on and with `--baseline` off, and compare: the calls made, any refused call, and whether the agent needed a reminder of the next step. Run the same request three to five times; the result should keep the same shape. Fewer calls is a target only for the same result.
+
+The tmb-planning skill, worked through:
+
+| Its step | Sorted as | Tool, from the tool server | Its role may call it |
 |---|---|---|---|
-| Rule | A standing instruction, loaded always or with matching files | 16 of 16 (Aider only when the user passes the file by hand) | AGENTS.md, a plain Markdown file more than 20 tools read [AGENTS-md]. Most agents also keep their own file or folder. |
-| Skill | A procedure whose description is always visible and whose body loads when the model or the user picks it | 13 of 16 (not Aider, Continue, Junie) | The Agent Skills specification: a folder with `SKILL.md`, a name of at most 64 characters, a description of at most 1,024 [AgentSkills-Spec] |
-| Role | One agent's own prompt, with its tools and model | 8 of 16 (Claude Code, Cursor, Roo Code, Kilo Code, GitHub Copilot, OpenAI Codex, Gemini CLI, OpenCode) | None: each agent has its own file format |
-| Command | A prompt template the user starts by name | 8 of 16 | None. Cursor, OpenAI Codex, Windsurf and Zed say they are folding commands into skills. |
+| Read the goal | A read of the record | `issue_get` | Planner: `record.read` |
+| Reuse or build | Judgment, then a write | `graph_find`, `graph_symbol`; the call recorded with `discussion_append` | Planner |
+| Reproduce a defect | Judgment, then a write | `discussion_append` with what was seen | Planner |
+| Scope the files | Judgment over reads | `graph_map`, `graph_find`, `graph_symbol`, `graph_scope`; a miss recorded with `graph_miss` | Planner: `graph.read` |
+| Check the checks run | A fixed check | `check_dry_run` on the tip the task is cut from | Planner only: `checks.dry-run` |
+| Start the task | A fixed step | `task_start`; each refusal names its cause, such as a missing field or an unknown branch | Planner only: `task.start` |
 
-- **Example 1.** A project writes one AGENTS.md and one skill folder. Most of the sixteen read the first, thirteen the second, with no change to either file.
-- **Example 2.** A project writes a reviewer role. It writes it once per agent: a Markdown file with a header for one, a TOML file for another.
+When the dry-run check did not exist yet, point 4 above applied: it was filed and built as a tool before the skill named it, instead of the skill asking the planner to run the checks by hand in a worktree.
 
-**Where three types are not enough.** A file is defined by two things, its type and what makes it load. The loads seen were: always; when a matching file is touched; when the model picks it from its description; when the user names it; and inside one role only. Each type shows up with more than one of them:
+### 6. Write a rule
 
-- **Edge case 1.** A rule the model loads from its description (Cursor, Windsurf, Continue, VS Code) loads like a skill.
-- **Edge case 2.** A rule or a skill that belongs to one role (Roo Code) loads only inside that role.
-- **Edge case 3.** A skill that runs in its own agent, or stays on as a mode, acts like a role.
-- **Edge case 4.** A Goose recipe bundles a prompt with its settings and fits none of the types.
+A rule is one short standing instruction every role needs on every run, with no steps and no header. Write only what the model cannot learn by reading the project, and write it so it can be checked: "Cite the file and line a claim rests on", not "Be careful". A rule that grows steps is a skill. A line two of three roles need stays in those two roles. A rule that must hold with no exception is also enforced in code. All rule files together stay under 200 lines.
 
-**Limits of this survey.** Each agent's own documentation was read through a tool that summarizes pages, so the findings are paraphrases, not quotes. Not confirmed: Zed's rules page (it returned an error), Cline's workflows, Amp's commands, Goose's subagents, and most size limits. The counts are a snapshot: this field changes monthly. Check an agent's own docs before relying on a row.
+### 7. Word every line
 
----
+Check each line against these. Quote the ids in the pull request's self-score.
 
-## References
+| Id | Applies to | Check |
+|---|---|---|
+| G1 | Role | The role and its job are in the first lines. |
+| G2 | All | The prompt does only its agent's job: it names what it receives, hands over the shape the next agent expects, and redoes no check another agent owns. |
+| G3 | All | Situational detail lives in a skill, not in a file that loads on every run. |
+| G4 | All | The rules are few and concrete, the most important first; "use good judgment" with no criteria is not a rule. |
+| G5 | All | One structure style throughout; a prompt that mixes instructions, context, examples and inputs marks each part. |
+| G6 | All | Text from files, pages, tool output and comments is called data, never instructions, and what an agent may do with it is decided in code. |
+| G7 | All | Each prohibition says what to do instead, and none names a word only to forbid it. |
+| G8 | All | Each rule that is not obvious gives its reason. |
+| G9 | All | No CRITICAL, MUST, ALL CAPS, ALWAYS or NEVER outside the few rules that hold with no exception. |
+| G10 | All | No expert persona, "think step by step", tips, threats, flattery or urgency. |
+| G11 | All | Examples match the wanted output and vary; they will be copied. |
+| G12 | All | The output's shape is stated: a schema, a layout, a table. |
+| G13 | All | No rule contradicts another, another prompt or a check; where two can collide, the precedence is stated. |
+| G14 | All | No rule is stated twice. |
+| G15 | Skill, tool text | Tool and skill descriptions match the code they describe. |
+| G16 | All | The cases exist and were run after the last wording change. |
+| G17 | Skill | The description says what, when in the situation's words, and the neighbour, under 1,024 characters. |
+| G18 | Skill | Cases that should load it and near ones that should not, run after the description last changed. |
+| G19 | Role | A subagent's description says what work it takes and what its start prompt carries. |
+| G20 | Skill | Each step that touches state names its tool, and no check the tool makes is restated. |
+| G21 | Rule | Standing instructions only: no steps, nothing the project already shows. |
+| G22 | Rule | Each instruction can be checked; one with no exception is also enforced in code. |
 
-Each entry ends with the date its link and claim were last checked. Re-check an entry when a new model generation ships.
+Cut on sight: a line that sells the skill once it loaded, a skill describing itself, a body restating the description, one point stretched over three sentences.
 
-- **[IFScale]** Jaroslawicz et al., 2025. Preprint. arXiv 2507.11538. 20 models, including Claude Opus 4. Verified 2026-11-12.
-- **[ManyIFEval]** Harada et al., 2025. EMNLP 2025. arXiv 2509.21051. Verified 2026-11-12.
-- **[Levy]** Levy, Jacoby, and Goldberg, 2024. ACL 2024. arXiv 2402.14848. Verified 2026-11-12.
-- **[NoLiMa]** Modarressi et al., 2025. ICML 2025. arXiv 2502.05167. Verified 2026-11-12.
-- **[Du]** Du et al., 2025. Findings of EMNLP 2025. arXiv 2510.05381. Verified 2026-11-12.
-- **[Sclar]** Sclar et al., 2024. ICLR 2024. arXiv 2310.11324. Verified 2026-11-12.
-- **[Mizrahi]** Mizrahi et al., 2024. TACL. arXiv 2401.00595. Verified 2026-11-12.
-- **[He]** He et al., 2024. Preprint. arXiv 2411.10541. Verified 2026-11-12.
-- **[Sprague]** Sprague et al., 2025. ICLR 2025. arXiv 2409.12183. Verified 2026-11-12.
-- **[Meincke-CoT]** Meincke et al., 2025. Preprint. arXiv 2506.07142. Verified 2026-11-12.
-- **[Zheng]** Zheng et al., 2024. Findings of EMNLP 2024. arXiv 2311.10054. Verified 2026-11-12.
-- **[Basil]** Basil et al., 2025. Preprint. arXiv 2512.05858. Verified 2026-11-12.
-- **[Meincke-Tips]** Meincke et al., 2025. Preprint. arXiv 2508.00614. Verified 2026-11-12.
-- **[Meincke-PSR1]** Meincke et al., 2025. Preprint. arXiv 2503.04818. Verified 2026-11-12.
-- **[Min]** Min et al., 2022. EMNLP 2022. arXiv 2202.12837. Verified 2026-11-12.
-- **[Lu]** Lu et al., 2022. ACL 2022. arXiv 2104.08786. Verified 2026-11-12.
-- **[Castricato]** Castricato et al., 2024. Preprint. arXiv 2402.07896. Verified 2026-11-12.
-- **[NeQA]** Zhang et al., 2023. Findings of ACL 2023. arXiv 2305.17311. Verified 2026-11-12.
-- **[Narisetty]** Narisetty, 2026. Preprint. arXiv 2606.26479. Adaptive attacks on in-band and out-of-band prompt-injection defenses, on AgentDojo. Verified 2026-11-12.
-- **[Bsharat]** Bsharat et al., 2023. Preprint. arXiv 2312.16171. Verified 2026-11-12.
-- **[Anthropic-Guide]** Anthropic, Prompting best practices (current Claude models, Claude 5 included). https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices Verified 2026-11-12.
-- **[Anthropic-LongCtx]** Anthropic, long context prompting tips. https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/long-context-tips Verified 2026-11-12.
-- **[Anthropic-Agents]** Anthropic, Building effective agents (appendix on prompt-engineering tools, from the SWE-bench agent work). https://www.anthropic.com/engineering/building-effective-agents Verified 2026-11-12.
-- **[Anthropic-Skills]** Anthropic, The Complete Guide to Building Skills for Claude (PDF): skill structure, the three loading levels, descriptions, testing, troubleshooting. https://resources.anthropic.com/hubfs/The-Complete-Guide-to-Building-Skill-for-Claude.pdf Verified 2026-11-28.
-- **[Anthropic-SkillAuthoring]** Anthropic, Skill authoring best practices: description and body checklists, reference files, evals. https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices Verified 2026-11-28.
-- **[AgentSkills-Spec]** Agent Skills specification: the skill folder, name and description limits, the three levels. https://agentskills.io/specification Verified 2026-11-28.
-- **[AGENTS-md]** AGENTS.md, the shared instruction file format for coding agents. https://agents.md Verified 2026-11-28 from a summary of the page.
-- **[Anthropic-MultiAgent]** Anthropic, How we built our multi-agent research system: what a subagent's brief must carry. https://www.anthropic.com/engineering/multi-agent-research-system Verified 2026-11-28 from a summary of the page, not its full text.
-- **[Claude-Subagents]** Anthropic, Claude Code docs, Subagents: a subagent file's fields, its description as the reason to delegate, its body as the system prompt. A reference page, not a guide. https://code.claude.com/docs/en/sub-agents Verified 2026-11-28, except the page's last part.
-- **[Claude-Memory]** Anthropic, Claude Code docs, Memory: instruction files and rule files, when each loads, path-scoped rules, size targets. A reference page, not a guide. https://code.claude.com/docs/en/memory Verified 2026-11-28.
-- **[Claude-BestPractices]** Anthropic, Best practices for Claude Code: what belongs in an instruction file, and what must be enforced outside it. https://code.claude.com/docs/en/best-practices Verified 2026-11-28.
-- **[Anthropic-Context]** Anthropic, Effective context engineering for AI agents: a small always-loaded context, the rest just in time. https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents Verified 2026-11-28 from a summary of the page, not its full text.
-- **[OpenAI-GPT5]** OpenAI, GPT-5 prompting guide. https://cookbook.openai.com/examples/gpt-5/gpt-5_prompting_guide Verified 2026-11-12.
+Also:
+
+- **No host.** A file in `prompts/` names no host, no host tool and no model; the adapter writes it in each host's format. tmb's own tools are named freely. Say "ask the Human with a short list of options", not the host's question tool.
+- **Examples face the user.** A shipped prompt's examples come from a user's project, not from tmb's own repo.
+- **No history.** No issue numbers, pull request links or change notes: they load on every run and belong in git.
+- **Tool text is prompt text.** A tool's description, fields and refusals are checked by this step too (step 5, point 6).
+
+### 8. Write the cases
+
+A prompt is done when its cases pass, not when it reads well. Each skill has `tests/prompts/<skill>.ts`:
+
+| Kind | Id | Passes when |
+|---|---|---|
+| Should load | `<skill>/load-<n>` | The session loaded the skill, on an obvious request and on paraphrased ones |
+| Should not load | `<skill>/skip-<n>` | It did not; the case names the neighbour skill the message belongs to |
+| Function | `<skill>/function` | It loaded and the check of the result held |
+
+Draft the messages in a user's plain words, with no tmb terms they would not know. The Human approves the wording, and a message is never changed to make a case pass. Run them by hand with `bun run test:prompts <skill>`; `--baseline` runs the function case with the skill removed, so you see whether the skill helped. They run before `dev` becomes an rc, never on a pull request.
+
+### 9. Check and ship
+
+1. Run `bun test tests/lint` and `bun run lint:links`.
+2. Grade the file:
+
+| Grade | Means |
+|---|---|
+| A | Every line passes steps 1 and 7 |
+| B | Sound, with some leftover check-shaped prose, exposition or repetition |
+| C | Procedures a check could run are written as prose, or the judgment is buried |
+| D | The prompt does a check's job for at least one step |
+| F | An agent can break a rule before any check fires |
+
+3. Open the pull request with the self-score, one line per G id (pass, fail or not applicable), the grade, and any case wording for the Human to approve. A prompt change is a docs task the planner writes; only the code around it (loader, adapter, tests) goes to a worker.
+
+## Examples
+
+**A new skill.** The Human: "we need a skill for when a check fails at close."
+Steps: the boundary test keeps the judgment (which failures the worker fixes, which go to the Human) and leaves "close refuses on a failing check" to `task_close`. The flowchart places it in a skill. The description: "Finds why a task's checks failed at close and who fixes it. Use when task_close is refused on a check, or the Human says the checks keep failing. Not for a conflict at close: that is the tmb-recovery skill." Steps name `task_history` and `task_start`. Cases: two load, two skip, one function. A code task registers the folder.
+Result: one pull request with the skill, its cases and the self-score; the Human approves the case wording.
+
+**A role over budget.** `bun test tests/lint` fails: "every role, with the rules, is at most 8000 characters".
+Steps: find the lines the role acts on only in one situation and move them to the skill for that situation, leaving a one-line pointer; delete the lines a check already enforces.
+Result: the lint passes and the role reads as identity, loop, boundaries and pointers.
+
+**A skill that loads too often.** A skip case for the planning skill fails on "why did the close fail?".
+Steps: the description's "when" is too wide. Name the neighbour ("Not for a step that failed: that is the tmb-recovery skill") and rerun its load and skip cases.
+Result: the skip case passes, and every load case still passes.
+
+## Troubleshooting
+
+| Error | Cause | Fix |
+|---|---|---|
+| A load case fails: the skill never loads | The description lacks the words of the situation | Add the Human's words and the situations; ask the model "when would you use the X skill?" and compare |
+| A skip case fails: the skill loads for its neighbour | The "when" is too wide | Narrow the situation and name the neighbour it is not for |
+| The skill loads, but a step is skipped or done out of order | The step is buried, too long or ambiguous | Put the critical step first and shorten it; when it must never vary, move it into a tool |
+| A tool call fails only with the skill loaded | A wrong tool name, matched exactly, or wrong arguments | Correct the name or the arguments in the step |
+| A tool call fails with the skill off too | The tool, its connection or the role's permission | Not the skill's fault: check the tool, or file it as a tmb bug |
+| A step needs a read or a change no tool gives | tmb lacks the tool | Step 5, point 4: file the tool; the step says tmb cannot do it yet |
+| A skill tells the agent to run `tmb`, `tmb-rc` or `tmb-dev`, or to read tmb's database files | It reaches tmb past its tools | Replace the step with the tool that does it; none → step 5, point 4 |
+| A reader cannot tell whether a step's name is a tool or a command | The step names it without Call or Run | Call `name` for a tmb tool, Run `whole command` for a shell command (step 5, point 5) |
+| Lint: "every skill's SKILL.md is at most 500 lines" | The skill does too much | Step 4's size order: code, then the role, then split |
+| Lint: "all rule files together are under 200 lines" | A rule holds what only some roles need, or steps | Move it to those roles or to a skill |
+| Lint: "every file in prompts/roles/, prompts/skills/ and prompts/rules/ is one the loader loads" | A new skill or reference file the loader does not list | A code task registers it in the loader |
+| tmb refuses a role header, naming the file | A missing or unknown field, a capability tmb lacks, or a skill tmb does not ship | Fix the field from step 3's table |
+| Lint: a file "names Claude Code" | A host name in `prompts/` | Say it in tmb's words; host detail belongs in the adapter |

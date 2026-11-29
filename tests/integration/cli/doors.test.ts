@@ -48,6 +48,9 @@ const TOOLS = [
   "task_review",
   "task_waive",
   "task_pr",
+  "task_history",
+  "run_list",
+  "check_dry_run",
   "graph_map",
   "graph_find",
   "graph_symbol",
@@ -217,6 +220,17 @@ describe("tool server", () => {
       expect((await callJson(client, "issue_update", { id: issue.id, milestone: "Level 1" })).changed).toEqual(["milestone"]);
       expect((await callJson<any[]>(client, "search", { query: "stdio" }))[0].id).toBe(decision.id);
       expect((await callJson<any[]>(client, "history", { id: issue.id })).map((event) => event.type)).toEqual(["created", "updated"]);
+
+      expect(await callJson(client, "run_list", { state: "ended" })).toEqual({ runs: [], total: 0 });
+      const noTask = await call(client, "task_history", { id: issue.id });
+      expect(noTask.isError).toBe(true);
+      expect(noTask.content[0]?.text).toContain(issue.id);
+      const commit = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start"], { cwd: project, env, timeout: 10_000 });
+      expect(commit.status).toBe(0);
+      const dryRun = await callJson(client, "check_dry_run", { commands: ["true"] });
+      expect(dryRun.passed).toBe(true);
+      expect(dryRun.results.at(-1)).toMatchObject({ command: "true", status: "passed", exitCode: 0 });
+      expect(dryRun.cleanupProblem).toBeUndefined();
 
       const refused = await call(client, "issue_create", { title: "x", role: "boss" });
       expect(refused.isError).toBe(true);

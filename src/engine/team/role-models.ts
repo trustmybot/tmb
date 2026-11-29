@@ -3,8 +3,19 @@
 // The engine names no host and no model: it stores what it is given.
 import { type RoleModel, type RoleModels, SettingError } from "../workspace/index.ts";
 
-/** The word that takes a role's own model away, so it runs on the session's. */
+/**
+ * The model a role stores to run on the session's model and effort, whatever the role's header names.
+ * A role with nothing stored runs on its header's pair; one whose header names none, on the session's.
+ */
 export const SESSION_MODEL = "session";
+
+/** The pair that runs a role on the session's model and effort. */
+export const SESSION_ROLE_MODEL: RoleModel = Object.freeze({ model: SESSION_MODEL });
+
+/** Whether a stored pair runs its role on the session's model and effort. */
+export function isSessionModel(pair: RoleModel): boolean {
+  return pair.model === SESSION_MODEL;
+}
 
 /** One pair a host offers for a role, worded for a person new to tmb. */
 export type ModelChoice = RoleModel & {
@@ -31,17 +42,18 @@ export type ModelAdvice = {
 const EFFORT_NAME = /^[A-Za-z][A-Za-z-]*$/;
 
 /**
- * Reads `<model>` or `<model>:<effort>` as a pair, or the session word as null. Names are kept as
- * typed. Throws SettingError for an empty model or effort.
+ * Reads `<model>` or `<model>:<effort>` as a pair, or the session word as the session's pair. Names
+ * are kept as typed. Throws SettingError for an empty model or effort, or an effort on the session.
  */
-export function parseRoleModel(text: string): RoleModel | null {
+export function parseRoleModel(text: string): RoleModel {
   const typed = text.trim();
-  if (typed.toLowerCase() === SESSION_MODEL) return null;
+  if (typed.toLowerCase() === SESSION_MODEL) return { ...SESSION_ROLE_MODEL };
   const at = typed.lastIndexOf(":");
   const effort = at === -1 ? "" : typed.slice(at + 1).trim();
   if (at !== -1 && (effort === "" || EFFORT_NAME.test(effort))) {
     const model = typed.slice(0, at).trim();
     if (model === "" || effort === "") throw new SettingError(`a model is given as <model> or <model>:<effort>, got ${JSON.stringify(text)}`);
+    if (model.toLowerCase() === SESSION_MODEL) throw new SettingError(`${SESSION_MODEL} takes no effort: the role runs on the session's own, got ${JSON.stringify(text)}`);
     return { model, effort };
   }
   if (typed === "") throw new SettingError(`a model is given as <model> or <model>:<effort>, got ${JSON.stringify(text)}`);

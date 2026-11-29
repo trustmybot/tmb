@@ -6,7 +6,7 @@ import { detectChecks } from "../gates/index.ts";
 import { foreignHooks } from "../gates/push-gate.ts";
 import { type Answer, AnswerError, type Answers, checkAnswer, NO, type Question, type Questionnaire, type QuestionOption, YES } from "./questionnaire.ts";
 import { repoDirOf, workingRepos } from "../workspace/index.ts";
-import { type ModelAdvice, parseRoleModel, SESSION_MODEL, sameRoleModel } from "../team/index.ts";
+import { isSessionModel, type ModelAdvice, parseRoleModel, SESSION_MODEL, sameRoleModel } from "../team/index.ts";
 import { SUBAGENT_ROLES } from "../team/index.ts";
 import {
   AVAILABLE_REVIEW_MODES,
@@ -179,10 +179,10 @@ const ROLE_WORK: Readonly<Record<string, { topic: string; does: string }>> = {
 
 /**
  * The model and effort a subagent role runs on: the pairs the host's adapter offers, its recommended
- * one first, then the session's own. `stored` is the role's pair, null for the session's, or
- * undefined while the setting was never chosen.
+ * one first, then the session's own. `stored` is the role's pair, the session's included, or
+ * undefined while the role has none stored, so it runs on its header's.
  */
-function roleModelQuestion(role: string, advice: ModelAdvice, stored: RoleModel | null | undefined): Question | null {
+function roleModelQuestion(role: string, advice: ModelAdvice, stored: RoleModel | undefined): Question | null {
   const choices = advice.choices(role);
   if (choices.length === 0) return null;
   const work = ROLE_WORK[role] ?? { topic: `${role} model`, does: `tmb starts the ${role}, a separate agent, for the work the project created it for.` };
@@ -191,17 +191,18 @@ function roleModelQuestion(role: string, advice: ModelAdvice, stored: RoleModel 
     label: choice.label,
     detail: choice.detail,
     ...(at === 0 ? { recommended: true as const, reason: choice.reason ?? "it is the pair your host recommends for this work" } : {}),
-    ...(stored !== null && stored !== undefined && sameRoleModel(choice, stored) ? { stored: true as const } : {}),
+    ...(stored !== undefined && sameRoleModel(choice, stored) ? { stored: true as const } : {}),
   }));
+  const onSession = stored !== undefined && isSessionModel(stored);
   // A pair the Human typed, which the host does not offer, is offered too, so Enter keeps it.
-  if (stored !== null && stored !== undefined && !choices.some((choice) => sameRoleModel(choice, stored))) {
+  if (stored !== undefined && !onSession && !choices.some((choice) => sameRoleModel(choice, stored))) {
     options.push({ value: roleModelText(stored), label: stored.effort === undefined ? stored.model : `${stored.model}, ${stored.effort} effort`, detail: "The model you typed earlier.", stored: true });
   }
   options.push({
     value: SESSION_MODEL,
     label: "Same as this session",
     detail: "No model of its own: it runs on whatever model and effort the session that starts it runs on, which may be the dearest one.",
-    ...(stored === null ? { stored: true as const } : {}),
+    ...(onSession ? { stored: true as const } : {}),
   });
   return {
     id: onboardQuestionId("role_model", role),
@@ -220,7 +221,7 @@ function roleModelQuestion(role: string, advice: ModelAdvice, stored: RoleModel 
 /** The questions on the models of the subagent roles tmb ships, as the host's adapter offers them; none without its advice. */
 function roleModelQuestions(advice: ModelAdvice | undefined, stored: RoleModels | null): Question[] {
   if (advice === undefined) return [];
-  return SUBAGENT_ROLES.map((role) => roleModelQuestion(role.name, advice, stored === null ? undefined : (stored[role.name] ?? null))).filter((question): question is Question => question !== null);
+  return SUBAGENT_ROLES.map((role) => roleModelQuestion(role.name, advice, stored?.[role.name])).filter((question): question is Question => question !== null);
 }
 
 /** `repo` is null in a single-repo project; `fallback` is the branch offered when neither the record nor git names one. */
@@ -402,8 +403,7 @@ export function checkOnboardAnswer(question: Question, given: unknown): Answer {
     if (kind === "checks") return validateSetting("checks", answer);
     if (kind === "shared_folders") return validateSetting("shared_folders", answer);
     if (kind === "role_model") {
-      const pair = parseRoleModel(answer as string);
-      return pair === null ? SESSION_MODEL : roleModelText(pair);
+      return roleModelText(parseRoleModel(answer as string));
     }
   } catch (error) {
     if (error instanceof SettingError) throw new AnswerError(`${question.topic}: ${error.message}`);
@@ -424,8 +424,8 @@ export type OnboardAnswers = {
   issue_sync?: IssueSync;
   /** In a workspace of several repos: whether any repo takes a review mode of its own; a no takes each asked repo's own away. */
   repo_modes?: boolean;
-  /** Each role's model by the role's name: its pair, or null for the session's. */
-  role_models: Record<string, RoleModel | null>;
+  /** Each role's model by the role's name: its pair, the session's included. */
+  role_models: Record<string, RoleModel>;
   /** In a workspace: each repo's answers, by the repo's name. */
   repos: Record<string, RepoAnswers>;
   /** The folders whose pre-push hook the Human said yes to. */

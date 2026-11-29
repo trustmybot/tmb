@@ -41,11 +41,11 @@ flowchart LR
     L --> P["The skill carries the procedure"]
 ```
 
-- **Example 1.** The planner is about to start a task. It loads the spec skill.
+- **Example 1.** The planner is about to start a task. It loads the planning skill.
 - **Example 2.** A check fails at a task's close. The planner loads the recovery skill.
 - **Edge case.** No trigger fires. The role works from its prompt alone.
 
-Skills are written once, like the roles, and the adapter writes them in the host's format. The placement test in [JUDGMENT_LAYER.md](../prompt-engineering/JUDGMENT_LAYER.md) decides what goes in a role's prompt, a skill or code, and [PROMPT_FILES.md](../prompt-engineering/PROMPT_FILES.md) says how a skill is built.
+Skills are written once, like the roles, and the adapter writes them in the host's format. [PROMPT_FILES.md](../prompt-engineering/PROMPT_FILES.md) decides what goes in a role's prompt, a skill or code, and [the prompt guide](../prompt-engineering/PROMPT_ENGINEERING.md#4-write-a-skill) says how a skill is built.
 
 The procedures tmb's skills hold:
 

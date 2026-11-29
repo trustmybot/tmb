@@ -361,6 +361,7 @@ flowchart TD
 ```
 
 - **What is listed.** At a session start, and by the health check: runs and check runs with a start and no end, and open code tasks with no run. A docs task has no run, because the planner writes it, so it is not listed. The planner is told in one line, and the health check lists them in full ([1_INSTALL.md](../flows/1_INSTALL.md)).
+- **One rule for "never ended".** A run with a start and no end. The session start, the health check and the planner's list of stale runs all read that one rule, so they never disagree.
 - **The planner decides.** Leave it, because it is still working. Resume it: start a worker on the open task again. Or drop the task with a reason ([3_TASKS.md](../flows/3_TASKS.md#debugging-a-stuck-task)).
 - **Last activity needs no heartbeat.** It is the newest record under the run.
 - **Nothing is ended for the agent.** tmb lists what has no end and deletes nothing.
@@ -387,6 +388,13 @@ The file sits inside the project's folder and is left out of git. The engine cre
 
 ## 12. Debugging with it
 
+**Agents read the record through tmb's tools, never through the database file.** Each common question has a read: the open issues and tasks, the agent runs, filtered by state, task or role, and one task's whole trail, oldest first. The trail holds the task's start, each close attempt with its check results, its closes and pushes, its runs, the verdicts and waivers on its commit, the gate's denials that name it, its drop, and the task that replaced it. Every role may read these ([PERMISSIONS.md](PERMISSIONS.md)).
+
+The planner can also dry-run the checks on a branch tip before it starts a task there. They run in a throwaway worktree that is removed afterwards, and nothing is recorded.
+
+- **Example.** A task's close failed twice. The planner reads the task's trail and sees the same command fail with the same output both times, so it fixes the cause before it starts the task again.
+- **Edge case.** A close refused before any check ran, such as one with uncommitted changes, leaves no record, so the trail does not show it.
+
 | Question | Where the answer is |
 |---|---|
 | What is stuck? | `tmb doctor`: runs and check runs with a start and no end, and open code tasks with no run |
@@ -396,7 +404,8 @@ The file sits inside the project's folder and is left out of git. The engine cre
 | Why did the gate let this push through? | The guard decision: covered by a pass or waiver, or an exempt repo. With no record in the project nothing is recorded, and the hook says so in one line |
 | Who waived this review? | The waiver, with its reason and its commit |
 | What did this task cost? | The cost on its runs, in tokens per model |
-| Why three re-runs of this task? | The task's events in order, with its runs and reviews ([3_TASKS.md](../flows/3_TASKS.md#task-lifecycle)) |
+| Why three re-runs of this task? | The task's trail: its events in order, with its check runs, runs and reviews ([3_TASKS.md](../flows/3_TASKS.md#task-lifecycle)) |
+| Will this check pass before the task starts? | A dry run of the checks on the branch tip the task will be cut from |
 | Why does this session never end? | Planned (trustmybot/tmb#63), with the session record |
 
 ## Details: schema

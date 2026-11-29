@@ -1,17 +1,17 @@
 # Prompt cases
 
-Each of tmb's skills has its cases here: the situations that should load it, the near ones that should not, and where its output has a shape, a function case. Why a prompt file needs them is in [PROMPT_FILES.md](../../docs/prompt-engineering/PROMPT_FILES.md#8-a-file-ships-with-its-cases).
+Each of tmb's skills has its cases here: the situations that should load it, the near ones that should not, and where its output has a shape, a function case. How to write them is step 8 of the [prompt guide](../../docs/prompt-engineering/PROMPT_ENGINEERING.md#8-write-the-cases).
 
 | File | Holds |
 |---|---|
 | [cases.ts](cases.ts) | The shape of a case file. |
-| `tmb-<skill>.ts` | One skill's cases, such as [tmb-spec.ts](tmb-spec.ts). |
+| `tmb-<skill>.ts` | One skill's cases, such as [tmb-planning.ts](tmb-planning.ts). |
 | [run.ts](run.ts) | The runner: `bun run test:prompts`. |
 
 **The cases run by hand, with the Human's own host login, in the full test run before `dev` becomes an rc.** They never run in `bun test` or on a pull request: each case is a real session and costs usage.
 
-- **Example 1.** `bun run test:prompts` runs every case; `bun run test:prompts tmb-spec` runs one skill's; `bun run test:prompts tmb-spec/load-2` runs one case.
-- **Example 2.** `bun run test:prompts --baseline tmb-spec` also runs the function case with the skill's folder removed, and shows whether the check held without it.
+- **Example 1.** `bun run test:prompts` runs every case; `bun run test:prompts tmb-planning` runs one skill's; `bun run test:prompts tmb-planning/load-2` runs one case.
+- **Example 2.** `bun run test:prompts --baseline tmb-planning` also runs the function case with the skill's folder removed, and shows whether the check held without it.
 - **Edge case.** The runner reads the same settings as the [agent runs](../agent-run/README.md): `TMB_BIN` and `TMB_AGENT_MODEL`. `TMB_PROMPT_MAX_TURNS` (by default 8) cuts a triggering case off once it has had time to load a skill.
 
 ## A case
