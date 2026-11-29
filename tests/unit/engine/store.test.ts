@@ -3,13 +3,13 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createIdFactory, idTime, isId, newId } from "../../../src/engine/ids.ts";
-import { type Actor, ActorError, SCHEMA_VERSION, SNIPPET_MAX, type Store, ValueError, openStore } from "../../../src/engine/store/index.ts";
-import { assertActor } from "../../../src/engine/store/actor.ts";
-import { PROJECTION_TABLES, SCHEMA_STEPS, runStep } from "../../../src/engine/store/schema.ts";
-import { tiedProgram } from "../../../src/engine/program-tie.ts";
-import { reviewModeChosenVia } from "../../../src/engine/settings.ts";
-import { upgradeAdvice } from "../../../src/engine/program.ts";
+import { createIdFactory, idTime, isId, newId } from "../../../src/engine/platform/ids.ts";
+import { type Actor, ActorError, SCHEMA_VERSION, SNIPPET_MAX, type Store, ValueError, openStore } from "../../../src/engine/record/index.ts";
+import { assertActor } from "../../../src/engine/record/actor.ts";
+import { PROJECTION_TABLES, SCHEMA_STEPS, runStep } from "../../../src/engine/record/schema.ts";
+import { tiedProgram } from "../../../src/engine/platform/program-tie.ts";
+import { reviewModeChosenVia } from "../../../src/engine/workspace/settings.ts";
+import { upgradeAdvice } from "../../../src/engine/platform/program.ts";
 import { SRC } from "../../lib/paths.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -155,7 +155,7 @@ describe("openStore", () => {
 
   test("upgrades a version-1 database once when several processes open it at the same moment", async () => {
     const opener = path.join(dir, "open-once.ts");
-    const openModule = path.join(SRC, "engine/store/open.ts");
+    const openModule = path.join(SRC, "engine/record/open.ts");
     writeFileSync(
       opener,
       `import { openStore } from ${JSON.stringify(openModule)};
@@ -188,7 +188,7 @@ result.store.close();
 
   test("creates a new database once when several processes open it at the same moment", async () => {
     const opener = path.join(dir, "create-once.ts");
-    const openModule = path.join(SRC, "engine/store/open.ts");
+    const openModule = path.join(SRC, "engine/record/open.ts");
     writeFileSync(
       opener,
       `import { openStore } from ${JSON.stringify(openModule)};

@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { featureDrop, featureList, featurePr, featureStart, featureUpdate, HandlerError, issueCreate, OPERATIONS, taskStart } from "../../../src/engine/handlers/index.ts";
+import { featureDrop, featureList, featurePr, featureStart, featureUpdate, HandlerError, issueCreate, OPERATIONS, taskStart } from "../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, writeSetting } from "../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../src/engine/store/index.ts";
+import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { git } from "../../lib/git.ts";
 
 setDefaultTimeout(30_000);

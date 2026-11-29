@@ -13,13 +13,13 @@ import {
   type TaskCloseResult,
   taskClose,
   taskStart,
-} from "../../../src/engine/handlers/index.ts";
-import { adoptWorktree } from "../../../src/engine/handlers/adopt.ts";
-import { OPERATIONS } from "../../../src/engine/handlers/index.ts";
-import { moveFeature, retryKeptCheckouts } from "../../../src/engine/handlers/fold.ts";
-import { sessionStartContext } from "../../../src/engine/session-start.ts";
+} from "../../../src/engine/tools/handlers/index.ts";
+import { adoptWorktree } from "../../../src/engine/tools/handlers/adopt.ts";
+import { OPERATIONS } from "../../../src/engine/tools/handlers/index.ts";
+import { moveFeature, retryKeptCheckouts } from "../../../src/engine/tools/handlers/fold.ts";
+import { sessionStartContext } from "../../../src/engine/session/start.ts";
 import { openProjectStore, writeSetting } from "../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../src/engine/store/index.ts";
+import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { git } from "../../lib/git.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).

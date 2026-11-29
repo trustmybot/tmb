@@ -13,10 +13,10 @@ import type { DoctorEnv, Finding } from "../../../src/cli/commands/doctor/types.
 import { buildLayer } from "../../../src/engine/graph/build.ts";
 import { BASE_LAYER, openGraphDb } from "../../../src/engine/graph/db.ts";
 import { indexProject } from "../../../src/engine/graph/fresh.ts";
-import { HandlerError } from "../../../src/engine/handlers/index.ts";
+import { HandlerError } from "../../../src/engine/tools/handlers/index.ts";
 import { baseCommit } from "../../../src/engine/graph/git-source.ts";
 import { DOCTOR_HEADING, handleEvent, installPushGate, openProjectStore, projectDbPath, tieProgram, writeSetting } from "../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../src/engine/store/index.ts";
+import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { git } from "../../lib/git.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).

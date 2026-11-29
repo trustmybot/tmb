@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { ToolSession } from "../../../src/engine/tool-server.ts";
-import { featureBrief, featureStart, issueCreate, reviewRecord, taskClose, taskStart } from "../../../src/engine/handlers/index.ts";
+import { ToolSession } from "../../../src/engine/tools/server.ts";
+import { featureBrief, featureStart, issueCreate, reviewRecord, taskClose, taskStart } from "../../../src/engine/tools/handlers/index.ts";
 import {
   AWAITING_REVIEW_HEADING,
   decide,
@@ -20,7 +20,7 @@ import {
   projectDbPath,
   writeSetting,
 } from "../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../src/engine/store/index.ts";
+import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { git } from "../../lib/git.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).

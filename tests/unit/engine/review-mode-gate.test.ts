@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { featureStart, HandlerError, issueCreate, settingsSet, taskStart } from "../../../src/engine/handlers/index.ts";
+import { featureStart, HandlerError, issueCreate, settingsSet, taskStart } from "../../../src/engine/tools/handlers/index.ts";
 import { chooseReviewMode, openProjectStore, readSettings, reviewModeChosenVia, writeSetting } from "../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../src/engine/store/index.ts";
+import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { git } from "../../lib/git.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).

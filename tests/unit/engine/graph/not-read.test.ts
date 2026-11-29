@@ -10,9 +10,9 @@ import { fileLanguages, leftOutRule } from "../../../../src/engine/graph/extract
 import { indexProject, openView } from "../../../../src/engine/graph/fresh.ts";
 import { unreadLanguage, unreadLanguageOf } from "../../../../src/engine/graph/languages/unread.ts";
 import { notReadLines, notReadSummary } from "../../../../src/engine/graph/not-read.ts";
-import { graphFind, graphScope, graphSymbol } from "../../../../src/engine/handlers/graph.ts";
+import { graphFind, graphScope, graphSymbol } from "../../../../src/engine/tools/handlers/graph.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../../src/engine/store/index.ts";
+import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
 
 const HUMAN: Actor = { kind: "human" };

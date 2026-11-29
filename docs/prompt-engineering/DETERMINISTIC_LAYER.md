@@ -19,7 +19,7 @@ The rules for moving tmb doctrine out of prompts and into code: the layers, what
 
 The layers stack: a rule a prompt states should also be caught by a harder layer, so a dropped prompt line fails loudly (a block, a rejection) instead of silently. Layers 1 and 4 and git's pre-push hook hold in every host configuration; the rest of layer 2 depends on the host firing tmb's hooks.
 
-Source of truth for each layer's implementation: the gate's rules in `src/engine/decide.ts` and `src/engine/push-gate.ts` (each host's hooks are wired under `src/adapters/`), tools under `src/engine/handlers/`, role files from `roles/` and `src/engine/roles.ts`, constraints in `src/engine/store/schema.ts`, tmb's settings in [`CONFIG.md`](../architecture/CONFIG.md).
+Source of truth for each layer's implementation: the gate's rules in `src/engine/gates/decide.ts` and `src/engine/gates/push-gate.ts` (each host's hooks are wired under `src/adapters/`), tools under `src/engine/tools/handlers/`, role files from `roles/` and `src/engine/team/roles.ts`, constraints in `src/engine/record/schema.ts`, tmb's settings in [`CONFIG.md`](../architecture/CONFIG.md).
 
 ## What stays in layer 6
 

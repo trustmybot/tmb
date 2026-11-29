@@ -26,10 +26,10 @@ import {
   REMOVED,
   reportValues,
 } from "../../../src/engine/feedback/index.ts";
-import { feedbackDraft, feedbackSend, HandlerError, OPERATIONS } from "../../../src/engine/handlers/index.ts";
+import { feedbackDraft, feedbackSend, HandlerError, OPERATIONS } from "../../../src/engine/tools/handlers/index.ts";
 import { handleEvent, openProjectStore } from "../../../src/engine/index.ts";
-import type { Program } from "../../../src/engine/program.ts";
-import type { Actor, Store } from "../../../src/engine/store/index.ts";
+import type { Program } from "../../../src/engine/platform/program.ts";
+import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).

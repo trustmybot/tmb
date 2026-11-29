@@ -4,8 +4,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ACTIONS, DEFAULT_ROLES, FIXED_HUMAN_ACTIONS, HandlerError, isHumanStep, mayTake, OPERATIONS, openProjectStore, requirePermission, roleChangeRefusal } from "../../../src/engine/index.ts";
-import { settingsSetActions } from "../../../src/engine/handlers/settings.ts";
-import type { Actor, Store } from "../../../src/engine/store/index.ts";
+import { settingsSetActions } from "../../../src/engine/tools/handlers/settings.ts";
+import type { Actor, Store } from "../../../src/engine/record/index.ts";
 
 setDefaultTimeout(30_000);
 

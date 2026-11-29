@@ -11,7 +11,7 @@ import { indexProject, openView } from "../../../../src/engine/graph/fresh.ts";
 import { loadParsers, type Parsers } from "../../../../src/engine/graph/loader.ts";
 import { find, lookupSymbol } from "../../../../src/engine/graph/lookups.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../../src/engine/store/index.ts";
+import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).

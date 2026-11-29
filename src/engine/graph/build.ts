@@ -4,7 +4,7 @@
 import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { basename, posix } from "node:path";
-import { GITATTRIBUTES, GitAttributes } from "../linguist/gitattributes.ts";
+import { GITATTRIBUTES, GitAttributes } from "../linguist/index.ts";
 import { HEURISTICS_CONSIDER } from "../linguist/index.ts";
 import { type ExtractedExport, type Extraction, extractFile, fileLanguages, languageOf, leftOutRule, moduleOfLanguages, NODE_MODULES_RULE, type SourceLanguage, splitWords, SYMBOL_KINDS, symbolTerms } from "./extract.ts";
 import { BASE_LAYER, dropLayer, layerRow } from "./db.ts";

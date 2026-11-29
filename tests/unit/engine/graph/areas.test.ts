@@ -7,11 +7,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { areasOf, globMatcher, TESTS_AREA } from "../../../../src/engine/graph/areas.ts";
 import { indexProject, openView } from "../../../../src/engine/graph/fresh.ts";
-import { graphAreaRemove, graphAreas, graphAreaUpsert, graphFind, graphScope, graphSymbol } from "../../../../src/engine/handlers/graph.ts";
-import { HandlerError } from "../../../../src/engine/handlers/errors.ts";
-import { OPERATIONS } from "../../../../src/engine/handlers/index.ts";
+import { graphAreaRemove, graphAreas, graphAreaUpsert, graphFind, graphScope, graphSymbol } from "../../../../src/engine/tools/handlers/graph.ts";
+import { HandlerError } from "../../../../src/engine/tools/errors.ts";
+import { OPERATIONS } from "../../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../../src/engine/store/index.ts";
+import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).

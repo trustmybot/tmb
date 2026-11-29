@@ -4,9 +4,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { newId } from "../../../src/engine/ids.ts";
+import { newId } from "../../../src/engine/platform/ids.ts";
 import { type Decision, decide, openProjectStore, PROJECT_DIR_NAME, projectDbPath, projectRootOf, type TmbEvent } from "../../../src/engine/index.ts";
-import type { GuardDecision, Store } from "../../../src/engine/store/index.ts";
+import type { GuardDecision, Store } from "../../../src/engine/record/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);

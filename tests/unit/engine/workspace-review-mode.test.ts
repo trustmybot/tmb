@@ -7,11 +7,11 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { HostAdapter } from "../../../src/adapters/index.ts";
-import { featureStart, HandlerError, issueCreate, OPERATIONS, settingsSet, taskClose, taskStart } from "../../../src/engine/handlers/index.ts";
-import { emptySettings } from "../../../src/engine/handlers/settings.ts";
+import { featureStart, HandlerError, issueCreate, OPERATIONS, settingsSet, taskClose, taskStart } from "../../../src/engine/tools/handlers/index.ts";
+import { emptySettings } from "../../../src/engine/tools/handlers/settings.ts";
 import { judgePush, openProjectStore, readSettings, reviewModeOf, settingLines, TMB_EVENT_TYPES, writeSetting } from "../../../src/engine/index.ts";
-import { sessionStartContext } from "../../../src/engine/session-start.ts";
-import type { Actor, Store } from "../../../src/engine/store/index.ts";
+import { sessionStartContext } from "../../../src/engine/session/start.ts";
+import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { type Ask, runInit, runOnboard, type SetupFlags } from "../../../src/cli/commands/setup.ts";
 import { TMB_COMMAND } from "../../lib/paths.ts";
 import { git } from "../../lib/git.ts";

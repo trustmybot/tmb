@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
 import { AWAITING_REVIEW_HEADING, OPEN_WORK_HEADING, openProjectStore, projectDbPath, TMB_EVENT_TYPES } from "../../../src/engine/index.ts";
-import type { Store } from "../../../src/engine/store/index.ts";
+import type { Store } from "../../../src/engine/record/index.ts";
 import { claudeCodeHarness } from "./claude-code.ts";
 import type { ContractEvent, HostHarness } from "./harness.ts";
 import { asHuman } from "../../lib/as-human.ts";

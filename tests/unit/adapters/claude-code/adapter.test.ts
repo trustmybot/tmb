@@ -8,7 +8,7 @@ import { serverEntry } from "../../../../src/adapters/claude-code/mcp-json.ts";
 import { setUpRecord } from "../../../../src/adapters/common/record.ts";
 import { hookCommand, isTmbHookCommand } from "../../../../src/adapters/claude-code/settings.ts";
 import { OPEN_WORK_HEADING, openProjectStore, plannerRole, projectDbPath, reviewerRole, subagentRolesOf, UNATTENDED_INSTRUCTION } from "../../../../src/engine/index.ts";
-import { namingProgram } from "../../../../src/engine/program.ts";
+import { namingProgram } from "../../../../src/engine/platform/program.ts";
 import { HOOK_TEXT_CAP, SESSION_TEXT_BUDGET } from "../../../../src/adapters/claude-code/host.ts";
 import { CLI_ENTRY } from "../../../lib/paths.ts";
 

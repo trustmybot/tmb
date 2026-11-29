@@ -9,8 +9,8 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { openProjectStore } from "../../src/engine/project.ts";
-import type { Actor } from "../../src/engine/store/index.ts";
+import { openProjectStore } from "../../src/engine/workspace/project.ts";
+import type { Actor } from "../../src/engine/record/index.ts";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
 const HUMAN: Actor = { kind: "human" };

@@ -9,7 +9,7 @@ import { indexProject, openView } from "../../../../src/engine/graph/fresh.ts";
 import { LANGUAGES } from "../../../../src/engine/graph/languages/registry.ts";
 import { lookupSymbol } from "../../../../src/engine/graph/lookups.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../../src/engine/store/index.ts";
+import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { toy } from "./language-fixture/toy/index.ts";
 import { SRC } from "../../../lib/paths.ts";
 import { git } from "../../../lib/git.ts";

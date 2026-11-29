@@ -11,7 +11,7 @@ import { FUNCTION_KINDS } from "../../../src/engine/graph/build.ts";
 import { indexProject, openView } from "../../../src/engine/graph/fresh.ts";
 import { lookupSymbol } from "../../../src/engine/graph/lookups.ts";
 import { openProjectStore, writeSetting } from "../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../src/engine/store/index.ts";
+import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { git } from "../../lib/git.ts";
 

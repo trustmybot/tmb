@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { openProjectStore } from "../../../src/engine/index.ts";
-import type { Run, Store } from "../../../src/engine/store/index.ts";
+import type { Run, Store } from "../../../src/engine/record/index.ts";
 import { callJson, type ToolResult, tmbProcesses } from "../../lib/tmb-processes.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).

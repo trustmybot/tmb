@@ -5,8 +5,8 @@
 // re-checks each one. An area that matches no file is marked broken; one whose size moved by more
 // than a quarter since it was written is marked for the planner to look at.
 import type { Database } from "bun:sqlite";
-import { newId } from "../ids.ts";
-import type { Actor } from "../store/index.ts";
+import { newId } from "../platform/index.ts";
+import type { Actor } from "../record/index.ts";
 import { BASE_LAYER, ensureTestsArea, TESTS_AREA } from "./db.ts";
 import { isTestPath } from "./test-paths.ts";
 
