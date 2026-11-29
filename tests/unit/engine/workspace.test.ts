@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { HostAdapter } from "../../../src/adapters/index.ts";
 import { graphDbPath } from "../../../src/engine/graph/db.ts";
-import { featureStart, featureUpdate, HandlerError, issueCreate, settingsSet, taskClose, taskDrop, taskStart } from "../../../src/engine/tools/handlers/index.ts";
+import { featureList, featureStart, featureUpdate, HandlerError, issueCreate, settingsSet, taskBrief, taskClose, taskDrop, taskStart } from "../../../src/engine/tools/handlers/index.ts";
 import { judgePush, openProjectStore, readSettings, removePushGates, TMB_EVENT_TYPES, writeSetting } from "../../../src/engine/index.ts";
 import { resolveRepo, scanWorkspace } from "../../../src/engine/workspace/repos.ts";
 import { sessionStartContext } from "../../../src/engine/session/start.ts";
@@ -222,6 +222,8 @@ describe("features and tasks in a workspace", () => {
     expect(started).toMatchObject({ name: "feat/x", repo: "a", baseBranch: "dev", baseCommit: git(a, "rev-parse", "dev") });
     expect(git(a, "rev-parse", "feat/x")).toBe(git(a, "rev-parse", "dev"));
     expect(git(b, "branch", "--list", "feat/x")).toBe("");
+    // The record keeps the repo by its repos row; the tools still name it by its workspace name.
+    expect(featureList(store, PLANNER, {})).toMatchObject([{ name: "feat/x", repo: "a" }]);
     // A feature name is unique in the whole record, whichever repo it is in.
     expect(refusal(() => featureStart(store, PLANNER, { name: "feat/x", repo: "b" }, context())).message).toContain("already holds a feature branch");
   });
@@ -246,6 +248,7 @@ describe("features and tasks in a workspace", () => {
     expect(refusal(() => taskStart(store, PLANNER, { ...spec, repo: "b" }, context())).message).toContain("is in the repo a, not b");
     const started = taskStart(store, PLANNER, spec, context());
     expect(started.brief.repo).toBe("a");
+    expect(taskBrief(store, PLANNER, { id: started.id }, context()).repo).toBe("a");
     expect(started.worktree.startsWith(path.join(workspace, ".tmb", "worktrees"))).toBe(true);
     expect(git(started.worktree, "rev-parse", "--path-format=absolute", "--git-common-dir")).toBe(path.join(a, ".git"));
 

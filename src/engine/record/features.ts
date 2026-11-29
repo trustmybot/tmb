@@ -1,6 +1,7 @@
 // Feature branches: a milestone's work, cut from the base branch, that its tasks fold into.
 import type { Actor } from "./actor.ts";
 import { type EntryDetail, type EventLog, actorOf } from "./event-log.ts";
+import { repoIdOfName, selectWithRepoName } from "./repos.ts";
 
 export type NewFeature = { name: string; baseBranch: string; baseCommit: string; repo?: string | null };
 export type FeatureChanges = { state?: string; prUrl?: string | null; dropReason?: string | null; baseMergedCommit?: string | null };
@@ -55,11 +56,20 @@ function toFeature(row: FeatureRow): Feature {
   };
 }
 
+const FEATURE_SELECT = selectWithRepoName("features");
+
 export class FeatureRepository {
   constructor(private readonly log: EventLog) {}
 
   createFeature(actor: Actor, feature: NewFeature): string {
-    return this.log.create(actor, "feature", { name: feature.name, base_branch: feature.baseBranch, base_commit: feature.baseCommit, repo: feature.repo ?? null });
+    return this.log.transaction(() =>
+      this.log.create(actor, "feature", {
+        name: feature.name,
+        base_branch: feature.baseBranch,
+        base_commit: feature.baseCommit,
+        repo_id: repoIdOfName(this.log, actor, feature.repo ?? null),
+      }),
+    );
   }
 
   updateFeature(actor: Actor, id: string, changes: FeatureChanges, detail?: EntryDetail): void {
@@ -74,12 +84,12 @@ export class FeatureRepository {
   }
 
   getFeature(id: string): Feature | null {
-    const row = this.log.db.query("SELECT * FROM features WHERE id = ?").get(id) as FeatureRow | null;
+    const row = this.log.db.query(`${FEATURE_SELECT} WHERE features.id = ?`).get(id) as FeatureRow | null;
     return row ? toFeature(row) : null;
   }
 
   findFeature(name: string): Feature | null {
-    const row = this.log.db.query("SELECT * FROM features WHERE name = ?").get(name) as FeatureRow | null;
+    const row = this.log.db.query(`${FEATURE_SELECT} WHERE features.name = ?`).get(name) as FeatureRow | null;
     return row ? toFeature(row) : null;
   }
 
@@ -87,8 +97,8 @@ export class FeatureRepository {
   listFeatures(state?: string): Feature[] {
     const rows = (
       state === undefined
-        ? this.log.db.query("SELECT * FROM features ORDER BY id").all()
-        : this.log.db.query("SELECT * FROM features WHERE state = ? ORDER BY id").all(state)
+        ? this.log.db.query(`${FEATURE_SELECT} ORDER BY features.id`).all()
+        : this.log.db.query(`${FEATURE_SELECT} WHERE features.state = ? ORDER BY features.id`).all(state)
     ) as FeatureRow[];
     return rows.map(toFeature);
   }

@@ -46,6 +46,11 @@ type RecordShape = {
   columns: readonly string[];
   /** Columns an updated event may change; empty when the record has no update yet. */
   updatable: readonly string[];
+  /**
+   * Columns an older event may set that the table no longer has. The fold skips them, and the
+   * schema step that dropped each wrote an event carrying its replacement.
+   */
+  retired?: readonly string[];
   /** Fixed values a new row starts with. */
   initial?: Record<string, SQLQueryBindings>;
   hasUpdatedAt: boolean;
@@ -80,8 +85,10 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   },
   task: {
     table: "tasks",
-    columns: ["issue_id", "title", "spec", "state", "branch", "commit_sha", "worktree", "base_commit", "feature_id", "kind", "main_snapshot", "repo", "replaces"],
-    updatable: ["state", "commit_sha", "review_mode", "push_result", "push_detail", "pr_url", "base_commit", "worktree", "drop_reason", "repo"],
+    columns: ["issue_id", "title", "spec", "state", "branch", "commit_sha", "worktree", "base_commit", "feature_id", "kind", "main_snapshot", "repo_id", "replaces"],
+    updatable: ["state", "commit_sha", "review_mode", "push_result", "push_detail", "pr_url", "base_commit", "worktree", "drop_reason", "repo_id"],
+    // Before version 18 a task named its repo by path; an update that set only that changes nothing now.
+    retired: ["repo"],
     hasUpdatedAt: true,
     searchable: false,
   },
@@ -118,8 +125,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   },
   feature: {
     table: "features",
-    columns: ["name", "base_branch", "base_commit", "repo"],
-    updatable: ["state", "pr_url", "drop_reason", "base_merged_commit"],
+    columns: ["name", "base_branch", "base_commit", "repo_id"],
+    updatable: ["state", "pr_url", "drop_reason", "base_merged_commit", "repo_id"],
     initial: { state: "open" },
     hasUpdatedAt: true,
     searchable: false,
@@ -220,6 +227,7 @@ function applyCreated(db: Database, shape: RecordShape, event: StoredEvent): voi
 
 function applyUpdated(db: Database, shape: RecordShape, event: StoredEvent): void {
   const changed = shape.updatable.filter((column) => column in event.data);
+  if (changed.length === 0 && shape.retired?.some((column) => column in event.data)) return;
   if (changed.length === 0) throw new Error(`a ${event.recordKind} update must change one of: ${shape.updatable.join(", ")}`);
   const assignments = changed.map((column) => `${column} = ?`);
   const values = changed.map((column) => toColumnValue(event.data[column]));
