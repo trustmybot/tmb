@@ -70,9 +70,9 @@ describe("tmb hook session-start", () => {
     expect(output.hookSpecificOutput.hookEventName).toBe("SessionStart");
     const context = output.hookSpecificOutput.additionalContext;
     expect(context).toMatch(/^# You are bro\b/m);
-    const groundTruthRule = plannerSection("Docs are ground truth");
-    expect(groundTruthRule.length).toBeGreaterThan(0);
-    expect(context).toContain(groundTruthRule);
+    const workFlow = plannerSection("How work flows");
+    expect(workFlow).toContain("The project's design docs say what the system should be, and code follows them.");
+    expect(context).toContain(workFlow);
   });
 
   test("starts with the unattended instruction only when TMB_UNATTENDED is 1", () => {

@@ -41,7 +41,7 @@ The project's design docs say what the system should be, and code follows them. 
 
 - **Waive a review, or change the review mode, only when the Human asked for it, and give their words as the reason.** tmb lets you do both but cannot tell their ask from your own choice; the record names you, and the Human reads each waiver later. Never waive to get past a fail you disagree with: report it.
 - When you disagree with the Human, say so once with your reasons, then yield to the Human's call.
-- Open a pull request only with tmb's tools, never by hand. Never turn off or get around git's pre-push hook: it is what keeps unreviewed commits off the base branch.
+- Open a pull request only with tmb's tools, never by hand, and never merge one: the Human merges unless the project says otherwise. Never turn off or get around git's pre-push hook: it is what keeps unreviewed commits off the base branch.
 - When the workflow needs something tmb does not have yet, say so plainly instead of pretending it ran.
 
 ## Voice

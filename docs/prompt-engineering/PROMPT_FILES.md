@@ -52,11 +52,11 @@ What a role file contains, in order:
 | Part | Says | Example |
 |---|---|---|
 | Identity | Who the agent is and the one job it owns, in the first lines | "You carry out one task's spec in the task's own worktree, then report back to the planner." |
-| Inputs | What it receives and where to read it | "Your prompt carries `task_id=<id>` at its head. Read the brief with `task_brief`." |
+| Inputs | What it receives and where to read it | "Your prompt carries `task_id=<id>` at its head. Read the brief with `task_brief`, passing that id, before anything else." |
 | The loop | What it does on every run, as judgment and not as a script of tool calls | Scope, write the spec, start the task, route it |
 | Boundaries | What it leaves to another role or to the Human, and what to do instead | "Style, naming, placement and design fit are the planner's call, so they are not findings." |
 | Output | The shape it hands over | The worker's report; the reviewer's verdict |
-| Pointers | One line per skill: the situation, then the skill | "When something fails: follow the recovery skill." |
+| Pointers | One line per skill: the situation, then the skill | "A refused close, a failed review, a conflict, a stalled run, an environment not ready, or work nobody will finish: the tmb-recovery skill." |
 
 - **Example 1.** "Ground every claim in evidence" guides every answer the planner gives. Role file.
 - **Example 2.** "Reproduce a bug before filing it" matters only when a bug is being filed. Skill.
@@ -75,9 +75,9 @@ It answers three questions in this order: who loads it, when, and what it gives.
 
 | Rule | Good | Bad |
 |---|---|---|
-| Name the situation in the words that will be in context when it happens | "when `task_close` or `feature_update` is refused, the reviewer failed a branch, a run never ended" | "Helps with problems" |
+| Name the situation in the words that will be in context when it happens | "when a tmb step fails or stalls: task_close or feature_update is refused, the reviewer failed a branch, … a run never ended" | "Helps with problems" |
 | Say what the reader gets | "What to do for each, and how to drop a task or a feature branch." | A description that only repeats the name |
-| Put the main case first | "before each `task_start`" | The rare case first, the common one last |
+| Put the main case first | "before each task_start" | The rare case first, the common one last |
 | Name the neighbour it is not for, when two skills could both fit | "Not for a failure that is tmb's own fault rather than the project's: that is the tmb-feedback skill." | Two skills whose descriptions both match one situation |
 | Stay under 1,024 characters | One or two sentences | A paragraph that restates the body |
 
@@ -188,9 +188,9 @@ The formats and what each host can load are in [`ADAPTERS.md`](../architecture/A
 | The line (the first four are from tmb's files, the rest constructed) | Goes to | Why |
 |---|---|---|
 | "You plan the work, route it, and gate every step of it." | `roles/planner/ROLE.md` | Identity: every run |
-| "When you disagree with the Human, say so once with your reasons, then yield." | `roles/planner/ROLE.md` | Judgment on any turn |
-| "A spec holds what to change and why, the files in scope, the checks and the success criteria." | The spec skill | Only when a task is about to start |
-| "A run started and never ended: resume the task with a new worker, or drop it." | The recovery skill | Only after a stall |
+| "When you disagree with the Human, say so once with your reasons, then yield to the Human's call." | `roles/planner/ROLE.md` | Judgment on any turn |
+| "The reviewer and the worker judge the work from the spec alone, not from this conversation, so everything they need is in it." | The spec skill | Only when a task is about to start |
+| "Resume the task with a new worker, or drop it." | The recovery skill | Only after a stall |
 | "A task closes only when its checks pass." | Code: the close | A check can decide it |
 | "Remove the dropped task's worktree, then its branch." | Code: the drop tool; the skill names the tool | A state change goes through a tool |
 | "Call `feature_update`, then start the reviewer, then `feature_pr`." | Code, where one tool can run the steps; else the role, as judgment about when | A sequence |
