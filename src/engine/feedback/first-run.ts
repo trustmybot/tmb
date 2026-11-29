@@ -41,8 +41,10 @@ export function firstRunAtInit(env: FeedbackEnv, out: (line: string) => void): v
 export const FEEDBACK_HEADING = "## tmb's feedback program";
 
 /**
- * The planner's first session, when init did not tell or ask on a terminal: what to tell the
- * Human, or ask them, once. Marks the first run as done, so it is said once per program on this
+ * The planner's first session, when init did not tell or ask on a terminal: that this is the first
+ * session of the program on this machine, whether the feedback program is on or waits for the
+ * Human's answer, what it does, and the commands. Facts only; what the planner does with them is
+ * the feedback skill's. Marks the first run as done, so it is said once per program on this
  * machine. Empty when nothing is pending.
  */
 export function firstRunSection(env: FeedbackEnv): string {
@@ -51,11 +53,10 @@ export function firstRunSection(env: FeedbackEnv): string {
   const channel = channelFor(env);
   const name = env.program.name;
   const explained = feedbackExplanation(env).join(" ");
-  const say =
+  const state =
     pending === "notice"
-      ? `This is the first session of ${name} on this machine. Tell the Human once, in a few lines, that tmb's feedback program is on for the ${channel} channel: ${explained}`
-      : `This is the first session of ${name} on this machine. Ask the Human once whether to join tmb's feedback program, which is off on the ${channel} channel unless they join: ${explained} ` +
-        `On a yes, run \`${name} feedback on\`; on a no, \`${name} feedback off\`. No answer leaves it off.`;
+      ? `tmb's feedback program is on for the ${channel} channel.`
+      : `tmb's feedback program is off on the ${channel} channel until the Human joins: it needs their answer. \`${name} feedback on\` joins and \`${name} feedback off\` declines; no answer leaves it off.`;
   markFirstRun(env.stateDir, channel, env.now());
-  return `${FEEDBACK_HEADING}\n\n${say}`;
+  return `${FEEDBACK_HEADING}\n\nThis is the first session of ${name} on this machine. ${state} ${explained}`;
 }

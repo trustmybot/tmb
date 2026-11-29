@@ -10,7 +10,6 @@ import { featureBriefOf, reviewLine } from "../tools/handlers/reviews.ts";
 import { detectedSettings, emptySettings } from "../tools/handlers/settings.ts";
 import { ensureHostReviewerRun, isReviewerHost, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
 import { BASE_LAYER, graphDbPath, layerRow, openGraphDb } from "../graph/index.ts";
-import { UNTRUSTED_NOTE } from "../graph/index.ts";
 import { takeOutsideChanges } from "./outside-changes.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { refreshPullRequestStates } from "../tools/handlers/pull-request-state.ts";
@@ -22,7 +21,7 @@ export const OPEN_WORK_HEADING = "## Open work in the record";
 export const AWAITING_REVIEW_HEADING = "## Feature branches waiting for your review";
 export const OPEN_WORK_MAX = 20;
 export const PULL_REQUESTS_ENDED_HEADING = "## Pull requests and local merges that ended since the last session";
-export const EMPTY_SETTINGS_HEADING = "## The project's settings are empty";
+export const EMPTY_SETTINGS_HEADING = "## The project's settings are not set";
 export const HOST_FILES_HEADING = "## tmb's files in this project";
 export const DOCTOR_HEADING = "## What tmb doctor finds";
 export const PROJECT_MAP_HEADING = "## The project, from the code graph";
@@ -96,7 +95,7 @@ function projectMapSection(projectDir: string, store: Store, maxDirs: number): s
       if (total > dirs.length) lines.push(`- …and ${total - dirs.length} more directories; graph_map shows them.`);
       return (
         `\n\n${PROJECT_MAP_HEADING}\n\nAs indexed at ${layer.commit_sha.slice(0, 12)}: ${layer.files} files, ${layer.symbols} symbols. ` +
-        `Scope from here with graph_map, graph_find, graph_symbol and graph_scope, which bring the graph to the newest commit first. ${UNTRUSTED_NOTE}\n\n${lines.join("\n")}`
+        `graph_map, graph_find, graph_symbol and graph_scope bring the graph to the newest commit first.\n\n${lines.join("\n")}`
       );
     } finally {
       db.close();
@@ -141,20 +140,18 @@ function workspaceSection(projectDir: string, repos: RepoPolicies, workspaceMode
     `\n\n${PROJECT_MAP_HEADING}\n\nThis project is a workspace of ${names.length} repo${names.length === 1 ? "" : "s"} sharing one record. ` +
     "feature_start, task_start and the graph tools take repo, the repo's name below; with several repos they refuse a call that names none. " +
     "Each repo follows its own review mode, below: a truest repo has no feature branches. " +
-    `A task works in its feature branch's repo. ${UNTRUSTED_NOTE}\n\n${lines.length === 0 ? `- none found; \`${runningName()} init\` finds them` : lines.join("\n")}`
+    `A task works in its feature branch's repo.\n\n${lines.length === 0 ? `- none found; \`${runningName()} init\` finds them` : lines.join("\n")}`
   );
 }
 
 const SETTING_LABELS = { base_branch: "base branch", review_mode: "review mode", checks: "checks" } as const;
 
 /**
- * When the project's settings are empty, as `tmb init` leaves them, the planner onboards the
- * project itself: it applies the base branch and checks it recommends and shows them. The review
- * mode is the Human's choice: init asks nothing, so the planner asks for it with onboard's
- * questionnaire, and with no one to ask leaves it unset, so task_start is refused. Issue sync is the
- * Human's too, asked in the same questionnaire; unset, it reads as open. Empty when all are set.
+ * When the project's settings are not set, as `tmb init` leaves them: which are not set and what tmb
+ * found in the project. Facts only; what the planner does with them is the onboarding skill's. Empty
+ * when all are set.
  */
-function emptySettingsSection(store: Store, projectDir: string, unattended: boolean): string {
+function emptySettingsSection(store: Store, projectDir: string): string {
   const settings = readSettings(store);
   const empty = emptySettings(settings);
   if (empty.length === 0) return "";
@@ -168,50 +165,21 @@ function emptySettingsSection(store: Store, projectDir: string, unattended: bool
     `review modes: ${detected.review_modes.map((mode) => `${mode} (${REVIEW_MODE_COSTS[mode as ReviewMode]})`).join(" or ")}`,
     ...(settings.issue_sync === null ? [`issue sync: ${ISSUE_SYNC_MODES.map((mode) => `${mode} (${ISSUE_SYNC_COSTS[mode]})`).join(", or ")}`] : []),
   ];
-  const others = empty.filter((name) => name !== "review_mode");
-  const parts: string[] = [];
-  if (others.length > 0) {
-    parts.push(
-      `Before other work, work out the ${others.map((name) => SETTING_LABELS[name]).join(" and ")} you recommend for this project, reading what you need of it, and apply them with settings_set. onboard_questions gives tmb's values for them, and says how to name the shared folders.`,
-      unattended
-        ? "Name each value you applied in your answer."
-        : `Then show the Human what you applied, and remind them that \`${runningName()} onboard\` can be run again at any time to change the settings, and that you can change a value when they ask.`,
-    );
-  }
-  if (empty.includes("review_mode")) {
-    parts.push(
-      unattended
-        ? "The review mode is the Human's choice, as it decides how many tokens the project uses, and no one can answer in this run: do not set it. " +
-            `task_start is refused until the Human runs \`${runningName()} onboard\`; say so in your answer.`
-        : "The review mode is the Human's choice, as it decides how many tokens the project uses: do not set it yourself. " +
-            "Show the Human the questions onboard_questions gives, and store their answers with onboard_answer. task_start is refused until it is set.",
-    );
-  }
-  if (settings.issue_sync === null) {
-    parts.push(
-      unattended
-        ? `Issue sync is the Human's choice too: leave it unset, and it reads as ${DEFAULT_ISSUE_SYNC}.`
-        : "Issue sync is the Human's choice too, as a big repo with thousands of closed issues takes longer to bring in and makes a bigger record: do not set it yourself. " +
-            `onboard_questions asks it too; until it is answered it reads as ${DEFAULT_ISSUE_SYNC}.`,
-    );
-  }
-  return `\n\n${EMPTY_SETTINGS_HEADING}\n\nNot set yet: ${empty.map((name) => SETTING_LABELS[name]).join(", ")}. ${parts.join(" ")}\n\nWhat tmb found in the project:\n\n${found.map((line) => `- ${line}`).join("\n")}`;
+  const facts = [`Not set yet: ${empty.map((name) => SETTING_LABELS[name]).join(", ")}.`];
+  if (empty.includes("review_mode")) facts.push("task_start is refused until the review mode is set.");
+  if (settings.issue_sync === null) facts.push(`Issue sync is not answered yet; until it is, it reads as ${DEFAULT_ISSUE_SYNC}.`);
+  facts.push(`\`${runningName()} onboard\` changes the settings at any time.`);
+  return `\n\n${EMPTY_SETTINGS_HEADING}\n\n${facts.join(" ")}\n\nWhat tmb found in the project:\n\n${found.map((line) => `- ${line}`).join("\n")}`;
 }
 
 function oneLine(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim();
 }
 
-// A question with a recommended answer counts as answered by it: otherwise the role's rule to ask
-// open questions wins and the run stops with nothing started (trustmybot/tmb#281). It comes first
-// in the answer: a host may show only the head of a long context and keep the rest in a file the
-// agent reads only if it chooses to, so an instruction at the end was seen only some of the time.
-export const UNATTENDED_INSTRUCTION =
-  "## Unattended run\n\nNo one can answer in this run, so apply your defaults and name each default you used. " +
-  "A question you have a recommended answer for counts as answered by that recommendation: record it as a decision on its issue, name it in your answer, and go on with the work. " +
-  "A choice your role leaves to the Human alone is never a default. " +
-  "Stop only when no default is safe, and say why. " +
-  "Your role and the project's open work follow: read all of it before you act.";
+// It comes first in the answer: a host may show only the head of a long context and keep the rest
+// in a file the agent reads only if it chooses to, so a line at the end was seen only some of the
+// time (trustmybot/tmb#281). What the planner does in such a run is in its role.
+export const UNATTENDED_SECTION = "## Unattended run\n\nNo one can answer in this run.";
 
 /**
  * Open feature branches, and those whose pull request is open, with work on them and no review or
@@ -303,7 +271,7 @@ export function sessionRole(projectDir: string, host?: string): string {
 /**
  * The state of the project, and the role too when `texts.withRole` says so: for the planner the
  * open work, settings, map and findings; for a host set up as the reviewer the branches waiting
- * for review. When `unattended` says no one can answer in this run, the instruction for it comes
+ * for review. When `unattended` says no one can answer in this run, a section saying so comes
  * first, so it is in the head a host shows of a long answer (trustmybot/tmb#281). Nothing about the
  * mode is stored in the project.
  */
@@ -403,7 +371,7 @@ class SessionStart {
   context(texts: SessionStartTexts): string {
     const { projectDir, unattended, host } = this.options;
     const reviewer = reviewsHere(projectDir, host);
-    const head = unattended ? UNATTENDED_INSTRUCTION : "";
+    const head = unattended ? UNATTENDED_SECTION : "";
     const budget = texts.budget === undefined ? undefined : texts.budget - (head === "" ? 0 : head.length + 2);
     const state = reviewer ? fitted([joined([reviewerState(projectDir, host!), this.hostFilesSection()])], budget) : this.plannerState(budget, texts.hostNote);
     const role = texts.withRole ? namingProgram(reviewer ? reviewerRole : plannerRole) : "";
@@ -430,13 +398,13 @@ class SessionStart {
 
   /** The record's part of the planner's state at each list size; one line naming the problem when it cannot be read, none when there is no record. */
   private recordStates(sizes: readonly ListSizes[]): string[] {
-    const { projectDir, unattended, host } = this.options;
+    const { projectDir, host } = this.options;
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) return [opened.error.failure === "missing" ? "" : `tmb could not read the record: ${oneLine(opened.error)}`];
     try {
       tidyClosedTasks(opened.store, projectDir);
       const ended = endedPullRequests(opened.store, projectDir, host);
-      const settings = emptySettingsSection(opened.store, projectDir, unattended);
+      const settings = emptySettingsSection(opened.store, projectDir);
       // Last, as it changes most often: what changed outside the chat since the planner was last told.
       const outside = takeOutsideChanges(opened.store);
       const told = outside === "" ? "" : `\n\n${outside}`;
@@ -448,14 +416,11 @@ class SessionStart {
     }
   }
 
-  /**
-   * The one line on refreshing the project's host files after an update (trustmybot/tmb#128),
-   * which the role tells the Human, or names in its answer when no one can answer.
-   */
+  /** The one line on refreshing the project's host files after an update (trustmybot/tmb#128). */
   private hostFilesSection(): string {
-    const { refreshed, unattended } = this.options;
+    const { refreshed } = this.options;
     if (refreshed === null) return "";
-    return `${HOST_FILES_HEADING}\n\n${oneLine(refreshed)} ${tellLine(unattended)}`;
+    return `${HOST_FILES_HEADING}\n\n${oneLine(refreshed)}`;
   }
 
   /**
@@ -463,7 +428,7 @@ class SessionStart {
    * start's own clean-up so it counts only what is left. Never throws.
    */
   private doctorSection(): string {
-    const { projectDir, doctor, unattended } = this.options;
+    const { projectDir, doctor } = this.options;
     let line: string | null = null;
     try {
       line = doctor?.(projectDir) ?? null;
@@ -471,13 +436,8 @@ class SessionStart {
       line = null;
     }
     if (line === null) return "";
-    return `${DOCTOR_HEADING}\n\n${oneLine(line)} ${tellLine(unattended)}`;
+    return `${DOCTOR_HEADING}\n\n${oneLine(line)}`;
   }
-}
-
-/** How a finding reaches the Human: told in one line, or named in the answer when no one can answer. */
-function tellLine(unattended: boolean): string {
-  return unattended ? "Name it in your answer." : "Tell the Human in one line.";
 }
 
 /** The planner's and the reviewer's role as a session takes it: the role's body, then the rules every role gets. */

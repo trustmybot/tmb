@@ -7,6 +7,7 @@ import workerFile from "../../../roles/worker.md" with { type: "text" };
 import projectTextIsData from "../../../rules/project-text-is-data.md" with { type: "text" };
 import codeGraphKnowledge from "../../../skills/tmb-code-graph-knowledge/SKILL.md" with { type: "text" };
 import feedback from "../../../skills/tmb-feedback/SKILL.md" with { type: "text" };
+import onboarding from "../../../skills/tmb-onboarding/SKILL.md" with { type: "text" };
 import recovery from "../../../skills/tmb-recovery/SKILL.md" with { type: "text" };
 import spec from "../../../skills/tmb-spec/SKILL.md" with { type: "text" };
 import truest from "../../../skills/tmb-truest/SKILL.md" with { type: "text" };
@@ -98,6 +99,7 @@ const SKILL_SOURCES: readonly { name: string; main: string; references: Readonly
   { name: "tmb-recovery", main: recovery, references: {} },
   { name: "tmb-code-graph-knowledge", main: codeGraphKnowledge, references: {} },
   { name: "tmb-feedback", main: feedback, references: {} },
+  { name: "tmb-onboarding", main: onboarding, references: {} },
 ];
 
 /** The rule bodies, in file order. */

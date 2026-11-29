@@ -48,7 +48,7 @@ describe("flow 1.1: install and session start", () => {
     // The Human opens the host: its session start gives the planner its role and the project's state.
     const context = sessionStart(project);
     expect(context.split("\n")[0]).toBe(PLANNER_ROLE.split("\n")[0]);
-    expect(context).toContain("## The project's settings are empty");
+    expect(context).toContain("## The project's settings are not set");
   });
 
 });

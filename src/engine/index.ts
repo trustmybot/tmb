@@ -65,7 +65,7 @@ export {
   plannerRole,
   reviewerRole,
   type SessionStartTexts,
-  UNATTENDED_INSTRUCTION,
+  UNATTENDED_SECTION,
 } from "./session/start.ts";
 export { NO_VERDICT } from "./team/host-runs.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./session/outside-changes.ts";

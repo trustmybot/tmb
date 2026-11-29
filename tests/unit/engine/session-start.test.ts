@@ -11,7 +11,8 @@ import {
   openProjectStore,
   plannerRole,
   projectDbPath,
-  UNATTENDED_INSTRUCTION,
+  SKILLS,
+  UNATTENDED_SECTION,
   writeSetting,
 } from "../../../src/engine/index.ts";
 import type { Store } from "../../../src/engine/record/index.ts";
@@ -147,49 +148,49 @@ describe("unattended mode", () => {
     return handleEvent({ type: "session-start", projectDir: project, unattended }).context;
   }
 
-  test("when on, the answer is the unattended instruction followed by the attended one", () => {
+  test("when on, the answer is the unattended section followed by the attended one", () => {
     withStore((store) => {
       onboarded(store);
       store.createIssue({ kind: "human" }, { title: "Open issue" });
     });
     const attended = contextWith(false);
     const text = contextWith(true);
-    expect(text).toBe(`${UNATTENDED_INSTRUCTION}\n\n${attended}`);
-    expect(UNATTENDED_INSTRUCTION).toContain("No one can answer in this run");
-    expect(UNATTENDED_INSTRUCTION).toContain("name each default you used");
-    expect(UNATTENDED_INSTRUCTION).toContain("Stop only when no default is safe, and say why.");
+    expect(text).toBe(`${UNATTENDED_SECTION}\n\n${attended}`);
+    expect(UNATTENDED_SECTION).toBe("## Unattended run\n\nNo one can answer in this run.");
   });
 
   // trustmybot/tmb#281: Claude Code keeps a hook's context over 10KB in a file and shows the agent
-  // only its first 2KB, so an instruction at the end of the planner's long answer was seen only
-  // when bro chose to read that file. It comes first, well inside that head, however long the rest.
-  test("the instruction is at the head of a long answer, inside the first 2KB a host shows", () => {
+  // only its first 2KB, so a line at the end of the planner's long answer was seen only when bro
+  // chose to read that file. It comes first, well inside that head, however long the rest.
+  test("the section is at the head of a long answer, inside the first 2KB a host shows", () => {
     withStore((store) => {
       onboarded(store);
       for (let i = 0; i < 40; i++) store.createIssue({ kind: "human" }, { title: `Open issue ${i} ${"x".repeat(80)}` });
     });
     const text = contextWith(true);
     expect(text.length).toBeGreaterThan(10_000);
-    expect(text.indexOf(UNATTENDED_INSTRUCTION)).toBe(0);
-    expect(UNATTENDED_INSTRUCTION.length).toBeLessThan(1_000);
+    expect(text.indexOf(UNATTENDED_SECTION)).toBe(0);
+    expect(UNATTENDED_SECTION.length).toBeLessThan(1_000);
   });
 
-  // trustmybot/tmb#281: the role's "ask the open questions" rule won over the instruction, so an
-  // unattended run stopped on a question it had already answered with a recommendation.
-  test("the instruction and the planner role agree: a recommended answer answers the question", () => {
-    expect(UNATTENDED_INSTRUCTION).toContain("A question you have a recommended answer for counts as answered by that recommendation");
-    expect(UNATTENDED_INSTRUCTION).toContain("record it as a decision on its issue, name it in your answer, and go on with the work");
-    expect(UNATTENDED_INSTRUCTION).toContain("A choice your role leaves to the Human alone is never a default.");
-    expect(UNATTENDED_INSTRUCTION).toContain("read all of it before you act");
-    const statedGoal = plannerRole.split("\n").find((line) => line.startsWith("- **A stated goal.**"))!;
+  // trustmybot/tmb#281: the role's "ask the open questions" rule won over the unattended line, so an
+  // unattended run stopped on a question it had already answered with a recommendation. The rule
+  // for such a run is now stated once, in the role, beside the stated goal it qualifies.
+  test("the planner role holds what to do in an unattended run, stated once", () => {
+    const lines = plannerRole.split("\n");
+    const statedGoal = lines.find((line) => line.startsWith("- **A stated goal.**"))!;
     expect(statedGoal).toContain("then ask them");
-    expect(statedGoal).toContain("In an unattended run no one can answer, so a question you have a recommended answer for counts as answered by that recommendation");
-    expect(statedGoal).toContain("record it as a decision on the issue, name it in your reply, and go on to `feature_start` and the first task");
-    expect(statedGoal).toContain("Stop only when no safe default exists, and say why.");
+    expect(statedGoal).not.toContain("unattended");
+    const unattended = lines.find((line) => line.startsWith("- **An unattended run.**"))!;
+    expect(unattended).toContain("When the session start says no one can answer, apply your defaults and name each in your answer.");
+    expect(unattended).toContain("A question you have a recommended answer for counts as answered: record it as a decision on its issue, name it, and go on with the work.");
+    expect(unattended).toContain("A choice left to the Human alone is never a default.");
+    expect(unattended).toContain("Stop only when no default is safe, and say why.");
+    expect(plannerRole.split("recommended answer").length).toBe(2);
   });
 
-  test("when on and there is no record, the instruction is followed by the role", () => {
-    expect(contextWith(true)).toBe(`${UNATTENDED_INSTRUCTION}\n\n${plannerRole}`);
+  test("when on and there is no record, the section is followed by the role", () => {
+    expect(contextWith(true)).toBe(`${UNATTENDED_SECTION}\n\n${plannerRole}`);
   });
 
   test("when off, the answer is the role and the open work alone", () => {
@@ -202,32 +203,50 @@ describe("empty settings", () => {
   function contextWith(unattended: boolean): string {
     return handleEvent({ type: "session-start", projectDir: project, unattended }).context;
   }
+  function section(text: string): string {
+    const start = text.indexOf(EMPTY_SETTINGS_HEADING);
+    const end = text.indexOf("\n## ", start + EMPTY_SETTINGS_HEADING.length);
+    return text.slice(start, end === -1 ? undefined : end);
+  }
+  const onboarding = SKILLS.find((skill) => skill.name === "tmb-onboarding")!;
 
-  test("tell the planner to apply the settings it recommends, show them and remind the Human of tmb onboard", () => {
+  test("name what is not set and what tmb found, as facts alone", () => {
     writeFileSync(path.join(project, "go.mod"), "module x\n");
     withStore(() => {});
     const text = contextWith(false);
-    expect(text).toContain(`${EMPTY_SETTINGS_HEADING}\n\nNot set yet: base branch, review mode, checks.`);
-    expect(text).toContain("apply them with settings_set");
-    expect(text).toContain("remind them that `tmb onboard` can be run again at any time");
-    expect(text).toContain("you can change a value when they ask");
+    expect(text).toContain(
+      `${EMPTY_SETTINGS_HEADING}\n\nNot set yet: base branch, review mode, checks. task_start is refused until the review mode is set. ` +
+        "Issue sync is not answered yet; until it is, it reads as open. `tmb onboard` changes the settings at any time.",
+    );
+    expect(text).toContain("What tmb found in the project:");
     expect(text).toContain("- checks: `go test ./...`");
     expect(text).toContain("- review modes: agile (one review of each feature branch as a whole; the fewer tokens) or truest (a review of every task before its push; more tokens, as every task is reviewed)");
-    // The review mode is the Human's: the planner asks for it and never sets it itself.
-    expect(text).toContain("work out the base branch and checks you recommend");
-    expect(text).toContain("The review mode is the Human's choice");
-    expect(text).toContain("do not set it yourself");
-    // trustmybot/tmb#162: init asks nothing, so the planner asks, with the questionnaire tmb words and its host lays out.
-    expect(text).toContain("Show the Human the questions onboard_questions gives, and store their answers with onboard_answer. task_start is refused until it is set.");
-    expect(text).toContain("onboard_questions gives tmb's values for them, and says how to name the shared folders.");
-    expect(text.indexOf(OPEN_WORK_HEADING)).toBeLessThan(text.indexOf(EMPTY_SETTINGS_HEADING));
-    // Issue sync is the Human's too, asked in the same questions with what each choice costs.
-    expect(text).toContain("Issue sync is the Human's choice too, as a big repo with thousands of closed issues takes longer to bring in and makes a bigger record: do not set it yourself.");
-    expect(text).toContain("onboard_questions asks it too; until it is answered it reads as open.");
     expect(text).toContain("- issue sync: open (only the issues open on the remote, and those that close later; fast, and a small record), or all (");
+    expect(text.indexOf(OPEN_WORK_HEADING)).toBeLessThan(text.indexOf(EMPTY_SETTINGS_HEADING));
+    // What to do with them is the onboarding skill's: the section tells the planner nothing to do.
+    for (const instruction of ["settings_set", "onboard_questions", "onboard_answer", "Show the Human", "do not set", "remind", "Name each"]) expect(section(text)).not.toContain(instruction);
   });
 
-  test("once issue sync is chosen, it is not asked again", () => {
+  test("the onboarding skill holds what the planner does, attended and unattended, and words no question", () => {
+    expect(onboarding.description).toContain("the project's settings are not set");
+    expect(onboarding.prompt).toContain("Apply them with `settings_set`");
+    expect(onboarding.prompt).toContain("`recommended` holds tmb's values, and it says how to name the shared folders");
+    expect(onboarding.prompt).toContain("Show the Human what you applied, and that `tmb onboard` changes the settings at any time");
+    expect(onboarding.prompt).toContain("In an unattended run, name each value you applied in your answer instead.");
+    expect(onboarding.prompt).toContain("Show the Human the questions `onboard_questions` gives, as it says, and store their answers with `onboard_answer`.");
+    expect(onboarding.prompt).toContain("Leave both unset. Say in your answer that `task_start` is refused until the Human runs `tmb onboard`");
+    expect(onboarding.prompt).not.toContain("?");
+  });
+
+  test("an unattended run shows the same facts", () => {
+    writeFileSync(path.join(project, "go.mod"), "module x\n");
+    withStore(() => {});
+    const attended = section(contextWith(false));
+    expect(attended).toContain("Not set yet: base branch, review mode, checks.");
+    expect(section(contextWith(true))).toBe(attended);
+  });
+
+  test("once issue sync is chosen, it is not named again", () => {
     withStore((store) => writeSetting(store, HUMAN, "issue_sync", "all"));
     const text = contextWith(false);
     expect(text).toContain(EMPTY_SETTINGS_HEADING);
@@ -240,24 +259,19 @@ describe("empty settings", () => {
     expect(contextWith(false)).toContain("Not set yet: review mode, checks.");
   });
 
-  test("with only the review mode empty, ask the Human for it and apply nothing", () => {
+  test("with only the review mode empty, name it and that task_start waits for it", () => {
     withStore((store) => {
       writeSetting(store, HUMAN, "base_branch", "main");
       writeSetting(store, HUMAN, "checks", []);
     });
-    const text = contextWith(false);
-    expect(text).toContain("Not set yet: review mode. The review mode is the Human's choice");
-    expect(text).not.toContain("apply them with settings_set");
+    expect(contextWith(false)).toContain("Not set yet: review mode. task_start is refused until the review mode is set.");
   });
 
-  test("in an unattended run, the others are applied and named, and the review mode is left for the Human's tmb onboard", () => {
-    withStore(() => {});
-    const text = contextWith(true);
-    expect(text).toContain("apply them with settings_set");
-    expect(text).toContain("Name each value you applied in your answer.");
-    expect(text).not.toContain("remind them");
-    expect(text).toContain("no one can answer in this run: do not set it. task_start is refused until the Human runs `tmb onboard`");
-    expect(text).toContain("Issue sync is the Human's choice too: leave it unset, and it reads as open.");
+  test("with the review mode set, task_start is not said to wait", () => {
+    withStore((store) => writeSetting(store, HUMAN, "review_mode", "agile"));
+    const text = contextWith(false);
+    expect(text).toContain("Not set yet: base branch, checks.");
+    expect(text).not.toContain("task_start is refused");
   });
 
   test("are not mentioned once set", () => {

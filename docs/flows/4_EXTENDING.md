@@ -2,7 +2,7 @@
 
 What a project adds to its team: skills, cheatcodes (published capabilities), created agents and consultants. This page holds every case of flows 4.1 and 4.2 in [FLOWS.md](FLOWS.md). What each agent may do once it exists is in [ROLES.md](../architecture/ROLES.md).
 
-tmb ships three roles, planner, worker and reviewer, and five skills of its own. The rest of this page is **Planned**: the tmb skills not shipped yet (trustmybot/tmb#495), cheatcodes (trustmybot/tmb#112), and project skills, consultants and the recording of a created agent's runs (trustmybot/tmb#437).
+tmb ships three roles, planner, worker and reviewer, and six skills of its own. The rest of this page is **Planned**: the tmb skills not shipped yet (trustmybot/tmb#495), cheatcodes (trustmybot/tmb#112), and project skills, consultants and the recording of a created agent's runs (trustmybot/tmb#437).
 
 ```mermaid
 flowchart LR
@@ -55,7 +55,8 @@ The procedures tmb's skills hold:
 | The code graph's areas and concepts | Planner | It adds, changes or removes an area or a concept (flow 2.2) |
 | Retry and escalation | Planner | A check fails at close, a review fails, a fold or rebase conflicts, or a run never ended ([3_TASKS.md](3_TASKS.md#retry-and-escalation)) |
 | Truest mode: a review and a pull request per task | Planner | A task is in a repo set to truest (flow 3.10) |
-| Reporting a tmb bug | Planner | tmb itself breaks and the feedback program is on (flow 5.1) |
+| Onboarding the project: apply the settings it recommends, ask the Human for theirs | Planner | The session start says the project's settings are not set, or the Human asks to change one (flow 2.1) |
+| Reporting a tmb bug, and the feedback program's first-run notice or question | Planner | tmb itself breaks and the feedback program is on (flow 5.1), or the first session of a tmb program on this machine |
 
 **Planned (trustmybot/tmb#495, or the issue a row names), and the names are not fixed:**
 

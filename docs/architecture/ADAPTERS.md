@@ -87,7 +87,7 @@ Why this way:
 
 **A plain host agent does not work out that it is the planner, so tmb tells it at the start of every session.** `tmb init` wires this once ([1_INSTALL.md](../flows/1_INSTALL.md#session-start)).
 
-- **Example 1.** A session opens. The host raises its session start event, and the engine answers with the role, the rules and the open work.
+- **Example 1.** A session opens. The host raises its session start event, and the engine answers with the role, the rules and the open work. The engine's own sections carry facts only; what to do with them is in the role and the skills.
 - **Example 2.** The role prompts tell the planner to plan, write a spec and ask the engine to start a task.
 - **Edge case.** The agent ignores a prompt. The gate still holds: the host itself asks the engine at a checkpoint, and the engine answers from the record.
 

@@ -96,7 +96,7 @@ The body does not sell the skill, describe itself or repeat its description: the
 Lowercase letters, digits and hyphens, at most 64 characters, the same as the skill's file or folder. It names the situation or the task, not a vague helper.
 
 - **Example 1.** The spec skill: loaded before each task start, it holds how to scope from the code graph and what each field of a spec holds.
-- **Example 2.** The feedback skill: ten lines. A short skill is still a skill when its situation is rare.
+- **Example 2.** The onboarding skill: a few steps, used once per project. A short skill is still a skill when its situation is rare.
 - **Example 3.** A procedure code could run step by step, such as "call A, then B, then C". It is not a skill: it becomes one tool that runs the steps ([the boundary test](DETERMINISTIC_LAYER.md#the-boundary-test-apply-this-to-any-prompt-line)).
 - **Edge case.** A skill needs a long table that only one of its steps reads. That table is a reference file in the skill's folder that the body links to, loaded only when the step needs it. Reference files sit one level below the skill, and a critical check that must not vary is a bundled script, not prose.
 
@@ -113,7 +113,7 @@ Lowercase letters, digits and hyphens, at most 64 characters, the same as the sk
 | Teach the good use of tools the role already has | The skill and tools | The code graph knowledge skill: when an area is worth writing, then `graph_area_upsert` |
 | Run fixed steps with no judgment between them | One tool, no skill | [The boundary test](DETERMINISTIC_LAYER.md#the-boundary-test-apply-this-to-any-prompt-line) |
 
-All five of tmb's skills are the second or third kind:
+All six of tmb's skills are the second or third kind:
 
 | Skill | Tools its steps name |
 |---|---|
@@ -121,7 +121,8 @@ All five of tmb's skills are the second or third kind:
 | Recovery | `task_close`, `feature_update`, `task_drop`, `feature_drop`, `task_start`, `feature_pr` |
 | Truest | `task_start`, `task_review`, `task_close`, `task_pr` |
 | Code graph knowledge | `graph_map`, `graph_areas`, `graph_area_upsert`, `graph_area_remove`, `graph_concepts`, `graph_concept_upsert` |
-| Feedback | `feedback_draft`, `feedback_send` |
+| Feedback | `feedback_draft`, `feedback_send`, and the commands `tmb feedback on` and `tmb feedback off` |
+| Onboarding | `onboard_questions`, `settings_set`, `onboard_answer` |
 
 ### What a skill that uses tools holds
 
@@ -155,10 +156,11 @@ How a rule reaches a host is the adapter's job ([`ADAPTERS.md`](../architecture/
 
 **A file in `roles/`, `skills/` or `rules/` is plain prose that names no host, no host tool and no model. The adapter writes it in each host's format at init.** tmb's own tools are the same on every host, so a file names them freely.
 
-A skill's file and a subagent role's file start with a header of two fields, `name` and `description`, in tmb's own format; the body follows. One place in the engine loads the three folders, and everything else asks it. **Planned (trustmybot/tmb#540):** every prompt lives in one of the three folders, and the engine's code holds none.
+A skill's file and a subagent role's file start with a header of two fields, `name` and `description`, in tmb's own format; the body follows. One place in the engine loads the three folders, and everything else asks it. Every prompt lives in one of the three folders, and the engine's code holds none: the text the engine adds at session start carries data only, such as which settings are not set or what `tmb doctor` finds, and what the role does with it is in its role file or a skill. Tool descriptions, refusals and tool answers are tool text and stay with their tool ([`MCP.md`](MCP.md)).
 
 - **Example 1.** A skill's header holds only its name and description. For Claude Code the adapter writes the skill as a skill folder with the host's own header, built from those two fields, on top of the body.
 - **Example 2.** A role says "ask the Human a question with a short list of options". It does not name the host's question tool.
+- **Example 3.** A session starts with the project's settings not set. The engine's section lists them and what tmb found; the onboarding skill says what the planner applies and what it asks the Human.
 - **Edge case.** A procedure exists on one host only. It lives in that host's adapter, not in `skills/`.
 
 The formats and what each host can load are in [`ADAPTERS.md`](../architecture/ADAPTERS.md).

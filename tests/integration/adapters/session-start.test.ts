@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { plannerRole, UNATTENDED_INSTRUCTION } from "../../../src/engine/index.ts";
+import { plannerRole, UNATTENDED_SECTION } from "../../../src/engine/index.ts";
 import { pathWithFakeClaude } from "../../lib/fake-host.ts";
 import { asHuman } from "../../lib/as-human.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
@@ -85,8 +85,8 @@ describe("tmb hook session-start", () => {
     };
 
     const attended = contextWith({});
-    expect(attended).not.toContain(UNATTENDED_INSTRUCTION);
-    expect(contextWith({ TMB_UNATTENDED: "1" })).toBe(`${UNATTENDED_INSTRUCTION}\n\n${attended}`);
+    expect(attended).not.toContain(UNATTENDED_SECTION);
+    expect(contextWith({ TMB_UNATTENDED: "1" })).toBe(`${UNATTENDED_SECTION}\n\n${attended}`);
     expect(contextWith({ TMB_UNATTENDED: "0" })).toBe(attended);
     expect(contextWith({ TMB_UNATTENDED: "" })).toBe(attended);
     for (const value of ["true", "yes", " 1", "1 "]) expect(contextWith({ TMB_UNATTENDED: value })).toBe(attended);
