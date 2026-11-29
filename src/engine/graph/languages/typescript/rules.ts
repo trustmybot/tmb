@@ -660,6 +660,31 @@ function fieldOf(fn: Node): Node | null {
   return (p?.type === 'public_field_definition' || p?.type === 'field_definition') && isField(p, 'value', at) ? p : null;
 }
 
+/**
+ * The fields a class body declares (CODE_GRAPH.md, "Kinds of symbol": Field): each field whose value
+ * is no function, with or without a value, and each parameter property of its constructor. A field
+ * whose value is a function is a method, so it is none. Each comes with its name as written.
+ */
+function classFields(body: Node): { node: Node; name: string }[] {
+  const out: { node: Node; name: string }[] = [];
+  for (const m of named(body)) {
+    if (m.type === 'public_field_definition' || m.type === 'field_definition') {
+      const key = m.childForFieldName('name') ?? m.childForFieldName('property');
+      const value = unwrapped(m.childForFieldName('value'));
+      if (key && !(value !== null && FUNCTION_NODES.has(value.type))) out.push({ node: m, name: keyText(key) });
+      continue;
+    }
+    const key = m.type === 'method_definition' ? m.childForFieldName('name') : null;
+    if (!key || keyText(key) !== 'constructor') continue;
+    const params = m.childForFieldName('parameters');
+    for (const p of params ? named(params) : []) {
+      const n = p.childForFieldName('pattern');
+      if (n?.type === 'identifier' && isParameterProperty(p)) out.push({ node: p, name: n.text });
+    }
+  }
+  return out;
+}
+
 type FunctionName = {
   kind: 'function' | 'method';
   name: string;
@@ -1025,6 +1050,12 @@ export function extractTs(file: SourceFile, out: Collector): void {
       }
     } else if (t === 'class') {
       innerCls = null;
+    } else if (t === 'class_body') {
+      // Each field is held by its class and named through it. It is no scope: the calls of its
+      // value belong to the class ("Who owns a call").
+      for (const f of classFields(node)) {
+        definition(f.node, SYMBOL_KINDS.field, cls ? `${cls}.${f.name}` : f.name, container, `field\u0000${f.node.startIndex}`);
+      }
     } else if (t === 'interface_declaration') {
       const n = name();
       if (n) innerContainer = definition(node, SYMBOL_KINDS.type, n, container);

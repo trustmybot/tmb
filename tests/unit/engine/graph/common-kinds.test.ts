@@ -40,9 +40,10 @@ const FILE = "file";
 const TYPE = "type";
 const FUNCTION = "function";
 const METHOD = "method";
+const FIELD = "field";
 const FILE_DATA = "file_level_data";
 const DATA_SOURCE = "data_source";
-const COMMON: readonly string[] = [FILE, TYPE, FUNCTION, METHOD, FILE_DATA, DATA_SOURCE];
+const COMMON: readonly string[] = [FILE, TYPE, FUNCTION, METHOD, FIELD, FILE_DATA, DATA_SOURCE];
 
 // One program per language, each with a type of each shape the language has, a function, a method,
 // a constructor, an accessor where the language has one, and file-level data.
