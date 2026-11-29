@@ -2,15 +2,13 @@
 // session resumes from the record rather than from any earlier conversation, then the project's
 // layout from the code graph as it was last indexed.
 import { existsSync } from "node:fs";
-import plannerRole from "../../../roles/planner.md" with { type: "text" };
-import reviewerRole from "../../../roles/reviewer.md" with { type: "text" };
 import { namingProgram, runningName } from "../platform/index.ts";
 import { firstRunSection } from "../feedback/first-run.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { retryKeptCheckouts, tasksToCleanUp } from "../tools/handlers/fold.ts";
 import { featureBriefOf, reviewLine } from "../tools/handlers/reviews.ts";
 import { detectedSettings, emptySettings } from "../tools/handlers/settings.ts";
-import { ensureHostReviewerRun, isReviewerHost } from "../team/index.ts";
+import { ensureHostReviewerRun, isReviewerHost, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
 import { BASE_LAYER, graphDbPath, layerRow, openGraphDb } from "../graph/index.ts";
 import { UNTRUSTED_NOTE } from "../graph/index.ts";
 import { takeOutsideChanges } from "./outside-changes.ts";
@@ -482,4 +480,6 @@ function tellLine(unattended: boolean): string {
   return unattended ? "Name it in your answer." : "Tell the Human in one line.";
 }
 
-export { plannerRole, reviewerRole };
+/** The planner's and the reviewer's role as a session takes it: the role's body, then the rules every role gets. */
+export const plannerRole = withRules(PLANNER_FILE.body);
+export const reviewerRole = withRules(REVIEWER_FILE.body);

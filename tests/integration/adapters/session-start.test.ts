@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { UNATTENDED_INSTRUCTION } from "../../../src/engine/index.ts";
+import { plannerRole, UNATTENDED_INSTRUCTION } from "../../../src/engine/index.ts";
 import { pathWithFakeClaude } from "../../lib/fake-host.ts";
 import { asHuman } from "../../lib/as-human.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
@@ -14,7 +14,8 @@ setDefaultTimeout(30_000);
 
 const ROOT = REPO_ROOT;
 const CLI = path.join(ROOT, "src", "cli", "index.ts");
-const PLANNER_ROLE = readFileSync(path.join(ROOT, "roles", "planner.md"), "utf8");
+/** The planner's role as its session takes it: roles/planner.md after its header, then the rules. */
+const PLANNER_ROLE = plannerRole;
 
 let scratch: string;
 // The folder the session-start hook runs in: an empty temp folder, never the checkout. A hook run in

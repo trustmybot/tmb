@@ -1,3 +1,8 @@
+---
+name: tmb-spec
+description: For tmb's planner: before each task_start. How to scope the task from tmb's code graph and write its spec: intent, files, success criteria and checks.
+---
+
 # Scoping a task and writing its spec
 
 ## Scope from the code graph

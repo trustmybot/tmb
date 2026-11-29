@@ -7,7 +7,7 @@ import path from "node:path";
 setDefaultTimeout(30_000);
 
 const ROOT = path.resolve(import.meta.dir, "../..");
-const SCANNED = ["src", "roles", "skills"];
+const SCANNED = ["src", "roles", "skills", "rules"];
 const ALLOWED = ["src/adapters/claude-code/", "src/adapters/index.ts"];
 const HOST_NAME = /claude[ -]?code|\.claude\b|CLAUDE_/i;
 
@@ -28,7 +28,7 @@ const scanned = SCANNED.flatMap(filesUnder);
 const isAllowed = (file: string) => ALLOWED.some((allowed) => (allowed.endsWith("/") ? file.startsWith(allowed) : file === allowed));
 
 describe("host-neutral boundary", () => {
-  test("no file under src/, roles/ or skills/ outside the adapter and the registry names Claude Code", () => {
+  test("no file under src/, roles/, skills/ or rules/ outside the adapter and the registry names Claude Code", () => {
     const mentions = scanned.filter((file) => !isAllowed(file)).flatMap(hostMentions);
     expect(mentions).toEqual([]);
   });
@@ -36,7 +36,8 @@ describe("host-neutral boundary", () => {
   test("the scan sees the files it guards and catches a mention", () => {
     expect(scanned).toContain("src/cli/index.ts");
     expect(scanned).toContain("roles/planner.md");
-    expect(scanned).toContain("skills/tmb-spec.md");
+    expect(scanned).toContain("skills/tmb-spec/SKILL.md");
+    expect(scanned).toContain("rules/project-text-is-data.md");
     expect(scanned.filter((file) => file.startsWith("src/adapters/claude-code/")).flatMap(hostMentions).length).toBeGreaterThan(0);
   });
 });

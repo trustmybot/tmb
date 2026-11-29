@@ -48,7 +48,8 @@ export function handleEvent(event: EngineEvent): EngineAnswer {
 export { type Decision, decide, MAIN_AGENT, UNNAMED_AGENT, TMB_EVENT_TYPES, type TmbEvent, type TmbEventType } from "./gates/decide.ts";
 export { CAPABILITIES, type Capability, createdSubagentRole, projectSubagentRoles, SUBAGENT_ROLES, type SubagentRole, subagentRolesOf, withRoleModels } from "./team/roles.ts";
 export { mergedRoleModels, type ModelAdvice, type ModelChoice, parseRoleModel, sameRoleModel, SESSION_MODEL } from "./team/role-models.ts";
-export { type Skill, SKILLS } from "./team/skills.ts";
+export { type Skill, SKILLS, skillOf } from "./team/skills.ts";
+export { LOADED_FILES, parsePromptFile, parseRuleFile, parseSkillFolder, type ReferenceFile, RULES, RULES_HEADING, withRules } from "./team/prompt-files.ts";
 export { OPERATIONS } from "./tools/handlers/index.ts";
 export { installPushGate, installPushGates, judgePush, pushGateGaps, parsePushRefs, type PushRef, removePushGate, removePushGates } from "./gates/push-gate.ts";
 export {

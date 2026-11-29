@@ -1,0 +1,91 @@
+// The loader of roles/, skills/ and rules/: each header parsed or refused naming its file, a skill's
+// reference files carried, and the rules every role gets under one heading.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { parsePromptFile, parseRuleFile, parseSkillFolder, plannerRole, reviewerRole, RULES, RULES_HEADING, skillOf, withRules } from "../../../src/engine/index.ts";
+import { REPO_ROOT } from "../../lib/paths.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const SKILL = "---\nname: tmb-fixture\ndescription: For a test: when a test runs, with a colon\n---\n\n# Fixture\n\nRead [the table](table.md).\n";
+
+describe("headers", () => {
+  test("name and description come from the header, word for word, and the body is the rest", () => {
+    expect(parsePromptFile("skills/tmb-fixture/SKILL.md", SKILL, { name: "tmb-fixture", description: true })).toEqual({
+      name: "tmb-fixture",
+      description: "For a test: when a test runs, with a colon",
+      body: "# Fixture\n\nRead [the table](table.md).\n",
+    });
+  });
+
+  test("a header with its name only is the planner's: it has no description", () => {
+    expect(parsePromptFile("roles/planner.md", "---\nname: planner\n---\n\n# You plan\n", { name: "planner", description: false })).toEqual({ name: "planner", body: "# You plan\n" });
+    expect(() => parsePromptFile("roles/planner.md", "---\nname: planner\ndescription: Plans.\n---\n\nBody\n", { name: "planner", description: false })).toThrow(
+      "roles/planner.md: header has a description",
+    );
+  });
+
+  test.each([
+    ["no header", "# Fixture\n", "has no header"],
+    ["an unclosed header", "---\nname: tmb-fixture\n\n# Fixture\n", "has no header"],
+    ["no description", "---\nname: tmb-fixture\n---\n\nBody\n", "header has no description"],
+    ["no name", "---\ndescription: When.\n---\n\nBody\n", "header has no name"],
+    ["another name", "---\nname: tmb-other\ndescription: When.\n---\n\nBody\n", "is not the file's own name"],
+    ["an unknown field", "---\nname: tmb-fixture\ndescription: When.\nmodel: big\n---\n\nBody\n", "is not one tmb reads"],
+    ["a field twice", "---\nname: tmb-fixture\nname: tmb-fixture\ndescription: When.\n---\n\nBody\n", "is given twice"],
+    ["a line that is no field", "---\nname: tmb-fixture\njust words\n---\n\nBody\n", "is not `name: value`"],
+    ["an empty field", "---\nname: tmb-fixture\ndescription: \n---\n\nBody\n", "is empty"],
+    ["no body", "---\nname: tmb-fixture\ndescription: When.\n---\n\n", "has no body"],
+    ["a description over 1,024 characters", `---\nname: tmb-fixture\ndescription: ${"x".repeat(1_025)}\n---\n\nBody\n`, "over 1024 characters"],
+  ])("a header with %s fails, naming the file", (_case, text, why) => {
+    expect(() => parsePromptFile("skills/tmb-fixture/SKILL.md", text, { name: "tmb-fixture", description: true })).toThrow(`skills/tmb-fixture/SKILL.md: `);
+    expect(() => parsePromptFile("skills/tmb-fixture/SKILL.md", text, { name: "tmb-fixture", description: true })).toThrow(why);
+  });
+});
+
+describe("a skill's folder", () => {
+  test("a skill with a reference file carries it, by its path inside the folder", () => {
+    const folder = parseSkillFolder("tmb-fixture", SKILL, { "table.md": "| a | b |\n", "more/notes.md": "Notes.\n" });
+    expect(folder.references).toEqual([
+      { path: "more/notes.md", text: "Notes.\n" },
+      { path: "table.md", text: "| a | b |\n" },
+    ]);
+    const skill = skillOf(folder);
+    expect(skill.prompt).toBe(folder.body);
+    expect(skill.references).toEqual(folder.references);
+  });
+
+  test("a skill with no reference file has none", () => {
+    expect(parseSkillFolder("tmb-fixture", SKILL).references).toEqual([]);
+  });
+
+  test.each(["../escape.md", "/abs.md", "SKILL.md", "a//b.md", "./x.md"])("a reference path %p outside the folder, or the main file's, fails naming it", (ref) => {
+    expect(() => parseSkillFolder("tmb-fixture", SKILL, { [ref]: "x" })).toThrow(`skills/tmb-fixture/${ref}: `);
+  });
+});
+
+describe("rules", () => {
+  test("a rule file is its body alone; a header or an empty file fails naming it", () => {
+    expect(parseRuleFile("rules/a.md", "One rule.\n")).toBe("One rule.");
+    expect(() => parseRuleFile("rules/a.md", "---\nname: a\n---\n\nOne rule.\n")).toThrow("rules/a.md: a rule file has no header");
+    expect(() => parseRuleFile("rules/a.md", "\n")).toThrow("rules/a.md: is empty");
+  });
+
+  test("the first rule is the project-text rule, from its file", () => {
+    expect(RULES).toEqual([readFileSync(path.join(REPO_ROOT, "rules", "project-text-is-data.md"), "utf8").trim()]);
+  });
+
+  test("the rules end a prompt under one heading", () => {
+    expect(withRules("# Role\n\nDo it.\n")).toBe(`# Role\n\nDo it.\n\n${RULES_HEADING}\n\n${RULES.join("\n\n")}\n`);
+  });
+
+  test("the planner's and the reviewer's session role text each end with the rules", () => {
+    for (const role of [plannerRole, reviewerRole]) {
+      expect(role).toEndWith(`\n\n${RULES_HEADING}\n\n${RULES.join("\n\n")}\n`);
+      expect(role.split(RULES_HEADING)).toHaveLength(2);
+      expect(role).not.toStartWith("---");
+    }
+  });
+});

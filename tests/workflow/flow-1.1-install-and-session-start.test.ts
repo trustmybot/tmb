@@ -2,9 +2,9 @@
 // `tmb init` on a fresh project, run as the Human runs it, then the host's session start. The
 // one-step install itself is the Install layer's (tests/install).
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import path from "node:path";
-import { REPO_ROOT } from "../lib/paths.ts";
+import { plannerRole } from "../../src/engine/index.ts";
 import { installPinnedTools } from "../lib/pinned-tools.ts";
 import { CLI, tmbProcesses } from "../lib/tmb-processes.ts";
 
@@ -16,7 +16,8 @@ beforeAll(installPinnedTools);
 
 const NO_INPUT_LIMIT_MS = 20_000;
 const EMPTY = { base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_links: null, issue_sync: null, role_models: null };
-const PLANNER_ROLE = readFileSync(path.join(REPO_ROOT, "roles", "planner.md"), "utf8");
+/** The planner's role as its session takes it: roles/planner.md after its header, then the rules. */
+const PLANNER_ROLE = plannerRole;
 const { env, newProject, config, sessionStart, cleanup } = tmbProcesses("tmb-flow-install-");
 afterAll(cleanup);
 
