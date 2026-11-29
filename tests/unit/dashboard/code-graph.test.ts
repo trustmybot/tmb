@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { childOf, CodeGraphView } from "../../../src/dashboard/code-graph.ts";
 import { FUNCTION_KINDS } from "../../../src/engine/graph/build.ts";
-import { indexProject, openView } from "../../../src/engine/graph/fresh.ts";
+import { indexProject, openView } from "../../../src/engine/workspace/fresh.ts";
 import { lookupSymbol } from "../../../src/engine/graph/lookups.ts";
 import { openProjectStore, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";

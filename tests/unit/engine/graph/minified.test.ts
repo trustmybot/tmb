@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { indexProject, openView } from "../../../../src/engine/graph/fresh.ts";
+import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { isMinifiedScript } from "../../../../src/engine/graph/languages/typescript/index.ts";
 import { find } from "../../../../src/engine/graph/lookups.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";

@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { BuildStats } from "../../../../src/engine/graph/build.ts";
-import { indexProject, openView } from "../../../../src/engine/graph/fresh.ts";
+import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";

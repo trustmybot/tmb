@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { BASE_LAYER, openGraphDb } from "../../../../src/engine/graph/db.ts";
-import { indexProject, openView } from "../../../../src/engine/graph/fresh.ts";
+import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { countMisses, find, lookupSymbol, projectMap, scope } from "../../../../src/engine/graph/lookups.ts";
 import {
   featureStart,
