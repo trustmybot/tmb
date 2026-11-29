@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
 import { compilerProgram } from "./typescript_links.ts";
-import { pythonReference, referenceCounts } from "./python.ts";
+import { missedTypes as missedPythonTypes, pythonReference, referenceCounts, TYPE_CAUSES, typeMissesByCause } from "./python.ts";
 import { CAUSES, causeOf, compilerTypes, declaresANode, missedTypes, TYPE_CONSTRUCTS, type TypeConstruct, typeMissesByConstruct } from "./typescript.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -130,7 +130,56 @@ describe("Python's own parser as the reference", () => {
     expect(functions.has("bad.py")).toBe(false);
     expect(errors).toEqual([expect.stringContaining("bad.py: SyntaxError")]);
   });
+
+  test("files are the files Python parses; types are every class, its lines from its first decorator, with where it is written", () => {
+    const { types, errors } = referenceCounts(pythonReference(new Map([["shapes.py", CLASSES], ["bad.py", "class (:\n"]])));
+    expect([...types.keys()]).toEqual(["shapes.py"]);
+    expect(errors).toEqual([expect.stringContaining("bad.py: SyntaxError")]);
+    expect(types.get("shapes.py")).toEqual([
+      { lines: "1-2", cause: TYPE_CAUSES.file },
+      { lines: "11-12", cause: TYPE_CAUSES.function },
+      { lines: "14-15", cause: TYPE_CAUSES.block },
+      { lines: "17-18", cause: TYPE_CAUSES.function },
+      { lines: "3-9", cause: TYPE_CAUSES.file },
+      { lines: "5-6", cause: TYPE_CAUSES.class },
+      { lines: "8-8", cause: TYPE_CAUSES.function },
+    ]);
+  });
+
+  test("the types the graph misses are paired back to their cause one to one and counted by it", () => {
+    const { types } = referenceCounts(pythonReference(new Map([["shapes.py", CLASSES]])));
+    const missed = missedPythonTypes(types, new Map([["shapes.py", ["5-6", "11-12", "17-18", "99-99"]]]));
+    expect(missed).toEqual([
+      { file: "shapes.py", lines: "5-6", cause: TYPE_CAUSES.class },
+      { file: "shapes.py", lines: "11-12", cause: TYPE_CAUSES.function },
+      { file: "shapes.py", lines: "17-18", cause: TYPE_CAUSES.function },
+    ]);
+    expect(typeMissesByCause(missed)).toEqual({ [TYPE_CAUSES.function]: 2, [TYPE_CAUSES.class]: 1 });
+  });
 });
+
+// Every `class` statement is a type for the reference, wherever it is written; the cause says where.
+const CLASSES = [
+  "class Plain:", // 1: at file level
+  "    pass", // 2
+  "@dataclass", // 3: starts at its decorator
+  "class Outer:", // 4
+  "    class Inner:", // 5: inside a class
+  "        pass", // 6
+  "    def method(self):", // 7
+  "        class InMethod: ...", // 8: inside a function, though the function is in a class
+  "        return InMethod", // 9
+  "def make():", // 10
+  "    class Local:", // 11: inside a function
+  "        pass", // 12
+  "if TYPE_CHECKING:", // 13
+  "    class Guarded:", // 14: in a block at file level
+  "        pass", // 15
+  "async def build():", // 16
+  "    class Built:", // 17
+  "        pass", // 18
+  "",
+].join("\n");
 
 const CART = [
   "export class Cart {",
