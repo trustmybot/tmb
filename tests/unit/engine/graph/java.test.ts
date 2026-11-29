@@ -256,7 +256,7 @@ describe("nodes", () => {
     try {
       const file = "garden/Bed.java";
       const rows = symbols(db, "a").filter((r) => r.path === file);
-      const named = rows.filter((r) => r.unnamed === 0).map(({ kind, qualified_name, start_line, end_line, parent }) => ({ kind, qualified_name, start_line, end_line, parent }));
+      const named = rows.filter((r) => r.unnamed === 0 && r.kind !== "field").map(({ kind, qualified_name, start_line, end_line, parent }) => ({ kind, qualified_name, start_line, end_line, parent }));
       const want = [
         // A class (JLS 8.1) is a type; its lines start at its first modifier, not at its doc comment.
         { kind: "type", qualified_name: "Bed", start_line: 6, end_line: 106, parent: file },
@@ -302,9 +302,10 @@ describe("nodes", () => {
         { kind: "method", qualified_name: "run", start_line: 101, end_line: 103, parent: "Bed.later" },
       ];
       expect(named).toEqual(expect.arrayContaining(want));
-      // Nothing else is a node: no field, enum constant, record component, parameter or local.
+      // Nothing else but fields is a node: no parameter or local. Fields are java-fields.test.ts's.
       expect(named).toHaveLength(want.length);
-      for (const local of ["rows", "SPRING", "FALL", "width", "names", "n"]) expect(rows.map((r) => r.qualified_name)).not.toContain(local);
+      for (const local of ["names", "n", "h"]) expect(rows.map((r) => r.qualified_name)).not.toContain(local);
+      expect(rows.filter((r) => r.kind === "field").map((r) => r.qualified_name).sort()).toEqual(["Bed.Plot.width", "Bed.Season.FALL", "Bed.Season.SPRING", "Bed.rows"]);
       // A lambda (15.27) is an unnamed function, held and owned by the method it is written in.
       const unnamed = rows.filter((r) => r.unnamed === 1);
       expect(unnamed.map(({ kind, qualified_name, start_line, end_line, parent, owner }) => ({ kind, qualified_name, start_line, end_line, parent, owner }))).toEqual([

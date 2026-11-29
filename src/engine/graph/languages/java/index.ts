@@ -1,6 +1,6 @@
 // Java, read through tree-sitter (trustmybot/tmb#353): its classes, interfaces, enums, records and
-// annotation interfaces, their methods and constructors, the lambdas in them, and the calls each
-// makes. The kinds follow CODE_GRAPH.md's "Kinds of symbol"; each rule below names the section of
+// annotation interfaces, their fields, methods and constructors, the lambdas in them, and the calls
+// each makes. The kinds follow CODE_GRAPH.md's "Kinds of symbol"; each rule below names the section of
 // the Java Language Specification, Java SE 21 (https://docs.oracle.com/javase/specs/jls/se21/html/),
 // it reads. Way A links only what those rules prove inside one file; the rest is the tool's.
 import javaWasm from 'tree-sitter-java/tree-sitter-java.wasm' with { type: 'file' };
@@ -126,6 +126,13 @@ function supertypesOf(decl: Node): Node[] {
   return out;
 }
 
+/** A record component's name (8.10.1): `x` in `int x` and `xs` in `int... xs`; null for anything else in the header. */
+function componentName(c: Node): string | null {
+  if (c.type === 'formal_parameter') return c.childForFieldName('name')?.text ?? null;
+  if (c.type !== 'spread_parameter') return null;
+  return named(c).find((d) => d.type === 'variable_declarator')?.childForFieldName('name')?.text ?? null;
+}
+
 /** The name of a call's callee as the lambda's label: the method a lambda is passed to, or the class it is passed to the constructor of. */
 function calledName(call: Node): string | null {
   if (call.type === 'method_invocation') return call.childForFieldName('name')?.text ?? null;
@@ -215,6 +222,16 @@ function extractJava(root: Node, src: string, out: Collector, moduleSymbol: numb
 
   const types = new Map<number, TypeDecl>();
   const callables = new Map<number, number>();
+
+  // A field (8.3, 9.3), an enum constant (8.9.3) and a record component (8.10.3) is a field node
+  // held by its type and named through it, like a method; a field of an anonymous class is a member
+  // no name reaches from outside it, held by the node around it. It is no scope: the calls of its
+  // value belong to the type ("Who owns a call").
+  const fieldOf = (name: string, node: Node, type: Node | null, container: number, exported: boolean): void => {
+    const holder = type ? types.get(type.id) : undefined;
+    if (holder !== undefined) symbolOf(SYMBOL_KINDS.field, `${holder.name}.${name}`, node, holder.symbol, exported);
+    else symbolOf(SYMBOL_KINDS.field, name, node, container, exported, 'member');
+  };
   const pending: { call: Node; scope: number; type: TypeDecl | null }[] = [];
 
   // `scope` is the node a call here belongs to, `container` what holds a node made here, `owner`
@@ -244,6 +261,13 @@ function extractJava(root: Node, src: string, out: Collector, moduleSymbol: numb
         types.set(node.id, decl);
         inner = innerContainer = innerOwner = symbol;
         innerType = decl;
+        // Each record component is a private final field of the record (8.10.3), over its own lines.
+        if (declKind === 'record') {
+          for (const c of named(node.childForFieldName('parameters') ?? node)) {
+            const name = componentName(c);
+            if (name) fieldOf(name, c, node, symbol, false);
+          }
+        }
       }
     } else if (node.type === 'class_body' && ANONYMOUS_HOLDERS.has(node.parent?.type ?? '')) {
       // An anonymous class (15.9.5) is a type with no name: no node of its own.
@@ -262,6 +286,22 @@ function extractJava(root: Node, src: string, out: Collector, moduleSymbol: numb
         callables.set(node.id, symbol);
         inner = innerContainer = innerOwner = symbol;
       }
+    } else if (node.type === 'field_declaration' || node.type === 'constant_declaration') {
+      // Each variable declarator is one field (8.3, 9.3), and each spans the whole declaration, from
+      // its first annotation or modifier to its `;`. A lambda as its value stays a function of its own.
+      const place = placeOf(node);
+      if (place.kind === 'member' || place.kind === 'anonymous') {
+        for (const d of named(node)) {
+          const name = d.type === 'variable_declarator' ? d.childForFieldName('name')?.text : undefined;
+          if (name) fieldOf(name, node, place.kind === 'member' ? place.type : null, container, exportedDecl(node));
+        }
+      }
+    } else if (node.type === 'enum_constant') {
+      // An enum constant is an implicitly public static final field of its enum (8.9.3), over its own
+      // lines; its class body, if any, stays an anonymous class.
+      const name = node.childForFieldName('name')?.text;
+      const enumDecl = node.parent?.parent;
+      if (name && enumDecl?.type === 'enum_declaration') fieldOf(name, node, enumDecl, container, true);
     } else if (node.type === 'lambda_expression') {
       // A lambda (15.27) is a function with no name, owned by the nearest named node.
       inner = innerContainer = out.symbol(
