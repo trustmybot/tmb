@@ -1,6 +1,8 @@
 ---
 name: tmb-planning
 description: Plans a task from request to pull request in three phases - before the task (goal, reuse or build, reproduce a defect, scope from tmb's code graph, a spec with sourced criteria and dry-run checks), while it runs (probe the worker's run), and after it (verify the close, record what the code graph should learn, review and the pull request). Use before every task_start, and whenever the Human asks for a change, a feature or a fix ("add", "build", "make it", "this is broken"), even when the task looks too small to plan; use it again to check on a running task ("is the worker done?"). Not for a task whose close or review failed, or a run that went silent: that is the tmb-recovery skill.
+metadata:
+  mcp-server: tmb
 ---
 
 # Planning a task, from request to pull request

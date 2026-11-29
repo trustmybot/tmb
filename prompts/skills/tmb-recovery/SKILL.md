@@ -1,6 +1,8 @@
 ---
 name: tmb-recovery
 description: Gets tmb's work moving again after a step failed or stalled, by finding who acts and which tool to call next. Use when task_close or feature_update is refused, the reviewer failed a branch, a check or a review comment fails an open pull request, a run never ended, a task or feature branch nobody will finish, or the Human says work is "stuck", "hanging" or "failing again". Not for a failure that is tmb's own fault rather than the project's: that is the tmb-feedback skill.
+metadata:
+  mcp-server: tmb
 ---
 
 # When a step fails
