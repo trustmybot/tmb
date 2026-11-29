@@ -349,13 +349,13 @@ The graph is measured against each language's own tool, on tmb's own repo and on
 
 | Measure | Target | How it is held |
 |---|---|---|
-| Symbols found: files, types and functions | 100% for each kind | A test per kind: the compiler lists every file, every type and every function, and the graph must match each list one to one. A node of another language found inside a string, such as SQL in a TypeScript string, is not counted: the compiler does not read it. Planned: files and types are not scored yet |
+| Symbols found: files, types and functions | 100% for each kind | A test per kind: the language's reference lists every file, every type and every function, and the graph must match each list one to one. A node of another language found inside a string, such as SQL in a TypeScript string, is not counted: the reference does not read it. Today only functions are scored. Planned ([Planned](#planned)): files and types |
 | Links right | 100% | A test, in TypeScript and JavaScript, on every pull request: no link the graph makes is wrong, in the same file or across files |
 | Links found | Close to 100% of the calls that can be proven | Scored per way and per language for every release. The score may not fall, except to remove links that were not proven |
 | Calls accounted for | 100% | A test: in every function, linked plus outside plus not known equals the calls the compiler finds, and no call marked outside is one the compiler declares in the repo |
 
-- **Files, types and functions are the graph's fixed frame.** Every language's own tool lists them without doubt, so a miss among them is always the graph's fault, and every link hangs on them.
-  - **Example.** A Python repo has 40 files, 120 classes and 900 functions by Python's parser. The graph scores files 40 of 40, types 120 of 120 and functions 900 of 900, or the test fails.
+- **Files, types and functions are the graph's fixed frame.** Every language's own tool lists them without doubt, so once all three are scored, a miss among them is always the graph's fault. Every link hangs on them.
+  - **Example.** On tmb's own repo the TypeScript compiler lists 5,484 functions, and the graph scores 5,484 of 5,484. Planned: the same test counts the compiler's files and types, and fails on one missed.
 - **Links right comes before links found.** A change that raises links found and makes one wrong link fails.
   - **Edge case.** A fix removes links that were right by luck and not by proof. Links found falls, and the fall is accepted: the new score is recorded with the issue that removed them, and links right must still be 100%.
 - **Example.** A file has 10 calls: 6 linked, 3 to an outside package, 1 not known. Links found is 6 of 7. Calls accounted for is 10 of 10.
@@ -736,8 +736,7 @@ The repos, the scoring rules and the judging rules of the [Benchmark](#benchmark
 | Rust | ripgrep | rust-analyzer | rust-analyzer |
 | C, C++ | libuv, leveldb | libclang | libclang |
 
-- **Each kind of symbol is counted as [Kinds of symbol](#kinds-of-symbol) defines it.** A file is a source file the reference reads, less the ones tmb does not read ([What is not read, and a file's language](#what-is-not-read-and-a-files-language)). A type is a class, an interface, a struct or a trait, each where the language has it. A function is every callable: a function, a method, a constructor, an accessor and an unnamed function.
-  - **Edge case.** Python's `@overload` stubs of one function count once, as the one function they describe.
+- **Each kind of symbol is counted as [Kinds of symbol](#kinds-of-symbol) defines it.** A file is a source file the reference reads, less the ones tmb does not read ([What is not read, and a file's language](#what-is-not-read-and-a-files-language)). A type and a function are each kind that page maps to them, its cases included ([Kinds of symbol: cases](#kinds-of-symbol-cases)).
 - **The scores are kept in a file in the repo**, one set per way, per language and per repo. A test fails when a score falls. It runs with the heavy tests, not on every pull request; links right for TypeScript runs on every pull request.
 - **Every repo is at a fixed commit, tmb's own included.** New code in tmb would otherwise move the scores with no change to the graph. A pin moves only in a pull request that runs the benchmark again.
 - **Links found is scored against the reference**: of the in-repo links the reference gives, the share the graph has. Calls not known are not the measure, because some of them reach outside the repo.
@@ -1163,6 +1162,7 @@ All are FTS5 virtual tables.
 |---|---|
 | A type's fields are nodes, with read and write links | trustmybot/tmb#312 |
 | A bucket and a collection are data sources ([Data sources](#data-sources)) | trustmybot/tmb#398 |
+| The benchmark scores files and types found, as it scores functions ([Benchmark](#benchmark)) | A local issue, not on GitHub yet |
 | A call into a store package links to the store | trustmybot/tmb#378 |
 | A C or C++ function that a macro's expansion defines is a node, supplied by clangd | trustmybot/tmb#431 |
 | Python, bash and the other languages get every function too, each with its own coverage test. Their rules are written as tree-sitter queries, the form GitHub's code navigation and Neovim use; TypeScript's rules move to that form after | trustmybot/tmb#141 |
