@@ -8,7 +8,7 @@ Each of tmb's skills has its cases here: the situations that should load it, the
 | `tmb-<skill>.ts` | One skill's cases, such as [tmb-spec.ts](tmb-spec.ts). |
 | [run.ts](run.ts) | The runner: `bun run test:prompts`. |
 
-**The cases run by hand, with the Human's own host login, in the full test run before `dev` becomes an rc, and after a skill's description or body changes.** They never run in `bun test` or on a pull request: each case is a real session and costs usage.
+**The cases run by hand, with the Human's own host login, in the full test run before `dev` becomes an rc.** They never run in `bun test` or on a pull request: each case is a real session and costs usage.
 
 - **Example 1.** `bun run test:prompts` runs every case; `bun run test:prompts tmb-spec` runs one skill's; `bun run test:prompts tmb-spec/load-2` runs one case.
 - **Example 2.** `bun run test:prompts --baseline tmb-spec` also runs the function case with the skill's folder removed, and shows whether the check held without it.

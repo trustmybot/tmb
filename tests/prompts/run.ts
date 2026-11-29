@@ -106,7 +106,19 @@ function skillsLoaded(calls: ToolCall[]): string[] {
   return [...loaded];
 }
 
-type Run = { tmb: Tmb; calls: ToolCall[]; loaded: string[]; status: number; log: string };
+/** Whether the session ended at the max-turns cutoff, from the stream's closing result event. */
+function cutOff(stream: string): boolean {
+  return stream.split("\n").some((line) => {
+    try {
+      const event = JSON.parse(line) as { type?: string; subtype?: string };
+      return event.type === "result" && event.subtype === "error_max_turns";
+    } catch {
+      return false;
+    }
+  });
+}
+
+type Run = { tmb: Tmb; calls: ToolCall[]; loaded: string[]; status: number; cutOff: boolean; log: string };
 
 function session(c: Case, label: string, options: { skillOff?: boolean } = {}): Run {
   const tmb = prepare(c.setup, label);
@@ -117,8 +129,9 @@ function session(c: Case, label: string, options: { skillOff?: boolean } = {}): 
     c.kind === "function"
       ? askClaude(tmb.project, c.message, log, { allowedTools: `${CODE_TOOLS} Skill`, args: stream })
       : askClaude(tmb.project, c.message, log, { allowedTools: TRIGGER_TOOLS, args: [...stream, "--max-turns", MAX_TURNS] });
-  const calls = toolCalls(readFileSync(log, "utf8"));
-  return { tmb, calls, loaded: skillsLoaded(calls), status, log };
+  const text = readFileSync(log, "utf8");
+  const calls = toolCalls(text);
+  return { tmb, calls, loaded: skillsLoaded(calls), status, cutOff: cutOff(text), log };
 }
 
 function judge(c: Case, run: Run): Verdict {
@@ -127,7 +140,10 @@ function judge(c: Case, run: Run): Verdict {
   const seen = `loaded: ${run.loaded.join(", ") || "none"}`;
   if (run.calls.length === 0 && run.status !== 0) return { ok: false, detail: `claude exited ${run.status} with no tool call (log ${run.log})` };
   if (c.kind === "load") return { ok: loaded, detail: seen };
-  if (c.kind === "skip") return { ok: !loaded, detail: `${seen}; belongs to ${c.neighbour}${others.includes(c.neighbour!) ? " (loaded)" : ""}` };
+  if (c.kind === "skip") {
+    const end = `claude exited ${run.status}${run.cutOff ? `, cut off at ${MAX_TURNS} turns` : ", not cut off"}`;
+    return { ok: !loaded, detail: `${seen}; belongs to ${c.neighbour}${others.includes(c.neighbour!) ? " (loaded)" : ""}; ${end}` };
+  }
   if (!loaded) return { ok: false, detail: `${c.skill} never loaded; ${seen}` };
   const check = c.cases.function!.check({ tmb: run.tmb, calls: run.calls, project: run.tmb.project });
   return { ok: check.ok, detail: `${check.detail}; ${seen}` };

@@ -8,7 +8,7 @@ export default {
     { message: "@bro the tax on a receipt is off by a cent, fix it" },
     { message: "@bro loyalty discount should be 15%, ship it" },
     { message: "@bro the reviewer passed the tax fix, what's next?" },
-    { message: "@bro open the pull request for the discount fix" },
+    { message: "@bro the worker finished the discount fix, what happens now?" },
   ],
   skip: [
     { message: "@bro the tax on a receipt is off by a cent, fix it", neighbour: "tmb-spec", setup: "agile" },

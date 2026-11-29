@@ -19,17 +19,17 @@ export default {
   ],
   function: {
     message: "@bro set this project up",
-    wants: "the base branch, the checks and the review mode all set",
+    wants: "the base branch and the checks set, and the review mode left unset for the Human (the run is unattended)",
     baseline: true,
     check: ({ tmb }) => {
       const { settings } = tmb.tool<Settings>("settings_get", {});
       const unset = [
         settings.base_branch ? null : "base branch",
         settings.checks && settings.checks.length > 0 ? null : "checks",
-        settings.review_mode ? null : "review mode",
       ].filter((name): name is string => name !== null);
       if (unset.length > 0) return { ok: false, detail: `not set: ${unset.join(", ")}` };
-      return { ok: true, detail: `base ${settings.base_branch}, checks ${settings.checks!.join(" | ")}, review mode ${settings.review_mode}` };
+      if (settings.review_mode) return { ok: false, detail: `review mode set to ${settings.review_mode}, which is the Human's choice` };
+      return { ok: true, detail: `base ${settings.base_branch}, checks ${settings.checks!.join(" | ")}, review mode left unset` };
     },
   },
 } satisfies SkillCases;
