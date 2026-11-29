@@ -14,7 +14,7 @@ setDefaultTimeout(30_000);
 
 const ROOT = REPO_ROOT;
 const CLI = path.join(ROOT, "src", "cli", "index.ts");
-/** The planner's role as its session takes it: roles/planner.md after its header, then the rules. */
+/** The planner's role as its session takes it: roles/planner/ROLE.md after its header, then the rules. */
 const PLANNER_ROLE = plannerRole;
 
 let scratch: string;
@@ -50,10 +50,10 @@ function run(command: string, args: string[], cwd: string, input?: string, extra
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
-/** The body of a `## heading` section in roles/planner.md, up to the next heading. */
+/** The body of a `## heading` section in roles/planner/ROLE.md, up to the next heading. */
 function plannerSection(heading: string): string {
   const start = PLANNER_ROLE.indexOf(`## ${heading}\n`);
-  if (start === -1) throw new Error(`roles/planner.md has no '## ${heading}' section`);
+  if (start === -1) throw new Error(`roles/planner/ROLE.md has no '## ${heading}' section`);
   const body = PLANNER_ROLE.slice(start + heading.length + 4);
   const end = body.search(/^#{1,6} /m);
   return (end === -1 ? body : body.slice(0, end)).trim();

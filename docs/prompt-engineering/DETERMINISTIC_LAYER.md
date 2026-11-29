@@ -166,7 +166,7 @@ Claude Code's prompt cache matches from the start of the assembled prompt and st
 
 | Zone | Content | Stability |
 |------|---------|-----------|
-| **A — stable identity** | The planner's role (`roles/planner.md`), tool descriptions, fixed across all sessions and users | Stable |
+| **A — stable identity** | The planner's role (`roles/planner/ROLE.md`), tool descriptions, fixed across all sessions and users | Stable |
 | **B — semi-stable bodies** | Skill bodies, which change only on tmb updates | Semi-stable |
 | **C — volatile hook tails** | Hook-injected context (counts, banners, branch, last commits), which changes every session or turn | Volatile |
 

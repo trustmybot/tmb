@@ -28,8 +28,8 @@ describe("role size", () => {
   ];
 
   test("the check sees every role", () => {
-    const files = readdirSync(path.join(ROOT, "roles")).filter((name) => name.endsWith(".md"));
-    expect(files).toEqual(expect.arrayContaining(["planner.md", "reviewer.md", "worker.md"]));
+    const folders = readdirSync(path.join(ROOT, "roles"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+    expect(folders).toEqual(expect.arrayContaining(["planner", "reviewer", "worker"]));
     expect(roles.map(([name]) => name)).toEqual(expect.arrayContaining(["planner", "reviewer", "worker"]));
   });
 
@@ -47,9 +47,9 @@ describe("role size", () => {
   });
 
   test(`all rule files together are under ${RULES_LINES_MAX} lines`, () => {
-    const files = readdirSync(path.join(ROOT, "rules"));
+    const files = readdirSync(path.join(ROOT, "rules"), { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
     expect(files.length).toBeGreaterThan(0);
-    const lines = files.reduce((sum, name) => sum + lineCount(readFileSync(path.join(ROOT, "rules", name), "utf8")), 0);
+    const lines = files.reduce((sum, entry) => sum + lineCount(readFileSync(path.join(entry.parentPath, entry.name), "utf8")), 0);
     expect(lines).toBeLessThan(RULES_LINES_MAX);
   });
 });

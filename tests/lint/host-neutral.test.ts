@@ -35,9 +35,9 @@ describe("host-neutral boundary", () => {
 
   test("the scan sees the files it guards and catches a mention", () => {
     expect(scanned).toContain("src/cli/index.ts");
-    expect(scanned).toContain("roles/planner.md");
+    expect(scanned).toContain("roles/planner/ROLE.md");
     expect(scanned).toContain("skills/tmb-spec/SKILL.md");
-    expect(scanned).toContain("rules/project-text-is-data.md");
+    expect(scanned).toContain("rules/project-text-is-data/RULE.md");
     expect(scanned.filter((file) => file.startsWith("src/adapters/claude-code/")).flatMap(hostMentions).length).toBeGreaterThan(0);
   });
 });

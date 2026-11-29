@@ -195,7 +195,7 @@ function awaitingReview(store: Store, projectDir: string): string {
     lines.push(`- ${reviewLine(feature.name)} at ${brief.tip.slice(0, 12)}: ${brief.groups.length} task${brief.groups.length === 1 ? "" : "s"} onto ${brief.baseBranch}`);
   }
   const list = lines.length === 0 ? "No feature branch waits for a review now." : lines.join("\n");
-  return `${AWAITING_REVIEW_HEADING}\n\nThis host is set up as the project's reviewer: another agent plans and writes, and you judge its work through the record. Take each branch below as your prompt's \`feature=<name>\` line. Report your verdict to the Human, who passes it on to the planner.\n\n${list}`;
+  return `${AWAITING_REVIEW_HEADING}\n\nThis host is set up as the project's reviewer; another agent plans and writes.\n\n${list}`;
 }
 
 /** The reviewer host's state: the branches waiting for review. Opens its run, so the verdict it records has one. Never throws. */

@@ -34,7 +34,7 @@ describe("tmb's own skills", () => {
   });
 
   test("each skill the planner's role or a skill names is a listed skill, and the role names every skill", () => {
-    const role = readFileSync(path.join(REPO_ROOT, "roles/planner.md"), "utf8");
+    const role = readFileSync(path.join(REPO_ROOT, "roles/planner/ROLE.md"), "utf8");
     const namedIn = (text: string) => [...new Set(text.match(/\btmb-[a-z0-9-]+(?= skill)/g) ?? [])];
     const names = SKILLS.map((skill) => skill.name);
     for (const name of [role, ...SKILLS.map((skill) => skill.prompt)].flatMap(namedIn)) expect(names).toContain(name);
