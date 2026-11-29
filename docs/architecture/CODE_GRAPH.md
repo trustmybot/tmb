@@ -349,11 +349,13 @@ The graph is measured against each language's own tool, on tmb's own repo and on
 
 | Measure | Target | How it is held |
 |---|---|---|
-| Functions found | 100% | A test: the compiler lists every function, and the graph must match that list one to one. A node of another language found inside a string, such as SQL in a TypeScript string, is not counted: the compiler does not read it |
+| Symbols found: files, types and functions | 100% for each kind | A test per kind: the compiler lists every file, every type and every function, and the graph must match each list one to one. A node of another language found inside a string, such as SQL in a TypeScript string, is not counted: the compiler does not read it. Planned: files and types are not scored yet |
 | Links right | 100% | A test, in TypeScript and JavaScript, on every pull request: no link the graph makes is wrong, in the same file or across files |
 | Links found | Close to 100% of the calls that can be proven | Scored per way and per language for every release. The score may not fall, except to remove links that were not proven |
 | Calls accounted for | 100% | A test: in every function, linked plus outside plus not known equals the calls the compiler finds, and no call marked outside is one the compiler declares in the repo |
 
+- **Files, types and functions are the graph's fixed frame.** Every language's own tool lists them without doubt, so a miss among them is always the graph's fault, and every link hangs on them.
+  - **Example.** A Python repo has 40 files, 120 classes and 900 functions by Python's parser. The graph scores files 40 of 40, types 120 of 120 and functions 900 of 900, or the test fails.
 - **Links right comes before links found.** A change that raises links found and makes one wrong link fails.
   - **Edge case.** A fix removes links that were right by luck and not by proof. Links found falls, and the fall is accepted: the new score is recorded with the issue that removed them, and links right must still be 100%.
 - **Example.** A file has 10 calls: 6 linked, 3 to an outside package, 1 not known. Links found is 6 of 7. Calls accounted for is 10 of 10.
@@ -725,7 +727,7 @@ The cases of [Consumers](#consumers).
 
 The repos, the scoring rules and the judging rules of the [Benchmark](#benchmark).
 
-| Language | Repos | Reference for functions | Reference for links |
+| Language | Repos | Reference for symbols | Reference for links |
 |---|---|---|---|
 | TypeScript and JavaScript | tmb, hono | The TypeScript compiler | The TypeScript compiler |
 | Python | flask, datasette | Python's own parser | tmb's pinned pyright: where it says each call points. A call it cannot answer, such as one into an installed package, is counted and not judged |
@@ -734,6 +736,8 @@ The repos, the scoring rules and the judging rules of the [Benchmark](#benchmark
 | Rust | ripgrep | rust-analyzer | rust-analyzer |
 | C, C++ | libuv, leveldb | libclang | libclang |
 
+- **Each kind of symbol is counted as [Kinds of symbol](#kinds-of-symbol) defines it.** A file is a source file the reference reads, less the ones tmb does not read ([What is not read, and a file's language](#what-is-not-read-and-a-files-language)). A type is a class, an interface, a struct or a trait, each where the language has it. A function is every callable: a function, a method, a constructor, an accessor and an unnamed function.
+  - **Edge case.** Python's `@overload` stubs of one function count once, as the one function they describe.
 - **The scores are kept in a file in the repo**, one set per way, per language and per repo. A test fails when a score falls. It runs with the heavy tests, not on every pull request; links right for TypeScript runs on every pull request.
 - **Every repo is at a fixed commit, tmb's own included.** New code in tmb would otherwise move the scores with no change to the graph. A pin moves only in a pull request that runs the benchmark again.
 - **Links found is scored against the reference**: of the in-repo links the reference gives, the share the graph has. Calls not known are not the measure, because some of them reach outside the repo.
