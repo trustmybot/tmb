@@ -1,6 +1,6 @@
 # The command plan
 
-Every tmb command can say what it would do and what it needs, before it runs. `tmb <command> --plan` runs nothing and prints that plan as one JSON document, so the planner can explain it, recommend answers and ask the Human with the host's own question UI. Planned (trustmybot/tmb#594).
+A tmb command that asks the user questions can say what it would do and what it needs, before it runs. `tmb <command> --plan` runs nothing and prints that plan as one JSON document, so the planner can explain it, recommend answers and ask the Human with the host's own question UI. Planned (trustmybot/tmb#594).
 
 ```mermaid
 flowchart LR
@@ -15,9 +15,9 @@ flowchart LR
 
 Without the plan, an agent can only run a command and explain its output afterwards. With it, the agent knows the command's purpose, effects and questions before anything happens.
 
-## 1. One declaration, two views
+## 1. Only a command that asks has a plan
 
-**Each command declares its purpose, its effects and its inputs once, in the engine. `--help` shows the fixed part to a person; `--plan` adds what is true now, as data for an agent.**
+**`--plan` is for a command that asks the user questions. A command that asks nothing is static: its `--help` says what it does, and it takes no `--plan`.** Such a command declares its purpose, its effects and its questions once, in the engine. `--help` shows the fixed part to a person; `--plan` adds what is true now, as data for an agent.
 
 | | `tmb <command> --help` | `tmb <command> --plan` |
 |---|---|---|
@@ -27,15 +27,17 @@ Without the plan, an agent can only run a command and explain its output afterwa
 | Form | Text | JSON |
 
 - **Example 1.** `tmb onboard --help` lists the flags. `tmb onboard --plan` also says the base branch it found is `dev`, the checks it found, and that no review mode is set.
-- **Example 2.** `tmb doctor --plan` has no questions, and its effects say it only reads. The planner runs it straight away.
-- **Edge case 1.** A command only a host or git calls, such as a hook, has no plan.
-- **Edge case 2.** `--plan` with other flags plans that call: `tmb onboard --review-mode agile --plan` shows the review mode as answered.
+- **Example 2.** `tmb doctor --fix` asks about each fix, so it has a plan. `tmb doctor` alone asks nothing and has none.
+- **Example 3.** `tmb init`, `tmb remove`, `tmb update` and the waivers ask no questions, so they have no plan. A step only the Human may take among them stays on the terminal, where the Human types yes (section 7).
+- **Edge case 1.** `--plan` on a command that has none is a usage mistake: tmb names the flag as unknown and exits with code 2, as for any flag a command does not take.
+- **Edge case 2.** A command only a host or git calls, such as a hook, has no plan.
+- **Edge case 3.** `--plan` with other flags plans that call: `tmb onboard --review-mode agile --plan` shows the review mode as answered.
 
 ## 2. A plan runs nothing
 
 **`--plan` reads the project and the record, and writes nothing: no file, no record, no network.**
 
-- **Example 1.** `tmb init --plan` in a project with a `CLAUDE.md` and a `.mcp.json` lists each file init would add, change or keep, and changes none of them.
+- **Example 1.** `tmb onboard --plan` detects the checks from the project's files and lists them, and stores none of them.
 - **Example 2.** Running `--plan` twice gives the same document, fingerprint included, while nothing changed in between.
 - **Edge case.** A fact only running can show, such as whether the checks pass, is not in the plan. The plan says it was not checked.
 
@@ -79,17 +81,16 @@ A suggestion is not a default. The default is the value a question takes when no
 
 ## 7. Some answers are the Human's alone
 
-**A question the planner may not answer by itself is marked so in the plan, and so is a command that is a step only the Human may take. The planner asks; it never picks.**
+**A question the planner may not answer by itself is marked so in the plan. The planner asks; it never picks.**
 
 | Mark | What it means | How the answer comes back | Example |
 |---|---|---|---|
 | The Human must answer | The planner asks and never picks | The planner's card | Issue sync |
-| A step only the Human may take | The Human decides it ([PERMISSIONS.md](PERMISSIONS.md)) | On a terminal, the Human types yes. In a session, the planner takes it through its tools only when the Human asked, in the Human's words | The review mode, a waiver, `tmb remove` |
+| A step only the Human may take | The Human decides it ([PERMISSIONS.md](PERMISSIONS.md)) | The planner's card, taken through the planner's tools only on the Human's ask, in the Human's words. On a terminal, the Human types yes | The review mode in onboard's plan |
 
 - **Example 1.** The planner plans onboard. The review mode is marked as the Human's step. The planner shows its card, the Human picks agile, and the planner stores it with the Human's words, as PERMISSIONS.md allows.
-- **Example 2.** The planner plans `tmb remove`. The planner has no tool for it, so it explains the plan and gives the Human the command to type on a terminal.
-- **Edge case 1.** An unattended run. A step only the Human may take is not applied, except the review mode where none is set yet, as [the reference](../reference/README.md#steps-only-you-may-take) says.
-- **Edge case 2.** Open, for the Human: the host's own form. MCP's elicitation lets tmb's tool server show a form straight to the Human; Claude Code shows it as a dialog the model cannot answer, and cancels it in a run with no person. It would prove the yes came from the Human, not only from the planner's word.
+- **Example 2.** The Human asks to remove tmb. `tmb remove` asks no questions and has no plan. The planner gives the Human the command to type on a terminal.
+- **Edge case.** An unattended run. A step only the Human may take is not applied, except the review mode where none is set yet, as [the reference](../reference/README.md#steps-only-you-may-take) says.
 
 ## 8. A session reads the same plan through tools
 
@@ -110,11 +111,10 @@ How the adapter lays a plan's questions out as the host's cards is in [ADAPTERS.
 | `format` | The document's format number, `1` |
 | `command` | The command as typed, such as `"onboard"` or `"task waive"` |
 | `purpose` | What the command is for, in one or two plain sentences |
-| `human_only` | `true` when the whole command is a step only the Human may take |
 | `effects` | What running it would change, each `{ "change", "where", "undo" }`. `undo` is the command that reverses it, or `null`. Empty when it only reads |
 | `found` | What tmb read that the questions are about, each `{ "label", "value" }` |
 | `inputs` | The questions, in tmb's order |
-| `apply` | `{ "cli", "tool" }`: the command line to run with the answers' flags added, and the tool that applies them in a session |
+| `apply` | `{ "cli", "tool" }`: the command line to run with the answers' flags added, and the name of the tool that applies them in a session |
 | `fingerprint` | A hash of the state the plan read |
 | `notes` | Anything the Human should hear before choosing, such as a file init would overwrite |
 
@@ -152,7 +152,6 @@ An example, cut to one input:
   "format": 1,
   "command": "onboard",
   "purpose": "Sets how tmb works in this project: the base branch, the checks and the review mode.",
-  "human_only": false,
   "effects": [
     { "change": "Store the review mode", "where": "tmb's config file", "undo": "tmb onboard --review-mode <mode>" }
   ],
@@ -181,7 +180,7 @@ An example, cut to one input:
       "human_step": true
     }
   ],
-  "apply": { "cli": "tmb onboard", "tool": "command_apply" },
+  "apply": { "cli": "tmb onboard", "tool": "the apply tool's name" },
   "fingerprint": "sha256:9f2c…",
   "notes": []
 }
