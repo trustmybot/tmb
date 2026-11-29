@@ -9,7 +9,7 @@ import { retryKeptCheckouts, tasksToCleanUp } from "../tools/handlers/fold.ts";
 import { featureBriefOf, reviewLine } from "../tools/handlers/reviews.ts";
 import { detectedSettings, emptySettings } from "../tools/handlers/settings.ts";
 import { ensureHostReviewerRun, isReviewerHost, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { BASE_LAYER, graphDbPath, layerRow, openGraphDb } from "../graph/index.ts";
+import { type AreaFlags, areaFlags, BASE_LAYER, graphDbPath, layerRow, openGraphDb } from "../graph/index.ts";
 import { takeOutsideChanges } from "./outside-changes.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { refreshPullRequestStates } from "../tools/handlers/pull-request-state.ts";
@@ -93,9 +93,10 @@ function projectMapSection(projectDir: string, store: Store, maxDirs: number): s
         return `- ${dir.path === "." ? "./" : `${oneLineText(dir.path)}/`} (${dir.file_count} files)${summary}`;
       });
       if (total > dirs.length) lines.push(`- …and ${total - dirs.length} more directories; graph_map shows them.`);
+      const areas = areaLine(areaFlags(db, BASE_LAYER));
       return (
         `\n\n${PROJECT_MAP_HEADING}\n\nAs indexed at ${layer.commit_sha.slice(0, 12)}: ${layer.files} files, ${layer.symbols} symbols. ` +
-        `graph_map, graph_find, graph_symbol and graph_scope bring the graph to the newest commit first.\n\n${lines.join("\n")}`
+        `graph_map, graph_find, graph_symbol and graph_scope bring the graph to the newest commit first.\n\n${lines.join("\n")}${areas === null ? "" : `\n\n${areas}`}`
       );
     } finally {
       db.close();
@@ -105,6 +106,20 @@ function projectMapSection(projectDir: string, store: Store, maxDirs: number): s
   }
 }
 
+/**
+ * The one line on the areas the last index flagged: files in no area, and areas marked broken or
+ * for review; null when every file is placed and no area is marked. The planner redraws them
+ * itself (trustmybot/tmb#465).
+ */
+export function areaLine(flags: AreaFlags): string | null {
+  const parts: string[] = [];
+  if (flags.unplaced > 0) parts.push(`${flags.unplaced} file${flags.unplaced === 1 ? " is" : "s are"} in no area`);
+  if (flags.broken.length > 0) parts.push(`broken, matching no file: ${flags.broken.map(oneLineText).join(", ")}`);
+  if (flags.review.length > 0) parts.push(`for review, their size moved by more than a quarter: ${flags.review.map(oneLineText).join(", ")}`);
+  if (parts.length === 0) return null;
+  return `Areas: ${parts.join("; ")}. Redraw them with graph_area_upsert or graph_area_remove; graph_areas lists them.`;
+}
+
 /** A repo's graph as last indexed, in a few words, without bringing it forward. */
 function indexedLine(projectDir: string, repo: string): string {
   if (!existsSync(graphDbPath(projectDir, repo))) return "not indexed yet";
@@ -112,7 +127,9 @@ function indexedLine(projectDir: string, repo: string): string {
     const db = openGraphDb(projectDir, repo);
     try {
       const layer = layerRow(db, BASE_LAYER);
-      return layer === null ? "not indexed yet" : `indexed at ${layer.commit_sha.slice(0, 12)}: ${layer.files} files, ${layer.symbols} symbols`;
+      if (layer === null) return "not indexed yet";
+      const areas = areaLine(areaFlags(db, BASE_LAYER));
+      return `indexed at ${layer.commit_sha.slice(0, 12)}: ${layer.files} files, ${layer.symbols} symbols${areas === null ? "" : `. ${areas}`}`;
     } finally {
       db.close();
     }

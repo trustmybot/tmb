@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -15,7 +15,10 @@ import {
   UNATTENDED_SECTION,
   writeSetting,
 } from "../../../src/engine/index.ts";
-import type { Store } from "../../../src/engine/record/index.ts";
+import type { Actor, Store } from "../../../src/engine/record/index.ts";
+import { indexProject } from "../../../src/engine/graph/fresh.ts";
+import { graphAreaUpsert } from "../../../src/engine/tools/handlers/graph.ts";
+import { git } from "../../lib/git.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -280,5 +283,88 @@ describe("empty settings", () => {
   test("are not mentioned once set", () => {
     withStore(onboarded);
     expect(contextWith(false)).not.toContain(EMPTY_SETTINGS_HEADING);
+  });
+});
+
+describe("the session start's area line", () => {
+  const PLANNER = { kind: "agent", role: "planner", host: "claude-code" } as Actor;
+
+  function write(files: Record<string, string>): void {
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
+      writeFileSync(path.join(project, file), text);
+    }
+    git(project, "add", "-A");
+    git(project, "commit", "-q", "-m", "change");
+  }
+
+  /** The line on areas, or null when the session start has none. */
+  function areaLineOf(text: string): string | null {
+    return text.split("\n").find((line) => line.startsWith("Areas: ")) ?? null;
+  }
+
+  async function withGraph(use: (store: Store) => Promise<void>): Promise<void> {
+    const opened = openProjectStore(project, { create: true });
+    if (!opened.ok) throw opened.error;
+    try {
+      await use(opened.store);
+    } finally {
+      opened.store.close();
+    }
+  }
+
+  beforeEach(async () => {
+    project = realpathSync(project);
+    git(project, "init", "-q", "-b", "main");
+    write({ ".gitignore": ".tmb/\n", "src/billing/invoice.ts": "export const a = 1;\n", "src/login/session.ts": "export const b = 1;\n", "src/login/reset.ts": "export const c = 1;\n" });
+    await withGraph(async (store) => {
+      onboarded(store);
+      await indexProject(project, store, { rebuild: false });
+    });
+  });
+
+  test("names the count of files in no area and the tools to place them", () => {
+    const line = areaLineOf(context());
+    expect(line).toContain("4 files are in no area");
+    expect(line).toContain("graph_area_upsert");
+    expect(line).not.toContain("broken");
+  });
+
+  test("names an area that matches no file as broken and one whose size moved by more than a quarter as for review", async () => {
+    const context_ = { projectDir: project };
+    await withGraph(async (store) => {
+      await graphAreaUpsert(store, PLANNER, { name: "billing", purpose: "Invoices.", include: ["src/billing"] }, context_);
+      await graphAreaUpsert(store, PLANNER, { name: "login", purpose: "Sign-in.", include: ["src/login"] }, context_);
+      await graphAreaUpsert(store, PLANNER, { name: "rest", purpose: "The rest.", include: [".gitignore"] }, context_);
+    });
+    rmSync(path.join(project, "src/billing"), { recursive: true });
+    write({ "src/login/mfa.ts": "export const d = 1;\n" });
+    await withGraph(async (store) => {
+      await indexProject(project, store, { rebuild: true });
+    });
+    const line = areaLineOf(context());
+    expect(line).not.toBeNull();
+    expect(line).not.toContain("in no area");
+    expect(line).toContain("broken, matching no file: billing");
+    expect(line).toContain("for review, their size moved by more than a quarter: login");
+  });
+
+  test("has no area line once every file is placed and no area is marked; writing an area again resets its baseline and clears its mark", async () => {
+    const context_ = { projectDir: project };
+    await withGraph(async (store) => {
+      await graphAreaUpsert(store, PLANNER, { name: "login", purpose: "Sign-in.", include: ["src/login"] }, context_);
+      await graphAreaUpsert(store, PLANNER, { name: "rest", purpose: "The rest.", include: [".gitignore", "src/billing"] }, context_);
+    });
+    expect(areaLineOf(context())).toBeNull();
+    write({ "src/login/mfa.ts": "export const d = 1;\n" });
+    await withGraph(async (store) => {
+      await indexProject(project, store, { rebuild: true });
+    });
+    expect(areaLineOf(context())).toContain("for review, their size moved by more than a quarter: login");
+    await withGraph(async (store) => {
+      const { area } = await graphAreaUpsert(store, PLANNER, { name: "login", purpose: "Sign-in.", include: ["src/login"] }, context_);
+      expect(area).toMatchObject({ status: "ok", files: 3, filesWhenWritten: 3 });
+    });
+    expect(areaLineOf(context())).toBeNull();
   });
 });

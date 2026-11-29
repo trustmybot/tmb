@@ -1,5 +1,5 @@
 // The door to the code graph. Other engine folders import this folder only through this file.
-export { type Area, areaFilter, listAreas, removeArea, TESTS_AREA, UnknownAreaError, unplacedFiles, upsertArea } from "./areas.ts";
+export { type Area, type AreaFlags, areaFilter, areaFlags, listAreas, removeArea, TESTS_AREA, UnknownAreaError, unplacedFiles, upsertArea } from "./areas.ts";
 export { type Concept, CONCEPT_KINDS, type ConceptKind, getConcept, listConcepts, parseAnchor, upsertConcept } from "./concepts.ts";
 export { BASE_LAYER, graphDbPath, layerRow, openGraphDb } from "./db.ts";
 export { find, FIND_MAX, type Hit, lookupSymbol, type MapResult, type NearName, nearestNames, type PathFilter, projectMap, recordMiss, scope, type ScopeResult, type SymbolCard } from "./lookups.ts";
