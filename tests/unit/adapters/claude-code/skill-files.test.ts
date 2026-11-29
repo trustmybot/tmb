@@ -98,6 +98,35 @@ describe("skill files", () => {
     ]);
   });
 
+  test("a skill's license, compatibility, metadata and allowed-tools reach its SKILL.md unchanged, in the spec's order after name and description", () => {
+    const skill = skillOf(
+      parseSkillFolder(
+        "tmb-fixture",
+        '---\nname: tmb-fixture\ndescription: For a test: with a colon\nlicense: Apache-2.0\ncompatibility: Needs git, "bun" and a shell\nmetadata:\n  mcp-server: tmb\n  version: 1.0\nallowed-tools: Bash(git:*) Read\n---\n\nBody\n',
+      ),
+    );
+    skillFiles.write(project, [skill]);
+    const text = readFileSync(skillFiles.filePath(project, "tmb-fixture"), "utf8");
+    const frontmatter = text.split(/^---$/m)[1]!;
+    expect(Bun.YAML.parse(frontmatter)).toEqual({
+      name: "tmb-fixture",
+      description: "For a test: with a colon",
+      license: "Apache-2.0",
+      compatibility: 'Needs git, "bun" and a shell',
+      metadata: { "mcp-server": "tmb", version: "1.0" },
+      "allowed-tools": "Bash(git:*) Read",
+    });
+    const keys = frontmatter.split("\n").filter((line) => /^[a-z-]+:/.test(line)).map((line) => line.slice(0, line.indexOf(":")));
+    expect(keys).toEqual(["name", "description", "license", "compatibility", "metadata", "allowed-tools"]);
+    expect(skillFiles.gaps(project, [skill])).toEqual([]);
+  });
+
+  test("a skill with no optional field writes only its name and description", () => {
+    skillFiles.write(project, [FIXTURE]);
+    const frontmatter = readFileSync(skillFiles.filePath(project, "tmb-fixture"), "utf8").split(/^---$/m)[1]!;
+    expect(Object.keys(Bun.YAML.parse(frontmatter) as object)).toEqual(["name", "description"]);
+  });
+
   function withReferences(references: Readonly<Record<string, string>>): Skill {
     return skillOf(parseSkillFolder("tmb-fixture", "---\nname: tmb-fixture\ndescription: For a test\n---\n\n# Fixture\n\nRead [the table](table.md).\n", references));
   }

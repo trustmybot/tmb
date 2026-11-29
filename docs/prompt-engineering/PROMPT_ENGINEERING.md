@@ -62,7 +62,18 @@ A role and the rules together stay within 8,000 characters. When a new every-run
 
 ### 4. Write a skill
 
-**The header.** `name` is the folder's name: lowercase letters, digits and hyphens, at most 64 characters, naming the situation or the task. `description` is the only part the model sees before it decides to load the skill, so write it with the most care:
+**The header** follows the [Agent Skills specification](https://agentskills.io/specification), one `field: value` per line; tmb refuses any other field, naming the file and the field, and writes these fields unchanged into the host's skill file:
+
+| Field | Holds |
+|---|---|
+| `name` | Required. The folder's name: 1-64 lowercase letters, digits and single hyphens, with no hyphen first or last, naming the situation or the task |
+| `description` | Required. 1-1,024 characters, written as below |
+| `license` | Optional. The skill's license |
+| `compatibility` | Optional. 1-500 characters on what the skill needs from its environment |
+| `metadata` | Optional. String keys to string values, one indented `key: value` line each under `metadata:`, such as `mcp-server: tmb` on a skill that calls tmb's tools |
+| `allowed-tools` | Optional. The tools the skill may use, as one space-separated string |
+
+`description` is the only part the model sees before it decides to load the skill, so write it with the most care:
 
 - What the skill does, in one sentence, first.
 - When to use it, in the words that will be in context then, the Human's own words included. Models tend to leave a skill out when it would help, so name every situation.

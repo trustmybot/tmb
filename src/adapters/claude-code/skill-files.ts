@@ -14,13 +14,30 @@ import { isTmbFile } from "./role-files.ts";
 const REFERENCES_LINE = "# tmb wrote these files beside this one: ";
 
 /**
- * The skill as a Claude Code skill file: frontmatter values as JSON strings, which YAML reads as quoted
- * scalars. `references` are the reference files tmb writes beside it, by default all the skill's; a
- * skill with none has no line for them.
+ * The skill's frontmatter fields in the Agent Skills spec's order (https://agentskills.io/specification):
+ * name, description, then the optional fields it has. Values and metadata keys are JSON strings, which
+ * YAML reads as quoted scalars; metadata's entries sit indented under it.
+ */
+function headerLines(skill: Skill): string[] {
+  const field = (key: string, value: string | undefined) => (value === undefined ? [] : [`${key}: ${JSON.stringify(value)}`]);
+  const metadata = skill.metadata === undefined ? [] : ["metadata:", ...Object.entries(skill.metadata).map(([key, value]) => `  ${JSON.stringify(key)}: ${JSON.stringify(value)}`)];
+  return [
+    ...field("name", skill.name),
+    ...field("description", skill.description),
+    ...field("license", skill.license),
+    ...field("compatibility", skill.compatibility),
+    ...metadata,
+    ...field("allowed-tools", skill.allowedTools),
+  ];
+}
+
+/**
+ * The skill as a Claude Code skill file, its header fields as `headerLines` writes them. `references` are
+ * the reference files tmb writes beside it, by default all the skill's; a skill with none has no line for them.
  */
 export function skillFileText(skill: Skill, references: readonly string[] = (skill.references ?? []).map((reference) => reference.path)): string {
   const recorded = references.length > 0 ? [`${REFERENCES_LINE}${JSON.stringify([...references].sort())}`] : [];
-  return ["---", MARKERS.current, ...recorded, `name: ${JSON.stringify(skill.name)}`, `description: ${JSON.stringify(skill.description)}`, "---", "", skill.prompt.trimEnd(), ""].join("\n");
+  return ["---", MARKERS.current, ...recorded, ...headerLines(skill), "---", "", skill.prompt.trimEnd(), ""].join("\n");
 }
 
 /** Whether `ref` is a plain relative path inside a skill's folder, other than SKILL.md: `/`-separated, with no backslash, colon, empty part, `.` or `..`. */
