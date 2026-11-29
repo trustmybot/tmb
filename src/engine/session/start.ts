@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import plannerRole from "../../../roles/planner.md" with { type: "text" };
 import reviewerRole from "../../../roles/reviewer.md" with { type: "text" };
 import { namingProgram, runningName } from "../platform/index.ts";
-import { firstRunSection } from "../feedback/index.ts";
+import { firstRunSection } from "../feedback/first-run.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { retryKeptCheckouts, tasksToCleanUp } from "../tools/handlers/fold.ts";
 import { featureBriefOf, reviewLine } from "../tools/handlers/reviews.ts";
@@ -15,7 +15,7 @@ import { BASE_LAYER, graphDbPath, layerRow, openGraphDb } from "../graph/index.t
 import { UNTRUSTED_NOTE } from "../graph/index.ts";
 import { takeOutsideChanges } from "./outside-changes.ts";
 import { openProjectStore } from "../workspace/index.ts";
-import { refreshPullRequestStates } from "../platform/index.ts";
+import { refreshPullRequestStates } from "../tools/handlers/pull-request-state.ts";
 import { repoDirOf, workspaceRepos } from "../workspace/index.ts";
 import { DEFAULT_ISSUE_SYNC, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, readSettings, REVIEW_MODE_COSTS, type RepoPolicies, type RepoPolicy, type ReviewMode } from "../workspace/index.ts";
 import { type Actor, type Store, type Task, clip } from "../record/index.ts";

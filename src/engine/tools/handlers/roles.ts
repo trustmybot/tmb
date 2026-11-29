@@ -1,7 +1,7 @@
 // Each role's actions in this project, the roles the project creates, and the grants and revokes
 // of their actions (docs/architecture/PERMISSIONS.md). A change is a row in the record
 // naming who made it.
-import { MAIN_AGENT, UNNAMED_AGENT } from "../../gates/index.ts";
+import { MAIN_AGENT, UNNAMED_AGENT } from "../../gates/decide.ts";
 import { ACTIONS, type Action, agentGrantRefusal, DEFAULT_ROLES, defaultActions, effectiveActions, EVERY_ROLE, isAction, isRoleName, isShippedRole, roleChangeRefusal } from "../../gates/index.ts";
 import { readSettings, writeSetting } from "../../workspace/index.ts";
 import type { Actor, ProjectRole, RoleChange, Store } from "../../record/index.ts";

@@ -3,7 +3,8 @@
 // runs dev (trustmybot/tmb#89). The tie is kept in the record like a setting, under the key
 // `program`, so every move from one program to another is recorded; each row holds the whole tie,
 // so the newest is the tie in force (trustmybot/tmb#408).
-import type { Actor, EntryDetail, Store } from "../record/index.ts";
+import type { Actor } from "./actor.ts";
+import type { EntryDetail, Store } from "./store.ts";
 
 const KEY = "program";
 

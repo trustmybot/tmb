@@ -306,4 +306,3 @@ export function recentLastError(stateDir: string, now: Date): LastError | null {
   }
 }
 
-export { firstRunSection } from "./first-run.ts";

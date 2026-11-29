@@ -3,7 +3,7 @@
 // shows it on the host's cards and `tmb onboard` walks it on a terminal; both ask the same thing.
 import { detectBaseBranchWithEvidence, FALLBACK_BASE_BRANCH } from "../workspace/index.ts";
 import { detectChecks } from "../gates/index.ts";
-import { foreignHooks } from "../gates/index.ts";
+import { foreignHooks } from "../gates/push-gate.ts";
 import { type Answer, AnswerError, type Answers, checkAnswer, NO, type Question, type Questionnaire, type QuestionOption, YES } from "./questionnaire.ts";
 import { repoDirOf, workingRepos } from "../workspace/index.ts";
 import { type ModelAdvice, parseRoleModel, SESSION_MODEL, sameRoleModel } from "../team/index.ts";

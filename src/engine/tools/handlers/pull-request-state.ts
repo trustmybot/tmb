@@ -7,13 +7,13 @@
 // base branch holds its tip (trustmybot/tmb#183), or the work of it, after a squash or a rebase
 // merge by hand (trustmybot/tmb#214).
 import { spawnSync } from "node:child_process";
-import { runGit } from "./git.ts";
-import { CLOSED, CLOSED_UNMERGED, MERGED, READY } from "../tools/handlers/common.ts";
-import { featureDir } from "../tools/handlers/features.ts";
-import { branchRef, isAncestor } from "../tools/handlers/fold.ts";
-import { PR_OPEN } from "../tools/handlers/reviews.ts";
-import { repoOfRow } from "../workspace/repos.ts";
-import type { Actor, Feature, Store } from "../record/index.ts";
+import { runGit } from "../../platform/index.ts";
+import { CLOSED, CLOSED_UNMERGED, MERGED, READY } from "./common.ts";
+import { featureDir } from "./features.ts";
+import { branchRef, isAncestor } from "./fold.ts";
+import { PR_OPEN } from "./reviews.ts";
+import { repoOfRow } from "../../workspace/index.ts";
+import type { Actor, Feature, Store } from "../../record/index.ts";
 
 export { CLOSED_UNMERGED, MERGED };
 

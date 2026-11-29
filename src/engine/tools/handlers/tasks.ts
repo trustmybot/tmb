@@ -21,7 +21,7 @@ import { baseBranchTip, featureForTask, featureTip, noBaseBranch } from "./featu
 import { type PushOutcome, backupPush, branchHoldsWork, checkoutLeftAlone, isAncestor, moveFeature, rebaseOnto, removeTaskCheckout, undoRebase } from "./fold.ts";
 import { type InputSchema, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
 import { dropMainFolderSnapshot, type MainFolderReport, mainFolderNotes, mainFolderReport, snapshotMainFolder } from "./main-folder.ts";
-import { refreshLocalMerges } from "../../platform/index.ts";
+import { refreshLocalMerges } from "./pull-request-state.ts";
 import { truestBase, truestClose, type TruestReview, truestReviewOf } from "./truest.ts";
 
 export { type OperationContext, TASK_BRANCH_PREFIX } from "./common.ts";

@@ -4,7 +4,7 @@
 import { type Area, areaFilter, listAreas, removeArea, TESTS_AREA, UnknownAreaError, unplacedFiles, upsertArea } from "../../graph/index.ts";
 import { CONCEPT_KINDS, type Concept, type ConceptKind, getConcept, listConcepts, parseAnchor, upsertConcept } from "../../graph/index.ts";
 import { openGraphDb } from "../../graph/index.ts";
-import { type Freshness, type GraphView, openView, type ViewTarget } from "../../graph/index.ts";
+import { type Freshness, type GraphView, openView, type ViewTarget } from "../../graph/fresh.ts";
 import { FIND_MAX, find, type Hit, type PathFilter, lookupSymbol, type MapResult, projectMap, recordMiss, scope, type ScopeResult, type SymbolCard } from "../../graph/index.ts";
 import { type NotReadNote, notReadNote } from "../../graph/index.ts";
 import { UNTRUSTED_NOTE } from "../../graph/index.ts";

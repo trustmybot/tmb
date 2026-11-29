@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { featureList } from "../../../src/engine/tools/handlers/index.ts";
 import { handleEvent, openProjectStore, PULL_REQUESTS_ENDED_HEADING } from "../../../src/engine/index.ts";
-import { CLOSED_UNMERGED, MERGED, type PullRequestReader, readPullRequestState, refreshPullRequestStates } from "../../../src/engine/platform/pull-request-state.ts";
+import { CLOSED_UNMERGED, MERGED, type PullRequestReader, readPullRequestState, refreshPullRequestStates } from "../../../src/engine/tools/handlers/pull-request-state.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).

@@ -72,7 +72,7 @@ export { type FeedbackEnv, feedbackEnv } from "./feedback/index.ts";
 export { FEEDBACK_HEADING, firstRunAtInit } from "./feedback/first-run.ts";
 export { openProjectStore, PROJECT_DIR_NAME, projectDbPath, projectHasOpenTask, projectRootOf } from "./workspace/project.ts";
 export { detectBaseBranch, FALLBACK_BASE_BRANCH } from "./workspace/base-branch.ts";
-export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./platform/program-tie.ts";
+export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./record/program-tie.ts";
 export { detectChecks } from "./gates/check-detection.ts";
 export {
   AVAILABLE_REVIEW_MODES,
@@ -142,7 +142,7 @@ export { ACTIONS, type Action, DEFAULT_ROLES, defaultActions, effectiveActions, 
 export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal, unattendedChangeRefusal } from "./gates/human-only.ts";
 export { createIdFactory } from "./platform/ids.ts";
 export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, programName, programOf, programStateDir, runningName, runningProgram } from "./platform/program.ts";
-export { type PullRequestReader, refreshPullRequestStates } from "./platform/pull-request-state.ts";
+export { type PullRequestReader, refreshPullRequestStates } from "./tools/handlers/pull-request-state.ts";
 export { pushActorFrom } from "./gates/push-actor.ts";
 export { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, NO_RECORD, otherProjectInRepo, pushGateOffLine, repoTopOf } from "./gates/push-gate.ts";
 export { inGitWorkTree, isManaged, type Repo, repoDirOf, repoOf, repoOfRow, type Scan, scanRepos, scanWorkspace, unnamedRepos, unnamedReposFix, workingRepos, workspaceRepos } from "./workspace/repos.ts";

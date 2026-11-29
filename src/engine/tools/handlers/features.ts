@@ -2,7 +2,7 @@
 // from the base branch, and each task of that work is cut from its tip and folds back into it.
 import { runningName } from "../../platform/index.ts";
 import { type Git, gitFailure, runGit, SYSTEM_GIT } from "../../platform/index.ts";
-import { refreshLocalMerges, refreshPullRequestStates } from "../../platform/index.ts";
+import { refreshLocalMerges, refreshPullRequestStates } from "./pull-request-state.ts";
 import { repoOfRow, resolveRepo } from "../../workspace/index.ts";
 import { readSettings, reviewModeOf } from "../../workspace/index.ts";
 import type { Actor, Feature, Store } from "../../record/index.ts";

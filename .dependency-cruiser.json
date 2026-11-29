@@ -65,8 +65,10 @@
           "^src/engine/workspace/settings\\.ts$",
           "^src/engine/graph/db\\.ts$",
           "^src/engine/graph/fresh\\.ts$",
-          "^src/engine/platform/program-tie\\.ts$",
-          "^src/engine/platform/pull-request-state\\.ts$"
+          "^src/engine/session/onboard-questions\\.ts$",
+          "^src/engine/tools/handlers/graph\\.ts$",
+          "^src/engine/tools/handlers/onboard\\.ts$",
+          "^src/engine/tools/handlers/roles\\.ts$"
         ]
       },
       "to": {
@@ -92,8 +94,10 @@
           "^src/engine/workspace/settings\\.ts$",
           "^src/engine/graph/db\\.ts$",
           "^src/engine/graph/fresh\\.ts$",
-          "^src/engine/platform/program-tie\\.ts$",
-          "^src/engine/platform/pull-request-state\\.ts$"
+          "^src/engine/session/onboard-questions\\.ts$",
+          "^src/engine/tools/handlers/graph\\.ts$",
+          "^src/engine/tools/handlers/onboard\\.ts$",
+          "^src/engine/tools/handlers/roles\\.ts$"
         ]
       },
       "to": {
@@ -115,8 +119,10 @@
           "^src/engine/workspace/settings\\.ts$",
           "^src/engine/graph/db\\.ts$",
           "^src/engine/graph/fresh\\.ts$",
-          "^src/engine/platform/program-tie\\.ts$",
-          "^src/engine/platform/pull-request-state\\.ts$"
+          "^src/engine/session/onboard-questions\\.ts$",
+          "^src/engine/tools/handlers/graph\\.ts$",
+          "^src/engine/tools/handlers/onboard\\.ts$",
+          "^src/engine/tools/handlers/roles\\.ts$"
         ]
       },
       "to": {
@@ -138,8 +144,10 @@
           "^src/engine/workspace/settings\\.ts$",
           "^src/engine/graph/db\\.ts$",
           "^src/engine/graph/fresh\\.ts$",
-          "^src/engine/platform/program-tie\\.ts$",
-          "^src/engine/platform/pull-request-state\\.ts$"
+          "^src/engine/session/onboard-questions\\.ts$",
+          "^src/engine/tools/handlers/graph\\.ts$",
+          "^src/engine/tools/handlers/onboard\\.ts$",
+          "^src/engine/tools/handlers/roles\\.ts$"
         ]
       },
       "to": {
@@ -161,8 +169,10 @@
           "^src/engine/workspace/settings\\.ts$",
           "^src/engine/graph/db\\.ts$",
           "^src/engine/graph/fresh\\.ts$",
-          "^src/engine/platform/program-tie\\.ts$",
-          "^src/engine/platform/pull-request-state\\.ts$"
+          "^src/engine/session/onboard-questions\\.ts$",
+          "^src/engine/tools/handlers/graph\\.ts$",
+          "^src/engine/tools/handlers/onboard\\.ts$",
+          "^src/engine/tools/handlers/roles\\.ts$"
         ]
       },
       "to": {
@@ -184,8 +194,10 @@
           "^src/engine/workspace/settings\\.ts$",
           "^src/engine/graph/db\\.ts$",
           "^src/engine/graph/fresh\\.ts$",
-          "^src/engine/platform/program-tie\\.ts$",
-          "^src/engine/platform/pull-request-state\\.ts$"
+          "^src/engine/session/onboard-questions\\.ts$",
+          "^src/engine/tools/handlers/graph\\.ts$",
+          "^src/engine/tools/handlers/onboard\\.ts$",
+          "^src/engine/tools/handlers/roles\\.ts$"
         ]
       },
       "to": {
@@ -246,7 +258,7 @@
     },
     {
       "name": "engine-exception-session-start",
-      "comment": "Named exception to the one-door and one-way rules: session/start.ts -> tools/handlers/fold.ts; session/start.ts -> tools/handlers/reviews.ts; session/start.ts -> tools/handlers/settings.ts. Why: the session brief reuses handler code for clean-up, feature briefs and detected settings (retryKeptCheckouts, tasksToCleanUp, featureBriefOf, reviewLine, detectedSettings, emptySettings). Each pair gets its own later task; otherwise this file keeps both rules.",
+      "comment": "Named exception to the one-door and one-way rules: session/start.ts -> tools/handlers/fold.ts; session/start.ts -> tools/handlers/reviews.ts; session/start.ts -> tools/handlers/settings.ts; session/start.ts -> tools/handlers/pull-request-state.ts; session/start.ts -> feedback/first-run.ts. Why: the session brief reuses handler code for clean-up, feature briefs, detected settings and ended pull requests (retryKeptCheckouts, tasksToCleanUp, featureBriefOf, reviewLine, detectedSettings, emptySettings, refreshPullRequestStates), and adds the first-run feedback note (firstRunSection), which feedback/index.ts leaves out because first-run.ts imports that door back. Each pair gets its own later task; otherwise this file keeps both rules.",
       "severity": "error",
       "from": {
         "path": "^src/engine/session/start\\.ts$"
@@ -258,7 +270,9 @@
           "^src/engine/(gates|team|workspace|record|graph|feedback|platform|linguist)/index\\.ts$",
           "^src/engine/tools/handlers/fold\\.ts$",
           "^src/engine/tools/handlers/reviews\\.ts$",
-          "^src/engine/tools/handlers/settings\\.ts$"
+          "^src/engine/tools/handlers/settings\\.ts$",
+          "^src/engine/tools/handlers/pull-request-state\\.ts$",
+          "^src/engine/feedback/first-run\\.ts$"
         ]
       }
     },
@@ -331,39 +345,66 @@
       }
     },
     {
-      "name": "engine-exception-platform-program-tie",
-      "comment": "Named exception to the one-door and one-way rules: platform/program-tie.ts -> record/index.ts. Why: the program tie records its moves in the store (type-only: Actor, EntryDetail, Store). Each pair gets its own later task; otherwise this file keeps both rules.",
+      "name": "engine-exception-session-onboard-questions",
+      "comment": "Named exception to the one-door rule: session/onboard-questions.ts -> gates/push-gate.ts. Why: onboarding names the git hooks of other tools (foreignHooks). The target imports upward, so its folder's index.ts leaves it out. Each pair gets its own later task; otherwise this file keeps both rules.",
       "severity": "error",
       "from": {
-        "path": "^src/engine/platform/program-tie\\.ts$"
+        "path": "^src/engine/session/onboard-questions\\.ts$"
       },
       "to": {
         "path": "^src/engine/",
         "pathNot": [
-          "^src/engine/platform/",
-          "^src/engine/(linguist)/index\\.ts$",
-          "^src/engine/record/index\\.ts$"
+          "^src/engine/session/",
+          "^src/engine/(gates|team|workspace|record|graph|feedback|platform|linguist)/index\\.ts$",
+          "^src/engine/gates/push-gate\\.ts$"
         ]
       }
     },
     {
-      "name": "engine-exception-platform-pull-request-state",
-      "comment": "Named exception to the one-door and one-way rules: platform/pull-request-state.ts -> record/index.ts; platform/pull-request-state.ts -> workspace/repos.ts; platform/pull-request-state.ts -> tools/handlers/common.ts; platform/pull-request-state.ts -> tools/handlers/features.ts; platform/pull-request-state.ts -> tools/handlers/fold.ts; platform/pull-request-state.ts -> tools/handlers/reviews.ts. Why: pull-request state reads features from the store and handler code (feature states, featureDir, branchRef, isAncestor, PR_OPEN) and repos (repoOfRow); it is workflow code placed in platform by the spec. Each pair gets its own later task; otherwise this file keeps both rules.",
+      "name": "engine-exception-tools-handlers-graph",
+      "comment": "Named exception to the one-door rule: tools/handlers/graph.ts -> graph/fresh.ts. Why: the graph tools open a fresh view of the code graph (openView, Freshness, GraphView, ViewTarget). The target imports upward, so its folder's index.ts leaves it out. Each pair gets its own later task; otherwise this file keeps both rules.",
       "severity": "error",
       "from": {
-        "path": "^src/engine/platform/pull-request-state\\.ts$"
+        "path": "^src/engine/tools/handlers/graph\\.ts$"
       },
       "to": {
         "path": "^src/engine/",
         "pathNot": [
-          "^src/engine/platform/",
-          "^src/engine/(linguist)/index\\.ts$",
-          "^src/engine/record/index\\.ts$",
-          "^src/engine/workspace/repos\\.ts$",
-          "^src/engine/tools/handlers/common\\.ts$",
-          "^src/engine/tools/handlers/features\\.ts$",
-          "^src/engine/tools/handlers/fold\\.ts$",
-          "^src/engine/tools/handlers/reviews\\.ts$"
+          "^src/engine/tools/",
+          "^src/engine/(gates|session|team|workspace|record|graph|feedback|platform|linguist)/index\\.ts$",
+          "^src/engine/graph/fresh\\.ts$"
+        ]
+      }
+    },
+    {
+      "name": "engine-exception-tools-handlers-onboard",
+      "comment": "Named exception to the one-door rule: tools/handlers/onboard.ts -> session/onboard-questions.ts. Why: the onboard tool asks and checks the onboarding questions (ONBOARD, onboardQuestionnaire, checkOnboardAnswer and the rest). The target imports upward, so its folder's index.ts leaves it out. Each pair gets its own later task; otherwise this file keeps both rules.",
+      "severity": "error",
+      "from": {
+        "path": "^src/engine/tools/handlers/onboard\\.ts$"
+      },
+      "to": {
+        "path": "^src/engine/",
+        "pathNot": [
+          "^src/engine/tools/",
+          "^src/engine/(gates|session|team|workspace|record|graph|feedback|platform|linguist)/index\\.ts$",
+          "^src/engine/session/onboard-questions\\.ts$"
+        ]
+      }
+    },
+    {
+      "name": "engine-exception-tools-handlers-roles",
+      "comment": "Named exception to the one-door rule: tools/handlers/roles.ts -> gates/decide.ts. Why: roles names the main agent and an unnamed agent as decide does (MAIN_AGENT, UNNAMED_AGENT). The target imports upward, so its folder's index.ts leaves it out. Each pair gets its own later task; otherwise this file keeps both rules.",
+      "severity": "error",
+      "from": {
+        "path": "^src/engine/tools/handlers/roles\\.ts$"
+      },
+      "to": {
+        "path": "^src/engine/",
+        "pathNot": [
+          "^src/engine/tools/",
+          "^src/engine/(gates|session|team|workspace|record|graph|feedback|platform|linguist)/index\\.ts$",
+          "^src/engine/gates/decide\\.ts$"
         ]
       }
     }
