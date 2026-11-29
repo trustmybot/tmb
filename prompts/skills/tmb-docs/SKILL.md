@@ -1,6 +1,8 @@
 ---
 name: tmb-docs
 description: Writes a docs change yourself in its task's worktree and closes it, keeping one fact in one place, links instead of copies, and docs in step with the code. Use when the work changes only the project's docs or prompts and no behaviour, such as a README, a guide, a design doc or a changelog, when the Human says "document", "update the README" or "write up", and when a code change leaves a doc that describes it out of date. Use it with the tmb-planning skill, which writes the task's spec. Not for a refused close: that is the tmb-recovery skill.
+metadata:
+  mcp-server: tmb
 ---
 
 # Writing a docs change

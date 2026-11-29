@@ -1,6 +1,8 @@
 ---
 name: tmb-programming
 description: Writes code a stranger can read, change and trust: general rather than fitted to tests, the least complexity the task needs, placed where the project's layout says, with names, comments and tests that explain it. Use whenever you write or change code for a task, from the first edit to the commit, even a one-line fix, and when a test fails in a way that might be the test's fault. Not for docs-only changes: that is the tmb-docs skill.
+metadata:
+  mcp-server: tmb
 ---
 
 # Writing the code

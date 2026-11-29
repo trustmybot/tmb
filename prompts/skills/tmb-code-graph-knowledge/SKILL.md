@@ -1,6 +1,8 @@
 ---
 name: tmb-code-graph-knowledge
 description: Writes the code graph's areas, the named parts of the project such as login or billing, and records concepts, the flows and rules that span files. Use when onboarding has built the code graph, when graph_areas shows files in no area or an area marked broken or for review, when the Human asks to change the project's parts ("split billing out", "add an area for the admin pages"), and whenever you learn a flow or a rule that spans files. Not for scoping one task from the graph: that is the tmb-planning skill.
+metadata:
+  mcp-server: tmb
 ---
 
 # The code graph's areas and concepts
