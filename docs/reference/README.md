@@ -221,6 +221,8 @@ When no one can answer during a run, such as in CI, a scheduled job or an agent 
 
 `tmb --help` lists the commands in four groups, one line each. `tmb help <command>` and `tmb <command> --help` give that command's detail, and the same works one level down, as in `tmb task waive --help`. The commands only a host or git calls are left out; `tmb help --all` lists them last.
 
+Planned (trustmybot/tmb#594): a command that asks you questions, such as `tmb onboard`, takes `--plan`. It runs nothing and prints, as JSON, what the command would do and the questions it needs answered, so the planner can ask you with cards. The format is in [COMMAND_PLAN.md](../architecture/COMMAND_PLAN.md#the-plan-document).
+
 A command tmb does not know is answered with the closest one, a usage line and where to read more, never with the full help:
 
 ```
