@@ -32,6 +32,9 @@ export function tmbProcesses(prefix: string) {
   };
   delete env.CLAUDE_PROJECT_DIR;
   delete env.TMB_UNATTENDED;
+  // A handed-over tmb (one running the checks at a task's close) would wire the project's hooks to the installed tmb, not the code under test.
+  delete env.TMB_HANDED_OVER;
+  delete env.TMB_INSTALLED_FILE;
   // Piped output stays plain, as the tests read it, even when the machine forces colour.
   delete env.FORCE_COLOR;
 
