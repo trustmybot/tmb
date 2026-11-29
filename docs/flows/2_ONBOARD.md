@@ -142,7 +142,7 @@ flowchart TD
 - **Example 3.** A repo's own mode is asked only in a multi-repo workspace, by `tmb onboard` on a terminal. It gets no card. A project of one repo takes the project's mode.
 - **Edge case 1.** A card that asks for consent recommends nothing.
 
-**tmb writes the card, not the planner.** Onboarding's questions are onboard's plan, and the same questions are asked everywhere ([COMMAND_PLAN.md](../architecture/COMMAND_PLAN.md), [ADAPTERS.md](../architecture/ADAPTERS.md#questions-reach-the-human-the-hosts-way)):
+**tmb writes the card, not the planner.** Onboarding's questions are one set, asked the same everywhere; Planned (trustmybot/tmb#594): they become onboard's plan ([COMMAND_PLAN.md](../architecture/COMMAND_PLAN.md), [ADAPTERS.md](../architecture/ADAPTERS.md#questions-reach-the-human-the-hosts-way)):
 
 | Where the Human is | What they see |
 |---|---|
@@ -151,7 +151,7 @@ flowchart TD
 | Typing `tmb onboard` inside a session | One line saying the planner asks, then the cards |
 
 - **Example.** The Human runs `tmb onboard` inside a session. It asks nothing on the command line. The planner shows the review mode card.
-- **Edge case 2.** The plan also lists the values tmb recommends for the settings that get no card. The planner applies and shows them ([The planner onboards by itself](#the-planner-onboards-by-itself)).
+- **Edge case 2.** The questions also list the values tmb recommends for the settings that get no card. The planner applies and shows them ([The planner onboards by itself](#the-planner-onboards-by-itself)).
 
 Planned (trustmybot/tmb#441):
 

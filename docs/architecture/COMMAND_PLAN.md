@@ -22,7 +22,7 @@ Without the plan, an agent can only run a command and explain its output afterwa
 | | `tmb <command> --help` | `tmb <command> --plan` |
 |---|---|---|
 | For | A person on a terminal | An agent, or a script |
-| Holds | Purpose, flags, examples | Purpose, effects, what tmb found, the questions with their options, the stored values, tmb's defaults, how to apply, a fingerprint |
+| Holds | Purpose, flags, examples | Purpose, effects, what tmb found, the questions with their options, the stored values, tmb's suggestions and defaults, how to apply, a fingerprint |
 | Changes with the project | No | Yes |
 | Form | Text | JSON |
 
@@ -43,18 +43,22 @@ Without the plan, an agent can only run a command and explain its output afterwa
 
 **Each input in a plan maps to one flag of the command, so applying the answers is one plain command line that asks nothing.**
 
-- **Example 1.** Onboard's review mode question is `--review-mode`. Answered, the command runs without a prompt.
+- **Example 1.** Onboard's base branch question is `--base`. Answered, the command runs without a prompt.
 - **Example 2.** A question that takes several answers repeats its flag: `--check "bun test" --check "bun run lint"`.
-- **Edge case.** A command that still prompts with all its flags given is a defect.
+- **Edge case 1.** A step only the Human may take, such as `--review-mode`, still asks the Human to type yes on a terminal, with every flag given (section 7). That is the one prompt left.
+- **Edge case 2.** Any other prompt with all flags given is a defect.
 
 ## 4. tmb suggests, the planner recommends
 
-**The plan gives tmb's default for each question, with its reason, and the options in tmb's fixed order. The planner chooses what to recommend and in what order to show it, and says why. tmb checks only that each answer is an allowed value.**
+**The plan gives tmb's suggestion for each question, with its reason, and the options in tmb's fixed order. The planner chooses what to recommend and in what order to show it, and says why. tmb checks only that each answer is an allowed value.**
 
-- **Example 1.** tmb's default for the worker's model is Opus at medium effort. The project is a small docs site, so the planner recommends a cheaper model first and tells the Human why.
+A suggestion is not a default. The default is the value a question takes when nobody answers it, with `--yes` or in an unattended run. A question only the Human may answer has a suggestion and no default.
+
+- **Example 1.** tmb's suggestion for the worker's model is Opus at medium effort. The project is a small docs site, so the planner recommends a cheaper model first and tells the Human why.
 - **Example 2.** tmb found three check commands. The planner shows the two that matter first and offers the third.
-- **Edge case 1.** A consent question has no default, and the planner recommends nothing.
-- **Edge case 2.** An unattended run has nobody to ask. The planner applies its recommendation and records it as a decision on the issue. A question only the Human may answer stays unset (section 7).
+- **Example 3.** tmb suggests agile for the review mode. The planner shows agile first with tmb's reason, and the Human picks.
+- **Edge case 1.** A consent question has no suggestion and no default, and the planner recommends nothing.
+- **Edge case 2.** An unattended run has nobody to ask. Each question takes its default, and the planner names each value it applied in its answer ([ENGINE.md](ENGINE.md#unattended-mode)). A question with no default, such as the review mode, stays as it is.
 
 ## 5. A plan is a snapshot
 
@@ -70,31 +74,30 @@ Without the plan, an agent can only run a command and explain its output afterwa
 
 - **Example 1.** All answers are allowed values. tmb stores them and records that the Human gave them through the planner's cards.
 - **Example 2.** One answer names a branch that does not exist. Nothing is stored, and the refusal names that answer and what is allowed.
-- **Edge case.** In an unattended run the record says each answer was the planner's default, not the Human's.
+- **Example 3.** On a second run, each question's stored value is its first option, so the same answers change nothing and record nothing.
+- **Edge case.** In an unattended run the record says each value was a default, not the Human's answer.
 
 ## 7. Some answers are the Human's alone
 
-**A question the planner may not answer for the Human is marked so in the plan. A command only the Human may run is marked as a whole, and its yes never comes back through the planner.**
+**A question the planner may not answer by itself is marked so in the plan, and so is a command that is a step only the Human may take. The planner asks; it never picks.**
 
-| Mark | What it means | How the Human answers | Example |
+| Mark | What it means | How the answer comes back | Example |
 |---|---|---|---|
-| The Human must answer | The planner asks and never picks | The planner's card | The review mode |
-| A step only the Human may take | The model must not be able to give the yes | The terminal. Open, for the Human: the host's own form, shown by tmb straight to the Human | A waiver, `tmb remove` |
+| The Human must answer | The planner asks and never picks | The planner's card | Issue sync |
+| A step only the Human may take | The Human decides it ([PERMISSIONS.md](PERMISSIONS.md)) | On a terminal, the Human types yes. In a session, the planner takes it through its tools only when the Human asked, in the Human's words | The review mode, a waiver, `tmb remove` |
 
-- **Example 1.** The review mode card comes back with the Human's choice. tmb stores it.
-- **Example 2.** The planner plans `tmb task waive`. The plan shows it is the Human's step. The planner explains it on a card, and the Human types the yes on a terminal.
-- **Edge case 1.** Open, for the Human: the host's form. MCP's elicitation lets tmb's tool server show its own form to the Human; Claude Code shows it as a dialog the model cannot answer, and cancels it in a run with no person. That would let a Human-only yes happen inside a session.
-- **Edge case 2.** The Human sets the host to answer such forms by itself. That is the Human's own choice, as a script that types yes is.
-
-Who may take each step is in [PERMISSIONS.md](PERMISSIONS.md).
+- **Example 1.** The planner plans onboard. The review mode is marked as the Human's step. The planner shows its card, the Human picks agile, and the planner stores it with the Human's words, as PERMISSIONS.md allows.
+- **Example 2.** The planner plans `tmb remove`. The planner has no tool for it, so it explains the plan and gives the Human the command to type on a terminal.
+- **Edge case 1.** An unattended run. A step only the Human may take is not applied, except the review mode where none is set yet, as [the reference](../reference/README.md#steps-only-you-may-take) says.
+- **Edge case 2.** Open, for the Human: the host's own form. MCP's elicitation lets tmb's tool server show a form straight to the Human; Claude Code shows it as a dialog the model cannot answer, and cancels it in a run with no person. It would prove the yes came from the Human, not only from the planner's word.
 
 ## 8. A session reads the same plan through tools
 
-**In a session the planner gets the plan and applies the answers through two of tmb's tools, which serve the same document as `--plan`.** A session never parses command output. Onboard's questions become their onboard case.
+**In a session the planner gets the plan and applies the answers through two of tmb's tools, a plan tool and an apply tool, which serve the same document as `--plan`.** A session never parses command output. They replace onboard's own question tools.
 
 - **Example 1.** The planner calls the plan tool for `onboard`, shows the cards, then calls the apply tool with the answers and the fingerprint.
-- **Example 2.** The Human pastes `tmb feedback` into the chat. The planner plans it instead of running it, and drafts the report from the plan's questions.
-- **Edge case.** A tool exists for the step already, such as `settings_set`. The planner may use it; the plan is for the Human's questions, not a second way to every action.
+- **Example 2.** The Human asks the planner to fix what `tmb doctor` found. The planner plans `tmb doctor --fix`, shows each fix as a choice on one card, and applies the ones the Human picks.
+- **Edge case.** A tool exists for the step already, such as the settings tools or the feedback draft, which the Human approves as a whole. The planner uses it; the plan is for a command's questions, not a second way to every action.
 
 How the adapter lays a plan's questions out as the host's cards is in [ADAPTERS.md](ADAPTERS.md#questions-reach-the-human-the-hosts-way). Shaping a command's output after it runs, such as logs, is a separate design and not this page.
 
@@ -128,9 +131,11 @@ Each input:
 | `options` | For the pick kinds: each `{ "value", "label", "detail" }`, where `detail` gives the benefit and the cost in one line |
 | `other` | What a typed answer outside the options means, or `null` when none is allowed |
 | `current` | The value stored now, or `null` |
-| `default` | tmb's suggestion `{ "value", "reason" }`, or `null`. Always `null` for consent |
+| `suggestion` | tmb's suggestion `{ "value", "reason" }`, or `null`. Always `null` for consent |
+| `default` | The value taken when nobody answers, with `--yes` or in an unattended run, or `null`. Always `null` for a question only the Human may answer |
 | `required` | `true` when the command cannot run without it |
 | `ask_human` | `true` when the planner must ask the Human and never pick |
+| `human_step` | `true` when the answer is a step only the Human may take |
 
 The answers are one object, keyed by input `id`: a string, or a list of strings for `pick_several`. The apply answers with one of:
 
@@ -169,9 +174,11 @@ An example, cut to one input:
       ],
       "other": null,
       "current": null,
-      "default": { "value": "agile", "reason": "Most projects merge a feature at a time." },
+      "suggestion": { "value": "agile", "reason": "Most projects merge a feature at a time." },
+      "default": null,
       "required": true,
-      "ask_human": true
+      "ask_human": true,
+      "human_step": true
     }
   ],
   "apply": { "cli": "tmb onboard", "tool": "command_apply" },
