@@ -41,6 +41,20 @@ assignment whose value is a `lambda`, a function written as a name's value. Its 
 the last `def` of its name in its scope, or for stubs no `def` follows, its own, since they are one
 node together. Any other name, a parameter, a local or an import, declares no node.
 
+Each file also gives its classes' fields (trustmybot/tmb#312), by "Kinds of symbol: cases" in
+CODE_GRAPH.md:
+
+    "fields": ["start-end", ...]
+
+A field belongs to a class outside every function and class. It is a name assigned in the class
+body, outside the functions and classes in it: by `=`, an annotation with or without a value, as a
+tuple element, or by an augmented assignment. Or it is an attribute assigned, in those same ways, on
+the first positional parameter of a method, a `def` in the class body that is no `@staticmethod`:
+`self.x` and `cls.x`, anywhere in the method's body but in a function or class nested in it. A name
+the class defines with a `def`, a method or an accessor, is no field, nor is a name its body assigns
+a `lambda` directly, a callable. A field's lines are its first assignment statement in the class
+body, else its first on the first parameter.
+
 Run with `python3 -I`, so nothing from the current folder is imported.
 """
 
@@ -206,9 +220,75 @@ def span(node, start):
     return "%d-%d" % (start, node.end_lineno)
 
 
+ASSIGNMENTS = (ast.Assign, ast.AnnAssign, ast.AugAssign)
+
+
+def assignment_targets(node):
+    return node.targets if isinstance(node, ast.Assign) else [node.target]
+
+
+def assignments_in(nodes, assignments, functions):
+    """Each assignment statement among `nodes` and the statements under them, outside the scopes
+    there; and each `def` there."""
+    for n in nodes:
+        if isinstance(n, FUNCTIONS):
+            functions.append(n)
+        elif isinstance(n, ASSIGNMENTS):
+            assignments.append(n)
+        elif not isinstance(n, SCOPES):
+            assignments_in(ast.iter_child_nodes(n), assignments, functions)
+
+
+def written_attributes(target):
+    if isinstance(target, ast.Attribute):
+        yield target
+    elif isinstance(target, (ast.Tuple, ast.List)):
+        for e in target.elts:
+            for a in written_attributes(e):
+                yield a
+    elif isinstance(target, ast.Starred):
+        for a in written_attributes(target.value):
+            yield a
+
+
+def class_fields(cls):
+    """The fields of a class, by name, each with the statement its lines are."""
+    assignments = []
+    methods = []
+    assignments_in(cls.body, assignments, methods)
+    in_body = {}
+    callables = set(m.name for m in methods)
+    for a in assignments:
+        for t in assignment_targets(a):
+            if isinstance(t, ast.Name) and isinstance(a.value, ast.Lambda):
+                callables.add(t.id)
+            for n in ast.walk(t):
+                if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
+                    in_body.setdefault(n.id, a)
+    on_first = {}
+    for m in methods:
+        if any(isinstance(d, ast.Name) and d.id == "staticmethod" for d in m.decorator_list):
+            continue
+        params = m.args.posonlyargs + m.args.args
+        if not params:
+            continue
+        first = params[0].arg
+        written = []
+        assignments_in(m.body, written, [])
+        for a in written:
+            for t in assignment_targets(a):
+                for attr in written_attributes(t):
+                    if isinstance(attr.value, ast.Name) and attr.value.id == first:
+                        on_first.setdefault(attr.attr, a)
+    fields = dict(on_first)
+    fields.update(in_body)
+    return dict((name, a) for name, a in fields.items() if name not in callables)
+
+
 def measure(tree, places):
     functions = []
     calls = {}
+    fields = []
     sites = []
     declarations = {}
 
@@ -348,6 +428,8 @@ def measure(tree, places):
             visit(node.body, key, chain)
             return
         if isinstance(node, ast.ClassDef):
+            if len(chain) == 1:
+                fields.extend("%d-%d" % (a.lineno, a.end_lineno) for a in class_fields(node).values())
             for child in node.decorator_list + node.bases + node.keywords:
                 visit(child, owner, chain)
             inner = chain + [(node, bindings(node))]
@@ -361,7 +443,7 @@ def measure(tree, places):
             visit(child, owner, chain)
 
     visit(tree, "", [(tree, bindings(tree))])
-    return {"functions": sorted(functions), "calls": calls, "sites": sites, "declarations": declarations}
+    return {"functions": sorted(functions), "calls": calls, "fields": sorted(fields), "sites": sites, "declarations": declarations}
 
 
 def main():

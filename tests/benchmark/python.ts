@@ -33,13 +33,14 @@ const BUILD: Record<Way, BuildOptions> = {
  * The version of the Python reference, raised when the reference changes what it counts.
  * 3: links are judged against pyright's answer (trustmybot/tmb#399).
  * 4: way B's links right is judged by Jedi, a tool that is not way B's (trustmybot/tmb#427).
+ * 5: each file gives its classes' fields (trustmybot/tmb#312).
  */
-export const REFERENCE_VERSION = 4;
+export const REFERENCE_VERSION = 5;
 
 const SCRIPT = path.join(import.meta.dir, "python_reference.py");
 
 /** The answer of python_reference.py for each file. */
-type FileAnswer = { functions: string[]; calls: Record<string, number>; sites: Site[]; declarations: Record<string, [string, DeclaredKind, number]> } | { error: string };
+type FileAnswer = { functions: string[]; calls: Record<string, number>; fields: string[]; sites: Site[]; declarations: Record<string, [string, DeclaredKind, number]> } | { error: string };
 /** A call whose callee is a name: its offset, line and character where the name is written, the names it may be recorded by, and how the callee is written. */
 type Site = [number, number, number, string[], Shape];
 type Shape = "name" | "self" | "parent" | "attribute" | "chain";

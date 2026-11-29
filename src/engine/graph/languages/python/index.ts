@@ -1,4 +1,4 @@
-// Python, read through tree-sitter: classes, functions and methods, imports and calls.
+// Python, read through tree-sitter: classes, their fields, functions and methods, imports and calls.
 import pythonWasm from 'tree-sitter-python/tree-sitter-python.wasm' with { type: 'file' };
 import type { Node } from 'web-tree-sitter';
 import { type CallAt, type CallMark, type Collector, type LanguageModule, SYMBOL_KINDS, type SymbolKind } from '../contract.ts';
@@ -434,6 +434,106 @@ function pyFields(cls: Node, bindings: ReadonlyMap<string, PyBinding>): string[]
   return [...fields].sort();
 }
 
+// The nodes an assignment statement writes to, and the value it writes: each target of a chain
+// `a = b = 1`, annotated or augmented, and the value at its end.
+function assignmentTargets(a: Node): { targets: Node[]; value: Node | null } {
+  const targets: Node[] = [];
+  let at: Node | null = a;
+  while (at?.type === 'assignment' || at?.type === 'augmented_assignment') {
+    const left = at.childForFieldName('left');
+    if (left) targets.push(left);
+    at = at.childForFieldName('right');
+  }
+  return { targets, value: at };
+}
+
+const unparenthesized = (node: Node | null): Node | null => {
+  let n = node;
+  while (n?.type === 'parenthesized_expression' && n.namedChildCount === 1) n = n.namedChildren[0] ?? null;
+  return n;
+};
+
+// The attributes a target writes: one, or each of a tuple or list of targets, starred ones included.
+function writtenAttributes(node: Node | null, into: Node[] = []): Node[] {
+  const n = unparenthesized(node);
+  if (!n) return into;
+  if (n.type === 'attribute') into.push(n);
+  else if (['pattern_list', 'tuple_pattern', 'list_pattern', 'tuple', 'list', 'list_splat_pattern', 'list_splat'].includes(n.type)) for (const c of named(n)) writtenAttributes(c, into);
+  return into;
+}
+
+// The name of a function's first parameter when it is positional, the one a method is called on.
+function firstParameter(fn: Node): string | null {
+  const params = fn.childForFieldName('parameters');
+  const first = params ? named(params).find((p) => p.type !== 'comment') : undefined;
+  if (!first || !['identifier', 'typed_parameter', 'default_parameter', 'typed_default_parameter'].includes(first.type)) return null;
+  if (first.type === 'typed_parameter' && named(first)[0]?.type !== 'identifier') return null;
+  return paramName(first);
+}
+
+const isStaticMethod = (fn: Node): boolean =>
+  fn.parent?.type === 'decorated_definition' && named(fn.parent).some((d) => d.type === 'decorator' && named(d).find((c) => c.type !== 'comment')?.text === 'staticmethod');
+
+// Each assignment statement under `node`, outermost of a chain, outside the scopes inside it; and
+// each function defined there, which a class body holds as a method.
+function assignmentsIn(node: Node, assignments: Node[], functions: Node[] = []): void {
+  for (const c of named(node)) {
+    if (c.type === 'function_definition') functions.push(c);
+    else if (c.type === 'assignment' || c.type === 'augmented_assignment') assignments.push(c);
+    else if (c.type !== 'class_definition' && !PY_SCOPES.has(c.type)) assignmentsIn(c, assignments, functions);
+  }
+}
+
+/**
+ * The fields of a class (CODE_GRAPH.md, "Kinds of symbol: cases", Python Field and Edge case 2),
+ * each by its name with the statement its node spans. A field is a name assigned in the class body
+ * (plain, annotated, an annotation alone, a tuple element or augmented), or an attribute assigned
+ * on the first parameter of a method in the class body (`self.x`, `cls.x`), at any depth inside the
+ * method but not in a function or class nested in it, and not in a `@staticmethod`. A name the class
+ * defines as a method or accessor is none, nor is one its body binds to a lambda, a callable. Its
+ * statement is its first assignment in the class body, else its first on the first parameter.
+ */
+function pyFieldNodes(cls: Node): { name: string; statement: Node }[] {
+  const body = cls.childForFieldName('body');
+  if (!body) return [];
+  const statementOf = (a: Node): Node => (a.parent?.type === 'expression_statement' ? a.parent : a);
+  const assignments: Node[] = [];
+  const methods: Node[] = [];
+  assignmentsIn(body, assignments, methods);
+  const inBody = new Map<string, Node>();
+  const callables = new Set(methods.map((m) => m.childForFieldName('name')?.text).filter((n): n is string => n !== undefined));
+  for (const a of assignments) {
+    const { targets, value } = assignmentTargets(a);
+    for (const t of targets) {
+      const target = unparenthesized(t);
+      if (target?.type === 'identifier' && unparenthesized(value)?.type === 'lambda') callables.add(target.text);
+      const names: string[] = [];
+      targetNames(target, names);
+      for (const n of names) if (!inBody.has(n)) inBody.set(n, statementOf(a));
+    }
+  }
+  const onFirst = new Map<string, Node>();
+  for (const m of methods) {
+    const first = isStaticMethod(m) ? null : firstParameter(m);
+    const mBody = m.childForFieldName('body');
+    if (!first || !mBody) continue;
+    const written: Node[] = [];
+    assignmentsIn(mBody, written);
+    for (const a of written) {
+      for (const t of assignmentTargets(a).targets) {
+        for (const attr of writtenAttributes(t)) {
+          const object = attr.childForFieldName('object');
+          const name = attr.childForFieldName('attribute')?.text;
+          if (object?.type === 'identifier' && object.text === first && name && !onFirst.has(name)) onFirst.set(name, statementOf(a));
+        }
+      }
+    }
+  }
+  const fields = new Map(inBody);
+  for (const [name, statement] of onFirst) if (!fields.has(name)) fields.set(name, statement);
+  return [...fields].filter(([name]) => !callables.has(name)).map(([name, statement]) => ({ name, statement }));
+}
+
 // Whether a node `child` of `scope` leads to (through `grandchild`) is evaluated in the scope
 // around it, not in `scope`: a parameter's default or annotation and a function's return
 // annotation, a class's bases and keywords, and a comprehension's first iterable.
@@ -638,6 +738,24 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
         if (bases.length > 0) out.symbols[inner]!.bases = bases;
         const fields = pyFields(node, bindingsOf(node));
         if (fields.length > 0) out.symbols[inner]!.fields = fields;
+        // Each field is held by its class and named through it. It is no scope: a call in the class
+        // body stays the class's ("Who owns a call").
+        for (const f of pyFieldNodes(node)) {
+          out.symbol(
+            {
+              kind: SYMBOL_KINDS.field,
+              qualified_name: `${n}.${f.name}`,
+              signature: clip(oneLine(f.statement.text.slice(0, DATA_SIGNATURE_TEXT)), SIGNATURE_MAX),
+              doc: docOf(f.statement),
+              start_line: f.statement.startPosition.row + 1,
+              end_line: f.statement.endPosition.row + 1,
+              body_hash: normalizedHash(f.statement),
+              exported: 0,
+              parent: inner,
+            },
+            `field\u0000${node.startIndex}\u0000${f.name}`,
+          );
+        }
       }
     } else if (t === 'function_definition') {
       const n = node.childForFieldName('name')?.text;
