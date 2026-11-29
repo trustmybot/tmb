@@ -172,13 +172,13 @@ All seven of tmb's skills are skills over tools, the second or third kind; none 
 
 | Skill | Class | Pattern | Tools its steps name |
 |---|---|---|---|
-| Planning | Skill over tools | Steps in order | `issue_get`, `discussion_append`, `issue_create`, `graph_map`, `graph_find`, `graph_symbol`, `graph_scope`, `graph_miss`, `task_start` |
-| Recovery | Skill over tools | Pick the tool by the case | `task_close`, `feature_update`, `task_start`, `feature_pr`, `settings_set`, `task_drop`, `feature_drop` |
+| Planning | Skill over tools | Steps in order | `issue_get`, `discussion_append`, `issue_create`, `graph_map`, `graph_find`, `graph_symbol`, `graph_scope`, `graph_miss`, `check_dry_run`, `task_start` |
+| Recovery | Skill over tools | Pick the tool by the case | `run_list`, `task_history`, `task_close`, `feature_update`, `task_start`, `feature_pr`, `settings_set`, `task_drop`, `feature_drop` |
 | Truest | Skill over tools | Steps in order, with repeat until good | `task_start`, `task_close`, `task_review`, `task_pr`, and the Human's command `tmb task waive` |
 | Code graph knowledge | Skill over tools | Knowledge the tool lacks | `graph_map`, `graph_area_upsert`, `graph_areas`, `graph_area_remove`, `graph_concepts`, `graph_concept_upsert` |
 | Feedback | Skill over tools | Knowledge the tool lacks | `feedback_draft`, `feedback_send`, and the commands `tmb feedback on` and `tmb feedback off` |
 | Onboarding | Skill over tools | Steps in order | `onboard_questions`, `settings_set`, `onboard_answer` |
-| Docs | Skill over tools | Steps in order, with knowledge the tool lacks: what makes a docs change good | `task_start`, `task_close` |
+| Docs | Skill over tools | Steps in order, with knowledge the tool lacks: what makes a docs change good | `task_start`, `graph_find`, `graph_miss`, `task_close` |
 
 ### What a skill that uses tools holds
 
