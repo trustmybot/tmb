@@ -349,13 +349,15 @@ The graph is measured against each language's own tool, on tmb's own repo and on
 
 | Measure | Target | How it is held |
 |---|---|---|
-| Functions found | 100% | A test: the compiler lists every function, and the graph must match that list one to one. A node of another language found inside a string, such as SQL in a TypeScript string, is not counted: the compiler does not read it |
+| Symbols found | 100% of each kind | A test per kind: the compiler lists every module, class and function, and the graph must match each list one to one. A module is a source file the compiler reads. A class is the language's own type declaration: a class, an interface, a struct, an enum or a trait. A function is every callable, methods included. A node of another language found inside a string, such as SQL in a TypeScript string, is not counted: the compiler does not read it. Planned: modules and classes; functions are scored today |
 | Links right | 100% | A test, in TypeScript and JavaScript, on every pull request: no link the graph makes is wrong, in the same file or across files |
 | Links found | Close to 100% of the calls that can be proven | Scored per way and per language for every release. The score may not fall, except to remove links that were not proven |
 | Calls accounted for | 100% | A test: in every function, linked plus outside plus not known equals the calls the compiler finds, and no call marked outside is one the compiler declares in the repo |
 
 - **Links right comes before links found.** A change that raises links found and makes one wrong link fails.
   - **Edge case.** A fix removes links that were right by luck and not by proof. Links found falls, and the fall is accepted: the new score is recorded with the issue that removed them, and links right must still be 100%.
+- **Modules, classes and functions are each scored.** They are the deterministic skeleton every link hangs on: a class the graph misses hides all its methods' links, and one score for all three would let a miss in one kind hide behind the others.
+  - **Example.** A repo has 40 modules, 120 classes and 900 functions. The graph has every module, 118 classes and 900 functions. Symbols found reads 40 of 40, 118 of 120 and 900 of 900, and the class score fails.
 - **Example.** A file has 10 calls: 6 linked, 3 to an outside package, 1 not known. Links found is 6 of 7. Calls accounted for is 10 of 10.
 
 The repos and each language's reference, how the scores are kept and when a link is right are in [Benchmark detail](#benchmark-detail).
@@ -725,7 +727,7 @@ The cases of [Consumers](#consumers).
 
 The repos, the scoring rules and the judging rules of the [Benchmark](#benchmark).
 
-| Language | Repos | Reference for functions | Reference for links |
+| Language | Repos | Reference for symbols (modules, classes, functions) | Reference for links |
 |---|---|---|---|
 | TypeScript and JavaScript | tmb, hono | The TypeScript compiler | The TypeScript compiler |
 | Python | flask, datasette | Python's own parser | tmb's pinned pyright: where it says each call points. A call it cannot answer, such as one into an installed package, is counted and not judged |
