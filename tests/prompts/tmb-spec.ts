@@ -1,0 +1,38 @@
+// The tmb-spec skill's cases. The messages are Human-approved: never edit one to make a case pass.
+import type { SkillCases } from "./cases.ts";
+
+type Brief = { spec: { intent: string; criteria: string[] } };
+
+export default {
+  skill: "tmb-spec",
+  setup: "agile",
+  load: [
+    { message: "@bro can we make the loyalty discount 15% instead of 10%?" },
+    { message: "@bro the receipt adds tax before the discount, it should be the other way round" },
+    { message: "@bro customers say they got charged tax twice on some orders" },
+    { message: "@bro I'd like to list the products by category" },
+  ],
+  skip: [
+    { message: "@bro the worker can't close its task, it says a check fails. what now?", neighbour: "tmb-recovery" },
+    { message: "@bro our main branch is called trunk now, please switch to it", neighbour: "tmb-onboarding" },
+    { message: "@bro can you group the code into areas so it's easier to find things?", neighbour: "tmb-code-graph-knowledge" },
+  ],
+  function: {
+    message: "@bro loyalty members should get 15% off, not 10%.",
+    wants: "a task started whose spec has 2 to 5 success criteria and says what is out of scope",
+    baseline: true,
+    check: ({ tmb }) => {
+      const tasks = tmb.json<{ id: string }[]>(["task", "list", "--state", "all"]).data;
+      if (tasks.length === 0) return { ok: false, detail: "no task was started" };
+      const misses: string[] = [];
+      for (const task of tasks) {
+        const { spec } = tmb.json<Brief>(["task", "brief", task.id]).data;
+        const count = spec.criteria.length;
+        const outOfScope = /out of scope/i.test(spec.intent);
+        if (count >= 2 && count <= 5 && outOfScope) return { ok: true, detail: `task ${task.id}: ${count} criteria and an out-of-scope line` };
+        misses.push(`task ${task.id}: ${count} criteria, ${outOfScope ? "an" : "no"} out-of-scope line`);
+      }
+      return { ok: false, detail: misses.join("; ") };
+    },
+  },
+} satisfies SkillCases;

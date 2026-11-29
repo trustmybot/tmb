@@ -22,6 +22,7 @@
     "test:scope": "bun tests/agent-run/scope.ts",
     "test:reviewer": "bun tests/agent-run/reviewer.ts",
     "test:truest": "bun tests/agent-run/truest.ts",
+    "test:prompts": "bun tests/prompts/run.ts",
     "test:benchmark": "bun tests/benchmark/run.ts"
   },
   "devDependencies": {

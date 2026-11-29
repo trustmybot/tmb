@@ -19,6 +19,7 @@ Ordered by when they run, cheapest first.
 | Install | [tests/install](install/README.md) | The published compiled file, downloaded and started on a clean machine of each platform. | A file that does not download, start or update. |
 | Agent run | [tests/agent-run](agent-run/README.md) | A real host agent given one prompt in a prepared project. | An agent that does not do what its prompt and tools should lead it to. |
 | Agent chain | [tests/agent-chain](agent-chain/README.md) | A real host agent across several sessions on one record. | Work that is lost between sessions. |
+| Prompt cases | [tests/prompts](prompts/README.md) | A real host agent given each skill's case messages in a prepared project. | A skill that does not load when it should, loads when it should not, or does not produce its output. |
 
 Two more folders run beside the layers:
 
@@ -29,7 +30,7 @@ Two more folders run beside the layers:
 
 - A lower layer passing says nothing about the layer above it. Each layer catches what the ones below cannot see.
 - Tests run from cheap to costly, and a failure stops the run.
-- The layers from Lint to Install use no model and cost nothing. An agent run and an agent chain use the host under a subscription login, so they cost time and usage.
+- The layers from Lint to Install use no model and cost nothing. An agent run, an agent chain and the prompt cases use the host under a subscription login, so they cost time and usage.
 - The prompts of an agent run are written by the Human, in the words a real user would type ([agent-run](agent-run/README.md#prompts)). An agent never edits one to make a test pass.
 
 ## Where a test file sits
@@ -64,7 +65,7 @@ Setup that more than one test needs lives once in [tests/lib](lib/), and a test 
 | Every pull request | Lint, Unit, Integration, Workflow simulation, and the whole chain's steps that use no model |
 | Every rc or stable release | Install, after the publish. Before it, everything `bun test` runs (Lint, Unit, Integration, Workflow simulation), on macOS and on Linux |
 | On request | Agent run, Agent chain, the whole chain with its session steps |
-| Before `dev` becomes an rc | The whole chain, session steps included, run by the Human on their own machine with their own login. It must pass there first; the run on GitHub comes after ([contributing](../docs/contributing/README.md)). |
+| Before `dev` becomes an rc | The prompt cases, and the whole chain, session steps included, run by the Human on their own machine with their own login. It must pass there first; the run on GitHub comes after ([contributing](../docs/contributing/README.md)). |
 | Before an rc or stable release | All of them. |
 
 ## Rules for every test
@@ -72,7 +73,7 @@ Setup that more than one test needs lives once in [tests/lib](lib/), and a test 
 - **Every `bun test` file starts with `setDefaultTimeout(30_000)`.** bun's default of 5 seconds fails tests that start tmb, git or a server whenever the machine is busy, and bun cannot raise it for the whole run: the call holds only in the file that makes it. A test that needs longer names its own timeout, and a test that hangs still fails. [tests/lint/test-timeout.test.ts](lint/test-timeout.test.ts) names any file that leaves the call out.
 - **No test fixes the OS, the model or the machine's setup.** Each is a setting of the run, so the same test runs unchanged on another OS, with another model, or on a machine set up differently. A test that only passes with one of them names it and says why.
 - **Every test is TypeScript run by bun,** the same on every OS. Only the installers ([scripts/install.sh](../scripts/install.sh), [scripts/install.ps1](../scripts/install.ps1)) stay shell, because they run before tmb or bun is on the machine.
-- **The Install, Agent run and Agent chain layers are plain scripts,** not `bun test` files. Each prints `PASS` or `FAIL` lines and exits 0 when it passes, 1 when it fails and 2 when it cannot run (no claude, tmb, git or bun). They share one module, [tests/lib/driver.ts](lib/driver.ts): temp folders removed on exit, a fixture copied into a fresh git project, `claude -p` in unattended mode with its answer saved, `tmb ... --json` read back, and git checks.
+- **The Install, Agent run, Agent chain and Prompt cases layers are plain scripts,** not `bun test` files. Each prints `PASS` or `FAIL` lines and exits 0 when it passes, 1 when it fails and 2 when it cannot run (no claude, tmb, git or bun). They share one module, [tests/lib/driver.ts](lib/driver.ts): temp folders removed on exit, a fixture copied into a fresh git project, `claude -p` in unattended mode with its answer saved, `tmb ... --json` read back, and git checks.
 
 ## The whole chain in a container
 

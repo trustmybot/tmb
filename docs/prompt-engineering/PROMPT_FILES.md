@@ -181,7 +181,7 @@ The formats and what each host can load are in [`ADAPTERS.md`](../architecture/A
 - **Example 2.** A skill loads when it should not. Its description is too wide: narrow the situation or name the neighbour it is not for.
 - **Edge case.** A skill never loads. Its description lacks the words the situation uses: add them, then run the cases again.
 
-**Planned (trustmybot/tmb#540):** no skill has its cases yet.
+**Each skill's cases live in [`tests/prompts/`](../../tests/prompts/README.md) and run by hand in the full test run before `dev` becomes an rc, never on a pull request.** They are real sessions under the Human's own login. An agent drafts the case messages in plain user words, and the Human approves them.
 
 ## 9. Placing a line: worked examples
 
