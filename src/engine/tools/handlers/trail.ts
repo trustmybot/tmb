@@ -1,0 +1,205 @@
+// Reads of the record's trail: agent runs, and one task's history from its start to its end, so an
+// agent answers "what ran" and "why did this task fail" with a tool and never with a query of its own.
+import type { Actor, CheckRun, Run, RunState, StoredEvent, Store } from "../../record/index.ts";
+import { RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_STATES } from "../../record/index.ts";
+import type { CheckCommandResult } from "../../gates/index.ts";
+import { type InputSchema, RECORD_ID, validateInput } from "../input.ts";
+import { requireTask } from "./tasks.ts";
+
+// --- run_list -----------------------------------------------------------------------------
+
+export const runListSchema: InputSchema = {
+  type: "object",
+  properties: {
+    state: {
+      type: "string",
+      description:
+        "Which runs to list: running (no end yet, and its task is still open or it has no task), ended, or stale (every run with no end, the ones a session start and tmb doctor name: still running or stuck, which the record cannot tell apart). All runs when left out.",
+      enum: RUN_STATES,
+    },
+    task_id: { type: "string", description: "Only the runs on this task.", pattern: RECORD_ID },
+    run_role: { type: "string", description: "Only the runs of this role, such as worker or reviewer.", pattern: "^[a-z][a-z0-9-]*$" },
+    limit: { type: "integer", description: `At most this many runs; ${RUN_PAGE_DEFAULT} when left out.`, minimum: 1, maximum: RUN_PAGE_MAX },
+    offset: { type: "integer", description: "Skip this many of the newest first, to read the next page; 0 when left out.", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+  },
+  required: [],
+  additionalProperties: false,
+};
+
+/** One agent run as the list shows it: who ran, on what, on which models, and how it ended. */
+export type RunView = {
+  id: string;
+  role: string;
+  taskId: string | null;
+  featureId: string | null;
+  /** The host that started it; null when tmb itself or the Human recorded it. */
+  host: string | null;
+  /** The models the host reported for it; empty when it reported none. */
+  models: string[];
+  startedAt: string;
+  endedAt: string | null;
+  /** finished or stopped once it ended; null while it has no end. */
+  outcome: string | null;
+  cost: Run["cost"];
+};
+
+export type RunList = { runs: RunView[]; total: number; more?: string; nextOffset?: number };
+
+function runView(run: Run): RunView {
+  return {
+    id: run.id,
+    role: run.role,
+    taskId: run.taskId,
+    featureId: run.featureId,
+    host: run.createdBy.kind === "agent" ? run.createdBy.host : null,
+    models: run.cost?.map((usage) => usage.model) ?? [],
+    startedAt: run.startedAt,
+    endedAt: run.endedAt,
+    outcome: run.outcome,
+    cost: run.cost,
+  };
+}
+
+export function runList(store: Store, _actor: Actor, input: unknown): RunList {
+  const { state, task_id, run_role, limit = RUN_PAGE_DEFAULT, offset = 0 } = validateInput<{
+    state?: RunState;
+    task_id?: string;
+    run_role?: string;
+    limit?: number;
+    offset?: number;
+  }>("run_list", runListSchema, input);
+  if (task_id !== undefined) requireTask(store, task_id);
+  const page = store.pageRuns({ state, taskId: task_id, role: run_role, limit, offset });
+  const runs = page.runs.map(runView);
+  const next = offset + runs.length;
+  if (next >= page.total) return { runs, total: page.total };
+  return { runs, total: page.total, more: `${page.total - next} more runs are not shown; list again with offset ${next} for the next ones.`, nextOffset: next };
+}
+
+// --- task_history -------------------------------------------------------------------------
+
+export const taskHistorySchema: InputSchema = {
+  type: "object",
+  properties: { id: { type: "string", description: "The task's id.", pattern: RECORD_ID } },
+  required: ["id"],
+  additionalProperties: false,
+};
+
+/** One command of a check run, as the trail shows it. */
+export type CheckCommandView = {
+  command: string;
+  status: string;
+  exitCode: number | null;
+  /** How long it ran, in milliseconds; null when it never ran or never ended. */
+  durationMs: number | null;
+  /** The end of its output, as much as the record keeps. */
+  outputTail: string;
+  reason: string | null;
+};
+
+/**
+ * One step of a task's trail. `what` says which: its start; a change, a close (its state then,
+ * with the commit) or a drop (with the reason); the backup push after a close; a check run, which
+ * is a close attempt; an agent run on it; a review verdict or a waiver of its commit; a denial by
+ * the gate that names it; a task started to replace it.
+ */
+export type TrailEntry =
+  | { what: "start" | "change" | "close" | "drop" | "push"; at: string; by: Actor; detail: Record<string, unknown> }
+  | {
+      what: "check_run";
+      at: string;
+      by: Actor;
+      id: string;
+      commit: string;
+      endedAt: string | null;
+      /** passed, failed or not_run; null while it has no end. */
+      result: string | null;
+      /** Why the close was refused, from the first command that did not pass; null when it passed or has no end. */
+      refusal: string | null;
+      commands: CheckCommandView[];
+    }
+  | { what: "run"; at: string; by: Actor; id: string; role: string; endedAt: string | null; outcome: string | null }
+  | { what: "review"; at: string; by: Actor; id: string; verdict: string; commit: string | null; findings: unknown[] }
+  | { what: "waiver"; at: string; by: Actor; id: string; commit: string; reason: string }
+  | { what: "gate_denial"; at: string; by: Actor; id: string; event: string; reason: string }
+  | { what: "replaced_by"; at: string; by: Actor; task: string; title: string };
+
+export type TaskHistory = { id: string; title: string; state: string; trail: TrailEntry[] };
+
+const CLOSE_STATES: readonly string[] = ["closed", "in_review", "ready"];
+
+/** A task's own events: the start without its spec, which task_brief shows, then each change by what it did. */
+function eventEntry(event: StoredEvent): TrailEntry {
+  const { spec: _spec, ...detail } = event.data;
+  if (event.type === "created") return { what: "start", at: event.at, by: event.actor, detail };
+  const state = typeof event.data.state === "string" ? event.data.state : null;
+  if (state === "dropped") return { what: "drop", at: event.at, by: event.actor, detail };
+  if (state !== null && CLOSE_STATES.includes(state)) return { what: "close", at: event.at, by: event.actor, detail };
+  if (event.data.push_result !== undefined) return { what: "push", at: event.at, by: event.actor, detail };
+  return { what: "change", at: event.at, by: event.actor, detail };
+}
+
+function durationOf(startedAt: unknown, endedAt: unknown): number | null {
+  if (typeof startedAt !== "string" || typeof endedAt !== "string") return null;
+  const ms = Date.parse(endedAt) - Date.parse(startedAt);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function commandView(stored: unknown): CheckCommandView {
+  const command = (typeof stored === "object" && stored !== null ? stored : {}) as Partial<CheckCommandResult>;
+  return {
+    command: typeof command.command === "string" ? command.command : "",
+    status: typeof command.status === "string" ? command.status : "unknown",
+    exitCode: typeof command.exitCode === "number" ? command.exitCode : null,
+    durationMs: durationOf(command.startedAt, command.endedAt),
+    outputTail: typeof command.outputTail === "string" ? command.outputTail : "",
+    reason: typeof command.reason === "string" ? command.reason : null,
+  };
+}
+
+function refusalOf(result: string | null, commands: readonly CheckCommandView[]): string | null {
+  if (result === null || result === "passed") return null;
+  const failed = commands.find((command) => command.status !== "passed");
+  if (failed === undefined) return `the checks did not pass (${result})`;
+  const how = failed.exitCode !== null ? `exited ${failed.exitCode}` : (failed.reason ?? "did not pass");
+  return `\`${failed.command}\` ${how}`;
+}
+
+function checkRunEntry(check: CheckRun): TrailEntry {
+  const commands = check.commands.map(commandView);
+  return {
+    what: "check_run",
+    at: check.startedAt,
+    by: check.createdBy,
+    id: check.id,
+    commit: check.commitSha,
+    endedAt: check.endedAt,
+    result: check.result,
+    refusal: refusalOf(check.result, commands),
+    commands,
+  };
+}
+
+/** The task's whole trail, oldest first; refuses a task the record does not hold. */
+export function taskHistory(store: Store, _actor: Actor, input: unknown): TaskHistory {
+  const { id } = validateInput<{ id: string }>("task_history", taskHistorySchema, input);
+  const task = requireTask(store, id);
+  const trail: TrailEntry[] = [
+    ...store.history(id).map(eventEntry),
+    ...store.listCheckRuns(id).map(checkRunEntry),
+    ...store.listTaskRuns(id).map((run): TrailEntry => ({ what: "run", at: run.startedAt, by: run.createdBy, id: run.id, role: run.role, endedAt: run.endedAt, outcome: run.outcome })),
+    ...store.listTaskReviews(id).map((review): TrailEntry => ({ what: "review", at: review.createdAt, by: review.createdBy, id: review.id, verdict: review.verdict, commit: review.commitSha, findings: review.findings })),
+    ...store
+      .listWaivers()
+      .filter((waiver) => waiver.taskId === id)
+      .map((waiver): TrailEntry => ({ what: "waiver", at: waiver.createdAt, by: waiver.createdBy, id: waiver.id, commit: waiver.commitSha, reason: waiver.reason })),
+    ...store.guardDenialsNaming(id).map((denial): TrailEntry => ({ what: "gate_denial", at: denial.createdAt, by: denial.createdBy, id: denial.id, event: denial.event, reason: denial.reason })),
+    ...store
+      .listTasks()
+      .filter((other) => other.replaces === id)
+      .map((other): TrailEntry => ({ what: "replaced_by", at: other.createdAt, by: other.createdBy, task: other.id, title: other.title })),
+  ];
+  // Stable: entries at the same moment keep the order above, the task's own event first.
+  trail.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  return { id: task.id, title: task.title, state: task.state, trail };
+}

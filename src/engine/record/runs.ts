@@ -29,6 +29,24 @@ export type CheckRun = {
   createdBy: Actor;
 };
 export type CheckRunEnd = { endedAt?: string; result: string; commands: unknown[] };
+
+/**
+ * Which runs a list holds: ended ones; running ones, with no end and a task that is still open or
+ * no task; or stale ones, every run with no end, the ones a session start and tmb doctor name.
+ */
+export const RUN_STATES = ["running", "ended", "stale"] as const;
+export type RunState = (typeof RUN_STATES)[number];
+export const RUN_PAGE_DEFAULT = 50;
+export const RUN_PAGE_MAX = 200;
+export type RunFilter = { state?: RunState; taskId?: string; role?: string; limit: number; offset: number };
+/** One page of runs, newest first, and how many the filter matches in all. */
+export type RunPage = { runs: Run[]; total: number };
+
+/**
+ * A run that never ended: a start and no end. Still running or stuck; the record cannot tell which.
+ * The one rule a session start, tmb doctor and the run list's stale filter read.
+ */
+const UNENDED = "runs.ended_at IS NULL";
 export type NewRun = {
   id?: string;
   taskId?: string | null;
@@ -143,7 +161,33 @@ export class RunRepository {
 
   /** Runs of any role that have a start and no end, oldest first: what is stuck, or still running. */
   unendedRuns(): Run[] {
-    return (this.log.db.query("SELECT * FROM runs WHERE ended_at IS NULL ORDER BY id").all() as RunRow[]).map(toRun);
+    return (this.log.db.query(`SELECT * FROM runs WHERE ${UNENDED} ORDER BY id`).all() as RunRow[]).map(toRun);
+  }
+
+  /** One page of runs, newest first, filtered by state, task and role. */
+  pageRuns(filter: RunFilter): RunPage {
+    const where: string[] = [];
+    const parameters: (string | number)[] = [];
+    if (filter.state === "ended") where.push(`NOT (${UNENDED})`);
+    else if (filter.state === "stale") where.push(UNENDED);
+    else if (filter.state === "running") where.push(`${UNENDED} AND (runs.task_id IS NULL OR runs.task_id IN (SELECT id FROM tasks WHERE state = 'open'))`);
+    if (filter.taskId !== undefined) {
+      where.push("runs.task_id = ?");
+      parameters.push(filter.taskId);
+    }
+    if (filter.role !== undefined) {
+      where.push("runs.role = ?");
+      parameters.push(filter.role);
+    }
+    const clause = where.length === 0 ? "" : `WHERE ${where.map((part) => `(${part})`).join(" AND ")}`;
+    const { n } = this.log.db.query(`SELECT count(*) AS n FROM runs ${clause}`).get(...parameters) as { n: number };
+    const rows = this.log.db.query(`SELECT * FROM runs ${clause} ORDER BY runs.id DESC LIMIT ? OFFSET ?`).all(...parameters, filter.limit, filter.offset) as RunRow[];
+    return { runs: rows.map(toRun), total: n };
+  }
+
+  /** Every run on a task, of any role, oldest first. */
+  listTaskRuns(taskId: string): Run[] {
+    return (this.log.db.query("SELECT * FROM runs WHERE task_id = ? ORDER BY id").all(taskId) as RunRow[]).map(toRun);
   }
 
   /** How many runs ended, and how many of those carry no cost (trustmybot/tmb#257). */

@@ -29,10 +29,12 @@ flowchart LR
 | `task.start`, `task.drop`, `task.pr`, `graph.write` | Start or drop a task, open its pull request, the code graph's knowledge | | ✓ | | |
 | `task.close` | Close a task | | ✓ any task | ✓ its own | |
 | `review.record` | Record a review verdict | | | | ✓ |
-| `record.read`, `graph.read` | Read the record, a brief and the code graph | ✓ | ✓ | ✓ | ✓ |
+| `checks.dry-run` | Run the checks on a branch tip in a throwaway worktree, before a task starts; nothing is recorded | | ✓ | | |
+| `record.read`, `graph.read` | Read the record, a brief and the code graph: issues, tasks, agent runs, a task's whole trail | ✓ | ✓ | ✓ | ✓ |
 
 - **Example 1.** A worker calls `task_start`. The worker does not hold `task.start`, so the call is refused, naming the action.
-- **Example 2.** The reviewer reads a task's brief. Reading a brief is reading the record, which every role may do.
+- **Example 2.** The reviewer reads a task's brief, or its whole trail of close attempts and verdicts. Either is reading the record, which every role may do.
+- **Example 3.** The planner dry-runs the checks on a feature branch's tip before it starts a task there. Only the planner holds that action; a worker runs its checks by closing its task.
 - **Edge case.** An agent names a role that is neither shipped nor created. It holds only what every role may: reading the record and the code graph.
 
 ## 2. The Human shares the planner's decisions, and stays out of its agents' work

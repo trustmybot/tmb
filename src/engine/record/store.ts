@@ -38,7 +38,7 @@ import {
 import { MirrorRepository } from "./mirror.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
-import { type CheckRun, type CheckRunEnd, type NewCheckRun, type NewRun, type Run, type RunEnd, RunRepository } from "./runs.ts";
+import { type CheckRun, type CheckRunEnd, type NewCheckRun, type NewRun, type Run, type RunEnd, type RunFilter, type RunPage, RunRepository } from "./runs.ts";
 import { type NewTask, type Task, type TaskChanges, TaskRepository } from "./tasks.ts";
 
 export type { EntryDetail } from "./event-log.ts";
@@ -160,6 +160,8 @@ export class Store {
   getRun(id: string): Run | null { return this.runs.getRun(id); }
   openRuns(role: Role, taskId?: string): Run[] { return this.runs.openRuns(role, taskId); }
   unendedRuns(): Run[] { return this.runs.unendedRuns(); }
+  pageRuns(filter: RunFilter): RunPage { return this.runs.pageRuns(filter); }
+  listTaskRuns(taskId: string): Run[] { return this.runs.listTaskRuns(taskId); }
   runCostCounts(): { ended: number; withoutCost: number } { return this.runs.runCostCounts(); }
   tasksWithRuns(): Set<string> { return this.runs.tasksWithRuns(); }
   appendCheckRun(actor: Actor, check: NewCheckRun): string { return this.runs.appendCheckRun(actor, check); }
@@ -199,4 +201,5 @@ export class Store {
   listImports(source: string): ImportEntry[] { return this.audit.listImports(source); }
   appendGuardDecision(actor: Actor, guard: NewGuardDecision): string { return this.audit.appendGuardDecision(actor, guard); }
   listGuardDecisions(): GuardDecision[] { return this.audit.listGuardDecisions(); }
+  guardDenialsNaming(taskId: string): GuardDecision[] { return this.audit.guardDenialsNaming(taskId); }
 }
