@@ -84,7 +84,6 @@
           "^src/engine/workspace/fresh\\.ts$",
           "^src/engine/workspace/repos\\.ts$",
           "^src/engine/workspace/settings\\.ts$",
-          "^src/engine/graph/db\\.ts$",
           "^src/engine/session/onboard-questions\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
@@ -112,7 +111,6 @@
           "^src/engine/workspace/fresh\\.ts$",
           "^src/engine/workspace/repos\\.ts$",
           "^src/engine/workspace/settings\\.ts$",
-          "^src/engine/graph/db\\.ts$",
           "^src/engine/session/onboard-questions\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
@@ -136,7 +134,6 @@
           "^src/engine/workspace/fresh\\.ts$",
           "^src/engine/workspace/repos\\.ts$",
           "^src/engine/workspace/settings\\.ts$",
-          "^src/engine/graph/db\\.ts$",
           "^src/engine/session/onboard-questions\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
@@ -160,7 +157,6 @@
           "^src/engine/workspace/fresh\\.ts$",
           "^src/engine/workspace/repos\\.ts$",
           "^src/engine/workspace/settings\\.ts$",
-          "^src/engine/graph/db\\.ts$",
           "^src/engine/session/onboard-questions\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
@@ -184,7 +180,6 @@
           "^src/engine/workspace/fresh\\.ts$",
           "^src/engine/workspace/repos\\.ts$",
           "^src/engine/workspace/settings\\.ts$",
-          "^src/engine/graph/db\\.ts$",
           "^src/engine/session/onboard-questions\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
@@ -208,7 +203,6 @@
           "^src/engine/workspace/fresh\\.ts$",
           "^src/engine/workspace/repos\\.ts$",
           "^src/engine/workspace/settings\\.ts$",
-          "^src/engine/graph/db\\.ts$",
           "^src/engine/session/onboard-questions\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
@@ -336,22 +330,6 @@
           "^src/engine/workspace/",
           "^src/engine/(record|graph|feedback|platform|linguist)/index\\.ts$",
           "^src/engine/gates/permissions\\.ts$"
-        ]
-      }
-    },
-    {
-      "name": "engine-exception-graph-db",
-      "comment": "Named exception to the one-door and one-way rules: graph/db.ts -> workspace/project.ts. Why: the graph database lives in the project's folder (PROJECT_DIR_NAME). Each pair gets its own later task; otherwise this file keeps both rules.",
-      "severity": "error",
-      "from": {
-        "path": "^src/engine/graph/db\\.ts$"
-      },
-      "to": {
-        "path": "^src/engine/",
-        "pathNot": [
-          "^src/engine/graph/",
-          "^src/engine/(record|feedback|platform|linguist)/index\\.ts$",
-          "^src/engine/workspace/project\\.ts$"
         ]
       }
     },

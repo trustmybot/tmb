@@ -7,8 +7,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { runGit } from "../../platform/index.ts";
-import { PROJECT_DIR_NAME } from "../../workspace/index.ts";
+import { PROJECT_DIR_NAME, runGit } from "../../platform/index.ts";
 
 const SNAPSHOT_REF_PREFIX = "refs/tmb/main-folder/";
 

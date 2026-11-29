@@ -71,7 +71,7 @@ export { NO_VERDICT } from "./team/host-runs.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./session/outside-changes.ts";
 export { type FeedbackEnv, feedbackEnv } from "./feedback/index.ts";
 export { FEEDBACK_HEADING, firstRunAtInit } from "./feedback/first-run.ts";
-export { openProjectStore, PROJECT_DIR_NAME, projectDbPath, projectHasOpenTask, projectRootOf } from "./workspace/project.ts";
+export { openProjectStore, projectDbPath, projectHasOpenTask, projectRootOf } from "./workspace/project.ts";
 export { detectBaseBranch, FALLBACK_BASE_BRANCH } from "./workspace/base-branch.ts";
 export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./record/program-tie.ts";
 export { detectChecks } from "./gates/check-detection.ts";
@@ -130,6 +130,7 @@ export { ACTIONS, type Action, DEFAULT_ROLES, defaultActions, effectiveActions, 
 export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal, unattendedChangeRefusal } from "./gates/human-only.ts";
 export { createIdFactory } from "./platform/ids.ts";
 export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, programName, programOf, programStateDir, runningName, runningProgram } from "./platform/program.ts";
+export { PROJECT_DIR_NAME } from "./platform/index.ts";
 export { type PullRequestReader, refreshPullRequestStates } from "./tools/handlers/pull-request-state.ts";
 export { pushActorFrom } from "./gates/push-actor.ts";
 export { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, NO_RECORD, otherProjectInRepo, pushGateOffLine, repoTopOf } from "./gates/push-gate.ts";
