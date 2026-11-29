@@ -4,12 +4,17 @@
 // method and is no field.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import { buildLayer } from "../../../../../src/engine/graph/build.ts";
+import { openGraphDb } from "../../../../../src/engine/graph/db.ts";
 import { type ExtractedSymbol, extractFile, inSymbolScope } from "../../../../../src/engine/graph/extract.ts";
 import { loadParsers, type Parsers } from "../../../../../src/engine/graph/loader.ts";
 import { compilerFields, compilerFunctions, coveredLanguage, graphFields, graphFunctions, surplus } from "../../../../../src/engine/graph/languages/typescript/coverage.ts";
+import { git } from "../../../../lib/git.ts";
 import { REPO_ROOT } from "../../../../lib/paths.ts";
+import { commitFiles, RECORD_IGNORE } from "../../../../lib/project.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -164,6 +169,50 @@ describe("every class field is a node", () => {
     const { symbols, edges } = extractFile(parsers, "src/cart.ts", "typescript", TS);
     const call = edges.find((e) => e.kind === "calls" && e.dst_name === "make");
     expect(call?.src).toBe(symbols.indexOf(named(symbols, "Cart")));
+  });
+});
+
+describe("a field is never a name of its file's top level", () => {
+  // The state of the one `parseInt` call `run` makes, built with the built-in rules.
+  async function parseIntState(holder: string): Promise<string | null> {
+    const project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-fields-")));
+    try {
+      git(project, "init", "-q", "-b", "main");
+      const sha = commitFiles(project, {
+        ".gitignore": `${RECORD_IGNORE}node_modules/\n`,
+        "src/a.ts": 'export function run() { return String(parseInt("3")); }\n',
+        "src/b.ts": holder,
+      });
+      const db = openGraphDb(project, null);
+      try {
+        await buildLayer(db, project, sha, "g", { force: true, links: "built-in" });
+        const states = db
+          .query(
+            `SELECT e.call_state AS state FROM edges e JOIN symbols s ON s.id = e.src_id
+              WHERE e.layer = 'g' AND e.kind = 'calls' AND e.dst_name = 'parseInt' AND s.path = 'src/a.ts' AND s.qualified_name = 'run' AND e.call_state IS NOT NULL`,
+          )
+          .all() as { state: string }[];
+        expect(states.length).toBe(1);
+        return states[0]!.state;
+      } finally {
+        db.close();
+      }
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
+  }
+
+  test("a class expression's field named like a built-in leaves the built-in's calls outside", async () => {
+    expect(await parseIntState("export const Holder = class { parseInt = 1; };\n")).toBe("outside");
+  });
+
+  test("a named class's field named like a built-in leaves the built-in's calls outside", async () => {
+    expect(await parseIntState("export class Cart { parseInt = 1; }\n")).toBe("outside");
+  });
+
+  test("a class expression's field is a member", () => {
+    const all = syms("src/b.ts", "export const Holder = class { parseInt = 1; };\n");
+    expect(named(all, "parseInt").reach).toBe("member");
   });
 });
 

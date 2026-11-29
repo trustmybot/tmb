@@ -138,7 +138,8 @@ export class Resolver {
         push(this.byBase, basename(c.path), c);
       } else {
         push(this.byName, shortName(c.kind, c.qualified_name), c);
-        if (c.kind !== SYMBOL_KINDS.method && c.reach === undefined) {
+        // A method or a field is a member of its type, never a name of its file's top level.
+        if (c.kind !== SYMBOL_KINDS.method && c.kind !== SYMBOL_KINDS.field && c.reach === undefined) {
           const names = this.topLevel.get(c.path) ?? new Set<string>();
           names.add(c.qualified_name);
           this.topLevel.set(c.path, names);

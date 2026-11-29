@@ -1053,8 +1053,10 @@ export function extractTs(file: SourceFile, out: Collector): void {
     } else if (t === 'class_body') {
       // Each field is held by its class and named through it. It is no scope: the calls of its
       // value belong to the class ("Who owns a call").
+      // A class expression's field has no class name to go through: it is a member, never a name of the file.
       for (const f of classFields(node)) {
-        definition(f.node, SYMBOL_KINDS.field, cls ? `${cls}.${f.name}` : f.name, container, `field\u0000${f.node.startIndex}`);
+        const at = definition(f.node, SYMBOL_KINDS.field, cls ? `${cls}.${f.name}` : f.name, container, `field\u0000${f.node.startIndex}`);
+        if (!cls) out.symbols[at]!.reach = 'member';
       }
     } else if (t === 'interface_declaration') {
       const n = name();
