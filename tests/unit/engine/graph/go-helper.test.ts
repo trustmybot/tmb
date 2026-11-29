@@ -17,7 +17,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { BUILT_IN_RULES, buildLayer } from "../../../../src/engine/graph/build.ts";
-import { layerRow, openGraphDb } from "../../../../src/engine/graph/db.ts";
+import { layerRow, openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import { goTypeChecker, HELPER, helperKey } from "../../../../src/engine/graph/languages/go/tool.ts";
 import { TOOL_PATHS_FILE, toolsFolder } from "../../../../src/engine/graph/tooling/tool-copy.ts";
 import { toolLine, toolRows } from "../../../../src/engine/graph/tooling/tool-report.ts";

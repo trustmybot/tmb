@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { BASE_LAYER, openGraphDb } from "../../../../src/engine/graph/db.ts";
+import { BASE_LAYER, openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { countMisses, find, lookupSymbol, projectMap, scope } from "../../../../src/engine/graph/lookups.ts";
 import {

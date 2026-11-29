@@ -19,7 +19,7 @@ import path from "node:path";
 import { deflateRawSync, gzipSync } from "node:zlib";
 import { runToolsCommand } from "../../../../src/cli/commands/tools.ts";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
-import { openGraphDb } from "../../../../src/engine/graph/db.ts";
+import { openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import { clangdTool, LOWEST_CLANGD } from "../../../../src/engine/graph/languages/c/clangd.ts";
 import type { ToolCopy, ToolRelease } from "../../../../src/engine/graph/languages/contract.ts";
 import { goTypeChecker } from "../../../../src/engine/graph/languages/go/tool.ts";

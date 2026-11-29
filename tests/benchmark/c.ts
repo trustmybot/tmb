@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { BUILT_IN_RULES, type BuildOptions } from "../../src/engine/graph/build.ts";
-import { BASE_LAYER, layerRow } from "../../src/engine/graph/db.ts";
+import { BASE_LAYER, layerRow } from "../../src/engine/graph/database/db.ts";
 import { DATABASE_PLACES } from "../../src/engine/graph/languages/c/clangd.ts";
 import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { graphCallCounts, graphFunctionLines, languageTexts, parsedFiles, withGraph } from "./graph.ts";

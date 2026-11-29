@@ -19,7 +19,7 @@ import type { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import type { BuildOptions } from "../../src/engine/graph/build.ts";
-import { BASE_LAYER } from "../../src/engine/graph/db.ts";
+import { BASE_LAYER } from "../../src/engine/graph/database/db.ts";
 import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { loadParsers } from "../../src/engine/graph/loader.ts";
 import { type Answer, identifierName, MANIFESTS, readAnswers, runRustAnalyzer } from "../../src/engine/graph/languages/rust/tool.ts";

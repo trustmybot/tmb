@@ -16,7 +16,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, wr
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
-import { openGraphDb } from "../../../../src/engine/graph/db.ts";
+import { openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import { loadPyright } from "../../../../src/engine/graph/languages/python/load.ts";
 import { NODE } from "../../../../src/engine/graph/languages/python/tool.ts";
 import { machinePlaces, toolFolder } from "../../../../src/engine/graph/tooling/tool-copy.ts";

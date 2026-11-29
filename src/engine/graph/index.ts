@@ -2,7 +2,7 @@
 export { type Area, type AreaFlags, areaFilter, areaFlags, areasOf, listAreas, removeArea, TESTS_AREA, UnknownAreaError, unplacedFiles, upsertArea } from "./areas.ts";
 export { buildLayer, type BuildStats, EXTRACTOR_VERSION, FUNCTION_KINDS, MINIFIED, stillBuiltWith } from "./build.ts";
 export { type Concept, CONCEPT_KINDS, type ConceptKind, getConcept, listConcepts, parseAnchor, upsertConcept } from "./concepts.ts";
-export { BASE_LAYER, dropLayer, featureLayer, graphDbPath, type LayerRow, layerRow, openGraphDb, taskLayer } from "./db.ts";
+export { BASE_LAYER, dropLayer, featureLayer, graphDbPath, type LayerRow, layerRow, openGraphDb, taskLayer } from "./database/index.ts";
 export { baseCommit, resolveCommit } from "./git-source.ts";
 export { languageNamed, machinePlaces, SYMBOL_KINDS } from "./languages/index.ts";
 export { type CalleeRow, type CallCounts, countsOf, find, FIND_MAX, type Hit, lookupSymbol, type MapResult, type NearName, nearestNames, type PathFilter, projectMap, recordMiss, type RefRow, scope, type ScopeResult, type SymbolCard, symbolCard } from "./lookups.ts";
@@ -10,4 +10,4 @@ export { layerNotRead, notReadLines, notReadNote, type NotReadNote, notReadSumma
 export type { CallState } from "./resolve.ts";
 export { UNTRUSTED_NOTE } from "./summary.ts";
 export { baseLanguages, type InstallOptions, installsOff, installTool, missingTools, toolLine, type ToolRow, toolRows } from "./tooling/index.ts";
-export { DEFAULT_LINK_WAY, LANGUAGE_TOOL, LINK_WAYS, type LinkWay } from "./ways.ts";
+export { DEFAULT_LINK_WAY, LANGUAGE_TOOL, LINK_WAYS, type LinkWay } from "./database/index.ts";

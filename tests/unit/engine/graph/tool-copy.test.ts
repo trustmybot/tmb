@@ -14,7 +14,7 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, w
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
-import { GRAPH_SCHEMA_VERSION, layerRow, openGraphDb } from "../../../../src/engine/graph/db.ts";
+import { GRAPH_SCHEMA_VERSION, layerRow, openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import type { ToolCopy } from "../../../../src/engine/graph/languages/contract.ts";
 import { clangdTool } from "../../../../src/engine/graph/languages/c/clangd.ts";
 import { goTypeChecker } from "../../../../src/engine/graph/languages/go/tool.ts";

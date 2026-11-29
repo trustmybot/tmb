@@ -5,7 +5,7 @@
 import type { Database } from "bun:sqlite";
 import ts from "typescript5";
 import type { BuildOptions } from "../../src/engine/graph/build.ts";
-import { BASE_LAYER } from "../../src/engine/graph/db.ts";
+import { BASE_LAYER } from "../../src/engine/graph/database/db.ts";
 import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { isBodilessMethod } from "../../src/engine/graph/languages/typescript/compiler.ts";
 import { compilerFunctions, coveredLanguage } from "../../src/engine/graph/languages/typescript/coverage.ts";

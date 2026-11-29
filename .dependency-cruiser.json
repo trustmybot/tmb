@@ -115,6 +115,19 @@
       }
     },
     {
+      "name": "graph-database-through-its-door",
+      "comment": "One door: a file anywhere in graph/ outside database/ imports graph/database/ only through database/index.ts. Files inside database/ import their siblings directly.",
+      "severity": "error",
+      "from": {
+        "path": "^src/engine/graph/",
+        "pathNot": "^src/engine/graph/database/"
+      },
+      "to": {
+        "path": "^src/engine/graph/database/",
+        "pathNot": "^src/engine/graph/database/index\\.ts$"
+      }
+    },
+    {
       "name": "engine-one-way-tools",
       "comment": "One way: tools -> gates, session, team -> workspace -> record, graph, feedback -> platform, linguist. tools imports no folder above it, nor the engine's root index.ts.",
       "severity": "error",

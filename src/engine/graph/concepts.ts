@@ -4,7 +4,7 @@
 import type { Database } from "bun:sqlite";
 import { newId } from "../platform/index.ts";
 import type { Actor } from "../record/index.ts";
-import { BASE_LAYER } from "./db.ts";
+import { BASE_LAYER } from "./database/index.ts";
 
 export const CONCEPT_KINDS = ["flow", "rule"] as const;
 export type ConceptKind = (typeof CONCEPT_KINDS)[number];

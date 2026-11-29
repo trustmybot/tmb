@@ -19,7 +19,7 @@ import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { runToolsCommand } from "../../../../src/cli/commands/tools.ts";
 import { buildLayer, stillBuiltWith } from "../../../../src/engine/graph/build.ts";
-import { layerRow, openGraphDb } from "../../../../src/engine/graph/db.ts";
+import { layerRow, openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import type { ToolCopy, ToolRelease } from "../../../../src/engine/graph/languages/contract.ts";
 import { pyright } from "../../../../src/engine/graph/languages/python/tool.ts";
 import { typescriptCompiler } from "../../../../src/engine/graph/languages/typescript/tool.ts";

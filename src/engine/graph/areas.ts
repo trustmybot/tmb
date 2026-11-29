@@ -7,7 +7,7 @@
 import type { Database } from "bun:sqlite";
 import { newId } from "../platform/index.ts";
 import type { Actor } from "../record/index.ts";
-import { BASE_LAYER, ensureTestsArea, TESTS_AREA } from "./db.ts";
+import { BASE_LAYER, ensureTestsArea, TESTS_AREA } from "./database/index.ts";
 import { isTestPath } from "./test-paths.ts";
 
 export { TESTS_AREA };
