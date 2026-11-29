@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
-import { type CopyPlaces, languageNamed, type ReleaseAsset, type ToolCopy, type ToolRelease, toolsFolder } from "./languages/index.ts";
+import { type CopyPlaces, languageNamed, type ReleaseAsset, type ToolCopy, type ToolRelease, toolsFolder } from "../languages/index.ts";
 import { tarEntries } from "./tar.ts";
 import { assetFor, copyName, fileName, findCopy, installsOff, machineKind, TOOL_PATHS_FILE, toolFolder } from "./tool-copy.ts";
 import { zipEntries } from "./zip.ts";

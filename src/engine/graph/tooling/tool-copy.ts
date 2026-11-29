@@ -16,11 +16,11 @@
 import { spawnSync } from "node:child_process";
 import { accessSync, constants, existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { runningName } from "../platform/index.ts";
-import { type CopyPlaces, type FoundCopy, type ReleaseAsset, type ToolCopy, type ToolRelease, toolsFolder } from "./languages/index.ts";
+import { runningName } from "../../platform/index.ts";
+import { type CopyPlaces, type FoundCopy, type ReleaseAsset, type ToolCopy, type ToolRelease, toolsFolder } from "../languages/index.ts";
 
-export type { CopyPlaces, FoundCopy, ToolCopy, Whose } from "./languages/index.ts";
-export { machinePlaces, toolsFolder } from "./languages/index.ts";
+export type { CopyPlaces, FoundCopy, ToolCopy, Whose } from "../languages/index.ts";
+export { machinePlaces, toolsFolder } from "../languages/index.ts";
 
 /** Where the copy came from, or that none was found. */
 export type CopySearch = FoundCopy | { missing: string };

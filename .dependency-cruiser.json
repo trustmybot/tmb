@@ -103,6 +103,18 @@
       }
     },
     {
+      "name": "graph-tooling-through-its-door",
+      "comment": "One door: a file directly in graph/ imports graph/tooling/ only through tooling/index.ts. Files inside tooling/ import their siblings directly.",
+      "severity": "error",
+      "from": {
+        "path": "^src/engine/graph/[^/]+\\.ts$"
+      },
+      "to": {
+        "path": "^src/engine/graph/tooling/",
+        "pathNot": "^src/engine/graph/tooling/index\\.ts$"
+      }
+    },
+    {
       "name": "engine-one-way-tools",
       "comment": "One way: tools -> gates, session, team -> workspace -> record, graph, feedback -> platform, linguist. tools imports no folder above it, nor the engine's root index.ts.",
       "severity": "error",

@@ -22,8 +22,8 @@ import { javacTool } from "../../../../src/engine/graph/languages/java/tool.ts";
 import { pyright } from "../../../../src/engine/graph/languages/python/tool.ts";
 import { rustAnalyzer as rustAnalyzerTool } from "../../../../src/engine/graph/languages/rust/tool.ts";
 import { typescriptCompiler } from "../../../../src/engine/graph/languages/typescript/tool.ts";
-import { type CopyPlaces, findCopy, TOOL_PATHS_FILE, toolsFolder } from "../../../../src/engine/graph/tool-copy.ts";
-import { baseLanguages, toolLine, toolRows } from "../../../../src/engine/graph/tool-report.ts";
+import { type CopyPlaces, findCopy, TOOL_PATHS_FILE, toolsFolder } from "../../../../src/engine/graph/tooling/tool-copy.ts";
+import { baseLanguages, toolLine, toolRows } from "../../../../src/engine/graph/tooling/tool-report.ts";
 import { setEnv, restoreEnv } from "../../../lib/env.ts";
 
 setDefaultTimeout(30_000);

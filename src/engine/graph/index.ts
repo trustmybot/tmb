@@ -9,7 +9,5 @@ export { type CalleeRow, type CallCounts, countsOf, find, FIND_MAX, type Hit, lo
 export { layerNotRead, notReadLines, notReadNote, type NotReadNote, notReadSummary } from "./not-read.ts";
 export type { CallState } from "./resolve.ts";
 export { UNTRUSTED_NOTE } from "./summary.ts";
-export { installsOff } from "./tool-copy.ts";
-export { type InstallOptions, installTool, missingTools } from "./tool-install.ts";
-export { baseLanguages, toolLine, type ToolRow, toolRows } from "./tool-report.ts";
+export { baseLanguages, type InstallOptions, installsOff, installTool, missingTools, toolLine, type ToolRow, toolRows } from "./tooling/index.ts";
 export { DEFAULT_LINK_WAY, LANGUAGE_TOOL, LINK_WAYS, type LinkWay } from "./ways.ts";

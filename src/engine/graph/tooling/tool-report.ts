@@ -2,8 +2,8 @@
 // "Where a language's tool comes from"; trustmybot/tmb#392), as `tmb tools` lists it. It runs
 // the find order (tool-copy.ts) and only that: it downloads and installs nothing.
 import type { Database } from "bun:sqlite";
-import { BASE_LAYER } from "./db.ts";
-import { type CopyPlaces, languageNamed, machinePlaces } from "./languages/index.ts";
+import { BASE_LAYER } from "../db.ts";
+import { type CopyPlaces, languageNamed, machinePlaces } from "../languages/index.ts";
 import { findCopy, type Whose } from "./tool-copy.ts";
 
 /** One language of the repo: its tool and the copy the find order finds, or that it has no tool. */

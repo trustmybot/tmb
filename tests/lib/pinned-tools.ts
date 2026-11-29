@@ -18,8 +18,8 @@ import path from "node:path";
 import type { ToolCopy } from "../../src/engine/graph/languages/contract.ts";
 import { pyright } from "../../src/engine/graph/languages/python/tool.ts";
 import { typescriptCompiler } from "../../src/engine/graph/languages/typescript/tool.ts";
-import { findCopy, machinePlaces } from "../../src/engine/graph/tool-copy.ts";
-import { installTool } from "../../src/engine/graph/tool-install.ts";
+import { findCopy, machinePlaces } from "../../src/engine/graph/tooling/tool-copy.ts";
+import { installTool } from "../../src/engine/graph/tooling/tool-install.ts";
 
 /** The tools tmb installs that way B loads from its tools folder. */
 const PINNED: readonly ToolCopy[] = [typescriptCompiler.copy, pyright.copy];

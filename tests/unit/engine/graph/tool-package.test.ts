@@ -23,8 +23,8 @@ import { layerRow, openGraphDb } from "../../../../src/engine/graph/db.ts";
 import type { ToolCopy, ToolRelease } from "../../../../src/engine/graph/languages/contract.ts";
 import { pyright } from "../../../../src/engine/graph/languages/python/tool.ts";
 import { typescriptCompiler } from "../../../../src/engine/graph/languages/typescript/tool.ts";
-import { type CopyPlaces, findCopy, machinePlaces, TOOL_PATHS_FILE, toolFolder, toolsFolder } from "../../../../src/engine/graph/tool-copy.ts";
-import { installTool, type InstallOptions, missingTools, PLATFORMS } from "../../../../src/engine/graph/tool-install.ts";
+import { type CopyPlaces, findCopy, machinePlaces, TOOL_PATHS_FILE, toolFolder, toolsFolder } from "../../../../src/engine/graph/tooling/tool-copy.ts";
+import { installTool, type InstallOptions, missingTools, PLATFORMS } from "../../../../src/engine/graph/tooling/tool-install.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
 import { setEnv, restoreEnv, savedEnv } from "../../../lib/env.ts";
 
