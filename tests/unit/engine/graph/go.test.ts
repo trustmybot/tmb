@@ -248,6 +248,38 @@ describe("nodes", () => {
   });
 });
 
+// A function written as a file-level name's one value is the whole declaration: it starts at
+// `var`, or at its name in a `var ( … )` group, not at the `func` on a later line (CODE_GRAPH.md,
+// "Kinds of symbol: cases", trustmybot/tmb#321).
+const SHAKER = lines(
+  "package pantry", //                                      1
+  "", //                                                    2
+  "var shake =", //                                         3
+  "\tfunc() int { return 1 }", //                          4
+  "", //                                                    5
+  "var (", //                                               6
+  "\tpour =", //                                           7
+  "\t\tfunc(n int) int {", //                             8
+  "\t\t\treturn n", //                                   9
+  "\t\t}", //                                             10
+  ")", //                                                   11
+);
+
+describe("a function as a file-level name's value", () => {
+  test("starts where its declaration starts, though the function is on a later line", async () => {
+    const db = await built({ "pantry/shaker.go": SHAKER });
+    try {
+      const rows = symbols(db, "a").filter((r) => r.path === "pantry/shaker.go" && r.kind === "function");
+      expect(rows.map(({ qualified_name, start_line, end_line, unnamed }) => ({ qualified_name, start_line, end_line, unnamed }))).toEqual([
+        { qualified_name: "shake", start_line: 3, end_line: 4, unnamed: 0 },
+        { qualified_name: "pour", start_line: 7, end_line: 10, unnamed: 0 },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+});
+
 describe("calls", () => {
   test("a call is placed where its called name is written, and two calls of one name on one line are two", async () => {
     const db = await built();

@@ -134,6 +134,16 @@ def file_level_variable(c):
     return c is not None and c.kind == K.VAR_DECL and c.semantic_parent is not None and c.semantic_parent.kind in FILE_LEVEL
 
 
+def in_global_namespace(c):
+    """Whether a declaration is in the global namespace: only unnamed namespaces and `extern` blocks around it."""
+    p = c.semantic_parent
+    while p is not None and p.kind != K.TRANSLATION_UNIT:
+        if p.kind not in (K.NAMESPACE, K.LINKAGE_SPEC) or (p.kind == K.NAMESPACE and p.spelling):
+            return False
+        p = p.semantic_parent
+    return p is not None
+
+
 def own_declaration(c):
     """A file-level variable's declaration that is no `extern`: a definition, a tentative one included."""
     return extent(c) if c.storage_class != cindex.StorageClass.EXTERN else None
@@ -184,7 +194,10 @@ def main():
         errors = [d.spelling for d in tu.diagnostics if d.severity >= cindex.Diagnostic.Error]
         report.append({"file": rel(u["file"]) or u["file"], "errors": len(errors), "first": errors[:3]})
 
-        def visit(cursor, owner):
+        # `bound` is the line a file-level variable's declaration starts on, while the walk is in
+        # its value: a lambda that is that value is paired with the declaration, the graph's
+        # function of that name, and starts where it starts (CODE_GRAPH.md, "Kinds of symbol: cases").
+        def visit(cursor, owner, bound=None):
             for c in cursor.get_children():
                 f = c.location.file
                 if f is None or rel(os.path.realpath(f.name)) is None:
@@ -193,7 +206,8 @@ def main():
                 if is_function(c):
                     ext = extent(c)
                     if ext is not None:
-                        span = f"{ext['start']}-{ext['end']}"
+                        start = bound if c.kind == K.LAMBDA_EXPR and bound is not None else ext["start"]
+                        span = f"{start}-{ext['end']}"
                         functions.setdefault(ext["file"], set()).add(span)
                         own = (ext["file"], span)
                         if c.kind != K.LAMBDA_EXPR and c.is_definition() and c.get_usr():
@@ -206,7 +220,13 @@ def main():
                     record_call(c, own)
                 elif c.kind == K.CXX_NEW_EXPR:
                     record_new(c, own)
-                visit(c, own)
+                inner = None
+                if c.kind == K.VAR_DECL and file_level_variable(c) and in_global_namespace(c):
+                    ext = extent(c)
+                    inner = ext["start"] if ext is not None else None
+                elif c.kind == K.UNEXPOSED_EXPR:
+                    inner = bound
+                visit(c, own, inner)
 
         def record(at, name, own, ref):
             key = (rel(at[0]), at[1], at[2])

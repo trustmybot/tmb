@@ -207,6 +207,45 @@ export class Store {
 }
 `;
 
+// A function written as the value of a class field or of a file-level name is one node whose
+// lines are the whole declaration (trustmybot/tmb#321): it starts at the field's first decorator,
+// else its first modifier or its name, and a file-level name at its `export` or its keyword.
+// Nested names are left alone: only file-level ones are nodes of their own.
+const VALUES = `function bound(): any { return () => {}; }
+declare function save(): void;
+class Form {
+  @bound()
+  onChange = () => { save(); };
+  static readonly reset =
+    () => save();
+  onSubmit: (
+    event: string,
+  ) => void = (event) => save();
+}
+export const submit =
+  () => save();
+let clear =
+  function () { save(); };
+function outer() {
+  const inner =
+    () => save();
+  return inner;
+}
+export { Form, clear, outer };
+`;
+
+// The same field shapes in JavaScript, which has no types.
+const VALUES_JS = `function bound() { return () => {}; }
+class Form {
+  @bound()
+  onChange = () => { save(); };
+  static reset =
+    () => save();
+}
+export const submit =
+  () => save();
+`;
+
 // Methods that have only a declaration ("A function with a declaration and a definition is one
 // node" in CODE_GRAPH.md, trustmybot/tmb#367): an interface's, an abstract one, one of an ambient
 // class. Each is a method node named through its type; overload signatures of one name in one type
@@ -304,6 +343,8 @@ describe("every function is a node", () => {
     ["src/ledger.ts", BODILESS],
     ["src/till.ts", LISTED],
     ["src/bins.ts", TRIGGERS],
+    ["src/values.ts", VALUES],
+    ["web/values.js", VALUES_JS],
   ] as const) {
     test(`${file} matches the TypeScript compiler one to one`, () => {
       const want = compilerFunctions(file, text);
@@ -441,6 +482,29 @@ describe("every function is a node", () => {
     expect(lines("method", "Store.constructor")).toEqual([[18, 18]]);
     expect(lines("type", "Plain")).toEqual([[20, 24]]);
     expect(lines("method", "Plain.run")).toEqual([[22, 23]]);
+  });
+
+  test("a function that is a field's or a file-level name's value starts where that declaration starts", () => {
+    const ts = symbols("src/values.ts", VALUES);
+    const at = (name: string) => {
+      const s = fn(ts, name);
+      return [s.start_line, s.end_line];
+    };
+    expect(at("Form.onChange")).toEqual([4, 5]);
+    expect(at("Form.reset")).toEqual([6, 7]);
+    expect(at("Form.onSubmit")).toEqual([8, 10]);
+    expect(at("submit")).toEqual([12, 13]);
+    expect(at("clear")).toEqual([14, 15]);
+    // A name inside a function is no declaration of the file: its function starts at its arrow.
+    expect(fn(ts, "inner").start_line).toBe(18);
+    const js = symbols("web/values.js", VALUES_JS);
+    const jsAt = (name: string) => {
+      const s = fn(js, name);
+      return [s.start_line, s.end_line];
+    };
+    expect(jsAt("Form.onChange")).toEqual([3, 4]);
+    expect(jsAt("Form.reset")).toEqual([5, 6]);
+    expect(jsAt("submit")).toEqual([8, 9]);
   });
 
   test("the repair keeps every line and column, and touches a file it cannot improve not at all", () => {

@@ -53,6 +53,20 @@ const MEMBERS = [
   "",
 ].join("\n");
 
+// A field whose value is a function is one callable node, from its decorator to the function's
+// end (trustmybot/tmb#321): the decorator's call is still the type's, the body's the field's, and
+// the compiler's function is paired with the field, starting where the field starts.
+const FIELD = [
+  "function inject(): any { return () => {}; }", // 1
+  "function label(): string { return \"\"; }", // 2
+  "export class Form {", // 3
+  "  @inject()", // 4: decorates a field, so it belongs to the type
+  "  onChange =", // 5
+  "    () => label();", // 6: in the field's function, so the field's
+  "}", // 7
+  "",
+].join("\n");
+
 const PY = [
   "def cache():", // 1
   "    return lambda f: f", // 2
@@ -79,6 +93,7 @@ beforeAll(() => {
   writeFileSync(path.join(repo, "deco.ts"), TS);
   writeFileSync(path.join(repo, "deco.py"), PY);
   writeFileSync(path.join(repo, "members.ts"), MEMBERS);
+  writeFileSync(path.join(repo, "field.ts"), FIELD);
   for (const args of [["init", "-q"], ["add", "."], ["commit", "-q", "-m", "fixture"]]) {
     const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo, encoding: "utf8" });
     if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
@@ -123,6 +138,24 @@ describe("TypeScript: a decorator's call belongs to what encloses the decorated 
       { kind: "type", name: "Service", callee: "inject", line: 8 },
       { kind: "method", name: "Service.constructor", callee: "label", line: 9 },
       { kind: "type", name: "Service", callee: "inject", line: 11 },
+    ]);
+  });
+});
+
+describe("TypeScript: a field whose value is a function", () => {
+  test("the compiler's check pairs the function with its field: the decorator's call is the type's, the body's the field's", () => {
+    expect(Object.fromEntries(compilerCalls("field.ts", FIELD))).toEqual({ "": 1, "4-6": 1 });
+  });
+
+  test("the graph: the field's node starts at its decorator, the decorator's call is the class's, the body's the field's", async () => {
+    const got = await withGraph(repo, sha, {}, (db) => {
+      const fields = db.query("SELECT start_line AS start, end_line AS end FROM symbols WHERE path = 'field.ts' AND qualified_name = 'Form.onChange'").all();
+      return { fields, owned: owners(db).filter((o) => o.file === "field.ts") };
+    });
+    expect(got.fields).toEqual([{ start: 4, end: 6 }]);
+    expect(got.owned.map(({ kind, name, callee, line }) => ({ kind, name, callee, line }))).toEqual([
+      { kind: "type", name: "Form", callee: "inject", line: 4 },
+      { kind: "method", name: "Form.onChange", callee: "label", line: 6 },
     ]);
   });
 });

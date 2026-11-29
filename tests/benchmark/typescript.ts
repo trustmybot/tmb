@@ -21,8 +21,9 @@ export const REFERENCE = `TypeScript compiler ${ts.version}`;
  * The version of the TypeScript reference, raised when the reference changes what it counts.
  * 2: each file is resolved under the program of the config that owns it, as way B resolves it.
  * 3: a method that has only a declaration is a function, and a call to it a link (trustmybot/tmb#367).
+ * 4: a function that is a field's or a file-level name's value is paired with that declaration (trustmybot/tmb#321).
  */
-export const REFERENCE_VERSION = 3;
+export const REFERENCE_VERSION = 4;
 
 /**
  * How each way builds the graph, as the program builds it: way B uses the compiler tmb carries,
