@@ -21,8 +21,9 @@ const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["java"]);
 /**
  * The version of the Java reference, raised when the reference changes what it counts.
  * 2: links are judged against javac.
+ * 3: each file gives its classes' fields (trustmybot/tmb#312).
  */
-export const REFERENCE_VERSION = 2;
+export const REFERENCE_VERSION = 3;
 
 /** How each way builds the graph, as the program builds it. */
 const BUILD: Record<Way, BuildOptions> = {
@@ -36,10 +37,10 @@ export const SAME_TOOL = "same tool as the reference";
 const PROGRAM = path.join(import.meta.dir, "java_reference.java");
 
 /** The answer of java_reference.java for each file. */
-type FileAnswer = { functions: string[]; calls: Record<string, number> } | { error: string };
+type FileAnswer = { functions: string[]; calls: Record<string, number>; fields: string[] } | { error: string };
 export type JavaReference = { version: string; files: Record<string, FileAnswer> };
 
-/** javac's parser's functions and calls for the given files, run with the `java` on PATH; the files are written to a scratch folder for it. */
+/** javac's parser's functions, calls and fields for the given files, run with the `java` on PATH; the files are written to a scratch folder for it. */
 export function javaReference(texts: ReadonlyMap<string, string>, java = "java"): JavaReference {
   const dir = mkdtempSync(path.join(tmpdir(), "tmb-java-reference-"));
   try {
