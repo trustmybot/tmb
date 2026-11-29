@@ -49,6 +49,19 @@ function stringValue(node: Node): string | null {
   return l === null && r === null ? null : `${l ?? SQL_HOLE}${r ?? SQL_HOLE}`;
 }
 
+// The last line of `node`'s code, the line Python's `ast` gives as `end_lineno`: tree-sitter puts
+// the comments after a block's last statement inside the block, but they are no part of it.
+function lastCodeLine(node: Node): number {
+  let at = node;
+  for (;;) {
+    const kids = at.children;
+    let i = kids.length - 1;
+    while (i >= 0 && kids[i]!.type === 'comment') i--;
+    if (i < 0) return at.endPosition.row + 1;
+    at = kids[i]!;
+  }
+}
+
 // The string a body opens with, Python's docstring; '' when it opens with
 // anything else.
 function pyDocstring(body: Node | null): string {
@@ -691,7 +704,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
         signature: signatureOf(node, src),
         doc: pyDocstring(node.childForFieldName('body')) || docOf(anchor),
         start_line: anchor.startPosition.row + 1,
-        end_line: last.endPosition.row + 1,
+        end_line: lastCodeLine(last),
         body_hash: last === node ? normalizedHash(anchor) : md5(src.slice(anchor.startIndex, anchorOf(last).endIndex)),
         exported,
         parent,
