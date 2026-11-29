@@ -79,6 +79,7 @@ New to tmb? Read in this order:
 8. [CODE_GRAPH.md](CODE_GRAPH.md) — the map of the code the planner reasons from. The rules come first, the cases and the schema after.
 9. [ISSUES.md](ISSUES.md) — an issue's fields and labels.
 10. [CONFIG.md](CONFIG.md) — every setting, where it lives and who may set it.
+11. [COMMAND_PLAN.md](COMMAND_PLAN.md) — how a command says what it would do and asks, before it runs.
 
 | Question | Read |
 |---|---|

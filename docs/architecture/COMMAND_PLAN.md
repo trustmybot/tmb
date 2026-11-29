@@ -1,0 +1,181 @@
+# The command plan
+
+Every tmb command can say what it would do and what it needs, before it runs. `tmb <command> --plan` runs nothing and prints that plan as one JSON document, so the planner can explain it, recommend answers and ask the Human with the host's own question UI. Planned (trustmybot/tmb#594).
+
+```mermaid
+flowchart LR
+    H["Human: 'set up tmb'"] --> P1["Planner asks for the plan"]
+    P1 --> E1["Engine: the plan, run nothing"]
+    E1 --> P2["Planner recommends and orders the answers"]
+    P2 --> C["Host's cards"]
+    C --> H2["Human chooses"]
+    H2 --> P3["Planner applies the answers"]
+    P3 --> E2["Engine checks, runs, records who answered"]
+```
+
+Without the plan, an agent can only run a command and explain its output afterwards. With it, the agent knows the command's purpose, effects and questions before anything happens.
+
+## 1. One declaration, two views
+
+**Each command declares its purpose, its effects and its inputs once, in the engine. `--help` shows the fixed part to a person; `--plan` adds what is true now, as data for an agent.**
+
+| | `tmb <command> --help` | `tmb <command> --plan` |
+|---|---|---|
+| For | A person on a terminal | An agent, or a script |
+| Holds | Purpose, flags, examples | Purpose, effects, what tmb found, the questions with their options, the stored values, tmb's defaults, how to apply, a fingerprint |
+| Changes with the project | No | Yes |
+| Form | Text | JSON |
+
+- **Example 1.** `tmb onboard --help` lists the flags. `tmb onboard --plan` also says the base branch it found is `dev`, the checks it found, and that no review mode is set.
+- **Example 2.** `tmb doctor --plan` has no questions, and its effects say it only reads. The planner runs it straight away.
+- **Edge case 1.** A command only a host or git calls, such as a hook, has no plan.
+- **Edge case 2.** `--plan` with other flags plans that call: `tmb onboard --review-mode agile --plan` shows the review mode as answered.
+
+## 2. A plan runs nothing
+
+**`--plan` reads the project and the record, and writes nothing: no file, no record, no network.**
+
+- **Example 1.** `tmb init --plan` in a project with a `CLAUDE.md` and a `.mcp.json` lists each file init would add, change or keep, and changes none of them.
+- **Example 2.** Running `--plan` twice gives the same document, fingerprint included, while nothing changed in between.
+- **Edge case.** A fact only running can show, such as whether the checks pass, is not in the plan. The plan says it was not checked.
+
+## 3. Every question has a flag
+
+**Each input in a plan maps to one flag of the command, so applying the answers is one plain command line that asks nothing.**
+
+- **Example 1.** Onboard's review mode question is `--review-mode`. Answered, the command runs without a prompt.
+- **Example 2.** A question that takes several answers repeats its flag: `--check "bun test" --check "bun run lint"`.
+- **Edge case.** A command that still prompts with all its flags given is a defect.
+
+## 4. tmb suggests, the planner recommends
+
+**The plan gives tmb's default for each question, with its reason, and the options in tmb's fixed order. The planner chooses what to recommend and in what order to show it, and says why. tmb checks only that each answer is an allowed value.**
+
+- **Example 1.** tmb's default for the worker's model is Opus at medium effort. The project is a small docs site, so the planner recommends a cheaper model first and tells the Human why.
+- **Example 2.** tmb found three check commands. The planner shows the two that matter first and offers the third.
+- **Edge case 1.** A consent question has no default, and the planner recommends nothing.
+- **Edge case 2.** An unattended run has nobody to ask. The planner applies its recommendation and records it as a decision on the issue. A question only the Human may answer stays unset (section 7).
+
+## 5. A plan is a snapshot
+
+**Each plan carries a fingerprint of the state it read. Applying with that fingerprint is refused when the state moved since, and the refusal carries the new plan.**
+
+- **Example 1.** The planner shows the onboard cards. Meanwhile the Human runs `tmb onboard` on a terminal and sets the base branch. The planner's apply is refused with the new plan, and the planner asks again only what is still open.
+- **Example 2.** Nothing moved. The apply runs.
+- **Edge case.** The Human types the command by hand with no fingerprint. It runs against the state as it is now, as any command does.
+
+## 6. Answers come back together, applied all or none
+
+**The answers to one plan go back in one apply. tmb checks every answer first and changes nothing when one is wrong. The record keeps who gave each answer.**
+
+- **Example 1.** All answers are allowed values. tmb stores them and records that the Human gave them through the planner's cards.
+- **Example 2.** One answer names a branch that does not exist. Nothing is stored, and the refusal names that answer and what is allowed.
+- **Edge case.** In an unattended run the record says each answer was the planner's default, not the Human's.
+
+## 7. Some answers are the Human's alone
+
+**A question the planner may not answer for the Human is marked so in the plan. A command only the Human may run is marked as a whole, and its yes never comes back through the planner.**
+
+| Mark | What it means | How the Human answers | Example |
+|---|---|---|---|
+| The Human must answer | The planner asks and never picks | The planner's card | The review mode |
+| A step only the Human may take | The model must not be able to give the yes | The terminal. Open, for the Human: the host's own form, shown by tmb straight to the Human | A waiver, `tmb remove` |
+
+- **Example 1.** The review mode card comes back with the Human's choice. tmb stores it.
+- **Example 2.** The planner plans `tmb task waive`. The plan shows it is the Human's step. The planner explains it on a card, and the Human types the yes on a terminal.
+- **Edge case 1.** Open, for the Human: the host's form. MCP's elicitation lets tmb's tool server show its own form to the Human; Claude Code shows it as a dialog the model cannot answer, and cancels it in a run with no person. That would let a Human-only yes happen inside a session.
+- **Edge case 2.** The Human sets the host to answer such forms by itself. That is the Human's own choice, as a script that types yes is.
+
+Who may take each step is in [PERMISSIONS.md](PERMISSIONS.md).
+
+## 8. A session reads the same plan through tools
+
+**In a session the planner gets the plan and applies the answers through two of tmb's tools, which serve the same document as `--plan`.** A session never parses command output. Onboard's questions become their onboard case.
+
+- **Example 1.** The planner calls the plan tool for `onboard`, shows the cards, then calls the apply tool with the answers and the fingerprint.
+- **Example 2.** The Human pastes `tmb feedback` into the chat. The planner plans it instead of running it, and drafts the report from the plan's questions.
+- **Edge case.** A tool exists for the step already, such as `settings_set`. The planner may use it; the plan is for the Human's questions, not a second way to every action.
+
+How the adapter lays a plan's questions out as the host's cards is in [ADAPTERS.md](ADAPTERS.md#questions-reach-the-human-the-hosts-way). Shaping a command's output after it runs, such as logs, is a separate design and not this page.
+
+## The plan document
+
+`--plan` prints one JSON object to stdout and exits 0. The field names are what an agent reads, so they stay stable.
+
+| Field | Holds |
+|---|---|
+| `format` | The document's format number, `1` |
+| `command` | The command as typed, such as `"onboard"` or `"task waive"` |
+| `purpose` | What the command is for, in one or two plain sentences |
+| `human_only` | `true` when the whole command is a step only the Human may take |
+| `effects` | What running it would change, each `{ "change", "where", "undo" }`. `undo` is the command that reverses it, or `null`. Empty when it only reads |
+| `found` | What tmb read that the questions are about, each `{ "label", "value" }` |
+| `inputs` | The questions, in tmb's order |
+| `apply` | `{ "cli", "tool" }`: the command line to run with the answers' flags added, and the tool that applies them in a session |
+| `fingerprint` | A hash of the state the plan read |
+| `notes` | Anything the Human should hear before choosing, such as a file init would overwrite |
+
+Each input:
+
+| Field | Holds |
+|---|---|
+| `id` | The answer's key |
+| `flag` | The flag that carries the answer |
+| `topic` | A short label, a few words |
+| `lead_in` | What tmb does here, one or two sentences |
+| `question` | One decision, in plain English |
+| `kind` | `pick_one`, `pick_several`, `consent` or `text` |
+| `options` | For the pick kinds: each `{ "value", "label", "detail" }`, where `detail` gives the benefit and the cost in one line |
+| `other` | What a typed answer outside the options means, or `null` when none is allowed |
+| `current` | The value stored now, or `null` |
+| `default` | tmb's suggestion `{ "value", "reason" }`, or `null`. Always `null` for consent |
+| `required` | `true` when the command cannot run without it |
+| `ask_human` | `true` when the planner must ask the Human and never pick |
+
+The answers are one object, keyed by input `id`: a string, or a list of strings for `pick_several`. The apply answers with one of:
+
+| `state` | Holds |
+|---|---|
+| `applied` | `changed`: what changed, in the plan's `effects` terms |
+| `refused` | `reason`: the answer at fault and what is allowed |
+| `stale` | `plan`: the new plan, to ask again from |
+
+An example, cut to one input:
+
+```json
+{
+  "format": 1,
+  "command": "onboard",
+  "purpose": "Sets how tmb works in this project: the base branch, the checks and the review mode.",
+  "human_only": false,
+  "effects": [
+    { "change": "Store the review mode", "where": "tmb's config file", "undo": "tmb onboard --review-mode <mode>" }
+  ],
+  "found": [
+    { "label": "Base branch", "value": "dev" },
+    { "label": "Checks", "value": "bun test, bun run lint" }
+  ],
+  "inputs": [
+    {
+      "id": "review_mode",
+      "flag": "--review-mode",
+      "topic": "Review mode",
+      "lead_in": "tmb reviews work before it reaches your base branch. The mode sets how often, and so how many tokens it costs.",
+      "question": "How should tmb review the work?",
+      "kind": "pick_one",
+      "options": [
+        { "value": "agile", "label": "Agile", "detail": "One review per feature branch. Fewer tokens; a fail can cover several tasks." },
+        { "value": "truest", "label": "Truest", "detail": "One review and pull request per task. Most tokens; each change judged alone." }
+      ],
+      "other": null,
+      "current": null,
+      "default": { "value": "agile", "reason": "Most projects merge a feature at a time." },
+      "required": true,
+      "ask_human": true
+    }
+  ],
+  "apply": { "cli": "tmb onboard", "tool": "command_apply" },
+  "fingerprint": "sha256:9f2c…",
+  "notes": []
+}
+```
