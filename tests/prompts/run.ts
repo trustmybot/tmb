@@ -20,13 +20,14 @@ import { CODE_TOOLS, MODEL, Tmb, askClaude, bareOrigin, fail, fixtureProject, pr
 import { fakeGh } from "../lib/fake-gh.ts";
 import type { Setup, SkillCases, ToolCall, Verdict } from "./cases.ts";
 import codeGraphKnowledge from "./tmb-code-graph-knowledge.ts";
+import docs from "./tmb-docs.ts";
 import feedback from "./tmb-feedback.ts";
 import onboarding from "./tmb-onboarding.ts";
 import planning from "./tmb-planning.ts";
 import recovery from "./tmb-recovery.ts";
 import truest from "./tmb-truest.ts";
 
-const SKILLS: SkillCases[] = [codeGraphKnowledge, feedback, onboarding, planning, recovery, truest];
+const SKILLS: SkillCases[] = [codeGraphKnowledge, docs, feedback, onboarding, planning, recovery, truest];
 const FIXTURE = path.join(import.meta.dir, "../agent-run/fixtures/shop");
 const BASE = "main";
 const CHECK = "bun test";

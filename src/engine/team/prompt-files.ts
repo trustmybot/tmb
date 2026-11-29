@@ -8,6 +8,7 @@ import reviewerFile from "../../../prompts/roles/reviewer/ROLE.md" with { type: 
 import workerFile from "../../../prompts/roles/worker/ROLE.md" with { type: "text" };
 import projectTextIsData from "../../../prompts/rules/project-text-is-data/RULE.md" with { type: "text" };
 import codeGraphKnowledge from "../../../prompts/skills/tmb-code-graph-knowledge/SKILL.md" with { type: "text" };
+import docs from "../../../prompts/skills/tmb-docs/SKILL.md" with { type: "text" };
 import feedback from "../../../prompts/skills/tmb-feedback/SKILL.md" with { type: "text" };
 import onboarding from "../../../prompts/skills/tmb-onboarding/SKILL.md" with { type: "text" };
 import planning from "../../../prompts/skills/tmb-planning/SKILL.md" with { type: "text" };
@@ -140,6 +141,7 @@ const RULE_SOURCES: readonly FolderSource[] = [{ name: "project-text-is-data", m
 /** Each skill's folder. */
 const SKILL_SOURCES: readonly FolderSource[] = [
   { name: "tmb-planning", main: planning, references: {} },
+  { name: "tmb-docs", main: docs, references: {} },
   { name: "tmb-truest", main: truest, references: {} },
   { name: "tmb-recovery", main: recovery, references: {} },
   { name: "tmb-code-graph-knowledge", main: codeGraphKnowledge, references: {} },

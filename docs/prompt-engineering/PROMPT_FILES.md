@@ -115,7 +115,7 @@ Lowercase letters, digits and hyphens, at most 64 characters, the same as the sk
 | Teach the good use of tools the role already has | The skill and tools | The code graph knowledge skill: when an area is worth writing, then `graph_area_upsert` |
 | Run fixed steps with no judgment between them | One tool, no skill | [The boundary test](DETERMINISTIC_LAYER.md#the-boundary-test-apply-this-to-any-prompt-line) |
 
-All six of tmb's skills are skills over tools, the second or third kind; none is a skill alone. Each follows one pattern of [`MCP.md`](MCP.md#4-five-patterns-for-a-skill-over-tools):
+All seven of tmb's skills are skills over tools, the second or third kind; none is a skill alone. Each follows one pattern of [`MCP.md`](MCP.md#4-five-patterns-for-a-skill-over-tools):
 
 | Skill | Class | Pattern | Tools its steps name |
 |---|---|---|---|
@@ -125,6 +125,7 @@ All six of tmb's skills are skills over tools, the second or third kind; none is
 | Code graph knowledge | Skill over tools | Knowledge the tool lacks | `graph_map`, `graph_area_upsert`, `graph_areas`, `graph_area_remove`, `graph_concepts`, `graph_concept_upsert` |
 | Feedback | Skill over tools | Knowledge the tool lacks | `feedback_draft`, `feedback_send`, and the commands `tmb feedback on` and `tmb feedback off` |
 | Onboarding | Skill over tools | Steps in order | `onboard_questions`, `settings_set`, `onboard_answer` |
+| Docs | Skill over tools | Steps in order, with knowledge the tool lacks: what makes a docs change good | `task_start`, `task_close` |
 
 ### What a skill that uses tools holds
 
