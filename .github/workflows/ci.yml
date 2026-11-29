@@ -31,9 +31,17 @@ jobs:
           path: ${{ runner.temp }}/pinned/hono
           key: pinned-hono-75ff8e3ea18485589816881c6278bc9783e56602
       - run: bun tests/lib/pinned-repo.ts "$RUNNER_TEMP/pinned/hono"
+      # The Java tests compare the code graph with javac's own parser, and the built-ins test with
+      # Java 21's classes (BUILTINS_JAVA_VERSION). TMB_REQUIRE_JDK makes them fail, not skip, when
+      # no JDK is on PATH.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
       - run: bun test
         env:
           TMB_PINNED_HONO: ${{ runner.temp }}/pinned/hono
+          TMB_REQUIRE_JDK: "1"
       - run: bun tests/lint/links.ts
 
   # The chained test's steps that use no model, in one empty Linux container: tmb installed by

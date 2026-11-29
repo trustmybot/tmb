@@ -17,12 +17,11 @@ import { answerCalls, type AdapterCall } from "../../../../src/engine/graph/lang
 import type { ToolCall, ToolNode } from "../../../../src/engine/graph/languages/contract.ts";
 import { loadParsers } from "../../../../src/engine/graph/loader.ts";
 import { git } from "../../../lib/git.ts";
+import { jdkDescribe } from "../../../lib/jdk.ts";
 import { setEnv, restoreEnv } from "../../../lib/env.ts";
 import { commitFiles, RECORD_IGNORE } from "../../../lib/project.ts";
 
 setDefaultTimeout(30_000);
-
-const HAS_JAVA = spawnSync("java", ["-version"]).status === 0;
 
 let project: string;
 
@@ -251,7 +250,7 @@ const linked = (dst: string) => ({ dst, call_state: "linked" });
 const outside = { dst: null, call_state: "outside" };
 const notKnown = { dst: null, call_state: "not_known" };
 
-describe.skipIf(!HAS_JAVA)("way B for Java", () => {
+jdkDescribe("way B for Java", () => {
   test("a call links to the method javac names: an overload by its arguments' types, an inherited method, a method in another file and package, an interface's method through a value", async () => {
     const { db } = await built();
     try {

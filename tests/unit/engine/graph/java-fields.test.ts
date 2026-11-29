@@ -4,10 +4,10 @@
 // The expectations are written by hand from the language's rules; when a JDK runs, the graph's field
 // lines are also matched one to one against javac's own parser (tests/benchmark/java_reference.java).
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { type ExtractedSymbol, extractFile } from "../../../../src/engine/graph/extract.ts";
 import { loadParsers, type Parsers } from "../../../../src/engine/graph/loader.ts";
 import { javaReference } from "../../../benchmark/java.ts";
+import { jdkTest } from "../../../lib/jdk.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -109,8 +109,6 @@ const FIELDS: Record<string, { lines: [number, number]; holder: string; member?:
   "Many.xs": { lines: [61, 61], holder: "Many" },
 };
 
-const javaFound = spawnSync("java", ["-version"], { encoding: "utf8" }).status === 0;
-
 const extract = (text: string) => extractFile(parsers, "shop/Cart.java", "java", text);
 const fieldsOf = (symbols: ExtractedSymbol[]): ExtractedSymbol[] => symbols.filter((s) => s.kind === "field");
 const typeRow = (symbols: ExtractedSymbol[], name: string): number => symbols.findIndex((s) => s.kind === "type" && s.qualified_name === name);
@@ -184,7 +182,7 @@ describe("every Java field is a node", () => {
 });
 
 describe("the field coverage test against javac's parser", () => {
-  test.skipIf(!javaFound)("the fixture's field lines match javac's parser one to one (skipped without java on PATH)", () => {
+  jdkTest("the fixture's field lines match javac's parser one to one (needs java on PATH, see TMB_REQUIRE_JDK)", () => {
     const ref = javaReference(new Map([["shop/Cart.java", JAVA]]));
     const answer = ref.files["shop/Cart.java"];
     if (answer === undefined || "error" in answer) throw new Error(`javac's parser cannot read the fixture: ${answer === undefined ? "no answer" : answer.error}`);

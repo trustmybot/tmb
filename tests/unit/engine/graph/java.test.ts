@@ -5,7 +5,6 @@
 // call, not off the graph's output. The fixtures are small programs of their own.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Database } from "bun:sqlite";
-import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -15,6 +14,7 @@ import { BUILTINS_FILE, builtinsText, javaBuiltins } from "../../../../src/engin
 import { BUILTINS_JAVA_VERSION } from "../../../../src/engine/graph/languages/java/builtins.ts";
 import { javaReference } from "../../../benchmark/java.ts";
 import { git } from "../../../lib/git.ts";
+import { javaFound, jdkTest } from "../../../lib/jdk.ts";
 import { commitFiles, RECORD_IGNORE } from "../../../lib/project.ts";
 
 setDefaultTimeout(30_000);
@@ -531,10 +531,8 @@ describe("way A", () => {
   });
 });
 
-const javaFound = spawnSync("java", ["-version"], { encoding: "utf8" }).status === 0;
-
 describe("Java's own parser", () => {
-  test.skipIf(!javaFound)("every method, constructor and lambda javac's parser finds is one function of the graph, and the graph has no other (skipped without java on PATH)", async () => {
+  jdkTest("every method, constructor and lambda javac's parser finds is one function of the graph, and the graph has no other (needs java on PATH, see TMB_REQUIRE_JDK)", async () => {
     const db = await built();
     try {
       const ref = javaReference(new Map(Object.entries(FILES)));
@@ -551,7 +549,7 @@ describe("Java's own parser", () => {
     }
   });
 
-  test.skipIf(!javaFound)("every call javac's parser finds has a state, in the function it belongs to (skipped without java on PATH)", async () => {
+  jdkTest("every call javac's parser finds has a state, in the function it belongs to (needs java on PATH, see TMB_REQUIRE_JDK)", async () => {
     const db = await built();
     try {
       const ref = javaReference(new Map(Object.entries(FILES)));
@@ -580,7 +578,11 @@ describe("Java's own parser", () => {
   const builtins = javaFound ? javaBuiltins() : null;
   const same = builtins !== null && builtins.version === BUILTINS_JAVA_VERSION;
   // The lists follow one Java release; another, or none on PATH, cannot check them.
-  test.skipIf(!same)(`the Java built-ins are what Java ${BUILTINS_JAVA_VERSION}'s own classes declare (skipped without that Java on PATH)`, () => {
-    expect(readFileSync(BUILTINS_FILE, "utf8")).toBe(builtinsText(builtins!));
-  });
+  jdkTest(
+    `the Java built-ins are what Java ${BUILTINS_JAVA_VERSION}'s own classes declare (needs that Java on PATH, see TMB_REQUIRE_JDK)`,
+    () => {
+      expect(readFileSync(BUILTINS_FILE, "utf8")).toBe(builtinsText(builtins!));
+    },
+    same,
+  );
 });
