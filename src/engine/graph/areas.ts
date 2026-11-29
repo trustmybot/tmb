@@ -232,6 +232,18 @@ export function unplacedFiles(db: Database, layer: string, limit = 50): { count:
   return { count: unplaced.length, files: unplaced.slice(0, limit) };
 }
 
+/** What the last re-check left for the planner: how many files are in no area, and the areas marked broken or for review. */
+export type AreaFlags = { unplaced: number; broken: string[]; review: string[] };
+
+export function areaFlags(db: Database, layer: string): AreaFlags {
+  const areas = listAreas(db);
+  return {
+    unplaced: unplacedFiles(db, layer, 0).count,
+    broken: areas.filter((area) => area.status === "broken").map((area) => area.name),
+    review: areas.filter((area) => area.status === "review").map((area) => area.name),
+  };
+}
+
 /** A filter over paths for search and scope: only the files in `area` (with its nested areas), and none in `skip`. */
 export function areaFilter(db: Database, layer: string, options: { area?: string; skip?: string[] }): ((path: string) => boolean) | null {
   if (options.area === undefined && (options.skip ?? []).length === 0) return null;
