@@ -29,7 +29,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, wr
 import { tmpdir } from "node:os";
 import path from "node:path";
 import GOTYPES from "./gotypes.go" with { type: "text" };
-import { atLeast, machinePlaces, toolsFolder, versionNumbers } from "../../tool-copy.ts";
+import { atLeast, machinePlaces, toolsFolder, versionNumbers } from "../tool-kit.ts";
 import type { BuiltHelper, BuiltWith, FoundCopy, LanguageTool, ToolAnswer, ToolInput } from "../contract.ts";
 import { foldersOf } from "../kit.ts";
 

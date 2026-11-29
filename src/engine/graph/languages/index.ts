@@ -1,0 +1,33 @@
+// The door to the language modules. The graph files beside this folder import it only through
+// this file; the files inside it import their siblings directly.
+export {
+  type Bound,
+  type CallMark,
+  Collector,
+  type EdgeKind,
+  type ExtractedEdge,
+  type ExtractedExport,
+  type ExtractedSymbol,
+  type Extraction,
+  type FoundCopy,
+  type FunctionParams,
+  type LanguageModule,
+  type LanguageTool,
+  type Outside,
+  type ParamInfo,
+  type Parsers,
+  type ReleaseAsset,
+  type SourceLanguage,
+  SYMBOL_KINDS,
+  type SymbolKind,
+  type ToolAnswer,
+  type ToolCall,
+  type ToolCopy,
+  type ToolNode,
+  type ToolRelease,
+  type Whose,
+} from "./contract.ts";
+export { clip, DOC_MAX, isBannerLine, isRuleLine, md5, oneLine, splitWords, STOPWORDS } from "./kit.ts";
+export { endingOwner, fileLanguages, LANGUAGES, languageNamed, moduleReading, readingModule } from "./registry.ts";
+export { atLeast, type CopyPlaces, machinePlaces, TOOLS_FOLDER, toolsFolder, versionNumbers } from "./tool-kit.ts";
+export { unreadLanguage, unreadLanguageOf } from "./unread.ts";

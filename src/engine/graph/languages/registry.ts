@@ -1,6 +1,6 @@
 // Every language the code graph reads (trustmybot/tmb#157). Adding one is a folder under
 // languages/ and one line here. Each is built into the compiled tmb; none is downloaded.
-import { extensionsOf } from '../../linguist/index.ts';
+import { type Attributes, extensionsOf, linguist } from '../../linguist/index.ts';
 import type { LanguageModule } from './contract.ts';
 import { bash } from './bash/index.ts';
 import { c } from './c/index.ts';
@@ -53,4 +53,24 @@ export function moduleReading(relPath: string, name: string): LanguageModule | n
   if (own !== null) return own;
   const owner = endingOwner(relPath);
   return owner?.dialects?.includes(name) === true ? owner : null;
+}
+
+/**
+ * A file's languages by GitHub Linguist's list and rules (trustmybot/tmb#154): the language a
+ * `.gitattributes` file names for it, else what its name, its first line and the heuristics for its
+ * extension leave. `text` is asked for only when the name does not decide; null answers by the name
+ * alone.
+ */
+export function fileLanguages(relPath: string, text: (() => string) | null, attributes: Attributes = {}): string[] {
+  const named = attributes['linguist-language'];
+  const override = typeof named === 'string' ? linguist().byAliasName(named) : null;
+  if (override !== null) return [override];
+  return linguist().detect(relPath, text).languages;
+}
+
+// The module whose language a file is in, by moduleOfLanguages' rule (extract.ts), before declarationsOnly.
+export function readingModule(relPath: string, languages: readonly string[]): LanguageModule | null {
+  if (languages.length === 1) return moduleReading(relPath, languages[0]!);
+  const owner = endingOwner(relPath);
+  return owner !== null && languages.some((name) => moduleReading(relPath, name) === owner) ? owner : null;
 }

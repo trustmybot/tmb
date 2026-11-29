@@ -31,7 +31,7 @@ import path from "node:path";
 import type { Node, Parser } from "web-tree-sitter";
 import type { BuiltWith, LanguageTool, ToolAnswer, ToolInput, ToolRelease } from "../contract.ts";
 import { foldersOf } from "../kit.ts";
-import { atLeast, versionNumbers } from "../../tool-copy.ts";
+import { atLeast, versionNumbers } from "../tool-kit.ts";
 import { isNameToken } from "./keywords.ts";
 import { ENCODING, isFunction, isLocal, KIND_ENUM_MEMBER, ownerOfType, packageOf, readScip, ROLE_DEFINITION, type ScipDocument } from "./scip.ts";
 

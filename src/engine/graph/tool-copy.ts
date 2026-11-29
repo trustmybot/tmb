@@ -16,19 +16,14 @@
 import { spawnSync } from "node:child_process";
 import { accessSync, constants, existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { programStateDir, runningName } from "../platform/index.ts";
-import type { FoundCopy, ReleaseAsset, ToolCopy, ToolRelease } from "./languages/contract.ts";
+import { runningName } from "../platform/index.ts";
+import { type CopyPlaces, type FoundCopy, type ReleaseAsset, type ToolCopy, type ToolRelease, toolsFolder } from "./languages/index.ts";
 
-export type { FoundCopy, ToolCopy, Whose } from "./languages/contract.ts";
+export type { CopyPlaces, FoundCopy, ToolCopy, Whose } from "./languages/index.ts";
+export { machinePlaces, toolsFolder } from "./languages/index.ts";
 
 /** Where the copy came from, or that none was found. */
 export type CopySearch = FoundCopy | { missing: string };
-
-/** The machine's places the order looks in: the PATH it searches, and tmb's machine-wide state folder. */
-export type CopyPlaces = { searchPath: string; stateDir: string };
-
-/** tmb's tools folder, inside its machine-wide state folder: one folder per tool, holding `bin/<program>`, or a library's package. */
-export const TOOLS_FOLDER = "tools";
 
 /**
  * The machine's tool settings, a file in the state folder the user edits: the path of a tool, by
@@ -39,9 +34,6 @@ export const TOOL_PATHS_FILE = "tools.json";
 
 /** The file of a package that names it and its version. */
 const PACKAGE_FILE = "package.json";
-
-/** tmb's tools folder in a state folder. */
-export const toolsFolder = (stateDir: string): string => path.join(stateDir, TOOLS_FOLDER);
 
 /** tmb's own folder for one tool, in its tools folder: it holds `bin/<program>` and what the release lays out beside it, or a library's package. */
 export const toolFolder = (stateDir: string, name: string): string => path.join(toolsFolder(stateDir), name);
@@ -54,11 +46,6 @@ export const assetFor = (release: ToolRelease | undefined, kind: string): Releas
 
 /** A program's file name on this platform. */
 export const fileName = (program: string): string => (process.platform === "win32" ? `${program}.exe` : program);
-
-/** The machine's places now: its PATH and the running program's state folder. */
-export function machinePlaces(env: NodeJS.ProcessEnv = process.env): CopyPlaces {
-  return { searchPath: env.PATH ?? "", stateDir: programStateDir(runningName(), env) };
-}
 
 /** The machine's tool settings as written; a missing or unreadable file sets nothing. */
 function toolSettings(stateDir: string): { paths?: unknown; install?: unknown } {
@@ -185,16 +172,3 @@ export function findCopy(tool: ToolCopy, places: CopyPlaces): CopySearch {
   if (older === null) return { missing: none };
   return { missing: `${older}, and ${tool.tmbInstalls ? "tmb's tools folder holds no copy" : "tmb installs no language"}${how}` };
 }
-
-/** Whether a version, as numbers, is at or above the lowest, as numbers: a part not given is 0. */
-export function atLeast(version: readonly number[], lowest: readonly number[]): boolean {
-  for (let i = 0; i < Math.max(version.length, lowest.length); i++) {
-    const a = version[i] ?? 0;
-    const b = lowest[i] ?? 0;
-    if (a !== b) return a > b;
-  }
-  return true;
-}
-
-/** The numbers of a dotted version, such as `1.92.0`. */
-export const versionNumbers = (text: string): number[] => text.split(".").map((part) => Number.parseInt(part, 10) || 0);

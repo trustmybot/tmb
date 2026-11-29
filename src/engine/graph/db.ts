@@ -7,7 +7,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { newId, PROJECT_DIR_NAME } from "../platform/index.ts";
-import { SYMBOL_KINDS, type SymbolKind } from "./languages/contract.ts";
+import { SYMBOL_KINDS, type SymbolKind } from "./languages/index.ts";
 import { BUILT_IN, LINK_WAYS } from "./ways.ts";
 
 export const GRAPH_FILE_NAME = "graph.db";

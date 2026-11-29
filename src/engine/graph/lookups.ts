@@ -3,7 +3,7 @@
 // not be proven is reported as unresolved, never guessed.
 import type { Database } from "bun:sqlite";
 import { STOPWORDS, splitWords } from "./extract.ts";
-import { SYMBOL_KINDS } from "./languages/contract.ts";
+import { SYMBOL_KINDS } from "./languages/index.ts";
 import type { Actor } from "../record/index.ts";
 import { areasOf } from "./areas.ts";
 import { type Concept, conceptsOn } from "./concepts.ts";
