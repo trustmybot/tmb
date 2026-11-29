@@ -1,6 +1,6 @@
 ---
 name: tmb-prompt-engineering
-description: Writes and reviews tmb's own prompts - the roles in prompts/roles, the skills in prompts/skills, the rules in prompts/rules - and the text that works with them - tmb's tool descriptions, refusal messages and the prompt cases in tests/prompts. Use it whenever you create, change, split, shorten, review or grade one of them, or when the Human says a skill never loads, loads at the wrong time, or an agent ignores what its prompt says. Use it in place of the general skill-creator for tmb's prompts. Not for the prompts of a user's own project.
+description: Writes, reviews and grades tmb's own prompts - its skills, roles, rules, tool descriptions and prompt test cases - against the Agent Skills spec and Anthropic's skills guide. Use when the user says "write a skill", "fix this prompt", "grade this skill against the guide", "the skill never loads" or "the agent ignores its prompt". Covers the code-or-prompt boundary test, frontmatter, step format, the checker script and triggering tests. Do NOT use for the prompts of a user's own project (use skill-creator instead).
 ---
 
 # Writing tmb's prompts
@@ -73,13 +73,22 @@ A role and the rules together stay within 8,000 characters. When a new every-run
 | `metadata` | Optional. String keys to string values, one indented `key: value` line each under `metadata:`, such as `mcp-server: tmb` on a skill that calls tmb's tools |
 | `allowed-tools` | Optional. The tools the skill may use, as one space-separated string |
 
-`description` is the only part the model sees before it decides to load the skill, so write it with the most care:
+`description` is the only part the model sees before it decides to load the skill, so write it with the most care. Its format is Anthropic's (skills guide, p.11):
 
-- What the skill does, in one sentence, first.
-- When to use it, in the words that will be in context then, the Human's own words included. Models tend to leave a skill out when it would help, so name every situation.
-- The main case before the rare one.
-- The neighbour it is not for, when two skills could fit one situation.
-- Under 1,024 characters, with no angle brackets.
+> [What it does] + [When to use it] + [Key capabilities]
+
+then a negative trigger when a neighbour skill could fit the same situation.
+
+| Part | Holds |
+|---|---|
+| What it does | One sentence, first. |
+| When to use it | "Use when the user says '…'", in phrases a user would really say, then the situations. Never only tmb's tool names: the user does not say them. Models tend to leave a skill out when it would help, so name every situation, the main one before the rare one. |
+| Key capabilities | "Covers …": the few things the body does. |
+| Negative trigger | "Do NOT use for [case] (use [skill] instead)." |
+
+About 2-4 sentences, under 1,024 characters, with no angle brackets. Example:
+
+> Recovers when a tmb step fails or stalls - a refused close, a merge conflict, a failed review, a run that never ended. Use when the user says "the close failed", "the review failed", "it's stuck" or "drop this task". Covers who fixes each failure, fix tasks after a failed review, and dropping a task nobody will finish. Do NOT use for planning new work (use tmb-planning instead).
 
 **The body**, in this order:
 
@@ -165,7 +174,7 @@ Check each line against these. Quote the ids in the pull request's self-score.
 | G14 | All | No rule is stated twice. |
 | G15 | Skill, tool text | Tool and skill descriptions match the code they describe. |
 | G16 | All | The cases exist and were run after the last wording change. |
-| G17 | Skill | The description says what, when in the situation's words, and the neighbour, under 1,024 characters. |
+| G17 | Skill | The description follows [What it does] + [When to use it, in phrases a user would say] + [Key capabilities], with a negative trigger naming the neighbour, under 1,024 characters. |
 | G18 | Skill | Cases that should load it and near ones that should not, run after the description last changed. |
 | G19 | Role | A subagent's description says what work it takes and what its start prompt carries. |
 | G20 | Skill | Each step that touches state names its tool, and no check the tool makes is restated. |
@@ -211,7 +220,7 @@ Draft the messages in a user's plain words, with no tmb terms they would not kno
 ## Examples
 
 **A new skill.** The Human: "we need a skill for when a check fails at close."
-Steps: the boundary test keeps the judgment (which failures the worker fixes, which go to the Human) and leaves "close refuses on a failing check" to `task_close`. The flowchart places it in a skill. The description: "Finds why a task's checks failed at close and who fixes it. Use when task_close is refused on a check, or the Human says the checks keep failing. Not for a conflict at close: that is the tmb-recovery skill." Steps name `task_history` and `task_start`. Cases: two load, two skip, one function. A code task registers the folder.
+Steps: the boundary test keeps the judgment (which failures the worker fixes, which go to the Human) and leaves "close refuses on a failing check" to `task_close`. The flowchart places it in a skill. The description: "Finds why a task's checks failed at close and who fixes them. Use when the user says 'the checks keep failing' or 'why won't it close?', or a close is refused on a check. Covers reading the failing check's output and deciding whether the worker or the Human fixes it. Do NOT use for a conflict at close (use tmb-recovery instead)." Steps name `task_history` and `task_start`. Cases: two load, two skip, one function. A code task registers the folder.
 Result: one pull request with the skill, its cases and the self-score; the Human approves the case wording.
 
 **A role over budget.** `bun test tests/lint` fails: "every role, with the rules, is at most 8000 characters".
@@ -219,7 +228,7 @@ Steps: find the lines the role acts on only in one situation and move them to th
 Result: the lint passes and the role reads as identity, loop, boundaries and pointers.
 
 **A skill that loads too often.** A skip case for the planning skill fails on "why did the close fail?".
-Steps: the description's "when" is too wide. Name the neighbour ("Not for a step that failed: that is the tmb-recovery skill") and rerun its load and skip cases.
+Steps: the description's "when" is too wide. Add a negative trigger naming the neighbour ("Do NOT use for a step that failed (use tmb-recovery instead)") and rerun its load and skip cases.
 Result: the skip case passes, and every load case still passes.
 
 ## Troubleshooting
