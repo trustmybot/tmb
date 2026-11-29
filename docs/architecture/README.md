@@ -45,14 +45,14 @@ tmb keeps each fact in exactly one of three layers: the lowest layer that can ho
 | Low-level logic | The code | How a step is done, in self-explaining names and tests. |
 
 - **Example.** A rule that a check can enforce goes in code. A relationship that the code graph can derive goes in the code graph. Only the design and its reasons stay in these docs.
-- **Edge case.** A page here starts naming symbols. The detail has drifted into the wrong layer: move it down, do not copy it.
+- **Edge case 1.** A page here starts naming symbols. The detail has drifted into the wrong layer: move it down, do not copy it.
 - **Exception 1.** A generated page guarded by a freshness test: the schema tables in [TRAJECTORY.md](TRAJECTORY.md#details-schema) and [CODE_GRAPH.md](CODE_GRAPH.md#details), and the keys in [CONFIG.md](CONFIG.md#keys).
 - **Exception 2.** The install and debugging sections of a detail page may name what a user types or sees: commands, settings, environment variables, messages and file locations. They never name internal functions or tables.
 - **Where the rule comes from.** Our experience of design and code drifting apart, not research evidence that it prevents that drift.
 
 **In a user's project** tmb offers the same three layers. The code graph and the code are always there. Where the top layer is kept, onboarding asks: Planned (trustmybot/tmb#302), in [2_ONBOARD.md](../flows/2_ONBOARD.md#steps).
 
-- **Edge case.** A project wants no docs in its code. It keeps the design in the record, and the planner reads and writes it there.
+- **Edge case 2.** A project wants no docs in its code. It keeps the design in the record, and the planner reads and writes it there.
 
 ## Two kinds of page
 

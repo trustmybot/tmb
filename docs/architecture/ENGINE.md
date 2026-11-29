@@ -105,15 +105,15 @@ Planned:
 
 - **Example 1.** An event carries the same fields whatever raised it: the role, the task and what is about to happen. A push tmb makes for an agent carries that agent's role. A push typed by hand is the Human's.
 - **Example 2.** A push is judged by git's pre-push hook, not by reading an agent's command.
-- **Edge case.** A task's start and close are not events. The engine checks them itself when it is asked, and a refusal there goes to the caller without a recorded decision.
-- **Edge case.** tmb ships its own rules only. Users cannot add rules of their own on these events.
+- **Edge case 1.** A task's start and close are not events. The engine checks them itself when it is asked, and a refusal there goes to the caller without a recorded decision.
+- **Edge case 2.** tmb ships its own rules only. Users cannot add rules of their own on these events.
 
 **The planner is told what changed outside its chat, each change once.** A change the Human makes on the dashboard is recorded, but the planner would not see it, so at a session start and before its next turn the planner gets a short list: which issue, what changed, who and when. The record keeps the newest change the planner was told of, so nothing is told twice; when nothing is new, nothing is said. Workers and the reviewer are not told: the planner fits their work to the change.
 
 - **Example 1.** The Human closes an issue on the dashboard, then types "go on" in the chat. The planner's turn opens with that issue named as closed, after the Human's message.
 - **Example 2.** The Human adds a decision while no session is open. The next session start lists it, last in the state's text, and the next turn says nothing more.
 - **Example 3.** The syncer brings in a remote comment. It joins the same list, named as the remote's.
-- **Edge case.** The planner's first turn in a project lists nothing: it starts from the record as it is, and is told of each change from then on.
+- **Edge case 3.** The planner's first turn in a project lists nothing: it starts from the record as it is, and is told of each change from then on.
 
 ### One program, one build, one engine
 
@@ -192,7 +192,7 @@ flowchart TD
 | Missing | Written |
 
 - **Example.** The Human tunes the worker's prompt in its role file. The next update leaves the file, and the health check says it differs from this version's.
-- **Edge case.** A settings file holds the Human's entries and tmb's. tmb changes only its own entries.
+- **Edge case 1.** A settings file holds the Human's entries and tmb's. tmb changes only its own entries.
 
 The skill files tmb ships follow the same table. Planned (trustmybot/tmb#437, trustmybot/tmb#112): the agent and cheatcode files the Human approves one by one ([4_EXTENDING.md](../flows/4_EXTENDING.md)).
 
@@ -203,8 +203,8 @@ The skill files tmb ships follow the same table. Planned (trustmybot/tmb#437, tr
 | The user's program folder | The program, under its channel's name. The installer adds the folder to PATH unless told not to. |
 | The program's state folder | Kept builds, the time of the last look for an update, a marker per running session, the person's feedback setting, drafts of bug reports and the last error |
 
-- **Edge case.** Nothing is deleted by itself. An old build goes only on the Human's yes ([1_INSTALL.md](../flows/1_INSTALL.md#upgrade)).
-- **Edge case.** Scratch files go to the system's temp folder and are removed when the step ends.
+- **Edge case 2.** Nothing is deleted by itself. An old build goes only on the Human's yes ([1_INSTALL.md](../flows/1_INSTALL.md#upgrade)).
+- **Edge case 3.** Scratch files go to the system's temp folder and are removed when the step ends.
 
 ### Tests never touch the live record
 

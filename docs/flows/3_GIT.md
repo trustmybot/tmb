@@ -66,13 +66,13 @@ Every case of both modes is in [3_WORKFLOW.md](3_WORKFLOW.md).
 | A truest task | Fetched the same way; origin's base branch, the local one only with no origin |
 | An agile task | The feature branch's tip |
 
-- **Edge case.** A new branch never reuses a name. The engine refuses a feature branch whose name already exists.
+- **Edge case 1.** A new branch never reuses a name. The engine refuses a feature branch whose name already exists.
 
 **When the base branch moves later, an agile feature branch merges it in and a truest task is rebased onto it.**
 
 - **Example 1.** Agile: on the planner's request the engine merges the base branch into the feature branch before the review. It is a merge commit and never a rebase, since the branch is already pushed.
 - **Example 2.** Truest: the engine rebases the reviewed task before its first push ([below](#rebasing-a-reviewed-task)).
-- **Edge case.** The merge conflicts. Nothing changes and the engine names the files. The planner settles it in a task on the branch, or raises it to the Human.
+- **Edge case 2.** The merge conflicts. Nothing changes and the engine names the files. The planner settles it in a task on the branch, or raises it to the Human.
 
 The code graph follows the branches ([2_CODE_GRAPH.md](2_CODE_GRAPH.md)).
 
@@ -244,12 +244,12 @@ flowchart TD
 
 - **Example 1.** Setup runs in a folder that holds no repo. Setup makes the folder a git repo and says so: a workspace of one repo.
 - **Example 2.** Setup runs in a plain folder that holds git repos. They become a multi-repo workspace and share one record in that folder.
-- **Edge case.** A workspace inside a git work tree is a project of one repo, even when it holds nested repos.
+- **Edge case 1.** A workspace inside a git work tree is a project of one repo, even when it holds nested repos.
 
 **A repo is a folder whose git folder is a real folder.**
 
 - **Example.** A linked worktree or a submodule is never a repo, so setup does not take a task's worktree for one.
-- **Edge case.** Setup does not look inside a repo it found, a dot-folder or a dependency folder.
+- **Edge case 2.** Setup does not look inside a repo it found, a dot-folder or a dependency folder.
 
 **The record keeps the set of repos, so no later step scans or guesses.**
 

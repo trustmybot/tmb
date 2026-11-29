@@ -1,12 +1,12 @@
 # Judgment layer
 
-The rules for writing and grading a tmb prompt (`roles/*.md` and `skills/*.md`), the layer 6 that holds only what needs judgment: a checklist of yes/no criteria, a grading rubric, and real examples. Which rules belong in code instead is in [`DETERMINISTIC_LAYER.md`](DETERMINISTIC_LAYER.md). Each criterion names its rule in [`PROMPT_ENGINEERING.md`](PROMPT_ENGINEERING.md), the research reference, and carries that rule's evidence tier.
+The rules for writing and grading a tmb prompt (`roles/*.md` and `skills/*.md`), the layer 6 that holds only what needs judgment: a checklist of yes/no criteria, a grading rubric, and real examples. Which rules belong in code instead is in [`DETERMINISTIC_LAYER.md`](DETERMINISTIC_LAYER.md). Which file a prompt goes in, and how a role file and a skill are built, is in [`PROMPT_FILES.md`](PROMPT_FILES.md). Each criterion names its rule in [`PROMPT_ENGINEERING.md`](PROMPT_ENGINEERING.md), the research reference, and carries that rule's evidence tier.
 
 ---
 
 ## Definition
 
-A prompt is golden when it passes every criterion below, grades A on the rubric in [Grading a prompt](#grading-a-prompt), and has a representative eval set showing no regression after its last wording change.
+A prompt is golden when it passes every criterion below that applies to its file type, grades A on the rubric in [Grading a prompt](#grading-a-prompt), and has a representative eval set showing no regression after its last wording change.
 
 Golden is earned, not a style. The eval set is required because rule 7 is the only T1-backed way to call one wording better than another; the other criteria only make a prompt a strong candidate.
 
@@ -14,7 +14,16 @@ Golden is earned, not a style. The eval set is required because rule 7 is the on
 
 ## Criteria
 
-The criteria follow the order in which you write or read a prompt, one category at a time:
+The criteria are grouped by the kind of prompt file they apply to ([`PROMPT_FILES.md`](PROMPT_FILES.md)): every prompt first, then Rule, Skill and Role. A G id is a criterion's name and never changes; a new criterion takes the next id and joins its group.
+
+| Group | Criteria |
+|---|---|
+| [Every prompt](#every-prompt) | G2, G3, G4, G5, G6, G7, G8, G9, G10, G11, G12, G13, G14, G16 |
+| [Rule](#rule) | G21, G22 |
+| [Skill](#skill) | G15, G17, G18, G20 |
+| [Role](#role) | G1, G19 |
+
+Inside a group the criteria follow the order in which you write or read a prompt, one category at a time:
 
 | Category | Asks |
 |---|---|
@@ -27,9 +36,12 @@ The criteria follow the order in which you write or read a prompt, one category 
 
 `Rule` is the rule number in [`PROMPT_ENGINEERING.md`](PROMPT_ENGINEERING.md#core-rules), or the section below that holds the tmb-specific rule. `Tier` copies that rule's tier. `How checked` is `deterministic` when a grep, lint or script could check it, `judgment` when a reader has to.
 
+### Every prompt
+
+A role file, a skill and a rule file all pass these.
+
 | Category | ID | Check | Rule | Tier | How checked |
 |---|---|---|---|---|---|
-| Identity | G1 | The role and objective are in the first lines. | 5 | T1 | judgment |
 | Identity | G2 | The prompt does only its agent's job: it names what it receives, hands its output over in the shape the next agent expects, and redoes no check another agent owns. | [Each prompt owns one job](#each-prompt-owns-one-job) | none (convention) | judgment |
 | Content | G3 | Situational or optional detail lives in a skill or command, not the always-loaded prompt. | 2 | T1 | judgment |
 | Content | G4 | The rules are few and concrete, and the most important come first; "use good judgment" with no criteria is not a rule. | 1, 10 | T1 | judgment |
@@ -43,8 +55,36 @@ The criteria follow the order in which you write or read a prompt, one category 
 | Output | G12 | The output shape is stated (a schema, a section layout, a table). | 10 | T2 | judgment |
 | Consistency | G13 | No rule contradicts another rule, another prompt, or a hook; where two can collide, the precedence is stated. | 10 | T2 | judgment |
 | Consistency | G14 | No rule is duplicated across sections. | 10 | T2 | judgment |
-| Consistency | G15 | Tool and skill descriptions match the code they describe. | 11 | T2 | judgment |
 | Validation | G16 | An eval set of representative cases exists and was re-run after the last wording change. | 7 | T1 | deterministic |
+
+### Rule
+
+A rule file also passes these. **Planned (trustmybot/tmb#540):** tmb has no rule file yet, so nothing is graded on them today.
+
+| Category | ID | Check | Rule | Tier | How checked |
+|---|---|---|---|---|---|
+| Content | G21 | The file holds standing instructions only: no steps, and nothing the model would learn by reading the project. | 19 | T3 | judgment |
+| Wording | G22 | Each instruction can be checked, and one that must hold with no exception is also enforced in a deterministic layer. | 17, 19 | T3 | judgment |
+
+### Skill
+
+A skill also passes these.
+
+| Category | ID | Check | Rule | Tier | How checked |
+|---|---|---|---|---|---|
+| Identity | G17 | A skill's description says who loads it, when, and what it gives, in the words its situation uses, in under 1,024 characters; where two skills could fit one situation, it names the one it is not for. | 11 | T2; T3 for skills | judgment |
+| Content | G20 | Each step that reads or changes tmb's state names the tool it goes through, and the skill restates no check the tool makes. | 20 | T3 | judgment |
+| Consistency | G15 | Tool and skill descriptions match the code they describe. | 11 | T2 | judgment |
+| Validation | G18 | A skill has triggering cases, situations that should load it and near ones that should not, re-run after its description last changed. | 16 | T3 | deterministic |
+
+### Role
+
+A role file also passes these.
+
+| Category | ID | Check | Rule | Tier | How checked |
+|---|---|---|---|---|---|
+| Identity | G1 | The role and objective are in the first lines. | 5 | T1 | judgment |
+| Identity | G19 | A subagent role's description says what work the role takes and what its start prompt must carry. | 18 | T3 | judgment |
 
 ---
 
@@ -65,7 +105,7 @@ Each shipped prompt carries only the wiring that makes tmb work: who the agent i
 | **(A) Mechanism test** | Any line that sequences, sets a default, constrains, or measures moves to layers 1–5 ([`DETERMINISTIC_LAYER.md`](DETERMINISTIC_LAYER.md)). Only judgment stays. |
 | **(B) If/else test** | Anything you can write as an if/else statement lives in checkpoints or the engine's tools, never in prompt prose. |
 | **(C) Natural-language test** | If the Human cannot read a prompt line as natural language, it is machine-spec in disguise — migrate it or rewrite it. |
-| **(D) Placement test** | Judgment needed on every run belongs in the always-loaded body, optional judgment in skills loaded on a trigger, and deterministic logic in code. |
+| **(D) Placement test** | Judgment needed on every run belongs in the always-loaded body, optional judgment in skills loaded on a trigger, and deterministic logic in code. [`PROMPT_FILES.md`](PROMPT_FILES.md) works this test through file by file. |
 | **(E) Persona test** | Every agent opens with a plain-language sentence naming its job, not an expert title ("You carry out one task's spec in the task's own worktree, then report back to the planner."). |
 | **(F) Load-bearing test** | Every line drives a judgment, names a call, or states a constraint the reader acts on. No line sells the concept, narrates the skill's own purpose, restates the frontmatter, or repeats a point for emphasis. |
 
@@ -102,7 +142,7 @@ A line is deletable only when its gate actually guarantees the behavior: grade t
 
 ### Size discipline
 
-A skill over about 200 lines is a signal it is doing too much. Fix it in this order. First, apply the boundary test and move what it flags into code. Next, move judgment used on every run into the agent body and keep situational judgment in the skill. Split into several skills only when neither is enough. Measure density, not just length.
+A skill over about 200 lines is a signal it is doing too much. Fix it in this order. First, apply the boundary test and move what it flags into code. Next, move judgment used on every run into the agent body and keep situational judgment in the skill. Split into several skills only when neither is enough. Measure density, not just length. Anthropic's own ceiling for a skill body is 500 lines (rule 15); tmb's signal fires earlier on purpose.
 
 ---
 
@@ -170,10 +210,19 @@ The rule gives its reason in the same sentence.
 
 Each prohibition comes with what to do instead, including the case where the rule seems wrong.
 
+**`skills/tmb-recovery.md`, "When a step fails"** (G20)
+
+```text
+| `feature_update` conflicts | Nothing changed, and the answer names the files. Settle it in a task on the branch whose worker merges the base in its worktree, or raise it to the Human, then call `feature_update` again. |
+```
+
+The row names the tool at both ends and says what its refusal leaves behind; it does not repeat how the tool detects the conflict.
+
 ---
 
 ## Vendor exemplars
 
+- [Anthropic, The Complete Guide to Building Skills for Claude](https://resources.anthropic.com/hubfs/The-Complete-Guide-to-Building-Skill-for-Claude.pdf): how a skill is laid out, described and tested, and how it works with a tool server (G3, G17, G18, G20).
 - [Anthropic system prompts](https://platform.claude.com/docs/en/release-notes/system-prompts): how a production prompt orders identity, behavior, and formatting, and how it changes between model versions.
 - [Anthropic, Effective context engineering for AI agents](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents): keeping the always-loaded context small and loading the rest just in time (G3, G4).
 - [Anthropic, Writing tools for agents](https://www.anthropic.com/engineering/writing-tools-for-agents): writing tool descriptions and outputs the model can act on, and testing them with evals (G15, G16).
@@ -218,5 +267,5 @@ The repo's current prompts are near-clean, so each pair below is `constructed`.
 
 ## How to use
 
-- **Author:** self-score a prompt change against the Criteria table in the PR description, one line per G-id (pass, fail, or not applicable), and name the eval set and its result for G16.
+- **Author:** self-score a prompt change against the Criteria table in the PR description, one line per G-id (pass, fail, or not applicable), and name the eval set and its result for G16, and the triggering cases for G18 when a skill's description changed.
 - **Reviewer:** trust the `deterministic` rows to lints and scripts and spot-check the `judgment` rows against the diff.
