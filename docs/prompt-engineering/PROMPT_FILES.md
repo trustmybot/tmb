@@ -103,15 +103,7 @@ Lowercase letters, digits and hyphens, at most 64 characters, the same as the sk
 
 ## 5. A skill and its tools
 
-**A tool gives the agent what it can do and guarantees it is done right. A skill tells the agent which tool to use, in what order, and with what judgment. A step that reads or changes tmb's state goes through one of tmb's tools, and the skill names it.** tmb's tools reach the agent through its tool server, an MCP server. Anthropic's skills guide draws the same line: the tool server is the kitchen, the skill is the recipe [Anthropic-Skills].
-
-| | A tool on tmb's tool server | A skill |
-|---|---|---|
-| Gives | Access: the record, the code graph, git | Knowledge: which call, in what order, when to stop |
-| Holds for every call | Yes: it checks its input, refuses a wrong step and records who did what | No: a skill is read, not enforced |
-| In the guide's words | "What Claude can do" | "How Claude should do it" |
-
-Each alone falls short. Tools with no skill leave the agent to guess the order, so two runs of the same job differ. A skill with no tool asks the agent to change state by hand, and nothing checks or records the change.
+**A tool gives the agent what it can do and guarantees it is done right. A skill tells the agent which tool to use, in what order, and with what judgment. A step that reads or changes tmb's state goes through one of tmb's tools, and the skill names it.** This section is the skill side. The tool side, what a tool gives and owes a skill, the patterns for a skill over tools and how to find which side failed, is in [`MCP.md`](MCP.md) [Anthropic-Skills].
 
 ### Skill alone, or skill with tools
 

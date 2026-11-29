@@ -60,7 +60,7 @@ A standing instruction that loads at every start, or with the files it is tied t
 A procedure for one situation: its description is always in context, its body loads when the situation comes.
 
 - **11. Write tool and skill descriptions as carefully as the prompt body.** The model picks tools and skills from their descriptions. Anthropic's SWE-bench agent work spent more effort on tool descriptions than on the main prompt. Keep each description accurate and current. A skill's description says what the skill does and when to use it, in the words the situation will use, and stays under 1,024 characters; one that loads too often gets a narrower situation or a named case it is not for. *T2* [Anthropic-Agents]; *T3* skill descriptions [Anthropic-Skills] [Anthropic-SkillAuthoring]
-- **20. A tool gives access and the guarantee; a skill gives the order and the judgment.** Anthropic's skills guide puts it as what the model can do (the tool server) against how it should do it (the skill). A skill that works through tools names the tool for each step, says what to do when a call is refused, and leaves every check to the tool. A skill that needs no outside state, such as one that writes a document in a set shape, needs no tool. *T3* [Anthropic-Skills]
+- **20. A tool gives access and the guarantee; a skill gives the order and the judgment.** Anthropic's skills guide puts it as what the model can do (the tool server) against how it should do it (the skill). A skill that works through tools names the tool for each step, says what to do when a call is refused, and leaves every check to the tool. A skill that needs no outside state, such as one that writes a document in a set shape, needs no tool. *T3* [Anthropic-Skills] Worked through in [`MCP.md`](MCP.md).
 - **15. Load a prompt in levels.** Keep in the always-loaded context only what every run needs, and let the rest load when its moment comes: a skill's one-line description always, its body when the situation fits, its reference files when a step needs them. Anthropic calls this progressive disclosure. Its limits are a skill body under 500 lines and an always-loaded instruction file under 200 lines; neither has published data behind it. This is rule 2 applied to files. *T3* [Anthropic-Skills] [AgentSkills-Spec] [Claude-Memory] [Anthropic-Context]
 - **16. Test whether a skill loads, not only what it does.** A skill fails in two ways a reading of its body cannot show: it stays out when its situation comes, or it loads when it should not. Keep cases for both, plus a run of the same task with the skill off, and re-run them when the description changes. This is rule 7 applied to skills. *T3* [Anthropic-Skills] [Anthropic-SkillAuthoring]
 
@@ -87,7 +87,7 @@ What one agent reads on every run.
 
 ## Survey: prompt file types across coding agents
 
-**Surveyed 2026-11-28.** Sixteen coding agents were checked for the kinds of prompt file a project can give them. Three kinds recur, and only two of them have a shared format.
+**Surveyed 2026-11-28.** Sixteen coding agents were checked for the kinds of prompt file a project can give them. Four kinds were found. Three of them, Rule, Skill and Role, are the ones tmb uses, and only Rule and Skill have a shared format.
 
 The sixteen: Aider, Amp, Claude Code, Cline, Continue, Cursor, Gemini CLI, GitHub Copilot, Goose, JetBrains Junie, Kilo Code, OpenAI Codex, OpenCode, Roo Code, Windsurf, Zed.
 
