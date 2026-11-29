@@ -12,6 +12,7 @@ import docs from "../../../prompts/skills/tmb-docs/SKILL.md" with { type: "text"
 import feedback from "../../../prompts/skills/tmb-feedback/SKILL.md" with { type: "text" };
 import onboarding from "../../../prompts/skills/tmb-onboarding/SKILL.md" with { type: "text" };
 import planning from "../../../prompts/skills/tmb-planning/SKILL.md" with { type: "text" };
+import programming from "../../../prompts/skills/tmb-programming/SKILL.md" with { type: "text" };
 import recovery from "../../../prompts/skills/tmb-recovery/SKILL.md" with { type: "text" };
 import truest from "../../../prompts/skills/tmb-truest/SKILL.md" with { type: "text" };
 
@@ -232,6 +233,7 @@ const SKILL_SOURCES: readonly FolderSource[] = [
   { name: "tmb-code-graph-knowledge", main: codeGraphKnowledge, references: {} },
   { name: "tmb-feedback", main: feedback, references: {} },
   { name: "tmb-onboarding", main: onboarding, references: {} },
+  { name: "tmb-programming", main: programming, references: {} },
 ];
 
 /** The rule bodies, in file order. */
