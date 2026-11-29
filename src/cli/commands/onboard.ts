@@ -33,8 +33,8 @@ export class OnboardCommand extends PrepareCommand {
                             review mode, how much of the GitHub repo's issues tmb copies in
                             (--issue-sync: open, all or off), the checks and the shared folders
                             every task worktree links from the main folder, and the model and effort
-                            a role runs on (--role-model, once per role; <role>=session takes the
-                            role's own away). In a workspace of several repos, --repo
+                            a role runs on (--role-model, once per role; <role>=session runs it
+                            on the session's model and effort). In a workspace of several repos, --repo
                             names the repo --base, --check, --shared-folder and --review-mode set (--review-mode
                             workspace makes it follow the workspace's), and --exempt makes tmb do
                             no work in it. --add-push-gate adds tmb's one line to a pre-push hook

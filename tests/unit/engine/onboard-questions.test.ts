@@ -356,7 +356,7 @@ describe("the questions on each role's model", () => {
     expect(onboardQuestionnaire(project, readSettings(store), workerOnly).questions.filter((question) => question.id.startsWith("role_model")).map((question) => question.id)).toEqual(["role_model:worker"]);
   });
 
-  test("on a second run put the stored pair first, a typed pair too, and the session's when the role has none", () => {
+  test("on a second run put the stored pair first, a typed pair too, and the session's when it is stored; a role with none stores nothing", () => {
     writeSetting(store, HUMAN, "role_models", { worker: { model: "model-b" } });
     expect(modelQuestion("worker").options.map((option) => [option.value, option.stored ?? false])).toEqual([
       ["model-b", true],
@@ -364,19 +364,25 @@ describe("the questions on each role's model", () => {
       ["session", false],
     ]);
     expect(defaultAnswer(modelQuestion("worker"))).toBe("model-b");
-    expect(modelQuestion("reviewer").options[0]).toMatchObject({ value: "session", stored: true });
+    // The reviewer has nothing stored, so it runs on its header's pair and no option is the stored one.
+    expect(modelQuestion("reviewer").options.some((option) => option.stored)).toBe(false);
+    expect(defaultAnswer(modelQuestion("reviewer"))).toBe("model-a:mid");
+    writeSetting(store, HUMAN, "role_models", { reviewer: { model: "session" } });
+    expect(modelQuestion("reviewer").options[0]).toMatchObject({ value: "session", label: "Same as this session", stored: true });
+    expect(modelQuestion("reviewer").options.filter((option) => option.stored)).toHaveLength(1);
     writeSetting(store, HUMAN, "role_models", { worker: { model: "own-model", effort: "deep" } });
     expect(modelQuestion("worker").options[0]).toMatchObject({ value: "own-model:deep", label: "own-model, deep effort", stored: true });
     expect(defaultAnswer(modelQuestion("worker"))).toBe("own-model:deep");
   });
 
-  test("onboard_answer stores the pairs, a typed one, and the session's word takes a role's own away", () => {
+  test("onboard_answer stores the pairs, a typed one, and the session's word as the role's own", () => {
     const ui = { ...context({ ui: false }), modelAdvice: ADVICE };
     const result = onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "model-a:mid", "role_model:reviewer": "own-model:deep" } }, ui);
     expect(result).toEqual({ stored: ["Worker model", "Review model"], unchanged: [] });
     expect(readSettings(store).role_models).toEqual({ worker: { model: "model-a", effort: "mid" }, reviewer: { model: "own-model", effort: "deep" } });
     expect(onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "model-a:mid", "role_model:reviewer": "session" } }, ui)).toEqual({ stored: ["Review model"], unchanged: ["Worker model"] });
-    expect(readSettings(store).role_models).toEqual({ worker: { model: "model-a", effort: "mid" } });
+    expect(readSettings(store).role_models).toEqual({ worker: { model: "model-a", effort: "mid" }, reviewer: { model: "session" } });
+    expect(onboardAnswer(store, PLANNER, { answers: { "role_model:reviewer": "session" } }, ui)).toEqual({ stored: [], unchanged: ["Review model"] });
     expect(onboardAnswer(store, PLANNER, { answers: { "role_model:reviewer": "model-b" } }, ui).stored).toEqual(["Review model"]);
     expect(readSettings(store).role_models).toEqual({ worker: { model: "model-a", effort: "mid" }, reviewer: { model: "model-b" } });
   });

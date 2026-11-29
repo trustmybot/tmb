@@ -86,6 +86,8 @@ export const MODELS = {
   startTool: "Agent",
   startModel: "model",
   startEffort: "effort",
+  /** The agent file's model that runs the subagent on the main conversation's model. */
+  inherit: "inherit",
 } as const;
 
 /**

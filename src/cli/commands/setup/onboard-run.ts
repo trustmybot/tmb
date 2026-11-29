@@ -133,10 +133,10 @@ export class OnboardRun extends SetupRun {
   }
 
   /**
-   * The roles' models with the answers and then the flags applied: a pair sets a role's own, null
-   * takes it away. Undefined when neither names a role, so the setting stays as it is.
+   * The roles' models with the answers and then the flags applied: each pair, the session's included,
+   * sets a role's own. Undefined when neither names a role, so the setting stays as it is.
    */
-  private roleModels(stored: RoleModels | null, given: Record<string, RoleModel | null>, flagged: Record<string, RoleModel | null> | undefined): RoleModels | undefined {
+  private roleModels(stored: RoleModels | null, given: Record<string, RoleModel>, flagged: Record<string, RoleModel> | undefined): RoleModels | undefined {
     const changes = { ...given, ...(flagged ?? {}) };
     return Object.keys(changes).length === 0 ? undefined : mergedRoleModels(stored, changes);
   }

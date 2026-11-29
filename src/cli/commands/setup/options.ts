@@ -26,7 +26,7 @@ export type SetupFlags = {
   checks?: string[];
   /** onboard: the shared folders, each a path inside the repo, linked into every task worktree (trustmybot/tmb#286). */
   sharedFolders?: string[];
-  /** onboard: each `<role>=<model>[:<effort>]`, or `<role>=session` to take the role's own model away. */
+  /** onboard: each `<role>=<model>[:<effort>]`, or `<role>=session` to run it on the session's model and effort. */
   roleModels?: string[];
   yes?: boolean;
   /** onboard in a workspace: the repo --base, --check and --exempt set. */
@@ -69,12 +69,12 @@ export const DEFAULT_PROGRAM_NAME = "tmb";
 /** The base branch a workspace repo takes when its own git names none. */
 export const FALLBACK_BASE_BRANCH = "main";
 
-/** The flag answers, checked. `role_models` holds each named role's pair, or null for the session's. */
-export type Answered = Partial<Omit<SettingValues, "host" | "host_roles" | "role_models">> & { role?: HostRole; role_models?: Record<string, RoleModel | null> };
+/** The flag answers, checked. `role_models` holds each named role's pair, the session's included. */
+export type Answered = Partial<Omit<SettingValues, "host" | "host_roles" | "role_models">> & { role?: HostRole; role_models?: Record<string, RoleModel> };
 
-/** The --role-model flags as each role's pair, or null for the session's; a role named twice takes the last. Throws SettingError. */
-function roleModelFlags(given: readonly string[]): Record<string, RoleModel | null> {
-  const pairs: Record<string, RoleModel | null> = {};
+/** The --role-model flags as each role's pair, the session's included; a role named twice takes the last. Throws SettingError. */
+function roleModelFlags(given: readonly string[]): Record<string, RoleModel> {
+  const pairs: Record<string, RoleModel> = {};
   for (const flag of given) {
     const at = flag.indexOf("=");
     const role = at === -1 ? "" : flag.slice(0, at).trim();

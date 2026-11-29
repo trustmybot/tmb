@@ -5,6 +5,7 @@ import { openProjectStore } from "../workspace/index.ts";
 import { readSettings, type RoleModels } from "../workspace/index.ts";
 import type { ProjectRole, Store } from "../record/index.ts";
 import { CAPABILITIES, type Capability, REVIEWER_FILE, type RoleFile, WORKER_FILE, withRules } from "./prompt-files.ts";
+import { isSessionModel, SESSION_MODEL } from "./role-models.ts";
 
 export { CAPABILITIES, type Capability };
 
@@ -18,9 +19,12 @@ export type SubagentRole = {
   capabilities: readonly Capability[];
   /** The host starts the role in a worktree of its own, which tmb adopts as the task's. */
   ownWorktree?: boolean;
-  /** The model the host runs the role on: the project's when it set one, else the role header's; absent, the session's. */
+  /**
+   * The model the host runs the role on: the project's when it set one, else the role header's. The
+   * session word, or no model, runs it on the session's model and effort.
+   */
   model?: string;
-  /** The effort: the project's when it set one, else the role header's; absent, the host's own choice. */
+  /** The effort: the project's when it set one, else the role header's when the model is the header's too; absent, the host's own choice. */
   effort?: string;
   /** The skills the role starts with, by name; absent or empty, none. */
   skills?: readonly string[];
@@ -68,8 +72,10 @@ export function createdSubagentRole(role: ProjectRole): SubagentRole {
 }
 
 /**
- * Each role with the model and effort `models` sets for it: the project's model, and its effort when it
- * names one, win over the role's own from its header; a role `models` leaves out keeps its own.
+ * Each role with the model and effort `models` sets for it, which win over the pair in the role's
+ * header: the session's pair runs it on the session's model and effort; a model with no effort takes
+ * no effort, the host's default for that model, so the header's effort never meets a model that may
+ * not take it. A role `models` leaves out keeps its header's pair.
  */
 export function withRoleModels(roles: readonly SubagentRole[], models: RoleModels | null): SubagentRole[] {
   return roles.map((role) => {
@@ -77,7 +83,9 @@ export function withRoleModels(roles: readonly SubagentRole[], models: RoleModel
     const own = { ...role, prompt: role.prompt };
     const pair = models?.[role.name];
     if (pair === undefined) return own;
-    return { ...own, model: pair.model, ...(pair.effort === undefined ? {} : { effort: pair.effort }) };
+    const { effort: _header, ...withoutEffort } = own;
+    if (isSessionModel(pair)) return { ...withoutEffort, model: SESSION_MODEL };
+    return { ...withoutEffort, model: pair.model, ...(pair.effort === undefined ? {} : { effort: pair.effort }) };
   });
 }
 

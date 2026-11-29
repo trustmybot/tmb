@@ -149,11 +149,11 @@ describe("settingLines", () => {
       "shared folders: (not set)",
       "graph links: (not set)",
       "issue sync: open (not set)",
-      "role models: each role on the session's model (not set)",
+      "role models: each role on its own default (not set)",
     ]);
     const none = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_links: null, repos: null, issue_sync: null } as const;
     expect(settingLines({ ...none, role_models: { worker: { model: "m", effort: "e" }, reviewer: { model: "n" } } }).at(-1)).toBe("role models: worker m:e, reviewer n");
-    expect(settingLines({ ...none, role_models: {} }).at(-1)).toBe("role models: each role on the session's model");
+    expect(settingLines({ ...none, role_models: {} }).at(-1)).toBe("role models: each role on its own default");
     expect(settingLines({ host: null, host_roles: null, base_branch: null, review_mode: null, checks: [], shared_folders: null, graph_links: null, repos: null, issue_sync: null, role_models: null })).toEqual([
       "host: (not set)",
       "host roles: (not set)",
@@ -163,7 +163,7 @@ describe("settingLines", () => {
       "shared folders: (not set)",
       "graph links: (not set)",
       "issue sync: open (not set)",
-      "role models: each role on the session's model (not set)",
+      "role models: each role on its own default (not set)",
     ]);
   });
 });

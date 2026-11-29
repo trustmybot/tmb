@@ -3,9 +3,9 @@
 // it did not write.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { CAPABILITIES, type Capability, inGitWorkTree, type SubagentRole } from "../../engine/index.ts";
+import { CAPABILITIES, type Capability, inGitWorkTree, SESSION_MODEL, type SubagentRole } from "../../engine/index.ts";
 import { MarkedFiles } from "../common/marked-files.ts";
-import { CACHE_TTLS, FILES, MARKERS } from "./host.ts";
+import { CACHE_TTLS, FILES, MARKERS, MODELS } from "./host.ts";
 
 const ROLE_FILE_EXTENSION = ".md";
 
@@ -51,7 +51,8 @@ export function roleFileLimits(role: SubagentRole): string[] {
  * The role as a Claude Code agent file. Values are JSON strings, which YAML reads as quoted
  * scalars; the deny list is one comma-separated string, the form Claude Code documents, and
  * a role that lacks no capability has none. Skills are a JSON list, which YAML reads as a list,
- * and the cache time sits in the `experimental` map, as Claude Code documents.
+ * and the cache time sits in the `experimental` map, as Claude Code documents. A role on the
+ * session's model gets `inherit` and no effort, so it runs on the session's model and effort.
  */
 export function roleFileText(role: SubagentRole, options: RoleFileOptions = { hostWorktree: true }): string {
   const lines = ["---", MARKERS.current, `name: ${JSON.stringify(role.name)}`, `description: ${JSON.stringify(role.description)}`];
@@ -60,8 +61,9 @@ export function roleFileText(role: SubagentRole, options: RoleFileOptions = { ho
   // Claude Code makes the worktree the role's working folder and keeps its edits there; tmb adopts it as the task's.
   // Where it cannot make one, the start would fail, so the role starts without and works in the worktree tmb cut.
   if (role.ownWorktree && options.hostWorktree) lines.push(`isolation: "worktree"`);
-  if (role.model) lines.push(`model: ${JSON.stringify(role.model)}`);
-  if (role.effort) lines.push(`effort: ${JSON.stringify(role.effort)}`);
+  const onSession = role.model === SESSION_MODEL;
+  if (role.model) lines.push(`model: ${JSON.stringify(onSession ? MODELS.inherit : role.model)}`);
+  if (role.effort && !onSession) lines.push(`effort: ${JSON.stringify(role.effort)}`);
   if (role.skills !== undefined && role.skills.length > 0) lines.push(`skills: ${JSON.stringify(role.skills)}`);
   if (role.maxTurns !== undefined) lines.push(`maxTurns: ${role.maxTurns}`);
   if (role.cacheTtl !== undefined && CACHE_TTLS.includes(role.cacheTtl)) lines.push("experimental:", `  cacheTtl: ${JSON.stringify(role.cacheTtl)}`);

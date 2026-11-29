@@ -108,15 +108,14 @@ describe("the session's questions on Claude Code", () => {
       if (question.header === "Review model") answers[question.question] = "Same as this session";
     }
     onboardAnswer(store, PLANNER, { answers }, context());
-    expect(readSettings(store).role_models).toEqual({ worker: { model: "opus", effort: "medium" } });
+    expect(readSettings(store).role_models).toEqual({ worker: { model: "opus", effort: "medium" }, reviewer: { model: "session" } });
     adapter.writeRoles(project, subagentRolesOf(store));
     const worker = readFileSync(path.join(project, ".claude", "agents", "worker.md"), "utf8");
     const reviewer = readFileSync(path.join(project, ".claude", "agents", "reviewer.md"), "utf8");
     expect(worker).toContain('model: "opus"');
     expect(worker).toContain('effort: "medium"');
-    // The reviewer has no pair of the project's, so it runs on its header's.
-    const header = SUBAGENT_ROLES.find((role) => role.name === "reviewer")!;
-    expect(reviewer).toContain(`model: ${JSON.stringify(header.model)}`);
-    expect(reviewer).toContain(`effort: ${JSON.stringify(header.effort)}`);
+    // "Same as this session" runs the reviewer on the session's model and effort, whatever its header names.
+    expect(reviewer).toContain('model: "inherit"');
+    expect(reviewer).not.toMatch(/^effort:/m);
   });
 });

@@ -70,7 +70,7 @@ describe("subagent roles", () => {
 describe("each role's own model", () => {
   const HUMAN: Actor = { kind: "human" };
 
-  test("the project's model and effort win over the role header's, and a role left out keeps its header's", () => {
+  test("the project's model and effort win over the role header's, the session's too, and a role left out keeps its header's", () => {
     const roles = withRoleModels(SUBAGENT_ROLES, { worker: { model: "model-a", effort: "mid" } });
     expect(roles.map((entry) => [entry.name, entry.model, entry.effort])).toEqual([
       ["worker", "model-a", "mid"],
@@ -79,7 +79,10 @@ describe("each role's own model", () => {
     expect(roles[0]!.prompt).toBe(role("worker").prompt);
     expect(roles[0]!.maxTurns).toBe(role("worker").maxTurns);
     const modelOnly = withRoleModels(SUBAGENT_ROLES, { reviewer: { model: "model-b" } })[1]!;
-    expect([modelOnly.model, modelOnly.effort]).toEqual(["model-b", role("reviewer").effort]);
+    // A model with no effort takes no effort, not the header's, which may not suit that model.
+    expect([modelOnly.model, modelOnly.effort]).toEqual(["model-b", undefined]);
+    const onSession = withRoleModels(SUBAGENT_ROLES, { reviewer: { model: "session" } })[1]!;
+    expect([onSession.model, onSession.effort]).toEqual(["session", undefined]);
     expect(withRoleModels(SUBAGENT_ROLES, null).map((entry) => [entry.model, entry.effort])).toEqual(SUBAGENT_ROLES.map((entry) => [entry.model, entry.effort]));
     const created = createdSubagentRole({ name: "designer", purpose: "Draws screens.", prompt: "You draw screens." } as Parameters<typeof createdSubagentRole>[0]);
     expect(withRoleModels([created], null)[0]).not.toHaveProperty("model");

@@ -155,6 +155,23 @@ describe("role files", () => {
     expect(text).not.toContain(`model: ${JSON.stringify(reviewer!.model)}`);
   });
 
+  test("a role on the session's pair gets inherit and no effort; a model with no effort gets no effort; a role with nothing stored keeps its header's", () => {
+    const [worker, reviewer] = withRoleModels(SUBAGENT_ROLES, { worker: { model: "session" }, reviewer: { model: "sonnet" } });
+    const onSession = roleFileText(worker!).split(/^---$/m)[1]!;
+    expect(onSession).toMatch(/^model: "inherit"$/m);
+    expect(onSession).not.toMatch(/^effort:/m);
+    const modelOnly = roleFileText(reviewer!).split(/^---$/m)[1]!;
+    expect(modelOnly).toMatch(/^model: "sonnet"$/m);
+    expect(modelOnly).not.toMatch(/^effort:/m);
+    const [unset] = withRoleModels(SUBAGENT_ROLES, { reviewer: { model: "session" } });
+    const header = SUBAGENT_ROLES[0]!;
+    expect(unset).toMatchObject({ model: header.model, effort: header.effort });
+    // A role the project created has no header: with nothing stored it names no model, so it runs on the session's.
+    const [created, createdOnSession] = withRoleModels([PLAIN, { ...PLAIN, name: "other" }], { other: { model: "session" } });
+    expect(roleFileText(created!)).not.toMatch(/^(model|effort):/m);
+    expect(roleFileText(createdOnSession!)).toMatch(/^model: "inherit"$/m);
+  });
+
   test("refuse a role name that is not a plain file name", () => {
     expect(() => roleFiles.write(project, [{ ...PLAIN, name: "../escape" }])).toThrow(/role name/);
   });
