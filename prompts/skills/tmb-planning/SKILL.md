@@ -1,5 +1,5 @@
 ---
-name: tmb-spec
+name: tmb-planning
 description: For tmb's planner: before each task_start, and when a defect is reported, before you file or fix it. How to triage the request (reuse or build), reproduce a defect, scope the task from tmb's code graph, and write its spec: intent with assumptions and what is out of scope, files, 2 to 5 success criteria that cite their source, and checks you dry-ran, with one example spec. Not for a task already started whose close or review failed: that is the tmb-recovery skill.
 ---
 

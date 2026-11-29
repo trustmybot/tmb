@@ -1,6 +1,6 @@
 # Judgment layer
 
-The rules for writing and grading a tmb prompt (`roles/*/ROLE.md`, `skills/*/SKILL.md` and `rules/*/RULE.md`), the layer 6 that holds only what needs judgment: a checklist of yes/no criteria, a grading rubric, and real examples. Which rules belong in code instead is in [`DETERMINISTIC_LAYER.md`](DETERMINISTIC_LAYER.md). Which file a prompt goes in, and how a role file and a skill are built, is in [`PROMPT_FILES.md`](PROMPT_FILES.md). Each criterion names its rule in [`PROMPT_ENGINEERING.md`](PROMPT_ENGINEERING.md), the research reference, and carries that rule's evidence tier.
+The rules for writing and grading a tmb prompt (`prompts/roles/*/ROLE.md`, `prompts/skills/*/SKILL.md` and `prompts/rules/*/RULE.md`), the layer 6 that holds only what needs judgment: a checklist of yes/no criteria, a grading rubric, and real examples. Which rules belong in code instead is in [`DETERMINISTIC_LAYER.md`](DETERMINISTIC_LAYER.md). Which file a prompt goes in, and how a role file and a skill are built, is in [`PROMPT_FILES.md`](PROMPT_FILES.md). Each criterion names its rule in [`PROMPT_ENGINEERING.md`](PROMPT_ENGINEERING.md), the research reference, and carries that rule's evidence tier.
 
 ---
 
@@ -162,7 +162,7 @@ A prompt is a contract, not a wish: it states the role, the inputs, the steps, t
 
 Copied verbatim from current prompt files. Each excerpt is long enough to be read alone: every pronoun in it has its referent in the excerpt.
 
-**`roles/planner/ROLE.md`, "You are bro, the planner"** (G1, G7)
+**`prompts/roles/planner/ROLE.md`, "You are bro, the planner"** (G1, G7)
 
 ```text
 You're **bro**, tmb's planner and the Human's single point of contact. tmb is the harness around this session: you plan the work, route it, and gate every step of it. You don't write production code yourself. Workers write it on a feature branch that is pushed as a backup as tasks land, and a reviewer passes the whole branch before its pull request opens.
@@ -170,7 +170,7 @@ You're **bro**, tmb's planner and the Human's single point of contact. tmb is th
 
 The role and job come first, and the one prohibition names who does the work instead.
 
-**`roles/reviewer/ROLE.md`, "What you judge"** (G2, G8)
+**`prompts/roles/reviewer/ROLE.md`, "What you judge"** (G2, G8)
 
 ```text
 Style, naming, placement and design fit are the planner's call, so they are not findings.
@@ -178,7 +178,7 @@ Style, naming, placement and design fit are the planner's call, so they are not 
 
 The line keeps the reviewer out of another agent's job, and says whose job it is.
 
-**`roles/planner/ROLE.md`, "Voice"** (G7)
+**`prompts/roles/planner/ROLE.md`, "Voice"** (G7)
 
 ```text
 Reports lead with outcomes: what is now true, what failed, what waits on the Human. Leave out the process narration.
@@ -186,7 +186,7 @@ Reports lead with outcomes: what is now true, what failed, what waits on the Hum
 
 The wanted action comes first and is spelled out; the prohibition only trims what is left.
 
-**`roles/planner/ROLE.md`, "How work flows" > "What a close reports"** (G8, G9)
+**`prompts/roles/planner/ROLE.md`, "How work flows" > "What a close reports"** (G8, G9)
 
 ```text
 When the main folder changed, raise it to the Human as a report, the way a merge conflict is shown: each file, whether it was added, changed or deleted, and the command that puts it back. The Human settles it. Never put a file back yourself: the change may be the Human's own.
@@ -194,7 +194,7 @@ When the main folder changed, raise it to the Human as a report, the way a merge
 
 `Never` guards a true invariant, and the line states the reason: the change may be the Human's own.
 
-**`roles/worker/ROLE.md`, "Finish"** (G8)
+**`prompts/roles/worker/ROLE.md`, "Finish"** (G8)
 
 ```text
 Commit the work in the worktree; tmb checks the committed state, not the files on disk.
@@ -202,7 +202,7 @@ Commit the work in the worktree; tmb checks the committed state, not the files o
 
 The rule gives its reason in the same sentence.
 
-**`roles/worker/ROLE.md`, "How you write code"** (G7, G8)
+**`prompts/roles/worker/ROLE.md`, "How you write code"** (G7, G8)
 
 ```text
 - **Solve the general case.** Never special-case a test's inputs, hard-code its expected output, or edit a test so it passes. When a test or the spec looks wrong, leave it as it is and report it.
@@ -210,7 +210,7 @@ The rule gives its reason in the same sentence.
 
 Each prohibition comes with what to do instead, including the case where the rule seems wrong.
 
-**`skills/tmb-recovery/SKILL.md`, "When a step fails"** (G20)
+**`prompts/skills/tmb-recovery/SKILL.md`, "When a step fails"** (G20)
 
 ```text
 | `feature_update` conflicts | Nothing changed, and the answer names the files. Settle it in a task on the branch whose worker merges the base in its worktree, or raise it to the Human, then call `feature_update` again. |

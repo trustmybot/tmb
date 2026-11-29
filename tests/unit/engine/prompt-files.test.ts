@@ -1,5 +1,5 @@
-// The loader of roles/, skills/ and rules/: each header parsed or refused naming its file, a skill's
-// reference files carried, and the rules every role gets under one heading.
+// The loader of prompts/roles/, prompts/skills/ and prompts/rules/: each header parsed or refused naming
+// its file, a skill's reference files carried, and the rules every role gets under one heading.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -13,7 +13,7 @@ const SKILL = "---\nname: tmb-fixture\ndescription: For a test: when a test runs
 
 describe("headers", () => {
   test("name and description come from the header, word for word, and the body is the rest", () => {
-    expect(parsePromptFile("skills/tmb-fixture/SKILL.md", SKILL, { name: "tmb-fixture", description: true })).toEqual({
+    expect(parsePromptFile("prompts/skills/tmb-fixture/SKILL.md", SKILL, { name: "tmb-fixture", description: true })).toEqual({
       name: "tmb-fixture",
       description: "For a test: when a test runs, with a colon",
       body: "# Fixture\n\nRead [the table](table.md).\n",
@@ -21,9 +21,9 @@ describe("headers", () => {
   });
 
   test("a header with its name only is the planner's: it has no description", () => {
-    expect(parsePromptFile("roles/planner/ROLE.md", "---\nname: planner\n---\n\n# You plan\n", { name: "planner", description: false })).toEqual({ name: "planner", body: "# You plan\n" });
-    expect(() => parsePromptFile("roles/planner/ROLE.md", "---\nname: planner\ndescription: Plans.\n---\n\nBody\n", { name: "planner", description: false })).toThrow(
-      "roles/planner/ROLE.md: header has a description",
+    expect(parsePromptFile("prompts/roles/planner/ROLE.md", "---\nname: planner\n---\n\n# You plan\n", { name: "planner", description: false })).toEqual({ name: "planner", body: "# You plan\n" });
+    expect(() => parsePromptFile("prompts/roles/planner/ROLE.md", "---\nname: planner\ndescription: Plans.\n---\n\nBody\n", { name: "planner", description: false })).toThrow(
+      "prompts/roles/planner/ROLE.md: header has a description",
     );
   });
 
@@ -40,8 +40,8 @@ describe("headers", () => {
     ["no body", "---\nname: tmb-fixture\ndescription: When.\n---\n\n", "has no body"],
     ["a description over 1,024 characters", `---\nname: tmb-fixture\ndescription: ${"x".repeat(1_025)}\n---\n\nBody\n`, "over 1024 characters"],
   ])("a header with %s fails, naming the file", (_case, text, why) => {
-    expect(() => parsePromptFile("skills/tmb-fixture/SKILL.md", text, { name: "tmb-fixture", description: true })).toThrow(`skills/tmb-fixture/SKILL.md: `);
-    expect(() => parsePromptFile("skills/tmb-fixture/SKILL.md", text, { name: "tmb-fixture", description: true })).toThrow(why);
+    expect(() => parsePromptFile("prompts/skills/tmb-fixture/SKILL.md", text, { name: "tmb-fixture", description: true })).toThrow(`prompts/skills/tmb-fixture/SKILL.md: `);
+    expect(() => parsePromptFile("prompts/skills/tmb-fixture/SKILL.md", text, { name: "tmb-fixture", description: true })).toThrow(why);
   });
 });
 
@@ -62,7 +62,7 @@ describe("a skill's folder", () => {
   });
 
   test.each(["../escape.md", "/abs.md", "SKILL.md", "a//b.md", "./x.md"])("a reference path %p outside the folder, or the main file's, fails naming it", (ref) => {
-    expect(() => parseSkillFolder("tmb-fixture", SKILL, { [ref]: "x" })).toThrow(`skills/tmb-fixture/${ref}: `);
+    expect(() => parseSkillFolder("tmb-fixture", SKILL, { [ref]: "x" })).toThrow(`prompts/skills/tmb-fixture/${ref}: `);
   });
 });
 
@@ -73,13 +73,13 @@ describe("a role's and a rule's folder", () => {
     const folder = parseRoleFolder("fixture", ROLE, { description: true }, { "table.md": "| a |\n" });
     expect(folder).toEqual({ name: "fixture", description: "Does the fixture's work.", body: "# You are the fixture\n", references: [{ path: "table.md", text: "| a |\n" }] });
     expect(parseRoleFolder("fixture", ROLE, { description: true }).references).toEqual([]);
-    expect(() => parseRoleFolder("fixture", ROLE, { description: false })).toThrow("roles/fixture/ROLE.md: header has a description");
+    expect(() => parseRoleFolder("fixture", ROLE, { description: false })).toThrow("prompts/roles/fixture/ROLE.md: header has a description");
   });
 
   test("a rule is its RULE.md's body and carries the reference files beside it", () => {
     expect(parseRuleFolder("a", "One rule.\n", { "more/why.md": "Why.\n" })).toEqual({ name: "a", body: "One rule.", references: [{ path: "more/why.md", text: "Why.\n" }] });
-    expect(() => parseRuleFolder("a", "---\nname: a\n---\n\nOne rule.\n")).toThrow("rules/a/RULE.md: a rule file has no header");
-    expect(() => parseRuleFolder("../a", "One rule.\n")).toThrow("rules/../a: ");
+    expect(() => parseRuleFolder("a", "---\nname: a\n---\n\nOne rule.\n")).toThrow("prompts/rules/a/RULE.md: a rule file has no header");
+    expect(() => parseRuleFolder("../a", "One rule.\n")).toThrow("prompts/rules/../a: ");
   });
 
   test.each([
@@ -88,20 +88,20 @@ describe("a role's and a rule's folder", () => {
   ])("a reference path outside a %s folder, or its main file %s, fails naming it", (folder, main) => {
     for (const ref of ["../escape.md", "/abs.md", main, "a//b.md", "./x.md"]) {
       const parse = () => (folder === "roles" ? parseRoleFolder("fixture", ROLE, { description: true }, { [ref]: "x" }) : parseRuleFolder("fixture", "One rule.\n", { [ref]: "x" }));
-      expect(parse).toThrow(`${folder}/fixture/${ref}: `);
+      expect(parse).toThrow(`prompts/${folder}/fixture/${ref}: `);
     }
   });
 });
 
 describe("rules", () => {
   test("a rule file is its body alone; a header or an empty file fails naming it", () => {
-    expect(parseRuleFile("rules/a/RULE.md", "One rule.\n")).toBe("One rule.");
-    expect(() => parseRuleFile("rules/a/RULE.md", "---\nname: a\n---\n\nOne rule.\n")).toThrow("rules/a/RULE.md: a rule file has no header");
-    expect(() => parseRuleFile("rules/a/RULE.md", "\n")).toThrow("rules/a/RULE.md: is empty");
+    expect(parseRuleFile("prompts/rules/a/RULE.md", "One rule.\n")).toBe("One rule.");
+    expect(() => parseRuleFile("prompts/rules/a/RULE.md", "---\nname: a\n---\n\nOne rule.\n")).toThrow("prompts/rules/a/RULE.md: a rule file has no header");
+    expect(() => parseRuleFile("prompts/rules/a/RULE.md", "\n")).toThrow("prompts/rules/a/RULE.md: is empty");
   });
 
   test("the first rule is the project-text rule, from its file", () => {
-    expect(RULES).toEqual([readFileSync(path.join(REPO_ROOT, "rules", "project-text-is-data", "RULE.md"), "utf8").trim()]);
+    expect(RULES).toEqual([readFileSync(path.join(REPO_ROOT, "prompts", "rules", "project-text-is-data", "RULE.md"), "utf8").trim()]);
   });
 
   test("the rules end a prompt under one heading", () => {

@@ -56,7 +56,7 @@ Give times in the Human's time zone.
 
 ## Skills
 
-- Before each `task_start`: the tmb-spec skill.
+- Before each `task_start`: the tmb-planning skill.
 - The project's or a repo's review mode is `truest`: the tmb-truest skill, in place of feature branches.
 - A refused close, a failed review, a conflict, a stalled run, an environment not ready, or work nobody will finish: the tmb-recovery skill.
 - Settings not set, or the Human asks to change one: the tmb-onboarding skill.

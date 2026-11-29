@@ -33,7 +33,7 @@ One engine rule at a time, called directly. They run with `bun test` on every pu
 | [adapters/claude-code/role-files.test.ts](adapters/claude-code/role-files.test.ts) | The worker's Claude Code agent file asks for worktree isolation where the project is a git work tree; the reviewer's never does. |
 | [engine/permissions.test.ts](engine/permissions.test.ts) | The permission table: what every role may read, each shipped role's defaults, the Human's fixed steps, the record commands the command line keeps, a role tmb does not ship, and the refusal's words; a project's grants and revokes, who made each, the list that marks them, and the changes refused: a fixed step, reading, the Human's own actions, an unknown action. |
 | [adapters/claude-code/skill-files.test.ts](adapters/claude-code/skill-files.test.ts) | init writes each of tmb's skills to the project's `.claude/skills/<name>/SKILL.md`, marked as tmb's; it never touches a skill file tmb did not write, removes its own for a skill this version no longer has, doctor names each one that differs, and `tmb remove` deletes only tmb's. |
-| [engine/skills.test.ts](engine/skills.test.ts) | Every file in `skills/` is a listed skill named `tmb-…` with a one-line description, and every skill the planner's role or a skill names exists. |
+| [engine/skills.test.ts](engine/skills.test.ts) | Every file in `prompts/skills/` is a listed skill named `tmb-…` with a one-line description, and every skill the planner's role or a skill names exists. |
 | [adapters/claude-code/usage.test.ts](adapters/claude-code/usage.test.ts) | A Claude Code transcript gives tokens per model, each message counted once; an unreadable one gives no cost. |
 
 ## Code graph

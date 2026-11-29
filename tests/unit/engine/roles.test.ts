@@ -34,11 +34,11 @@ describe("subagent roles", () => {
     expect(role("reviewer").capabilities).not.toContain("edit-files");
   });
 
-  test("each role uses only known capabilities, and has its one-line description and its prompt from its folder in roles/, then the rules", () => {
+  test("each role uses only known capabilities, and has its one-line description and its prompt from its folder in prompts/roles/, then the rules", () => {
     for (const entry of SUBAGENT_ROLES) {
       for (const capability of entry.capabilities) expect(CAPABILITIES as readonly string[]).toContain(capability);
       expect(entry.description).not.toContain("\n");
-      const file = parsePromptFile(entry.name, readFileSync(path.join(ROOT, "roles", entry.name, "ROLE.md"), "utf8"), { name: entry.name, description: true });
+      const file = parsePromptFile(entry.name, readFileSync(path.join(ROOT, "prompts", "roles", entry.name, "ROLE.md"), "utf8"), { name: entry.name, description: true });
       expect(entry.description).toBe(file.description!);
       expect(entry.prompt).toBe(withRules(file.body));
       expect(entry.prompt).toStartWith(file.body.trimEnd());

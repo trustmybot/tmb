@@ -1,9 +1,9 @@
 // Prompt cases: runs each skill's cases (tests/prompts/<skill>.ts) in a fresh prepared project with a
 // real Claude Code session, and prints one PASS or FAIL line per case.
-//   bun run test:prompts                       every case of every skill
-//   bun run test:prompts tmb-spec              one skill's cases
-//   bun run test:prompts tmb-spec/load-2       one case: load-<n>, skip-<n> or function
-//   bun run test:prompts --baseline tmb-spec   also run each function case with the skill off
+//   bun run test:prompts                           every case of every skill
+//   bun run test:prompts tmb-planning              one skill's cases
+//   bun run test:prompts tmb-planning/load-2       one case: load-<n>, skip-<n> or function
+//   bun run test:prompts --baseline tmb-planning   also run each function case with the skill off
 // TMB_BIN               the tmb to set up with (default: tmb on PATH)
 // TMB_AGENT_MODEL       the model claude runs (default: haiku)
 // TMB_PROMPT_MAX_TURNS  the turns a triggering case may take before it is cut off (default: 8)
@@ -22,11 +22,11 @@ import type { Setup, SkillCases, ToolCall, Verdict } from "./cases.ts";
 import codeGraphKnowledge from "./tmb-code-graph-knowledge.ts";
 import feedback from "./tmb-feedback.ts";
 import onboarding from "./tmb-onboarding.ts";
+import planning from "./tmb-planning.ts";
 import recovery from "./tmb-recovery.ts";
-import spec from "./tmb-spec.ts";
 import truest from "./tmb-truest.ts";
 
-const SKILLS: SkillCases[] = [codeGraphKnowledge, feedback, onboarding, recovery, spec, truest];
+const SKILLS: SkillCases[] = [codeGraphKnowledge, feedback, onboarding, planning, recovery, truest];
 const FIXTURE = path.join(import.meta.dir, "../agent-run/fixtures/shop");
 const BASE = "main";
 const CHECK = "bun test";

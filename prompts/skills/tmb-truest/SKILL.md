@@ -7,7 +7,7 @@ description: For tmb's planner: when the project's or a repo's review mode is tr
 
 In truest mode every task gets its own review and its own pull request, and there are no feature branches: each task is cut from the base branch.
 
-1. **Start the task.** Write the spec with the tmb-spec skill and start it with `task_start`, naming no feature branch. Start the worker with the brief's `task_id=<id>` line at the head of its prompt.
+1. **Start the task.** Write the spec with the tmb-planning skill and start it with `task_start`, naming no feature branch. Start the worker with the brief's `task_id=<id>` line at the head of its prompt.
 2. **The worker closes it.** Once `task_close` passes, the task waits in review at its commit; nothing is folded or pushed.
 3. **Start the reviewer** with the brief's `review_task=<id>` line at the head of its prompt. It records its verdict with `task_review`.
 4. **On a fail,** the task reopens in the same worktree. Start a worker on it again with the blocking findings in its prompt; it closes the task again, and you go back to step 3.

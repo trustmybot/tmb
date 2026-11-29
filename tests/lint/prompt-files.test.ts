@@ -1,6 +1,7 @@
-// One loader: every file in roles/, skills/ and rules/ is loaded by src/engine/team/prompt-files.ts,
-// and no other file under src/ imports from those folders. Each prompt is a folder named for it, with
-// its main file (ROLE.md, SKILL.md, RULE.md) and any reference files beside it.
+// One loader: every file in prompts/roles/, prompts/skills/ and prompts/rules/ is loaded by
+// src/engine/team/prompt-files.ts, and no other file under src/ imports from those folders. Each prompt
+// is a folder named for it, with its main file (ROLE.md, SKILL.md, RULE.md) and any reference files
+// beside it.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -10,10 +11,10 @@ import { LOADED_FILES } from "../../src/engine/index.ts";
 setDefaultTimeout(30_000);
 
 const ROOT = path.resolve(import.meta.dir, "../..");
-const FOLDERS = ["roles", "skills", "rules"];
+const FOLDERS = ["prompts/roles", "prompts/skills", "prompts/rules"];
 const LOADER = "src/engine/team/prompt-files.ts";
-const MAIN_FILE: Record<string, string> = { roles: "ROLE.md", skills: "SKILL.md", rules: "RULE.md" };
-const IMPORTS_PROMPT_FILE = /from\s+["'](?:\.\.\/)+(?:roles|skills|rules)\//;
+const MAIN_FILE: Record<string, string> = { "prompts/roles": "ROLE.md", "prompts/skills": "SKILL.md", "prompts/rules": "RULE.md" };
+const IMPORTS_PROMPT_FILE = /from\s+["'](?:\.\.\/)+prompts\/(?:roles|skills|rules)\//;
 
 function filesUnder(dir: string): string[] {
   return readdirSync(path.join(ROOT, dir), { recursive: true, withFileTypes: true })
@@ -22,11 +23,11 @@ function filesUnder(dir: string): string[] {
 }
 
 describe("prompt files have one loader", () => {
-  test("every file in roles/, skills/ and rules/ is one the loader loads, and it loads no other", () => {
+  test("every file in prompts/roles/, prompts/skills/ and prompts/rules/ is one the loader loads, and it loads no other", () => {
     expect([...LOADED_FILES].sort()).toEqual(FOLDERS.flatMap(filesUnder).sort());
   });
 
-  test("each of roles/, skills/ and rules/ holds only folders, and each folder holds its main file", () => {
+  test("each of prompts/roles/, prompts/skills/ and prompts/rules/ holds only folders, and each folder holds its main file", () => {
     for (const folder of FOLDERS) {
       const entries = readdirSync(path.join(ROOT, folder), { withFileTypes: true });
       expect(entries.length).toBeGreaterThan(0);
@@ -36,7 +37,7 @@ describe("prompt files have one loader", () => {
     }
   });
 
-  test("no file under src/ but the loader imports from roles/, skills/ or rules/", () => {
+  test("no file under src/ but the loader imports from prompts/roles/, prompts/skills/ or prompts/rules/", () => {
     const importers = filesUnder("src").filter((file) => /\.tsx?$/.test(file) && IMPORTS_PROMPT_FILE.test(readFileSync(path.join(ROOT, file), "utf8")));
     expect(importers).toEqual([LOADER]);
   });

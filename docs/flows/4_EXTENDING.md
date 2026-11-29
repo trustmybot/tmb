@@ -41,7 +41,7 @@ flowchart LR
     L --> P["The skill carries the procedure"]
 ```
 
-- **Example 1.** The planner is about to start a task. It loads the spec skill.
+- **Example 1.** The planner is about to start a task. It loads the planning skill.
 - **Example 2.** A check fails at a task's close. The planner loads the recovery skill.
 - **Edge case.** No trigger fires. The role works from its prompt alone.
 

@@ -26,7 +26,7 @@ flowchart TD
 Each alone falls short. With tools and no skill, the agent has access but does not know what to do next, so two runs of the same job differ. With a skill and no tool, the agent is asked to change state by hand, and nothing checks or records the change.
 
 - **Example 1.** `feature_update` merges the base branch in and, on a conflict, changes nothing and names the files. It cannot tell whether the conflict is settled in a task or raised to the Human: the recovery skill does.
-- **Example 2.** The spec skill says a spec holds what to change, the files and the success criteria. It cannot cut the task's branch or refuse a missing field: `task_start` does.
+- **Example 2.** The planning skill says a spec holds what to change, the files and the success criteria. It cannot cut the task's branch or refuse a missing field: `task_start` does.
 - **Edge case.** A skill's job needs no state: it writes text in a wanted shape. It needs no tool, and this page does not apply to it.
 
 ## 2. A need goes to a tool, a skill, or both
@@ -42,7 +42,7 @@ Each alone falls short. With tools and no skill, the agent has access but does n
 
 The guide names two ways in. Start from the problem ("the planner must scope a task") and the skill arranges the right calls in the right order. Start from the tools ("the role has the code graph tools") and the skill teaches their good use. Most skills lean one way [Anthropic-Skills].
 
-- **Example 1.** Problem first: the spec skill. The goal is a task with a sound spec; the skill walks from `graph_scope` to `task_start`.
+- **Example 1.** Problem first: the planning skill. The goal is a task with a sound spec; the skill walks from `graph_scope` to `task_start`.
 - **Example 2.** Tool first: the code graph knowledge skill. The planner already has the area and concept tools; the skill says when an area is worth writing.
 - **Edge case 1.** A skill's steps have no judgment left between them. It is a tool waiting to be written: file it, and the skill shrinks to the one call.
 - **Edge case 2.** A tool needs a judgment before it can run, such as the Human's choice. The tool stays simple and the skill holds the wait: the code graph knowledge skill proposes the project's areas to the Human and writes only the ones they keep with `graph_area_upsert`.
@@ -63,7 +63,7 @@ The guide names two ways in. Start from the problem ("the planner must scope a t
 A tool's description, its field descriptions and its refusal messages are prompt text too: the model picks a tool from its description and acts on a refusal from its message. They are written with the care of a prompt body (rule 11 in [`PROMPT_ENGINEERING.md`](PROMPT_ENGINEERING.md#core-rules), G15 in [`JUDGMENT_LAYER.md`](JUDGMENT_LAYER.md#criteria)).
 
 - **Example 1.** A close refused on a conflict undoes its rebase and names the files and how to settle them. The recovery skill's row for it only says who settles it and that the close is called again.
-- **Example 2.** `task_start` answers with the open tasks that share a file. The spec skill says what that answer is for: "as information: git settles an overlap at the fold."
+- **Example 2.** `task_start` answers with the open tasks that share a file. The planning skill says what that answer is for: "as information: git settles an overlap at the fold."
 - **Edge case.** A refusal message is vague, so a skill grows a paragraph that explains it. Fix the message, then cut the paragraph.
 
 ## 4. Five patterns for a skill over tools
@@ -110,7 +110,7 @@ A tool's description, its field descriptions and its refusal messages are prompt
 | The agent needs no reminder of the next step | Run the task and note each time it must be redirected |
 | The same request gives the same shape of result | Run it three to five times and compare |
 
-- **Example 1.** With the spec skill off, the planner starts a task and is refused for a missing field, then tries again. With it on, the first `task_start` passes: one failed call fewer.
+- **Example 1.** With the planning skill off, the planner starts a task and is refused for a missing field, then tries again. With it on, the first `task_start` passes: one failed call fewer.
 - **Example 2.** The recovery skill is run on a refused close three times. Each run must end in the same next step for the same cause.
 - **Edge case.** The count of calls rises with the skill, and the result is better. Judge the result first: fewer calls is a target only for the same result.
 

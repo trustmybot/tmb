@@ -13,13 +13,13 @@ The rules for moving tmb doctrine out of prompts and into code: the layers, what
 | 3 | **Role file** | The tool list in each role file, written by the host's adapter from what the role may do. | The host withholds the listed tools at spawn. Claude Code does. |
 | 4 | **Schema constraints** | `CHECK`, `UNIQUE`, `NOT NULL`, FK on the trajectory DB. | Rejects malformed writes at the storage layer, including raw-SQL bypasses of MCP handlers. |
 | 5 | **Skill `paths:`** | Skill auto-loads when matching files are in the active context. | Soft — reduces prompt noise; the model can still ignore loaded content. tmb's own skills set no `paths:`; each loads on its description. |
-| 6 | **Prompts** | The role prompts in `roles/`, skill prose: the judgment layer. | None — accept the compliance ceiling. |
+| 6 | **Prompts** | The role prompts in `prompts/roles/`, skill prose: the judgment layer. | None — accept the compliance ceiling. |
 
 **Doctrine: prefer the hardest layer that fits.** Layer 6 is the fallback, not the default. Move a constraint to a harder layer as soon as the softer layer it sits in fails to enforce it.
 
 The layers stack: a rule a prompt states should also be caught by a harder layer, so a dropped prompt line fails loudly (a block, a rejection) instead of silently. Layers 1 and 4 and git's pre-push hook hold in every host configuration; the rest of layer 2 depends on the host firing tmb's hooks.
 
-Source of truth for each layer's implementation: the gate's rules in `src/engine/gates/decide.ts` and `src/engine/gates/push-gate.ts` (each host's hooks are wired under `src/adapters/`), tools under `src/engine/tools/handlers/`, role files from `roles/` and `src/engine/team/roles.ts`, constraints in `src/engine/record/schema.ts`, tmb's settings in [`CONFIG.md`](../architecture/CONFIG.md).
+Source of truth for each layer's implementation: the gate's rules in `src/engine/gates/decide.ts` and `src/engine/gates/push-gate.ts` (each host's hooks are wired under `src/adapters/`), tools under `src/engine/tools/handlers/`, role files from `prompts/roles/` and `src/engine/team/roles.ts`, constraints in `src/engine/record/schema.ts`, tmb's settings in [`CONFIG.md`](../architecture/CONFIG.md).
 
 ## What stays in layer 6
 
@@ -166,7 +166,7 @@ Claude Code's prompt cache matches from the start of the assembled prompt and st
 
 | Zone | Content | Stability |
 |------|---------|-----------|
-| **A — stable identity** | The planner's role (`roles/planner/ROLE.md`), tool descriptions, fixed across all sessions and users | Stable |
+| **A — stable identity** | The planner's role (`prompts/roles/planner/ROLE.md`), tool descriptions, fixed across all sessions and users | Stable |
 | **B — semi-stable bodies** | Skill bodies, which change only on tmb updates | Semi-stable |
 | **C — volatile hook tails** | Hook-injected context (counts, banners, branch, last commits), which changes every session or turn | Volatile |
 

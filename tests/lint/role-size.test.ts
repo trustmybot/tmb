@@ -28,26 +28,26 @@ describe("role size", () => {
   ];
 
   test("the check sees every role", () => {
-    const folders = readdirSync(path.join(ROOT, "roles"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+    const folders = readdirSync(path.join(ROOT, "prompts", "roles"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
     expect(folders).toEqual(expect.arrayContaining(["planner", "reviewer", "worker"]));
     expect(roles.map(([name]) => name)).toEqual(expect.arrayContaining(["planner", "reviewer", "worker"]));
   });
 
   test(`every role, with the rules, is at most ${ROLE_BUDGET} characters`, () => {
-    const over = roles.filter(([, text]) => text.length > ROLE_BUDGET).map(([name, text]) => `roles/${name}: ${text.length} characters`);
+    const over = roles.filter(([, text]) => text.length > ROLE_BUDGET).map(([name, text]) => `prompts/roles/${name}: ${text.length} characters`);
     expect(over).toEqual([]);
   });
 
   test(`every skill's SKILL.md is at most ${SKILL_LINES_MAX} lines`, () => {
     expect(SKILLS.length).toBeGreaterThan(0);
-    const over = SKILLS.map((skill) => ({ file: `skills/${skill.name}/SKILL.md`, lines: lineCount(readFileSync(path.join(ROOT, "skills", skill.name, "SKILL.md"), "utf8")) }))
+    const over = SKILLS.map((skill) => ({ file: `prompts/skills/${skill.name}/SKILL.md`, lines: lineCount(readFileSync(path.join(ROOT, "prompts", "skills", skill.name, "SKILL.md"), "utf8")) }))
       .filter((skill) => skill.lines > SKILL_LINES_MAX)
       .map((skill) => `${skill.file}: ${skill.lines} lines`);
     expect(over).toEqual([]);
   });
 
   test(`all rule files together are under ${RULES_LINES_MAX} lines`, () => {
-    const files = readdirSync(path.join(ROOT, "rules"), { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
+    const files = readdirSync(path.join(ROOT, "prompts", "rules"), { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
     expect(files.length).toBeGreaterThan(0);
     const lines = files.reduce((sum, entry) => sum + lineCount(readFileSync(path.join(entry.parentPath, entry.name), "utf8")), 0);
     expect(lines).toBeLessThan(RULES_LINES_MAX);
