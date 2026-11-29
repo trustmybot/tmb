@@ -2,5 +2,6 @@
 export { type Git, gitFailure, runGit, SYSTEM_GIT } from "./git.ts";
 export { githubRepoOf, parseRemoteUrl, requiresStatusCheck, setCommitStatus } from "./github.ts";
 export { isId, newId } from "./ids.ts";
+export { PROJECT_DIR_NAME } from "./project-dir.ts";
 export { type Channel, channelOf, namingProgram, type Program, programStateDir, runningName, runningProgram, upgradeAdvice } from "./program.ts";
 export { version } from "./version.ts";

@@ -3,17 +3,13 @@
 // tip, each in a layer of its own brought forward the same way (trustmybot/tmb#182). Bringing a
 // layer forward reparses only the files whose content changed; anything else is a rebuild of it.
 import type { Database } from "bun:sqlite";
-import { detectBaseBranch } from "../workspace/base-branch.ts";
+import { detectBaseBranch } from "./base-branch.ts";
 import { CLOSED, MERGED, OPEN } from "../tools/handlers/common.ts";
 import { HandlerError } from "../tools/errors.ts";
-import { inGitWorkTree, type Repo, repoOfRow, resolveRepo, scanRepos } from "../workspace/repos.ts";
-import { graphLinksOf, readSettings } from "../workspace/settings.ts";
+import { inGitWorkTree, type Repo, repoOfRow, resolveRepo, scanRepos } from "./repos.ts";
+import { graphLinksOf, readSettings } from "./settings.ts";
 import type { Feature, Store } from "../record/index.ts";
-import { buildLayer, type BuildStats, EXTRACTOR_VERSION, stillBuiltWith } from "./build.ts";
-import { BASE_LAYER, dropLayer, featureLayer, type LayerRow, layerRow, openGraphDb, taskLayer } from "./db.ts";
-import { baseCommit, resolveCommit } from "./git-source.ts";
-import { layerNotRead } from "./not-read.ts";
-import { LANGUAGE_TOOL, type LinkWay } from "./ways.ts";
+import { BASE_LAYER, baseCommit, buildLayer, type BuildStats, dropLayer, EXTRACTOR_VERSION, featureLayer, LANGUAGE_TOOL, layerNotRead, type LayerRow, layerRow, type LinkWay, openGraphDb, resolveCommit, stillBuiltWith, taskLayer } from "../graph/index.ts";
 
 /** What a read was answered from, and whether it had to bring the graph forward first. */
 export type Freshness = {

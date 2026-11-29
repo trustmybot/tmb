@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Database } from "bun:sqlite";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
-import { compilerCalls } from "../../src/engine/graph/languages/typescript/links.ts";
+import { compilerCalls } from "./typescript_links.ts";
 import { withGraph } from "./graph.ts";
 import { pythonReference, referenceCounts } from "./python.ts";
 

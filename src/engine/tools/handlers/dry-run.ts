@@ -4,8 +4,8 @@
 import { existsSync, lstatSync, rmSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { CHECK_TIMEOUT_MS, runCheck } from "../../gates/index.ts";
-import { gitFailure, newId, runGit } from "../../platform/index.ts";
-import { PROJECT_DIR_NAME, readSettings, repoChecks, resolveRepo, SharedFolders, sharedFoldersOf } from "../../workspace/index.ts";
+import { gitFailure, newId, PROJECT_DIR_NAME, runGit } from "../../platform/index.ts";
+import { readSettings, repoChecks, resolveRepo, SharedFolders, sharedFoldersOf } from "../../workspace/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";

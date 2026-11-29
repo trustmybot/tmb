@@ -1,6 +1,6 @@
 // The benchmark's measure of a TypeScript and JavaScript repo (trustmybot/tmb#244): each way's graph
 // against the TypeScript compiler, which is the reference for functions and for links. The checks
-// are the graph's own: coverage.ts lists the compiler's functions, links.ts judges a link and each
+// are the graph's own: coverage.ts lists the compiler's functions, typescript_links.ts judges a link and each
 // call state; this file hands it every link, in the same file or across files, and counts.
 import type { Database } from "bun:sqlite";
 import ts from "typescript5";
@@ -9,7 +9,7 @@ import { BASE_LAYER } from "../../src/engine/graph/db.ts";
 import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { isBodilessMethod } from "../../src/engine/graph/languages/typescript/compiler.ts";
 import { compilerFunctions, coveredLanguage } from "../../src/engine/graph/languages/typescript/coverage.ts";
-import { checkLayer, type CompilerCall, type CompilerLookup, compilerProgram, commitTexts, type GraphLink, graphLinks, judge } from "../../src/engine/graph/languages/typescript/links.ts";
+import { checkLayer, type CompilerCall, type CompilerLookup, compilerProgram, commitTexts, type GraphLink, graphLinks, judge } from "./typescript_links.ts";
 import { graphFunctionLines, languageTexts, parsedFiles, withGraph } from "./graph.ts";
 import { callsAccountedFor, functionsFound, type GraphCall, linksFoundByReference, linksFoundByState, type ReferenceCall, type Way, type WayScores } from "./score.ts";
 

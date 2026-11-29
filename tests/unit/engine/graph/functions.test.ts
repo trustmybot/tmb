@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { extractFile } from "../../../../src/engine/graph/extract.ts";
-import { indexProject, openView } from "../../../../src/engine/graph/fresh.ts";
+import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { loadParsers, type Parsers } from "../../../../src/engine/graph/loader.ts";
 import { find, lookupSymbol } from "../../../../src/engine/graph/lookups.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";

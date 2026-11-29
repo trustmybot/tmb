@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { formatCard } from "../../../../src/cli/commands/graph.ts";
 import { GRAPH_SCHEMA_VERSION, openGraphDb } from "../../../../src/engine/graph/db.ts";
-import { indexProject, openView } from "../../../../src/engine/graph/fresh.ts";
+import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { BUILTINS_FILE, builtinsText, pythonBuiltins } from "../../../../src/engine/graph/languages/python/builtins.gen.ts";
 import { BUILTINS_PYTHON_VERSION } from "../../../../src/engine/graph/languages/python/builtins.ts";
 import { GLOBALS_FILE, globalsText } from "../../../../src/engine/graph/languages/typescript/globals.gen.ts";

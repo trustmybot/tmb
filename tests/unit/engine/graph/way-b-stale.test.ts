@@ -23,7 +23,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Database } from "bun:sqlite";
 import { BASE_LAYER, GRAPH_SCHEMA_VERSION, graphDbPath, layerRow, openGraphDb } from "../../../../src/engine/graph/db.ts";
-import { type GraphView, openView } from "../../../../src/engine/graph/fresh.ts";
+import { type GraphView, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { PYRIGHT_PIN } from "../../../../src/engine/graph/languages/python/tool.ts";

@@ -1,9 +1,9 @@
 // Where a project's record lives: one database file inside the project's folder.
 import { mkdirSync, statSync } from "node:fs";
 import path from "node:path";
+import { PROJECT_DIR_NAME } from "../platform/index.ts";
 import { type OpenResult, openStore, peekOpenTask } from "../record/index.ts";
 
-export const PROJECT_DIR_NAME = ".tmb";
 const DB_FILE_NAME = "trajectory.db";
 
 export function projectDbPath(projectDir: string): string {

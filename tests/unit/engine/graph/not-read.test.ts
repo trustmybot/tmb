@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { GRAPH_SCHEMA_VERSION, openGraphDb } from "../../../../src/engine/graph/db.ts";
 import { fileLanguages, leftOutRule } from "../../../../src/engine/graph/extract.ts";
-import { indexProject, openView } from "../../../../src/engine/graph/fresh.ts";
+import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { unreadLanguage, unreadLanguageOf } from "../../../../src/engine/graph/languages/unread.ts";
 import { notReadLines, notReadSummary } from "../../../../src/engine/graph/not-read.ts";
 import { graphFind, graphScope, graphSymbol } from "../../../../src/engine/tools/handlers/graph.ts";

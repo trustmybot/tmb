@@ -2,6 +2,26 @@
   "$schema": "https://raw.githubusercontent.com/sverweij/dependency-cruiser/main/src/schema/configuration.schema.json",
   "forbidden": [
     {
+      "name": "no-circular",
+      "comment": "No import cycles in src/, dynamic imports included: imports point one way. Named exceptions, cycles not yet broken, each its own later task: (1) tools/handlers: truest.ts <-> tasks.ts, truest.ts <-> reviews.ts, features.ts <-> pull-request-state.ts, and features.ts -> pull-request-state.ts -> reviews.ts -> truest.ts -> features.ts; (2) cli: builds.ts <-> updater.ts; (3) any cycle through workspace/fresh.ts, which imports tools/handlers/common.ts, which imports team/index.ts, which imports workspace/index.ts back.",
+      "severity": "error",
+      "from": {
+        "path": "^src/",
+        "pathNot": [
+          "^src/engine/tools/handlers/(truest|tasks|reviews|features|pull-request-state)\\.ts$",
+          "^src/cli/(builds|updater)\\.ts$"
+        ]
+      },
+      "to": {
+        "circular": true,
+        "viaOnly": {
+          "pathNot": [
+            "^src/engine/workspace/fresh\\.ts$"
+          ]
+        }
+      }
+    },
+    {
       "name": "engine-depends-on-no-component",
       "comment": "Dependencies point one way: cli, dashboard, adapters and syncer may use the engine; the engine uses none of them.",
       "severity": "error",
@@ -61,12 +81,10 @@
           "^src/engine/gates/permissions\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
+          "^src/engine/workspace/fresh\\.ts$",
           "^src/engine/workspace/repos\\.ts$",
           "^src/engine/workspace/settings\\.ts$",
-          "^src/engine/graph/db\\.ts$",
-          "^src/engine/graph/fresh\\.ts$",
           "^src/engine/session/onboard-questions\\.ts$",
-          "^src/engine/tools/handlers/graph\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
         ]
@@ -90,12 +108,10 @@
           "^src/engine/gates/permissions\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
+          "^src/engine/workspace/fresh\\.ts$",
           "^src/engine/workspace/repos\\.ts$",
           "^src/engine/workspace/settings\\.ts$",
-          "^src/engine/graph/db\\.ts$",
-          "^src/engine/graph/fresh\\.ts$",
           "^src/engine/session/onboard-questions\\.ts$",
-          "^src/engine/tools/handlers/graph\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
         ]
@@ -115,12 +131,10 @@
           "^src/engine/gates/permissions\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
+          "^src/engine/workspace/fresh\\.ts$",
           "^src/engine/workspace/repos\\.ts$",
           "^src/engine/workspace/settings\\.ts$",
-          "^src/engine/graph/db\\.ts$",
-          "^src/engine/graph/fresh\\.ts$",
           "^src/engine/session/onboard-questions\\.ts$",
-          "^src/engine/tools/handlers/graph\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
         ]
@@ -140,12 +154,10 @@
           "^src/engine/gates/permissions\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
+          "^src/engine/workspace/fresh\\.ts$",
           "^src/engine/workspace/repos\\.ts$",
           "^src/engine/workspace/settings\\.ts$",
-          "^src/engine/graph/db\\.ts$",
-          "^src/engine/graph/fresh\\.ts$",
           "^src/engine/session/onboard-questions\\.ts$",
-          "^src/engine/tools/handlers/graph\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
         ]
@@ -165,12 +177,10 @@
           "^src/engine/gates/permissions\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
+          "^src/engine/workspace/fresh\\.ts$",
           "^src/engine/workspace/repos\\.ts$",
           "^src/engine/workspace/settings\\.ts$",
-          "^src/engine/graph/db\\.ts$",
-          "^src/engine/graph/fresh\\.ts$",
           "^src/engine/session/onboard-questions\\.ts$",
-          "^src/engine/tools/handlers/graph\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
         ]
@@ -190,12 +200,10 @@
           "^src/engine/gates/permissions\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
+          "^src/engine/workspace/fresh\\.ts$",
           "^src/engine/workspace/repos\\.ts$",
           "^src/engine/workspace/settings\\.ts$",
-          "^src/engine/graph/db\\.ts$",
-          "^src/engine/graph/fresh\\.ts$",
           "^src/engine/session/onboard-questions\\.ts$",
-          "^src/engine/tools/handlers/graph\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
         ]
@@ -277,6 +285,23 @@
       }
     },
     {
+      "name": "engine-exception-workspace-fresh",
+      "comment": "Named exception to the one-door and one-way rules: workspace/fresh.ts -> tools/handlers/common.ts; workspace/fresh.ts -> tools/errors.ts. Why: keeping the graph fresh reads feature states from handler code (OPEN, MERGED, CLOSED) and throws the tools' HandlerError. Each pair gets its own later task; otherwise this file keeps both rules.",
+      "severity": "error",
+      "from": {
+        "path": "^src/engine/workspace/fresh\\.ts$"
+      },
+      "to": {
+        "path": "^src/engine/",
+        "pathNot": [
+          "^src/engine/workspace/",
+          "^src/engine/(record|graph|feedback|platform|linguist)/index\\.ts$",
+          "^src/engine/tools/handlers/common\\.ts$",
+          "^src/engine/tools/errors\\.ts$"
+        ]
+      }
+    },
+    {
       "name": "engine-exception-workspace-repos",
       "comment": "Named exception to the one-door and one-way rules: workspace/repos.ts -> tools/errors.ts. Why: repos throws the tools' HandlerError for an unknown repo. Each pair gets its own later task; otherwise this file keeps both rules.",
       "severity": "error",
@@ -309,42 +334,6 @@
       }
     },
     {
-      "name": "engine-exception-graph-db",
-      "comment": "Named exception to the one-door and one-way rules: graph/db.ts -> workspace/project.ts. Why: the graph database lives in the project's folder (PROJECT_DIR_NAME). Each pair gets its own later task; otherwise this file keeps both rules.",
-      "severity": "error",
-      "from": {
-        "path": "^src/engine/graph/db\\.ts$"
-      },
-      "to": {
-        "path": "^src/engine/",
-        "pathNot": [
-          "^src/engine/graph/",
-          "^src/engine/(record|feedback|platform|linguist)/index\\.ts$",
-          "^src/engine/workspace/project\\.ts$"
-        ]
-      }
-    },
-    {
-      "name": "engine-exception-graph-fresh",
-      "comment": "Named exception to the one-door and one-way rules: graph/fresh.ts -> workspace/base-branch.ts; graph/fresh.ts -> workspace/repos.ts; graph/fresh.ts -> workspace/settings.ts; graph/fresh.ts -> tools/handlers/common.ts; graph/fresh.ts -> tools/errors.ts. Why: keeping the graph fresh reads the workspace's repos, base branch and settings, feature states from handler code (OPEN, MERGED, CLOSED) and throws HandlerError. Each pair gets its own later task; otherwise this file keeps both rules.",
-      "severity": "error",
-      "from": {
-        "path": "^src/engine/graph/fresh\\.ts$"
-      },
-      "to": {
-        "path": "^src/engine/",
-        "pathNot": [
-          "^src/engine/graph/",
-          "^src/engine/(record|feedback|platform|linguist)/index\\.ts$",
-          "^src/engine/workspace/base-branch\\.ts$",
-          "^src/engine/workspace/repos\\.ts$",
-          "^src/engine/workspace/settings\\.ts$",
-          "^src/engine/tools/handlers/common\\.ts$",
-          "^src/engine/tools/errors\\.ts$"
-        ]
-      }
-    },
-    {
       "name": "engine-exception-session-onboard-questions",
       "comment": "Named exception to the one-door rule: session/onboard-questions.ts -> gates/push-gate.ts. Why: onboarding names the git hooks of other tools (foreignHooks). The target imports upward, so its folder's index.ts leaves it out. Each pair gets its own later task; otherwise this file keeps both rules.",
       "severity": "error",
@@ -357,22 +346,6 @@
           "^src/engine/session/",
           "^src/engine/(gates|team|workspace|record|graph|feedback|platform|linguist)/index\\.ts$",
           "^src/engine/gates/push-gate\\.ts$"
-        ]
-      }
-    },
-    {
-      "name": "engine-exception-tools-handlers-graph",
-      "comment": "Named exception to the one-door rule: tools/handlers/graph.ts -> graph/fresh.ts. Why: the graph tools open a fresh view of the code graph (openView, Freshness, GraphView, ViewTarget). The target imports upward, so its folder's index.ts leaves it out. Each pair gets its own later task; otherwise this file keeps both rules.",
-      "severity": "error",
-      "from": {
-        "path": "^src/engine/tools/handlers/graph\\.ts$"
-      },
-      "to": {
-        "path": "^src/engine/",
-        "pathNot": [
-          "^src/engine/tools/",
-          "^src/engine/(gates|session|team|workspace|record|graph|feedback|platform|linguist)/index\\.ts$",
-          "^src/engine/graph/fresh\\.ts$"
         ]
       }
     },

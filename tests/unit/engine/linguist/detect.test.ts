@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileLanguages, languageOf, moduleOfLanguages } from "../../../../src/engine/graph/extract.ts";
 import { LANGUAGES } from "../../../../src/engine/graph/languages/registry.ts";
-import { indexProject, openView } from "../../../../src/engine/graph/fresh.ts";
+import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
 import { GitAttributes } from "../../../../src/engine/linguist/gitattributes.ts";
 import { interpreterOf, Linguist, LINGUIST_RELEASE } from "../../../../src/engine/linguist/index.ts";

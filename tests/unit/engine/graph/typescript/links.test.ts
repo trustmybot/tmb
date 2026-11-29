@@ -11,7 +11,7 @@ import { buildLayer } from "../../../../../src/engine/graph/build.ts";
 import { BUILT_IN, LANGUAGE_TOOL, type LinkWay } from "../../../../../src/engine/graph/ways.ts";
 import { openGraphDb } from "../../../../../src/engine/graph/db.ts";
 import { resolveCommit } from "../../../../../src/engine/graph/git-source.ts";
-import { type CallReport, checkLayer, checkLinks, checkRepo, commitTexts, compilerCalls, compilerLookup, compilerProgram, type GraphLink, graphLinks, judge, type LinkReport } from "../../../../../src/engine/graph/languages/typescript/links.ts";
+import { type CallReport, checkLayer, checkLinks, checkRepo, commitTexts, compilerCalls, compilerLookup, compilerProgram, type GraphLink, graphLinks, judge, type LinkReport } from "../../../../benchmark/typescript_links.ts";
 import { installPinnedTools } from "../../../../lib/pinned-tools.ts";
 import { REPO_ROOT } from "../../../../lib/paths.ts";
 import { gitRepo } from "../../../../lib/project.ts";

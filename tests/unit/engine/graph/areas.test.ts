@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { areasOf, globMatcher, TESTS_AREA } from "../../../../src/engine/graph/areas.ts";
-import { indexProject, openView } from "../../../../src/engine/graph/fresh.ts";
+import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { graphAreaRemove, graphAreas, graphAreaUpsert, graphFind, graphScope, graphSymbol } from "../../../../src/engine/tools/handlers/graph.ts";
 import { HandlerError } from "../../../../src/engine/tools/errors.ts";
 import { OPERATIONS } from "../../../../src/engine/tools/handlers/index.ts";

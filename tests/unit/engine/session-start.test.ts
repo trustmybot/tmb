@@ -16,7 +16,7 @@ import {
   writeSetting,
 } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
-import { indexProject } from "../../../src/engine/graph/fresh.ts";
+import { indexProject } from "../../../src/engine/workspace/fresh.ts";
 import { graphAreaUpsert } from "../../../src/engine/tools/handlers/graph.ts";
 import { git } from "../../lib/git.ts";
 

@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { indexProject, openView } from "../../../../src/engine/graph/fresh.ts";
+import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { LANGUAGES } from "../../../../src/engine/graph/languages/registry.ts";
 import { lookupSymbol } from "../../../../src/engine/graph/lookups.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
@@ -71,7 +71,7 @@ describe("the registry", () => {
     store.close();
     // A process of its own, so no other test's parse has loaded a grammar first.
     const script = `
-      import { indexProject } from ${JSON.stringify(path.join(SRC, "engine/graph/fresh.ts"))};
+      import { indexProject } from ${JSON.stringify(path.join(SRC, "engine/workspace/fresh.ts"))};
       import { loadedGrammars } from ${JSON.stringify(path.join(SRC, "engine/graph/loader.ts"))};
       import { openProjectStore } from ${JSON.stringify(path.join(SRC, "engine/index.ts"))};
       const opened = openProjectStore(process.env.TMB_PROBE_PROJECT, { create: false });
