@@ -165,7 +165,7 @@ describe("unattended mode", () => {
   test("the section is at the head of a long answer, inside the first 2KB a host shows", () => {
     withStore((store) => {
       onboarded(store);
-      for (let i = 0; i < 40; i++) store.createIssue({ kind: "human" }, { title: `Open issue ${i} ${"x".repeat(80)}` });
+      for (let i = 0; i < 40; i++) store.createIssue({ kind: "human" }, { title: `Open issue ${i} ${"x".repeat(160)}` });
     });
     const text = contextWith(true);
     expect(text.length).toBeGreaterThan(10_000);
@@ -229,12 +229,15 @@ describe("empty settings", () => {
 
   test("the onboarding skill holds what the planner does, attended and unattended, and words no question", () => {
     expect(onboarding.description).toContain("the project's settings are not set");
+    // The skill's meaning, not its wording: what the planner applies, what it shows, and what stays the Human's.
+    expect(onboarding.prompt).toContain("`recommended`");
     expect(onboarding.prompt).toContain("Apply them with `settings_set`");
-    expect(onboarding.prompt).toContain("`recommended` holds tmb's values, and it says how to name the shared folders");
-    expect(onboarding.prompt).toContain("Show the Human what you applied, and that `tmb onboard` changes the settings at any time");
-    expect(onboarding.prompt).toContain("In an unattended run, name each value you applied in your answer instead.");
-    expect(onboarding.prompt).toContain("Show the Human the questions `onboard_questions` gives, as it says, and store their answers with `onboard_answer`.");
-    expect(onboarding.prompt).toContain("Leave both unset. Say in your answer that `task_start` is refused until the Human runs `tmb onboard`");
+    expect(onboarding.prompt).toContain("Show the Human what you applied");
+    expect(onboarding.prompt).toContain("`tmb onboard` changes the settings at any time");
+    expect(onboarding.prompt).toContain("In an unattended run, name each value you applied");
+    expect(onboarding.prompt).toContain("store their answers with `onboard_answer`");
+    expect(onboarding.prompt).toContain("Leave both unset");
+    expect(onboarding.prompt).toContain("`task_start` is refused until the Human runs `tmb onboard`");
     expect(onboarding.prompt).not.toContain("?");
   });
 

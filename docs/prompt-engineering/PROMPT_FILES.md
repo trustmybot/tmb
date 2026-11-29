@@ -52,11 +52,11 @@ What a role file contains, in order:
 | Part | Says | Example |
 |---|---|---|
 | Identity | Who the agent is and the one job it owns, in the first lines | "You carry out one task's spec in the task's own worktree, then report back to the planner." |
-| Inputs | What it receives and where to read it | "Your prompt carries `task_id=<id>` at its head. Read the brief with `task_brief`." |
+| Inputs | What it receives and where to read it | "Your prompt carries `task_id=<id>` at its head. Read the brief with `task_brief`, passing that id, before anything else." |
 | The loop | What it does on every run, as judgment and not as a script of tool calls | Scope, write the spec, start the task, route it |
 | Boundaries | What it leaves to another role or to the Human, and what to do instead | "Style, naming, placement and design fit are the planner's call, so they are not findings." |
 | Output | The shape it hands over | The worker's report; the reviewer's verdict |
-| Pointers | One line per skill: the situation, then the skill | "When something fails: follow the recovery skill." |
+| Pointers | One line per skill: the situation, then the skill | "A refused close, a failed review, a conflict, a stalled run, an environment not ready, or work nobody will finish: the tmb-recovery skill." |
 
 - **Example 1.** "Ground every claim in evidence" guides every answer the planner gives. Role file.
 - **Example 2.** "Reproduce a bug before filing it" matters only when a bug is being filed. Skill.
@@ -71,14 +71,14 @@ A subagent role also has a description, which the model that starts it reads to 
 
 ### The description
 
-It answers three questions in this order: who loads it, when, and what it gives. The first three Good cells are from tmb's own descriptions; the fourth is constructed.
+It answers three questions in this order: who loads it, when, and what it gives. The Good cells are from tmb's own descriptions.
 
 | Rule | Good | Bad |
 |---|---|---|
-| Name the situation in the words that will be in context when it happens | "when `task_close` or `feature_update` is refused, the reviewer failed a branch, a run never ended" | "Helps with problems" |
+| Name the situation in the words that will be in context when it happens | "when a tmb step fails or stalls: task_close or feature_update is refused, the reviewer failed a branch, … a run never ended" | "Helps with problems" |
 | Say what the reader gets | "What to do for each, and how to drop a task or a feature branch." | A description that only repeats the name |
-| Put the main case first | "before each `task_start`" | The rare case first, the common one last |
-| Name the neighbour it is not for, when two skills could both fit | Constructed: "Not for a failure that is tmb's own fault: that is the feedback skill." | Two skills whose descriptions both match one situation |
+| Put the main case first | "before each task_start" | The rare case first, the common one last |
+| Name the neighbour it is not for, when two skills could both fit | "Not for a failure that is tmb's own fault rather than the project's: that is the tmb-feedback skill." | Two skills whose descriptions both match one situation |
 | Stay under 1,024 characters | One or two sentences | A paragraph that restates the body |
 
 ### The body
@@ -115,16 +115,16 @@ Lowercase letters, digits and hyphens, at most 64 characters, the same as the sk
 | Teach the good use of tools the role already has | The skill and tools | The code graph knowledge skill: when an area is worth writing, then `graph_area_upsert` |
 | Run fixed steps with no judgment between them | One tool, no skill | [The boundary test](DETERMINISTIC_LAYER.md#the-boundary-test-apply-this-to-any-prompt-line) |
 
-All six of tmb's skills are the second or third kind:
+All six of tmb's skills are skills over tools, the second or third kind; none is a skill alone. Each follows one pattern of [`MCP.md`](MCP.md#4-five-patterns-for-a-skill-over-tools):
 
-| Skill | Tools its steps name |
-|---|---|
-| Spec | `graph_map`, `graph_find`, `graph_symbol`, `graph_scope`, `graph_miss`, `task_start` |
-| Recovery | `task_close`, `feature_update`, `task_drop`, `feature_drop`, `task_start`, `feature_pr` |
-| Truest | `task_start`, `task_review`, `task_close`, `task_pr` |
-| Code graph knowledge | `graph_map`, `graph_areas`, `graph_area_upsert`, `graph_area_remove`, `graph_concepts`, `graph_concept_upsert` |
-| Feedback | `feedback_draft`, `feedback_send`, and the commands `tmb feedback on` and `tmb feedback off` |
-| Onboarding | `onboard_questions`, `settings_set`, `onboard_answer` |
+| Skill | Class | Pattern | Tools its steps name |
+|---|---|---|---|
+| Spec | Skill over tools | Steps in order | `issue_get`, `discussion_append`, `issue_create`, `graph_map`, `graph_find`, `graph_symbol`, `graph_scope`, `graph_miss`, `task_start` |
+| Recovery | Skill over tools | Pick the tool by the case | `task_close`, `feature_update`, `task_start`, `feature_pr`, `settings_set`, `task_drop`, `feature_drop` |
+| Truest | Skill over tools | Steps in order, with repeat until good | `task_start`, `task_close`, `task_review`, `task_pr`, and the Human's command `tmb task waive` |
+| Code graph knowledge | Skill over tools | Knowledge the tool lacks | `graph_map`, `graph_area_upsert`, `graph_areas`, `graph_area_remove`, `graph_concepts`, `graph_concept_upsert` |
+| Feedback | Skill over tools | Knowledge the tool lacks | `feedback_draft`, `feedback_send`, and the commands `tmb feedback on` and `tmb feedback off` |
+| Onboarding | Skill over tools | Steps in order | `onboard_questions`, `settings_set`, `onboard_answer` |
 
 ### What a skill that uses tools holds
 
@@ -188,9 +188,9 @@ The formats and what each host can load are in [`ADAPTERS.md`](../architecture/A
 | The line (the first four are from tmb's files, the rest constructed) | Goes to | Why |
 |---|---|---|
 | "You plan the work, route it, and gate every step of it." | `roles/planner/ROLE.md` | Identity: every run |
-| "When you disagree with the Human, say so once with your reasons, then yield." | `roles/planner/ROLE.md` | Judgment on any turn |
-| "A spec holds what to change and why, the files in scope, the checks and the success criteria." | The spec skill | Only when a task is about to start |
-| "A run started and never ended: resume the task with a new worker, or drop it." | The recovery skill | Only after a stall |
+| "When you disagree with the Human, say so once with your reasons, then yield to the Human's call." | `roles/planner/ROLE.md` | Judgment on any turn |
+| "The reviewer and the worker judge the work from the spec alone, not from this conversation, so everything they need is in it." | The spec skill | Only when a task is about to start |
+| "Resume the task with a new worker, or drop it." | The recovery skill | Only after a stall |
 | "A task closes only when its checks pass." | Code: the close | A check can decide it |
 | "Remove the dropped task's worktree, then its branch." | Code: the drop tool; the skill names the tool | A state change goes through a tool |
 | "Call `feature_update`, then start the reviewer, then `feature_pr`." | Code, where one tool can run the steps; else the role, as judgment about when | A sequence |
