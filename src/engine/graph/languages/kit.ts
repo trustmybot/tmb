@@ -69,18 +69,23 @@ export function afterLastBanner(lines: string[]): string[] {
 }
 
 // The comment block whose last row is the row right above a definition (or
-// above its export), with no blank row between, from after its last banner
-// line on; '' when nothing follows that banner. `commentTypes` are the
-// grammar's node types for a comment.
+// above its export, or its first decorator), with no blank row between, from
+// after its last banner line on; '' when nothing follows that banner.
+// `commentTypes` are the grammar's node types for a comment.
 export function docOf(node: Node, commentTypes: readonly string[] = COMMENT_TYPES): string {
   const anchor = node.parent?.type === 'export_statement' ? node.parent : node;
   const blocks: string[] = [];
   let edge = anchor.startPosition.row;
-  let prev = anchor.previousNamedSibling;
+  let prev = before(anchor);
+  // A grammar that writes a member's decorators as its siblings puts its doc above the first one.
+  while (prev?.type === 'decorator') {
+    edge = prev.startPosition.row;
+    prev = before(prev);
+  }
   while (prev && commentTypes.includes(prev.type) && prev.endPosition.row === edge - 1) {
     blocks.unshift(prev.text);
     edge = prev.startPosition.row;
-    prev = prev.previousNamedSibling;
+    prev = before(prev);
   }
   const lines = afterLastBanner(blocks.flatMap((block) => block.split('\n')));
   const raw = lines
@@ -92,11 +97,29 @@ export function docOf(node: Node, commentTypes: readonly string[] = COMMENT_TYPE
     .join(' ');
   return clip(oneLine(raw), DOC_MAX);
 }
-// A definition's text up to its body, on one line.
-export function signatureOf(node: Node, src: string): string {
+
+// The named node before `node`. A block that starts at its first statement, as Python's does,
+// leaves a comment above that statement to the block's parent, so a first statement looks there.
+function before(node: Node): Node | null {
+  let at = node;
+  while (!at.previousNamedSibling && at.parent && at.parent.startIndex === at.startIndex) at = at.parent;
+  return at.previousNamedSibling;
+}
+
+// A definition's text up to its body, on one line, without the comments written before the
+// body among the definition's own children, such as one above a Python class's first statement.
+export function signatureOf(node: Node, src: string, commentTypes: readonly string[] = COMMENT_TYPES): string {
   const body = node.childForFieldName('body');
   const end = body ? body.startIndex : Math.min(node.endIndex, node.startIndex + 160);
-  return clip(oneLine(src.slice(node.startIndex, end)), 200);
+  let text = '';
+  let at = node.startIndex;
+  for (const c of named(node)) {
+    if (c.startIndex >= end) break;
+    if (!commentTypes.includes(c.type)) continue;
+    text += src.slice(at, c.startIndex);
+    at = c.endIndex;
+  }
+  return clip(oneLine(text + src.slice(at, end)), 200);
 }
 export function named(node: Node): Node[] {
   return node.namedChildren.filter((c): c is Node => c !== null);
