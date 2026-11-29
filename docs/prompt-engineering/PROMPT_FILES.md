@@ -14,6 +14,9 @@ flowchart TD
     S --> D{"Does every run of the skill need it?"}
     D -- yes --> B["The skill's body"]
     D -- no --> F["A reference file of the skill (Planned)"]
+    B --> T{"Does the step read or change tmb's state?"}
+    T -- yes --> M["The step names tmb's tool for it"]
+    T -- no --> P["Prose alone"]
 ```
 
 ## 1. A prompt file is defined by when it loads
@@ -82,7 +85,7 @@ It answers three questions in this order: who loads it, when, and what it gives.
 | Part | Rule |
 |---|---|
 | Steps | In the order they are done. Cases that branch are a table: what happened, what to do. |
-| Calls | Each step names the tool or command it uses. |
+| Calls | Each step names the tool or command it uses ([section 5](#5-a-skill-and-its-tools)). |
 | Example | One worked example where the output has a shape to copy, such as a spec or a report. |
 | When a step fails | What the reader does next, or the skill that covers it. |
 | Size | Past about 200 lines the skill is doing too much ([Size discipline](JUDGMENT_LAYER.md#size-discipline)). Anthropic's own ceiling is 500 lines. |
@@ -98,7 +101,53 @@ Lowercase letters, digits and hyphens, at most 64 characters, the same as the sk
 - **Example 3.** A procedure code could run step by step, such as "call A, then B, then C". It is not a skill: it becomes one tool that runs the steps ([the boundary test](DETERMINISTIC_LAYER.md#the-boundary-test-apply-this-to-any-prompt-line)).
 - **Edge case.** A skill needs a long table that only one of its steps reads. Today it stays in the body. **Planned (trustmybot/tmb#540):** a skill is a folder, and that table is a reference file the body links to, loaded only when the step needs it. Reference files sit one level below the skill, and a critical check that must not vary is a bundled script, not prose.
 
-## 5. `rules/`: a standing instruction that is no procedure
+## 5. A skill and its tools
+
+**A tool gives the agent what it can do and guarantees it is done right. A skill tells the agent which tool to use, in what order, and with what judgment. A step that reads or changes tmb's state goes through one of tmb's tools, and the skill names it.** tmb's tools reach the agent through its tool server, an MCP server. Anthropic's skills guide draws the same line: the tool server is the kitchen, the skill is the recipe [Anthropic-Skills].
+
+| | A tool on tmb's tool server | A skill |
+|---|---|---|
+| Gives | Access: the record, the code graph, git | Knowledge: which call, in what order, when to stop |
+| Holds for every call | Yes: it checks its input, refuses a wrong step and records who did what | No: a skill is read, not enforced |
+| In the guide's words | "What Claude can do" | "How Claude should do it" |
+
+Each alone falls short. Tools with no skill leave the agent to guess the order, so two runs of the same job differ. A skill with no tool asks the agent to change state by hand, and nothing checks or records the change.
+
+### Skill alone, or skill with tools
+
+| The skill's job | It needs | Example |
+|---|---|---|
+| Produce text or a file in a wanted shape, from what the model can already do | The skill alone | Constructed: a skill for writing a docs page to the doc template |
+| Run steps in an order that needs judgment, where a step reads or changes tmb's state | The skill and tools: each such step names its tool | The spec skill: scope with `graph_scope`, then start the task with `task_start` |
+| Teach the good use of tools the role already has | The skill and tools | The code graph knowledge skill: when an area is worth writing, then `graph_area_upsert` |
+| Run fixed steps with no judgment between them | One tool, no skill | [The boundary test](DETERMINISTIC_LAYER.md#the-boundary-test-apply-this-to-any-prompt-line) |
+
+All five of tmb's skills are the second or third kind:
+
+| Skill | Tools its steps name |
+|---|---|
+| Spec | `graph_map`, `graph_find`, `graph_symbol`, `graph_scope`, `graph_miss`, `task_start` |
+| Recovery | `task_close`, `feature_update`, `task_drop`, `feature_drop`, `task_start`, `feature_pr` |
+| Truest | `task_start`, `task_review`, `task_close`, `task_pr` |
+| Code graph knowledge | `graph_map`, `graph_areas`, `graph_area_upsert`, `graph_area_remove`, `graph_concepts`, `graph_concept_upsert` |
+| Feedback | `feedback_draft`, `feedback_send` |
+
+### What a skill that uses tools holds
+
+| It holds | Why | Good | Bad |
+|---|---|---|---|
+| The tool for each step that touches state | The tool keeps the record, git and the worktrees in step; a change made by hand leaves them apart | "end it with `task_drop` and the reason" | Constructed: "delete the task's worktree and its branch" |
+| What a refusal means and who acts next | A refused call is the usual way a step fails, and the agent must not work around it | "The refusal names the cause. The task stays open: its worker fixes it and closes again." | Constructed: "if the close fails, try again" |
+| The judgment the tool cannot make | It is the only reason the skill exists | "Read a file only to settle what the graph cannot answer." | A list of the tool's fields, which its description already gives |
+| No check the tool makes | Stated twice, the two drift, and the tool is the one that holds | The skill says when to close | Constructed: "make sure the checks pass before you close", when the close runs them |
+
+- **Example 1.** The recovery skill tells the planner to drop a task nobody will finish with `task_drop`. The tool removes the worktree, keeps a branch that holds commits and records the reason. The skill adds only the judgment: when a task is beyond finishing.
+- **Example 2.** The feedback skill has two calls with a judgment between them: draft with `feedback_draft`, show the Human the whole draft, send with `feedback_send` only after their yes. The order is the skill's; the public issue is the tool's.
+- **Edge case 1.** The tools are not loaded when the skill starts. The skill says so in its first step: "Load tmb's graph tools first if they are not loaded yet."
+- **Edge case 2.** A step changes state and tmb has no tool for it. The skill does not describe the change by hand: the missing tool is filed as an issue, and until it is built the role says plainly that tmb cannot do the step.
+- **Edge case 3.** A skill names a tool its role is not permitted to call. The skill is written for the wrong role, or the permission is wrong: fix one, since the refusal would stall every run.
+
+## 6. `rules/`: a standing instruction that is no procedure
 
 **Planned (trustmybot/tmb#540). Open, for the Human: what tmb's `rules/` holds.** tmb has no `rules/` folder today. The proposal below follows how Claude Code loads its instruction files and rule files [Claude-Memory]:
 
@@ -116,9 +165,9 @@ A rule file stays short: Anthropic's target for an always-loaded instruction fil
 
 How a rule reaches a host is the adapter's job. A host with no session start event gets its instruction file from the adapter; an existing one is never blindly overwritten, and that step is not designed yet.
 
-## 6. Written once, in no host's format
+## 7. Written once, in no host's format
 
-**A file in `roles/`, `skills/` or `rules/` is plain prose that names no host, no host tool and no model. The adapter writes it in each host's format at init.**
+**A file in `roles/`, `skills/` or `rules/` is plain prose that names no host, no host tool and no model. The adapter writes it in each host's format at init.** tmb's own tools are the same on every host, so a file names them freely.
 
 - **Example 1.** A skill in `skills/` has no header block. For Claude Code the adapter writes it as a skill folder, with the name and description from the engine on top of the body.
 - **Example 2.** A role says "ask the Human a question with a short list of options". It does not name the host's question tool.
@@ -126,7 +175,7 @@ How a rule reaches a host is the adapter's job. A host with no session start eve
 
 The formats and what each host can load are in [`ADAPTERS.md`](../architecture/ADAPTERS.md).
 
-## 7. A file ships with its cases
+## 8. A file ships with its cases
 
 **A prompt file is done when cases show it loads when it should and does its job, not when it reads well.** The criteria are G16 and G18 in [`JUDGMENT_LAYER.md`](JUDGMENT_LAYER.md#criteria).
 
@@ -142,7 +191,7 @@ The formats and what each host can load are in [`ADAPTERS.md`](../architecture/A
 
 **Planned (trustmybot/tmb#540):** no skill has its cases yet.
 
-## 8. Placing a line: worked examples
+## 9. Placing a line: worked examples
 
 | The line (the first four are from tmb's files, the rest constructed) | Goes to | Why |
 |---|---|---|
@@ -151,10 +200,11 @@ The formats and what each host can load are in [`ADAPTERS.md`](../architecture/A
 | "A spec holds what to change and why, the files in scope, the checks and the success criteria." | The spec skill | Only when a task is about to start |
 | "A run started and never ended: resume the task with a new worker, or drop it." | The recovery skill | Only after a stall |
 | "A task closes only when its checks pass." | Code: the close | A check can decide it |
+| "Remove the dropped task's worktree, then its branch." | Code: the drop tool; the skill names the tool | A state change goes through a tool |
 | "Call `feature_update`, then start the reviewer, then `feature_pr`." | Code, where one tool can run the steps; else the role, as judgment about when | A sequence |
 | "A page under `docs/` follows the doc template." | `rules/`, tied to `docs/` (Planned) | Tied to files, not to a situation |
 | The full list of spec fields with one example each | A reference file of the spec skill (Planned) | One step of the skill reads it |
 
 ## Sources
 
-Keys point to [References](PROMPT_ENGINEERING.md#references). Anthropic publishes a full guide only for skills. For subagent files and for instruction and rule files it publishes reference pages, which sections 3 and 5 use.
+Keys point to [References](PROMPT_ENGINEERING.md#references). Anthropic publishes a full guide only for skills. For subagent files and for instruction and rule files it publishes reference pages, which sections 3 and 6 use.

@@ -6,7 +6,7 @@ The rules for writing and grading a tmb prompt (`roles/*.md` and `skills/*.md`),
 
 ## Definition
 
-A prompt is golden when it passes every criterion below, grades A on the rubric in [Grading a prompt](#grading-a-prompt), and has a representative eval set showing no regression after its last wording change.
+A prompt is golden when it passes every criterion below that applies to its file type, grades A on the rubric in [Grading a prompt](#grading-a-prompt), and has a representative eval set showing no regression after its last wording change.
 
 Golden is earned, not a style. The eval set is required because rule 7 is the only T1-backed way to call one wording better than another; the other criteria only make a prompt a strong candidate.
 
@@ -14,7 +14,16 @@ Golden is earned, not a style. The eval set is required because rule 7 is the on
 
 ## Criteria
 
-The criteria follow the order in which you write or read a prompt, one category at a time:
+The criteria are grouped by the kind of prompt file they apply to ([`PROMPT_FILES.md`](PROMPT_FILES.md)): every prompt first, then Rule, Skill and Role. A G id is a criterion's name and never changes; a new criterion takes the next id and joins its group.
+
+| Group | Criteria |
+|---|---|
+| [Every prompt](#every-prompt) | G2, G3, G4, G5, G6, G7, G8, G9, G10, G11, G12, G13, G14, G16 |
+| [Rule](#rule) | G21, G22 |
+| [Skill](#skill) | G15, G17, G18, G20 |
+| [Role](#role) | G1, G19 |
+
+Inside a group the criteria follow the order in which you write or read a prompt, one category at a time:
 
 | Category | Asks |
 |---|---|
@@ -27,11 +36,13 @@ The criteria follow the order in which you write or read a prompt, one category 
 
 `Rule` is the rule number in [`PROMPT_ENGINEERING.md`](PROMPT_ENGINEERING.md#core-rules), or the section below that holds the tmb-specific rule. `Tier` copies that rule's tier. `How checked` is `deterministic` when a grep, lint or script could check it, `judgment` when a reader has to.
 
+### Every prompt
+
+A role file, a skill and a rule file all pass these.
+
 | Category | ID | Check | Rule | Tier | How checked |
 |---|---|---|---|---|---|
-| Identity | G1 | The role and objective are in the first lines. | 5 | T1 | judgment |
 | Identity | G2 | The prompt does only its agent's job: it names what it receives, hands its output over in the shape the next agent expects, and redoes no check another agent owns. | [Each prompt owns one job](#each-prompt-owns-one-job) | none (convention) | judgment |
-| Identity | G17 | A skill's description says who loads it, when, and what it gives, in the words its situation uses, in under 1,024 characters; where two skills could fit one situation, it names the one it is not for. | 11 | T2; T3 for skills | judgment |
 | Content | G3 | Situational or optional detail lives in a skill or command, not the always-loaded prompt. | 2 | T1 | judgment |
 | Content | G4 | The rules are few and concrete, and the most important come first; "use good judgment" with no criteria is not a rule. | 1, 10 | T1 | judgment |
 | Content | G5 | The prompt uses one structure style throughout, and a prompt that mixes instructions, context, examples, and inputs tags each part. | 3 | T1; T3 for tags | judgment |
@@ -44,9 +55,36 @@ The criteria follow the order in which you write or read a prompt, one category 
 | Output | G12 | The output shape is stated (a schema, a section layout, a table). | 10 | T2 | judgment |
 | Consistency | G13 | No rule contradicts another rule, another prompt, or a hook; where two can collide, the precedence is stated. | 10 | T2 | judgment |
 | Consistency | G14 | No rule is duplicated across sections. | 10 | T2 | judgment |
-| Consistency | G15 | Tool and skill descriptions match the code they describe. | 11 | T2 | judgment |
 | Validation | G16 | An eval set of representative cases exists and was re-run after the last wording change. | 7 | T1 | deterministic |
+
+### Rule
+
+A rule file also passes these. **Planned (trustmybot/tmb#540):** tmb has no rule file yet, so nothing is graded on them today.
+
+| Category | ID | Check | Rule | Tier | How checked |
+|---|---|---|---|---|---|
+| Content | G21 | The file holds standing instructions only: no steps, and nothing the model would learn by reading the project. | 19 | T3 | judgment |
+| Wording | G22 | Each instruction can be checked, and one that must hold with no exception is also enforced in a deterministic layer. | 17, 19 | T3 | judgment |
+
+### Skill
+
+A skill also passes these.
+
+| Category | ID | Check | Rule | Tier | How checked |
+|---|---|---|---|---|---|
+| Identity | G17 | A skill's description says who loads it, when, and what it gives, in the words its situation uses, in under 1,024 characters; where two skills could fit one situation, it names the one it is not for. | 11 | T2; T3 for skills | judgment |
+| Content | G20 | Each step that reads or changes tmb's state names the tool it goes through, and the skill restates no check the tool makes. | 20 | T3 | judgment |
+| Consistency | G15 | Tool and skill descriptions match the code they describe. | 11 | T2 | judgment |
 | Validation | G18 | A skill has triggering cases, situations that should load it and near ones that should not, re-run after its description last changed. | 16 | T3 | deterministic |
+
+### Role
+
+A role file also passes these.
+
+| Category | ID | Check | Rule | Tier | How checked |
+|---|---|---|---|---|---|
+| Identity | G1 | The role and objective are in the first lines. | 5 | T1 | judgment |
+| Identity | G19 | A subagent role's description says what work the role takes and what its start prompt must carry. | 18 | T3 | judgment |
 
 ---
 
@@ -172,11 +210,19 @@ The rule gives its reason in the same sentence.
 
 Each prohibition comes with what to do instead, including the case where the rule seems wrong.
 
+**`skills/tmb-recovery.md`, "When a step fails"** (G20)
+
+```text
+| `feature_update` conflicts | Nothing changed, and the answer names the files. Settle it in a task on the branch whose worker merges the base in its worktree, or raise it to the Human, then call `feature_update` again. |
+```
+
+The row names the tool at both ends and says what its refusal leaves behind; it does not repeat how the tool detects the conflict.
+
 ---
 
 ## Vendor exemplars
 
-- [Anthropic, The Complete Guide to Building Skills for Claude](https://resources.anthropic.com/hubfs/The-Complete-Guide-to-Building-Skill-for-Claude.pdf): how a skill is laid out, described and tested (G3, G17, G18).
+- [Anthropic, The Complete Guide to Building Skills for Claude](https://resources.anthropic.com/hubfs/The-Complete-Guide-to-Building-Skill-for-Claude.pdf): how a skill is laid out, described and tested, and how it works with a tool server (G3, G17, G18, G20).
 - [Anthropic system prompts](https://platform.claude.com/docs/en/release-notes/system-prompts): how a production prompt orders identity, behavior, and formatting, and how it changes between model versions.
 - [Anthropic, Effective context engineering for AI agents](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents): keeping the always-loaded context small and loading the rest just in time (G3, G4).
 - [Anthropic, Writing tools for agents](https://www.anthropic.com/engineering/writing-tools-for-agents): writing tool descriptions and outputs the model can act on, and testing them with evals (G15, G16).
