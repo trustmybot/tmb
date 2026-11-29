@@ -9,7 +9,7 @@ import { adapter as claudeCode, roleFiles, settingsFile } from "../../../src/ada
 import { roleFileText } from "../../../src/adapters/claude-code/role-files.ts";
 import { hookCommand } from "../../../src/adapters/claude-code/settings.ts";
 import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
-import { handleEvent, HOST_FILES_HEADING, installPushGate, openProjectStore, recordProgramMove, SUBAGENT_ROLES, tiedProgram, tieProgram, writeSetting } from "../../../src/engine/index.ts";
+import { handleEvent, HOST_FILES_HEADING, installPushGate, openProjectStore, plannerRole, recordProgramMove, SUBAGENT_ROLES, tiedProgram, tieProgram, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { refreshProject } from "../../../src/cli/refresh.ts";
 
@@ -232,14 +232,15 @@ describe("refreshing a project's host files after an update", () => {
 });
 
 describe("the session start says it in one line", () => {
-  test("the planner is told to tell the Human; unattended, to name it in its answer", () => {
+  test("the section holds the line alone, attended or not; the planner's role says what to do with it", () => {
     const dir = newProject("p");
     wire(dir, A);
     const line = "tmb refreshed this project's host files from tmb 1.0.0 to 1.1.0: 2 changes, kept in the record.";
     const attended = handleEvent({ type: "session-start", projectDir: dir, unattended: false, refreshed: line }).context;
-    expect(attended).toContain(`${HOST_FILES_HEADING}\n\n${line} Tell the Human in one line.`);
+    expect(attended).toContain(`${HOST_FILES_HEADING}\n\n${line}\n`);
     const unattended = handleEvent({ type: "session-start", projectDir: dir, unattended: true, refreshed: line }).context;
-    expect(unattended).toContain(`${line} Name it in your answer.`);
+    expect(unattended).toContain(`${HOST_FILES_HEADING}\n\n${line}\n`);
+    expect(plannerRole).toContain("Tell the Human in one line what tmb doctor finds and which host files were refreshed; unattended, name them in your answer.");
     expect(handleEvent({ type: "session-start", projectDir: dir, unattended: false }).context).not.toContain(HOST_FILES_HEADING);
   });
 

@@ -41,7 +41,7 @@ Those steps are: waiving a review, of a feature branch or of a task; setting the
 
 ## Unattended mode
 
-**A session with no one to answer is started in unattended mode.** At session start the engine puts one instruction first in its answer: no one can answer in this run, so apply your defaults and name each default you used.
+**A session with no one to answer is started in unattended mode.** At session start the engine puts one fact first in its answer: no one can answer in this run. What the planner does then is in its role: apply its defaults and name each one it used.
 
 - **Example 1.** A run in CI, a scheduled job or an agent test.
 - **Example 2.** A question has a recommended answer. That answer counts as the answer: the agent records it as a decision on its issue, names it in its answer, and goes on.
@@ -49,7 +49,7 @@ Those steps are: waiving a review, of a feature branch or of a task; setting the
 
 | Rule | Why |
 |---|---|
-| The instruction comes first, before the role | A host may show the agent only the head of a long context, so an instruction at the end holds only some of the time. |
+| The fact comes first, before the role | A host may show the agent only the head of a long context, so a line at the end is seen only some of the time. |
 | Whoever starts the run sets the mode, for that run only | It is not stored in the project, so the next session the Human opens is a normal one. |
 | It comes from the engine | The Human's prompt needs no special wording. |
 | It changes guidance only | The gate allows and denies exactly as in a normal session. |

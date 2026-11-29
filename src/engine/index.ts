@@ -49,7 +49,7 @@ export { type Decision, decide, MAIN_AGENT, UNNAMED_AGENT, TMB_EVENT_TYPES, type
 export { CAPABILITIES, type Capability, createdSubagentRole, projectSubagentRoles, SUBAGENT_ROLES, type SubagentRole, subagentRolesOf, withRoleModels } from "./team/roles.ts";
 export { mergedRoleModels, type ModelAdvice, type ModelChoice, parseRoleModel, sameRoleModel, SESSION_MODEL } from "./team/role-models.ts";
 export { type Skill, SKILLS, skillOf } from "./team/skills.ts";
-export { LOADED_FILES, parsePromptFile, parseRuleFile, parseSkillFolder, type ReferenceFile, RULES, RULES_HEADING, withRules } from "./team/prompt-files.ts";
+export { LOADED_FILES, parsePromptFile, parseRoleFolder, parseRuleFile, parseRuleFolder, parseSkillFolder, type ReferenceFile, type RoleFile, type RuleFile, RULES, RULES_HEADING, withRules } from "./team/prompt-files.ts";
 export { OPERATIONS } from "./tools/handlers/index.ts";
 export { installPushGate, installPushGates, judgePush, pushGateGaps, parsePushRefs, type PushRef, removePushGate, removePushGates } from "./gates/push-gate.ts";
 export {
@@ -65,7 +65,7 @@ export {
   plannerRole,
   reviewerRole,
   type SessionStartTexts,
-  UNATTENDED_INSTRUCTION,
+  UNATTENDED_SECTION,
 } from "./session/start.ts";
 export { NO_VERDICT } from "./team/host-runs.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./session/outside-changes.ts";

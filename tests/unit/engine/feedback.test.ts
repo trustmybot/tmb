@@ -27,7 +27,7 @@ import {
   reportValues,
 } from "../../../src/engine/feedback/index.ts";
 import { feedbackDraft, feedbackSend, HandlerError, OPERATIONS } from "../../../src/engine/tools/handlers/index.ts";
-import { handleEvent, openProjectStore } from "../../../src/engine/index.ts";
+import { handleEvent, openProjectStore, SKILLS } from "../../../src/engine/index.ts";
 import type { Program } from "../../../src/engine/platform/program.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
@@ -183,15 +183,24 @@ describe("the first run", () => {
     expect(readFeedbackState(stateDir).firstRun).toBeNull();
     const first = start(false);
     expect(first).toContain(FEEDBACK_HEADING);
-    expect(first).toContain("Tell the Human once");
+    expect(first).toContain("This is the first session of tmb-dev on this machine. tmb's feedback program is on for the dev channel.");
+    expect(first.slice(first.indexOf(FEEDBACK_HEADING))).not.toContain("Tell the Human");
     expect(start(false)).not.toContain(FEEDBACK_HEADING);
   });
 
   test("on stable the first session asks, naming the commands for the answer", () => {
     const text = handleEvent({ type: "session-start", projectDir: project, unattended: false, feedback: fakeEnv({ program: STABLE, version: "1.0.0" }) }).context;
-    expect(text).toContain("Ask the Human once whether to join");
-    expect(text).toContain("`tmb feedback on`");
-    expect(text).toContain("No answer leaves it off.");
+    expect(text).toContain("off on the stable channel until the Human joins: it needs their answer.");
+    expect(text).toContain("`tmb feedback on` joins and `tmb feedback off` declines; no answer leaves it off.");
+    expect(text.slice(text.indexOf(FEEDBACK_HEADING))).not.toContain("Ask the Human");
+  });
+
+  test("what the planner does with the first-run section is the feedback skill's", () => {
+    const skill = SKILLS.find((one) => one.name === "tmb-feedback")!;
+    expect(skill.description).toContain("the first session of a tmb program on this machine");
+    expect(skill.prompt).toContain(FEEDBACK_HEADING.replace(/^## /, ""));
+    expect(skill.prompt).toContain("tell the Human once");
+    expect(skill.prompt).toContain("ask the Human once whether to join");
   });
 });
 

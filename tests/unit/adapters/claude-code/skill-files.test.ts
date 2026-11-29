@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { adapter, skillFiles } from "../../../../src/adapters/claude-code/index.ts";
+import { adapter, roleFiles, skillFiles } from "../../../../src/adapters/claude-code/index.ts";
+import { roleFileText } from "../../../../src/adapters/claude-code/role-files.ts";
 import { skillFileText } from "../../../../src/adapters/claude-code/skill-files.ts";
-import { parseSkillFolder, type Skill, SKILLS, skillOf } from "../../../../src/engine/index.ts";
+import { parseRoleFolder, parseSkillFolder, type Skill, SKILLS, skillOf, SUBAGENT_ROLES, withRules } from "../../../../src/engine/index.ts";
+import { REPO_ROOT } from "../../../lib/paths.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -265,6 +267,7 @@ describe("adapter setup, doctor and remove with skills", () => {
   test("setup writes tmb's skills and says so, a second setup changes nothing, doctor finds no gap, and remove deletes them", () => {
     const human = writeHumanSkill("helper", "---\nname: helper\ndescription: mine\n---\n\nHelp.\n");
     const first = adapter.setup(project, BINARY);
+    expect(SKILLS.map((skill) => skill.name)).toEqual(["tmb-spec", "tmb-truest", "tmb-recovery", "tmb-code-graph-knowledge", "tmb-feedback", "tmb-onboarding"]);
     for (const skill of SKILLS) {
       expect(first).toContain(`Wrote the ${skill.name} skill to ${path.join(".claude", "skills", skill.name, "SKILL.md")}.`);
       expect(readFileSync(skillFiles.filePath(project, skill.name), "utf8")).toBe(skillFileText(skill));
@@ -276,6 +279,26 @@ describe("adapter setup, doctor and remove with skills", () => {
     for (const skill of SKILLS) expect(removed).toContain(`Removed tmb's skill file ${path.join(".claude", "skills", skill.name, "SKILL.md")}.`);
     expect(readdirSync(skillFiles.dir(project))).toEqual(["helper"]);
     expect(existsSync(human)).toBe(true);
+  });
+
+  test("a fresh setup writes each agent file and skill folder from its prompt folder's main file alone, so where the folder sits changes no byte", () => {
+    // The temp project is no git work tree, so the agent files carry no worktree isolation.
+    adapter.setup(project, BINARY);
+    const agents = readdirSync(path.dirname(roleFiles.filePath(project, "worker"))).sort();
+    expect(agents).toEqual(SUBAGENT_ROLES.map((role) => `${role.name}.md`).sort());
+    for (const role of SUBAGENT_ROLES) {
+      const file = parseRoleFolder(role.name, readFileSync(path.join(REPO_ROOT, "roles", role.name, "ROLE.md"), "utf8"), { description: true });
+      const fromDisk = { ...role, description: file.description!, prompt: withRules(file.body) };
+      expect(readFileSync(roleFiles.filePath(project, role.name), "utf8")).toBe(roleFileText(fromDisk, { hostWorktree: false }));
+    }
+    expect(readdirSync(skillFiles.dir(project)).sort()).toEqual(SKILLS.map((skill) => skill.name).sort());
+    for (const skill of SKILLS) {
+      const folder = path.join(REPO_ROOT, "skills", skill.name);
+      expect(readdirSync(folder)).toEqual(["SKILL.md"]);
+      const fromDisk = skillOf(parseSkillFolder(skill.name, readFileSync(path.join(folder, "SKILL.md"), "utf8")));
+      expect(readdirSync(path.dirname(skillFiles.filePath(project, skill.name)))).toEqual(["SKILL.md"]);
+      expect(readFileSync(skillFiles.filePath(project, skill.name), "utf8")).toBe(skillFileText(fromDisk));
+    }
   });
 
   test("remove leaves no .claude folder when only tmb's files were in it", () => {

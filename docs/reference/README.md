@@ -160,7 +160,7 @@ A project of one repo whose folder later becomes a workspace keeps its tasks. `t
 
 ### Onboarding by itself
 
-When a planner's session starts and the base branch, the review mode or the checks is empty, the planner fills them before other work ([2_ONBOARD.md](../flows/2_ONBOARD.md)):
+When a planner's session starts and the base branch, the review mode or the checks is empty, the session start lists them with what tmb found, and the planner fills them before other work, following its onboarding skill ([2_ONBOARD.md](../flows/2_ONBOARD.md)):
 
 - **It applies the base branch and the checks it recommends** and shows them. It reminds you that `tmb onboard` can be run again and that it can change a value when you ask. In an unattended run it names each value it applied.
 - **It never applies the review mode.** It asks you with the host's question tool (AskUserQuestion in Claude Code), showing each mode with what it costs and marking agile as recommended, and stores your answer.

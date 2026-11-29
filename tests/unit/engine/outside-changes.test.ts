@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { handleEvent, openProjectStore, OUTSIDE_CHANGES_HEADING, takeOutsideChanges, writeSetting } from "../../../src/engine/index.ts";
+import { handleEvent, openProjectStore, OUTSIDE_CHANGES_HEADING, plannerRole, takeOutsideChanges, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -99,6 +99,16 @@ describe("what the planner is told", () => {
     expect(told.split("\n").filter((line) => line.startsWith("- "))).toHaveLength(4);
     expect(told).toContain("- …and 2 more changes; issue_get shows each issue in full.");
     expect(takeOutsideChanges(store, 3)).toBe("");
+  });
+
+  test("the section holds facts alone: what to do with a changed issue is the planner role's", () => {
+    const id = store.createIssue(PLANNER, { title: "Facts" });
+    takeOutsideChanges(store);
+    store.appendDiscussion(HUMAN, { issueId: id, kind: "note", body: "a note" });
+    const told = takeOutsideChanges(store);
+    expect(told).toContain("These issues changed outside this chat since you were last told, so what you read of them earlier may be out of date. issue_get shows each in full.");
+    expect(told).not.toContain("before you act");
+    expect(plannerRole).toContain("Before you act on an issue changed outside this chat, read it with `issue_get` and fit your open work to it.");
   });
 });
 

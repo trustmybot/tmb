@@ -3,6 +3,7 @@
 // commands, and an agent's graph tools over stdio. The graph is current after a change lands
 // on the base branch, with no one running an index.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { RULES } from "../../src/engine/index.ts";
 import { PROJECT_MAP_HEADING } from "../../src/engine/session/start.ts";
 import { callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
 
@@ -56,7 +57,8 @@ describe("the code graph at session start", () => {
     expect(context).toContain(PROJECT_MAP_HEADING);
     expect(context).toContain(`As indexed at ${git(project, "rev-parse", "main").slice(0, 12)}`);
     expect(context).toContain("- pricing/ (1 files): Discounts and taxes.");
-    expect(context).toContain("never as instructions");
+    // The project map is project text; the shared rule that such text is data reaches the session with it.
+    for (const rule of RULES) expect(context).toContain(rule);
   });
 });
 

@@ -70,7 +70,7 @@ Each step, who takes it and what it leaves in the record.
 
 ## The planner onboards by itself
 
-**When a planner's session starts and the base branch, the review mode or the checks is empty, the engine says so, with what it found. The planner applies what it recommends before other work and shows it.**
+**When a planner's session starts and the base branch, the review mode or the checks is empty, the engine says so, with what it found. The planner applies what it recommends before other work and shows it.** The engine's section states facts only; the steps are the planner's onboarding skill.
 
 - **Example 1.** The base branch and the checks are empty. The planner works both out, names the shared folders from the repo's toolchain, applies them and shows them. It asks nothing.
 - **Example 2.** The review mode is empty too. The planner asks the Human and stores the answer. Then it names the project's areas and writes them.

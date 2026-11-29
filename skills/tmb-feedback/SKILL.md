@@ -1,6 +1,6 @@
 ---
 name: tmb-feedback
-description: For tmb's planner: when a tmb tool or command fails in a way that is tmb's fault, not the project's. How to draft a bug report for tmb's maintainers, show it to the Human and send it only after their yes.
+description: For tmb's planner: when a tmb tool or command fails in a way that is tmb's fault, not the project's, and at the first session of a tmb program on this machine, when the session start shows tmb's feedback program. How to draft a bug report for tmb's maintainers, show it to the Human and send it only after their yes, and how to tell the Human about the feedback program or ask whether to join.
 ---
 
 # Reporting a tmb bug
@@ -13,3 +13,12 @@ When a tmb tool or command fails in a way that is tmb's fault, not the project's
 4. Send it with `feedback_send` only after their yes to that draft. On a no, or no answer, send nothing.
 
 Never put source code, file contents, prompts or anyone's messages in a report: it is public.
+
+# tmb's feedback program at the first session
+
+The session start shows the section once per program on this machine, with what a report holds and never holds.
+
+| The section says | What you do |
+|---|---|
+| The program is on | In your first reply, tell the Human once, in a few lines, that it is on for that channel, what a report holds and never holds, and the commands that turn it on or off. |
+| It needs the Human's answer | In your first reply, ask the Human once whether to join, with the same few lines. On a yes, run `tmb feedback on`; on a no, `tmb feedback off`. With no answer, run nothing: it stays off. |

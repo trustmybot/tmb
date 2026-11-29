@@ -1,5 +1,5 @@
 // Flow 2.1, First contact (docs/flows/FLOWS.md): this file is its scenario test.
-// At the first session the planner is told the settings are empty and applies what tmb
+// At the first session the planner is told the settings are not set and applies what tmb
 // recommends; the review mode is the Human's answer, and no task starts before it.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
@@ -11,14 +11,14 @@ const { tmb, human, newProject, config, sessionStart, connect, cleanup } = tmbPr
 afterAll(cleanup);
 
 describe("onboarding at the first session", () => {
-  test("the planner is told the settings are empty, and applies its recommendation through settings_set", async () => {
+  test("the planner is told the settings are not set, and applies its recommendation through settings_set", async () => {
     const project = newProject();
     tmb(["init"], project);
     const context = sessionStart(project);
-    expect(context).toContain("## The project's settings are empty");
+    expect(context).toContain("## The project's settings are not set");
     expect(context).toContain("- base branch: `trunk`");
     expect(context).toContain("- checks: `bun run test`");
-    expect(context).toContain("`tmb onboard` can be run again at any time");
+    expect(context).toContain("`tmb onboard` changes the settings at any time.");
 
     const client = await connect(project);
     try {
@@ -28,7 +28,7 @@ describe("onboarding at the first session", () => {
       await client.close();
     }
     expect(config(project)).toEqual({ host: "claude-code", host_roles: { "claude-code": "planner" }, base_branch: "trunk", review_mode: "agile", checks: ["bun run test"], shared_folders: null, graph_links: null, issue_sync: null, role_models: null });
-    expect(sessionStart(project)).not.toContain("## The project's settings are empty");
+    expect(sessionStart(project)).not.toContain("## The project's settings are not set");
   });
 });
 

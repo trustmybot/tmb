@@ -61,7 +61,7 @@ The complete list. "Steps" links the page that holds every case of the flow.
 |---|---|---|---|---|
 | 1.1 | [Install and session start](#11-install-and-session-start) | The Human installs tmb in one step and runs `tmb init` once per project. Every session start then briefs the planner from the record. | Built | [1_INSTALL.md](1_INSTALL.md) |
 | 1.2 | [Updates and channels](#12-updates-and-channels) | An install follows one channel and updates itself. A running session keeps its build while a task is open. | Built | [1_INSTALL.md](1_INSTALL.md#upgrade) |
-| 2.1 | [First contact](#21-first-contact) | At the first session with empty settings, the planner applies the base branch and the checks tmb suggests from the repo's files, and asks the Human for the review mode. No task starts before the answer. | Built | [2_ONBOARD.md](2_ONBOARD.md) |
+| 2.1 | [First contact](#21-first-contact) | At the first session with the settings not set, the planner applies the base branch and the checks tmb suggests from the repo's files, and asks the Human for the review mode. No task starts before the answer. | Built | [2_ONBOARD.md](2_ONBOARD.md) |
 | 2.2 | [Index and code-graph refresh](#22-index-and-code-graph-refresh) | `tmb init` or `tmb index` builds a code graph per repo from its base branch. A lookup that finds the graph behind brings it forward first. | Built | [2_CODE_GRAPH.md](2_CODE_GRAPH.md) |
 | 3.1 | [Task](#31-task) | The planner writes the spec, a worker implements, the engine runs the checks at close, the reviewer reviews, and the Human merges. A docs task is the same, written by the planner. | Built | [3_TASKS.md](3_TASKS.md) |
 | 3.5 | [Pull request comment triage](#35-pull-request-comment-triage) | A sync with the remote brings review comments into the record, and the planner sorts them into tasks on the pull request's branch. | Planned (trustmybot/tmb#70) | [3_TASKS.md](3_TASKS.md) |
@@ -102,8 +102,8 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    A["Session start: settings are empty"] --> B["Engine tells the planner what it found in the project"]
-    B --> C["Planner applies the base branch and the checks tmb suggests, and shows them"]
+    A["Session start: settings are not set"] --> B["Engine tells the planner what is not set and what it found in the project"]
+    B --> C["Planner follows the onboarding skill: applies the base branch and the checks tmb suggests, and shows them"]
     C --> D["Planner asks the Human for the review mode, agile recommended"]
     D --> E["Human's answer stored, with who chose it"]
     E --> F["Tasks can start"]

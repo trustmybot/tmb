@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { AWAITING_REVIEW_HEADING, handleEvent, HOST_NOTE_HEADING, openProjectStore, OUTSIDE_CHANGES_HEADING, projectDbPath, takeOutsideChanges, UNATTENDED_INSTRUCTION, writeSetting } from "../../../../src/engine/index.ts";
+import { AWAITING_REVIEW_HEADING, handleEvent, HOST_NOTE_HEADING, openProjectStore, OUTSIDE_CHANGES_HEADING, projectDbPath, takeOutsideChanges, UNATTENDED_SECTION, writeSetting } from "../../../../src/engine/index.ts";
 import type { GuardDecision } from "../../../../src/engine/record/index.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import { START_ON_ANOTHER_MODEL } from "../../../../src/adapters/claude-code/models.ts";
@@ -296,8 +296,8 @@ describe("hook session-start", () => {
     const attended = handleEvent({ type: "session-start", projectDir: project, unattended: false, texts }).context;
     expect(sessionStartContext(false)).toBe(attended);
     expect(sessionStartContext(true)).toBe(handleEvent({ type: "session-start", projectDir: project, unattended: true, texts }).context);
-    expect(sessionStartContext(true)).toStartWith(`${UNATTENDED_INSTRUCTION}\n\n`);
-    expect(attended).not.toContain(UNATTENDED_INSTRUCTION);
+    expect(sessionStartContext(true)).toStartWith(`${UNATTENDED_SECTION}\n\n`);
+    expect(attended).not.toContain(UNATTENDED_SECTION);
   });
 
   test("tells the planner how one Agent start names another model or effort", () => {
