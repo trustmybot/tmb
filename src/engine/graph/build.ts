@@ -14,9 +14,7 @@ import { loadParsers, type Parsers } from "./loader.ts";
 import { ImportConfig, isImportConfigPath } from "./import-config.ts";
 import { type Candidate, callState, type Link, NAME_ONLY_EDGES, Resolver, shortName } from "./resolve.ts";
 import { fileSummary, isReadme, readmeSummary } from "./summary.ts";
-import { laneOf } from "./test-paths.ts";
-import { recheckAreas } from "./areas.ts";
-import { recheckConcepts } from "./concepts.ts";
+import { laneOf, recheckAreas, recheckConcepts } from "./knowledge/index.ts";
 import { type CopySearch, findCopy } from "./tooling/index.ts";
 
 /** Bumped whenever extraction changes what it returns, so cached parses and built layers are redone. */

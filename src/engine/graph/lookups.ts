@@ -5,8 +5,7 @@ import type { Database } from "bun:sqlite";
 import { STOPWORDS, splitWords } from "./extract.ts";
 import { SYMBOL_KINDS } from "./languages/index.ts";
 import type { Actor } from "../record/index.ts";
-import { areasOf } from "./areas.ts";
-import { type Concept, conceptsOn } from "./concepts.ts";
+import { areasOf, type Concept, conceptsOn } from "./knowledge/index.ts";
 import type { CallState } from "./resolve.ts";
 
 export const MAP_MAX_NODES = 500;

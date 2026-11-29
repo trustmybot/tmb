@@ -128,6 +128,19 @@
       }
     },
     {
+      "name": "graph-knowledge-through-its-door",
+      "comment": "One door: a file anywhere in graph/ outside knowledge/ imports graph/knowledge/ only through knowledge/index.ts. Files inside knowledge/ import their siblings directly.",
+      "severity": "error",
+      "from": {
+        "path": "^src/engine/graph/",
+        "pathNot": "^src/engine/graph/knowledge/"
+      },
+      "to": {
+        "path": "^src/engine/graph/knowledge/",
+        "pathNot": "^src/engine/graph/knowledge/index\\.ts$"
+      }
+    },
+    {
       "name": "engine-one-way-tools",
       "comment": "One way: tools -> gates, session, team -> workspace -> record, graph, feedback -> platform, linguist. tools imports no folder above it, nor the engine's root index.ts.",
       "severity": "error",
