@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { parsePromptFile, parseRoleFolder, parseRuleFile, parseRuleFolder, parseSkillFolder, plannerRole, reviewerRole, RULES, RULES_HEADING, skillOf, withRules } from "../../../src/engine/index.ts";
+import { parsePromptFile, parseRoleFolder, parseRuleFile, parseRuleFolder, parseSkillFolder, plannerRole, reviewerRole, type RoleHeader, RULES, RULES_HEADING, skillOf, withRules } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -67,13 +67,41 @@ describe("a skill's folder", () => {
 });
 
 describe("a role's and a rule's folder", () => {
-  const ROLE = "---\nname: fixture\ndescription: Does the fixture's work.\n---\n\n# You are the fixture\n";
+  const HEADER_FIELDS = "tools: read-files, run-commands\nskills:\nmodel: opus\neffort: medium\nmax-turns: 150\ncache-ttl: 1h\n";
+  const ROLE = `---\nname: fixture\ndescription: Does the fixture's work.\n${HEADER_FIELDS}---\n\n# You are the fixture\n`;
+  const HEADER: RoleHeader = { tools: ["read-files", "run-commands"], skills: [], model: "opus", effort: "medium", maxTurns: 150, cacheTtl: "1h" };
 
   test("a role is parsed from its ROLE.md and carries the reference files beside it", () => {
-    const folder = parseRoleFolder("fixture", ROLE, { description: true }, { "table.md": "| a |\n" });
-    expect(folder).toEqual({ name: "fixture", description: "Does the fixture's work.", body: "# You are the fixture\n", references: [{ path: "table.md", text: "| a |\n" }] });
-    expect(parseRoleFolder("fixture", ROLE, { description: true }).references).toEqual([]);
-    expect(() => parseRoleFolder("fixture", ROLE, { description: false })).toThrow("prompts/roles/fixture/ROLE.md: header has a description");
+    const folder = parseRoleFolder("fixture", ROLE, { subagent: true }, { "table.md": "| a |\n" });
+    expect(folder).toEqual({ name: "fixture", description: "Does the fixture's work.", body: "# You are the fixture\n", header: HEADER, references: [{ path: "table.md", text: "| a |\n" }] });
+    expect(parseRoleFolder("fixture", ROLE, { subagent: true }).references).toEqual([]);
+    expect(() => parseRoleFolder("fixture", ROLE, { subagent: false })).toThrow("prompts/roles/fixture/ROLE.md: header field");
+    expect(() => parseRoleFolder("fixture", "---\nname: fixture\ndescription: Does it.\n---\n\nBody\n", { subagent: false })).toThrow("prompts/roles/fixture/ROLE.md: header has a description");
+  });
+
+  test("a subagent role's header names its skills, each one of tmb's", () => {
+    const withSkills = ROLE.replace("skills:\n", "skills: tmb-a, tmb-b\n");
+    expect(parseRoleFolder("fixture", withSkills, { subagent: true, skills: ["tmb-a", "tmb-b", "tmb-c"] }).header!.skills).toEqual(["tmb-a", "tmb-b"]);
+    expect(() => parseRoleFolder("fixture", withSkills, { subagent: true, skills: ["tmb-a"] })).toThrow('prompts/roles/fixture/ROLE.md: skills names "tmb-b", which is not one of tmb\'s skills');
+    expect(() => parseRoleFolder("fixture", ROLE.replace("skills:\n", "skills: tmb-nothing\n"), { subagent: true })).toThrow('skills names "tmb-nothing"');
+  });
+
+  test.each([
+    ["a missing field", (role: string) => role.replace("max-turns: 150\n", ""), "header has no max-turns"],
+    ["a tool that is no capability", (role: string) => role.replace("tools: read-files", "tools: Read"), 'tools names "Read"'],
+    ["a tool named twice", (role: string) => role.replace("tools: read-files", "tools: run-commands"), 'names "run-commands" twice'],
+    ["an empty list item", (role: string) => role.replace("tools: read-files", "tools: read-files,"), "has an empty item"],
+    ["a turn count that is no number", (role: string) => role.replace("max-turns: 150", "max-turns: many"), 'max-turns "many" must be a whole number'],
+    ["a zero turn count", (role: string) => role.replace("max-turns: 150", "max-turns: 0"), "must be a whole number above 0"],
+    ["a cache time with no unit", (role: string) => role.replace("cache-ttl: 1h", "cache-ttl: 60"), 'cache-ttl "60" must be a whole number then s, m or h'],
+    ["an effort in capitals", (role: string) => role.replace("effort: medium", "effort: MEDIUM"), 'effort "MEDIUM"'],
+    ["a model with a space", (role: string) => role.replace("model: opus", "model: big model"), 'model "big model" is not a model\'s name'],
+    ["an empty model", (role: string) => role.replace("model: opus", "model:"), 'header field "model" is empty'],
+    ["a field tmb does not read", (role: string) => role.replace("model: opus", "model: opus\ncolor: red"), 'header field "color" is not one tmb reads'],
+  ])("a subagent role's header with %s fails, naming the file", (_case, change, why) => {
+    const parse = () => parseRoleFolder("fixture", change(ROLE), { subagent: true });
+    expect(parse).toThrow("prompts/roles/fixture/ROLE.md: ");
+    expect(parse).toThrow(why);
   });
 
   test("a rule is its RULE.md's body and carries the reference files beside it", () => {
@@ -87,7 +115,7 @@ describe("a role's and a rule's folder", () => {
     ["rules", "RULE.md"],
   ])("a reference path outside a %s folder, or its main file %s, fails naming it", (folder, main) => {
     for (const ref of ["../escape.md", "/abs.md", main, "a//b.md", "./x.md"]) {
-      const parse = () => (folder === "roles" ? parseRoleFolder("fixture", ROLE, { description: true }, { [ref]: "x" }) : parseRuleFolder("fixture", "One rule.\n", { [ref]: "x" }));
+      const parse = () => (folder === "roles" ? parseRoleFolder("fixture", ROLE, { subagent: true }, { [ref]: "x" }) : parseRuleFolder("fixture", "One rule.\n", { [ref]: "x" }));
       expect(parse).toThrow(`prompts/${folder}/fixture/${ref}: `);
     }
   });

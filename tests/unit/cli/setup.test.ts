@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type HostAdapter, SUPPORTED_HOST_IDS } from "../../../src/adapters/index.ts";
-import { type ModelAdvice, openProjectStore, readSettings, reviewModeChosenVia, SettingError, type Settings, type SubagentRole, tiedProgram, TMB_EVENT_TYPES } from "../../../src/engine/index.ts";
+import { type ModelAdvice, openProjectStore, readSettings, reviewModeChosenVia, SettingError, type Settings, SUBAGENT_ROLES, type SubagentRole, tiedProgram, TMB_EVENT_TYPES } from "../../../src/engine/index.ts";
 import type { SettingChange } from "../../../src/engine/record/index.ts";
 import { type Ask, runInit, runOnboard, SetupError, type SetupFlags, type SetupOptions } from "../../../src/cli/commands/setup.ts";
 
@@ -477,7 +477,8 @@ describe("each role's model", () => {
     expect(output).toContain("  role models: worker model-a:mid");
     expect(output).toContain("wrote the role files");
     expect(pairOf(host.written.at(-1), "worker")).toBe("model-a:mid");
-    expect(pairOf(host.written.at(-1), "reviewer")).toBeNull();
+    // A role left out of the setting runs on its header's pair.
+    expect(pairOf(host.written.at(-1), "reviewer")).toBe(pairOf([...SUBAGENT_ROLES], "reviewer"));
   });
 
   test("a re-run offers the stored pair first, Enter keeps it, and the role files are left alone", async () => {
@@ -500,10 +501,11 @@ describe("each role's model", () => {
     await onboard({ adapters: [host], ask, flags: { roleModels: ["worker=model-a:mid", "reviewer=Model-X"], yes: true } });
     expect(ask.prompts).toEqual([]);
     expect(settings().role_models).toEqual({ worker: { model: "model-a", effort: "mid" }, reviewer: { model: "Model-X" } });
-    expect(pairOf(host.written.at(-1), "reviewer")).toBe("Model-X");
+    // A pair with no effort takes the effort from the role's header.
+    expect(pairOf(host.written.at(-1), "reviewer")).toBe(`Model-X:${SUBAGENT_ROLES.find((role) => role.name === "reviewer")!.effort}`);
     await onboard({ adapters: [host], flags: { roleModels: ["reviewer=session"], yes: true } });
     expect(settings().role_models).toEqual({ worker: { model: "model-a", effort: "mid" } });
-    expect(pairOf(host.written.at(-1), "reviewer")).toBeNull();
+    expect(pairOf(host.written.at(-1), "reviewer")).toBe(pairOf([...SUBAGENT_ROLES], "reviewer"));
     expect(pairOf(host.written.at(-1), "worker")).toBe("model-a:mid");
   });
 

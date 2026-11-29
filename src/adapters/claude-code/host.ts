@@ -88,6 +88,12 @@ export const MODELS = {
   startEffort: "effort",
 } as const;
 
+/**
+ * The prompt cache lifetimes an agent file's `experimental.cacheTtl` takes (code.claude.com/docs/en/sub-agents).
+ * A role's cache time outside them is not written, and tmb init says so.
+ */
+export const CACHE_TTLS: readonly string[] = ["5m", "1h"];
+
 /** One pair offered for a role: Claude Code's names, and the words onboarding shows. */
 export type ModelOffer = { model: string; effort: string; label: string; detail: string; reason?: string };
 

@@ -4,11 +4,9 @@ import { namingProgram } from "../platform/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { readSettings, type RoleModels } from "../workspace/index.ts";
 import type { ProjectRole, Store } from "../record/index.ts";
-import { REVIEWER_FILE, WORKER_FILE, withRules } from "./prompt-files.ts";
+import { CAPABILITIES, type Capability, REVIEWER_FILE, type RoleFile, WORKER_FILE, withRules } from "./prompt-files.ts";
 
-/** What a role may do, in host-neutral terms; each adapter maps these onto its host's tools. Every role also gets tmb's own tools. */
-export const CAPABILITIES = ["read-files", "edit-files", "run-commands"] as const;
-export type Capability = (typeof CAPABILITIES)[number];
+export { CAPABILITIES, type Capability };
 
 export type SubagentRole = {
   /** The role's name, which is also its file name: lowercase letters, digits and hyphens. */
@@ -20,33 +18,40 @@ export type SubagentRole = {
   capabilities: readonly Capability[];
   /** The host starts the role in a worktree of its own, which tmb adopts as the task's. */
   ownWorktree?: boolean;
-  /** The model the host runs the role on, as the project set it; absent, the session's. */
+  /** The model the host runs the role on: the project's when it set one, else the role header's; absent, the session's. */
   model?: string;
-  /** The effort, as the project set it; absent, the host's own choice. */
+  /** The effort: the project's when it set one, else the role header's; absent, the host's own choice. */
   effort?: string;
+  /** The skills the role starts with, by name; absent or empty, none. */
+  skills?: readonly string[];
+  /** The most turns the role takes before the host stops it; absent, the host's own limit. */
+  maxTurns?: number;
+  /** How long the host keeps the role's prompt cached, such as 5m or 1h; absent, the host's own choice. */
+  cacheTtl?: string;
 };
 
-/** The planner is the host's main agent, not a subagent, so it is not listed here. */
-export const SUBAGENT_ROLES: readonly SubagentRole[] = [
-  {
-    name: WORKER_FILE.name,
-    description: WORKER_FILE.description!,
+/** A shipped role from its folder: its header supplies what it may do, its skills, its default model and effort, its turns and its cache time. */
+function shippedRole(file: RoleFile, extra: { ownWorktree?: boolean } = {}): SubagentRole {
+  const header = file.header!;
+  return {
+    name: file.name,
+    description: file.description!,
     // Read when the role is written and when its written file is compared, so both name the running program.
     get prompt() {
-      return namingProgram(withRules(WORKER_FILE.body));
+      return namingProgram(withRules(file.body));
     },
-    capabilities: ["read-files", "edit-files", "run-commands"],
-    ownWorktree: true,
-  },
-  {
-    name: REVIEWER_FILE.name,
-    description: REVIEWER_FILE.description!,
-    get prompt() {
-      return namingProgram(withRules(REVIEWER_FILE.body));
-    },
-    capabilities: ["read-files", "run-commands"],
-  },
-];
+    capabilities: header.tools,
+    ...extra,
+    model: header.model,
+    effort: header.effort,
+    skills: header.skills,
+    maxTurns: header.maxTurns,
+    cacheTtl: header.cacheTtl,
+  };
+}
+
+/** The planner is the host's main agent, not a subagent, so it is not listed here. */
+export const SUBAGENT_ROLES: readonly SubagentRole[] = [shippedRole(WORKER_FILE, { ownWorktree: true }), shippedRole(REVIEWER_FILE)];
 
 /**
  * A role the project created, as its agent file is written: the prompt the planner wrote, then the
@@ -62,12 +67,14 @@ export function createdSubagentRole(role: ProjectRole): SubagentRole {
   };
 }
 
-/** Each role with the model and effort `models` sets for it, and a role `models` leaves out with neither. */
+/**
+ * Each role with the model and effort `models` sets for it: the project's model, and its effort when it
+ * names one, win over the role's own from its header; a role `models` leaves out keeps its own.
+ */
 export function withRoleModels(roles: readonly SubagentRole[], models: RoleModels | null): SubagentRole[] {
   return roles.map((role) => {
-    const { model: _model, effort: _effort, ...rest } = role;
     // Spread reads each getter once, so the prompt names the program running now.
-    const own = { ...rest, prompt: role.prompt };
+    const own = { ...role, prompt: role.prompt };
     const pair = models?.[role.name];
     if (pair === undefined) return own;
     return { ...own, model: pair.model, ...(pair.effort === undefined ? {} : { effort: pair.effort }) };

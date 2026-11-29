@@ -65,6 +65,26 @@ What a role file contains, in order:
 
 A subagent role also has a description, which the model that starts it reads to decide when to delegate. It says what the role does and what its start prompt must carry. The description is the header of the role's own file ([section 7](#7-written-once-in-no-hosts-format)). The adapter writes it, the tool list, the model and the other host fields into the host's file ([`ADAPTERS.md`](../architecture/ADAPTERS.md#what-an-adapter-provides)).
 
+**A subagent role's header holds every setting the role runs with, in tmb's own words, one `field: value` per line. The project's settings override the model and the effort; the header supplies them otherwise.**
+
+| Field | Holds | Example |
+|---|---|---|
+| `name` | The folder's own name | `worker` |
+| `description` | When to start the role, and what its start prompt carries | "Carries out one task's spec in the task's own worktree…" |
+| `tools` | What the role may do, as capabilities: `read-files`, `edit-files`, `run-commands`. Every role also gets tmb's own tools | `read-files, run-commands` for the reviewer |
+| `skills` | The tmb skills loaded at the role's start, by name; may be empty | Empty for the worker today |
+| `model` | The model the role runs on, unless the project sets one | `opus` |
+| `effort` | The effort, unless the project sets one | `medium` |
+| `max-turns` | The most turns the role takes before the host stops it | `150` |
+| `cache-ttl` | How long the host keeps the role's prompt cached: a number, then `s`, `m` or `h` | `1h` for the worker, `5m` for the reviewer |
+
+Every field is required, so a role's settings are all in one place. tmb refuses a header with a missing field, an unknown field, a capability it does not have, or a skill it does not ship, naming the file.
+
+- **Example 1.** The project sets the reviewer to Sonnet at high effort. The reviewer runs on that pair, and its header's pair waits as the default.
+- **Example 2.** The project sets a model for the worker and no effort. The worker runs on that model at its header's effort.
+- **Edge case 1.** The host has no setting for a header field, or does not take its value. The adapter leaves that field out and says so at `tmb init`; nothing else stands in for it.
+- **Edge case 2.** The planner's header holds its name alone. The planner is the session the Human starts, so the Human's session sets its model, effort and tools, and it loads each skill when its situation comes up.
+
 ## 4. `prompts/skills/`: one situational procedure
 
 **A skill holds one procedure for one situation, and its description is the only part the model sees before it decides to load it.** So a skill has two parts that are written with equal care: the description, which is always in context, and the body, which is not [Anthropic-Skills] [Anthropic-SkillAuthoring]. A skill is a folder in `prompts/skills/` named for the skill. Its main file starts with a header that holds the name and the description, then the body; reference files sit beside it. The adapter writes the whole skill into the host's skill folder.

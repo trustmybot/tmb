@@ -4,8 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter, roleFiles, settingsFile } from "../../../../src/adapters/claude-code/index.ts";
-import { roleFileText } from "../../../../src/adapters/claude-code/role-files.ts";
-import type { SubagentRole } from "../../../../src/engine/index.ts";
+import { roleFileLimits, roleFileText } from "../../../../src/adapters/claude-code/role-files.ts";
+import { type SubagentRole, SUBAGENT_ROLES, withRoleModels } from "../../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -121,6 +121,38 @@ describe("role files", () => {
     writeFileSync(roleFiles.filePath(project, "plain"), earlier);
     roleFiles.remove(project);
     expect(existsSync(roleFiles.dir(project))).toBe(false);
+  });
+
+  test("the role header's skills, turns and cache time are written under Claude Code's own keys; an empty skill list is left out", () => {
+    const headed: SubagentRole = { ...PLAIN, skills: ["tmb-a", "tmb-b"], maxTurns: 150, cacheTtl: "1h" };
+    const frontmatter = roleFileText(headed).split(/^---$/m)[1]!;
+    expect(frontmatter).toContain('skills: ["tmb-a","tmb-b"]');
+    expect(frontmatter).toMatch(/^maxTurns: 150$/m);
+    expect(frontmatter).toContain('experimental:\n  cacheTtl: "1h"\n');
+    expect(roleFileLimits(headed)).toEqual([]);
+    const none = roleFileText({ ...headed, skills: [] });
+    expect(none).not.toContain("skills:");
+    expect(roleFileText(PLAIN)).not.toMatch(/maxTurns|experimental|skills/);
+  });
+
+  test("a cache time Claude Code does not take is not written, and is reported as a limit", () => {
+    const odd: SubagentRole = { ...PLAIN, cacheTtl: "30m" };
+    expect(roleFileText(odd)).not.toMatch(/experimental|cacheTtl/);
+    expect(roleFileLimits(odd)).toEqual(["The plain role's cache time 30m is not written: Claude Code takes 5m or 1h, so it keeps its own."]);
+    expect(adapter.setup(project, BINARY, [odd])).toContain(roleFileLimits(odd)[0]!);
+  });
+
+  test("the shipped roles' files carry the header's model and effort, unless the project set its own", () => {
+    const [worker, reviewer] = SUBAGENT_ROLES;
+    const headerOnly = roleFileText(worker!);
+    expect(headerOnly).toContain(`model: ${JSON.stringify(worker!.model)}`);
+    expect(headerOnly).toContain(`effort: ${JSON.stringify(worker!.effort)}`);
+    expect(headerOnly).toMatch(new RegExp(`^maxTurns: ${worker!.maxTurns}$`, "m"));
+    const [, overridden] = withRoleModels(SUBAGENT_ROLES, { reviewer: { model: "sonnet", effort: "high" } });
+    const text = roleFileText(overridden!);
+    expect(text).toContain('model: "sonnet"');
+    expect(text).toContain('effort: "high"');
+    expect(text).not.toContain(`model: ${JSON.stringify(reviewer!.model)}`);
   });
 
   test("refuse a role name that is not a plain file name", () => {

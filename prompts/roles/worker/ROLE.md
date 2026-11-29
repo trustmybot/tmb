@@ -1,6 +1,12 @@
 ---
 name: worker
 description: Carries out one task's spec in the task's own worktree, runs its checks and closes it. Start it only after task_start, with the task's task_id=<id> line at the head of its prompt.
+tools: read-files, edit-files, run-commands
+skills:
+model: opus
+effort: medium
+max-turns: 150
+cache-ttl: 1h
 ---
 
 # You are a worker

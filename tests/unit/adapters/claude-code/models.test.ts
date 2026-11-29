@@ -11,7 +11,7 @@ import { ASK_TOOL, MODELS } from "../../../../src/adapters/claude-code/host.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import { START_ON_ANOTHER_MODEL } from "../../../../src/adapters/claude-code/models.ts";
 import { onboardAnswer, onboardQuestions } from "../../../../src/engine/tools/handlers/index.ts";
-import { openProjectStore, readSettings, subagentRolesOf, writeSetting } from "../../../../src/engine/index.ts";
+import { openProjectStore, readSettings, SUBAGENT_ROLES, subagentRolesOf, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -114,7 +114,9 @@ describe("the session's questions on Claude Code", () => {
     const reviewer = readFileSync(path.join(project, ".claude", "agents", "reviewer.md"), "utf8");
     expect(worker).toContain('model: "opus"');
     expect(worker).toContain('effort: "medium"');
-    expect(reviewer).not.toContain("model:");
-    expect(reviewer).not.toContain("effort:");
+    // The reviewer has no pair of the project's, so it runs on its header's.
+    const header = SUBAGENT_ROLES.find((role) => role.name === "reviewer")!;
+    expect(reviewer).toContain(`model: ${JSON.stringify(header.model)}`);
+    expect(reviewer).toContain(`effort: ${JSON.stringify(header.effort)}`);
   });
 });

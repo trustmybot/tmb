@@ -287,7 +287,7 @@ describe("adapter setup, doctor and remove with skills", () => {
     const agents = readdirSync(path.dirname(roleFiles.filePath(project, "worker"))).sort();
     expect(agents).toEqual(SUBAGENT_ROLES.map((role) => `${role.name}.md`).sort());
     for (const role of SUBAGENT_ROLES) {
-      const file = parseRoleFolder(role.name, readFileSync(path.join(REPO_ROOT, "prompts", "roles", role.name, "ROLE.md"), "utf8"), { description: true });
+      const file = parseRoleFolder(role.name, readFileSync(path.join(REPO_ROOT, "prompts", "roles", role.name, "ROLE.md"), "utf8"), { subagent: true });
       const fromDisk = { ...role, description: file.description!, prompt: withRules(file.body) };
       expect(readFileSync(roleFiles.filePath(project, role.name), "utf8")).toBe(roleFileText(fromDisk, { hostWorktree: false }));
     }

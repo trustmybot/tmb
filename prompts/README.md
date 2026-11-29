@@ -6,6 +6,6 @@ The host's adapter writes each role, skill and rule into that host's own files, 
 
 | Folder | Holds | Lands on Claude Code |
 |---|---|---|
-| [roles/](roles/) | One folder per role, its `ROLE.md` | Each subagent role: `.claude/agents/<name>.md`. The planner: its session's start text. |
+| [roles/](roles/) | One folder per role, its `ROLE.md`; a subagent role's header also holds its tools, skills, default model and effort, turns and cache time | Each subagent role: `.claude/agents/<name>.md`, the header's fields under Claude Code's own keys. The planner: its session's start text. |
 | [skills/](skills/) | One folder per skill, its `SKILL.md` and any reference files | `.claude/skills/<name>/`, with `SKILL.md` and the reference files beside it |
 | [rules/](rules/) | One folder per shared rule, its `RULE.md` | Appended to every role's prompt, in its agent file and in the planner's start text |
