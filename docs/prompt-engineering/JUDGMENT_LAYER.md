@@ -267,5 +267,5 @@ The repo's current prompts are near-clean, so each pair below is `constructed`.
 
 ## How to use
 
-- **Author:** self-score a prompt change against the Criteria table in the PR description, one line per G-id (pass, fail, or not applicable), and name the eval set and its result for G16, and the triggering cases for G18 when a skill's description changed.
+- **Author:** self-score a prompt change against the Criteria table in the PR description, one line per G-id (pass, fail, or not applicable), and name the eval set and its result for G16, and the triggering cases for G18 when a skill's description changed. The cases ([`tests/prompts/`](../../tests/prompts/README.md)) re-run in the full test run before `dev` becomes an rc.
 - **Reviewer:** trust the `deterministic` rows to lints and scripts and spot-check the `judgment` rows against the diff.
