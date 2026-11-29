@@ -88,7 +88,7 @@ A step that reads or changes tmb's state goes through one of tmb's tools: step 5
 
 ### 5. Pair the skill with tmb's tools
 
-tmb's tools reach every role over MCP, from tmb's tool server. A tool gives access and holds on every call: it checks its input and its caller's role, refuses a wrong step, and records what it did. A skill gives the order and the judgment, and holds only when the model follows it. Write the skill's tool side in this order.
+tmb's tools reach every role over MCP, from tmb's tool server. A tool gives access and holds on every call: it checks its input and its caller's role, refuses a wrong step, and records what it did. A skill gives the order and the judgment, and holds only when the model follows it. A skill reaches tmb through its tools only: the command line (`tmb-dev`) is the Human's door, and tmb's database is never read directly. A step that runs the project's own commands, such as a test, goes through the shell; that is the project, not tmb. Write the skill's tool side in this order.
 
 1. **Name the pattern.** It tells you what the skill must hold:
 
@@ -221,6 +221,7 @@ Result: the skip case passes, and every load case still passes.
 | A tool call fails only with the skill loaded | A wrong tool name, matched exactly, or wrong arguments | Correct the name or the arguments in the step |
 | A tool call fails with the skill off too | The tool, its connection or the role's permission | Not the skill's fault: check the tool, or file it as a tmb bug |
 | A step needs a read or a change no tool gives | tmb lacks the tool | Step 5, point 4: file the tool; the step says tmb cannot do it yet |
+| A skill tells the agent to run `tmb-dev` or read tmb's database files | It reaches tmb past its tools | Replace the step with the tool that does it; none → step 5, point 4 |
 | Lint: "every skill's SKILL.md is at most 500 lines" | The skill does too much | Step 4's size order: code, then the role, then split |
 | Lint: "all rule files together are under 200 lines" | A rule holds what only some roles need, or steps | Move it to those roles or to a skill |
 | Lint: "every file in prompts/roles/, prompts/skills/ and prompts/rules/ is one the loader loads" | A new skill or reference file the loader does not list | A code task registers it in the loader |
