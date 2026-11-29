@@ -4,7 +4,7 @@
 // development dependency of tmb. The check runs in the tests and the benchmark, never in tmb's commands.
 import ts from "typescript5";
 import { extractFile, languageOf, type SourceLanguage } from "../../extract.ts";
-import type { Parsers } from "../../loader.ts";
+import type { Parsers } from "../contract.ts";
 import { bodilessMethods } from "./compiler.ts";
 
 const SCRIPT_KIND: Record<string, ts.ScriptKind> = {

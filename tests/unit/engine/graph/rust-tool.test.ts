@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
 import { layerRow, openGraphDb } from "../../../../src/engine/graph/db.ts";
-import { readAnswers, runRustAnalyzer } from "../../../../src/engine/graph/languages/rust/tool.ts";
+import { readAnswers, runRustAnalyzer, rustAnalyzer } from "../../../../src/engine/graph/languages/rust/tool.ts";
 import { loadParsers } from "../../../../src/engine/graph/loader.ts";
 import { referenceCounts, rustReference } from "../../../benchmark/rust.ts";
 import { git } from "../../../lib/git.ts";
@@ -491,4 +491,19 @@ test("without rust-analyzer on PATH, way B for Rust does not run: the built-in r
   } finally {
     rmSync(empty, { recursive: true, force: true });
   }
+});
+
+test("opening rust-analyzer loads the Rust parser through the loader it is handed, and only then", async () => {
+  const found = { whose: "user" as const, path: "rust-analyzer", version: "test" };
+  const asked: string[][] = [];
+  // A loader whose grammar does not load: the tool says it cannot run.
+  const none = await rustAnalyzer.open(project, found, async (names) => {
+    asked.push([...names]);
+    return new Map();
+  });
+  expect(asked).toEqual([["rust"]]);
+  expect(none).toEqual({ unavailable: "the Rust grammar did not load" });
+  // The graph's own loader: the tool opens with the Rust parser.
+  const opened = await rustAnalyzer.open(project, found, loadParsers);
+  expect("answer" in opened).toBe(true);
 });

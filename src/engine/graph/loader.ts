@@ -4,10 +4,10 @@
 // (trustmybot/tmb#157); later parses reuse its compiled parser.
 import { Language, Parser } from "web-tree-sitter";
 import runtimeWasm from "web-tree-sitter/web-tree-sitter.wasm" with { type: "file" };
+import type { Parsers } from "./languages/contract.ts";
 import { LANGUAGES, languageNamed } from "./languages/registry.ts";
 
-/** A compiled parser for each language loaded, by language name. */
-export type Parsers = ReadonlyMap<string, Parser>;
+export type { Parsers };
 
 let runtime: Promise<void> | null = null;
 const parsers = new Map<string, Promise<Parser>>();

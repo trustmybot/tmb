@@ -344,7 +344,7 @@ async function toolLinks(repoDir: string, commit: string, plans: readonly FilePl
       continue;
     }
     if (found.note !== undefined) notes.push(`${langs.join(", ")}: ${tool.name}: ${found.note}`);
-    const opened = await tool.open(repoDir, found);
+    const opened = await tool.open(repoDir, found, loadParsers);
     if ("unavailable" in opened) {
       notes.push(`${langs.join(", ")}: ${tool.name} cannot run (${opened.unavailable})${BUILT_IN_RULES}`);
       // A tool that could not run is recorded too: once it can, the layer is stale.

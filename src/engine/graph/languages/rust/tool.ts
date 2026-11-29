@@ -487,10 +487,9 @@ export const rustAnalyzer: LanguageTool = {
     release: RUST_ANALYZER_PIN,
   },
   reads: (file) => (MANIFESTS as readonly string[]).includes(path.posix.basename(file)),
-  async open(_repoDir, found) {
+  async open(_repoDir, found, loadParsers) {
     const program = found.path ?? RUST_ANALYZER;
-    // The parser that finds a call's extent; loaded here, as the graph's loader names this module.
-    const { loadParsers } = await import("../../loader.ts");
+    // The parser that finds a call's extent, loaded only when the tool opens.
     const parser = (await loadParsers(["rust"])).get("rust");
     if (parser === undefined) return { unavailable: "the Rust grammar did not load" };
     return {

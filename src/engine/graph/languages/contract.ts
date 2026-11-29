@@ -37,6 +37,14 @@ export type EdgeKind =
 // A language's name, as its module in the registry gives it.
 export type SourceLanguage = string;
 
+/** A compiled parser for each language loaded, by language name. */
+export type Parsers = ReadonlyMap<string, Parser>;
+
+// Compiles the parsers of the named languages, each once per process (the graph's loader). The
+// build hands it to a tool as it opens, so a tool that parses loads only the grammars it needs,
+// and no language module imports the loader, whose registry imports every language module.
+export type LoadParsers = (names: Iterable<string>) => Promise<Parsers>;
+
 export interface ExtractedSymbol {
   kind: SymbolKind;
   qualified_name: string;
@@ -342,7 +350,7 @@ export interface LanguageTool {
   // The files of the commit the tool reads besides its languages' own, such as its settings files
   // or the language's stubs; absent when it reads none.
   reads?(path: string): boolean;
-  open(repoDir: string, found: FoundCopy): OpenedTool | Promise<OpenedTool>;
+  open(repoDir: string, found: FoundCopy, loadParsers: LoadParsers): OpenedTool | Promise<OpenedTool>;
   // What its answers rest on beyond the commit and the copy (CODE_GRAPH.md: "A way B graph is stale
   // when the tool or the installed packages change", trustmybot/tmb#325), made again at each read
   // of a layer it built: a change makes the layer stale. `places` are where it read the repo's

@@ -2,6 +2,21 @@
   "$schema": "https://raw.githubusercontent.com/sverweij/dependency-cruiser/main/src/schema/configuration.schema.json",
   "forbidden": [
     {
+      "name": "no-circular",
+      "comment": "No import cycles in src/, dynamic imports included: imports point one way. Named exceptions, cycles not yet broken, each its own later task: (1) tools/handlers: truest.ts <-> tasks.ts, truest.ts <-> reviews.ts, features.ts <-> pull-request-state.ts, and features.ts -> pull-request-state.ts -> reviews.ts -> truest.ts -> features.ts; (2) cli: builds.ts <-> updater.ts.",
+      "severity": "error",
+      "from": {
+        "path": "^src/",
+        "pathNot": [
+          "^src/engine/tools/handlers/(truest|tasks|reviews|features|pull-request-state)\\.ts$",
+          "^src/cli/(builds|updater)\\.ts$"
+        ]
+      },
+      "to": {
+        "circular": true
+      }
+    },
+    {
       "name": "engine-depends-on-no-component",
       "comment": "Dependencies point one way: cli, dashboard, adapters and syncer may use the engine; the engine uses none of them.",
       "severity": "error",
