@@ -1,28 +1,55 @@
 // Every role's prompt fits its budget: a host shows a hook's text whole only up to its cap, and the
 // planner's role reaches its session as such a text, so a longer role is cut (trustmybot/tmb#295).
+// A role is measured as it reaches its run: its body, then the rules every role gets. Skills and the
+// rules have their own ceilings (docs/prompt-engineering/PROMPT_FILES.md).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { plannerRole, reviewerRole, SKILLS, SUBAGENT_ROLES } from "../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-const ROLES_DIR = path.resolve(import.meta.dir, "../../roles");
+const ROOT = path.resolve(import.meta.dir, "../..");
 /** The budget per text, below the 10,000 characters Claude Code shows of a hook's text. */
 const ROLE_BUDGET = 8_000;
+/** Anthropic's ceiling for a skill's main file. */
+const SKILL_LINES_MAX = 500;
+/** Anthropic's target for an always-loaded instruction file, for all rule files together. */
+const RULES_LINES_MAX = 200;
+
+const lineCount = (text: string) => text.trimEnd().split("\n").length;
 
 describe("role size", () => {
-  const roles = readdirSync(ROLES_DIR).filter((name) => name.endsWith(".md"));
+  const roles: [string, string][] = [
+    ["planner", plannerRole],
+    ["reviewer (session)", reviewerRole],
+    ...SUBAGENT_ROLES.map((role): [string, string] => [role.name, role.prompt]),
+  ];
 
   test("the check sees every role", () => {
-    expect(roles).toEqual(expect.arrayContaining(["planner.md", "reviewer.md", "worker.md"]));
+    const files = readdirSync(path.join(ROOT, "roles")).filter((name) => name.endsWith(".md"));
+    expect(files).toEqual(expect.arrayContaining(["planner.md", "reviewer.md", "worker.md"]));
+    expect(roles.map(([name]) => name)).toEqual(expect.arrayContaining(["planner", "reviewer", "worker"]));
   });
 
-  test(`every role file is at most ${ROLE_BUDGET} characters`, () => {
-    const over = roles
-      .map((name) => ({ name, length: readFileSync(path.join(ROLES_DIR, name), "utf8").length }))
-      .filter((role) => role.length > ROLE_BUDGET)
-      .map((role) => `roles/${role.name}: ${role.length} characters`);
+  test(`every role, with the rules, is at most ${ROLE_BUDGET} characters`, () => {
+    const over = roles.filter(([, text]) => text.length > ROLE_BUDGET).map(([name, text]) => `roles/${name}: ${text.length} characters`);
     expect(over).toEqual([]);
+  });
+
+  test(`every skill's SKILL.md is at most ${SKILL_LINES_MAX} lines`, () => {
+    expect(SKILLS.length).toBeGreaterThan(0);
+    const over = SKILLS.map((skill) => ({ file: `skills/${skill.name}/SKILL.md`, lines: lineCount(readFileSync(path.join(ROOT, "skills", skill.name, "SKILL.md"), "utf8")) }))
+      .filter((skill) => skill.lines > SKILL_LINES_MAX)
+      .map((skill) => `${skill.file}: ${skill.lines} lines`);
+    expect(over).toEqual([]);
+  });
+
+  test(`all rule files together are under ${RULES_LINES_MAX} lines`, () => {
+    const files = readdirSync(path.join(ROOT, "rules"));
+    expect(files.length).toBeGreaterThan(0);
+    const lines = files.reduce((sum, name) => sum + lineCount(readFileSync(path.join(ROOT, "rules", name), "utf8")), 0);
+    expect(lines).toBeLessThan(RULES_LINES_MAX);
   });
 });

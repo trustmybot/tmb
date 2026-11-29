@@ -1,3 +1,8 @@
+---
+name: tmb-truest
+description: For tmb's planner: when the project's or a repo's review mode is truest, from task_start to the task's pull request. Each task's own review, rework after a fail, and task_pr.
+---
+
 # Truest mode: a review and a pull request per task
 
 In a project, or a repo of a workspace, whose review mode is `truest`, every task gets its own review and its own pull request. There are no feature branches in it: `feature_start` is refused, and `task_start` cuts the task's branch from the base branch.

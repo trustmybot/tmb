@@ -2,7 +2,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { SKILLS } from "../../../src/engine/index.ts";
+import { parsePromptFile, SKILLS } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -11,17 +11,21 @@ setDefaultTimeout(30_000);
 const SKILLS_DIR = path.join(REPO_ROOT, "skills");
 
 describe("tmb's own skills", () => {
-  test("every file in skills/ is a listed skill, and every listed skill has its file", () => {
-    const files = readdirSync(SKILLS_DIR).filter((name) => name.endsWith(".md")).sort();
-    expect(SKILLS.map((skill) => `${skill.name}.md`).sort()).toEqual(files);
+  test("every folder in skills/ is a listed skill, and every listed skill has its folder with a SKILL.md", () => {
+    const folders = readdirSync(SKILLS_DIR, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
+    expect(readdirSync(SKILLS_DIR).sort()).toEqual(folders);
+    expect(SKILLS.map((skill) => skill.name).sort()).toEqual(folders);
   });
 
-  test("each skill is named tmb-…, has a one-line description and its prompt from skills/", () => {
+  test("each skill is named tmb-…, has a one-line description and its prompt from its SKILL.md's header and body", () => {
     for (const skill of SKILLS) {
       expect(skill.name).toMatch(/^tmb-[a-z0-9-]+$/);
       expect(skill.description).not.toContain("\n");
       expect(skill.description.length).toBeGreaterThan(0);
-      expect(skill.prompt).toBe(readFileSync(path.join(SKILLS_DIR, `${skill.name}.md`), "utf8"));
+      const file = parsePromptFile(skill.name, readFileSync(path.join(SKILLS_DIR, skill.name, "SKILL.md"), "utf8"), { name: skill.name, description: true });
+      expect(skill.description).toBe(file.description!);
+      expect(skill.prompt).toBe(file.body);
+      expect(skill.references).toEqual([]);
     }
   });
 

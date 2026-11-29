@@ -1,3 +1,8 @@
+---
+name: tmb-code-graph-knowledge
+description: For tmb's planner: at onboarding once the code graph is built, when graph_areas shows files in no area or an area marked broken or for review, when the Human asks to change the project's areas, or when you learn a flow or a rule that spans files. How to write areas and record concepts.
+---
+
 # The code graph's areas and concepts
 
 ## Areas

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { roleCreate, roleDelete } from "../../../src/engine/tools/handlers/roles.ts";
-import { CAPABILITIES, readSettings, SUBAGENT_ROLES, subagentRolesOf, withRoleModels, writeSetting } from "../../../src/engine/index.ts";
+import { CAPABILITIES, createdSubagentRole, parsePromptFile, readSettings, RULES_HEADING, SUBAGENT_ROLES, subagentRolesOf, withRoleModels, withRules, writeSetting } from "../../../src/engine/index.ts";
 import { type Actor, openStore, ROLES } from "../../../src/engine/record/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
@@ -34,12 +34,21 @@ describe("subagent roles", () => {
     expect(role("reviewer").capabilities).not.toContain("edit-files");
   });
 
-  test("each role uses only known capabilities, has a one-line description and its prompt from roles/", () => {
+  test("each role uses only known capabilities, and has its one-line description and its prompt from its file in roles/, then the rules", () => {
     for (const entry of SUBAGENT_ROLES) {
       for (const capability of entry.capabilities) expect(CAPABILITIES as readonly string[]).toContain(capability);
       expect(entry.description).not.toContain("\n");
-      expect(entry.prompt).toBe(readFileSync(path.join(ROOT, "roles", `${entry.name}.md`), "utf8"));
+      const file = parsePromptFile(entry.name, readFileSync(path.join(ROOT, "roles", `${entry.name}.md`), "utf8"), { name: entry.name, description: true });
+      expect(entry.description).toBe(file.description!);
+      expect(entry.prompt).toBe(withRules(file.body));
+      expect(entry.prompt).toStartWith(file.body.trimEnd());
+      expect(entry.prompt).toContain(`\n\n${RULES_HEADING}\n\n`);
     }
+  });
+
+  test("a role the project created ends with the rules too", () => {
+    const created = createdSubagentRole({ name: "designer", purpose: "Draws screens.", prompt: "You draw screens." } as Parameters<typeof createdSubagentRole>[0]);
+    expect(created.prompt).toBe(withRules('You draw screens.\n\nPass `role: "designer"` on every call to tmb\'s tools.\n'));
   });
 
   test("model and effort are left to the host", () => {

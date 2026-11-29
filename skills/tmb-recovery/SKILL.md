@@ -1,3 +1,8 @@
+---
+name: tmb-recovery
+description: For tmb's planner: when a tmb step fails or stalls: task_close or feature_update refused, the reviewer failed a branch, a run never ended, or a task or feature branch nobody will finish. What to do for each, and how to drop a task or a feature branch.
+---
+
 # When a step fails
 
 A failure goes back to its owner. tmb waits for no timer: it acts only when something calls it.

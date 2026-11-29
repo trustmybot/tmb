@@ -1,6 +1,6 @@
 # Judgment layer
 
-The rules for writing and grading a tmb prompt (`roles/*.md` and `skills/*.md`), the layer 6 that holds only what needs judgment: a checklist of yes/no criteria, a grading rubric, and real examples. Which rules belong in code instead is in [`DETERMINISTIC_LAYER.md`](DETERMINISTIC_LAYER.md). Which file a prompt goes in, and how a role file and a skill are built, is in [`PROMPT_FILES.md`](PROMPT_FILES.md). Each criterion names its rule in [`PROMPT_ENGINEERING.md`](PROMPT_ENGINEERING.md), the research reference, and carries that rule's evidence tier.
+The rules for writing and grading a tmb prompt (`roles/*.md`, `skills/*/SKILL.md` and `rules/*.md`), the layer 6 that holds only what needs judgment: a checklist of yes/no criteria, a grading rubric, and real examples. Which rules belong in code instead is in [`DETERMINISTIC_LAYER.md`](DETERMINISTIC_LAYER.md). Which file a prompt goes in, and how a role file and a skill are built, is in [`PROMPT_FILES.md`](PROMPT_FILES.md). Each criterion names its rule in [`PROMPT_ENGINEERING.md`](PROMPT_ENGINEERING.md), the research reference, and carries that rule's evidence tier.
 
 ---
 
@@ -59,7 +59,7 @@ A role file, a skill and a rule file all pass these.
 
 ### Rule
 
-A rule file also passes these. **Planned (trustmybot/tmb#540):** tmb has no rule file yet, so nothing is graded on them today.
+A rule file also passes these.
 
 | Category | ID | Check | Rule | Tier | How checked |
 |---|---|---|---|---|---|
@@ -210,7 +210,7 @@ The rule gives its reason in the same sentence.
 
 Each prohibition comes with what to do instead, including the case where the rule seems wrong.
 
-**`skills/tmb-recovery.md`, "When a step fails"** (G20)
+**`skills/tmb-recovery/SKILL.md`, "When a step fails"** (G20)
 
 ```text
 | `feature_update` conflicts | Nothing changed, and the answer names the files. Settle it in a task on the branch whose worker merges the base in its worktree, or raise it to the Human, then call `feature_update` again. |

@@ -1,3 +1,8 @@
+---
+name: tmb-feedback
+description: For tmb's planner: when a tmb tool or command fails in a way that is tmb's fault, not the project's. How to draft a bug report for tmb's maintainers, show it to the Human and send it only after their yes.
+---
+
 # Reporting a tmb bug
 
 When a tmb tool or command fails in a way that is tmb's fault, not the project's, you may offer a bug report for tmb's maintainers.

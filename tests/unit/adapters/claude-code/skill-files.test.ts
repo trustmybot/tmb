@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter, skillFiles } from "../../../../src/adapters/claude-code/index.ts";
 import { skillFileText } from "../../../../src/adapters/claude-code/skill-files.ts";
-import { type Skill, SKILLS } from "../../../../src/engine/index.ts";
+import { parseSkillFolder, type Skill, SKILLS, skillOf } from "../../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -94,6 +94,36 @@ describe("skill files", () => {
     expect(skillFiles.gaps(project, [FIXTURE])).toEqual([
       `${path.join(".claude", "skills", "tmb-other", "SKILL.md")} is tmb's skill file for a skill this version no longer has`,
     ]);
+  });
+
+  test("a skill loaded with a reference file is written with that file beside its SKILL.md", () => {
+    const folder = parseSkillFolder("tmb-fixture", "---\nname: tmb-fixture\ndescription: For a test\n---\n\n# Fixture\n\nRead [the table](table.md).\n", {
+      "table.md": "| a | b |\n",
+      "more/notes.md": "Notes.\n",
+    });
+    const withRefs = skillOf(folder);
+    const dir = path.dirname(skillFiles.filePath(project, "tmb-fixture"));
+
+    expect(skillFiles.write(project, [withRefs]).written).toEqual(["tmb-fixture"]);
+    expect(readFileSync(path.join(dir, "SKILL.md"), "utf8")).toBe(skillFileText(withRefs));
+    expect(readFileSync(path.join(dir, "table.md"), "utf8")).toBe("| a | b |\n");
+    expect(readFileSync(path.join(dir, "more", "notes.md"), "utf8")).toBe("Notes.\n");
+    expect(skillFiles.gaps(project, [withRefs])).toEqual([]);
+    expect(skillFiles.write(project, [withRefs])).toEqual({ written: [], current: ["tmb-fixture"], notOurs: [], removed: [] });
+
+    // A changed or dropped reference file is rewritten or taken out, and doctor names it first.
+    const changed = { ...withRefs, references: [{ path: "table.md", text: "| c |\n" }] };
+    expect(skillFiles.gaps(project, [changed])).toEqual([
+      `${path.join(".claude", "skills", "tmb-fixture", "table.md")} is not this version's reference file of the tmb-fixture skill`,
+      `${path.join(".claude", "skills", "tmb-fixture", "more", "notes.md")} is in tmb's tmb-fixture skill folder but is no file of that skill`,
+    ]);
+    expect(skillFiles.write(project, [changed]).written).toEqual(["tmb-fixture"]);
+    expect(readFileSync(path.join(dir, "table.md"), "utf8")).toBe("| c |\n");
+    expect(existsSync(path.join(dir, "more"))).toBe(false);
+
+    // The folder is tmb's, so its reference files go with it.
+    expect(skillFiles.remove(project)).toEqual([skillFiles.filePath(project, "tmb-fixture")]);
+    expect(existsSync(dir)).toBe(false);
   });
 
   test("refuse a skill name that is not a plain folder name", () => {
