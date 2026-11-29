@@ -165,7 +165,7 @@ describe("unattended mode", () => {
   test("the section is at the head of a long answer, inside the first 2KB a host shows", () => {
     withStore((store) => {
       onboarded(store);
-      for (let i = 0; i < 40; i++) store.createIssue({ kind: "human" }, { title: `Open issue ${i} ${"x".repeat(80)}` });
+      for (let i = 0; i < 40; i++) store.createIssue({ kind: "human" }, { title: `Open issue ${i} ${"x".repeat(160)}` });
     });
     const text = contextWith(true);
     expect(text.length).toBeGreaterThan(10_000);
