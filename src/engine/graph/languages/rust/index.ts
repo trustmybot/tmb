@@ -6,7 +6,7 @@
 import rustWasm from 'tree-sitter-rust/tree-sitter-rust.wasm' with { type: 'file' };
 import type { Node } from 'web-tree-sitter';
 import { type CallMark, type Collector, type LanguageModule, SYMBOL_KINDS, type SymbolKind } from '../contract.ts';
-import { clip, DOC_MAX, memberHint, named, normalizedHash, oneLine, signatureOf, syntaxTree } from '../kit.ts';
+import { clip, DOC_MAX, endLine, memberHint, named, normalizedHash, oneLine, signatureOf, startLine, syntaxTree } from '../kit.ts';
 import { isNameToken } from './keywords.ts';
 import { rustAnalyzer } from './tool.ts';
 
@@ -68,8 +68,6 @@ const PATTERN_FIELD: Readonly<Record<string, string | null>> = {
   match_pattern: null,
 };
 
-const startLine = (n: Node): number => n.startPosition.row + 1;
-const endLine = (n: Node): number => n.endPosition.row + 1;
 
 // Whether a comment is a doc comment of the item after it, `///` or `/** */` (comments.html#doc-comments).
 const isOuterDoc = (n: Node): boolean => RUST_COMMENTS.includes(n.type) && named(n).some((c) => c.type === OUTER_DOC_MARKER);

@@ -1,6 +1,7 @@
 // Helpers every language's rules may use, with no language's rules of their own: hashing,
 // clipping, the doc comment above a definition and a definition's signature.
 import { createHash } from 'node:crypto';
+import path from 'node:path';
 import type { Node } from 'web-tree-sitter';
 import type { SourceFile } from './contract.ts';
 
@@ -24,6 +25,17 @@ export function splitWords(s: string): string {
 
 export const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 export const oneLine = (s: string): string => s.replace(/\s+/g, ' ').trim();
+
+/** A node's first and last line, counted from 1. */
+export const startLine = (n: Node): number => n.startPosition.row + 1;
+export const endLine = (n: Node): number => n.endPosition.row + 1;
+
+/** Every folder that holds one of the files, and each folder above it, up to the repo's root ("."). */
+export function foldersOf(files: Iterable<string>): Set<string> {
+  const out = new Set<string>(['.']);
+  for (const file of files) for (let d = path.posix.dirname(file); d !== '.' && !out.has(d); d = path.posix.dirname(d)) out.add(d);
+  return out;
+}
 
 /** The node type most grammars give a comment; a grammar with others names its own. */
 const COMMENT_TYPES: readonly string[] = ['comment'];

@@ -30,6 +30,7 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import type { Node, Parser } from "web-tree-sitter";
 import type { BuiltWith, LanguageTool, ToolAnswer, ToolInput, ToolRelease } from "../contract.ts";
+import { foldersOf } from "../kit.ts";
 import { atLeast, versionNumbers } from "../../tool-copy.ts";
 import { isNameToken } from "./keywords.ts";
 import { ENCODING, isFunction, isLocal, KIND_ENUM_MEMBER, ownerOfType, packageOf, readScip, ROLE_DEFINITION, type ScipDocument } from "./scip.ts";
@@ -172,13 +173,6 @@ function locksOf(input: Pick<ToolInput, "files" | "configs" | "read">): string[]
 
 /** The repo's path of a folder's file, "." being the root. */
 const inFolder = (dir: string, name: string): string => (dir === "." ? name : `${dir}/${name}`);
-
-/** Each folder that holds a `.rs` file, and each folder above it, up to the repo's root ("."). */
-function foldersOf(files: Iterable<string>): Set<string> {
-  const out = new Set<string>(["."]);
-  for (const file of files) for (let d = path.posix.dirname(file); d !== "." && !out.has(d); d = path.posix.dirname(d)) out.add(d);
-  return out;
-}
 
 /**
  * The folders rust-analyzer is run in: each that holds a Cargo.toml with none in a folder above it.

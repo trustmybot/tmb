@@ -31,6 +31,7 @@ import path from "node:path";
 import GOTYPES from "./gotypes.go" with { type: "text" };
 import { atLeast, machinePlaces, toolsFolder, versionNumbers } from "../../tool-copy.ts";
 import type { BuiltHelper, BuiltWith, FoundCopy, LanguageTool, ToolAnswer, ToolInput } from "../contract.ts";
+import { foldersOf } from "../kit.ts";
 
 /** The settings files of a Go module or workspace that the go command reads beside the code ("Modules", "Workspaces", "Vendoring"). */
 export const SETTINGS_FILES = ["go.mod", "go.sum", "go.work", "go.work.sum", "vendor/modules.txt"] as const;
@@ -113,13 +114,6 @@ export function cacheFolders(sums: Iterable<string>): string[] {
     }
   }
   return [...out].sort();
-}
-
-/** Every folder that holds a Go file, and each folder above it, up to the repo's root ("."). */
-function foldersOf(files: Iterable<string>): Set<string> {
-  const out = new Set<string>(["."]);
-  for (const file of files) for (let d = path.posix.dirname(file); d !== "." && !out.has(d); d = path.posix.dirname(d)) out.add(d);
-  return out;
 }
 
 /** The helper's name: its folder in tmb's tools folder, and its program's name there. */
