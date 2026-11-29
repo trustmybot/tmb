@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter, skillFiles } from "../../../../src/adapters/claude-code/index.ts";
@@ -180,6 +180,80 @@ describe("skill files", () => {
 
     skillFiles.remove(project);
     expect(readFileSync(outside, "utf8")).toBe("Keep.\n");
+  });
+
+  /** Rewrites tmb's SKILL.md of the fixture so its frontmatter lists `refs` as the reference files tmb wrote. */
+  function recordReferences(refs: readonly string[]): void {
+    const file = skillFiles.filePath(project, "tmb-fixture");
+    const text = readFileSync(file, "utf8").replace(/^# tmb wrote these files beside this one: .*\n/m, "");
+    writeFileSync(file, text.replace("---\n# Written by tmb init and deleted by tmb remove; tmb init replaces any edit.\n", (head) => `${head}# tmb wrote these files beside this one: ${JSON.stringify(refs)}\n`));
+    expect(readFileSync(file, "utf8")).toContain(JSON.stringify(refs));
+  }
+
+  test("a listed path through a symlinked folder out of the skill's folder is never deleted, on refresh or on remove", () => {
+    const outside = mkdtempSync(path.join(tmpdir(), "tmb-outside-"));
+    try {
+      const victim = path.join(outside, "victim.txt");
+      writeFileSync(victim, "Keep.\n");
+      const dir = path.dirname(skillFiles.filePath(project, "tmb-fixture"));
+      skillFiles.write(project, [FIXTURE]);
+      symlinkSync(outside, path.join(dir, "link"));
+
+      recordReferences(["link/victim.txt"]);
+      skillFiles.write(project, [FIXTURE]);
+      expect(readFileSync(victim, "utf8")).toBe("Keep.\n");
+
+      // Remove finishes past the symlinked folder: tmb's listed file goes, the symlink and its target stay.
+      writeFileSync(path.join(dir, "table.md"), "tmb's.\n");
+      recordReferences(["link/victim.txt", "table.md"]);
+      expect(skillFiles.remove(project)).toEqual([skillFiles.filePath(project, "tmb-fixture")]);
+      expect(readFileSync(victim, "utf8")).toBe("Keep.\n");
+      expect(existsSync(path.join(dir, "table.md"))).toBe(false);
+      expect(lstatSync(path.join(dir, "link")).isSymbolicLink()).toBe(true);
+      expect(readdirSync(dir)).toEqual(["link"]);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  test("a listed path with a backslash or a colon is refused", () => {
+    const dir = path.dirname(skillFiles.filePath(project, "tmb-fixture"));
+    skillFiles.write(project, [FIXTURE]);
+    // On a system where these are plain file names, a file by that name shows tmb refused the path, not that it found nothing.
+    const names = process.platform === "win32" ? [] : ["..\\..\\x", "C:x"];
+    for (const name of names) writeFileSync(path.join(dir, name), "Mine.\n");
+    recordReferences(["..\\..\\x", "C:x"]);
+
+    expect(skillFiles.remove(project)).toEqual([skillFiles.filePath(project, "tmb-fixture")]);
+    expect(readdirSync(dir).sort()).toEqual([...names].sort());
+  });
+
+  test("a shipped reference file is never written through a symlink, dangling or to a folder", () => {
+    const outside = mkdtempSync(path.join(tmpdir(), "tmb-outside-"));
+    try {
+      const dir = path.dirname(skillFiles.filePath(project, "tmb-fixture"));
+      const skill = withReferences({ "table.md": "| a |\n", "more/notes.md": "Notes.\n" });
+      mkdirSync(dir, { recursive: true });
+      symlinkSync(path.join(outside, "dangling.md"), path.join(dir, "table.md"));
+      symlinkSync(outside, path.join(dir, "more"));
+
+      skillFiles.write(project, [skill]);
+      expect(readdirSync(outside)).toEqual([]);
+      expect(readFileSync(skillFiles.filePath(project, "tmb-fixture"), "utf8")).toBe(skillFileText(skill, []));
+      expect(skillFiles.gaps(project, [skill])).toEqual([
+        `${path.join(".claude", "skills", "tmb-fixture", "more", "notes.md")} is not tmb's, so the tmb-fixture skill's reference file is not written; tmb leaves it alone`,
+        `${path.join(".claude", "skills", "tmb-fixture", "table.md")} is not tmb's, so the tmb-fixture skill's reference file is not written; tmb leaves it alone`,
+      ]);
+
+      // Even when the SKILL.md lists them as tmb's, a refresh does not write through the symlinks.
+      recordReferences(["more/notes.md", "table.md"]);
+      skillFiles.write(project, [withReferences({ "table.md": "| b |\n", "more/notes.md": "New.\n" })]);
+      expect(readdirSync(outside)).toEqual([]);
+      expect(lstatSync(path.join(dir, "table.md")).isSymbolicLink()).toBe(true);
+      expect(lstatSync(path.join(dir, "more")).isSymbolicLink()).toBe(true);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   test("refuse a skill name that is not a plain folder name", () => {

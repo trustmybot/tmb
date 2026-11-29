@@ -23,9 +23,38 @@ export function skillFileText(skill: Skill, references: readonly string[] = (ski
   return ["---", MARKERS.current, ...recorded, `name: ${JSON.stringify(skill.name)}`, `description: ${JSON.stringify(skill.description)}`, "---", "", skill.prompt.trimEnd(), ""].join("\n");
 }
 
-/** Whether `ref` is a plain path inside a skill's folder, other than SKILL.md. */
+/** Whether `ref` is a plain relative path inside a skill's folder, other than SKILL.md: `/`-separated, with no backslash, colon, empty part, `.` or `..`. */
 function isPlainReference(ref: unknown): ref is string {
-  return typeof ref === "string" && ref !== FILES.skillFile && ref.split("/").every((part) => part !== "" && part !== "." && part !== "..");
+  return (
+    typeof ref === "string" &&
+    ref !== FILES.skillFile &&
+    !/[\\:]/.test(ref) &&
+    !path.isAbsolute(ref) &&
+    ref.split("/").every((part) => part !== "" && part !== "." && part !== "..")
+  );
+}
+
+/**
+ * What is at `ref` in the skill's `folder`, found without following a symlink: "file" for a plain file,
+ * "missing" when some part is absent, and "unsafe" when the folder or any part is a symlink, a part
+ * above the last is not a folder, or the last is not a plain file. tmb writes or deletes a reference
+ * file only where this is not "unsafe", so no path reaches outside the folder.
+ */
+function referenceState(folder: string, ref: string): "file" | "missing" | "unsafe" {
+  if (!isPlainReference(ref)) return "unsafe";
+  const top = lstatSync(folder, { throwIfNoEntry: false });
+  if (top === undefined) return "missing";
+  if (!top.isDirectory()) return "unsafe";
+  const parts = ref.split("/");
+  let current = folder;
+  for (const [index, part] of parts.entries()) {
+    current = path.join(current, part);
+    const stat = lstatSync(current, { throwIfNoEntry: false });
+    if (stat === undefined) return "missing";
+    if (stat.isSymbolicLink()) return "unsafe";
+    if (index < parts.length - 1 ? !stat.isDirectory() : !stat.isFile()) return "unsafe";
+  }
+  return "file";
 }
 
 /** The reference files a SKILL.md tmb marked says tmb wrote beside it; none when the file is missing or not tmb's. A path that is not plain inside the folder is never tmb's. */
@@ -43,9 +72,10 @@ function recordedReferences(main: string): string[] {
   }
 }
 
-/** Deletes `file` when it is a file, and each folder above it that it leaves empty, up to `folder`, which stays; whether it deleted it. */
-function deleteReference(file: string, folder: string): boolean {
-  if (!existsSync(file) || !lstatSync(file).isFile()) return false;
+/** Deletes `ref` in the skill's `folder` when it is a plain file reached through no symlink, and each folder above it that it leaves empty, up to `folder`, which stays; whether it deleted it. */
+function deleteReference(folder: string, ref: string): boolean {
+  if (referenceState(folder, ref) !== "file") return false;
+  const file = path.join(folder, ref);
   rmSync(file);
   for (let dir = path.dirname(file); dir !== folder && dir.startsWith(folder + path.sep); dir = path.dirname(dir)) {
     if (readdirSync(dir).length > 0) break;
@@ -95,7 +125,7 @@ export class SkillFiles extends MarkedFiles<Skill> {
     const removed = super.remove(projectDir, only);
     for (const main of removed) {
       const folder = path.dirname(main);
-      for (const ref of references.get(main) ?? []) deleteReference(path.join(folder, ref), folder);
+      for (const ref of references.get(main) ?? []) deleteReference(folder, ref);
       if (existsSync(folder) && readdirSync(folder).length === 0) rmdirSync(folder);
     }
     const dir = this.dir(projectDir);
@@ -121,7 +151,7 @@ export class SkillFiles extends MarkedFiles<Skill> {
       const shipped = new Set((skill.references ?? []).map((reference) => reference.path));
       for (const ref of recordedReferences(main)) {
         const file = path.join(folder, ref);
-        if (!shipped.has(ref) && existsSync(file)) gaps.push(`${path.relative(projectDir, file)} is tmb's reference file of the ${skill.name} skill, which this version no longer has`);
+        if (!shipped.has(ref) && referenceState(folder, ref) === "file") gaps.push(`${path.relative(projectDir, file)} is tmb's reference file of the ${skill.name} skill, which this version no longer has`);
       }
     }
     return gaps;
@@ -147,11 +177,17 @@ export class SkillFiles extends MarkedFiles<Skill> {
       .filter(only);
   }
 
-  /** The skill's reference files tmb owns: each one its SKILL.md says tmb wrote, or that no file is in the way of yet. */
+  /** The skill's reference files tmb owns: each one its SKILL.md says tmb wrote, or that nothing is in the way of yet; never one reached through a symlink, dangling or not. */
   private ownedReferences(projectDir: string, skill: Skill): string[] {
     const main = this.filePath(projectDir, skill.name);
+    const folder = path.dirname(main);
     const recorded = new Set(recordedReferences(main));
-    return (skill.references ?? []).map((reference) => reference.path).filter((ref) => recorded.has(ref) || !existsSync(path.join(path.dirname(main), ref)));
+    return (skill.references ?? [])
+      .map((reference) => reference.path)
+      .filter((ref) => {
+        const state = referenceState(folder, ref);
+        return state === "missing" || (state === "file" && recorded.has(ref));
+      });
   }
 
   /** Writes the reference files tmb owns beside the SKILL.md and deletes those tmb wrote that the skill no longer has; whether anything changed. */
@@ -160,15 +196,17 @@ export class SkillFiles extends MarkedFiles<Skill> {
     const shipped = new Map((skill.references ?? []).map((reference) => [reference.path, reference.text]));
     let changed = false;
     for (const ref of owned) {
+      const state = referenceState(folder, ref);
+      if (state === "unsafe") continue;
       const file = path.join(folder, ref);
       const text = shipped.get(ref)!;
-      if (existsSync(file) && readFileSync(file, "utf8") === text) continue;
+      if (state === "file" && readFileSync(file, "utf8") === text) continue;
       mkdirSync(path.dirname(file), { recursive: true });
       writeFileSync(file, text);
       changed = true;
     }
     for (const ref of recorded) {
-      if (!shipped.has(ref) && deleteReference(path.join(folder, ref), folder)) changed = true;
+      if (!shipped.has(ref) && deleteReference(folder, ref)) changed = true;
     }
     return changed;
   }
