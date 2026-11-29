@@ -124,7 +124,7 @@ flowchart TD
 - **Example 3: long output.** A command prints forty lines. In a session the planner tells the Human what matters in a few lines and offers the rest.
 - **Edge case 1: the host's limits.** AskUserQuestion takes four questions a card and four options a question. The adapter splits a longer plan into cards. The engine knows no such limit.
 - **Edge case 2: a command typed inside a session.** No terminal is there to answer. The command prints one line saying the planner asks, and the planner shows the cards.
-- **Edge case 3: nobody can answer.** In an unattended run each question takes its default; a step only the Human may take stays unset ([COMMAND_PLAN.md](COMMAND_PLAN.md#7-some-answers-are-the-humans-alone)).
+- **Edge case 3: nobody can answer.** In an unattended run each question takes its default; a step only the Human may take stays unset, except the review mode where none is set yet ([COMMAND_PLAN.md](COMMAND_PLAN.md#7-some-answers-are-the-humans-alone)).
 
 No role prompt or skill words a question of its own, so the card and the terminal always ask the same thing.
 
