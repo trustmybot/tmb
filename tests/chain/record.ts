@@ -37,8 +37,11 @@ export function readRecord<T>(world: World, read: (db: Database) => T): T {
   }
 }
 
-export const features = (world: World) => readRecord(world, (db) => db.query("SELECT * FROM features ORDER BY created_at, id").all() as FeatureRow[]);
-export const tasks = (world: World) => readRecord(world, (db) => db.query("SELECT * FROM tasks ORDER BY created_at, id").all() as TaskRow[]);
+/** A feature's or task's columns, with its repo by its workspace name as the tools show it: NULL for the project folder. */
+const withRepo = (table: "features" | "tasks") =>
+  `SELECT ${table}.*, nullif(repos.path, '.') AS repo FROM ${table} LEFT JOIN repos ON repos.id = ${table}.repo_id ORDER BY ${table}.created_at, ${table}.id`;
+export const features = (world: World) => readRecord(world, (db) => db.query(withRepo("features")).all() as FeatureRow[]);
+export const tasks = (world: World) => readRecord(world, (db) => db.query(withRepo("tasks")).all() as TaskRow[]);
 export const reviews = (world: World) => readRecord(world, (db) => db.query("SELECT * FROM reviews ORDER BY created_at, id").all() as ReviewRow[]);
 export const runs = (world: World) => readRecord(world, (db) => db.query("SELECT * FROM runs ORDER BY started_at, id").all() as RunRow[]);
 export const issues = (world: World) => readRecord(world, (db) => db.query("SELECT * FROM issues ORDER BY created_at, id").all() as IssueRow[]);

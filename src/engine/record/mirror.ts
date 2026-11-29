@@ -7,6 +7,7 @@
 import type { Actor } from "./actor.ts";
 import type { EventLog } from "./event-log.ts";
 import { tableOf } from "./projections.ts";
+import { repoIdOfPath } from "./repos.ts";
 
 /** The record kinds that mirror an item on the remote. */
 export type MirrorKind = "issue" | "discussion" | "milestone" | "pull_request";
@@ -65,8 +66,7 @@ export class MirrorRepository {
 
   /** The repo row for a path inside the project, `.` for the project folder itself; made on first use. */
   repoId(actor: Actor, path: string): string {
-    const row = this.log.db.query("SELECT id FROM repos WHERE path = ?").get(path) as { id: string } | null;
-    return row?.id ?? this.log.create(actor, "repo", { path });
+    return repoIdOfPath(this.log, actor, path);
   }
 
   /** The row that mirrors the remote's item with this id, wherever the item now lives; null when none does. */

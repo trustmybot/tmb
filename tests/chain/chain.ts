@@ -126,7 +126,7 @@ export function recordHoles(world: World): { holes: string[]; stranded: string[]
   const config = world.tmbJson<{ repos: Record<string, { checks?: string[] }> | null }>(["config"]);
   const db = new Database(path.join(world.project, ".tmb", "trajectory.db"), { readonly: true });
   try {
-    const tasks = db.query("SELECT id, state, commit_sha, repo, title, kind, feature_id, review_mode FROM tasks WHERE state = 'closed'").all() as TaskRow[];
+    const tasks = db.query("SELECT t.id, t.state, t.commit_sha, nullif(r.path, '.') AS repo, t.title, t.kind, t.feature_id, t.review_mode FROM tasks t LEFT JOIN repos r ON r.id = t.repo_id WHERE t.state = 'closed'").all() as TaskRow[];
     for (const task of tasks) {
       const name = `closed task ${task.id} (${task.title})`;
       const runs = db.query("SELECT * FROM runs WHERE task_id = ?").all(task.id) as RunRow[];

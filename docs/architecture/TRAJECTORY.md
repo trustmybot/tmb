@@ -371,7 +371,7 @@ flowchart TD
 The file sits inside the project's folder and is left out of git. The engine creates it at init and is the only program that migrates it.
 
 - **Example 1.** A multi-repo workspace shares one file, in the workspace folder ([3_GIT.md](../flows/3_GIT.md#multi-repo-workspaces)).
-- **Example 2.** Each feature branch and task names its repo. One with none belongs to the project folder itself.
+- **Example 2.** Each feature branch and task names its repo. The project folder itself is a repo too, with its own `repos` row.
 
 | State | Gate | Other commands |
 |---|---|---|
@@ -465,8 +465,8 @@ erDiagram
     repos |o..o{ issues : "holds"
     repos ||..o{ pull_requests : "holds"
     repos ||..o{ docs : "describes"
-    repos |o..o{ features : "cut in"
-    repos |o..o{ tasks : "cut in"
+    repos |o--o{ features : "cut in"
+    repos |o--o{ tasks : "cut in"
     repos |o..o{ setting_changes : "set for"
     repos ||..o{ remotes : "has"
     remotes |o..o{ issues : "mirrors"
@@ -587,7 +587,7 @@ One row per milestone, made by the syncer. Record kind `milestone`.
 
 #### `repos`
 
-**One row per repo tmb works in, so every record that belongs to a repo names it by foreign key and can be joined on it.** A single-repo project has one row. The table is identity only: a repo's policy stays in the settings ([CONFIG.md](CONFIG.md)). Built so far: the syncer makes a repo's row the first time it mirrors something into it. Planned (trustmybot/tmb#466): a row for every repo at init, and the other tables naming it.
+**One row per repo tmb works in, so every record that belongs to a repo names it by foreign key and can be joined on it.** A single-repo project has one row. The table is identity only: a repo's policy stays in the settings ([CONFIG.md](CONFIG.md)). Built so far: a repo's row is made the first time the syncer mirrors something into it, or a feature branch or task is cut in it. Planned (trustmybot/tmb#466): a row for every repo at init, and the other tables naming it.
 
 - **Example.** "Every task and pull request of this milestone's repo" is one join on `repo_id`.
 - **Edge case.** A repo leaves the workspace. Its row stays, because its tasks still point at it.
@@ -685,7 +685,7 @@ One row per pull request, made by the syncer and linked once to the feature bran
 | `base_commit` | TEXT | NOT NULL | The commit the branch was cut from. It never changes |  |
 | `base_merged_commit` | TEXT | nullable | The base branch's commit last brought into the branch |  |
 | `state` | TEXT | NOT NULL | Default `'open'` |  |
-| `repo` | TEXT | nullable | NULL is the project folder itself | Goes, for `repo_id`, FK → `repos.id` (trustmybot/tmb#466) |
+| `repo_id` | TEXT | nullable | FK → `repos.id`. The repo it was cut in; the project folder itself is the row with path `.` |  |
 | `drop_reason` | TEXT | nullable |  |  |
 | `pr_url` | TEXT | nullable |  | Goes, for a `pull_requests` row (trustmybot/tmb#405) |
 | `created_by` | TEXT | NOT NULL |  |  |
@@ -707,7 +707,7 @@ One row per pull request, made by the syncer and linked once to the feature bran
 | `state` | TEXT | NOT NULL |  |  |
 | `kind` | TEXT | nullable |  |  |
 | `review_mode` | TEXT | nullable |  |  |
-| `repo` | TEXT | nullable | NULL is the project folder itself | Goes, for `repo_id`, FK → `repos.id` (trustmybot/tmb#466) |
+| `repo_id` | TEXT | nullable | FK → `repos.id`. The repo it was cut in; the project folder itself is the row with path `.` |  |
 | `branch` | TEXT | nullable |  |  |
 | `worktree` | TEXT | nullable |  |  |
 | `base_commit` | TEXT | nullable |  |  |
@@ -1035,7 +1035,7 @@ Planned, with each table above: one index per new foreign key column, in the sam
 - Every task belongs to one issue. A task may also belong to a feature branch, and may name the dropped task it replaces.
 - A discussion belongs to one issue. Planned (trustmybot/tmb#405): or to one pull request.
 - A run links to what it worked on: a task, or a feature branch for a branch review. A review names the commit it judged, the run that wrote it, and its feature branch. Planned (trustmybot/tmb#406): or its task.
-- A feature branch and a task record the repo they were cut in; NULL is the project folder itself. Planned (trustmybot/tmb#466): every record that belongs to a repo names its `repos` row, so an issue, a milestone, a pull request, a task and a document of one repo join on it.
+- A feature branch and a task name the `repos` row of the repo they were cut in. Planned (trustmybot/tmb#466): every record that belongs to a repo names its `repos` row, so an issue, a milestone, a pull request, a task and a document of one repo join on it.
 - Settings are not in the record. Planned (trustmybot/tmb#305): the values are in the config file ([`CONFIG.md`](CONFIG.md)), and a `setting_changes` row is only the history of who changed one.
 - A few references are soft: `reviews.target`, `tasks.branch`, every commit column and every remote account hold a name or a SHA with no declared foreign key.
 

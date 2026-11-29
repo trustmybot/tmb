@@ -1,6 +1,7 @@
 // Tasks: the unit of work a worker or the planner does on its own branch.
 import type { Actor } from "./actor.ts";
 import { type EventLog, actorOf } from "./event-log.ts";
+import { repoIdOfName, selectWithRepoName } from "./repos.ts";
 
 /** The state a task is recorded in when its start names none. */
 export const NEW_TASK_STATE = "pending";
@@ -123,11 +124,13 @@ function toTask(row: TaskRow): Task {
   };
 }
 
+const TASK_SELECT = selectWithRepoName("tasks");
+
 export class TaskRepository {
   constructor(private readonly log: EventLog) {}
 
   appendTask(actor: Actor, task: NewTask): string {
-    return this.log.create(actor, "task", {
+    return this.log.transaction(() => this.log.create(actor, "task", {
       issue_id: task.issueId,
       title: task.title,
       spec: task.spec ?? "",
@@ -139,13 +142,13 @@ export class TaskRepository {
       feature_id: task.featureId ?? null,
       kind: task.kind ?? null,
       main_snapshot: task.mainSnapshot ?? null,
-      repo: task.repo ?? null,
+      repo_id: repoIdOfName(this.log, actor, task.repo ?? null),
       replaces: task.replaces ?? null,
-    }, task.id);
+    }, task.id));
   }
 
   updateTask(actor: Actor, id: string, changes: TaskChanges): void {
-    this.log.update(actor, "task", id, {
+    this.log.transaction(() => this.log.update(actor, "task", id, {
       state: changes.state,
       commit_sha: changes.commitSha,
       review_mode: changes.reviewMode,
@@ -155,12 +158,12 @@ export class TaskRepository {
       base_commit: changes.baseCommit,
       worktree: changes.worktree,
       drop_reason: changes.dropReason,
-      repo: changes.repo,
-    });
+      repo_id: changes.repo === undefined ? undefined : repoIdOfName(this.log, actor, changes.repo),
+    }));
   }
 
   getTask(id: string): Task | null {
-    const row = this.log.db.query("SELECT * FROM tasks WHERE id = ?").get(id) as TaskRow | null;
+    const row = this.log.db.query(`${TASK_SELECT} WHERE tasks.id = ?`).get(id) as TaskRow | null;
     return row ? toTask(row) : null;
   }
 
@@ -168,15 +171,15 @@ export class TaskRepository {
   listTasks(state?: string): Task[] {
     const rows = (
       state === undefined
-        ? this.log.db.query("SELECT * FROM tasks ORDER BY id").all()
-        : this.log.db.query("SELECT * FROM tasks WHERE state = ? ORDER BY id").all(state)
+        ? this.log.db.query(`${TASK_SELECT} ORDER BY tasks.id`).all()
+        : this.log.db.query(`${TASK_SELECT} WHERE tasks.state = ? ORDER BY tasks.id`).all(state)
     ) as TaskRow[];
     return rows.map(toTask);
   }
 
   /** A feature branch's tasks, oldest first. */
   listFeatureTasks(featureId: string): Task[] {
-    const rows = this.log.db.query("SELECT * FROM tasks WHERE feature_id = ? ORDER BY id").all(featureId) as TaskRow[];
+    const rows = this.log.db.query(`${TASK_SELECT} WHERE tasks.feature_id = ? ORDER BY tasks.id`).all(featureId) as TaskRow[];
     return rows.map(toTask);
   }
 }
