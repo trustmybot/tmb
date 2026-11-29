@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { openView } from "../../../../src/engine/graph/fresh.ts";
 import { countMisses } from "../../../../src/engine/graph/lookups.ts";
-import { graphFind, graphSymbol } from "../../../../src/engine/tools/handlers/graph.ts";
+import { graphAreaUpsert, graphFind, graphSymbol } from "../../../../src/engine/tools/handlers/graph.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
@@ -39,6 +39,7 @@ const FIXTURE: Record<string, string> = {
     "export function callbackRunner() { [1].map(() => 1); return 0; }",
     "",
   ].join("\n"),
+  "src/cart.ts": "export class Cart { total() { return 1; } }\nexport function tsConfig() { return 1; }\n",
 };
 
 beforeEach(() => {
@@ -138,4 +139,44 @@ test("a search with no hits names the nearest names too", async () => {
   const none = await graphFind(store, PLANNER, { query: "zzzqqqwww" }, context());
   expect(none.hits).toEqual([]);
   expect("nearest" in none).toBe(false);
+});
+
+test("a miss on a file path offers no names, not names that start like its extension, while a qualified name is still compared by its last part", async () => {
+  for (const name of ["src/missing.ts", "missing.ts"]) {
+    const answer = await graphSymbol(store, PLANNER, { name }, context());
+    expect(answer.cards).toEqual([]);
+    expect("nearest" in answer).toBe(false);
+  }
+  for (const name of ["Cart.totl", "src/cart.ts#totl"]) {
+    const answer = await graphSymbol(store, PLANNER, { name }, context());
+    expect(answer.cards).toEqual([]);
+    expect(answer.nearest?.map((n) => n.qualifiedName)).toContain("Cart.total");
+  }
+});
+
+test("with more names sharing the prefix than the candidates read, the closest is still offered", async () => {
+  // The fillers share `taz` with the query and sort before `tazzx`, but are far from `tazzy`.
+  const fillers = Array.from({ length: 2100 }, (_, i) => `export function taz${String(i).padStart(4, "0")}filler() { return ${i}; }`);
+  writeFileSync(path.join(project, "src/fill.ts"), `${fillers.join("\n")}\n`);
+  writeFileSync(path.join(project, "src/near.ts"), "export function tazzx() { return 1; }\n");
+  git(project, "add", "-A");
+  git(project, "commit", "-q", "-m", "fillers");
+  const answer = await graphSymbol(store, PLANNER, { name: "tazzy" }, context());
+  expect(answer.cards).toEqual([]);
+  expect(answer.nearest?.[0]).toEqual({ qualifiedName: "tazzx", kind: "function", path: "src/near.ts" });
+});
+
+test("a search narrowed by an area offers only nearest names the area allows", async () => {
+  await graphAreaUpsert(store, PLANNER, { name: "names", purpose: "Lookups.", include: ["src/lookups.ts"] }, context());
+  await graphAreaUpsert(store, PLANNER, { name: "render", purpose: "Rendering.", include: ["src/many.ts"] }, context());
+  const open = await graphFind(store, PLANNER, { query: "servx" }, context());
+  expect(open.nearest?.[0]?.qualifiedName).toBe("serve");
+  const inside = await graphFind(store, PLANNER, { query: "servx", area: "render" }, context());
+  expect(inside.hits).toEqual([]);
+  expect("nearest" in inside).toBe(false);
+  const skipped = await graphFind(store, PLANNER, { query: "servx", skip_areas: ["names"] }, context());
+  expect(skipped.hits).toEqual([]);
+  expect("nearest" in skipped).toBe(false);
+  const allowed = await graphFind(store, PLANNER, { query: "servx", area: "names" }, context());
+  expect(allowed.nearest?.[0]?.qualifiedName).toBe("serve");
 });

@@ -437,27 +437,46 @@ function editDistance(a: string, b: string): number {
 }
 
 /**
- * Up to five symbols whose names are nearest `query`, from the names the layer holds; files and
- * unnamed functions left out. A name equal but for case comes first, then names that share a
- * prefix with the query or differ by a small edit, the closest first, ties by the shorter name.
+ * The name part of a lookup query, lower case: the last part of a qualified name (Class.method,
+ * path#name), as names are short. Null for a file path (one holding a `/`, or ending in the
+ * extension of a file the layer holds), whose last part is no name.
  */
-export function nearestNames(db: Database, layer: string, query: string): NearName[] {
-  // A qualified query (Class.method, path#name) is compared by its last part, as names are short.
-  const key = (query.split(/#|::|\./).pop() ?? "").trim().toLowerCase();
-  if (key.length === 0 || /[\s/]/.test(key)) return [];
+function nearKey(db: Database, layer: string, query: string): string | null {
+  const separated = query.split(/#|::/);
+  if (separated.length === 1) {
+    if (query.includes("/")) return null;
+    const extension = /\.([A-Za-z]+)$/.exec(query)?.[1];
+    if (extension && db.query("SELECT 1 FROM files WHERE layer = ? AND path LIKE ? LIMIT 1").get(layer, `%.${extension}`)) return null;
+  }
+  const key = (separated.pop() ?? "").split(".").pop()!.trim().toLowerCase();
+  return key.length === 0 || /[\s/]/.test(key) ? null : key;
+}
+
+/**
+ * Up to five symbols whose names are nearest `query`, from the names the layer holds; files and
+ * unnamed functions left out, and with `filter`, names in paths it does not allow. A name equal
+ * but for case comes first, then names that share a prefix with the query or differ by a small
+ * edit, the closest first, ties by the shorter name.
+ */
+export function nearestNames(db: Database, layer: string, query: string, filter: PathFilter | null = null): NearName[] {
+  const key = nearKey(db, layer, query);
+  if (key === null) return [];
   const prefix = key.slice(0, NEAR_PREFIX);
+  // Names nearest the query's length first, so the cap drops the farthest in a large repo.
   const rows = db
     .query(
       `SELECT s.qualified_name, s.name, s.kind, s.path FROM symbols s
         WHERE s.layer = ? AND s.kind <> '${SYMBOL_KINDS.file}' AND s.unnamed = 0
           AND s.name >= ? COLLATE NOCASE AND s.name < ? COLLATE NOCASE
+        ORDER BY abs(length(s.name) - ?), s.name
         LIMIT ?`,
     )
-    .all(layer, prefix, `${prefix}\u{10FFFF}`, NEAR_CANDIDATES_MAX) as { qualified_name: string; name: string; kind: string; path: string }[];
+    .all(layer, prefix, `${prefix}\u{10FFFF}`, key.length, NEAR_CANDIDATES_MAX) as { qualified_name: string; name: string; kind: string; path: string }[];
   const maxEdits = Math.max(1, Math.floor(key.length / 3));
   // Distance 0 is the name equal but for case, so it ranks first.
   const ranked: { near: NearName; distance: number; length: number }[] = [];
   for (const row of rows) {
+    if (filter && !filter(row.path)) continue;
     const name = row.name.toLowerCase();
     const distance = editDistance(key, name);
     const sharesPrefix = name.startsWith(key) || key.startsWith(name);

@@ -135,10 +135,11 @@ export async function graphFind(store: Store, actor: Actor, input: unknown, cont
     repo?: string;
   }>("graph_find", graphFindSchema, input);
   return withView(store, actor, context, { taskId: task_id, feature, repo }, (view, miss) => {
-    const hits = find(view.db, view.layer, query, k, filterFor(view, area, skip_areas));
+    const filter = filterFor(view, area, skip_areas);
+    const hits = find(view.db, view.layer, query, k, filter);
     if (hits.length === 0) {
       miss("graph_find", query);
-      const nearest = nearestNames(view.db, view.layer, query);
+      const nearest = nearestNames(view.db, view.layer, query, filter);
       return { hits, ...(nearest.length === 0 ? {} : { nearest }), ...notReadNote(view.db, view.layer) };
     }
     return { hits };
