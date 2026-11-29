@@ -80,32 +80,59 @@ A role and the rules together stay within 8,000 characters. When a new every-run
 
 Give the reason behind a step instead of shouting it: a model that knows why handles the case the step did not foresee. Do not sell the skill, describe what kind of skill it is, or repeat its description.
 
-**The tools.** A tool gives access and holds on every call; a skill gives the order and the judgment. Pick the skill's pattern first:
-
-| Pattern | Use when | The skill holds |
-|---|---|---|
-| Steps in order | Several calls in a set order | The order, what each step needs from the one before, what to do when one fails |
-| Several tool servers | One job spans more than one server | The phases, what passes between them, a check before each move |
-| Repeat until good | The result improves by rounds | What good means, the check that measures it, when to stop |
-| Pick the tool by the case | One goal, different tools by context | The cases, the tool for each, a fallback |
-| Knowledge the tool lacks | The tool can act, but the rule for acting is domain knowledge | The rule, and the check before the action |
-
-Then:
-
-- Each step that touches state names tmb's tool for it, never a change by hand.
-- Say what a refusal means and who acts next; never restate a check the tool makes.
-- Never have the agent read tmb's database files or piece the record together from command output. A read the step needs is a tool. When tmb has no tool for it, file the tool as an issue, and the skill says the step cannot be done yet.
-- When the tools may not be loaded yet, the first step says to load them.
+A step that reads or changes tmb's state goes through one of tmb's tools: step 5 pairs the skill with them.
 
 **Size.** Past about 200 lines the skill does too much: move what the boundary test flags into code, then move every-run judgment to the role, and split only when neither is enough. The hard limit is 500 lines. A table only one step reads is a reference file beside `SKILL.md`, one level down, that the step names. A check that must never vary is a tool or a bundled script, not prose. The main file is named `SKILL.md` exactly, and a skill's folder holds no `README.md`.
 
 **Loading.** The loader in `src/engine/team/prompt-files.ts` lists each skill. A new skill folder needs a code task that registers it, or the prompt-file lint fails. A role preloads a skill by naming it in its header's `skills`.
 
-### 5. Write a rule
+### 5. Pair the skill with tmb's tools
+
+tmb's tools reach every role over MCP, from tmb's tool server. A tool gives access and holds on every call: it checks its input and its caller's role, refuses a wrong step, and records what it did. A skill gives the order and the judgment, and holds only when the model follows it. Write the skill's tool side in this order.
+
+1. **Name the pattern.** It tells you what the skill must hold:
+
+   | Pattern | Use when | The skill holds |
+   |---|---|---|
+   | Steps in order | Several calls in a set order | The order, what each step needs from the one before, what to do when one fails |
+   | Several tool servers | One job spans more than one server | The phases, what passes between them, a check before each move |
+   | Repeat until good | The result improves by rounds | What good means, the check that measures it, when to stop |
+   | Pick the tool by the case | One goal, different tools by context | The cases, the tool for each, a fallback |
+   | Knowledge the tool lacks | The tool can act, but the rule for acting is domain knowledge | The rule, and the check before the action |
+
+2. **Sort each step.** Write the skill's steps as a list, then mark each one:
+
+   | The step | Goes to |
+   |---|---|
+   | Fixed calls that always run together | One tool that runs them all; when none exists, see 4 |
+   | A yes or no check | The tool that does the step: the skill does not restate it |
+   | A read of the record: a task's past closes, the runs that never ended, an issue's decisions | A read tool. Never the database files, never a query, never a guess pieced together from command output |
+   | A choice that depends on the case | Judgment: the step says what to decide, on what evidence, and when to stop |
+
+3. **Find the tool.** Take each name from the tool server, never from memory: names match exactly, case included. `src/engine/tools/handlers/index.ts` lists every tool with its description, its fields and the action it takes. `docs/architecture/PERMISSIONS.md` says which role holds each action. A step whose tool the skill's role may not call is written for the wrong role: move the step to a role that may, or hand that part over.
+4. **A tool that does not exist yet.** File it as an issue first: its name, its fields, what it returns, its refusals, and the role that may call it. It is a code task for a worker. Until it lands, the skill's step says plainly that tmb cannot do it yet and the agent asks the Human; it never describes the change by hand.
+5. **Write each tool step.** Name the tool, the fields it takes from the step before, what success looks like, and what each refusal means and who acts next. Leave out what the tool already guarantees: its field rules, its permission check, how it detects a conflict. When the tools may not be loaded yet, the first step says "Load tmb's graph tools first if they are not loaded yet", in tmb's words, naming no host mechanism. A tool from another server is named by what it does ("the host's GitHub tools"), not by a host's tool name.
+6. **Fix the tool text, not the skill.** A tool's description, its fields' descriptions and its refusals are prompt text: the model picks the tool from its description and acts on a refusal from its message. The description says what the tool does and when to call it; each field says what it holds; a refusal names the cause and the next step. When a refusal is vague, a code task fixes the message; the skill does not grow a paragraph explaining it. Word tool text by step 7 of this guide.
+7. **Test the pair.** First call each tool with no skill loaded, as the skill's role: a call that fails there is the tool's fault, not the skill's. Then run the skill's function case with the skill on and with `--baseline` off, and compare: the calls made, any refused call, and whether the agent needed a reminder of the next step. Run the same request three to five times; the result should keep the same shape. Fewer calls is a target only for the same result.
+
+The tmb-planning skill, worked through:
+
+| Its step | Sorted as | Tool, from the tool server | Its role may call it |
+|---|---|---|---|
+| Read the goal | A read of the record | `issue_get` | Planner: `record.read` |
+| Reuse or build | Judgment, then a write | `graph_find`, `graph_symbol`; the call recorded with `discussion_append` | Planner |
+| Reproduce a defect | Judgment, then a write | `discussion_append` with what was seen | Planner |
+| Scope the files | Judgment over reads | `graph_map`, `graph_find`, `graph_symbol`, `graph_scope`; a miss recorded with `graph_miss` | Planner: `graph.read` |
+| Check the checks run | A fixed check | `check_dry_run` on the tip the task is cut from | Planner only: `checks.dry-run` |
+| Start the task | A fixed step | `task_start`; its refusals name a missing field or an unknown branch | Planner only: `task.start` |
+
+When the dry-run check did not exist yet, point 4 above applied: it was filed and built as a tool before the skill named it, instead of the skill asking the planner to run the checks by hand in a worktree.
+
+### 6. Write a rule
 
 A rule is one short standing instruction every role needs on every run, with no steps and no header. Write only what the model cannot learn by reading the project, and write it so it can be checked: "Cite the file and line a claim rests on", not "Be careful". A rule that grows steps is a skill. A line two of three roles need stays in those two roles. A rule that must hold with no exception is also enforced in code. All rule files together stay under 200 lines.
 
-### 6. Word every line
+### 7. Word every line
 
 Check each line against these. Quote the ids in the pull request's self-score.
 
@@ -141,9 +168,9 @@ Also:
 - **No host.** A file in `prompts/` names no host, no host tool and no model; the adapter writes it in each host's format. tmb's own tools are named freely. Say "ask the Human with a short list of options", not the host's question tool.
 - **Examples face the user.** A shipped prompt's examples come from a user's project, not from tmb's own repo.
 - **No history.** No issue numbers, pull request links or change notes: they load on every run and belong in git.
-- **Tool text is prompt text.** A tool's description, its fields' descriptions and its refusals are what the model acts on: word them by this step, and fix a vague refusal instead of explaining it in a skill.
+- **Tool text is prompt text.** A tool's description, fields and refusals are checked by this step too (step 5, point 6).
 
-### 7. Write the cases
+### 8. Write the cases
 
 A prompt is done when its cases pass, not when it reads well. Each skill has `tests/prompts/<skill>.ts`:
 
@@ -155,14 +182,14 @@ A prompt is done when its cases pass, not when it reads well. Each skill has `te
 
 Draft the messages in a user's plain words, with no tmb terms they would not know. The Human approves the wording, and a message is never changed to make a case pass. Run them by hand with `bun run test:prompts <skill>`; `--baseline` runs the function case with the skill removed, so you see whether the skill helped. They run before `dev` becomes an rc, never on a pull request.
 
-### 8. Check and ship
+### 9. Check and ship
 
 1. Run `bun test tests/lint` and `bun run lint:links`.
 2. Grade the file:
 
 | Grade | Means |
 |---|---|
-| A | Every line passes steps 1 and 6 |
+| A | Every line passes steps 1 and 7 |
 | B | Sound, with some leftover check-shaped prose, exposition or repetition |
 | C | Procedures a check could run are written as prose, or the judgment is buried |
 | D | The prompt does a check's job for at least one step |
@@ -193,6 +220,7 @@ Result: the skip case passes, and every load case still passes.
 | The skill loads, but a step is skipped or done out of order | The step is buried, too long or ambiguous | Put the critical step first and shorten it; when it must never vary, move it into a tool |
 | A tool call fails only with the skill loaded | A wrong tool name, matched exactly, or wrong arguments | Correct the name or the arguments in the step |
 | A tool call fails with the skill off too | The tool, its connection or the role's permission | Not the skill's fault: check the tool, or file it as a tmb bug |
+| A step needs a read or a change no tool gives | tmb lacks the tool | Step 5, point 4: file the tool; the step says tmb cannot do it yet |
 | Lint: "every skill's SKILL.md is at most 500 lines" | The skill does too much | Step 4's size order: code, then the role, then split |
 | Lint: "all rule files together are under 200 lines" | A rule holds what only some roles need, or steps | Move it to those roles or to a skill |
 | Lint: "every file in prompts/roles/, prompts/skills/ and prompts/rules/ is one the loader loads" | A new skill or reference file the loader does not list | A code task registers it in the loader |

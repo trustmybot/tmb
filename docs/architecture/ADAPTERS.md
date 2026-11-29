@@ -53,7 +53,7 @@ The words host, engine, host adapter and checkpoint are in [the glossary](README
 | Reconnect | Says how a session picks up tmb's tools again after the tool server moved to a new build. |
 | Remove | Undoes exactly what setup added. |
 
-The roles, skills and rules themselves are written once, in no host's format ([the prompt guide](../prompt-engineering/PROMPT_ENGINEERING.md#6-word-every-line)). The adapter also writes a skill's reference files and names them in the skill's marked main file, the only proof it has that they are tmb's: any other file in the skill's folder is the Human's and stays. Every role gets the shared rules at its start.
+The roles, skills and rules themselves are written once, in no host's format ([the prompt guide](../prompt-engineering/PROMPT_ENGINEERING.md#7-word-every-line)). The adapter also writes a skill's reference files and names them in the skill's marked main file, the only proof it has that they are tmb's: any other file in the skill's folder is the Human's and stays. Every role gets the shared rules at its start.
 
 | Host | Support | Tools | Roles |
 |---|---|---|---|

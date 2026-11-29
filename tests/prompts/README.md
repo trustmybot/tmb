@@ -1,6 +1,6 @@
 # Prompt cases
 
-Each of tmb's skills has its cases here: the situations that should load it, the near ones that should not, and where its output has a shape, a function case. How to write them is step 7 of the [prompt guide](../../docs/prompt-engineering/PROMPT_ENGINEERING.md#7-write-the-cases).
+Each of tmb's skills has its cases here: the situations that should load it, the near ones that should not, and where its output has a shape, a function case. How to write them is step 7 of the [prompt guide](../../docs/prompt-engineering/PROMPT_ENGINEERING.md#8-write-the-cases).
 
 | File | Holds |
 |---|---|

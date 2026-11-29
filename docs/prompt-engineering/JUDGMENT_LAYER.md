@@ -1,6 +1,6 @@
 # Judgment layer
 
-Why tmb's prompts hold judgment only, and what good and bad lines look like in them. The checklist, the G criteria and the grade are in the guide, [`PROMPT_ENGINEERING.md`](PROMPT_ENGINEERING.md#6-word-every-line); this page keeps the examples behind them. Which rules belong in code instead is in [`DETERMINISTIC_LAYER.md`](DETERMINISTIC_LAYER.md).
+Why tmb's prompts hold judgment only, and what good and bad lines look like in them. The checklist, the G criteria and the grade are in the guide, [`PROMPT_ENGINEERING.md`](PROMPT_ENGINEERING.md#7-word-every-line); this page keeps the examples behind them. Which rules belong in code instead is in [`DETERMINISTIC_LAYER.md`](DETERMINISTIC_LAYER.md).
 
 ---
 

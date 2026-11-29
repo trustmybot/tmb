@@ -1,6 +1,6 @@
 # MCP: tools under the skills
 
-What tmb's tool server gives an agent, what it leaves to a skill, and how the two are built to work as a pair. tmb's tools reach the agent over MCP, the Model Context Protocol. This page is why the pair is built this way; how to write the skill side is step 4 of the guide, [`PROMPT_ENGINEERING.md`](PROMPT_ENGINEERING.md#4-write-a-skill). Its main source is Anthropic's skills guide [Anthropic-Skills]; keys point to [References](PROMPT_RESEARCH.md#references).
+What tmb's tool server gives an agent, what it leaves to a skill, and how the two are built to work as a pair. tmb's tools reach the agent over MCP, the Model Context Protocol. This page is why the pair is built this way; how to write a skill over tmb's tools is step 5 of the guide, [`PROMPT_ENGINEERING.md`](PROMPT_ENGINEERING.md#5-pair-the-skill-with-tmbs-tools). Its main source is Anthropic's skills guide [Anthropic-Skills]; keys point to [References](PROMPT_RESEARCH.md#references).
 
 ```mermaid
 flowchart TD
@@ -63,9 +63,9 @@ The guide names two ways in. Start from the problem ("the planner must scope a t
 | Names the cause and the next step in its refusal | Says who acts on a refusal, not how to read it |
 | Records who did what | Never asks the agent to write the record by hand |
 | Has a description that says when to call it | Does not explain the tool, only its place in the order |
-| Is the same on every host | Names the tool freely ([no host](PROMPT_ENGINEERING.md#6-word-every-line)) |
+| Is the same on every host | Names the tool freely ([no host](PROMPT_ENGINEERING.md#7-word-every-line)) |
 
-A tool's description, its field descriptions and its refusal messages are prompt text too: the model picks a tool from its description and acts on a refusal from its message. They are written with the care of a prompt body (rule 11 in [`PROMPT_RESEARCH.md`](PROMPT_RESEARCH.md#skill), G15 in [the guide](PROMPT_ENGINEERING.md#6-word-every-line)).
+A tool's description, its field descriptions and its refusal messages are prompt text too: the model picks a tool from its description and acts on a refusal from its message. They are written with the care of a prompt body (rule 11 in [`PROMPT_RESEARCH.md`](PROMPT_RESEARCH.md#skill), G15 in [the guide](PROMPT_ENGINEERING.md#7-word-every-line)).
 
 - **Example 1.** A close refused on a conflict undoes its rebase and names the files and how to settle them. The recovery skill's row for it only says who settles it and that the close is called again.
 - **Example 2.** `task_start` answers with the open tasks that share a file. The planning skill says what that answer is for: "as information: git settles an overlap at the fold."
@@ -73,7 +73,7 @@ A tool's description, its field descriptions and its refusal messages are prompt
 
 ## 4. Patterns, and finding which side failed
 
-The five patterns for a skill over tools, and the table for telling a skill's fault from a tool's, are in the guide's [step 4](PROMPT_ENGINEERING.md#4-write-a-skill) and its troubleshooting. Call the tool with no skill loaded: when that fails too, the fault is the tool's [Anthropic-Skills].
+The five patterns for a skill over tools, and the table for telling a skill's fault from a tool's, are in the guide's [step 5](PROMPT_ENGINEERING.md#5-pair-the-skill-with-tmbs-tools) and its troubleshooting. Call the tool with no skill loaded: when that fails too, the fault is the tool's [Anthropic-Skills].
 
 ## 5. Test the pair, not the skill alone
 
