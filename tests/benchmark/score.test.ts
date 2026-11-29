@@ -10,8 +10,10 @@ import {
   acceptFalls,
   carryAccepted,
   falls,
+  filesFound,
   format,
   functionsFound,
+  KIND_NOT_MEASURED,
   type GraphCall,
   linksFoundByReference,
   linksFoundByState,
@@ -19,7 +21,9 @@ import {
   type ReferenceCall,
   rises,
   SCORE_NAMES,
+  scoreOf,
   type Stored,
+  typesFound,
   type WayScores,
 } from "./score.ts";
 
@@ -73,6 +77,36 @@ describe("functions found", () => {
   });
 });
 
+describe("files and types found", () => {
+  test("files found: of the files the reference reads, those the graph has a file node for, by path; an extra file adds nothing", () => {
+    expect(filesFound(["a.ts", "b.ts", "c.ts"], new Set(["a.ts", "c.ts", "d.ts"]))).toEqual({ n: 2, of: 3, missed: ["b.ts"] });
+  });
+
+  test("files found counts each path once, and of no files is a share of nothing", () => {
+    expect(filesFound(["a.ts", "a.ts"], new Set(["a.ts"]))).toEqual({ n: 1, of: 1, missed: [] });
+    expect(format(filesFound([], new Set(["a.ts"])))).toBe("none");
+  });
+
+  test("types found: matched by file and lines one to one, so two types on the same lines need two nodes; the misses are named by file", () => {
+    const reference = new Map([
+      ["a.ts", ["1-3", "1-3", "5-9"]],
+      ["b.ts", ["2-4"]],
+    ]);
+    const graph = new Map([
+      ["a.ts", ["1-3", "5-9", "11-12"]],
+      ["c.ts", ["1-1"]],
+    ]);
+    expect(typesFound(reference, graph)).toEqual({
+      n: 2,
+      of: 4,
+      missed: new Map([
+        ["a.ts", ["1-3"]],
+        ["b.ts", ["2-4"]],
+      ]),
+    });
+  });
+});
+
 describe("links found against the reference", () => {
   /** A call's position, when a test does not say: its line's, the same for the call and its link. */
   const POS_PER_LINE = 100;
@@ -122,6 +156,8 @@ describe("links found against the reference", () => {
 });
 
 const scored = (n: number, of: number): WayScores => ({
+  filesFound: { n: of, of },
+  typesFound: { n: of, of },
   functionsFound: { n: of, of },
   linksRight: { n: of, of },
   linksFoundByState: { n, of },
@@ -145,11 +181,11 @@ describe("a fall fails", () => {
     expect(falls(stored(scored(6, 7)), stored(byState))).toEqual([]);
     byState.linksFoundByState = { notScored: "not judged" };
     expect(falls(stored(scored(6, 7)), stored(byState))).toEqual([]);
-    expect(ENFORCED).toEqual(["functionsFound", "linksRight", "linksFoundByReference", "callsAccountedFor"]);
+    expect(ENFORCED).toEqual(["filesFound", "typesFound", "functionsFound", "linksRight", "linksFoundByReference", "callsAccountedFor"]);
   });
 
   test("every enforced score that falls is named", () => {
-    const low: WayScores = { functionsFound: { n: 1, of: 2 }, linksRight: { n: 1, of: 2 }, linksFoundByState: { n: 1, of: 2 }, linksFoundByReference: { n: 1, of: 2 }, callsAccountedFor: { n: 1, of: 2 }, missesByCause: {} };
+    const low: WayScores = { filesFound: { n: 1, of: 2 }, typesFound: { n: 1, of: 2 }, functionsFound: { n: 1, of: 2 }, linksRight: { n: 1, of: 2 }, linksFoundByState: { n: 1, of: 2 }, linksFoundByReference: { n: 1, of: 2 }, callsAccountedFor: { n: 1, of: 2 }, missesByCause: {} };
     const f = falls(stored(scored(2, 2)), stored(low)).join("\n");
     for (const name of ENFORCED) expect(f).toContain(`way A ${name}:`);
     expect(f).not.toContain("linksFoundByState");
@@ -210,12 +246,42 @@ describe("a new reference version is a new baseline when no miss rose", () => {
   });
 });
 
+describe("files and types found fail when they fall, the same as functions found", () => {
+  const withKinds = (files: number, types: number): WayScores => ({ ...scored(6, 7), filesFound: { n: files, of: 10 }, typesFound: { n: types, of: 20 } });
+  /** The scores of a language whose measure builds no file or type score. */
+  const functionsOnly = (): WayScores => {
+    const { filesFound: _files, typesFound: _types, ...rest } = scored(6, 7);
+    return rest;
+  };
+
+  test("a lower file or type score is a fall, named by repo, way and score", () => {
+    expect(falls(stored(withKinds(10, 20)), stored(withKinds(9, 20)))).toEqual([expect.stringContaining("r typescript way A filesFound")]);
+    expect(falls(stored(withKinds(10, 20)), stored(withKinds(10, 19)))).toEqual([expect.stringContaining("r typescript way A typesFound")]);
+  });
+
+  test("a stored file or type score that the run no longer measures is a fall", () => {
+    expect(falls(stored(withKinds(10, 20)), stored(functionsOnly()))).toEqual([
+      expect.stringContaining(`way A filesFound: was 100.0% (10/10), now ${KIND_NOT_MEASURED}`),
+      expect.stringContaining(`way A typesFound: was 100.0% (20/20), now ${KIND_NOT_MEASURED}`),
+    ]);
+  });
+
+  test("a language whose measure does not build a kind has no score for it, not a zero: it neither falls nor rises until measured, then it only rises", () => {
+    const none = stored(functionsOnly());
+    expect(scoreOf(none.entries[0]!.ways.A, "typesFound")).toEqual({ notScored: KIND_NOT_MEASURED });
+    expect(falls(none, none)).toEqual([]);
+    expect(rises(none, none)).toEqual([]);
+    expect(falls(none, stored(withKinds(9, 18)))).toEqual([]);
+    expect(rises(none, stored(withKinds(9, 18)))).toEqual([expect.stringContaining("way A filesFound: now 90.0% (9/10)"), expect.stringContaining("way A typesFound: now 90.0% (18/20)")]);
+  });
+});
+
 describe("way B is not built, not zero", () => {
   test("every score of way B says it is not built, and none is a number", () => {
     const e = entry({ repo: "r", language: "python", commit: "c", reference: "ref" }, { A: scored(1, 2), B: notBuilt(NOT_BUILT) });
     for (const name of SCORE_NAMES) {
       expect(e.ways.B[name]).toEqual({ notScored: NOT_BUILT });
-      expect(format(e.ways.B[name])).toBe(NOT_BUILT);
+      expect(format(scoreOf(e.ways.B, name))).toBe(NOT_BUILT);
     }
     expect(e.ways.B.missesByCause).toEqual({ notScored: NOT_BUILT });
   });
