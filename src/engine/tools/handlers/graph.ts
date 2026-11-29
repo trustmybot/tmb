@@ -5,7 +5,7 @@ import { type Area, areaFilter, listAreas, removeArea, TESTS_AREA, UnknownAreaEr
 import { CONCEPT_KINDS, type Concept, type ConceptKind, getConcept, listConcepts, parseAnchor, upsertConcept } from "../../graph/index.ts";
 import { openGraphDb } from "../../graph/index.ts";
 import { type Freshness, type GraphView, openView, type ViewTarget } from "../../graph/fresh.ts";
-import { FIND_MAX, find, type Hit, type PathFilter, lookupSymbol, type MapResult, projectMap, recordMiss, scope, type ScopeResult, type SymbolCard } from "../../graph/index.ts";
+import { FIND_MAX, find, type Hit, type PathFilter, lookupSymbol, type MapResult, type NearName, nearestNames, projectMap, recordMiss, scope, type ScopeResult, type SymbolCard } from "../../graph/index.ts";
 import { type NotReadNote, notReadNote } from "../../graph/index.ts";
 import { UNTRUSTED_NOTE } from "../../graph/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
@@ -124,7 +124,7 @@ export const graphFindSchema: InputSchema = {
   additionalProperties: false,
 };
 
-export async function graphFind(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<GraphAnswer<{ hits: Hit[] } & NotReadNote>> {
+export async function graphFind(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<GraphAnswer<{ hits: Hit[]; nearest?: NearName[] } & NotReadNote>> {
   const { query, k, area, skip_areas, task_id, feature, repo } = validateInput<{
     query: string;
     k?: number;
@@ -135,10 +135,12 @@ export async function graphFind(store: Store, actor: Actor, input: unknown, cont
     repo?: string;
   }>("graph_find", graphFindSchema, input);
   return withView(store, actor, context, { taskId: task_id, feature, repo }, (view, miss) => {
-    const hits = find(view.db, view.layer, query, k, filterFor(view, area, skip_areas));
+    const filter = filterFor(view, area, skip_areas);
+    const hits = find(view.db, view.layer, query, k, filter);
     if (hits.length === 0) {
       miss("graph_find", query);
-      return { hits, ...notReadNote(view.db, view.layer) };
+      const nearest = nearestNames(view.db, view.layer, query, filter);
+      return { hits, ...(nearest.length === 0 ? {} : { nearest }), ...notReadNote(view.db, view.layer) };
     }
     return { hits };
   });
@@ -164,7 +166,7 @@ export async function graphSymbol(
   actor: Actor,
   input: unknown,
   context: OperationContext,
-): Promise<GraphAnswer<{ cards: SymbolCard[]; more: number } & NotReadNote>> {
+): Promise<GraphAnswer<{ cards: SymbolCard[]; more: number; nearest?: NearName[] } & NotReadNote>> {
   const { name, path, task_id, feature, repo } = validateInput<{ name: string; path?: string; task_id?: string; feature?: string; repo?: string }>("graph_symbol", graphSymbolSchema, input);
   return withView(store, actor, context, { taskId: task_id, feature, repo }, (view, miss) => {
     const result = lookupSymbol(view.db, view.layer, name, path);

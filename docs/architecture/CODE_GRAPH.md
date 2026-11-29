@@ -718,6 +718,8 @@ The cases of [Consumers](#consumers).
 - **Each caller and each callee is listed once, with its lines**, in the tools' answers, on the command line and on the dashboard. A row shows at most 10 lines and counts the rest. The cap of 50 counts distinct rows, and the answer says how many were cut.
   - **Example.** A test file full of unnamed callbacks is one caller with many lines, not one row per call.
   - **Edge case.** A call and a construction of the same target are two rows.
+- **A lookup that finds nothing names the nearest names**: up to five, each with its file, from the names the graph holds. A name equal but for case comes first, then names that share a prefix or differ by a small edit, the shorter first. Unnamed functions stay out, and the miss is still recorded.
+  - **Example.** A lookup of `symbolCards` finds no symbol and names `symbolCard`, with its file.
 
 ### Benchmark detail
 
