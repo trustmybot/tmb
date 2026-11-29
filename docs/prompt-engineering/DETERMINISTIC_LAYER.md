@@ -2,7 +2,7 @@
 
 The rules for moving tmb doctrine out of prompts and into code: the layers, what each guarantees, which layer covers which interaction, and how to add a deterministic check. How to write the prompts that stay in layer 6 is in the guide, [`PROMPT_ENGINEERING.md`](PROMPT_ENGINEERING.md).
 
-> **If a step could fail because the LLM forgot, misordered, or misunderstood it, that step does not belong in a prompt. It belongs in a deterministic layer.**
+> **If a run of fixed steps, with no judgment between them, could fail because the LLM forgot, misordered, or misunderstood one, those steps do not belong in a prompt. They belong in a deterministic layer, usually one tool, and the prompt keeps one step that calls it by name. What stays in a prompt is the judgment and the recipe that orders the tools around it.**
 
 ## The 6 layers (hardest → softest)
 
@@ -13,7 +13,7 @@ The rules for moving tmb doctrine out of prompts and into code: the layers, what
 | 3 | **Role file** | The tool list in each role file, written by the host's adapter from what the role may do. | The host withholds the listed tools at spawn. Claude Code does. |
 | 4 | **Schema constraints** | `CHECK`, `UNIQUE`, `NOT NULL`, FK on the trajectory DB. | Rejects malformed writes at the storage layer, including raw-SQL bypasses of MCP handlers. |
 | 5 | **Skill `paths:`** | Skill auto-loads when matching files are in the active context. | Soft — reduces prompt noise; the model can still ignore loaded content. tmb's own skills set no `paths:`; each loads on its description. |
-| 6 | **Prompts** | The role prompts in `prompts/roles/`, skill prose: the judgment layer. | None — accept the compliance ceiling. |
+| 6 | **Prompts** | The role prompts in `prompts/roles/` and the skills: the judgment, and the recipe that orders the tools. | None — accept the compliance ceiling. |
 
 **Doctrine: prefer the hardest layer that fits.** Layer 6 is the fallback, not the default. Move a constraint to a harder layer as soon as the softer layer it sits in fails to enforce it.
 
@@ -56,7 +56,7 @@ For every numbered step or imperative in a skill or a role file:
 
 1. **Strike the verb.** Is what remains a *fact about the world* (file exists, role has access, value is X)? → migrate. Is it a *judgment* (is this good, what should I write)? → keep.
 2. **Imagine the LLM dropping this line.** Does the workflow break in a deterministic way (test fails, hook blocks, server rejects)? If not, only the prose guards against the mistake: build a check that catches it.
-3. **Count the steps.** Failures compound in a multi-step workflow: if the model follows each step with probability p, an N-step procedure succeeds with probability pᴺ.
+3. **Count the steps.** Failures compound in a multi-step workflow: if the model follows each step with probability p, an N-step procedure succeeds with probability pᴺ. Fixed steps with no judgment between them become one tool, and the prompt keeps one step that calls it by name.
 
 | N (steps) | P(success) at p=0.95 | P(success) at p=0.90 |
 |---:|---:|---:|
