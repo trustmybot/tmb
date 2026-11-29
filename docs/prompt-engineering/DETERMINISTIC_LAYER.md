@@ -32,22 +32,23 @@ Recognizable by the verb. **Anything that is *classifying*, *composing*, or *wei
 | **Weigh / trade off** | "Should I raise this concern with the human?" "Is the simpler alternative acceptable?" "Should the scope split into multiple tasks?" |
 | **Synthesize from novel context** | Code review qualitative assessment, consultant-style analysis (consultants: Planned, trustmybot/tmb#437) |
 | **Recognize patterns in unfamiliar input** | "Does this diff match the spec?" "Is this a regression in the diff?" |
+| **Order the tools around a judgment** | "Read the issue with `issue_get`; when the goal is vague, ask the Human; then draft the scope with `graph_scope`": the recipe a skill over tmb's tools holds, each fixed step naming its tool |
 
 Code cannot replace these: each needs judgment in context, and the possible inputs are open-ended.
 
 ## What migrates out of layer 6
 
-Recognizable by mechanism. **Anything that is *sequencing*, *defaulting*, *constraining*, or *measuring* against a stable specification.**
+Recognizable by mechanism. **Anything that is *sequencing* fixed steps with no judgment between them, *defaulting*, *constraining*, or *measuring* against a stable specification.**
 
 | Pattern in prompt prose | Migrates to |
 |---|---|
-| "Then call X with Y" (multi-step) | Layer 1 atomic composite |
+| "Then call X with Y" (multi-step, no judgment between the steps) | Layer 1 atomic composite |
 | "If config has X, use it; otherwise default Y" | Layer 1 server-side default |
 | "Tool X is forbidden for role Y" | Layer 1 role check |
 | "Validate input matches schema" | Layer 1 input validation, or a layer 4 constraint |
 | "Probe the environment for X, Y, Z" | Layer 1 tool that runs deterministic code |
 | "Don't proceed until Z has happened" | Layer 2 PreToolUse block |
-| "After A, also do B" | Layer 1 composite; a layer 2 PostToolUse side effect is Planned |
+| "After A, always do B" (no judgment between) | Layer 1 composite; a layer 2 PostToolUse side effect is Planned |
 | "Use this file naming / commit format" | A check at task close; tmb has no lint hook on each edit |
 
 ## The boundary test (apply this to any prompt line)
