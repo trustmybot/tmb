@@ -35,8 +35,10 @@ const BUILD: Record<Way, BuildOptions> = {
  * 4: way B's links right is judged by Jedi, a tool that is not way B's (trustmybot/tmb#427).
  * 5: each file gives its classes' fields (trustmybot/tmb#312).
  * 6: each file gives its classes, every `class` statement, for files and types found.
+ * 7: the reference runs on Python 3.14, whose parser places a call inside an f-string where it is
+ *    written (PEP 701, Python 3.12), so those calls are judged rather than counted as misplaced.
  */
-export const REFERENCE_VERSION = 6;
+export const REFERENCE_VERSION = 7;
 
 const SCRIPT = path.join(import.meta.dir, "python_reference.py");
 
@@ -368,7 +370,7 @@ export async function measurePython(repoDir: string, sha: string, way: Way): Pro
     const { functions, types: typeReference, calls, errors } = referenceCounts(ref);
     // Files and types found: the files Python's parser reads, and every class in them.
     const files = filesFound(functions.keys(), graphFileNodes(db));
-    const types = typesFound(new Map([...typeReference].map(([file, list]) => [file, list.map((t) => t.lines)])), graphTypeLines(db, typeReference.keys()));
+    const types = typesFound(new Map([...typeReference].map(([file, list]) => [file, list.map((t) => t.lines)])), graphTypeLines(db, typeReference.keys(), LANGUAGES));
     const typesMissed = missedTypes(typeReference, types.missed);
     const read = new Set([...parsedFiles(db)].filter((f) => texts.has(f)));
     const graph = graphCallCounts(db, read);
@@ -405,7 +407,7 @@ export async function measurePython(repoDir: string, sha: string, way: Way): Pro
     const scores: WayScores = {
       filesFound: { n: files.n, of: files.of },
       typesFound: { n: types.n, of: types.of },
-      functionsFound: functionsFound(functions, graphFunctionLines(db, functions.keys())),
+      functionsFound: functionsFound(functions, graphFunctionLines(db, functions.keys(), LANGUAGES)),
       linksRight: { n: verdicts.right, of: verdicts.right + verdicts.wrong.length, ...(way === "B" ? { note: JUDGED_BY } : {}) },
       linksFoundByState: linksFoundByState(graph),
       linksFoundByReference: { n: byReference.n, of: byReference.of },

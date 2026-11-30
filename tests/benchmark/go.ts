@@ -211,7 +211,7 @@ export async function measureGo(repoDir: string, sha: string, way: Way, modules?
         const byReference = linksFoundByReference(referenceCalls(checker, read), linked);
         const loaded = new Set(checker.loaded);
         const scores: WayScores = {
-          functionsFound: functionsFound(functions, graphFunctionLines(db, functions.keys())),
+          functionsFound: functionsFound(functions, graphFunctionLines(db, functions.keys(), LANGUAGES)),
           linksRight: { n: links.right, of: links.right + links.wrong.length, ...(way === "B" ? { note: SAME_TOOL } : {}) },
           linksFoundByState: linksFoundByState(graph),
           linksFoundByReference: { n: byReference.n, of: byReference.of },

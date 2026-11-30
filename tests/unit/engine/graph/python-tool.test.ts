@@ -5,7 +5,7 @@
 //   repo's own virtual environment installs;
 // - not known, otherwise: no answer, a declaration that is no node, or an answer for another call.
 // The page's rules for Python, each with its fixture: overload stubs are one function; a function or
-// a class inside another has no node yet; the environment is the developer's own, with the project
+// a class inside another is a node; the environment is the developer's own, with the project
 // config, and only the Python on the PATH is started, to ask where its packages are; a construction links to the class; a
 // call in unreachable code or under `if TYPE_CHECKING:` is a call like any other; an answer for
 // another call is no answer; the tool's answer stands. The fixtures are small programs of their
@@ -211,8 +211,8 @@ describe("overload stubs are one function", () => {
   });
 });
 
-describe("a function or a class inside another has no node yet", () => {
-  test("a call of a nested function, of a nested class or of its method is not known, even one of the name of the function around it", async () => {
+describe("a function or a class inside another is a node, and pyright links its calls", () => {
+  test("a call of a nested function, of a nested class and of its method links to that node, each same-named one to its own", async () => {
     const { db, rows } = await wayB({
       "deep/nest.py": lines(
         "def outer():",
@@ -232,12 +232,24 @@ describe("a function or a class inside another has no node yet", () => {
         "        def open(self):",
         "            return 3",
         "    return Box().open()",
+        "",
+        "",
+        "class Shelf:",
+        "    class Slot:",
+        "        def fit(self):",
+        "            return 4",
+        "",
+        "",
+        "def use():",
+        "    return Shelf.Slot().fit()",
       ),
     });
-    expect(call(rows, "deep/nest.py:outer", "helper")).toMatchObject({ dst: null, call_state: "not_known", way: "language-tool" });
-    expect(call(rows, "deep/nest.py:tally", "tally")).toMatchObject({ dst: null, call_state: "not_known", way: "language-tool" });
-    expect(call(rows, "deep/nest.py:build", "Box")).toMatchObject({ dst: null, call_state: "not_known", way: "language-tool" });
-    expect(call(rows, "deep/nest.py:build", "open")).toMatchObject({ dst: null, call_state: "not_known", way: "language-tool" });
+    expect(call(rows, "deep/nest.py:outer", "helper")).toMatchObject({ dst: "deep/nest.py:helper", dst_start: 2, call_state: "linked", way: "language-tool" });
+    expect(call(rows, "deep/nest.py:tally", "tally")).toMatchObject({ dst: "deep/nest.py:tally", dst_start: 8, call_state: "linked", way: "language-tool" });
+    expect(call(rows, "deep/nest.py:build", "Box")).toMatchObject({ dst: "deep/nest.py:Box", dst_start: 14, call_state: "linked", way: "language-tool" });
+    expect(call(rows, "deep/nest.py:build", "open")).toMatchObject({ dst: "deep/nest.py:Box.open", dst_start: 15, call_state: "linked", way: "language-tool" });
+    expect(call(rows, "deep/nest.py:use", "Slot")).toMatchObject({ dst: "deep/nest.py:Shelf.Slot", dst_start: 21, call_state: "linked", way: "language-tool" });
+    expect(call(rows, "deep/nest.py:use", "fit")).toMatchObject({ dst: "deep/nest.py:Shelf.Slot.fit", dst_start: 22, call_state: "linked", way: "language-tool" });
     db.close();
   });
 });

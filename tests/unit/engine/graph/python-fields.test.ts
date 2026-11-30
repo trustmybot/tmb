@@ -170,7 +170,9 @@ describe("every Python class field is a node", () => {
     const call = withFields.edges.find((e) => e.kind === "calls" && e.dst_name === "make");
     expect(call?.src).toBe(withFields.symbols.findIndex((s) => s.qualified_name === "Cart" && s.kind === "type"));
     const callables = withFields.symbols.filter((s) => s.kind === "function" || s.kind === "method").map((s) => s.qualified_name);
-    expect(callables.sort()).toEqual(["Cart.__init__", "Cart.build", "Cart.cached", "Cart.helper", "Cart.items", "Cart.items", "Cart.tax_rate_of", "make", "outside"].sort());
+    // The nested def, the nested class's method and the lambda are functions of their own (CODE_GRAPH.md, "Every function").
+    const nested = ["Cart.Nested.go", "function at line 14", "inner"];
+    expect(callables.sort()).toEqual(["Cart.__init__", "Cart.build", "Cart.cached", "Cart.helper", "Cart.items", "Cart.items", "Cart.tax_rate_of", "make", "outside", ...nested].sort());
   });
 });
 
