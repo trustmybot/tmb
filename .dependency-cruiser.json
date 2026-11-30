@@ -763,6 +763,51 @@
           "^src/engine/gates/decide\\.ts$"
         ]
       }
+    },
+    {
+      "name": "src-imports-no-tooling",
+      "comment": "One way: tests/, scripts/ and probe/ use src/; src/ is the product and imports none of them, so the shipped code never depends on tooling.",
+      "severity": "error",
+      "from": {
+        "path": "^src/"
+      },
+      "to": {
+        "path": "^(tests|scripts|probe)/"
+      }
+    },
+    {
+      "name": "tests-lib-imports-no-tests",
+      "comment": "tests/lib/ is the shared helper library every test folder uses: it imports no *.test.ts file and nothing from the other tests/ folders, so helpers never depend on the tests that use them.",
+      "severity": "error",
+      "from": {
+        "path": "^tests/lib/"
+      },
+      "to": {
+        "path": [
+          "^tests/(?!lib/)",
+          "\\.test\\.ts$"
+        ]
+      }
+    },
+    {
+      "name": "no-test-imports-a-test",
+      "comment": "A test file is a leaf: no file imports a *.test.ts file, so a test never runs another file's tests and shared code lives in a helper, such as tests/lib/.",
+      "severity": "error",
+      "from": {},
+      "to": {
+        "path": "\\.test\\.ts$"
+      }
+    },
+    {
+      "name": "tooling-imports-no-tests",
+      "comment": "One way: scripts/ and probe/ are tooling that runs on its own; they import nothing from tests/, so the tests can change without breaking the build or the probes.",
+      "severity": "error",
+      "from": {
+        "path": "^(scripts|probe)/"
+      },
+      "to": {
+        "path": "^tests/"
+      }
     }
   ],
   "options": {

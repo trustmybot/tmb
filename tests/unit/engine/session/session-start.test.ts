@@ -1,0 +1,196 @@
+// The session start's context: what it shows the planner and the worker, and its area line.
+import { Database } from "bun:sqlite";
+import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { handleEvent, OPEN_WORK_HEADING, OPEN_WORK_MAX, openProjectStore, plannerRole, projectDbPath } from "../../../../src/engine/index.ts";
+import type { Actor, Store } from "../../../../src/engine/record/index.ts";
+import { indexProject } from "../../../../src/engine/workspace/fresh.ts";
+import { graphAreaUpsert } from "../../../../src/engine/tools/handlers/graph-areas.ts";
+import { git } from "../../../lib/git.ts";
+import { context, onboarded, setUpEachTest, withStore } from "./session-start-fixtures.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+let project: string;
+setUpEachTest({
+  get project() {
+    return project;
+  },
+  set project(value) {
+    project = value;
+  },
+});
+
+describe("session start", () => {
+  test("gives the role alone when the project has no record", () => {
+    expect(context()).toBe(plannerRole);
+  });
+
+  test("cuts a state that no shorter list fits at its budget, and says which tools show the rest", () => {
+    withStore((store) => store.createIssue({ kind: "human" }, { title: "Resume me" }));
+    const budget = 2_000;
+    const text = handleEvent({ type: "session-start", projectDir: project, unattended: false, doctor: () => "finding ".repeat(1_000), texts: { withRole: false, budget } }).context;
+    expect(text.length).toBeLessThanOrEqual(budget);
+    expect(text).not.toContain("# You are bro");
+    expect(text).toContain("Resume me");
+    expect(text).toContain("issue_list, task_list, settings_get and graph_map show the rest");
+  });
+
+  test("gives the role and one line naming the problem when the record cannot be read", () => {
+    mkdirSync(path.dirname(projectDbPath(project)), { recursive: true });
+    writeFileSync(projectDbPath(project), "this is not a database, only text long enough to look like a header");
+    const text = context();
+    expect(text).toStartWith(plannerRole.trimEnd());
+    const extra = text.slice(plannerRole.trimEnd().length).trim();
+    expect(extra.split("\n")).toHaveLength(1);
+    expect(extra).toContain("tmb could not read the record");
+    expect(extra).toContain("trajectory.db");
+  });
+
+  test("names a record made by a newer tmb", () => {
+    withStore(() => {});
+    const db = new Database(projectDbPath(project));
+    db.run("PRAGMA user_version = 99");
+    db.close();
+    expect(context()).toContain("newer tmb");
+  });
+
+  test("lists the open issues newest first with their newest decision, and leaves closed ones out", () => {
+    withStore((store) => {
+      const older = store.createIssue({ kind: "human" }, { title: "Older issue" });
+      store.appendDiscussion({ kind: "human" }, { issueId: older, kind: "decision", body: "First call" });
+      store.appendDiscussion({ kind: "human" }, { issueId: older, kind: "decision", body: "Second call" });
+      const closed = store.createIssue({ kind: "human" }, { title: "Closed issue" });
+      store.updateIssue({ kind: "human" }, closed, { state: "closed" });
+      store.createIssue({ kind: "agent", role: "planner", host: "h" }, { title: "Newer issue" });
+    });
+    const text = context();
+    expect(text).toStartWith(plannerRole.trimEnd());
+    const work = text.slice(text.indexOf(OPEN_WORK_HEADING));
+    expect(work.indexOf("Newer issue")).toBeLessThan(work.indexOf("Older issue"));
+    expect(work).toContain("Second call");
+    expect(work).not.toContain("First call");
+    expect(work).not.toContain("Closed issue");
+  });
+
+  test("lists the open tasks oldest first with their issue, feature branch and worktree, and leaves closed ones out", () => {
+    let older = "";
+    let newer = "";
+    let issue = "";
+    withStore((store) => {
+      const human = { kind: "human" } as const;
+      issue = store.createIssue(human, { title: "Has tasks" });
+      const feature = store.createFeature(human, { name: "feat/goal", baseBranch: "main", baseCommit: "0".repeat(40) });
+      older = store.appendTask(human, { issueId: issue, title: "Older task", state: "open", worktree: "/w/older", featureId: feature });
+      store.appendTask(human, { issueId: issue, title: "Closed task", state: "closed", featureId: feature });
+      newer = store.appendTask(human, { issueId: issue, title: "Newer task", state: "open", worktree: "/w/newer" });
+    });
+    const work = context().split(OPEN_WORK_HEADING)[1]!;
+    expect(work).toContain(`- ${older} Older task (issue ${issue}, feature branch feat/goal, worktree /w/older)`);
+    expect(work).toContain(`- ${newer} Newer task (issue ${issue}, worktree /w/newer)`);
+    expect(work.indexOf("Has tasks")).toBeLessThan(work.indexOf("Older task"));
+    expect(work.indexOf("Older task")).toBeLessThan(work.indexOf("Newer task"));
+    expect(work).not.toContain("Closed task");
+  });
+
+  test("says so when nothing is open", () => {
+    withStore(() => {});
+    expect(context()).toContain(`${OPEN_WORK_HEADING}\n\nNo open issues.`);
+  });
+
+  test(`lists at most ${OPEN_WORK_MAX} issues and counts the rest`, () => {
+    withStore((store) => {
+      for (let i = 1; i <= OPEN_WORK_MAX + 3; i++) store.createIssue({ kind: "human" }, { title: `Issue number ${i}` });
+    });
+    const work = context().split(OPEN_WORK_HEADING)[1]!;
+    const listed = work.split("\n").filter((line) => line.startsWith("- ") && line.includes("Issue number"));
+    expect(listed).toHaveLength(OPEN_WORK_MAX);
+    expect(listed[0]).toContain(`Issue number ${OPEN_WORK_MAX + 3}`);
+    expect(work).not.toContain("Issue number 3\n");
+    expect(work).toContain("3 older open issues");
+  });
+});
+
+describe("the session start's area line", () => {
+  const PLANNER = { kind: "agent", role: "planner", host: "claude-code" } as Actor;
+
+  function write(files: Record<string, string>): void {
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
+      writeFileSync(path.join(project, file), text);
+    }
+    git(project, "add", "-A");
+    git(project, "commit", "-q", "-m", "change");
+  }
+
+  /** The line on areas, or null when the session start has none. */
+  function areaLineOf(text: string): string | null {
+    return text.split("\n").find((line) => line.startsWith("Areas: ")) ?? null;
+  }
+
+  async function withGraph(use: (store: Store) => Promise<void>): Promise<void> {
+    const opened = openProjectStore(project, { create: true });
+    if (!opened.ok) throw opened.error;
+    try {
+      await use(opened.store);
+    } finally {
+      opened.store.close();
+    }
+  }
+
+  beforeEach(async () => {
+    project = realpathSync(project);
+    git(project, "init", "-q", "-b", "main");
+    write({ ".gitignore": ".tmb/\n", "src/billing/invoice.ts": "export const a = 1;\n", "src/login/session.ts": "export const b = 1;\n", "src/login/reset.ts": "export const c = 1;\n" });
+    await withGraph(async (store) => {
+      onboarded(store);
+      await indexProject(project, store, { rebuild: false });
+    });
+  });
+
+  test("names the count of files in no area and the tools to place them", () => {
+    const line = areaLineOf(context());
+    expect(line).toContain("4 files are in no area");
+    expect(line).toContain("graph_area_upsert");
+    expect(line).not.toContain("broken");
+  });
+
+  test("names an area that matches no file as broken and one whose size moved by more than a quarter as for review", async () => {
+    const context_ = { projectDir: project };
+    await withGraph(async (store) => {
+      await graphAreaUpsert(store, PLANNER, { name: "billing", purpose: "Invoices.", include: ["src/billing"] }, context_);
+      await graphAreaUpsert(store, PLANNER, { name: "login", purpose: "Sign-in.", include: ["src/login"] }, context_);
+      await graphAreaUpsert(store, PLANNER, { name: "rest", purpose: "The rest.", include: [".gitignore"] }, context_);
+    });
+    rmSync(path.join(project, "src/billing"), { recursive: true });
+    write({ "src/login/mfa.ts": "export const d = 1;\n" });
+    await withGraph(async (store) => {
+      await indexProject(project, store, { rebuild: true });
+    });
+    const line = areaLineOf(context());
+    expect(line).not.toBeNull();
+    expect(line).not.toContain("in no area");
+    expect(line).toContain("broken, matching no file: billing");
+    expect(line).toContain("for review, their size moved by more than a quarter: login");
+  });
+
+  test("has no area line once every file is placed and no area is marked; writing an area again resets its baseline and clears its mark", async () => {
+    const context_ = { projectDir: project };
+    await withGraph(async (store) => {
+      await graphAreaUpsert(store, PLANNER, { name: "login", purpose: "Sign-in.", include: ["src/login"] }, context_);
+      await graphAreaUpsert(store, PLANNER, { name: "rest", purpose: "The rest.", include: [".gitignore", "src/billing"] }, context_);
+    });
+    expect(areaLineOf(context())).toBeNull();
+    write({ "src/login/mfa.ts": "export const d = 1;\n" });
+    await withGraph(async (store) => {
+      await indexProject(project, store, { rebuild: true });
+    });
+    expect(areaLineOf(context())).toContain("for review, their size moved by more than a quarter: login");
+    await withGraph(async (store) => {
+      const { area } = await graphAreaUpsert(store, PLANNER, { name: "login", purpose: "Sign-in.", include: ["src/login"] }, context_);
+      expect(area).toMatchObject({ status: "ok", files: 3, filesWhenWritten: 3 });
+    });
+    expect(areaLineOf(context())).toBeNull();
+  });
+});

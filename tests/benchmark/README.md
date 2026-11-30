@@ -4,9 +4,10 @@ The code graph's scores on public repos, each at a fixed commit and against its 
 
 | Test | Run | What it proves |
 |---|---|---|
-| [run.ts](run.ts) | `bun run test:benchmark` | tmb, hono, flask and datasette: node recall by label (file and type recall for TypeScript and JavaScript, against the compiler, and for Python, against Python's own parser, every class a type, with the missed types by where the class is written; function recall for every language), edge precision, edge recall against the ground truth (the score of record), resolved call sites (shown only) and classified call sites, per resolution, with the false negatives by cause. `--language <name>` measures one language's repos and keeps the other stored entries. |
+| [run.ts](run.ts) | `bun run test:benchmark` | tmb, hono, flask, datasette, requests, rich and httpx: node recall by label (file and type recall for TypeScript and JavaScript, against the compiler, and for Python, against Python's own parser, every class a type, with the missed types by where the class is written; function recall for every language), edge precision, edge recall against the ground truth (the score of record), runtime edge recall against the calls the repo's own tests make (Python, shown only), resolved call sites (shown only) and classified call sites, per resolution, with the false negatives by cause. `--language <name>` measures one language's repos and keeps the other stored entries. |
 | [score.test.ts](score.test.ts), [ground-truth.test.ts](ground-truth.test.ts), [repos.test.ts](repos.test.ts), [decorators.test.ts](decorators.test.ts) | `bun test` | The benchmark's arithmetic: each score as the code graph's design defines it, every repo at a fixed commit, a decorator's call owned by what encloses the decorated thing, an enforced stored score that falls fails, and a resolution not built has no score rather than a zero; Python's own parser and the TypeScript compiler, as ground truths, on small fixtures. |
 | [python-edges.test.ts](python-edges.test.ts) | `bun test` | Type-based resolution's Python edges, judged by Jedi. |
+| [python-runtime.test.ts](python-runtime.test.ts) | `bun test` | The runtime ground truth on a small fixture, with no network: an explicit call told from an implicit one (a property, an operator, `map(f, ...)`), a generator resumed many times called once, a decorated function mapped to its node, a with statement's exit told from an `__exit__` call written in the source, a class whose `__module__` its package rewrote, a call in a module-level assignment, a method call that spans lines, and runtime edge recall's arithmetic. |
 
 ## Stored scores
 
@@ -15,9 +16,20 @@ The code graph's scores on public repos, each at a fixed commit and against its 
 - tmb's own pin is read from its history and moves only in a pull request that runs `--write`.
 - A pull request that raises a score shows the run's output.
 
+## Runtime edge recall
+
+- Each Python repo's edges are also scored against the calls seen while the repo's own tests run. Every call seen at runtime is real, so a call the graph lacks is a true miss.
+- [python_runtime.py](python_runtime.py) records them under Python's own `sys.monitoring` (3.12 or later): an edge from one of the repo's functions to another, each time a function starts. A call written as a call is explicit; a property, an operator, the iteration protocol, a with statement's own call of `__enter__`, `__exit__` or `__aexit__`, or a call from a builtin such as `map` is implicit, reported and not scored. An `__exit__` call written in the source stays explicit. A generator is called once, where it is made, however often it resumes.
+- `runtimeEdgeRecall`: of the explicit edges that map to the graph's nodes, by file and first line, the share the graph links from the same node at the same line. Edges that map to no node are counted by cause, not scored. It is shown in [scores.json](scores.json), not yet enforced. What else counts as the same call:
+  - A construction is found by an edge to the class or to its `__init__`. The class is found by the file of a function its own body defines, as a package may rewrite its classes' `__module__`, as httpx does; when that file holds no type of its qualified name, by the one type of that name in the repo, and several are no match.
+  - A call the graph owns by a node that is no file, type, function or method, such as the variable of `BIG = Box(3)`, counts as owned by the innermost such node around it, as the runtime caller is the module's top level or the class body.
+  - A call that spans lines is found at any line of its own span, from its first line, the receiver's or an opening parenthesis's, to its last: Python 3.12 places a method call at its attribute's line, the `).first()` line of `(\n db.execute(...)\n).first()`, and the graph at the call's first line.
+- `bun tests/benchmark/python_runtime.ts <repo> [--python <path>]` collects one repo: it copies the repo at its pin, installs it editable with its own test dependencies in a virtual environment made with uv, the way its CI or docs say, and runs its tests within a time limit (`--minutes`, 60 by default). Python 3.12 is the default interpreter. It writes `~/.cache/tmb/runtime/<repo>-<commit7>.json`, or into the folder `TMB_RUNTIME_DIR` names.
+- Collecting uses the network, PyPI and github.com; the benchmark does not. A missing runtime file fails the benchmark, naming the command that makes it.
+
 ## Pinned repos and tools
 
 - The benchmark never uses the network and never skips a repo: a missing copy fails it.
-- `bun tests/lib/pinned-repo.ts` fetches hono; `bun tests/lib/pinned-repo.ts flask` and `bun tests/lib/pinned-repo.ts datasette` fetch the other two. `TMB_PINNED_FLASK` and `TMB_PINNED_DATASETTE` name another copy.
+- `bun tests/lib/pinned-repo.ts` fetches hono; `bun tests/lib/pinned-repo.ts <name>` fetches any other, such as `flask`, `datasette`, `requests`, `rich` or `httpx`. Each repo's variable, such as `TMB_PINNED_FLASK` or `TMB_PINNED_HTTPX`, names another copy.
 - The test setup installs Jedi at its pin and runs it with Python 3.10 or later: `TMB_JUDGE_PYTHON` names that interpreter, else `python3` on the path is used. With no such interpreter the Jedi tests are skipped and say so; the benchmark fails.
 - The Java tests that compare the code graph with javac's parser run `java` on the path. With none they are skipped, unless `TMB_REQUIRE_JDK` is set to any value: then they fail, naming the missing JDK. CI sets it and installs Java 21 ([tests/lib/jdk.ts](../lib/jdk.ts)).

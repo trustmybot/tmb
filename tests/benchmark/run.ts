@@ -31,6 +31,7 @@ import { compileDatabase, measureC, GROUND_TRUTH_VERSION as C_GROUND_TRUTH_VERSI
 import { measureGo, GROUND_TRUTH_VERSION as GO_GROUND_TRUTH_VERSION } from "./go.ts";
 import { measureJava, GROUND_TRUTH_VERSION as JAVA_GROUND_TRUTH_VERSION } from "./java.ts";
 import { measurePython, GROUND_TRUTH_VERSION as PY_GROUND_TRUTH_VERSION } from "./python.ts";
+import { readRuntime } from "./python_runtime.ts";
 import { measureRust, GROUND_TRUTH_VERSION as RUST_GROUND_TRUTH_VERSION } from "./rust.ts";
 import { BENCH_REPOS, locate } from "./repos.ts";
 import { acceptFallIssue, acceptFalls, carryAccepted, type Entry, entry, falls, format, isNotScored, type Language, rises, SCORE_NAMES, scoreOf, type ScoreName, type Stored, type Strategy, STRATEGIES } from "./score.ts";
@@ -46,6 +47,7 @@ const TITLES: Record<ScoreName, string> = {
   edgePrecision: "Edge precision",
   resolvedCallSites: "Resolved call sites (shown, not enforced)",
   edgeRecall: "Edge recall, against the ground truth",
+  runtimeEdgeRecall: "Runtime edge recall, against the calls the repo's tests make (shown, not enforced)",
   classifiedCallSites: "Classified call sites",
 };
 
@@ -92,13 +94,19 @@ async function measureAll(language: Language | null): Promise<Run> {
       errors.push(`${r.repo}: ${database.error}`);
       continue;
     }
+    // Python is also measured against the calls seen while the repo's own tests run, collected before the run.
+    const runtime = r.language === "python" ? readRuntime(r.repo, sha) : null;
+    if (runtime !== null && "error" in runtime) {
+      errors.push(`${r.repo}: ${runtime.error}`);
+      continue;
+    }
     console.error(`measuring ${r.repo} (${r.language}) at ${sha.slice(0, 7)}…`);
     const secs = (ms: { graph: number; groundTruth: number }): Seconds => ({ graph: ms.graph / 1000, groundTruth: ms.groundTruth / 1000 });
     const measure = async (strategy: Strategy) =>
       r.language === "typescript"
         ? { ...(await measureTypescript(where.folder, sha, strategy)), groundTruth: TS_GROUND_TRUTH }
         : r.language === "python"
-          ? await measurePython(where.folder, sha, strategy)
+          ? await measurePython(where.folder, sha, strategy, runtime!)
           : r.language === "go"
             ? await measureGo(where.folder, sha, strategy)
             : r.language === "java"
@@ -165,6 +173,15 @@ export function report(run: Run): string {
     out.push("", `False negatives by cause, ${strategy}: the ground truth's edges the graph does not have, by the kind of code that hides them.`);
     for (const e of run.stored.entries) {
       const causes = e.strategies[strategy].falseNegativesByCause;
+      out.push("", `${e.repo} (${e.language}):${isNotScored(causes) ? ` ${causes.notScored}` : ""}`);
+      if (!isNotScored(causes)) for (const [cause, n] of Object.entries(causes)) out.push(`- ${n}: ${cause}`);
+    }
+  }
+  for (const strategy of STRATEGIES) {
+    const runtime = run.stored.entries.filter((e) => e.strategies[strategy].runtimeUnmappedByCause !== undefined);
+    if (runtime.length > 0) out.push("", `Runtime edges unmapped by cause, ${strategy}: the explicit calls the repo's tests make that map to no node of the graph, not scored.`);
+    for (const e of runtime) {
+      const causes = e.strategies[strategy].runtimeUnmappedByCause!;
       out.push("", `${e.repo} (${e.language}):${isNotScored(causes) ? ` ${causes.notScored}` : ""}`);
       if (!isNotScored(causes)) for (const [cause, n] of Object.entries(causes)) out.push(`- ${n}: ${cause}`);
     }

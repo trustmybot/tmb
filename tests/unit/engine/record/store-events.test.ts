@@ -1,0 +1,105 @@
+// The event log: appended only, and the tables rebuilt from it.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { type Actor, type Store } from "../../../../src/engine/record/index.ts";
+import { PROJECTION_TABLES } from "../../../../src/engine/record/schema.ts";
+import { HUMAN, PLANNER, WORKER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+let store: Store | undefined;
+useStoreFixture(() => {
+  store?.close();
+  store = undefined;
+});
+
+function open(): Store {
+  store = openTestStore();
+  return store;
+}
+
+describe("events", () => {
+  test("the events table refuses UPDATE and DELETE", () => {
+    const s = open();
+    s.createIssue(HUMAN, { title: "immutable" });
+    const db = new Database(dbPath);
+    try {
+      expect(() => db.run("UPDATE events SET type = 'tampered'")).toThrow(/append-only/);
+      expect(() => db.run("DELETE FROM events")).toThrow(/append-only/);
+      expect(db.query("SELECT type FROM events").all()).toEqual([{ type: "created" }]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("history returns a record's events oldest first", () => {
+    const s = open();
+    const id = s.createIssue(HUMAN, { title: "first", body: "b" });
+    s.updateIssue(PLANNER, id, { title: "second" });
+    s.updateIssue(PLANNER, id, { milestone: "Level 1" });
+    const events = s.history(id);
+    expect(events.map((event) => event.type)).toEqual(["created", "updated", "updated"]);
+    expect(events.map((event) => event.data)).toEqual([{ title: "first", body: "b", milestone: null }, { title: "second" }, { milestone: "Level 1" }]);
+    expect(events.every((event) => event.recordKind === "issue" && event.recordId === id)).toBe(true);
+  });
+
+  test("rebuildProjections reproduces every projection and the search index exactly", () => {
+    const s = open();
+    const issueId = s.createIssue(HUMAN, { title: "Store", body: "event sourced records", milestone: "Level 1" });
+    const other = s.createIssue(PLANNER, { title: "Other" });
+    s.updateIssue(PLANNER, issueId, { body: "events and projections" });
+    s.updateIssue(HUMAN, other, { state: "closed", milestone: null });
+    s.appendDiscussion(HUMAN, { issueId, kind: "decision", body: "keep history as events" });
+    s.appendDiscussion(PLANNER, { issueId, kind: "note", body: "a note" });
+    const featureId = s.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "abc1234" });
+    const taskId = s.appendTask(PLANNER, { issueId, title: "Build the store", spec: "## Goal", branch: "tmb/x", featureId, kind: "code" });
+    s.updateTask(WORKER, taskId, { state: "closed", commitSha: "def5678", reviewMode: "agile", pushResult: "skipped", pushDetail: "no origin" });
+    s.appendRun(WORKER, { taskId, role: "worker", outcome: "completed", cost: { tokens: 1200 } });
+    s.appendCheckRun(WORKER, { taskId, commitSha: "abc1234", result: "pass", endedAt: "2026-11-18T00:00:00.000Z" });
+    s.appendReview({ kind: "agent", role: "reviewer", host: "host-c" }, {
+      target: { kind: "branch", ref: "feat/x" },
+      verdict: "pass",
+      findings: [{ id: "F1", severity: "nit" }],
+    });
+    s.appendGuardDecision(PLANNER, { event: "push", decision: "deny", reason: "no review" });
+    const waiverId = s.recordWaiver(HUMAN, { taskId, commitSha: "def5678", reason: "skip a check once" });
+    s.recordWaiver(PLANNER, { taskId, commitSha: "fed8765", reason: "skip a check once", carriedFrom: waiverId, detail: { from: "def5678", to: "fed8765" } });
+    const reviewed = s.appendReview(PLANNER, { target: { kind: "commit", ref: taskId }, verdict: "pass", commitSha: "def5678" });
+    s.appendReview(PLANNER, { target: { kind: "commit", ref: taskId }, verdict: "pass", commitSha: "fed8765", carriedFrom: reviewed, detail: { from: "def5678" } });
+    const mark = s.recordReviewMark(PLANNER, { taskId, commitSha: "def5678", kind: "waiver", state: "success", description: "Passed: review waived" });
+    s.markSent(PLANNER, mark, "2026-11-18T00:00:01.000Z");
+    s.recordSettingChange(HUMAN, { key: "review_mode", oldValue: null, newValue: '"agile"', how: "onboard" });
+    s.recordSettingChange(PLANNER, { key: "review_mode", repo: "web", oldValue: null, newValue: '"truest"', how: "planner" });
+    const freeze = s.recordFreeze(HUMAN, { reason: "stop the agents" });
+    s.liftFreeze(HUMAN, freeze, "2026-11-18T00:00:02.000Z");
+    s.recordFeedbackReport(PLANNER, { route: "issue", url: "https://github.com/trustmybot/tmb/issues/1", detail: { title: "t" } });
+    s.recordImport(HUMAN, { source: "plugin", repo: "web", detail: { repo: "web", ids: {} } });
+    s.recordRoleChange(HUMAN, { role: "worker", action: "task.drop", change: "grant" });
+    const designer = s.createRole(PLANNER, { name: "designer", purpose: "Draws the screens", prompt: "You draw screens." });
+    s.createRole(PLANNER, { name: "tester", purpose: "Tests", prompt: "You test." });
+    s.deleteRole(PLANNER, designer);
+    const synced: Actor = { kind: "tmb", source: "syncer", remote: "octocat" };
+    const repoId = s.mirror.repoId(synced, ".");
+    const remote = { remote: "github.com/o/r", remote_updated_at: "2026-11-18T00:00:00Z", remote_gone_at: null };
+    const milestoneId = s.mirror.createMirrored(synced, "milestone", { title: "Level 1", description: "", state: "open", repo_id: repoId, remote_id: "M1", ...remote });
+    const mirrored = s.mirror.createMirrored(synced, "issue", { title: "From the remote", body: "b", state: "open", milestone_id: milestoneId, labels: ["bug"], assignees: [], remote_url: "https://github.com/o/r/issues/1", remote_id: "I1", ...remote });
+    const comment = s.mirror.createMirrored(synced, "discussion", { issue_id: mirrored, kind: "comment", body: "first words", remote_author: "octocat", remote_id: "C1", ...remote });
+    s.mirror.updateMirrored({ kind: "tmb", source: "syncer" }, "discussion", comment, { body: "edited words", updated_at: "2026-11-18T00:00:03.000Z" });
+    s.mirror.createMirrored(synced, "pull_request", { url: "https://github.com/o/r/pull/2", repo_id: repoId, author: "octocat", state: "open", draft: false, remote_id: "P2", ...remote });
+
+    const before = peek(snapshot);
+    for (const table of PROJECTION_TABLES) expect(before[table]!.length).toBeGreaterThan(0);
+
+    // Damage the projections behind the store's back: the rebuild must restore them from the events alone.
+    const db = new Database(dbPath);
+    db.run("UPDATE issues SET title = 'tampered'");
+    db.run("DELETE FROM review_marks");
+    db.run("UPDATE setting_changes SET new_value = NULL");
+    db.run("DELETE FROM search");
+    db.close();
+
+    s.rebuildProjections();
+    expect(peek(snapshot)).toEqual(before);
+  });
+});

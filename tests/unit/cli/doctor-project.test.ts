@@ -1,0 +1,176 @@
+// trustmybot/tmb#160: `tmb doctor`'s checks of the project. Each check here is broken once and found.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { roleFiles } from "../../../src/adapters/claude-code/index.ts";
+import { exitCode, runChecks, runDoctorCommand } from "../../../src/cli/commands/doctor/index.ts";
+import { projectDbPath, tieProgram, writeSetting } from "../../../src/engine/index.ts";
+import { git } from "../../lib/git.ts";
+import { answering, env, HUMAN, io, notOk, of, PLANNER, project, root, setUpEachTest, stateDir, withStore } from "./doctor-fixtures.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+setUpEachTest();
+
+describe("the project", () => {
+  test("an unreadable record fails, and the machine checks still run", async () => {
+    writeFileSync(projectDbPath(project), "this is not a database, it only looks like one ".repeat(200));
+    const findings = runChecks(env());
+    const [record] = of(findings, "record");
+    expect(record!.status).toBe("fail");
+    expect(of(findings, "state folder")[0]!.status).toBe("ok");
+    expect(of(findings, "gh")[0]!.status).toBe("ok");
+    expect(of(findings, "record checks")[0]!.summary).toContain("skipped");
+    expect(exitCode(findings)).toBe(1);
+  });
+
+  test("a record a newer tmb reshaped names the program to use", () => {
+    const db = new Database(projectDbPath(project));
+    db.run("PRAGMA user_version = 999");
+    db.close();
+    const [record] = of(runChecks(env()), "record");
+    expect(record!.status).toBe("fail");
+    expect(record!.fix!.say).toContain("`tmb update`");
+  });
+
+  test("a host file that differs is found, with `tmb init --host`", () => {
+    rmSync(roleFiles.filePath(project, "worker"));
+    const [files] = notOk(of(runChecks(env()), "host files"));
+    expect(files!.summary).toContain("Claude Code's files differ");
+    expect(files!.details!.join("\n")).toContain("worker");
+    expect(files!.fix!.say).toBe("`tmb init --host claude-code`");
+  });
+
+  test("git's push hook that is missing is found", () => {
+    rmSync(path.join(project, ".git", "hooks", "pre-push"));
+    const [gate] = notOk(of(runChecks(env()), "host files"));
+    expect(gate!.summary).toContain("pre-push");
+  });
+
+  test("a project tied to another program is shown with what to run", () => {
+    withStore(project, (store) => tieProgram(store, HUMAN, { program: "tmb-rc", version: "1.3.0-rc.1", command: ["tmb-rc"] }));
+    const [tie] = of(runChecks(env()), "program tie");
+    expect(tie!.status).toBe("warn");
+    expect(tie!.summary).toContain("tied to tmb-rc 1.3.0-rc.1");
+  });
+
+  test("a running session pinning the project to an older build is shown", () => {
+    mkdirSync(path.join(stateDir, "sessions"));
+    writeFileSync(path.join(stateDir, "sessions", "77.json"), JSON.stringify({ pid: 77, project, startedAt: "x", build: "1.1.0" }));
+    const findings = of(runChecks(env({ isRunning: (pid) => pid === 77 })), "program tie");
+    expect(findings.some((finding) => finding.summary.includes("keeps this project on tmb 1.1.0"))).toBe(true);
+  });
+
+  test("the review mode not chosen names `tmb onboard`", () => {
+    const other = path.join(root, "unchosen");
+    mkdirSync(other);
+    git(other, "init", "-q");
+    withStore(other, (store) => {
+      writeSetting(store, HUMAN, "base_branch", "main");
+      writeSetting(store, HUMAN, "checks", ["bun test"]);
+    });
+    const [settings] = notOk(of(runChecks(env({ cwd: other })), "settings"));
+    expect(settings!.summary).toContain("review mode is not chosen");
+    expect(settings!.fix!.say).toBe("`tmb onboard`");
+  });
+
+  test("runs and tasks with a start and no end are shown for the planner to decide", () => {
+    withStore(project, (store) => {
+      const issue = store.createIssue(PLANNER, { title: "x" });
+      store.appendTask(PLANNER, { issueId: issue, title: "never run", state: "open" });
+      store.appendRun(PLANNER, { role: "worker" });
+    });
+    const [work] = of(runChecks(env()), "unfinished work");
+    expect(work!.status).toBe("warn");
+    expect(work!.details!.some((line) => line.includes('"never run" is open and no agent run is on it'))).toBe(true);
+    expect(work!.details!.some((line) => line.includes("(worker)") && line.includes("has no end"))).toBe(true);
+    expect(work!.fix!.apply).toBeUndefined();
+  });
+
+  test("an open docs task with no run is not listed: the planner writes it (trustmybot/tmb#460)", () => {
+    withStore(project, (store) => {
+      const issue = store.createIssue(PLANNER, { title: "x" });
+      store.appendTask(PLANNER, { issueId: issue, title: "docs by the planner", state: "open", kind: "docs" });
+      store.appendTask(PLANNER, { issueId: issue, title: "code nobody runs", state: "open", kind: "code" });
+    });
+    const [work] = of(runChecks(env()), "unfinished work");
+    expect(work!.details!.some((line) => line.includes("docs by the planner"))).toBe(false);
+    expect(work!.details!.some((line) => line.includes('"code nobody runs" is open and no agent run is on it'))).toBe(true);
+  });
+
+  test("only open docs tasks leave the unfinished work check ok", () => {
+    withStore(project, (store) => {
+      const issue = store.createIssue(PLANNER, { title: "x" });
+      store.appendTask(PLANNER, { issueId: issue, title: "docs by the planner", state: "open", kind: "docs" });
+    });
+    const [work] = of(runChecks(env()), "unfinished work");
+    expect(work!.status).toBe("ok");
+  });
+
+  test("a closed task's worktree and branch are removed after a yes", async () => {
+    const worktree = path.join(root, "wt");
+    git(project, "worktree", "add", "-q", "-b", "task/1", worktree);
+    withStore(project, (store) => {
+      const issue = store.createIssue(PLANNER, { title: "x" });
+      store.appendTask(PLANNER, { issueId: issue, title: "done", state: "closed", branch: "task/1", worktree });
+    });
+    const [kept] = of(runChecks(env()), "closed tasks");
+    expect(kept!.status).toBe("warn");
+    expect(kept!.summary).toContain(`the worktree ${worktree} and the branch task/1 are still on disk`);
+    await runDoctorCommand(["--fix"], env(), io(answering("y").ask).io);
+    expect(existsSync(worktree)).toBe(false);
+    expect(git(project, "branch", "--list", "task/1")).toBe("");
+  });
+
+  test("another tool's pre-push hook gets tmb's line first after a yes, and an older line at its end is moved there (trustmybot/tmb#218)", async () => {
+    const hook = path.join(project, ".git", "hooks", "pre-push");
+    const other = '#!/bin/sh\ncat > /dev/null\n';
+    // An older added line, at the end, after the other tool has read git's ref lines.
+    const older = "if command -v 'tmb' >/dev/null 2>&1; then 'tmb' 'pre-push' '--project' '.' \"$@\" || exit 1; fi # tmb: added for the push gate; tmb remove takes this line out.";
+    for (const before of [other, `${other}${older}\n`]) {
+      writeFileSync(hook, before, { mode: 0o755 });
+      const off = () => of(runChecks(env()), "host files").filter((finding) => finding.summary.includes("the push gate is off where git's pre-push hook is another tool's"));
+      expect(off().map((finding) => finding.status)).toEqual(["warn"]);
+      await runDoctorCommand(["--fix"], env(), io(answering("y").ask).io);
+      const [shebang, line, ...rest] = readFileSync(hook, "utf8").split("\n");
+      expect(shebang).toBe("#!/bin/sh");
+      expect(line).toContain("'tmb' 'pre-push' '--project' '.'");
+      expect(line).toContain('exec < "$tmb_refs"');
+      expect([shebang, ...rest].join("\n")).toBe(other);
+      expect(off()).toEqual([]);
+    }
+  });
+
+  test("a code graph behind its base branch names `tmb index`", () => {
+    writeFileSync(path.join(project, "b.ts"), "export const b = 2;\n");
+    git(project, "add", "b.ts");
+    git(project, "commit", "-q", "-m", "second");
+    const [graph] = of(runChecks(env()), "code graph");
+    expect(graph!.status).toBe("warn");
+    expect(graph!.summary).toContain("behind main");
+    expect(graph!.fix!.say).toBe("`tmb index`");
+  });
+
+  test("gh not signed in names the sign-in step", () => {
+    const [gh] = of(runChecks(env({ gh: () => ({ installed: true, signedIn: false }) })), "gh");
+    expect(gh!.status).toBe("warn");
+    expect(gh!.fix!.say).toBe("`gh auth login`");
+  });
+
+  test("another record above or below the project is shown", () => {
+    mkdirSync(path.join(project, "sub", "deeper", ".tmb"), { recursive: true });
+    writeFileSync(path.join(project, "sub", "deeper", ".tmb", "trajectory.db"), "");
+    const [others] = of(runChecks(env()), "other records");
+    expect(others!.status).toBe("warn");
+    expect(others!.details).toEqual([`below: ${path.join(project, "sub", "deeper")}`]);
+  });
+
+  test("a folder with no record skips the project's checks", () => {
+    const empty = path.join(root, "empty");
+    mkdirSync(empty);
+    const findings = runChecks(env({ cwd: empty }));
+    expect(findings.filter((finding) => finding.scope === "project")).toHaveLength(1);
+    expect(exitCode(findings)).toBe(0);
+  });
+});

@@ -1,0 +1,132 @@
+// The syncer's folding half: the remote's changes folded into the record, on made-up answers.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { OUTSIDE_CHANGES_HEADING, takeOutsideChanges } from "../../../src/engine/index.ts";
+import { Folder, UNTITLED } from "../../../src/syncer/index.ts";
+import { changes, eventCount, setUpEachTest, withStore } from "./sync-fixtures.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+setUpEachTest();
+
+describe("folding the remote into the record", () => {
+  test("each item comes in once, as an event by tmb's syncer naming the account that wrote it", () => {
+    const count = withStore((store) => new Folder(store, ".").fold(changes()));
+    expect(count).toEqual({ created: 4, updated: 0, skipped: 1 });
+    withStore((store) => {
+      const [summary] = store.listIssues();
+      const issue = store.getIssue(summary!.id)!;
+      expect(issue).toMatchObject({ title: "Mirror the remote", milestone: "Level 1", labels: ["type/feature"], remoteUrl: "https://github.com/trustmybot/tmb/issues/1", remoteGoneAt: null });
+      expect(store.history(issue.id).map((event) => event.actor)).toEqual([{ kind: "tmb", source: "syncer", remote: "octocat" }]);
+      const [comment] = store.listDiscussions(issue.id);
+      expect(comment).toMatchObject({ kind: "comment", body: "first words", remoteAuthor: "octocat" });
+      expect(store.search("words").map((hit) => hit.id)).toEqual([comment!.id]);
+    });
+  });
+
+  test("an issue and a comment keep the remote's own opened time, and a row brought in without it gets it once", () => {
+    const opened = "2025-03-01T12:00:00Z";
+    const old = changes();
+    old.issues[0] = { ...old.issues[0]!, createdAt: opened };
+    old.comments[0] = { ...old.comments[0]!, createdAt: opened };
+    withStore((store) => new Folder(store, ".").fold(old));
+    withStore((store) => {
+      expect(store.mirror.findMirrored("issue", "I1")).toMatchObject({ remote_created_at: opened });
+      expect(store.mirror.findMirrored("discussion", "C1")).toMatchObject({ remote_created_at: opened, updated_at: null });
+    });
+    // As a row the syncer brought in before the column was there.
+    withStore((store) => {
+      store.mirror.updateMirrored({ kind: "tmb", source: "upgrade" }, "issue", store.mirror.findMirrored("issue", "I1")!.id, { remote_created_at: null });
+      store.mirror.updateMirrored({ kind: "tmb", source: "upgrade" }, "discussion", store.mirror.findMirrored("discussion", "C1")!.id, { remote_created_at: null });
+    });
+    const count = withStore((store) => new Folder(store, ".").fold(old));
+    expect(count).toEqual({ created: 0, updated: 2, skipped: 1 });
+    withStore((store) => {
+      expect(store.mirror.findMirrored("issue", "I1")).toMatchObject({ remote_created_at: opened });
+      // Filling in the opened time is not an edit of the comment.
+      expect(store.mirror.findMirrored("discussion", "C1")).toMatchObject({ remote_created_at: opened, updated_at: null });
+    });
+  });
+
+  test("folding the same answer again writes no event", () => {
+    withStore((store) => new Folder(store, ".").fold(changes()));
+    const before = eventCount();
+    const count = withStore((store) => new Folder(store, ".").fold(changes()));
+    expect(count).toEqual({ created: 0, updated: 0, skipped: 1 });
+    expect(eventCount()).toBe(before);
+  });
+
+  test("a change on the remote writes only what changed, found by the remote's id after a move", () => {
+    withStore((store) => new Folder(store, ".").fold(changes()));
+    const moved = changes();
+    moved.issues[0] = { ...moved.issues[0]!, title: "Renamed", state: "closed", stateReason: "completed", remote: "github.com/trustmybot/other", url: "https://github.com/trustmybot/other/issues/9", remoteUpdatedAt: "2026-11-27T00:00:00Z" };
+    moved.comments[0] = { ...moved.comments[0]!, body: "edited words" };
+    const count = withStore((store) => new Folder(store, ".").fold(moved));
+    expect(count.updated).toBe(2);
+    withStore((store) => {
+      const [summary] = store.listIssues();
+      expect(store.listIssues()).toHaveLength(1);
+      const events = store.history(summary!.id);
+      expect(events.at(-1)!.data).toEqual({
+        title: "Renamed",
+        state: "closed",
+        state_reason: "completed",
+        remote_url: "https://github.com/trustmybot/other/issues/9",
+        remote: "github.com/trustmybot/other",
+        remote_updated_at: "2026-11-27T00:00:00Z",
+      });
+      expect(events.at(-1)!.actor).toEqual({ kind: "tmb", source: "syncer" });
+      expect(store.listDiscussions(summary!.id)[0]!.body).toBe("edited words");
+    });
+  });
+
+  test("the planner is told of the syncer's changes as changes made outside its chat", () => {
+    expect(withStore((store) => takeOutsideChanges(store))).toBe("");
+    withStore((store) => new Folder(store, ".").fold(changes()));
+    const told = withStore((store) => takeOutsideChanges(store));
+    expect(told).toContain(OUTSIDE_CHANGES_HEADING);
+    expect(told).toContain('"Mirror the remote": recorded, by the remote, through tmb\'s syncer');
+    expect(told).toContain('comment added: "first words"');
+    const closed = changes();
+    closed.issues[0] = { ...closed.issues[0]!, state: "closed", remoteUpdatedAt: "2026-11-27T00:00:00Z" };
+    withStore((store) => new Folder(store, ".").fold(closed));
+    expect(withStore((store) => takeOutsideChanges(store))).toContain('"Mirror the remote": closed, by the remote');
+    expect(withStore((store) => takeOutsideChanges(store))).toBe("");
+  });
+
+  test("a local issue, a note and a decision are never touched", () => {
+    const local = withStore((store) => {
+      const id = store.createIssue({ kind: "human" }, { title: "Mirror the remote", body: "mine" });
+      store.appendDiscussion({ kind: "human" }, { issueId: id, kind: "decision", body: "keep it local" });
+      return id;
+    });
+    withStore((store) => new Folder(store, ".").fold(changes()));
+    withStore((store) => {
+      expect(store.history(local)).toHaveLength(1);
+      expect(store.listDiscussions(local).map((one) => one.kind)).toEqual(["decision"]);
+      expect(() => store.mirror.updateMirrored({ kind: "tmb", source: "syncer" }, "issue", local, { title: "x" })).toThrow(/local/);
+      const decision = store.listDiscussions(local)[0]!;
+      expect(() => store.mirror.updateMirrored({ kind: "tmb", source: "syncer" }, "discussion", decision.id, { body: "x" })).toThrow(/local/);
+    });
+  });
+
+  test("a blank title still makes an issue, and a blank comment is skipped", () => {
+    const blank = changes();
+    blank.issues[0] = { ...blank.issues[0]!, title: "  " };
+    blank.comments[0] = { ...blank.comments[0]!, body: "" };
+    withStore((store) => new Folder(store, ".").fold(blank));
+    withStore((store) => {
+      expect(store.listIssues()[0]!.title).toBe(UNTITLED);
+      expect(store.listDiscussions(store.listIssues()[0]!.id)).toEqual([]);
+    });
+  });
+
+  test("tmb's own pull request is linked to the feature branch that opened it and names no author", () => {
+    withStore((store) => {
+      const featureId = store.createFeature({ kind: "agent", role: "planner", host: "h" }, { name: "feat/mirror", baseBranch: "dev", baseCommit: "abc1234" });
+      store.updateFeature({ kind: "agent", role: "planner", host: "h" }, featureId, { prUrl: "https://github.com/trustmybot/tmb/pull/2" });
+      new Folder(store, ".").fold(changes());
+      const row = store.mirror.findMirrored("pull_request", "P2")!;
+      expect(row).toMatchObject({ feature_id: featureId, task_id: null, author: null, state: "open", draft: 0 });
+    });
+  });
+});

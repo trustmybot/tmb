@@ -1,0 +1,94 @@
+// Shared setup for the feedback test files, moved verbatim from the file they were split from.
+import { afterEach, beforeEach } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { builtInBugForm, type FeedbackEnv, type FeedbackGithub } from "../../../../src/engine/feedback/index.ts";
+import { HandlerError } from "../../../../src/engine/tools/handlers/index.ts";
+import { openProjectStore } from "../../../../src/engine/index.ts";
+import type { Program } from "../../../../src/engine/platform/program.ts";
+import type { Actor, Store } from "../../../../src/engine/record/index.ts";
+import { REPO_ROOT } from "../../../lib/paths.ts";
+
+export const ROOT = REPO_ROOT;
+export const PLANNER: Actor = { kind: "agent", role: "planner", host: "test" };
+export const WORKER: Actor = { kind: "agent", role: "worker", host: "test" };
+export const HOME = "/Users/someone";
+export const DEV: Program = { name: "tmb-dev", channel: "dev" };
+export const STABLE: Program = { name: "tmb", channel: "stable" };
+
+export type FakeGithub = FeedbackGithub & { issues: { title: string; body: string }[] };
+
+export function fakeGithub(signedIn: boolean): FakeGithub {
+  const issues: { title: string; body: string }[] = [];
+  return {
+    issues,
+    signedIn: () => signedIn,
+    createIssue: (_repo, title, body) => {
+      issues.push({ title, body });
+      return `https://github.com/trustmybot/tmb/issues/${900 + issues.length}`;
+    },
+  };
+}
+
+export let stateDir: string;
+export let project: string;
+export let opened: string[];
+
+export function fakeEnv(overrides: Partial<FeedbackEnv> = {}): FeedbackEnv & { github: FakeGithub } {
+  return {
+    stateDir,
+    program: DEV,
+    version: "1.0.0-dev.7",
+    versionLine: "tmb-dev 1.0.0-dev.7 (abc1234), on the dev channel",
+    env: {},
+    home: HOME,
+    hosts: () => ["Claude Code 2.1.0"],
+    os: () => "darwin 24.6.0 (arm64)",
+    github: fakeGithub(true),
+    fetchForm: async () => builtInBugForm,
+    openUrl: (url) => {
+      opened.push(url);
+      return true;
+    },
+    repo: { owner: "trustmybot", name: "tmb" },
+    now: () => new Date("2026-11-20T10:00:00Z"),
+    ...overrides,
+  } as FeedbackEnv & { github: FakeGithub };
+}
+
+export async function withStore<T>(use: (store: Store) => T | Promise<T>): Promise<T> {
+  const result = openProjectStore(project, { create: true });
+  if (!result.ok) throw result.error;
+  try {
+    return await use(result.store);
+  } finally {
+    result.store.close();
+  }
+}
+
+export async function refusal(run: () => unknown): Promise<HandlerError> {
+  try {
+    await run();
+  } catch (error) {
+    if (error instanceof HandlerError) return error;
+    throw error;
+  }
+  throw new Error("expected a refusal");
+}
+
+export const DRAFT_INPUT = { summary: "task_close failed on a clean worktree.", what_happened: "I closed a task after its worker committed." };
+
+/** The per-test setup every test file of this subject runs; bun runs all files in one process, so each file calls it. */
+export function setUpEachTest(): void {
+  beforeEach(() => {
+    stateDir = mkdtempSync(path.join(tmpdir(), "tmb-feedback-state-"));
+    project = mkdtempSync(path.join(tmpdir(), "tmb-feedback-project-"));
+    opened = [];
+  });
+
+  afterEach(() => {
+    rmSync(stateDir, { recursive: true, force: true });
+    rmSync(project, { recursive: true, force: true });
+  });
+}
