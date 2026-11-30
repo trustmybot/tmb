@@ -1,8 +1,7 @@
 // The Claude Code adapter: one class over small collaborators, each owning one of the host's files
 // or formats. Its names, paths and caps are in host.ts.
 import { type ModelAdvice, type ModelUsage, projectSubagentRoles, SKILLS, type SubagentRole, TMB_EVENT_TYPES } from "../../engine/index.ts";
-import { detectProgram } from "../common/detect.ts";
-import { keptRecordLine, listed, setUpRecord, shown } from "../common/record.ts";
+import { detectProgram, keptRecordLine, listed, setUpRecord, shown } from "../common/index.ts";
 import type { AskHuman, HookRun, HostAdapter, HostDetection, HostLimits, SessionTextLimit } from "../host-adapter.ts";
 import { askUserQuestion, inSession } from "./ask-user-question.ts";
 import { HookTranslator } from "./hook.ts";
@@ -160,3 +159,17 @@ export const adapter = new ClaudeCodeAdapter();
 
 /** The shipped adapter's own parts, for code that works on one of Claude Code's files alone. */
 export const { toolServer, settings: settingsFile, roleFiles, skillFiles } = adapter.parts;
+
+// The migration from the plugin tmb replaces, which ran on Claude Code only.
+export {
+  findPluginDb,
+  type MigrationCounts,
+  MigrationError,
+  type MigrationResult,
+  migratePluginProject,
+  migratePluginWorkspace,
+  PLUGIN_DB_RELATIVE,
+  PLUGIN_IMPORT,
+  PLUGIN_SCHEMA_VERSION,
+  type WorkspaceMigration,
+} from "./migrate-plugin/index.ts";

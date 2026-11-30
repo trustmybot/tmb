@@ -4,7 +4,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { CAPABILITIES, type Capability, inGitWorkTree, SESSION_MODEL, type SubagentRole } from "../../engine/index.ts";
-import { MarkedFiles } from "../common/marked-files.ts";
+import { MarkedFiles } from "../common/index.ts";
 import { CACHE_TTLS, FILES, MARKERS, MODELS } from "./host.ts";
 
 const ROLE_FILE_EXTENSION = ".md";
