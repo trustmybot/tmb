@@ -1,10 +1,7 @@
 // What `tmb init` and `tmb onboard` share: the setup options they run with, from the call's flags.
 import { HOST_ADAPTERS } from "../../adapters/index.ts";
 import type { FeedbackEnv } from "../../engine/index.ts";
-import { ParsedCommand } from "../command.ts";
-import { colourOn } from "../help.ts";
-import type { Runtime } from "../runtime.ts";
-import type { Ask } from "../terminal.ts";
+import { type Ask, colourOn, ParsedCommand, type Runtime } from "../program/index.ts";
 import type { SetupFlags, SetupOptions } from "./setup.ts";
 
 export const INIT_OPTIONS = { host: { type: "string" }, role: { type: "string" } } as const;

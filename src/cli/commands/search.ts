@@ -1,7 +1,6 @@
 // `tmb search`: search issues, notes and decisions.
 import type { SearchHit } from "../../engine/index.ts";
-import { parseWithJson, words } from "../arguments.ts";
-import { listed } from "../command.ts";
+import { listed, parseWithJson, words } from "../program/index.ts";
 import { JSON_NOTE, RecordCommand, type RecordRequest } from "./record.ts";
 
 export class SearchCommand extends RecordCommand {

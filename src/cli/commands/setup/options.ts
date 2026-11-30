@@ -13,7 +13,7 @@ import {
   validateSetting,
   WORKSPACE_REVIEW_MODE,
 } from "../../../engine/index.ts";
-import type { Ask } from "../../terminal.ts";
+import type { Ask } from "../../program/index.ts";
 
 /** Answers given on the command line; each one is used without asking. */
 export type SetupFlags = {

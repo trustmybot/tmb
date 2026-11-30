@@ -3,9 +3,7 @@
 import { parseArgs } from "node:util";
 import { Database } from "bun:sqlite";
 import { keepLastError, projectDbPath, projectRootOf, readSettings, runningName, SCHEMA_VERSION, Store, unnamedRepos } from "../../../engine/index.ts";
-import { type Command, listed } from "../../command.ts";
-import { asksHelp } from "../../help.ts";
-import type { Runtime } from "../../runtime.ts";
+import { asksHelp, type Command, listed, type Runtime } from "../../program/index.ts";
 import { MACHINE_CHECKS } from "./machine.ts";
 import { projectFindings, runEach } from "./project.ts";
 import { type DoctorEnv, type Finding, SLOW_CHECKS, type Status } from "./types.ts";

@@ -2,7 +2,7 @@
 // folder (trustmybot/tmb#160). Each reads only; a fix runs only after the Human's yes.
 import { accessSync, constants, existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
-import { buildsDir, formatBytes, keptBuilds, sessionEntries } from "../../builds.ts";
+import { buildsDir, formatBytes, keptBuilds, sessionEntries } from "../../updates/index.ts";
 import { CHANNELS, programName } from "../../../engine/index.ts";
 import type { Check, DoctorEnv, Finding } from "./types.ts";
 

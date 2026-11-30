@@ -1,7 +1,6 @@
 // `tmb index`: index the base branch into the code graph now.
 import { HandlerError, indexProject, notReadSummary, openProjectStore, repoOfRow, runningName, workingRepos, workspaceRepos } from "../../engine/index.ts";
-import { parseWithJson } from "../arguments.ts";
-import { listed, ParsedCommand, UsageError } from "../command.ts";
+import { listed, ParsedCommand, parseWithJson, UsageError } from "../program/index.ts";
 import type { ProjectContext } from "./config.ts";
 import { cannotOpenLine } from "./record.ts";
 

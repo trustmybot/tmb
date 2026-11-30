@@ -32,8 +32,8 @@ import {
   version as packageVersion,
   workingRepos,
 } from "../../../engine/index.ts";
-import { HUMAN } from "../../command.ts";
-import { projectLanguages } from "../../code-languages.ts";
+import { HUMAN } from "../../program/index.ts";
+import { projectLanguages } from "../code-languages.ts";
 import { howEmptySettingsFill, howReviewModeIsChosen, listed, reviewModeMissing, supportedHosts } from "./lines.ts";
 import { DEFAULT_PROGRAM_NAME, FALLBACK_BASE_BRANCH, SetupError, validatedFlags } from "./options.ts";
 import { NO_SETTINGS, SetupRun } from "./run.ts";

@@ -1,8 +1,7 @@
 // `tmb task`: list and brief tasks, and waive a review. The planner and the worker start, close,
 // drop and open them, with their tools.
 import { markLine, markRequiredLine, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskPrResult, type TaskStartResult, type TaskSummary, type TaskWaiveResult } from "../../engine/index.ts";
-import { only, parseWithJson } from "../arguments.ts";
-import { listed, UsageError } from "../command.ts";
+import { listed, only, parseWithJson, UsageError } from "../program/index.ts";
 import { JSON_NOTE, RecordCommand, type RecordRequest, reviewLines, who } from "./record.ts";
 
 export class TaskCommand extends RecordCommand {

@@ -5,12 +5,12 @@
 // there is handed over to it, until the session moves to the new build or ends.
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { isProcessRunning, type KeptBuild, keptBuilds } from "./builds.ts";
+import { formatBytes, isProcessRunning, type KeptBuild, keptBuilds } from "./builds.ts";
 import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import path from "node:path";
-import { type Channel, channelOf, openProjectStore, type Program, programOf, programStateDir, projectHasOpenTask } from "../engine/index.ts";
+import { type Channel, channelOf, openProjectStore, type Program, programOf, programStateDir, projectHasOpenTask, version } from "../../engine/index.ts";
 
-export { type Channel, channelOf, CHANNELS, isCompiledEntry } from "../engine/index.ts";
+export { type Channel, channelOf, CHANNELS, isCompiledEntry } from "../../engine/index.ts";
 
 const DEFAULT_RELEASES_URL = "https://github.com/trustmybot/tmb-releases";
 const DEFAULT_RELEASES_API = "https://api.github.com/repos/trustmybot/tmb-releases";
@@ -113,7 +113,7 @@ export type Lease = {
   pid: number;
   project: string;
   startedAt: string;
-  /** The version of the build the session runs, as `tmb doctor` reads it (src/cli/builds.ts); a lease written before trustmybot/tmb#159 names none. */
+  /** The version of the build the session runs, as `tmb doctor` reads it (src/cli/updates/builds.ts); a lease written before trustmybot/tmb#159 names none. */
   build?: string;
   /** The title the Human gave the session, when the host passes it. */
   title?: string | null;
@@ -407,7 +407,7 @@ export class Updater {
     return path.join(this.file("builds"), version, `${this.program.name}${IS_WINDOWS ? ".exe" : ""}`);
   }
 
-  /** The builds kept on disk, with their size and the running sessions that use each (src/cli/builds.ts). */
+  /** The builds kept on disk, with their size and the running sessions that use each (src/cli/updates/builds.ts). */
   keptBuilds(): KeptBuild[] {
     return keptBuilds(this.options.stateDir, isRunning);
   }
@@ -554,4 +554,12 @@ export function installedVersionOf(file: string): string | null {
   const version = result.status === 0 ? (result.stdout.trim().split(/\s+/)[1] ?? null) : null;
   installedVersions.set(file, { stamp, version });
   return version;
+}
+
+/** Builds kept for sessions that no running session uses any more, as one line; null when there are none. */
+export function unusedBuildsLine(updater: Updater): string | null {
+  const unused = updater.keptBuilds().filter((build) => build.usedBy.length === 0 && build.version !== version);
+  if (unused.length === 0) return null;
+  const size = formatBytes(unused.reduce((sum, build) => sum + build.bytes, 0));
+  return `${unused.length} old ${updater.program.name} build${unused.length === 1 ? "" : "s"} (${size}) no running session uses can be removed with \`${updater.program.name} doctor --fix\`.`;
 }

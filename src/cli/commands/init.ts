@@ -1,6 +1,5 @@
 // `tmb init`: prepare the project in the current directory for one host.
-import { noArguments } from "../arguments.ts";
-import { listed } from "../command.ts";
+import { listed, noArguments } from "../program/index.ts";
 import { parseArgs } from "node:util";
 import { INIT_OPTIONS, PrepareCommand } from "./prepare.ts";
 import { runInit, type SetupFlags } from "./setup.ts";

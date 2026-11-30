@@ -1,7 +1,6 @@
 // `tmb config`: print the project's settings.
 import { openProjectStore, readSettings, runningName, settingLines } from "../../engine/index.ts";
-import { parseWithJson } from "../arguments.ts";
-import { listed, type Output, ParsedCommand, UsageError } from "../command.ts";
+import { listed, type Output, ParsedCommand, parseWithJson, UsageError } from "../program/index.ts";
 
 type ConfigOptions = { readonly json: boolean };
 

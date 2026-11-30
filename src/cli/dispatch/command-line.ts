@@ -1,12 +1,9 @@
 // The command line: one call, run by the command table. Program-wide words (none, `--help`,
 // `--version`) are read here; every command's own work is the command's.
-import { isParseArgsError } from "./arguments.ts";
-import { UsageError } from "./command.ts";
+import { isParseArgsError, type Runtime, UsageError, writeUsageError } from "../program/index.ts";
 import { HandOver, pinnedVersionLine } from "./hand-over.ts";
 import { HumanGate } from "./human-gate.ts";
 import type { CommandTable } from "./registry.ts";
-import type { Runtime } from "./runtime.ts";
-import { writeUsageError } from "./usage-error.ts";
 
 /** The words that ask for the short help with no command. */
 const HELP_WORDS: ReadonlySet<string> = new Set(["--help", "-h"]);
