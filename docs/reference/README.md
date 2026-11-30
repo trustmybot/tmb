@@ -418,7 +418,13 @@ It keeps the record in `.tmb/`, because that is your data. It does not remove th
 
 ## Tools
 
-The agents work through tmb's tool server, registered as `tmb`. Each call is gated by the caller's role and its [actions](#roles-and-their-actions). Planned (trustmybot/tmb#566): each role is listed only the tools its actions allow it to call, and each tool carries MCP annotations.
+The agents work through tmb's tool server, registered as `tmb`. Each call is gated by the caller's role and its [actions](#roles-and-their-actions).
+
+**A subagent role is offered only the tools its actions allow.** Its agent file denies every tmb tool it can never call, read from the same permission table as the gate. Example: the worker keeps `task_brief`, `task_close` and the `code_graph_` lookups, and does not see `feature_pr` or `review_feature`. The planner is the session itself, so it sees every tool, and the gate still decides each call. Edge cases:
+- A tool whose action depends on its input, such as `settings_set`, stays listed when the role holds any action it can need.
+- A grant or revoke reaches the agent files at the next refresh of tmb's host files, not at once.
+
+**Each tool carries two MCP annotations.** `readOnlyHint` is true for a tool that only reads. A read that records bookkeeping still counts, such as a code graph lookup recording a miss. `openWorldHint` is true for a tool that may reach GitHub, git's remote or a model, such as `feature_pr`, `task_close` (it pushes) or `issue_get` (it waits on a poll of the remote's issues).
 
 **A tool's name starts with the thing it acts on, in full words.** `issue_note` adds a note to an issue, and `code_graph_scope` reads the code graph. Edge cases:
 - A tool that only reads still takes its object's prefix: `trajectory_runs` lists runs and changes nothing.
