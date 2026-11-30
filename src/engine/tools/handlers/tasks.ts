@@ -21,7 +21,9 @@ import { type PushOutcome, backupPush, branchHoldsWork, checkoutLeftAlone, isAnc
 import { type InputSchema, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
 import { dropMainFolderSnapshot, type MainFolderReport, mainFolderNotes, mainFolderReport, snapshotMainFolder } from "./main-folder.ts";
 import { refreshLocalMerges } from "./pull-request-state.ts";
-import { truestBase, truestClose, type TruestReview, truestReviewOf } from "./truest.ts";
+import { truestClose } from "./truest.ts";
+import { truestBase } from "./truest-base.ts";
+import { type TruestReview, truestReviewOf } from "./truest-coverage.ts";
 
 export { type OperationContext, TASK_BRANCH_PREFIX } from "./common.ts";
 

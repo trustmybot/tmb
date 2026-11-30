@@ -16,6 +16,7 @@ import * as task from "./tasks.ts";
 import * as trail from "./trail.ts";
 import * as dryRun from "./dry-run.ts";
 import * as truest from "./truest.ts";
+import * as truestSchemas from "./truest-schemas.ts";
 
 export type Operation = {
   /**
@@ -161,7 +162,7 @@ const DEFINITIONS = {
     action: "review.record",
     description:
       "Record your verdict on a truest task at the commit you reviewed, the one its brief shows: pass when no finding blocks, fail with each blocking finding. A fail reopens the task for its worker. A review counts only for that commit. For the reviewer.",
-    inputSchema: truest.taskReviewSchema,
+    inputSchema: truestSchemas.taskReviewSchema,
     run: truest.taskReview,
   },
   task_waive: {
@@ -169,14 +170,14 @@ const DEFINITIONS = {
     get description() {
       return `Waive the review of a truest task at its commit, with the reason, so its pull request may open unreviewed. Only the Human waives, from the command line (\`${runningName()} task waive <id> --reason <text>\`); an agent is refused.`;
     },
-    inputSchema: truest.taskWaiveSchema,
+    inputSchema: truestSchemas.taskWaiveSchema,
     run: truest.taskWaive,
   },
   task_pr: {
     action: "task.pr",
     description:
       "Open a truest task's own pull request into the base branch, once the reviewer passed it at its commit or the Human waived the review. When the base branch moved, tmb first rebases the task onto it and runs the checks again: an unchanged patch keeps its review, a changed one needs a new review, a conflict reopens the task. Then tmb pushes the task's branch and opens the pull request with the GitHub command line. In a repo with no remote nothing is pushed and no pull request opens: the task is recorded ready, its worktree goes and its branch stays, and the answer gives the Human the command to merge it locally. For the planner.",
-    inputSchema: truest.taskPrSchema,
+    inputSchema: truestSchemas.taskPrSchema,
     run: truest.taskPr,
   },
   task_drop: {
@@ -396,3 +397,6 @@ export * from "./tasks.ts";
 export * from "./trail.ts";
 export * from "./dry-run.ts";
 export * from "./truest.ts";
+export * from "./truest-base.ts";
+export * from "./truest-coverage.ts";
+export * from "./truest-schemas.ts";
