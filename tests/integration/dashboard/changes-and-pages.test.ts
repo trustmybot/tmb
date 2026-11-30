@@ -1,0 +1,163 @@
+// The dashboard, run as `tmb dashboard` over a prepared record: the Human's changes through the
+// engine's operations and the refusals that guard them, then every page rendered against the
+// running server. The pages run after the changes in one file because they show what the
+// changes wrote, such as the issue's new title.
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import path from "node:path";
+import { SEED } from "./record.ts";
+import { WEB, api, base, ids, post, realFetch, startServer, stopServer, token } from "./server.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+beforeAll(startServer, 60_000);
+afterAll(stopServer);
+
+describe("the Human's changes", () => {
+  test("refuses a request to another host name", async () => {
+    const res = await realFetch(new URL("api/issues", base), { headers: { host: "evil.example:80" } });
+    expect(res.status).toBe(403);
+    expect(((await res.json()) as any).error).toBe("forbidden_host");
+  });
+
+  test("refuses a change without the token, or not sent as JSON", async () => {
+    const before = await api(`issues/${ids.issueId}`);
+    expect((await post(`issues/${ids.issueId}/comment`, { body: "no token" })).status).toBe(403);
+    expect((await post(`issues/${ids.issueId}/comment`, { body: "bad token" }, { "x-tmb-token": "0".repeat(64) })).status).toBe(403);
+    const plain = await realFetch(new URL(`api/issues/${ids.issueId}/comment`, base), {
+      method: "POST",
+      headers: { "content-type": "text/plain", "x-tmb-token": await token() },
+      body: JSON.stringify({ body: "plain" }),
+    });
+    expect(plain.status).toBe(415);
+    expect((await api(`issues/${ids.issueId}`)).discussions).toHaveLength(before.discussions.length);
+  });
+
+  test("records a note and a decision as the Human", async () => {
+    const t = await token();
+    expect((await post(`issues/${ids.issueId}/comment`, { body: "A note from the page." }, { "x-tmb-token": t })).status).toBe(200);
+    expect((await post(`issues/${ids.issueId}/comment`, { body: "Ship it behind a flag.", kind: "decision" }, { "x-tmb-token": t })).status).toBe(200);
+    const detail = await api(`issues/${ids.issueId}`);
+    const [note, decision] = detail.discussions.slice(-2);
+    expect(note).toMatchObject({ kind: "note", body: "A note from the page.", author: "human" });
+    expect(decision).toMatchObject({ kind: "decision", author: "human" });
+    expect(detail.decision_in_force).toBe(decision.id);
+  });
+
+  test("an invalid change is refused by the engine's own rule", async () => {
+    const res = await post(`issues/${ids.issueId}/comment`, { body: "x", kind: "verdict" }, { "x-tmb-token": await token() });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as any).error).toBe("invalid_input");
+  });
+
+  test("edits an issue, and refuses an edit made from a stale page", async () => {
+    const t = await token();
+    const { issue } = await api(`issues/${ids.issueId}`);
+    const edit = await post(`issues/${ids.issueId}/edit`, { title: "Add a dark mode switch", updated_at: issue.updated_at }, { "x-tmb-token": t });
+    expect(edit.status).toBe(200);
+    const stale = await post(`issues/${ids.issueId}/edit`, { title: "Stale title", updated_at: issue.updated_at }, { "x-tmb-token": t });
+    expect(stale.status).toBe(409);
+    expect(((await stale.json()) as any).error).toBe("stale");
+    expect((await api(`issues/${ids.issueId}`)).issue.title).toBe("Add a dark mode switch");
+  });
+
+  test("closes and reopens an issue", async () => {
+    const t = await token();
+    const read = async () => (await api(`issues/${ids.closedIssueId}`)).issue;
+    expect((await post(`issues/${ids.closedIssueId}/reopen`, { updated_at: (await read()).updated_at }, { "x-tmb-token": t })).status).toBe(200);
+    expect((await read()).state).toBe("open");
+    expect((await post(`issues/${ids.closedIssueId}/close`, { updated_at: (await read()).updated_at }, { "x-tmb-token": t })).status).toBe(200);
+    expect((await read()).state).toBe("closed");
+    expect((await post("issues/missing/close", { updated_at: "x" }, { "x-tmb-token": t })).status).toBe(404);
+    // A change to the issue itself must say which version the page read.
+    expect((await post(`issues/${ids.closedIssueId}/reopen`, {}, { "x-tmb-token": t })).status).toBe(400);
+  });
+
+  test("offers no change to a task: tasks run between the planner and its agents", async () => {
+    const t = await token();
+    const before = (await api(`tasks/${ids.taskId}`)).task;
+    for (const change of ["close", "drop", "start", "pr", "edit"]) {
+      expect((await post(`tasks/${ids.taskId}/${change}`, { reason: "from the page" }, { "x-tmb-token": t })).status).not.toBe(200);
+    }
+    expect((await api(`tasks/${ids.taskId}`)).task).toMatchObject({ state: before.state, title: before.title });
+  });
+});
+
+describe("every page shows its data", () => {
+  // The root tsconfig has no DOM types, so the few DOM pieces used here are typed by hand.
+  type Node = { textContent: string | null; appendChild(child: Node): void };
+  const dom = () => globalThis as unknown as { document: { body: Node; createElement(tag: string): Node }; window: { location: { hash: string } } };
+  let root: Node;
+
+  beforeAll(async () => {
+    GlobalRegistrator.register({ url: base });
+    // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
+    const app = path.join(WEB, "App.tsx");
+    const [{ App }, { createRoot }, { QueryClient, QueryClientProvider }, { createElement }] = await Promise.all([
+      import(app),
+      import("react-dom/client"),
+      import("@tanstack/react-query"),
+      import("react"),
+    ]);
+    root = dom().document.createElement("div");
+    dom().document.body.appendChild(root);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    createRoot(root).render(createElement(QueryClientProvider, { client }, createElement(App)));
+  });
+
+  async function show(hash: string, ...texts: string[]): Promise<void> {
+    dom().window.location.hash = hash;
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
+      const text = root.textContent ?? "";
+      if (texts.every((t) => text.includes(t))) return;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const missing = texts.filter((t) => !(root.textContent ?? "").includes(t));
+    throw new Error(`${hash} never showed ${JSON.stringify(missing)}; it shows: ${(root.textContent ?? "").slice(0, 1500)}`);
+  }
+
+  test("overview", async () => {
+    await show("#/overview", "Open Issues", "Open Feature Branches", "Add a dark mode switch", "Recent Agent Runs", SEED.taskTitle);
+  });
+
+  test("issues, open and closed", async () => {
+    await show("#/issues", "Add a dark mode switch", SEED.milestone);
+    await show("#/issues?state=closed", SEED.closedIssueTitle);
+  });
+
+  test("one issue: body, notes, the decision in force, tasks and feature branch", async () => {
+    await show(`#/issues/${ids.issueId}`, "Add a dark mode switch", "dark mode", SEED.note, SEED.oldDecision, "Earlier decision", "Decision in force", SEED.taskTitle, SEED.featureName, "0 / 1");
+  });
+
+  test("one mirrored issue: the remote's author, address and opened time, and its comment's", async () => {
+    await show(`#/issues/${ids.mirroredIssueId}`, SEED.mirroredTitle, `opened on Mar 1, 2025 by ${SEED.mirroredAuthor}`, "mirrored from", "o/r#7", "tmb's syncer");
+    await show(`#/issues/${ids.mirroredIssueId}`, SEED.comment, SEED.commentAuthor, "commented on the remote on Mar 1, 2025", "mirrored comment");
+    expect(root.textContent).not.toContain("undefined");
+  });
+
+  test("tasks", async () => {
+    await show("#/tasks", SEED.taskTitle, SEED.branch, SEED.featureName);
+  });
+
+  test("one task: spec, check commands with their output, and its agent runs", async () => {
+    await show(`#/tasks/${ids.taskId}`, "ThemeToggle", SEED.checkCommand, SEED.checkOutput, SEED.failedCommand, SEED.failedOutput, "Agent Runs", "stopped", SEED.branch);
+  });
+
+  test("runs, checks and gate decisions", async () => {
+    await show("#/runs", "Agent Runs", "Check Runs", "Gate Decisions", SEED.taskTitle, SEED.guardReason);
+  });
+
+  test("audit", async () => {
+    await show("#/audit", SEED.auditWhat, SEED.auditDetail);
+  });
+
+  test("code: folders, then a file's functions, then one function", async () => {
+    await show("#/code", "Code Graph", "src/", "3 functions", "From the graph of main");
+    await show("#/code?file=src/theme.ts", "toggleTheme", "pick", "callback of `map`", "3 functions in this file");
+    const theme = await api("graph/file?path=src/theme.ts");
+    const pick = theme.symbols.find((s: any) => s.qualifiedName === "pick");
+    await show(`#/code?fn=${pick.id}`, "Callers", "toggleTheme", "lines 5–7");
+  });
+});

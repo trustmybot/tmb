@@ -1,0 +1,139 @@
+// A feedback report (trustmybot/tmb#122): the bug form it follows, what it holds and how it is
+// cleaned, and the issue body and form link of the two routes.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { builtInBugForm, cleanText, feedbackRepoFrom, FORM_LINK_MAX, formLink, issueBody, KNOWN_FIELDS, parseForm, readBugForm, readDraft, REMOVED, reportValues } from "../../../../src/engine/feedback/index.ts";
+import { feedbackDraft } from "../../../../src/engine/tools/handlers/index.ts";
+import { DRAFT_INPUT, fakeEnv, HOME, PLANNER, project, ROOT, setUpEachTest, stateDir, withStore } from "./feedback-fixtures.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+setUpEachTest();
+
+describe("the bug form", () => {
+  test("the built-in copy is the repo's form, with every field tmb fills", () => {
+    expect(builtInBugForm).toBe(readFileSync(path.join(ROOT, ".github", "ISSUE_TEMPLATE", "bug.yml"), "utf8"));
+    const form = parseForm(builtInBugForm, "built-in copy");
+    const ids = form.fields.map((field) => field.id);
+    for (const id of KNOWN_FIELDS) expect(ids).toContain(id);
+    expect(form.labels.length).toBeGreaterThan(0);
+  });
+
+  test("is read from the default branch, and the built-in copy is used with the reason when it cannot be", async () => {
+    const changed = builtInBugForm.replace("label: What went wrong", "label: In one sentence");
+    const fresh = await readBugForm(async () => changed);
+    expect(fresh.source).toBe("default branch");
+    expect(fresh.fields.find((field) => field.id === "summary")?.label).toBe("In one sentence");
+    const offline = await readBugForm(async () => {
+      throw new Error("no network");
+    });
+    expect(offline).toMatchObject({ source: "built-in copy", fallbackReason: "no network" });
+  });
+
+  test("TMB_FEEDBACK_REPO names another repo, the tmb repo otherwise", () => {
+    expect(feedbackRepoFrom({})).toEqual({ owner: "trustmybot", name: "tmb" });
+    expect(feedbackRepoFrom({ TMB_FEEDBACK_REPO: "someone/tmb-fork" })).toEqual({ owner: "someone", name: "tmb-fork" });
+    expect(feedbackRepoFrom({ TMB_FEEDBACK_REPO: "not a repo" })).toEqual({ owner: "trustmybot", name: "tmb" });
+  });
+});
+
+describe("what a report holds", () => {
+  test("paths are cleaned and values that look like secrets are removed", () => {
+    const paths = { home: HOME, project: `${HOME}/code/app` };
+    const text = [
+      `at run (${HOME}/code/app/src/x.ts:3:1)`,
+      `config in ${HOME}/.config/gh`,
+      "token ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+      "https://bob:hunter2@example.com/repo.git",
+      "API_KEY=abc123 password: 'p@ss word'",
+      "Authorization: Bearer abcdefghijklmnop.qrstu",
+    ].join("\n");
+    const clean = cleanText(text, paths);
+    expect(clean).toContain("at run (<project>/src/x.ts:3:1)");
+    expect(clean).toContain("config in ~/.config/gh");
+    expect(clean).not.toContain("ghp_abc");
+    expect(clean).not.toContain("hunter2");
+    expect(clean).not.toContain("abc123");
+    expect(clean).not.toContain("p@ss");
+    expect(clean).not.toContain("abcdefghijklmnop.qrstu");
+    expect(clean).not.toContain(HOME);
+    expect(clean.split(REMOVED).length).toBeGreaterThan(4);
+  });
+
+  test("holds the version, OS, host, command, error and event kinds; never the environment's variables", () => {
+    process.env.TMB_FEEDBACK_TEST_SECRET = "sentinel-value-42";
+    try {
+      const values = reportValues(
+        { summary: "It broke.", whatHappened: "Closing a task.", command: "task_close", error: "Error: boom\n    at x (/Users/someone/y.ts:1:1)" },
+        { versionLine: "tmb-dev 1.0.0-dev.7 (abc), on the dev channel", os: "linux 6.1 (x64)", hosts: ["Fake Host 0.9"], eventKinds: ["issue created", "task updated"] },
+        { home: HOME, project: null },
+      );
+      expect(values.version).toContain("on the dev channel");
+      expect(values.error).toContain("Command or tool: task_close");
+      expect(values.error).toContain("~/y.ts");
+      expect(values.environment).toContain("OS: linux 6.1 (x64)");
+      expect(values.environment).toContain("Host: Fake Host 0.9");
+      expect(values.environment).toContain("issue created, task updated");
+      expect(JSON.stringify(values)).not.toContain("sentinel-value-42");
+    } finally {
+      delete process.env.TMB_FEEDBACK_TEST_SECRET;
+    }
+  });
+
+  test("the record gives the kinds of its newest events, never their content", async () => {
+    await withStore((store) => {
+      const id = store.createIssue({ kind: "human" }, { title: "Secret plan", body: "private words" });
+      store.updateIssue({ kind: "human" }, id, { state: "closed" });
+      expect(store.recentEventKinds(10)).toEqual(["issue created", "issue updated"]);
+      expect(store.recentEventKinds(1)).toEqual(["issue updated"]);
+    });
+  });
+});
+
+describe("the issue body and the form link", () => {
+  const form = parseForm(builtInBugForm, "built-in copy");
+  const values = { summary: "It broke.", "what-happened": "Closing a task.", version: "tmb-dev 1.0.0-dev.7", error: "boom ``` fence", environment: "OS: x" };
+
+  test("the body has the form's headings in order, the hidden line, and no answer where tmb knows none", () => {
+    const body = issueBody(form, values);
+    const headings = [...body.matchAll(/^### (.+)$/gm)].map((match) => match[1]);
+    expect(headings).toEqual(form.fields.map((field) => field.label));
+    expect(body).toContain("### Impact\n\n_No response_");
+    expect(body).toContain("````text\nboom ``` fence\n````");
+    expect(body).toContain("- [x] I read this report and it contains no secrets, private code or personal paths.");
+    expect(body).toContain("- [ ] I searched existing issues for this error.");
+    expect(body.trimEnd().endsWith("<!-- tmb-feedback form=bug.yml -->")).toBe(true);
+  });
+
+  test("a field the form removed is not sent", async () => {
+    const without = builtInBugForm.replace(/  - type: textarea\n    id: error\n[\s\S]*?(?=  - type: textarea\n    id: environment)/, "");
+    expect(without).not.toContain("id: error");
+    const env = fakeEnv({ fetchForm: async () => without });
+    const draft = await withStore((store) => feedbackDraft(store, PLANNER, { ...DRAFT_INPUT, error: "Error: boom" }, { projectDir: project, feedback: env }));
+    expect(draft.report).not.toContain("Error: boom");
+    const kept = readDraft(stateDir, draft.draft_id)!;
+    expect(Object.keys(kept.values)).not.toContain("error");
+  });
+
+  test("the link fills the form's fields by id and names the form", () => {
+    const link = formLink({ owner: "trustmybot", name: "tmb" }, "bug.yml", "It broke.", values, "~/report.md");
+    const url = new URL(link.url);
+    expect(url.pathname).toBe("/trustmybot/tmb/issues/new");
+    expect(url.searchParams.get("template")).toBe("bug.yml");
+    expect(url.searchParams.get("title")).toBe("It broke.");
+    expect(url.searchParams.get("what-happened")).toBe("Closing a task.");
+    expect(url.searchParams.get("labels")).toBeNull();
+    expect(link.shortened).toBe(false);
+  });
+
+  test("a report too long for a link keeps the first part of the error and asks for the file", () => {
+    const long = { ...values, error: `Error: first line\n${"x".repeat(20_000)}` };
+    const link = formLink({ owner: "trustmybot", name: "tmb" }, "bug.yml", "It broke.", long, "~/report.md");
+    expect(link.shortened).toBe(true);
+    expect(link.url.length).toBeLessThanOrEqual(FORM_LINK_MAX);
+    const url = new URL(link.url);
+    expect(url.searchParams.get("error")).toStartWith("Error: first line");
+    expect(url.searchParams.get("what-happened")).toContain("Please attach the file ~/report.md here.");
+  });
+});

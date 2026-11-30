@@ -9,7 +9,7 @@
     "test": "bun test",
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/dashboard/web",
     "lint:links": "bun tests/lint/links.ts",
-    "lint:boundaries": "depcruise src",
+    "lint:boundaries": "depcruise src tests scripts probe",
     "test:install": "bun tests/install/smoke.ts",
     "test:install:update": "bun tests/install/update.ts",
     "test:install:channels": "bun tests/install/channels.ts",
