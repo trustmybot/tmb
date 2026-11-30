@@ -186,8 +186,9 @@ Every call site is in exactly one state, and a function's answer gives the count
 
 - **What a call site is.** A place where the code runs a callable: a call, a construction with `new` or by a class's name, a tagged template, a dynamic import, a call to the parent's constructor, and a decorator written as a call, `@cache()`.
   - **Not a call.** Naming a parent class, a JSX element, and a decorator written as a bare name, `@cache`. They are uses, and belong with what depends on a symbol beyond calls (trustmybot/tmb#148).
-- **A function's answer lists each call with its state.** A linked call names the file of its definition. Any other call says outside the repo or not known, as its count does. Unresolved is said only of a reference that is not a call. A call outside the repo is never counted as unresolved.
-  - **Example.** `return items.reduce(add, 0)` with the language's tool: the answer lists `reduce  outside the repo`, and the count says 1 outside the repo.
+- **A function's answer lists each call with its state.** A resolved call names the file of its definition. Any other call says external or unresolved, as its count does. An external call is never counted as unresolved.
+  - **Example.** `return items.reduce(add, 0)` with type-based resolution: the answer lists `reduce  external`, and the count says 1 external.
+  - **Two columns say "unresolved".** Every edge's resolution says how its target was found, and "unresolved" there means it has no target node. A call's state says why: an external call also has no target node, but its state is external, not unresolved.
 - **The nearest callable around a call owns it.** A call in an unnamed function is answered under the nearest named one. A field's value, a decorator and a parameter's default each have their own owner ([Who owns a call](#who-owns-a-call)).
 - **A built-in is external only when nothing nearer declares the name.** The scope and the repo are looked up first, so a repo function named `parse` is never taken for the built-in.
 - **The lists of built-ins are generated, never written by hand.** Each language module's list comes from the language's own tool, and a test fails when it is stale.
@@ -865,8 +866,8 @@ erDiagram
         INTEGER functions "NOT NULL"
         INTEGER not_parsed "NOT NULL"
         TEXT not_read "NOT NULL"
-        TEXT links "NOT NULL"
-        TEXT links_note
+        TEXT strategy "NOT NULL"
+        TEXT strategy_note
         TEXT built_with
     }
     dirs {
@@ -917,7 +918,7 @@ erDiagram
         INTEGER pos
         TEXT hint
         TEXT call_state
-        TEXT way
+        TEXT strategy
     }
     parsed {
         TEXT blob PK "NOT NULL"
@@ -993,8 +994,8 @@ erDiagram
 | `functions` | INTEGER | NOT NULL | `0` |  |
 | `not_parsed` | INTEGER | NOT NULL | `0` |  |
 | `not_read` | TEXT | NOT NULL | `'{}'` |  |
-| `links` | TEXT | NOT NULL | `'built-in'` |  |
-| `links_note` | TEXT | nullable |  |  |
+| `strategy` | TEXT | NOT NULL | `'name-based'` |  |
+| `strategy_note` | TEXT | nullable |  |  |
 | `built_with` | TEXT | nullable |  |  |
 
 ##### `dirs`
@@ -1065,8 +1066,8 @@ Table constraints:
 | `line` | INTEGER | nullable |  |  |
 | `pos` | INTEGER | nullable |  |  |
 | `hint` | TEXT | nullable |  |  |
-| `call_state` | TEXT | nullable |  | CHECK `call_state IN ('linked', 'outside', 'not_known')` |
-| `way` | TEXT | nullable |  | CHECK `way IN ('built-in', 'language-tool')` |
+| `call_state` | TEXT | nullable |  | CHECK `call_state IN ('resolved', 'external', 'unresolved')` |
+| `strategy` | TEXT | nullable |  | CHECK `strategy IN ('name-based', 'type-based')` |
 
 ##### `parsed`
 
