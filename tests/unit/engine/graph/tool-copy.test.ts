@@ -225,7 +225,7 @@ describe("a build: whose copy built the layer", () => {
     const sha = spawnSync("git", ["rev-parse", "HEAD"], { cwd: project, encoding: "utf8" }).stdout.trim();
     const db = openGraphDb(project, null);
     try {
-      const stats = await buildLayer(db, project, sha, "base", { force: true, strategy: "language-tool" });
+      const stats = await buildLayer(db, project, sha, "base", { force: true, strategy: "type-based" });
       const row = layerRow(db, "base")!;
       return { note: stats.strategyNote, record: JSON.parse(row.built_with ?? "{}") };
     } finally {
@@ -285,7 +285,7 @@ describe("the graph's store", () => {
     const project = path.join(scratch, "store");
     mkdirSync(project);
     const db = openGraphDb(project, null);
-    db.run("INSERT INTO layers (layer, commit_sha, extractor, built_at, files, symbols, edges, unresolved, links, built_with) VALUES ('base', 'abc', 1, 'then', 0, 0, 0, 0, 'language-tool', ?)", [
+    db.run("INSERT INTO layers (layer, commit_sha, extractor, built_at, files, symbols, edges, unresolved, strategy, built_with) VALUES ('base', 'abc', 1, 'then', 0, 0, 0, 0, 'type-based', ?)", [
       JSON.stringify({ "rust-analyzer": { tool: "rust-analyzer 1.95.0", packages: "", places: [] } }),
     ]);
     db.run("PRAGMA user_version = 10");
@@ -293,7 +293,7 @@ describe("the graph's store", () => {
     const upgraded = openGraphDb(project, null);
     try {
       expect(upgraded.query("PRAGMA user_version").get()).toEqual({ user_version: GRAPH_SCHEMA_VERSION });
-      expect(layerRow(upgraded, "base")).toMatchObject({ links: "language-tool", built_with: null });
+      expect(layerRow(upgraded, "base")).toMatchObject({ strategy: "type-based", built_with: null });
     } finally {
       upgraded.close();
     }

@@ -79,7 +79,7 @@ function currentBaseCommit(projectDir: string, baseBranch: string): string {
  * since (CODE_GRAPH.md: a type-based graph is stale when the checker or the installed packages
  * change). A layer built by name-based resolution rests on neither.
  */
-const toolChangedSince = (row: LayerRow, repoDir: string): boolean => row.links === TYPE_BASED && !stillBuiltWith(repoDir, row.built_with);
+const toolChangedSince = (row: LayerRow, repoDir: string): boolean => row.strategy === TYPE_BASED && !stillBuiltWith(repoDir, row.built_with);
 
 /** Brings one layer to `commit` unless it is there already; returns the commit it held before, or null when current. */
 async function bringForward(
@@ -90,7 +90,7 @@ async function bringForward(
   strategy: ResolutionStrategy,
 ): Promise<{ from: string | null; readerChanged: boolean; toolChanged: boolean; stats: BuildStats | null }> {
   const held = layerRow(db, layer);
-  const sameReader = held !== null && held.extractor === EXTRACTOR_VERSION && held.links === strategy;
+  const sameReader = held !== null && held.extractor === EXTRACTOR_VERSION && held.strategy === strategy;
   const toolChanged = sameReader && toolChangedSince(held, projectDir);
   if (sameReader && held.commit_sha === commit && !toolChanged) return { from: null, readerChanged: false, toolChanged: false, stats: null };
   const stats = await buildLayer(db, projectDir, commit, layer, { strategy });
@@ -194,7 +194,7 @@ export async function openView(projectDir: string, store: Store, options: ViewTa
       toolChanged,
       task: null,
       feature: null,
-      resolution: { strategy, note: layerRow(db, BASE_LAYER)?.links_note ?? null },
+      resolution: { strategy, note: layerRow(db, BASE_LAYER)?.strategy_note ?? null },
       statementsNotRead: layerNotRead(db, BASE_LAYER).statements ?? 0,
     };
     const feature =

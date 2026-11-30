@@ -44,17 +44,17 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-type CallRow = { dst: string | null; call_state: string | null; way: string | null };
+type CallRow = { dst: string | null; call_state: string | null; strategy: string | null };
 
 /** The one call of `name` that `src` makes, in the layer type-based resolution builds. */
 async function wayB(files: Record<string, string>): Promise<{ db: Database; call: (src: string, name: string) => CallRow }> {
   const sha = commit(files);
   const db = openGraphDb(project, null);
-  await buildLayer(db, project, sha, "b", { force: true, strategy: "language-tool" });
+  await buildLayer(db, project, sha, "b", { force: true, strategy: "type-based" });
   const call = (src: string, name: string): CallRow => {
     const found = db
       .query(
-        `SELECT d.path || ':' || d.qualified_name AS dst, e.call_state, e.way
+        `SELECT d.path || ':' || d.qualified_name AS dst, e.call_state, e.strategy
          FROM edges e JOIN symbols s ON s.id = e.src_id LEFT JOIN symbols d ON d.id = e.dst_id
          WHERE e.layer = 'b' AND s.path || ':' || s.qualified_name = ? AND e.dst_name = ? AND e.call_state IS NOT NULL`,
       )
@@ -68,7 +68,7 @@ async function wayB(files: Record<string, string>): Promise<{ db: Database; call
 const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 const lines = (...l: string[]): string => [...l, ""].join("\n");
 
-const LINKED = { call_state: "resolved", way: "language-tool" };
+const LINKED = { call_state: "resolved", strategy: "type-based" };
 
 describe("a file is resolved under the config that owns it", () => {
   // Two folders map one alias to two places. The root's config maps it to the shared seeds; the
@@ -152,7 +152,7 @@ describe("a file under no config uses the compiler's defaults", () => {
 
   test("a file no config takes in does not get a config's alias, and still links what its own imports name", async () => {
     const { db, call } = await wayB(SCRIPTED);
-    expect(call("scripts/launch.ts:launch", "start")).toMatchObject({ dst: null, call_state: "unresolved", way: "language-tool" });
+    expect(call("scripts/launch.ts:launch", "start")).toMatchObject({ dst: null, call_state: "unresolved", strategy: "type-based" });
     expect(call("scripts/launch.ts:launch", "main")).toMatchObject({ dst: "src/main.ts:main", ...LINKED });
     db.close();
   });

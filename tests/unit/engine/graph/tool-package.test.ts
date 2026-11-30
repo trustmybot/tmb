@@ -301,7 +301,7 @@ describe("type-based resolution through an installed copy", () => {
   async function build(dir: string, sha: string): Promise<{ note: string | null; record: Record<string, { whose: string; path: string | null; tool: string }>; links: string[]; built: string | null }> {
     const db = openGraphDb(dir, null);
     try {
-      const stats = await buildLayer(db, dir, sha, "base", { force: true, strategy: "language-tool" });
+      const stats = await buildLayer(db, dir, sha, "base", { force: true, strategy: "type-based" });
       const built = layerRow(db, "base")?.built_with ?? null;
       const links = (
         db.query("SELECT s.qualified_name AS src, d.qualified_name AS dst FROM edges e JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id WHERE e.layer = 'base' AND e.call_state = 'resolved'").all() as {

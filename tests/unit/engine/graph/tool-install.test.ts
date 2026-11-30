@@ -272,7 +272,7 @@ describe("a read never downloads", () => {
     const sha = git("rev-parse", "HEAD").stdout.trim();
     const db = openGraphDb(project, null);
     try {
-      const stats = await buildLayer(db, project, sha, "base", { force: true, strategy: "language-tool" });
+      const stats = await buildLayer(db, project, sha, "base", { force: true, strategy: "type-based" });
       expect(stats.strategyNote ?? "").toContain("so name-based resolution");
       expect(stats.strategyNote ?? "").toContain("`tmb tools install");
     } finally {

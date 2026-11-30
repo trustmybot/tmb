@@ -241,7 +241,7 @@ function call(rows: CallRow[], src: string, name: string, line?: number): CallRo
 
 const marker = () => path.join(project, "ran.txt");
 
-async function built(links: "language-tool" | "built-in" = "language-tool"): Promise<{ db: Database; note: string | null }> {
+async function built(links: "type-based" | "name-based" = "type-based"): Promise<{ db: Database; note: string | null }> {
   const sha = commit({
     "Cargo.toml": CARGO_TOML,
     "build.rs": buildScript(marker()),
@@ -325,7 +325,7 @@ describe.skipIf(!HAS_RUST_ANALYZER)("type-based resolution for Rust", () => {
   });
 
   test("the same files read by name-based resolution leave a call through a path unresolved, and link one in a file `cfg` leaves out", async () => {
-    const { db } = await built("built-in");
+    const { db } = await built("name-based");
     try {
       const rows = calls(db, "b");
       expect(call(rows, GATHER, "stack")).toMatchObject({ dst: null, call_state: "unresolved" });
@@ -445,7 +445,7 @@ describe.skipIf(!HAS_RUST_ANALYZER)("type-based resolution for Rust: a call in a
 // a call that is unresolved, with no link, in the callable around the macro. A tuple struct or a
 // variant written so is one more such call. `default` is a name; `named!(tare)` writes no call.
 test("name-based resolution keep each name written as a call in a macro's input as a call that is unresolved, with no link", async () => {
-  const { db } = await built("built-in");
+  const { db } = await built("name-based");
   try {
     const rows = calls(db, "b");
     const unresolved = (src: string, name: string, line: number) => expect(call(rows, src, name, line)).toMatchObject({ dst: null, call_state: "unresolved" });
@@ -480,10 +480,10 @@ test("without rust-analyzer on PATH, type-based resolution for Rust does not run
     setEnv("CARGO_HOME", empty);
     const db = openGraphDb(project, null);
     try {
-      const stats = await buildLayer(db, project, sha, "b", { force: true, strategy: "language-tool" });
+      const stats = await buildLayer(db, project, sha, "b", { force: true, strategy: "type-based" });
       expect(stats.strategyNote).toContain("rust: rust-analyzer cannot run (rust-analyzer is missing: no `rust-analyzer` on PATH or in ");
       expect(stats.strategyNote).toContain(" or in tmb's tools folder; `tmb tools install` installs it), so name-based resolution");
-      expect(layerRow(db, "b")?.links_note).toBe(stats.strategyNote);
+      expect(layerRow(db, "b")?.strategy_note).toBe(stats.strategyNote);
       expect(call(calls(db, "b"), "src/crates.rs:stack", "slat")).toMatchObject({ dst: "src/crates.rs:slat", call_state: "resolved" });
     } finally {
       db.close();

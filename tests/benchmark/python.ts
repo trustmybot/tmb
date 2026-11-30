@@ -25,8 +25,8 @@ export const JUDGED_BY = `judged by ${JUDGE}`;
 
 /** How each way builds the graph, as the program builds it: way B uses tmb's pinned copy of pyright. */
 const BUILD: Record<Way, BuildOptions> = {
-  A: { strategy: "built-in" },
-  B: { strategy: "language-tool" },
+  A: { strategy: "name-based" },
+  B: { strategy: "type-based" },
 };
 
 /**
@@ -358,7 +358,7 @@ export async function measurePython(repoDir: string, sha: string, way: Way): Pro
     // A way B graph whose Python fell back to the built-in rules is no measure of way B. The note
     // names, per part, the languages it is about: `python, …: why`; a part about what pyright's
     // answers rest on, such as which environment it read, is no fallback.
-    const note = (layerRow(db, BASE_LAYER)?.links_note ?? "")
+    const note = (layerRow(db, BASE_LAYER)?.strategy_note ?? "")
       .split("; ")
       .find((part) => part.endsWith(NAME_BASED_FALLBACK) && part.split(":")[0]!.split(", ").some((lang) => LANGUAGES.has(lang as SourceLanguage)));
     if (way === "B" && note !== undefined) throw new Error(`way B was not built: ${note}`);

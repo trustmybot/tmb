@@ -573,7 +573,7 @@ function applyLayer(
     exports,
   );
   const insertEdge = db.prepare(
-    "INSERT INTO edges (layer, src_id, dst_id, dst_name, kind, resolution, line, pos, hint, call_state, way) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO edges (layer, src_id, dst_id, dst_name, kind, resolution, line, pos, hint, call_state, strategy) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   );
   let unresolved = 0;
   let written = 0;
@@ -603,7 +603,7 @@ function applyLayer(
         : edge.call === 1
           ? callState(resolver, file, edge, target)
           : null;
-    // The edge's provenance: the resolver that made it, stored in the column `way`.
+    // The edge's provenance: the resolver that made it, stored in the column `strategy`.
     const provenance = answer === undefined ? NAME_BASED : TYPE_BASED;
     insertEdge.run(layer, ids[symbolIndex]!, target ? ids[target.dst]! : null, edge.dst_name, edge.kind, target ? target.how : "unresolved", edge.line, edge.pos ?? null, edge.hint, state, provenance);
     // A call that can go to more than one node has an edge to each (trustmybot/tmb#344): one row per
@@ -640,7 +640,7 @@ function applyLayer(
     builtWith: byTool.builtWith,
   };
   db.run(
-    "INSERT INTO layers (layer, commit_sha, extractor, built_at, files, symbols, edges, unresolved, unresolved_imports, functions, not_parsed, not_read, links, links_note, built_with) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO layers (layer, commit_sha, extractor, built_at, files, symbols, edges, unresolved, unresolved_imports, functions, not_parsed, not_read, strategy, strategy_note, built_with) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     [
     layer,
     commit,
@@ -665,7 +665,7 @@ function applyLayer(
 export type BuildOptions = {
   force?: boolean;
   /**
-   * The resolution strategy, from the repo's `graph_links` setting (resolutionStrategyOf, whose
+   * The resolution strategy, from the repo's `graph_resolution` setting (resolutionStrategyOf, whose
    * default is type-based). A caller that names none, such as a check of name-based resolution,
    * gets name-based.
    */
@@ -679,7 +679,7 @@ export type BuildOptions = {
  */
 export async function buildLayer(db: Database, repoDir: string, commit: string, layer: string, options: BuildOptions = {}): Promise<BuildStats> {
   const { plans, readmes: readmeByDir, configs, parsed, reused, leftOut, attributes } = await planCommit(db, repoDir, commit);
-  // Name-based, not DEFAULT_RESOLUTION_STRATEGY: a caller that names no strategy gets name-based resolution, so the edges-right check judges it on its own; the callers that read settings apply graph_links.
+  // Name-based, not DEFAULT_RESOLUTION_STRATEGY: a caller that names no strategy gets name-based resolution, so the edges-right check judges it on its own; the callers that read settings apply graph_resolution.
   const strategy = options.strategy ?? NAME_BASED;
   const byTool = strategy === TYPE_BASED ? await toolEdges(repoDir, commit, plans, configs, attributes) : NO_TOOL_EDGES;
   const stats = db
@@ -691,7 +691,7 @@ export async function buildLayer(db: Database, repoDir: string, commit: string, 
         current !== null &&
         current.commit_sha === commit &&
         current.extractor === EXTRACTOR_VERSION &&
-        current.links === strategy &&
+        current.strategy === strategy &&
         current.built_with === byTool.builtWith
       ) {
         return {
@@ -706,7 +706,7 @@ export async function buildLayer(db: Database, repoDir: string, commit: string, 
           notParsed: current.not_parsed,
           notRead: parseNotRead(current.not_read),
           strategy,
-          strategyNote: current.links_note,
+          strategyNote: current.strategy_note,
           builtWith: current.built_with,
         };
       }

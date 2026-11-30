@@ -76,18 +76,18 @@ afterEach(() => {
 });
 
 /** The project's record, with its base branch and the way set. */
-function opened(way: "built-in" | "language-tool" = "language-tool"): Store {
+function opened(way: "name-based" | "type-based" = "type-based"): Store {
   if (store !== undefined) return store;
   const result = openProjectStore(project, { create: true });
   if (!result.ok) throw result.error;
   store = result.store;
   writeSetting(store, HUMAN, "base_branch", "main");
-  writeSetting(store, HUMAN, "graph_links", way);
+  writeSetting(store, HUMAN, "graph_resolution", way);
   return store;
 }
 
 /** A read of the graph: when the layer it held was rebuilt, and what the freshness says. */
-async function read(way: "built-in" | "language-tool" = "language-tool"): Promise<{ builtAt: string; toolChanged: boolean; builtWith: Record<string, { tool: string }> }> {
+async function read(way: "name-based" | "type-based" = "type-based"): Promise<{ builtAt: string; toolChanged: boolean; builtWith: Record<string, { tool: string }> }> {
   const view: GraphView = await openView(project, opened(way));
   try {
     const row = layerRow(view.db, BASE_LAYER)!;
@@ -187,10 +187,10 @@ describe("TypeScript and JavaScript: tmb's copy of the compiler, and the repo's 
 
   test("a layer built by name-based resolution rests on no tool: a package change leaves it fresh", async () => {
     commit(SHOP, ROUNDING("1.0.0"));
-    const first = await read("built-in");
+    const first = await read("name-based");
     await tick();
     write(ROUNDING("2.0.0"));
-    const second = await read("built-in");
+    const second = await read("name-based");
     expect(second.builtAt).toBe(first.builtAt);
     expect(second.toolChanged).toBe(false);
   });
@@ -545,13 +545,13 @@ describe("the graph's store", () => {
     const db = openGraphDb(project, null);
     expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: GRAPH_SCHEMA_VERSION });
     expect(GRAPH_SCHEMA_VERSION).toBeGreaterThan(8);
-    expect(layerRow(db, "base")).toMatchObject({ links: "language-tool", built_with: null });
+    expect(layerRow(db, "base")).toMatchObject({ strategy: "type-based", built_with: null });
     db.close();
   });
 
   test("a schema-12 graph drops what its layers were built with, which names no helper, so a type-based resolution layer is rebuilt", () => {
     const db = openGraphDb(project, null);
-    db.run("INSERT INTO layers (layer, commit_sha, extractor, built_at, files, symbols, edges, unresolved, links, built_with) VALUES ('base', 'abc', 1, 'then', 0, 0, 0, 0, 'language-tool', ?)", [
+    db.run("INSERT INTO layers (layer, commit_sha, extractor, built_at, files, symbols, edges, unresolved, strategy, built_with) VALUES ('base', 'abc', 1, 'then', 0, 0, 0, 0, 'type-based', ?)", [
       JSON.stringify({ "Go's type checker (go/types)": { whose: "user", path: "/usr/bin/go", tool: "go version go1.27.4 darwin/arm64", packages: "", places: [] } }),
     ]);
     db.run("PRAGMA user_version = 12");
@@ -560,7 +560,7 @@ describe("the graph's store", () => {
     try {
       expect(upgraded.query("PRAGMA user_version").get()).toEqual({ user_version: GRAPH_SCHEMA_VERSION });
       expect(GRAPH_SCHEMA_VERSION).toBeGreaterThan(12);
-      expect(layerRow(upgraded, "base")).toMatchObject({ links: "language-tool", built_with: null });
+      expect(layerRow(upgraded, "base")).toMatchObject({ strategy: "type-based", built_with: null });
     } finally {
       upgraded.close();
     }

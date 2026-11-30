@@ -215,7 +215,7 @@ function call(rows: CallRow[], src: string, name: string, line?: number): CallRo
   return found[0]!;
 }
 
-async function built(links: "language-tool" | "built-in" = "language-tool"): Promise<{ db: Database; rows: CallRow[]; note: string | null }> {
+async function built(links: "type-based" | "name-based" = "type-based"): Promise<{ db: Database; rows: CallRow[]; note: string | null }> {
   const sha = commit(FILES);
   const db = openGraphDb(project, null);
   const stats = await buildLayer(db, project, sha, "b", { force: true, strategy: links });
@@ -314,7 +314,7 @@ describe.skipIf(!HAS_CLANGD)("type-based resolution for C and C++", () => {
 
   test("name-based resolution, on the same files, leave the call in another file unresolved", async () => {
     database();
-    const { db, rows } = await built("built-in");
+    const { db, rows } = await built("name-based");
     try {
       expect(call(rows, HARVEST, "ripen", 8)).toMatchObject(unresolved);
     } finally {
@@ -326,7 +326,7 @@ describe.skipIf(!HAS_CLANGD)("type-based resolution for C and C++", () => {
     const { db, rows, note } = await built();
     try {
       expect(note).toContain("c, cpp: clangd cannot run (no compile database: no compile_commands.json or build/compile_commands.json in the repo), so name-based resolution");
-      expect(layerRow(db, "b")?.links_note).toBe(note);
+      expect(layerRow(db, "b")?.strategy_note).toBe(note);
       expect(call(rows, HARVEST, "ripen", 8)).toMatchObject(unresolved);
     } finally {
       db.close();
@@ -375,7 +375,7 @@ test("without `clangd` on PATH, type-based resolution for C and C++ does not run
     setEnv("PATH", empty);
     const db = openGraphDb(project, null);
     try {
-      const stats = await buildLayer(db, project, sha, "b", { force: true, strategy: "language-tool" });
+      const stats = await buildLayer(db, project, sha, "b", { force: true, strategy: "type-based" });
       expect(stats.strategyNote).toContain("c, cpp: clangd cannot run (clangd is missing: no `clangd` on PATH or in tmb's tools folder; `tmb tools install` installs it), so name-based resolution");
     } finally {
       db.close();

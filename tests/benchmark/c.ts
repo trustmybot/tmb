@@ -22,8 +22,8 @@ const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["c", "cpp"]);
 
 /** How each way builds the graph, as the program builds it. */
 const BUILD: Record<Way, BuildOptions> = {
-  A: { strategy: "built-in" },
-  B: { strategy: "language-tool" },
+  A: { strategy: "name-based" },
+  B: { strategy: "type-based" },
 };
 
 /** Way B's links are judged by clang, the compiler clangd is built on. */
@@ -193,7 +193,7 @@ export async function measureC(repoDir: string, sha: string, database: string, w
   }
   return withGraph(repoDir, sha, BUILD[way], (db, graphMs) => {
     // A way B graph whose C and C++ fell back to the built-in rules is no measure of way B.
-    const notes = (layerRow(db, BASE_LAYER)?.links_note ?? "").split("; ").filter((part) => part.split(":")[0]!.split(", ").some((lang) => LANGUAGES.has(lang as SourceLanguage)));
+    const notes = (layerRow(db, BASE_LAYER)?.strategy_note ?? "").split("; ").filter((part) => part.split(":")[0]!.split(", ").some((lang) => LANGUAGES.has(lang as SourceLanguage)));
     const fellBack = notes.find((part) => part.endsWith(NAME_BASED_FALLBACK));
     if (way === "B" && fellBack !== undefined) throw new Error(`way B was not built: ${fellBack}`);
     const t = performance.now();

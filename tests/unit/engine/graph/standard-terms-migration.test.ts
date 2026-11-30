@@ -1,7 +1,8 @@
 // Schema 14 renames the graph's stored values to the industry's standard terms: a call's state
 // 'linked', 'outside' and 'not_known' becomes 'resolved', 'external' and 'unresolved', and the node
 // label 'file_level_data' becomes 'global_variable'. A graph a schema-13 tmb wrote is rewritten when
-// it is opened, and the new CHECK constraint holds from then on.
+// it is opened, and the new CHECK constraint holds from then on. Schema 15 renames the strategies
+// on the same open, so the rows read in the newest names.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -57,13 +58,12 @@ describe("opening a schema-13 graph", () => {
     const db = openGraphDb(project, null);
     try {
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: GRAPH_SCHEMA_VERSION });
-      expect(GRAPH_SCHEMA_VERSION).toBe(14);
-      const rows = db.query("SELECT dst_id, dst_name, kind, resolution, line, pos, call_state, way FROM edges ORDER BY rowid").all();
+      const rows = db.query("SELECT dst_id, dst_name, kind, resolution, line, pos, call_state, strategy FROM edges ORDER BY rowid").all();
       expect(rows).toEqual([
-        { dst_id: 2, dst_name: "ping", kind: "calls", resolution: "exact", line: 3, pos: 7, call_state: "resolved", way: "language-tool" },
-        { dst_id: null, dst_name: "parseInt", kind: "calls", resolution: "unresolved", line: 3, pos: 7, call_state: "external", way: "built-in" },
-        { dst_id: null, dst_name: "mystery", kind: "calls", resolution: "unresolved", line: 3, pos: 7, call_state: "unresolved", way: "built-in" },
-        { dst_id: null, dst_name: "./gone", kind: "imports", resolution: "unresolved", line: 3, pos: 7, call_state: null, way: "built-in" },
+        { dst_id: 2, dst_name: "ping", kind: "calls", resolution: "exact", line: 3, pos: 7, call_state: "resolved", strategy: "type-based" },
+        { dst_id: null, dst_name: "parseInt", kind: "calls", resolution: "unresolved", line: 3, pos: 7, call_state: "external", strategy: "name-based" },
+        { dst_id: null, dst_name: "mystery", kind: "calls", resolution: "unresolved", line: 3, pos: 7, call_state: "unresolved", strategy: "name-based" },
+        { dst_id: null, dst_name: "./gone", kind: "imports", resolution: "unresolved", line: 3, pos: 7, call_state: null, strategy: "name-based" },
       ]);
     } finally {
       db.close();
@@ -95,15 +95,16 @@ describe("opening a schema-13 graph", () => {
       const indexes = (db.query("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'edges' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
       expect(indexes).toEqual(["edges_dst", "edges_name", "edges_src"]);
       expect(db.query("SELECT name FROM sqlite_master WHERE name = 'edges_before_14'").get()).toBeNull();
+      expect(db.query("SELECT name FROM sqlite_master WHERE name = 'edges_before_15'").get()).toBeNull();
     } finally {
       db.close();
     }
   });
 
-  test("a new graph is made at schema 14 with the new CHECK", () => {
+  test("a new graph is made at the newest schema with the new CHECK", () => {
     const db = openGraphDb(project, null);
     try {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 14 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: GRAPH_SCHEMA_VERSION });
       expect(() => db.run("INSERT INTO edges (layer, src_id, dst_name, kind, resolution, call_state) VALUES ('base', 1, 'f', 'calls', 'unresolved', 'linked')")).toThrow(/CHECK constraint failed/);
     } finally {
       db.close();

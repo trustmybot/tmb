@@ -27,8 +27,8 @@ export const REFERENCE_VERSION = 3;
 
 /** How each way builds the graph, as the program builds it. */
 const BUILD: Record<Way, BuildOptions> = {
-  A: { strategy: "built-in" },
-  B: { strategy: "language-tool" },
+  A: { strategy: "name-based" },
+  B: { strategy: "type-based" },
 };
 
 /** Way B's links are made by the very tool that judges them. */

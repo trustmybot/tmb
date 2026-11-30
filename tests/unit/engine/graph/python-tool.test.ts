@@ -55,13 +55,13 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-type CallRow = { src: string; dst_name: string; line: number; dst: string | null; dst_start: number | null; call_state: string; way: string };
+type CallRow = { src: string; dst_name: string; line: number; dst: string | null; dst_start: number | null; call_state: string; strategy: string };
 
 /** Every call of the layer, with where it links. */
 function calls(db: Database, layer: string): CallRow[] {
   return db
     .query(
-      `SELECT s.path || ':' || s.qualified_name AS src, e.dst_name, e.line, d.path || ':' || d.qualified_name AS dst, d.start_line AS dst_start, e.call_state, e.way
+      `SELECT s.path || ':' || s.qualified_name AS src, e.dst_name, e.line, d.path || ':' || d.qualified_name AS dst, d.start_line AS dst_start, e.call_state, e.strategy
        FROM edges e JOIN symbols s ON s.id = e.src_id LEFT JOIN symbols d ON d.id = e.dst_id
        WHERE e.layer = ? AND e.call_state IS NOT NULL ORDER BY s.path, e.line, e.dst_name`,
     )
@@ -79,7 +79,7 @@ function call(rows: CallRow[], src: string, name: string, line?: number): CallRo
 async function wayB(files: Record<string, string>, untracked: Record<string, string> = {}) {
   const sha = commit(files, untracked);
   const db = openGraphDb(project, null);
-  const stats = await buildLayer(db, project, sha, "b", { force: true, strategy: "language-tool" });
+  const stats = await buildLayer(db, project, sha, "b", { force: true, strategy: "type-based" });
   return { db, rows: calls(db, "b"), stats };
 }
 
@@ -101,21 +101,21 @@ describe("type-based resolution for Python, pyright", () => {
       "shop/till.py": lines("from shop.basket import fill", "", "", "def ring():", "    return fill().weigh()"),
     });
     expect(stats.strategyNote).toBeNull();
-    expect(call(rows, "shop/till.py:ring", "fill")).toMatchObject({ dst: "shop/basket.py:fill", call_state: "resolved", way: "language-tool" });
-    expect(call(rows, "shop/till.py:ring", "weigh")).toMatchObject({ dst: "shop/basket.py:Basket.weigh", call_state: "resolved", way: "language-tool" });
+    expect(call(rows, "shop/till.py:ring", "fill")).toMatchObject({ dst: "shop/basket.py:fill", call_state: "resolved", strategy: "type-based" });
+    expect(call(rows, "shop/till.py:ring", "weigh")).toMatchObject({ dst: "shop/basket.py:Basket.weigh", call_state: "resolved", strategy: "type-based" });
     db.close();
   });
 
   test("a call of the standard library is outside, from the stubs tmb carries", async () => {
     const { db, rows } = await wayB({ "util/paths.py": lines("import os.path", "", "", "def joined(a, b):", "    return os.path.join(a, b)", "", "", "def size(xs):", "    return len(xs)") });
-    expect(call(rows, "util/paths.py:joined", "join")).toMatchObject({ dst: null, call_state: "external", way: "language-tool" });
-    expect(call(rows, "util/paths.py:size", "len")).toMatchObject({ dst: null, call_state: "external", way: "language-tool" });
+    expect(call(rows, "util/paths.py:joined", "join")).toMatchObject({ dst: null, call_state: "external", strategy: "type-based" });
+    expect(call(rows, "util/paths.py:size", "len")).toMatchObject({ dst: null, call_state: "external", strategy: "type-based" });
     db.close();
   });
 
   test("a call of a parameter is unresolved: the declaration is no node", async () => {
     const { db, rows } = await wayB({ "util/apply.py": lines("def apply(fn):", "    return fn()") });
-    expect(call(rows, "util/apply.py:apply", "fn")).toMatchObject({ dst: null, call_state: "unresolved", way: "language-tool" });
+    expect(call(rows, "util/apply.py:apply", "fn")).toMatchObject({ dst: null, call_state: "unresolved", strategy: "type-based" });
     db.close();
   });
 
@@ -201,10 +201,10 @@ describe("a function or a class inside another has no node yet", () => {
         "    return Box().open()",
       ),
     });
-    expect(call(rows, "deep/nest.py:outer", "helper")).toMatchObject({ dst: null, call_state: "unresolved", way: "language-tool" });
-    expect(call(rows, "deep/nest.py:tally", "tally")).toMatchObject({ dst: null, call_state: "unresolved", way: "language-tool" });
-    expect(call(rows, "deep/nest.py:build", "Box")).toMatchObject({ dst: null, call_state: "unresolved", way: "language-tool" });
-    expect(call(rows, "deep/nest.py:build", "open")).toMatchObject({ dst: null, call_state: "unresolved", way: "language-tool" });
+    expect(call(rows, "deep/nest.py:outer", "helper")).toMatchObject({ dst: null, call_state: "unresolved", strategy: "type-based" });
+    expect(call(rows, "deep/nest.py:tally", "tally")).toMatchObject({ dst: null, call_state: "unresolved", strategy: "type-based" });
+    expect(call(rows, "deep/nest.py:build", "Box")).toMatchObject({ dst: null, call_state: "unresolved", strategy: "type-based" });
+    expect(call(rows, "deep/nest.py:build", "open")).toMatchObject({ dst: null, call_state: "unresolved", strategy: "type-based" });
     db.close();
   });
 });
@@ -214,7 +214,7 @@ describe("the environment is the repo's own, in its working tree", () => {
 
   test("a call into a package the repo's virtual environment installs is outside", async () => {
     const { db, rows } = await wayB(USES_INK, environment(".venv", INKWELL));
-    expect(call(rows, "app/main.py:draw", "blot")).toMatchObject({ dst: null, call_state: "external", way: "language-tool" });
+    expect(call(rows, "app/main.py:draw", "blot")).toMatchObject({ dst: null, call_state: "external", strategy: "type-based" });
     db.close();
   });
 
@@ -226,7 +226,7 @@ describe("the environment is the repo's own, in its working tree", () => {
 
   test("with no environment, a call into a package is unresolved, never guessed to be outside", async () => {
     const { db, rows } = await wayB(USES_INK);
-    expect(call(rows, "app/main.py:draw", "blot")).toMatchObject({ dst: null, call_state: "unresolved", way: "language-tool" });
+    expect(call(rows, "app/main.py:draw", "blot")).toMatchObject({ dst: null, call_state: "unresolved", strategy: "type-based" });
     db.close();
   });
 
@@ -277,7 +277,7 @@ describe("the environment is the repo's own, in its working tree", () => {
     chmodSync(path.join(project, ".venv/bin/python"), 0o755);
     chmodSync(path.join(project, ".venv/bin/python3"), 0o755);
     const db = openGraphDb(project, null);
-    await buildLayer(db, project, sha, "b", { force: true, strategy: "language-tool" });
+    await buildLayer(db, project, sha, "b", { force: true, strategy: "type-based" });
     expect(call(calls(db, "b"), "app/main.py:draw", "blot")).toMatchObject({ call_state: "external" });
     expect(existsSync(marker)).toBe(false);
     db.close();
@@ -291,7 +291,7 @@ describe("the environment is the repo's own, in its working tree", () => {
     // The working tree loses the function the commit holds.
     write({ "calc/ops.py": lines("def subtract(a, b):", "    return a - b") });
     const db = openGraphDb(project, null);
-    await buildLayer(db, project, sha, "b", { force: true, strategy: "language-tool" });
+    await buildLayer(db, project, sha, "b", { force: true, strategy: "type-based" });
     expect(call(calls(db, "b"), "calc/use.py:total", "add")).toMatchObject({ dst: "calc/ops.py:add", call_state: "resolved" });
     db.close();
   });
@@ -310,14 +310,14 @@ describe("which environment", () => {
   const IGNORED = { ".gitignore": lines(".tmb/", ".venv/", "py/", "envs/", "alpha/", "beta/", "tools-env/") };
 
   /** The freshness line the layer records. */
-  const note = (db: Database): string | null => (db.query("SELECT links_note AS note FROM layers WHERE layer = 'b'").get() as { note: string | null }).note;
+  const note = (db: Database): string | null => (db.query("SELECT strategy_note AS note FROM layers WHERE layer = 'b'").get() as { note: string | null }).note;
 
   test("the config names one of two environments in pyproject.toml: that one is read, from disk", async () => {
     const { db, rows, stats } = await wayB(
       { ...IGNORED, ...USES_QUILL, "pyproject.toml": lines("[project]", 'name = "desk"', "", "[tool.pyright]", 'venvPath = "."', 'venv = "py"') },
       { ...environment(".venv", NOTHING), ...environment("py", QUILL) },
     );
-    expect(call(rows, "desk/write.py:letter", "scratch")).toMatchObject({ dst: null, call_state: "external", way: "language-tool" });
+    expect(call(rows, "desk/write.py:letter", "scratch")).toMatchObject({ dst: null, call_state: "external", strategy: "type-based" });
     expect(stats.strategyNote).toBeNull();
     expect(note(db)).toBeNull();
     db.close();
@@ -328,14 +328,14 @@ describe("which environment", () => {
       { ...IGNORED, ...USES_QUILL, "pyrightconfig.json": JSON.stringify({ venvPath: "envs", venv: "work" }) },
       { ...environment(".venv", NOTHING), ...environment("envs/work", QUILL) },
     );
-    expect(call(rows, "desk/write.py:letter", "scratch")).toMatchObject({ dst: null, call_state: "external", way: "language-tool" });
+    expect(call(rows, "desk/write.py:letter", "scratch")).toMatchObject({ dst: null, call_state: "external", strategy: "type-based" });
     expect(stats.strategyNote).toBeNull();
     db.close();
   });
 
   test("two environments and no config naming one: none is read, and the freshness names them", async () => {
     const { db, rows, stats } = await wayB({ ...IGNORED, ...USES_QUILL }, { ...environment("alpha", QUILL), ...environment("beta", QUILL) });
-    expect(call(rows, "desk/write.py:letter", "scratch")).toMatchObject({ dst: null, call_state: "unresolved", way: "language-tool" });
+    expect(call(rows, "desk/write.py:letter", "scratch")).toMatchObject({ dst: null, call_state: "unresolved", strategy: "type-based" });
     expect(stats.strategyNote).not.toBeNull();
     expect(stats.strategyNote).toContain("alpha");
     expect(stats.strategyNote).toContain("beta");
@@ -359,7 +359,7 @@ describe("which environment", () => {
       { ...IGNORED, ...USES_QUILL, "pyrightconfig.json": JSON.stringify({ venvPath: "envs", venv: "gone" }) },
       environment("tools-env", QUILL),
     );
-    expect(call(rows, "desk/write.py:letter", "scratch")).toMatchObject({ dst: null, call_state: "unresolved", way: "language-tool" });
+    expect(call(rows, "desk/write.py:letter", "scratch")).toMatchObject({ dst: null, call_state: "unresolved", strategy: "type-based" });
     expect(stats.strategyNote).toContain("envs/gone");
     expect(stats.strategyNote).toContain("unresolved");
     expect(note(db)).toBe(stats.strategyNote);
@@ -368,7 +368,7 @@ describe("which environment", () => {
 
   test("one environment and no config: that one is read, and the freshness says nothing", async () => {
     const { db, rows, stats } = await wayB({ ...IGNORED, ...USES_QUILL }, environment("tools-env", QUILL));
-    expect(call(rows, "desk/write.py:letter", "scratch")).toMatchObject({ dst: null, call_state: "external", way: "language-tool" });
+    expect(call(rows, "desk/write.py:letter", "scratch")).toMatchObject({ dst: null, call_state: "external", strategy: "type-based" });
     expect(stats.strategyNote).toBeNull();
     db.close();
   });
@@ -416,10 +416,10 @@ describe("a call in unreachable code or under `if TYPE_CHECKING:` is a call like
       ),
     });
     // pyright reads `TYPE_CHECKING` as true, so the block is code it checks.
-    expect(call(rows, "gate/check.py:guarded", "ping")).toMatchObject({ dst: "gate/check.py:ping", call_state: "resolved", way: "language-tool" });
+    expect(call(rows, "gate/check.py:guarded", "ping")).toMatchObject({ dst: "gate/check.py:ping", call_state: "resolved", strategy: "type-based" });
     // After a return: the tool's answer, or unresolved when it gives none; never another link.
     const unreachable = call(rows, "gate/check.py:after", "ping");
-    expect(unreachable.way).toBe("language-tool");
+    expect(unreachable.strategy).toBe("type-based");
     expect(["resolved gate/check.py:ping", "unresolved null"]).toContain(`${unreachable.call_state} ${unreachable.dst}`);
     db.close();
   });
@@ -446,8 +446,8 @@ describe("an answer for another call than the one asked is no answer", () => {
       ),
     });
     expect(call(rows, "relay/hops.py:hop", "maker")).toMatchObject({ dst: "relay/hops.py:maker", call_state: "resolved" });
-    expect(call(rows, "relay/hops.py:hop", "maker()")).toMatchObject({ dst: null, call_state: "unresolved", way: "language-tool" });
-    expect(call(rows, "relay/hops.py:hop", "TABLE['a']")).toMatchObject({ dst: null, call_state: "unresolved", way: "language-tool" });
+    expect(call(rows, "relay/hops.py:hop", "maker()")).toMatchObject({ dst: null, call_state: "unresolved", strategy: "type-based" });
+    expect(call(rows, "relay/hops.py:hop", "TABLE['a']")).toMatchObject({ dst: null, call_state: "unresolved", strategy: "type-based" });
     db.close();
   });
 });

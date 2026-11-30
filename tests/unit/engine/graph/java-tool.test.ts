@@ -223,7 +223,7 @@ const dock = (file: string) => `${MAIN}/harbor/dock/${file}`;
 const crane = (file: string) => `${MAIN}/harbor/crane/${file}`;
 const top = (file: string) => `${MAIN}/harbor/${file}`;
 
-async function built(links: "language-tool" | "built-in" = "language-tool"): Promise<{ db: Database; note: string | null }> {
+async function built(links: "type-based" | "name-based" = "type-based"): Promise<{ db: Database; note: string | null }> {
   const sha = commit({
     [dock("Crate.java")]: CRATE,
     [dock("Pallet.java")]: PALLET,
@@ -367,7 +367,7 @@ jdkDescribe("type-based resolution for Java", () => {
   });
 
   test("the same files read by name-based resolution leave a call of an inherited method and a call in another file unresolved", async () => {
-    const { db } = await built("built-in");
+    const { db } = await built("name-based");
     try {
       const rows = calls(db, "b");
       const stack = `${dock("Pallet.java")}:Pallet.stack`;
@@ -389,9 +389,9 @@ test("without `java` on PATH, type-based resolution for Java does not run: name-
     setEnv("PATH", empty);
     const db = openGraphDb(project, null);
     try {
-      const stats = await buildLayer(db, project, sha, "b", { force: true, strategy: "language-tool" });
+      const stats = await buildLayer(db, project, sha, "b", { force: true, strategy: "type-based" });
       expect(stats.strategyNote).toContain("java: javac cannot run (a JDK is missing: no `java` on PATH), so name-based resolution");
-      expect(layerRow(db, "b")?.links_note).toBe(stats.strategyNote);
+      expect(layerRow(db, "b")?.strategy_note).toBe(stats.strategyNote);
       expect(call(calls(db, "b"), `${dock("Hatch.java")}:Hatch.shut`, "latch")).toMatchObject(linked(`${dock("Hatch.java")}:Hatch.latch@6`));
     } finally {
       db.close();

@@ -113,8 +113,8 @@ function callOf(all: Row[], src: string, name: string): { dst: string | null; st
 async function built() {
   const sha = commit(FILES);
   const db = openGraphDb(project, null);
-  await buildLayer(db, project, sha, "a", { force: true, strategy: "built-in" });
-  await buildLayer(db, project, sha, "b", { force: true, strategy: "language-tool" });
+  await buildLayer(db, project, sha, "a", { force: true, strategy: "name-based" });
+  await buildLayer(db, project, sha, "b", { force: true, strategy: "type-based" });
   return { db, sha };
 }
 
@@ -224,7 +224,7 @@ describe("a name a module-level Python `for` or `with` binds is seen by the whol
   async function builtPy() {
     const sha = commitFiles(project, { ".gitignore": RECORD_IGNORE, ...PY_FILES });
     const db = openGraphDb(project, null);
-    await buildLayer(db, project, sha, "a", { force: true, strategy: "built-in" });
+    await buildLayer(db, project, sha, "a", { force: true, strategy: "name-based" });
     return db;
   }
   const pyNodes = (db: Database): Node[] =>

@@ -30,8 +30,8 @@ export const REFERENCE_VERSION = 4;
  * the one the program uses, and nothing is passed in.
  */
 const BUILD: Record<Way, BuildOptions> = {
-  A: { strategy: "built-in" },
-  B: { strategy: "language-tool" },
+  A: { strategy: "name-based" },
+  B: { strategy: "type-based" },
 };
 
 /**

@@ -150,7 +150,7 @@ function call(rows: CallRow[], src: string, name: string, line?: number): CallRo
 
 const marker = () => path.join(project, "ran.txt");
 
-async function built(links: "language-tool" | "built-in" = "language-tool"): Promise<{ db: Database; note: string | null }> {
+async function built(links: "type-based" | "name-based" = "type-based"): Promise<{ db: Database; note: string | null }> {
   const sha = commit({
     "go.mod": GO_MOD,
     "orchard/orchard.go": ORCHARD,
@@ -229,7 +229,7 @@ describe.skipIf(!HAS_GO)("type-based resolution for Go", () => {
   });
 
   test("the same file read by name-based resolution leaves a call in another file unresolved, and links one in a file the build leaves out", async () => {
-    const { db } = await built("built-in");
+    const { db } = await built("name-based");
     try {
       const rows = calls(db, "b");
       expect(call(rows, "orchard/orchard.go:Gather", "crate")).toMatchObject({ dst: null, call_state: "unresolved" });
@@ -250,9 +250,9 @@ test("without `go` on PATH, type-based resolution for Go does not run: name-base
     setEnv("PATH", empty);
     const db = openGraphDb(project, null);
     try {
-      const stats = await buildLayer(db, project, sha, "b", { force: true, strategy: "language-tool" });
+      const stats = await buildLayer(db, project, sha, "b", { force: true, strategy: "type-based" });
       expect(stats.strategyNote).toContain("go: Go's type checker (go/types) cannot run (the `go` command is missing: no `go` on PATH), so name-based resolution");
-      expect(layerRow(db, "b")?.links_note).toBe(stats.strategyNote);
+      expect(layerRow(db, "b")?.strategy_note).toBe(stats.strategyNote);
       const rows = calls(db, "b");
       expect(call(rows, "orchard/crates.go:crate", "slat")).toMatchObject({ dst: "orchard/crates.go:slat", call_state: "resolved" });
     } finally {

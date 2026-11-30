@@ -112,8 +112,8 @@ const EASEL = lines("from paint.stencil import tint", "", "", "def sketch():", "
 const FILES = { "paint/__init__.py": "", "paint/stencil.py": STENCIL, "paint/easel.py": EASEL };
 
 const WAYS: [string, ResolutionStrategy, string][] = [
-  ["name-based resolution, name-based resolution", "built-in", "a"],
-  ["type-based resolution, pyright", "language-tool", "b"],
+  ["name-based resolution, name-based resolution", "name-based", "a"],
+  ["type-based resolution, pyright", "type-based", "b"],
 ];
 
 for (const [title, way, layer] of WAYS) {
@@ -191,7 +191,7 @@ for (const [title, way, layer] of WAYS) {
       expect(callsOf(db, layer, "loom/thread.py:Bobbin.turn")).toEqual([{ name: "wind", line: 17, dst: "loom/thread.py:Spool.wind", dst_start: 6, state: "resolved" }]);
       // On a parameter whose type is written: the language's tool proves it; name-based resolution do not.
       expect(callsOf(db, layer, "loom/frame.py:weave")).toEqual([
-        way === "language-tool"
+        way === "type-based"
           ? { name: "wind", line: 5, dst: "loom/thread.py:Spool.wind", dst_start: 6, state: "resolved" }
           : { name: "wind", line: 5, dst: null, dst_start: null, state: "unresolved" },
       ]);

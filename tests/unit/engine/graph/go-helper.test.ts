@@ -104,12 +104,12 @@ const keys = (): string[] => {
 
 const binaryOf = (key: string): string => path.join(toolsFolder(state), HELPER, key, process.platform === "win32" ? `${HELPER}.exe` : HELPER);
 
-type CallRow = { src: string; dst_name: string; dst: string | null; call_state: string; way: string | null };
+type CallRow = { src: string; dst_name: string; dst: string | null; call_state: string; strategy: string | null };
 
 function calls(db: Database, layer: string): CallRow[] {
   return db
     .query(
-      `SELECT s.path || ':' || s.qualified_name AS src, e.dst_name, d.path || ':' || d.qualified_name AS dst, e.call_state, e.way
+      `SELECT s.path || ':' || s.qualified_name AS src, e.dst_name, d.path || ':' || d.qualified_name AS dst, e.call_state, e.strategy
          FROM edges e JOIN symbols s ON s.id = e.src_id LEFT JOIN symbols d ON d.id = e.dst_id
         WHERE e.layer = ? AND e.call_state IS NOT NULL ORDER BY s.path, e.pos`,
     )
@@ -124,7 +124,7 @@ function call(rows: CallRow[], src: string, name: string): CallRow {
 
 async function index(sha: string, layer = "b"): Promise<{ db: Database; note: string | null }> {
   const db = openGraphDb(project, null);
-  const stats = await buildLayer(db, project, sha, layer, { force: true, strategy: "language-tool" });
+  const stats = await buildLayer(db, project, sha, layer, { force: true, strategy: "type-based" });
   return { db, note: stats.strategyNote };
 }
 
@@ -217,7 +217,7 @@ describe.skipIf(!HAS_GO)("Go's helper is built once", () => {
       expect(note).toContain(NAME_BASED_FALLBACK);
       const rows = calls(db, "b");
       // Name-based resolution link a name the same file declares, and leave one in another file unresolved.
-      expect(call(rows, "shuttle/shuttle.go:Weave", "thread")).toMatchObject({ dst: "shuttle/shuttle.go:thread", call_state: "resolved", way: "built-in" });
+      expect(call(rows, "shuttle/shuttle.go:Weave", "thread")).toMatchObject({ dst: "shuttle/shuttle.go:thread", call_state: "resolved", strategy: "name-based" });
       expect(call(rows, "shuttle/shuttle.go:Weave", "knot")).toMatchObject({ dst: null, call_state: "unresolved" });
     } finally {
       db.close();
@@ -234,7 +234,7 @@ describe.skipIf(!HAS_GO)("a package the helper cannot check at all", () => {
       expect(note).toContain(`go: ${TOOL} failed`);
       expect(note).toContain("could not check");
       expect(note).toContain(NAME_BASED_FALLBACK);
-      expect(call(calls(db, "b"), "shuttle/shuttle.go:Weave", "thread")).toMatchObject({ dst: "shuttle/shuttle.go:thread", call_state: "resolved", way: "built-in" });
+      expect(call(calls(db, "b"), "shuttle/shuttle.go:Weave", "thread")).toMatchObject({ dst: "shuttle/shuttle.go:thread", call_state: "resolved", strategy: "name-based" });
     } finally {
       db.close();
     }
@@ -250,7 +250,7 @@ describe.skipIf(!HAS_GO)("a package the helper cannot check at all", () => {
       expect(note).toContain(`go: ${TOOL} failed`);
       expect(note).toContain("could not check example.test/loom/shuttle");
       expect(note).toContain(NAME_BASED_FALLBACK);
-      expect(call(calls(db, "b"), "shuttle/shuttle.go:Weave", "knot")).toMatchObject({ dst: null, call_state: "unresolved", way: "built-in" });
+      expect(call(calls(db, "b"), "shuttle/shuttle.go:Weave", "knot")).toMatchObject({ dst: null, call_state: "unresolved", strategy: "name-based" });
     } finally {
       db.close();
     }

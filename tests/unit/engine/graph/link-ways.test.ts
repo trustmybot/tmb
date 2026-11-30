@@ -1,5 +1,5 @@
 // Two ways to make links (trustmybot/tmb#311). The language's tool (type-based resolution) is the default
-// (trustmybot/tmb#337); a repo whose `graph_links` setting is `language-tool`, set or by default,
+// (trustmybot/tmb#337); a repo whose `graph_resolution` setting is `language-tool`, set or by default,
 // has its TypeScript and JavaScript calls linked by the TypeScript compiler, which is asked and
 // never imitated:
 // - linked, to each node of the graph among the callee's declarations the language proves it can go to;
@@ -62,12 +62,12 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-type EdgeRow = { src: string; dst_name: string; line: number; kind: string; dst: string | null; resolution: string; call_state: string | null; way: string | null };
+type EdgeRow = { src: string; dst_name: string; line: number; kind: string; dst: string | null; resolution: string; call_state: string | null; strategy: string | null };
 
 function edges(db: Database, layer: string): EdgeRow[] {
   return db
     .query(
-      `SELECT s.path || ':' || s.qualified_name AS src, e.dst_name, e.line, e.kind, d.path || ':' || d.qualified_name AS dst, e.resolution, e.call_state, e.way
+      `SELECT s.path || ':' || s.qualified_name AS src, e.dst_name, e.line, e.kind, d.path || ':' || d.qualified_name AS dst, e.resolution, e.call_state, e.strategy
        FROM edges e JOIN symbols s ON s.id = e.src_id LEFT JOIN symbols d ON d.id = e.dst_id
        WHERE e.layer = ? ORDER BY s.path, e.line, e.dst_name, e.kind`,
     )
@@ -118,30 +118,30 @@ async function bothWays(files: Record<string, string>, untracked: Record<string,
   const sha = commit(files, untracked);
   const db = openGraphDb(project, null);
   await buildLayer(db, project, sha, "a", { force: true });
-  const b = await buildLayer(db, project, sha, "b", { force: true, strategy: "language-tool" });
+  const b = await buildLayer(db, project, sha, "b", { force: true, strategy: "type-based" });
   return { db, a: edges(db, "a"), b: edges(db, "b"), stats: b };
 }
 
 describe("type-based resolution, the TypeScript compiler", () => {
   test("links a call on a value whose class only its type says; name-based resolution do not", async () => {
     const { db, a, b } = await bothWays(CART, PADDER);
-    expect(call(b, "src/use.ts:checkout", "total")).toMatchObject({ dst: "src/cart.ts:Cart.total", resolution: "exact", call_state: "resolved", way: "language-tool" });
+    expect(call(b, "src/use.ts:checkout", "total")).toMatchObject({ dst: "src/cart.ts:Cart.total", resolution: "exact", call_state: "resolved", strategy: "type-based" });
     expect(call(a, "src/use.ts:checkout", "total").dst).not.toBe("src/cart.ts:Cart.total");
-    expect(call(b, "src/use.ts:checkout", "makeCart")).toMatchObject({ dst: "src/cart.ts:makeCart", call_state: "resolved", way: "language-tool" });
-    expect(call(b, "src/cart.ts:makeCart", "Cart")).toMatchObject({ dst: "src/cart.ts:Cart", call_state: "resolved", way: "language-tool" });
+    expect(call(b, "src/use.ts:checkout", "makeCart")).toMatchObject({ dst: "src/cart.ts:makeCart", call_state: "resolved", strategy: "type-based" });
+    expect(call(b, "src/cart.ts:makeCart", "Cart")).toMatchObject({ dst: "src/cart.ts:Cart", call_state: "resolved", strategy: "type-based" });
     db.close();
   });
 
   test("a call of the compiler's lib or of an installed package is outside", async () => {
     const { db, b } = await bothWays(CART, PADDER);
-    expect(call(b, "src/use.ts:decode", "parse")).toMatchObject({ dst: null, call_state: "external", way: "language-tool" });
-    expect(call(b, "src/use.ts:padded", "pad")).toMatchObject({ dst: null, call_state: "external", way: "language-tool" });
+    expect(call(b, "src/use.ts:decode", "parse")).toMatchObject({ dst: null, call_state: "external", strategy: "type-based" });
+    expect(call(b, "src/use.ts:padded", "pad")).toMatchObject({ dst: null, call_state: "external", strategy: "type-based" });
     db.close();
   });
 
   test("a call of a parameter is unresolved: the declaration is no node", async () => {
     const { db, b } = await bothWays(CART, PADDER);
-    expect(call(b, "src/use.ts:apply", "f")).toMatchObject({ dst: null, call_state: "unresolved", way: "language-tool" });
+    expect(call(b, "src/use.ts:apply", "f")).toMatchObject({ dst: null, call_state: "unresolved", strategy: "type-based" });
     db.close();
   });
 
@@ -149,7 +149,7 @@ describe("type-based resolution, the TypeScript compiler", () => {
     const { db, b } = await bothWays({
       "src/loose.js": ["export function run(thing) {", "  return thing.spin();", "}", "export function spin() {", "  return 1;", "}", ""].join("\n"),
     });
-    expect(call(b, "src/loose.js:run", "spin")).toMatchObject({ dst: null, call_state: "unresolved", way: "language-tool" });
+    expect(call(b, "src/loose.js:run", "spin")).toMatchObject({ dst: null, call_state: "unresolved", strategy: "type-based" });
     db.close();
   });
 
@@ -158,7 +158,7 @@ describe("type-based resolution, the TypeScript compiler", () => {
       "src/wrap.ts": ["export const wrap = (n: number) => {", "  return function wrap() {", "    return n;", "  };", "};", ""].join("\n"),
       "src/main.ts": ['import { wrap } from "./wrap";', "export function main() {", "  return wrap(1);", "}", ""].join("\n"),
     });
-    expect(call(b, "src/main.ts:main", "wrap")).toMatchObject({ dst: "src/wrap.ts:wrap", call_state: "resolved", way: "language-tool" });
+    expect(call(b, "src/main.ts:main", "wrap")).toMatchObject({ dst: "src/wrap.ts:wrap", call_state: "resolved", strategy: "type-based" });
     const target = db.query("SELECT d.start_line AS start FROM edges e JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id WHERE e.layer = 'b' AND s.path = 'src/main.ts' AND e.dst_name = 'wrap' AND e.call_state = 'resolved'").get();
     expect(target).toEqual({ start: 1 });
     db.close();
@@ -231,16 +231,16 @@ describe("type-based resolution, the TypeScript compiler", () => {
         "",
       ].join("\n"),
     });
-    for (const name of ["run", "go", "fail"]) expect(call(b, "src/top.ts:src/top.ts", name)).toMatchObject({ dst: null, call_state: "unresolved", way: "language-tool" });
+    for (const name of ["run", "go", "fail"]) expect(call(b, "src/top.ts:src/top.ts", name)).toMatchObject({ dst: null, call_state: "unresolved", strategy: "type-based" });
     db.close();
   });
 
   test("two calls of one name on one line, on values of two classes, each link to their own class's method", async () => {
     const { db, b } = await bothWays(APPLIANCES);
     const calls = b.filter((r) => r.src === "src/morning.ts:wake" && r.dst_name === "switchOn");
-    expect(calls.map((r) => ({ dst: r.dst, call_state: r.call_state, way: r.way })).sort(byDst)).toEqual([
-      { dst: "src/appliances.ts:Kettle.switchOn", call_state: "resolved", way: "language-tool" },
-      { dst: "src/appliances.ts:Lamp.switchOn", call_state: "resolved", way: "language-tool" },
+    expect(calls.map((r) => ({ dst: r.dst, call_state: r.call_state, strategy: r.strategy })).sort(byDst)).toEqual([
+      { dst: "src/appliances.ts:Kettle.switchOn", call_state: "resolved", strategy: "type-based" },
+      { dst: "src/appliances.ts:Lamp.switchOn", call_state: "resolved", strategy: "type-based" },
     ]);
     db.close();
   });
@@ -296,8 +296,8 @@ describe("type-based resolution, the TypeScript compiler", () => {
 
   test("each link records its way; references that are no call keep name-based resolution' links", async () => {
     const { db, a, b } = await bothWays(CART, PADDER);
-    expect(new Set(a.map((r) => r.way))).toEqual(new Set(["built-in"]));
-    for (const r of b) expect(r.way).toBe(r.call_state === null ? "built-in" : "language-tool");
+    expect(new Set(a.map((r) => r.strategy))).toEqual(new Set(["name-based"]));
+    for (const r of b) expect(r.strategy).toBe(r.call_state === null ? "name-based" : "type-based");
     expect(b.filter((r) => r.call_state === null)).toEqual(a.filter((r) => r.call_state === null));
     db.close();
   });
@@ -306,39 +306,39 @@ describe("type-based resolution, the TypeScript compiler", () => {
     const { db, a, b, stats } = await bothWays({ ...CART, "tools/run.sh": "go() {\n  wc -l\n}\nstart() {\n  go\n}\n" });
     const sh = (rows: EdgeRow[]) => rows.filter((r) => r.src.startsWith("tools/"));
     expect(sh(b)).toEqual(sh(a));
-    expect(stats.strategy).toBe("language-tool");
+    expect(stats.strategy).toBe("type-based");
     expect(stats.strategyNote).toContain("bash: no language tool");
-    expect(layerRow(db, "b")?.links_note).toBe(stats.strategyNote);
+    expect(layerRow(db, "b")?.strategy_note).toBe(stats.strategyNote);
     db.close();
   });
 });
 
 describe("the setting", () => {
-  test("built-in, set or not, changes nothing", async () => {
+  test("name-based, set or not, changes nothing", async () => {
     const sha = commit(CART, PADDER);
     const db = openGraphDb(project, null);
     await buildLayer(db, project, sha, "unset", { force: true });
-    const stats = await buildLayer(db, project, sha, "set", { force: true, strategy: "built-in" });
+    const stats = await buildLayer(db, project, sha, "set", { force: true, strategy: "name-based" });
     expect(edges(db, "set")).toEqual(edges(db, "unset"));
-    expect(stats).toMatchObject({ strategy: "built-in", strategyNote: null });
-    expect(layerRow(db, "set")).toMatchObject({ links: "built-in", links_note: null });
+    expect(stats).toMatchObject({ strategy: "name-based", strategyNote: null });
+    expect(layerRow(db, "set")).toMatchObject({ strategy: "name-based", strategy_note: null });
     db.close();
   });
 
-  test("graph_links takes built-in or language-tool, for the workspace and for one repo", () => {
-    expect(validateSetting("graph_links", "language-tool")).toBe("language-tool");
-    expect(validateSetting("graph_links", "built-in")).toBe("built-in");
-    expect(() => validateSetting("graph_links", "B")).toThrow("graph links must be built-in or language-tool");
-    expect(validateSetting("repos", { web: { base_branch: "main", graph_links: "language-tool" } })).toEqual({ web: { base_branch: "main", graph_links: "language-tool" } });
-    expect(() => validateSetting("repos", { web: { base_branch: "main", graph_links: "A" } })).toThrow("graph links must be");
+  test("graph_resolution takes name-based or type-based, for the workspace and for one repo", () => {
+    expect(validateSetting("graph_resolution", "type-based")).toBe("type-based");
+    expect(validateSetting("graph_resolution", "name-based")).toBe("name-based");
+    expect(() => validateSetting("graph_resolution", "B")).toThrow("graph resolution must be name-based or type-based");
+    expect(validateSetting("repos", { web: { base_branch: "main", graph_resolution: "type-based" } })).toEqual({ web: { base_branch: "main", graph_resolution: "type-based" } });
+    expect(() => validateSetting("repos", { web: { base_branch: "main", graph_resolution: "A" } })).toThrow("graph resolution must be");
   });
 
   // The default itself, with nothing set, is in "the default way" below (trustmybot/tmb#337).
-  test("a repo's own graph_links wins over the workspace's, which wins over the default", () => {
-    const none = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_links: null, repos: null, issue_sync: null, role_models: null } as const;
-    expect(resolutionStrategyOf({ ...none, graph_links: "language-tool" }, "web")).toBe("language-tool");
-    expect(resolutionStrategyOf({ ...none, graph_links: "language-tool", repos: { web: { base_branch: "main", graph_links: "built-in" } }, issue_sync: null }, "web")).toBe("built-in");
-    expect(resolutionStrategyOf({ ...none, repos: { web: { base_branch: "main", graph_links: "language-tool" } } }, "web")).toBe("language-tool");
+  test("a repo's own graph_resolution wins over the workspace's, which wins over the default", () => {
+    const none = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null } as const;
+    expect(resolutionStrategyOf({ ...none, graph_resolution: "type-based" }, "web")).toBe("type-based");
+    expect(resolutionStrategyOf({ ...none, graph_resolution: "type-based", repos: { web: { base_branch: "main", graph_resolution: "name-based" } }, issue_sync: null }, "web")).toBe("name-based");
+    expect(resolutionStrategyOf({ ...none, repos: { web: { base_branch: "main", graph_resolution: "type-based" } } }, "web")).toBe("type-based");
   });
 });
 
@@ -348,12 +348,12 @@ describe("the compiler tmb uses", () => {
   // packages are still read from its working tree; without them a package call is unresolved, never
   // guessed to be outside. Each repo here is indexed the way the program indexes it, with no
   // compiler passed in.
-  async function indexed(setting: "built-in" | "language-tool" | null) {
+  async function indexed(setting: "name-based" | "type-based" | null) {
     const opened = openProjectStore(project, { create: true });
     if (!opened.ok) throw opened.error;
     store = opened.store;
     writeSetting(store, HUMAN, "base_branch", "main");
-    if (setting !== null) writeSetting(store, HUMAN, "graph_links", setting);
+    if (setting !== null) writeSetting(store, HUMAN, "graph_resolution", setting);
     await indexProject(project, store, { rebuild: false });
     const view = await openView(project, store);
     return view;
@@ -384,29 +384,29 @@ describe("the compiler tmb uses", () => {
 
   test("with no installed packages and no compiler in the repo, tmb's copy of the compiler makes the edges", async () => {
     commit(SHOP);
-    const view = await indexed("language-tool");
-    expect(view.freshness.resolution).toEqual({ strategy: "language-tool", note: null });
+    const view = await indexed("type-based");
+    expect(view.freshness.resolution).toEqual({ strategy: "type-based", note: null });
     const rows = edges(view.db, view.layer);
-    expect(call(rows, "lib/till.ts:ring", "weigh")).toMatchObject({ dst: "lib/basket.ts:Basket.weigh", call_state: "resolved", way: "language-tool" });
-    expect(call(rows, "lib/till.ts:ring", "fill")).toMatchObject({ dst: "lib/basket.ts:fill", call_state: "resolved", way: "language-tool" });
+    expect(call(rows, "lib/till.ts:ring", "weigh")).toMatchObject({ dst: "lib/basket.ts:Basket.weigh", call_state: "resolved", strategy: "type-based" });
+    expect(call(rows, "lib/till.ts:ring", "fill")).toMatchObject({ dst: "lib/basket.ts:fill", call_state: "resolved", strategy: "type-based" });
     // The language's built-ins come with tmb's copy of the compiler.
-    expect(call(rows, "lib/till.ts:stamp", "toISOString")).toMatchObject({ dst: null, call_state: "external", way: "language-tool" });
+    expect(call(rows, "lib/till.ts:stamp", "toISOString")).toMatchObject({ dst: null, call_state: "external", strategy: "type-based" });
     view.db.close();
   });
 
   test("name-based resolution cannot link that call", async () => {
     commit(SHOP);
-    const view = await indexed("built-in");
+    const view = await indexed("name-based");
     expect(call(edges(view.db, view.layer), "lib/till.ts:ring", "weigh").dst).not.toBe("lib/basket.ts:Basket.weigh");
     view.db.close();
   });
 
   test("without the repo's installed packages, a package call is unresolved, never guessed to be outside", async () => {
     commit(SHOP);
-    const view = await indexed("language-tool");
+    const view = await indexed("type-based");
     const rows = edges(view.db, view.layer);
-    expect(call(rows, "lib/till.ts:rounded", "round")).toMatchObject({ dst: null, call_state: "unresolved", way: "language-tool" });
-    expect(call(rows, "lib/till.ts:priced", "format")).toMatchObject({ dst: null, call_state: "unresolved", way: "language-tool" });
+    expect(call(rows, "lib/till.ts:rounded", "round")).toMatchObject({ dst: null, call_state: "unresolved", strategy: "type-based" });
+    expect(call(rows, "lib/till.ts:priced", "format")).toMatchObject({ dst: null, call_state: "unresolved", strategy: "type-based" });
     view.db.close();
   });
 
@@ -415,8 +415,8 @@ describe("the compiler tmb uses", () => {
       "node_modules/rounding/package.json": JSON.stringify({ name: "rounding", version: "1.0.0", types: "index.d.ts" }),
       "node_modules/rounding/index.d.ts": "export declare function round(n: number): number;\n",
     });
-    const view = await indexed("language-tool");
-    expect(call(edges(view.db, view.layer), "lib/till.ts:rounded", "round")).toMatchObject({ dst: null, call_state: "external", way: "language-tool" });
+    const view = await indexed("type-based");
+    expect(call(edges(view.db, view.layer), "lib/till.ts:rounded", "round")).toMatchObject({ dst: null, call_state: "external", strategy: "type-based" });
     view.db.close();
   });
 
@@ -427,11 +427,11 @@ describe("the compiler tmb uses", () => {
       "node_modules/typescript/index.js": "module.exports = { version: '5.0.0', createProgram() { throw new Error('the repo\\'s own compiler was used'); } };\n",
       "node_modules/typescript/lib/lib.es5.d.ts": "declare var NotTheLibrary: number;\n",
     });
-    const view = await indexed("language-tool");
-    expect(view.freshness.resolution).toEqual({ strategy: "language-tool", note: null });
+    const view = await indexed("type-based");
+    expect(view.freshness.resolution).toEqual({ strategy: "type-based", note: null });
     const rows = edges(view.db, view.layer);
-    expect(call(rows, "lib/till.ts:ring", "weigh")).toMatchObject({ dst: "lib/basket.ts:Basket.weigh", call_state: "resolved", way: "language-tool" });
-    expect(call(rows, "lib/till.ts:stamp", "toISOString")).toMatchObject({ dst: null, call_state: "external", way: "language-tool" });
+    expect(call(rows, "lib/till.ts:ring", "weigh")).toMatchObject({ dst: "lib/basket.ts:Basket.weigh", call_state: "resolved", strategy: "type-based" });
+    expect(call(rows, "lib/till.ts:stamp", "toISOString")).toMatchObject({ dst: null, call_state: "external", strategy: "type-based" });
     view.db.close();
   });
 
@@ -442,31 +442,31 @@ describe("the compiler tmb uses", () => {
     // The repo's own typescript is the package at tmb's pin, installed where the repo installs packages.
     mkdirSync(path.join(project, "node_modules"), { recursive: true });
     symlinkSync(path.dirname(require.resolve("typescript5/package.json")), path.join(project, "node_modules", "typescript"), "dir");
-    const view = await indexed("language-tool");
-    expect(call(edges(view.db, view.layer), "lib/parse.ts:parse", "createSourceFile")).toMatchObject({ dst: null, call_state: "external", way: "language-tool" });
+    const view = await indexed("type-based");
+    expect(call(edges(view.db, view.layer), "lib/parse.ts:parse", "createSourceFile")).toMatchObject({ dst: null, call_state: "external", strategy: "type-based" });
     view.db.close();
   });
 
   test("changing the setting rebuilds the layer the new way", async () => {
     commit(CART, PADDER);
-    const first = await indexed("built-in");
-    expect(first.freshness.resolution).toEqual({ strategy: "built-in", note: null });
+    const first = await indexed("name-based");
+    expect(first.freshness.resolution).toEqual({ strategy: "name-based", note: null });
     first.db.close();
-    writeSetting(store!, HUMAN, "graph_links", "language-tool");
+    writeSetting(store!, HUMAN, "graph_resolution", "type-based");
     const second = await openView(project, store!);
-    expect(layerRow(second.db, BASE_LAYER)?.links).toBe("language-tool");
-    expect(call(edges(second.db, second.layer), "src/use.ts:checkout", "total").way).toBe("language-tool");
+    expect(layerRow(second.db, BASE_LAYER)?.strategy).toBe("type-based");
+    expect(call(edges(second.db, second.layer), "src/use.ts:checkout", "total").strategy).toBe("type-based");
     second.db.close();
   });
 });
 
 // The language's tool is the default (CODE_GRAPH.md, "Name-based and type-based resolution"; CONFIG.md,
-// graph_links): with nothing set, a language that has a tool has its calls linked by it, and a
+// graph_resolution): with nothing set, a language that has a tool has its calls linked by it, and a
 // language with none is built by name-based resolution, which the layer's note says. A workspace or a
 // repo that sets built-in keeps it, and the repo's own setting wins. A layer built by the built-in
 // rules before this default is rebuilt by the tool, as any change of way is.
 describe("the default way", () => {
-  const NONE = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_links: null, repos: null, issue_sync: null, role_models: null } as const;
+  const NONE = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null } as const;
 
   function opened(dir: string): Store {
     const result = openProjectStore(dir, { create: true });
@@ -476,17 +476,17 @@ describe("the default way", () => {
   }
 
   test("with nothing set, the way is the language's tool, for the project folder and for a repo", () => {
-    expect(resolutionStrategyOf(NONE, null)).toBe("language-tool");
-    expect(resolutionStrategyOf(NONE, "web")).toBe("language-tool");
-    expect(resolutionStrategyOf({ ...NONE, repos: { web: { base_branch: "main" } } }, "web")).toBe("language-tool");
+    expect(resolutionStrategyOf(NONE, null)).toBe("type-based");
+    expect(resolutionStrategyOf(NONE, "web")).toBe("type-based");
+    expect(resolutionStrategyOf({ ...NONE, repos: { web: { base_branch: "main" } } }, "web")).toBe("type-based");
   });
 
   test("built-in set for the workspace or for one repo is kept, and the repo's own wins", () => {
-    expect(resolutionStrategyOf({ ...NONE, graph_links: "built-in" }, null)).toBe("built-in");
-    expect(resolutionStrategyOf({ ...NONE, graph_links: "built-in" }, "web")).toBe("built-in");
-    expect(resolutionStrategyOf({ ...NONE, repos: { web: { base_branch: "main", graph_links: "built-in" } }, issue_sync: null }, "web")).toBe("built-in");
-    expect(resolutionStrategyOf({ ...NONE, graph_links: "built-in", repos: { web: { base_branch: "main", graph_links: "language-tool" } } }, "web")).toBe("language-tool");
-    expect(resolutionStrategyOf({ ...NONE, graph_links: "language-tool", repos: { web: { base_branch: "main", graph_links: "built-in" } }, issue_sync: null }, "web")).toBe("built-in");
+    expect(resolutionStrategyOf({ ...NONE, graph_resolution: "name-based" }, null)).toBe("name-based");
+    expect(resolutionStrategyOf({ ...NONE, graph_resolution: "name-based" }, "web")).toBe("name-based");
+    expect(resolutionStrategyOf({ ...NONE, repos: { web: { base_branch: "main", graph_resolution: "name-based" } }, issue_sync: null }, "web")).toBe("name-based");
+    expect(resolutionStrategyOf({ ...NONE, graph_resolution: "name-based", repos: { web: { base_branch: "main", graph_resolution: "type-based" } } }, "web")).toBe("type-based");
+    expect(resolutionStrategyOf({ ...NONE, graph_resolution: "type-based", repos: { web: { base_branch: "main", graph_resolution: "name-based" } }, issue_sync: null }, "web")).toBe("name-based");
   });
 
   test("a repo indexed with nothing set has its calls linked by the language's tool", async () => {
@@ -495,9 +495,9 @@ describe("the default way", () => {
     writeSetting(s, HUMAN, "base_branch", "main");
     await indexProject(project, s, { rebuild: false });
     const view = await openView(project, s);
-    expect(view.freshness.resolution).toEqual({ strategy: "language-tool", note: null });
-    expect(layerRow(view.db, BASE_LAYER)?.links).toBe("language-tool");
-    expect(call(edges(view.db, view.layer), "src/use.ts:checkout", "total")).toMatchObject({ dst: "src/cart.ts:Cart.total", call_state: "resolved", way: "language-tool" });
+    expect(view.freshness.resolution).toEqual({ strategy: "type-based", note: null });
+    expect(layerRow(view.db, BASE_LAYER)?.strategy).toBe("type-based");
+    expect(call(edges(view.db, view.layer), "src/use.ts:checkout", "total")).toMatchObject({ dst: "src/cart.ts:Cart.total", call_state: "resolved", strategy: "type-based" });
     view.db.close();
   });
 
@@ -505,10 +505,10 @@ describe("the default way", () => {
     commit(CART, PADDER);
     const s = opened(project);
     writeSetting(s, HUMAN, "base_branch", "main");
-    writeSetting(s, HUMAN, "graph_links", "built-in");
+    writeSetting(s, HUMAN, "graph_resolution", "name-based");
     const view = await openView(project, s);
-    expect(view.freshness.resolution).toEqual({ strategy: "built-in", note: null });
-    expect(new Set(edges(view.db, view.layer).map((r) => r.way))).toEqual(new Set(["built-in"]));
+    expect(view.freshness.resolution).toEqual({ strategy: "name-based", note: null });
+    expect(new Set(edges(view.db, view.layer).map((r) => r.strategy))).toEqual(new Set(["name-based"]));
     view.db.close();
   });
 
@@ -524,10 +524,10 @@ describe("the default way", () => {
     git(web, "add", "-A");
     git(web, "commit", "-q", "-m", "first");
     const s = opened(project);
-    writeSetting(s, HUMAN, "repos", { web: { base_branch: "main", graph_links: "built-in" } });
+    writeSetting(s, HUMAN, "repos", { web: { base_branch: "main", graph_resolution: "name-based" } });
     const view = await openView(project, s, { repo: "web" });
-    expect(view.freshness.resolution).toEqual({ strategy: "built-in", note: null });
-    expect(new Set(edges(view.db, view.layer).map((r) => r.way))).toEqual(new Set(["built-in"]));
+    expect(view.freshness.resolution).toEqual({ strategy: "name-based", note: null });
+    expect(new Set(edges(view.db, view.layer).map((r) => r.strategy))).toEqual(new Set(["name-based"]));
     view.db.close();
   });
 
@@ -539,14 +539,14 @@ describe("the default way", () => {
     const s = opened(project);
     writeSetting(s, HUMAN, "base_branch", "main");
     const view = await openView(project, s);
-    expect(view.freshness.resolution.strategy).toBe("language-tool");
+    expect(view.freshness.resolution.strategy).toBe("type-based");
     expect(view.freshness.resolution.note).toContain("bash: no language tool");
-    expect(layerRow(view.db, BASE_LAYER)?.links_note).toBe(view.freshness.resolution.note);
+    expect(layerRow(view.db, BASE_LAYER)?.strategy_note).toBe(view.freshness.resolution.note);
     const rows = edges(view.db, view.layer);
-    expect(call(rows, "src/use.ts:checkout", "total")).toMatchObject({ dst: "src/cart.ts:Cart.total", way: "language-tool" });
+    expect(call(rows, "src/use.ts:checkout", "total")).toMatchObject({ dst: "src/cart.ts:Cart.total", strategy: "type-based" });
     const bash = rows.filter((r) => r.src.startsWith("scripts/"));
-    expect(bash.find((r) => r.src === "scripts/deploy.sh:deploy" && r.dst_name === "greet")).toMatchObject({ dst: "scripts/deploy.sh:greet", way: "built-in" });
-    expect(bash.every((r) => r.way === "built-in")).toBe(true);
+    expect(bash.find((r) => r.src === "scripts/deploy.sh:deploy" && r.dst_name === "greet")).toMatchObject({ dst: "scripts/deploy.sh:greet", strategy: "name-based" });
+    expect(bash.every((r) => r.strategy === "name-based")).toBe(true);
     view.db.close();
   });
 
@@ -554,13 +554,13 @@ describe("the default way", () => {
     const sha = commit(CART, PADDER);
     // The layer as an older tmb left it: built by name-based resolution, the default then, at this very commit.
     const db = openGraphDb(project, null);
-    await buildLayer(db, project, sha, BASE_LAYER, { force: true, strategy: "built-in" });
+    await buildLayer(db, project, sha, BASE_LAYER, { force: true, strategy: "name-based" });
     db.close();
     const s = opened(project);
     writeSetting(s, HUMAN, "base_branch", "main");
     const view = await openView(project, s);
-    expect(layerRow(view.db, BASE_LAYER)?.links).toBe("language-tool");
-    expect(call(edges(view.db, view.layer), "src/use.ts:checkout", "total")).toMatchObject({ dst: "src/cart.ts:Cart.total", way: "language-tool" });
+    expect(layerRow(view.db, BASE_LAYER)?.strategy).toBe("type-based");
+    expect(call(edges(view.db, view.layer), "src/use.ts:checkout", "total")).toMatchObject({ dst: "src/cart.ts:Cart.total", strategy: "type-based" });
     view.db.close();
   });
 
@@ -574,7 +574,7 @@ describe("the default way", () => {
     old.run("PRAGMA user_version = 6");
     old.close();
     const db = openGraphDb(project, null);
-    expect(layerRow(db, "base")?.links).toBe("built-in");
+    expect(layerRow(db, "base")?.strategy).toBe("name-based");
     db.close();
   });
 });
@@ -621,8 +621,8 @@ describe("the graph's store", () => {
     old.close();
     const db = openGraphDb(project, null);
     expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: GRAPH_SCHEMA_VERSION });
-    expect(db.query("SELECT name FROM pragma_table_info('edges') WHERE name = 'way'").get()).toEqual({ name: "way" });
-    expect(layerRow(db, "base")).toMatchObject({ links: "built-in", links_note: null });
+    expect(db.query("SELECT name FROM pragma_table_info('edges') WHERE name = 'strategy'").get()).toEqual({ name: "strategy" });
+    expect(layerRow(db, "base")).toMatchObject({ strategy: "name-based", strategy_note: null });
     db.close();
   });
 });

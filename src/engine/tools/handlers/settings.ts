@@ -12,6 +12,7 @@ import {
   chooseReviewMode,
   ISSUE_SYNC_MODES,
   readSettings,
+  renamedHint,
   type RepoPolicies,
   reviewModeChanges,
   reviewModeOf,
@@ -98,10 +99,10 @@ export const settingsSetSchema: InputSchema = {
         "The folders, as paths inside the repo, that every task worktree links from the main folder instead of installing them: the repo's dependency folders, named from its own toolchain. Replaces the list; an empty list means none.",
       items: { type: "string", pattern: NOT_BLANK },
     },
-    graph_links: {
+    graph_resolution: {
       type: "string",
       description:
-        "Which way makes the code graph's links: language-tool, the language's own tool (the default; tmb carries the TypeScript compiler), or built-in, tmb's own rules. A language with no tool uses built-in, and the graph's answer says so. In a workspace, the workspace's; a repo's own in repos.",
+        "How the code graph resolves its links: type-based, by the language's own compiler or indexer (the default; tmb carries the TypeScript compiler), or name-based, by tmb's own rules. A language with no compiler or indexer is resolved name-based, and the graph's answer says so. In a workspace, the workspace's; a repo's own in repos.",
       enum: RESOLUTION_STRATEGIES,
     },
     issue_sync: {
@@ -126,7 +127,7 @@ export const settingsSetSchema: InputSchema = {
       type: "object",
       description:
         "Only in a workspace of several repos: each named repo's policy, replacing that repo's; repos not named keep theirs. " +
-        "base_branch is the branch its pull requests merge into, checks the commands its tasks run before they close, shared_folders the folders its task worktrees link from its main folder, review_mode its own review mode when the Human chose one, graph_links its own way to make the code graph's links, exempt true for a repo tmb does no work in.",
+        "base_branch is the branch its pull requests merge into, checks the commands its tasks run before they close, shared_folders the folders its task worktrees link from its main folder, review_mode its own review mode when the Human chose one, graph_resolution how its code graph resolves its links, exempt true for a repo tmb does no work in.",
       additionalProperties: {
         type: "object",
         properties: {
@@ -140,7 +141,7 @@ export const settingsSetSchema: InputSchema = {
               `${WORKSPACE_REVIEW_MODE} takes the repo's own mode away, so it follows the workspace's review_mode. Left out, the repo keeps the mode it has.`,
             enum: [...AVAILABLE_REVIEW_MODES, WORKSPACE_REVIEW_MODE],
           },
-          graph_links: { type: "string", description: "The repo's own way to make the code graph's links; left out, it follows the workspace's graph_links.", enum: RESOLUTION_STRATEGIES },
+          graph_resolution: { type: "string", description: "How the repo's code graph resolves its links; left out, it follows the workspace's graph_resolution.", enum: RESOLUTION_STRATEGIES },
           exempt: { type: "boolean" },
         },
         required: [],
@@ -152,8 +153,8 @@ export const settingsSetSchema: InputSchema = {
   additionalProperties: false,
 };
 
-type SetName = ProjectSetting | "shared_folders" | "graph_links" | "repos" | "issue_sync" | "role_models";
-const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_links", "repos", "issue_sync", "role_models"];
+type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "issue_sync" | "role_models";
+const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models"];
 
 export type SettingsSetResult = SettingsView & { changed: SetName[] };
 
@@ -226,6 +227,10 @@ export class SettingsService {
   }
 
   set(input: unknown): SettingsSetResult {
+    if (typeof input === "object" && input !== null && !Array.isArray(input)) {
+      const hint = renamedHint(Object.keys(input));
+      if (hint !== "") throw new HandlerError("invalid_input", `settings_set does not take graph_links${hint}`);
+    }
     const values = validateInput<Partial<Record<SetName, unknown>>>("settings_set", settingsSetSchema, input);
     const named = SET_NAMES.filter((name) => values[name] !== undefined);
     if (named.length === 0) throw new HandlerError("invalid_input", `settings_set needs at least one of ${SET_NAMES.join(", ")}`);

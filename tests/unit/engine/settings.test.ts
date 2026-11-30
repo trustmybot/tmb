@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { issueSyncOf, issueSyncOn, readSettings, SettingError, settingLines, validateSetting, writeSetting } from "../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../src/engine/record/index.ts";
+import { HandlerError, settingsSet } from "../../../src/engine/tools/handlers/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -28,7 +29,7 @@ afterEach(() => {
 
 describe("settings in the record", () => {
   test("start unset", () => {
-    expect(readSettings(store)).toEqual({ host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_links: null, repos: null, issue_sync: null, role_models: null });
+    expect(readSettings(store)).toEqual({ host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null });
   });
 
   test("each set is one setting change by the actor, and the current value is the newest", () => {
@@ -36,7 +37,7 @@ describe("settings in the record", () => {
     expect(writeSetting(store, HUMAN, "checks", ["bun run lint", "bun test"])).toBe(true);
     expect(writeSetting(store, HUMAN, "base_branch", "develop")).toBe(true);
 
-    expect(readSettings(store)).toEqual({ host: null, host_roles: null, base_branch: "develop", review_mode: null, checks: ["bun run lint", "bun test"], shared_folders: null, graph_links: null, repos: null, issue_sync: null, role_models: null });
+    expect(readSettings(store)).toEqual({ host: null, host_roles: null, base_branch: "develop", review_mode: null, checks: ["bun run lint", "bun test"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null });
     const audit = store.listSettingChanges();
     expect(audit).toHaveLength(3);
     expect(audit.every((entry) => entry.createdBy.kind === "human")).toBe(true);
@@ -140,28 +141,28 @@ describe("validation", () => {
 
 describe("settingLines", () => {
   test("shows one line per setting, quoting each check and naming what is unset", () => {
-    expect(settingLines({ host: "host-a", host_roles: { "host-a": "planner", "host-b": "reviewer" }, base_branch: "main", review_mode: "agile", checks: ["bun run lint", "go test ./..."], shared_folders: null, graph_links: null, repos: null, issue_sync: null, role_models: null })).toEqual([
+    expect(settingLines({ host: "host-a", host_roles: { "host-a": "planner", "host-b": "reviewer" }, base_branch: "main", review_mode: "agile", checks: ["bun run lint", "go test ./..."], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null })).toEqual([
       "host: host-a",
       "host roles: host-a planner, host-b reviewer",
       "base branch: main",
       "review mode: agile",
       'checks: "bun run lint", "go test ./..."',
       "shared folders: (not set)",
-      "graph links: (not set)",
+      "graph resolution: (not set)",
       "issue sync: open (not set)",
       "role models: each role on its own default (not set)",
     ]);
-    const none = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_links: null, repos: null, issue_sync: null } as const;
+    const none = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null } as const;
     expect(settingLines({ ...none, role_models: { worker: { model: "m", effort: "e" }, reviewer: { model: "n" } } }).at(-1)).toBe("role models: worker m:e, reviewer n");
     expect(settingLines({ ...none, role_models: {} }).at(-1)).toBe("role models: each role on its own default");
-    expect(settingLines({ host: null, host_roles: null, base_branch: null, review_mode: null, checks: [], shared_folders: null, graph_links: null, repos: null, issue_sync: null, role_models: null })).toEqual([
+    expect(settingLines({ host: null, host_roles: null, base_branch: null, review_mode: null, checks: [], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null })).toEqual([
       "host: (not set)",
       "host roles: (not set)",
       "base branch: (not set)",
       "review mode: (not set)",
       "checks: (none)",
       "shared folders: (not set)",
-      "graph links: (not set)",
+      "graph resolution: (not set)",
       "issue sync: open (not set)",
       "role models: each role on its own default (not set)",
     ]);
@@ -188,7 +189,7 @@ describe("issue sync", () => {
   });
 });
 
-const NO_SETTINGS_FOR_SYNC = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_links: null, repos: null, issue_sync: null, role_models: null } as const;
+const NO_SETTINGS_FOR_SYNC = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null } as const;
 
 describe("shared folders (trustmybot/tmb#286)", () => {
   test("are folders inside the repo, cleaned and named once", () => {
@@ -204,5 +205,61 @@ describe("shared folders (trustmybot/tmb#286)", () => {
 
   test("a repo's policy takes them", () => {
     expect(validateSetting("repos", { web: { base_branch: "main", shared_folders: ["node_modules"] } })).toEqual({ web: { base_branch: "main", shared_folders: ["node_modules"] } });
+  });
+});
+
+// The resolution strategy's setting was stored as graph_links, with the values built-in and
+// language-tool, before the industry's terms. A record written then keeps working.
+describe("graph resolution under its old name", () => {
+  const PLANNER: Actor = { kind: "agent", role: "planner", host: "test" };
+
+  test("a record holding graph_links: built-in reads as graph_resolution: name-based, and the next save writes the new names", () => {
+    store.recordSettingChange(HUMAN, { key: "graph_links", oldValue: null, newValue: '"built-in"' });
+    expect(readSettings(store).graph_resolution).toBe("name-based");
+    expect(settingLines(readSettings(store))).toContain("graph resolution: name-based");
+
+    expect(writeSetting(store, HUMAN, "graph_resolution", readSettings(store).graph_resolution)).toBe(true);
+    const newest = store.listSettingChanges().at(-1)!;
+    expect(newest.key).toBe("graph_resolution");
+    expect(newest.newValue).toBe('"name-based"');
+    expect(readSettings(store).graph_resolution).toBe("name-based");
+  });
+
+  test("language-tool reads as type-based, and a graph_resolution set later wins over the old row", () => {
+    store.recordSettingChange(HUMAN, { key: "graph_links", oldValue: null, newValue: '"language-tool"' });
+    expect(readSettings(store).graph_resolution).toBe("type-based");
+    writeSetting(store, HUMAN, "graph_resolution", "name-based");
+    expect(readSettings(store).graph_resolution).toBe("name-based");
+  });
+
+  test("a repo's policy holding graph_links reads as graph_resolution, and the next save of repos writes the new names", () => {
+    store.recordSettingChange(HUMAN, { key: "repos", oldValue: null, newValue: JSON.stringify({ web: { base_branch: "main", graph_links: "language-tool" }, api: { base_branch: "main" } }) });
+    const repos = readSettings(store).repos!;
+    expect(repos).toEqual({ web: { base_branch: "main", graph_resolution: "type-based" }, api: { base_branch: "main" } });
+
+    expect(writeSetting(store, HUMAN, "repos", repos)).toBe(true);
+    const stored = store.listSettingChanges().at(-1)!.newValue!;
+    expect(stored).not.toContain("graph_links");
+    expect(JSON.parse(stored)).toEqual({ api: { base_branch: "main" }, web: { base_branch: "main", graph_resolution: "type-based" } });
+  });
+
+  test("the old values and the old key are refused as new input, naming the new ones", () => {
+    expect(validateSetting("graph_resolution", "name-based")).toBe("name-based");
+    expect(() => validateSetting("graph_resolution", "built-in")).toThrow("graph resolution must be name-based or type-based");
+    expect(() => validateSetting("repos", { web: { base_branch: "main", graph_links: "built-in" } })).toThrow("graph_links is now graph_resolution");
+  });
+
+  test("settings_set with graph_links is refused, and the refusal names graph_resolution", () => {
+    let refused: unknown;
+    try {
+      settingsSet(store, PLANNER, { graph_links: "built-in" }, { projectDir: dir });
+    } catch (error) {
+      refused = error;
+    }
+    expect(refused).toBeInstanceOf(HandlerError);
+    expect((refused as HandlerError).code).toBe("invalid_input");
+    expect((refused as HandlerError).message).toContain("graph_resolution");
+    expect(store.listSettingChanges()).toEqual([]);
+    expect(settingsSet(store, PLANNER, { graph_resolution: "name-based" }, { projectDir: dir }).changed).toEqual(["graph_resolution"]);
   });
 });

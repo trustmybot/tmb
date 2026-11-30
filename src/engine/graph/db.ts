@@ -9,10 +9,10 @@ import path from "node:path";
 import { newId, PROJECT_DIR_NAME } from "../platform/index.ts";
 import { NODE_LABELS, type NodeLabel } from "./languages/contract.ts";
 import { CALL_STATES, type CallState } from "./resolve.ts";
-import { NAME_BASED, RESOLUTION_STRATEGIES } from "./strategies.ts";
+import { NAME_BASED, RESOLUTION_STRATEGIES, type ResolutionStrategy } from "./strategies.ts";
 
 export const GRAPH_FILE_NAME = "graph.db";
-export const GRAPH_SCHEMA_VERSION = 14;
+export const GRAPH_SCHEMA_VERSION = 15;
 const BUSY_TIMEOUT_MS = 30_000;
 
 export const BASE_LAYER = "base";
@@ -24,7 +24,7 @@ export const taskLayer = (taskId: string): string => `task:${taskId}`;
 /** One layer per feature branch that is neither merged nor closed, at the branch's tip (trustmybot/tmb#182). */
 export const featureLayer = (featureId: string): string => `feature:${featureId}`;
 
-/** The resolution strategies, as SQL values: an edge's provenance, stored in its column `way`. */
+/** The resolution strategies, as SQL values: an edge's provenance, stored in its column `strategy`. */
 const STRATEGIES_SQL = RESOLUTION_STRATEGIES.map((w) => `'${w}'`).join(", ");
 
 /** The states of a call (CallState in resolve.ts), as SQL values. */
@@ -49,14 +49,15 @@ CREATE TABLE IF NOT EXISTS edges (
   pos        INTEGER,
   hint       TEXT,
   call_state TEXT CHECK (call_state IN (${CALL_STATES_SQL})),
-  way        TEXT CHECK (way IN (${STRATEGIES_SQL}))
+  strategy   TEXT CHECK (strategy IN (${STRATEGIES_SQL}))
 );
 CREATE INDEX IF NOT EXISTS edges_src ON edges(src_id);
 CREATE INDEX IF NOT EXISTS edges_dst ON edges(dst_id);
 CREATE INDEX IF NOT EXISTS edges_name ON edges(layer, dst_name);
 `;
 
-const SCHEMA = `
+/** The layers table: one row per layer, with the strategy it was asked to be built by and why a language fell back to name-based resolution. */
+const LAYERS_TABLE = `
 CREATE TABLE IF NOT EXISTS layers (
   layer      TEXT PRIMARY KEY,
   commit_sha TEXT NOT NULL,
@@ -70,10 +71,14 @@ CREATE TABLE IF NOT EXISTS layers (
   functions  INTEGER NOT NULL DEFAULT 0,
   not_parsed INTEGER NOT NULL DEFAULT 0,
   not_read   TEXT NOT NULL DEFAULT '{}',
-  links      TEXT NOT NULL DEFAULT '${NAME_BASED}',
-  links_note TEXT,
+  strategy   TEXT NOT NULL DEFAULT '${NAME_BASED}',
+  strategy_note TEXT,
   built_with TEXT
 );
+`;
+
+const SCHEMA = `
+${LAYERS_TABLE}
 CREATE TABLE IF NOT EXISTS dirs (
   layer          TEXT NOT NULL,
   path           TEXT NOT NULL,
@@ -216,6 +221,35 @@ const SCHEMA_11_TO_12 = [
 ];
 
 /**
+ * Schema 15 renames the resolution strategy's stored names to the industry's terms: the edges'
+ * column `way` becomes `strategy`, the layers' `links` and `links_note` become `strategy` and
+ * `strategy_note`, and the values 'built-in' and 'language-tool' become 'name-based' and
+ * 'type-based'. SQLite cannot change a CHECK constraint or a default in place, so both tables are
+ * made again and their rows copied over, each strategy rewritten.
+ */
+const STRATEGIES_BEFORE_SCHEMA_15: Readonly<Record<string, ResolutionStrategy>> = { "built-in": "name-based", "language-tool": "type-based" };
+const STRATEGIES_SQL_BEFORE_15 = Object.keys(STRATEGIES_BEFORE_SCHEMA_15).map((w) => `'${w}'`).join(", ");
+const strategyBefore15 = (column: string): string =>
+  `CASE ${column} ${Object.entries(STRATEGIES_BEFORE_SCHEMA_15).map(([before, now]) => `WHEN '${before}' THEN '${now}'`).join(" ")} ELSE ${column} END`;
+const SCHEMA_14_TO_15_EDGES = [
+  "DROP INDEX IF EXISTS edges_src",
+  "DROP INDEX IF EXISTS edges_dst",
+  "DROP INDEX IF EXISTS edges_name",
+  "ALTER TABLE edges RENAME TO edges_before_15",
+  EDGES_TABLE,
+  `INSERT INTO edges (layer, src_id, dst_id, dst_name, kind, resolution, line, pos, hint, call_state, strategy)
+     SELECT layer, src_id, dst_id, dst_name, kind, resolution, line, pos, hint, call_state, ${strategyBefore15("way")} FROM edges_before_15`,
+  "DROP TABLE edges_before_15",
+];
+const SCHEMA_14_TO_15_LAYERS = [
+  "ALTER TABLE layers RENAME TO layers_before_15",
+  LAYERS_TABLE,
+  `INSERT INTO layers (layer, commit_sha, extractor, built_at, files, symbols, edges, unresolved, unresolved_imports, functions, not_parsed, not_read, strategy, strategy_note, built_with)
+     SELECT layer, commit_sha, extractor, built_at, files, symbols, edges, unresolved, unresolved_imports, functions, not_parsed, not_read, ${strategyBefore15("links")}, links_note, built_with FROM layers_before_15`,
+  "DROP TABLE layers_before_15",
+];
+
+/**
  * Schema 14 renames stored values to the industry's standard terms: a call's state 'linked', 'outside' and 'not_known' becomes 'resolved', 'external' and
  * 'unresolved', and the node label 'file_level_data' becomes 'global_variable'. SQLite cannot
  * change a CHECK constraint in place, so the edges table is made again under the new constraint and
@@ -223,19 +257,38 @@ const SCHEMA_11_TO_12 = [
  */
 const CALL_STATES_BEFORE_SCHEMA_14: Readonly<Record<string, CallState>> = { linked: "resolved", outside: "external", not_known: "unresolved" };
 const GLOBAL_VARIABLE_KIND_BEFORE_SCHEMA_14 = "file_level_data";
-const EDGE_COLUMNS = "layer, src_id, dst_id, dst_name, kind, resolution, line, pos, hint, call_state, way";
-const SCHEMA_13_TO_14 = [
+const EDGE_COLUMNS_14 = "layer, src_id, dst_id, dst_name, kind, resolution, line, pos, hint, call_state, way";
+/** The edges table as schema 14 made it, its provenance column and values as they were then (renamed by schema 15). */
+const EDGES_TABLE_14 = `
+CREATE TABLE IF NOT EXISTS edges (
+  layer      TEXT NOT NULL,
+  src_id     INTEGER NOT NULL,
+  dst_id     INTEGER,
+  dst_name   TEXT NOT NULL,
+  kind       TEXT NOT NULL,
+  resolution TEXT NOT NULL CHECK (resolution IN ('exact', 'name', 'unresolved')),
+  line       INTEGER,
+  pos        INTEGER,
+  hint       TEXT,
+  call_state TEXT CHECK (call_state IN (${CALL_STATES_SQL})),
+  way        TEXT CHECK (way IN (${STRATEGIES_SQL_BEFORE_15}))
+);
+CREATE INDEX IF NOT EXISTS edges_src ON edges(src_id);
+CREATE INDEX IF NOT EXISTS edges_dst ON edges(dst_id);
+CREATE INDEX IF NOT EXISTS edges_name ON edges(layer, dst_name);
+`;
+const SCHEMA_13_TO_14_EDGES = [
   "DROP INDEX IF EXISTS edges_src",
   "DROP INDEX IF EXISTS edges_dst",
   "DROP INDEX IF EXISTS edges_name",
   "ALTER TABLE edges RENAME TO edges_before_14",
-  EDGES_TABLE,
-  `INSERT INTO edges (${EDGE_COLUMNS}) SELECT layer, src_id, dst_id, dst_name, kind, resolution, line, pos, hint,
+  EDGES_TABLE_14,
+  `INSERT INTO edges (${EDGE_COLUMNS_14}) SELECT layer, src_id, dst_id, dst_name, kind, resolution, line, pos, hint,
      CASE call_state ${Object.entries(CALL_STATES_BEFORE_SCHEMA_14).map(([before, now]) => `WHEN '${before}' THEN '${now}'`).join(" ")} ELSE call_state END, way
      FROM edges_before_14`,
   "DROP TABLE edges_before_14",
-  `UPDATE symbols SET kind = '${NODE_LABELS.globalVariable}' WHERE kind = '${GLOBAL_VARIABLE_KIND_BEFORE_SCHEMA_14}'`,
 ];
+const SCHEMA_13_TO_14_SYMBOLS = [`UPDATE symbols SET kind = '${NODE_LABELS.globalVariable}' WHERE kind = '${GLOBAL_VARIABLE_KIND_BEFORE_SCHEMA_14}'`];
 
 /**
  * Schema 13 records, for a tool tmb builds a helper for, the helper a type-based layer was built with:
@@ -274,8 +327,8 @@ const SCHEMA_7_TO_8 = ["ALTER TABLE edges ADD COLUMN pos INTEGER"];
  * the default is now.
  */
 const SCHEMA_6_TO_7 = [
-  `ALTER TABLE edges ADD COLUMN way TEXT CHECK (way IN (${STRATEGIES_SQL}))`,
-  `ALTER TABLE layers ADD COLUMN links TEXT NOT NULL DEFAULT '${NAME_BASED}'`,
+  `ALTER TABLE edges ADD COLUMN way TEXT CHECK (way IN (${STRATEGIES_SQL_BEFORE_15}))`,
+  "ALTER TABLE layers ADD COLUMN links TEXT NOT NULL DEFAULT 'built-in'",
   "ALTER TABLE layers ADD COLUMN links_note TEXT",
 ];
 
@@ -347,7 +400,14 @@ export function openGraphDb(projectDir: string, repo: string | null = null): Dat
         if (version >= 1 && version <= 11 && !hasLang) db.run(SCHEMA_11_TO_12_COLUMN);
         if (version >= 1 && version <= 11) for (const statement of SCHEMA_11_TO_12) db.run(statement);
         if (version >= 1 && version <= 12) for (const statement of SCHEMA_12_TO_13) db.run(statement);
-        if (version >= 1 && version <= 13) for (const statement of SCHEMA_13_TO_14) db.run(statement);
+        // The edges and layers tables are made again only when they still hold the old columns: a
+        // table the schema above has just made is already in the newest shape.
+        const edgesHoldWay = (): boolean => (db.query("SELECT 1 FROM pragma_table_info('edges') WHERE name = 'way'").get() ?? null) !== null;
+        if (version >= 1 && version <= 13 && edgesHoldWay()) for (const statement of SCHEMA_13_TO_14_EDGES) db.run(statement);
+        if (version >= 1 && version <= 13) for (const statement of SCHEMA_13_TO_14_SYMBOLS) db.run(statement);
+        if (version >= 1 && version <= 14 && edgesHoldWay()) for (const statement of SCHEMA_14_TO_15_EDGES) db.run(statement);
+        const layersHoldLinks = (db.query("SELECT 1 FROM pragma_table_info('layers') WHERE name = 'links'").get() ?? null) !== null;
+        if (version >= 1 && version <= 14 && layersHoldLinks) for (const statement of SCHEMA_14_TO_15_LAYERS) db.run(statement);
         ensureTestsArea(db);
         db.run(`PRAGMA user_version = ${GRAPH_SCHEMA_VERSION}`);
       }).immediate();
@@ -394,10 +454,10 @@ export type LayerRow = {
   functions: number;
   not_parsed: number;
   not_read: string;
-  /** The resolution strategy the layer was asked to be built by (a stored column, named before the term). */
-  links: string;
+  /** The resolution strategy the layer was asked to be built by. */
+  strategy: string;
   /** Why a language of the layer was resolved by name although type-based resolution was asked for; null when none was. */
-  links_note: string | null;
+  strategy_note: string | null;
   /** What a type-based layer was built with (BuiltWithRecord in build.ts, as JSON); null for one built by name-based resolution, or before it was recorded. */
   built_with: string | null;
 };

@@ -185,7 +185,7 @@ describe("a field is never a name of its file's top level", () => {
       });
       const db = openGraphDb(project, null);
       try {
-        await buildLayer(db, project, sha, "g", { force: true, strategy: "built-in" });
+        await buildLayer(db, project, sha, "g", { force: true, strategy: "name-based" });
         const states = db
           .query(
             `SELECT e.call_state AS state FROM edges e JOIN symbols s ON s.id = e.src_id

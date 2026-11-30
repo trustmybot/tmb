@@ -141,12 +141,12 @@ const FILES = {
   "src/legacy.js": lines("function pick() {", "  return 1;", "}", "function pick() {", "  return 2;", "}", "export function choose() {", "  return pick();", "}"),
 };
 
-type Row = { src: string; name: string; pos: number; dst: string | null; state: string | null; way: string | null };
+type Row = { src: string; name: string; pos: number; dst: string | null; state: string | null; strategy: string | null };
 
 function rows(db: Database, layer: string): Row[] {
   return db
     .query(
-      `SELECT s.path || ':' || s.qualified_name AS src, e.dst_name AS name, e.pos, d.path || ':' || d.qualified_name AS dst, e.call_state AS state, e.way
+      `SELECT s.path || ':' || s.qualified_name AS src, e.dst_name AS name, e.pos, d.path || ':' || d.qualified_name AS dst, e.call_state AS state, e.strategy
          FROM edges e JOIN symbols s ON s.id = e.src_id LEFT JOIN symbols d ON d.id = e.dst_id
         WHERE e.layer = ? AND e.kind IN ('calls', 'instantiates')`,
     )
@@ -164,42 +164,42 @@ function callOf(all: Row[], src: string, name: string): { state: string | null; 
   return { state: states[0]!.state, links: mine.flatMap((r) => (r.dst === null ? [] : [r.dst])).sort() };
 }
 
-async function build(way: "built-in" | "language-tool") {
+async function build(strategy: "name-based" | "type-based") {
   const sha = commit(FILES);
   const db = openGraphDb(project, null);
-  await buildLayer(db, project, sha, "g", { force: true, strategy: way });
+  await buildLayer(db, project, sha, "g", { force: true, strategy });
   return { db, sha, all: rows(db, "g") };
 }
 
 describe("type-based resolution: a call that can go to more than one declaration", () => {
   test("a call on a value of a union of two classes of the repo links to each class's method", async () => {
-    const { db, all } = await build("language-tool");
+    const { db, all } = await build("type-based");
     expect(callOf(all, "src/use.ts:areaOf", "area")).toEqual({ state: "resolved", links: ["src/shapes.ts:Circle.area", "src/shapes.ts:Square.area"] });
-    expect(all.filter((r) => r.src === "src/use.ts:areaOf" && r.name === "area").every((r) => r.way === "language-tool")).toBe(true);
+    expect(all.filter((r) => r.src === "src/use.ts:areaOf" && r.name === "area").every((r) => r.strategy === "type-based")).toBe(true);
     db.close();
   });
 
   test("a call on a value of an intersection links to each member type's method", async () => {
-    const { db, all } = await build("language-tool");
+    const { db, all } = await build("type-based");
     expect(callOf(all, "src/use.ts:both", "area")).toEqual({ state: "resolved", links: ["src/shapes.ts:Circle.area", "src/shapes.ts:Square.area"] });
     db.close();
   });
 
   test("an overload set is its one definition; on a union it links to each class's", async () => {
-    const { db, all } = await build("language-tool");
+    const { db, all } = await build("type-based");
     expect(callOf(all, "src/use.ts:growCircle", "scale")).toEqual({ state: "resolved", links: ["src/shapes.ts:Circle.scale"] });
     expect(callOf(all, "src/use.ts:grow", "scale")).toEqual({ state: "resolved", links: ["src/shapes.ts:Circle.scale", "src/shapes.ts:Square.scale"] });
     db.close();
   });
 
   test("a declaration outside the repo is left out; the call links to the node and is linked", async () => {
-    const { db, all } = await build("language-tool");
+    const { db, all } = await build("type-based");
     expect(callOf(all, "src/use.ts:label", "toString")).toEqual({ state: "resolved", links: ["src/shapes.ts:Square.toString"] });
     db.close();
   });
 
   test("a merged declaration links to the declaration that runs: the class, the function, the class's method", async () => {
-    const { db, all } = await build("language-tool");
+    const { db, all } = await build("type-based");
     expect(callOf(all, "src/use.ts:make", "Cart")).toEqual({ state: "resolved", links: ["src/cart.ts:Cart"] });
     expect(callOf(all, "src/use.ts:shown", "format")).toEqual({ state: "resolved", links: ["src/cart.ts:format"] });
     expect(callOf(all, "src/cart.ts:format", "total")).toEqual({ state: "resolved", links: ["src/cart.ts:Cart.total"] });
@@ -208,19 +208,19 @@ describe("type-based resolution: a call that can go to more than one declaration
   });
 
   test("an interface declared twice is one merged interface: a call of its method links to each declaration of it", async () => {
-    const { db, all } = await build("language-tool");
+    const { db, all } = await build("type-based");
     expect(callOf(all, "src/store.ts:fetchOne", "get")).toEqual({ state: "resolved", links: ["src/store.ts:Store.get", "src/store.ts:Store.get"] });
     db.close();
   });
 
   test("a function declared twice in one scope merely shares its name: the call is unresolved", async () => {
-    const { db, all } = await build("language-tool");
+    const { db, all } = await build("type-based");
     expect(callOf(all, "src/legacy.js:choose", "pick")).toEqual({ state: "unresolved", links: [] });
     db.close();
   });
 
   test("the judge finds every link right, and every call is counted once", async () => {
-    const { db, sha } = await build("language-tool");
+    const { db, sha } = await build("type-based");
     const texts = commitTexts(project, sha);
     const { links, calls } = checkLayer(db, compilerProgram(project, sha, texts), texts, "g");
     expect(links.wrong).toEqual([]);
@@ -233,7 +233,7 @@ describe("type-based resolution: a call that can go to more than one declaration
 
 describe("name-based resolution: name-based resolution have no type for a value of a union", () => {
   test("the calls on a union are not linked, and the twice-declared function is not linked", async () => {
-    const { db, all } = await build("built-in");
+    const { db, all } = await build("name-based");
     expect(callOf(all, "src/use.ts:areaOf", "area").links).toEqual([]);
     expect(callOf(all, "src/use.ts:grow", "scale").links).toEqual([]);
     expect(callOf(all, "src/use.ts:sum", "total").links).toEqual([]);

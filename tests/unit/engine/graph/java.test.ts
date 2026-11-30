@@ -246,7 +246,7 @@ function callAt(rows: CallRow[], file: string, pos: number): CallRow {
 async function built(files: Record<string, string> = FILES): Promise<Database> {
   const sha = commit(files);
   const db = openGraphDb(project, null);
-  await buildLayer(db, project, sha, "a", { force: true, strategy: "built-in" });
+  await buildLayer(db, project, sha, "a", { force: true, strategy: "name-based" });
   return db;
 }
 
