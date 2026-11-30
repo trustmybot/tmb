@@ -4,8 +4,9 @@
 // project is set up for, and git's push hook. That wiring replaces only what tmb wrote and leaves
 // the Human's own entries alone; it asks nothing and changes no setting. It waits while a task is
 // open, leaves a project tied to another program to the Human's `tmb init`, and never fails the
-// session: it says what failed and names `tmb init`.
-import type { HostAdapter } from "../../adapters/index.ts";
+// session: it says what failed and names `tmb init`. A file of tmb's the Human edited is kept as
+// theirs, never counted as a change, and named in the conflict log, as init does (trustmybot/tmb#461).
+import { type HostAdapter, writeConflictLog } from "../../adapters/index.ts";
 import { installPushGates, openProjectStore, type ProgramTie, readSettings, tiedProgram, tieProgram } from "../../engine/index.ts";
 import type { Actor } from "../../engine/index.ts";
 
@@ -24,6 +25,8 @@ export type RefreshOptions = {
 
 /** A wiring line that says nothing changed. The adapters and the push gate end those this way. */
 const UNCHANGED = /(?:nothing to (?:add|change|remove)\.|already holds the record; kept it\.|already runs the push gate\.)$/;
+/** A wiring line that says a file of tmb's the Human edited was kept as theirs: no change, and the conflict log names it. */
+const KEPT_AS_YOURS = /, so it was kept as yours; /;
 
 /** What a refresh found to do, read from the record before anything is written. */
 type Plan = { kind: "none" } | { kind: "wait"; from: ProgramTie } | { kind: "refresh"; from: ProgramTie; hosts: HostAdapter[] };
@@ -73,12 +76,13 @@ export function refreshProject(options: RefreshOptions): string | null {
   }
   try {
     const lines = plan.hosts.flatMap((adapter) => adapter.setup(projectDir, tmbCommand));
+    writeConflictLog(projectDir, plan.hosts.flatMap((adapter) => adapter.conflicts?.(projectDir) ?? []));
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) throw new Error(opened.error.message);
     let changed: string[];
     try {
       lines.push(...installPushGates(projectDir, readSettings(opened.store).repos, tmbCommand));
-      changed = lines.filter((line) => !UNCHANGED.test(line));
+      changed = lines.filter((line) => !UNCHANGED.test(line) && !KEPT_AS_YOURS.test(line));
       // The refresh ties the project to the version it wired, and the row keeps what it changed (trustmybot/tmb#408).
       tieProgram(
         opened.store,
