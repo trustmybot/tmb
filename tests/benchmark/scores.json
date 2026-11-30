@@ -1,8 +1,8 @@
 {
   "command": "bun tests/benchmark/run.ts --write",
   "referenceVersions": {
-    "typescript": 3,
-    "python": 4,
+    "typescript": 4,
+    "python": 6,
     "go": 2,
     "java": 2,
     "rust": 3,
@@ -17,6 +17,14 @@
       "reference": "TypeScript compiler 5.9.3",
       "ways": {
         "A": {
+          "filesFound": {
+            "n": 346,
+            "of": 346
+          },
+          "typesFound": {
+            "n": 339,
+            "of": 339
+          },
           "functionsFound": {
             "n": 5484,
             "of": 5484
@@ -31,12 +39,12 @@
           },
           "linksFoundByReference": {
             "n": 10221,
-            "of": 10951,
+            "of": 10969,
             "fallAccepted": {
-              "issue": 367,
+              "issue": 321,
               "was": {
                 "n": 10221,
-                "of": 10912
+                "of": 10951
               }
             }
           },
@@ -45,20 +53,28 @@
             "of": 30077
           },
           "missesByCause": {
-            "a method on a name whose type is not written": 528,
+            "a method on a name whose type is not written": 546,
             "a method on an expression (a chain, a call's result, an index)": 140,
             "a method on a name whose type is written": 43,
             "a method on a module's or class's name": 19
           }
         },
         "B": {
+          "filesFound": {
+            "n": 346,
+            "of": 346
+          },
+          "typesFound": {
+            "n": 339,
+            "of": 339
+          },
           "functionsFound": {
             "n": 5484,
             "of": 5484
           },
           "linksRight": {
-            "n": 11247,
-            "of": 11247,
+            "n": 11265,
+            "of": 11265,
             "note": "same tool as the reference"
           },
           "linksFoundByState": {
@@ -66,8 +82,8 @@
             "of": 11431
           },
           "linksFoundByReference": {
-            "n": 10951,
-            "of": 10951
+            "n": 10969,
+            "of": 10969
           },
           "callsAccountedFor": {
             "n": 30077,
@@ -84,6 +100,14 @@
       "reference": "TypeScript compiler 5.9.3",
       "ways": {
         "A": {
+          "filesFound": {
+            "n": 460,
+            "of": 460
+          },
+          "typesFound": {
+            "n": 419,
+            "of": 526
+          },
           "functionsFound": {
             "n": 10320,
             "of": 10320
@@ -124,6 +148,14 @@
           }
         },
         "B": {
+          "filesFound": {
+            "n": 460,
+            "of": 460
+          },
+          "typesFound": {
+            "n": 419,
+            "of": 526
+          },
           "functionsFound": {
             "n": 10320,
             "of": 10320
@@ -158,6 +190,14 @@
       "reference": "Python 3.9.6 ast, pyright 1.1.414, way B's links right by Jedi 0.20.1",
       "ways": {
         "A": {
+          "filesFound": {
+            "n": 83,
+            "of": 83
+          },
+          "typesFound": {
+            "n": 69,
+            "of": 160
+          },
           "functionsFound": {
             "n": 839,
             "of": 1470
@@ -187,6 +227,14 @@
           }
         },
         "B": {
+          "filesFound": {
+            "n": 83,
+            "of": 83
+          },
+          "typesFound": {
+            "n": 69,
+            "of": 160
+          },
           "functionsFound": {
             "n": 839,
             "of": 1470
@@ -223,6 +271,14 @@
       "reference": "Python 3.9.6 ast, pyright 1.1.414, way B's links right by Jedi 0.20.1",
       "ways": {
         "A": {
+          "filesFound": {
+            "n": 189,
+            "of": 189
+          },
+          "typesFound": {
+            "n": 311,
+            "of": 432
+          },
           "functionsFound": {
             "n": 3253,
             "of": 3949
@@ -253,6 +309,14 @@
           }
         },
         "B": {
+          "filesFound": {
+            "n": 189,
+            "of": 189
+          },
+          "typesFound": {
+            "n": 311,
+            "of": 432
+          },
           "functionsFound": {
             "n": 3253,
             "of": 3949

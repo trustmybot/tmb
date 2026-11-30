@@ -55,6 +55,14 @@ the class defines with a `def`, a method or an accessor, is no field, nor is a n
 a `lambda` directly, a callable. A field's lines are its first assignment statement in the class
 body, else its first on the first parameter.
 
+For files and types found, each file also gives its classes, every `class` statement:
+
+    "classes": [["start-end", place], ...]
+
+A class's lines start at its first decorator, as a function's do. Its place is the scope it is
+written in (PLACES): the file, directly or in a block such as an `if` or a `try`; a class body; or
+a function's body.
+
 Run with `python3 -I`, so nothing from the current folder is imported.
 """
 
@@ -178,6 +186,11 @@ def unfollowed(scope, chain):
     return groups
 
 
+# Where a class is written: a statement of the file itself; inside a block (`if`, `try`, `with`, a
+# loop) outside every function and class; in a class body; or in a function's body. The innermost
+# scope decides: a class in a method is in a function.
+PLACES = ("file", "block", "class", "function")
+
 # How a call's callee is written: a name; a method on the first parameter of the method it is
 # written in (`self`, `cls`); a method on `super()`; a method on another name; or a method on any
 # other expression.
@@ -289,6 +302,8 @@ def measure(tree, places):
     functions = []
     calls = {}
     fields = []
+    classes = []
+    file_statements = set(id(n) for n in tree.body)
     sites = []
     declarations = {}
 
@@ -428,6 +443,14 @@ def measure(tree, places):
             visit(node.body, key, chain)
             return
         if isinstance(node, ast.ClassDef):
+            scope = chain[-1][0]
+            if isinstance(scope, ast.ClassDef):
+                place = "class"
+            elif isinstance(scope, FUNCTIONS):
+                place = "function"
+            else:
+                place = "file" if id(node) in file_statements else "block"
+            classes.append([span(node, first_line(node)), place])
             if len(chain) == 1:
                 fields.extend("%d-%d" % (a.lineno, a.end_lineno) for a in class_fields(node).values())
             for child in node.decorator_list + node.bases + node.keywords:
@@ -443,7 +466,7 @@ def measure(tree, places):
             visit(child, owner, chain)
 
     visit(tree, "", [(tree, bindings(tree))])
-    return {"functions": sorted(functions), "calls": calls, "fields": sorted(fields), "sites": sites, "declarations": declarations}
+    return {"functions": sorted(functions), "calls": calls, "fields": sorted(fields), "classes": sorted(classes), "sites": sites, "declarations": declarations}
 
 
 def main():

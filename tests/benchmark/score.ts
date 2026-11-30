@@ -11,8 +11,11 @@ export type FallAccepted = { issue: number; was: { n: number; of: number } };
 export type NotScored = { notScored: string };
 export type Score = Ratio | NotScored;
 
-/** The four scores, with links found two ways: from the call states, and against the reference. */
-export const SCORE_NAMES = ["functionsFound", "linksRight", "linksFoundByState", "linksFoundByReference", "callsAccountedFor"] as const;
+/**
+ * The scores: symbols found by kind (files, types and functions), links right, links found two ways
+ * (from the call states, and against the reference), and calls accounted for.
+ */
+export const SCORE_NAMES = ["filesFound", "typesFound", "functionsFound", "linksRight", "linksFoundByState", "linksFoundByReference", "callsAccountedFor"] as const;
 export type ScoreName = (typeof SCORE_NAMES)[number];
 
 /**
@@ -25,7 +28,23 @@ export const ENFORCED: readonly ScoreName[] = SCORE_NAMES.filter((name) => name 
 /** The missing links of the reference, counted by the kind of code that hides them. */
 export type Causes = Record<string, number>;
 
-export type WayScores = Record<ScoreName, Score> & { missesByCause: Causes | NotScored };
+/**
+ * The kinds of symbol a language's measure may not score yet (CODE_GRAPH.md, Benchmark: files and
+ * types join language by language). A way whose measure does not build a kind has no score for it,
+ * never a zero: the score is absent, and read as not scored ({@link scoreOf}).
+ */
+export const KIND_SCORES = ["filesFound", "typesFound"] as const;
+type KindScore = (typeof KIND_SCORES)[number];
+
+export type WayScores = Record<Exclude<ScoreName, KindScore>, Score> & Partial<Record<KindScore, Score>> & { missesByCause: Causes | NotScored };
+
+/** Why a kind a language's measure does not build has no score. */
+export const KIND_NOT_MEASURED = "not measured for this language";
+
+/** One score of a way: a kind its measure does not build reads as not scored. */
+export function scoreOf(scores: WayScores, name: ScoreName): Score {
+  return scores[name] ?? { notScored: KIND_NOT_MEASURED };
+}
 
 export const WAYS = ["A", "B"] as const;
 export type Way = (typeof WAYS)[number];
@@ -61,7 +80,7 @@ export const isNotScored = (s: Score | Causes | NotScored): s is NotScored => "n
 /** Every score of a way that is not built, with why. */
 export function notBuilt(why: string): WayScores {
   const none = { notScored: why };
-  return { ...(Object.fromEntries(SCORE_NAMES.map((name) => [name, none])) as Record<ScoreName, Score>), missesByCause: none };
+  return { ...(Object.fromEntries(SCORE_NAMES.map((name) => [name, none])) as Record<ScoreName, Score>), missesByCause: none } as WayScores;
 }
 
 /** One repo's entry, with each way's scores. */
@@ -89,15 +108,36 @@ export function callsAccountedFor(reference: ReadonlyMap<string, number>, graph:
   return { n: Math.max(0, n - outsideWrong), of };
 }
 
-/** Functions found: of the reference's functions, by file and lines, the share the graph has. */
-export function functionsFound(reference: ReadonlyMap<string, readonly string[]>, graph: ReadonlyMap<string, readonly string[]>): Ratio {
+/** Of the reference's symbols, by file and `start-end` lines, those the graph has, matched one to one; and the ones it misses, by file. */
+function foundByLines(reference: ReadonlyMap<string, readonly string[]>, graph: ReadonlyMap<string, readonly string[]>): Ratio & { missed: Map<string, string[]> } {
   let n = 0;
   let of = 0;
+  const missed = new Map<string, string[]>();
   for (const [file, want] of reference) {
+    const lost = surplus(want, graph.get(file) ?? []);
     of += want.length;
-    n += want.length - surplus(want, graph.get(file) ?? []).length;
+    n += want.length - lost.length;
+    if (lost.length > 0) missed.set(file, lost);
   }
+  return { n, of, missed };
+}
+
+/** Functions found: of the reference's functions, by file and lines, the share the graph has. */
+export function functionsFound(reference: ReadonlyMap<string, readonly string[]>, graph: ReadonlyMap<string, readonly string[]>): Ratio {
+  const { n, of } = foundByLines(reference, graph);
   return { n, of };
+}
+
+/** Types found: of the reference's types, by file and lines, the share the graph has, matched one to one; and the ones it misses, by file. */
+export function typesFound(reference: ReadonlyMap<string, readonly string[]>, graph: ReadonlyMap<string, readonly string[]>): Ratio & { missed: Map<string, string[]> } {
+  return foundByLines(reference, graph);
+}
+
+/** Files found: of the files the reference reads, by path, the share the graph has a file node for; and the ones it misses. */
+export function filesFound(reference: Iterable<string>, graph: ReadonlySet<string>): Ratio & { missed: string[] } {
+  const want = new Set(reference);
+  const missed = [...want].filter((file) => !graph.has(file)).sort();
+  return { n: want.size - missed.length, of: want.size, missed };
 }
 
 type Span = { start: number; end: number };
@@ -173,7 +213,7 @@ function pairs(stored: Stored, now: Stored, names: readonly ScoreName[]): Pair[]
   for (const e of stored.entries) {
     const c = current.get(keyOf(e));
     const newReference = versionOf(stored, e.language) !== versionOf(now, e.language);
-    for (const way of WAYS) for (const name of names) out.push({ key: keyOf(e), way, name, where: `${keyOf(e)} way ${way} ${name}`, before: e.ways[way][name], after: c?.ways[way][name], newReference });
+    for (const way of WAYS) for (const name of names) out.push({ key: keyOf(e), way, name, where: `${keyOf(e)} way ${way} ${name}`, before: scoreOf(e.ways[way], name), after: c === undefined ? undefined : scoreOf(c.ways[way], name), newReference });
   }
   return out;
 }
@@ -231,7 +271,7 @@ export function acceptFalls(stored: Stored, now: Stored, issue: number): { store
       refused.push(`${f.key} way ${f.way} linksRight is ${format(right)}, not 100%, so the fall in ${f.name} is not accepted`);
       continue;
     }
-    const after = e.ways[f.way][f.name];
+    const after = scoreOf(e.ways[f.way], f.name);
     if (!isRatio(after)) {
       refused.push(`${f.text}: no score to record`);
       continue;
@@ -261,8 +301,8 @@ export function carryAccepted(stored: Stored, now: Stored): Stored {
     if (b === undefined) continue;
     for (const way of WAYS)
       for (const name of SCORE_NAMES) {
-        const was = b.ways[way][name];
-        const is = e.ways[way][name];
+        const was = scoreOf(b.ways[way], name);
+        const is = scoreOf(e.ways[way], name);
         if (isRatio(was) && isRatio(is) && was.fallAccepted !== undefined && was.n === is.n && was.of === is.of) e.ways[way][name] = { ...is, fallAccepted: was.fallAccepted };
       }
   }
