@@ -48,6 +48,51 @@ describe("a close's checks beyond the checks", () => {
     }
   });
 
+  test("a commit that changes code and a line an existing test had closes, and the close names the test files", async () => {
+    const project = setUpProject(CHECK, { "src/a.ts": "export const a = 1;\n", "tests/a.test.ts": "expect(a).toBe(1);\n", "tests/old.test.ts": "old\n" });
+    const { client, started, worker } = await startTask(project, ["src", "tests"]);
+    try {
+      commitFile(started.worktree, "src/a.ts", "export const a = 2;\n", "code");
+      commitFile(started.worktree, "tests/a.test.ts", "expect(a).toBe(2);\n", "expected value");
+      git(started.worktree, "rm", "-q", "tests/old.test.ts");
+      git(started.worktree, "commit", "-q", "-m", "drop a test");
+      const closed = await callJson(client, "task_close", worker);
+      expect(closed.brief.state).toBe("closed");
+      expect(closed.testsChanged).toEqual(["tests/a.test.ts", "tests/old.test.ts"]);
+      expect(closed.notes.join("\n")).toContain(
+        "The commit changed code and also changed lines its existing tests already had, for the reviewer to judge against the spec: tests/a.test.ts, tests/old.test.ts.",
+      );
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("a commit that changes code and only adds tests, new or appended, reports no changed tests", async () => {
+    const project = setUpProject(CHECK, { "src/a.ts": "export const a = 1;\n", "tests/a.test.ts": "expect(a).toBe(1);\n" });
+    const { client, started, worker } = await startTask(project, ["src", "tests"]);
+    try {
+      commitFile(started.worktree, "src/a.ts", "export const a = 1;\nexport const b = 2;\n", "code");
+      commitFile(started.worktree, "tests/a.test.ts", "expect(a).toBe(1);\nexpect(b).toBe(2);\n", "one more line");
+      commitFile(started.worktree, "tests/b.test.ts", "expect(b).toBe(2);\n", "new test");
+      const closed = await callJson(client, "task_close", worker);
+      expect(closed).toMatchObject({ brief: { state: "closed" }, testsChanged: [], notes: [] });
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("a commit that changes only tests reports no changed tests", async () => {
+    const project = setUpProject(CHECK, { "src/a.ts": "export const a = 1;\n", "tests/a.test.ts": "expect(a).toBe(1);\n" });
+    const { client, started, worker } = await startTask(project, ["tests"]);
+    try {
+      commitFile(started.worktree, "tests/a.test.ts", "expect(a).toEqual(1);\n", "reword the test");
+      const closed = await callJson(client, "task_close", worker);
+      expect(closed).toMatchObject({ brief: { state: "closed" }, testsChanged: [], notes: [] });
+    } finally {
+      await client.close();
+    }
+  });
+
   test("a change made in the main folder during the task is reported at close with how to put it back; one there before is not", async () => {
     const project = setUpProject(CHECK, { "README.md": "hello\n", "keep.txt": "keep\n" });
     // Left uncommitted before the task starts: the task did not make it, so the close does not name it.
@@ -88,7 +133,7 @@ describe("a close's checks beyond the checks", () => {
     try {
       commitFile(started.worktree, "src/a.txt", "a\n", "a");
       const closed = await callJson(client, "task_close", worker);
-      expect(closed).toMatchObject({ outsideSpec: [], notes: [], mainFolder: { changes: [] } });
+      expect(closed).toMatchObject({ outsideSpec: [], testsChanged: [], notes: [], mainFolder: { changes: [] } });
     } finally {
       await client.close();
     }
