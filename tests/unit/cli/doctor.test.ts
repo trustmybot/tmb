@@ -11,7 +11,7 @@ import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
 import { exitCode, findingsJson, formatFindings, runChecks, runDoctorCommand, sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
 import type { DoctorEnv, Finding } from "../../../src/cli/commands/doctor/types.ts";
 import { buildLayer } from "../../../src/engine/graph/build.ts";
-import { BASE_LAYER, openGraphDb } from "../../../src/engine/graph/db.ts";
+import { BASE_LAYER, openGraphDb } from "../../../src/engine/graph/database/db.ts";
 import { indexProject } from "../../../src/engine/workspace/fresh.ts";
 import { HandlerError } from "../../../src/engine/tools/handlers/index.ts";
 import { baseCommit } from "../../../src/engine/graph/git-source.ts";

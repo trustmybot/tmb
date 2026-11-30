@@ -9,7 +9,7 @@ import type { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { BUILT_IN_RULES, type BuildOptions } from "../../src/engine/graph/build.ts";
-import { BASE_LAYER, layerRow } from "../../src/engine/graph/db.ts";
+import { BASE_LAYER, layerRow } from "../../src/engine/graph/database/db.ts";
 import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { listTree, resolveCommit } from "../../src/engine/graph/git-source.ts";
 import { graphCallCounts, graphFileNodes, graphFunctionLines, graphTypeLines, languageTexts, parsedFiles, withGraph } from "./graph.ts";

@@ -14,8 +14,8 @@ import { gzipSync } from "node:zlib";
 import type { HostAdapter } from "../../../src/adapters/index.ts";
 import { openProjectStore, TMB_EVENT_TYPES } from "../../../src/engine/index.ts";
 import type { ToolRelease } from "../../../src/engine/graph/languages/contract.ts";
-import { toolsFolder } from "../../../src/engine/graph/tool-copy.ts";
-import type { InstallOptions } from "../../../src/engine/graph/tool-install.ts";
+import { toolsFolder } from "../../../src/engine/graph/tooling/tool-copy.ts";
+import type { InstallOptions } from "../../../src/engine/graph/tooling/tool-install.ts";
 import { type Ask, runInit } from "../../../src/cli/commands/setup.ts";
 import { setEnv, restoreEnv } from "../../lib/env.ts";
 

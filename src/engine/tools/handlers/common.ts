@@ -3,7 +3,7 @@
 import type { FeedbackEnv } from "../../feedback/index.ts";
 import type { QuestionUi } from "../../session/index.ts";
 import type { ModelAdvice } from "../../team/index.ts";
-import type { Actor, Role } from "../../record/index.ts";
+import { type Actor, CLOSED, MERGED, OPEN, type Role } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 
 /** Where an operation runs: the project's folder, and how long each check may take. */
@@ -39,16 +39,14 @@ export type RemoteIssueAnswer = { ok: true; issue: RemoteIssueState } | { ok: fa
  */
 export type RemoteIssueWriter = (target: RemoteIssueTarget, edit: RemoteIssueEdit) => Promise<RemoteIssueAnswer>;
 
-export const OPEN = "open";
-export const CLOSED = "closed";
+// OPEN, CLOSED and MERGED (a feature branch whose pull request merged: final, trustmybot/tmb#131) are the record's.
+export { CLOSED, MERGED, OPEN };
 /** A truest task whose checks passed at its commit and that waits for the reviewer, or for its pull request once passed. */
 export const IN_REVIEW = "in_review";
 /** A task the planner or the Human ended without its work, with the reason (trustmybot/tmb#170). */
 export const DROPPED = "dropped";
 /** A feature branch whose pull request is open; it still takes fix tasks (trustmybot/tmb#168). */
 export const PR_OPEN = "pr_open";
-/** A feature branch whose pull request merged: final (trustmybot/tmb#131). */
-export const MERGED = "merged";
 /** A feature branch whose pull request closed without a merge; a task or a new pull request reopens it (trustmybot/tmb#152). */
 export const CLOSED_UNMERGED = CLOSED;
 /**

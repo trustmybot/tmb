@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { GRAPH_SCHEMA_VERSION, openGraphDb } from "../../../../src/engine/graph/db.ts";
+import { GRAPH_SCHEMA_VERSION, openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import { fileLanguages, leftOutRule } from "../../../../src/engine/graph/extract.ts";
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { unreadLanguage, unreadLanguageOf } from "../../../../src/engine/graph/languages/unread.ts";

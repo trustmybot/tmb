@@ -2,6 +2,11 @@
 // checked by the engine on each write, and a new kind, role or state is a code change, never a
 // reshaped table (trustmybot/tmb#404). docs/contributing/ENUMS.md lists every one.
 
+/** A feature branch's states that the engine names outside the record; a task and an issue share open and closed. */
+export const OPEN = "open";
+export const CLOSED = "closed";
+export const MERGED = "merged";
+
 export const ISSUE_STATES = ["open", "closed"] as const;
 /** A note and a decision are local; a comment is mirrored from the remote. */
 export const DISCUSSION_KINDS = ["note", "decision", "comment"] as const;

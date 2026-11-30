@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
-import { openGraphDb } from "../../../../src/engine/graph/db.ts";
+import { openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import { BUILTINS_FILE, builtinsText, javaBuiltins } from "../../../../src/engine/graph/languages/java/builtins.gen.ts";
 import { BUILTINS_JAVA_VERSION } from "../../../../src/engine/graph/languages/java/builtins.ts";
 import { javaReference } from "../../../benchmark/java.ts";

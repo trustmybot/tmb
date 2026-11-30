@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type BuildOptions, buildLayer, commitAttributes, FUNCTION_KINDS, MAX_PARSE_BYTES } from "../../src/engine/graph/build.ts";
-import { BASE_LAYER, openGraphDb } from "../../src/engine/graph/db.ts";
+import { BASE_LAYER, openGraphDb } from "../../src/engine/graph/database/db.ts";
 import { inSymbolScope, languageOf, type SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { listTree, readBlobs } from "../../src/engine/graph/git-source.ts";
 import { SYMBOL_KINDS } from "../../src/engine/graph/languages/contract.ts";

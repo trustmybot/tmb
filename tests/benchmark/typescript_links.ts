@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import ts from "typescript5";
 import { buildLayer, FUNCTION_KINDS } from "../../src/engine/graph/build.ts";
-import { BASE_LAYER, openGraphDb } from "../../src/engine/graph/db.ts";
+import { BASE_LAYER, openGraphDb } from "../../src/engine/graph/database/db.ts";
 import { commitReader, listTree, readBlobs, resolveCommit } from "../../src/engine/graph/git-source.ts";
 import { isImportConfigPath } from "../../src/engine/graph/import-config.ts";
 import { calleeOf as calleeIn, isCallNode, originalNames as originalIn } from "../../src/engine/graph/languages/typescript/compiler.ts";

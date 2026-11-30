@@ -17,10 +17,10 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
-import { openGraphDb } from "../../../../src/engine/graph/db.ts";
+import { openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import { loadPyright } from "../../../../src/engine/graph/languages/python/load.ts";
 import { askPackagePaths, chooseEnvironment, type EnvironmentFacts, NO_ENVIRONMENT, NODE, pythonOn, gitTracks, runInterpreter } from "../../../../src/engine/graph/languages/python/tool.ts";
-import { machinePlaces, toolFolder } from "../../../../src/engine/graph/tool-copy.ts";
+import { machinePlaces, toolFolder } from "../../../../src/engine/graph/tooling/tool-copy.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
 import { git } from "../../../lib/git.ts";
 import { restoreEnv, savedEnv, setEnv } from "../../../lib/env.ts";

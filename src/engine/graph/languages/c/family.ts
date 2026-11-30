@@ -5,7 +5,7 @@
 // [basic.lookup.unqual]) it reads. Way A links only what those rules prove inside one file.
 import type { Node, Parser, Tree } from 'web-tree-sitter';
 import { type CallMark, type Collector, type LanguageModule, SYMBOL_KINDS, type SymbolKind } from '../contract.ts';
-import { docOf, memberHint, named, normalizedHash, signatureOf } from '../kit.ts';
+import { docOf, endLine, memberHint, named, normalizedHash, signatureOf, startLine } from '../kit.ts';
 
 /** The grammar's node type for a comment, in both grammars. */
 export const C_COMMENTS: readonly string[] = ['comment'];
@@ -68,8 +68,6 @@ const DECLARATION_HOLDERS: ReadonlySet<string> = new Set([
   'condition_clause',
 ]);
 
-const startLine = (n: Node): number => n.startPosition.row + 1;
-const endLine = (n: Node): number => n.endPosition.row + 1;
 
 /** The name a declarator declares, and whether it declares a function: whether the declarator nearest the name is a function declarator. */
 export function declared(decl: Node | null): { name: Node; fn: boolean } | null {

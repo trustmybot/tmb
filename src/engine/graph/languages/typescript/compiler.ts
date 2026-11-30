@@ -1,11 +1,12 @@
 // The TypeScript compiler's program of a repo at one commit, with the compiler module given as an
 // input: no fixed compiler is loaded here. The repo's own files are read from the commit, as the
-// graph reads them, never from the working folder. The link check (links.ts) and way B
-// (tool.ts) both read the commit through the host here, in the programs of projects.ts.
+// graph reads them, never from the working folder. The benchmark's link check
+// (tests/benchmark/typescript_links.ts) and way B (tool.ts) both read the commit through the host
+// here, in the programs of projects.ts.
 import path from "node:path";
 import type TS from "typescript5";
 
-/** A TypeScript compiler module: tmb's copy (tool.ts), or the benchmark's reference (links.ts). */
+/** A TypeScript compiler module: tmb's copy (tool.ts), or the benchmark's reference (tests/benchmark/typescript_links.ts). */
 export type TypeScriptModule = typeof TS;
 
 /** The options of a program that reads every TypeScript and JavaScript file and emits nothing. */

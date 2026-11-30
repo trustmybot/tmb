@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
-import { openGraphDb } from "../../../../src/engine/graph/db.ts";
+import { openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import { BUILTINS_FILE, builtinsText, goBuiltins } from "../../../../src/engine/graph/languages/go/builtins.gen.ts";
 import { BUILTINS_GO_VERSION } from "../../../../src/engine/graph/languages/go/builtins.ts";
 import { goReference } from "../../../benchmark/go.ts";

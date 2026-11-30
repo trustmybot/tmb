@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { formatCard } from "../../../../src/cli/commands/graph.ts";
-import { GRAPH_SCHEMA_VERSION, openGraphDb } from "../../../../src/engine/graph/db.ts";
+import { GRAPH_SCHEMA_VERSION, openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { BUILTINS_FILE, builtinsText, pythonBuiltins } from "../../../../src/engine/graph/languages/python/builtins.gen.ts";
 import { BUILTINS_PYTHON_VERSION } from "../../../../src/engine/graph/languages/python/builtins.ts";

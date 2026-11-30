@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
-import { openGraphDb } from "../../../../src/engine/graph/db.ts";
+import { openGraphDb } from "../../../../src/engine/graph/database/index.ts";
 import { extractFile } from "../../../../src/engine/graph/extract.ts";
 import { loadParsers, type Parsers } from "../../../../src/engine/graph/loader.ts";
 import { lookupSymbol, symbolsNamed } from "../../../../src/engine/graph/lookups.ts";

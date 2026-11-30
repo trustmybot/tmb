@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { HostAdapter } from "../../../src/adapters/index.ts";
-import { graphDbPath } from "../../../src/engine/graph/db.ts";
+import { graphDbPath } from "../../../src/engine/graph/database/db.ts";
 import { featureList, featureStart, featureUpdate, HandlerError, issueCreate, settingsSet, taskBrief, taskClose, taskDrop, taskStart } from "../../../src/engine/tools/handlers/index.ts";
 import { judgePush, openProjectStore, readSettings, removePushGates, TMB_EVENT_TYPES, writeSetting } from "../../../src/engine/index.ts";
 import { resolveRepo, scanWorkspace } from "../../../src/engine/workspace/repos.ts";

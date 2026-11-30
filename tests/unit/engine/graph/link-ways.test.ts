@@ -16,7 +16,7 @@ import path from "node:path";
 import ts5 from "typescript5";
 import type TS from "typescript5";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
-import { BASE_LAYER, GRAPH_SCHEMA_VERSION, graphDbPath, layerRow, openGraphDb } from "../../../../src/engine/graph/db.ts";
+import { BASE_LAYER, GRAPH_SCHEMA_VERSION, graphDbPath, layerRow, openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { baseOptions, commitProgram } from "../../../../src/engine/graph/languages/typescript/compiler.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
