@@ -680,6 +680,10 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
   // (trustmybot/tmb#287).
   const localBinding = (node: Node, name: string): PyBinding | undefined => scopedBinding(bindingsOf, node, name);
   function scopedBinding(of: (scope: Node) => Map<string, PyBinding>, node: Node, name: string): PyBinding | undefined {
+    return bindingWhere(of, node, name)?.binding;
+  }
+  // The same lookup, with the scope whose binding answers it.
+  function bindingWhere(of: (scope: Node) => Map<string, PyBinding>, node: Node, name: string): { binding: PyBinding; scope: Node } | undefined {
     let crossed = false;
     let child = node;
     let grandchild: Node | null = null;
@@ -690,7 +694,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
       if (classScope && crossed) continue;
       const b = of(a).get(name);
       if (b?.kind === 'global') return undefined;
-      if (b) return b;
+      if (b) return { binding: b, scope: a };
       if (!classScope) crossed = true;
     }
     return undefined;
@@ -912,12 +916,16 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
         if (attribute?.text && object) {
           const callee = attribute.text;
           const ofClass = object.type === 'identifier' && PY_RECEIVERS_OF_CLASS.has(object.text) && cls;
-          // A receiver bound in the function around the call is no class or module the file names.
-          const local = !ofClass && object.type === 'identifier' && localBinding(object, object.text) !== undefined;
+          // A receiver bound in the function around the call is no class or module the file names,
+          // unless a class statement of that function binds it: the resolver then finds that class
+          // among those declared around the call's line.
+          const where = !ofClass && object.type === 'identifier' ? bindingWhere(bindingsOf, object, object.text) : undefined;
+          const local = where !== undefined;
+          const localClass = where?.binding.kind === 'class' && where.scope.type === 'function_definition';
           const mark = { ...(!ofClass && !local && object.type === 'identifier' ? outside(object, object.text, callee) : {}), ...pos(attribute) };
           if (ofClass) out.edge(scope, 'calls', callee, line, cls, 'self', undefined, mark);
           // The receiver by the name the module binds it: the resolver follows an import under a new name to its file.
-          else out.edge(scope, 'calls', callee, line, memberHint(object.text), local ? 'value' : undefined, undefined, mark);
+          else out.edge(scope, 'calls', callee, line, memberHint(object.text), local && !localClass ? 'value' : undefined, undefined, mark);
           written = true;
         }
       }
