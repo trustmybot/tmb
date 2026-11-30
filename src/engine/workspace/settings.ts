@@ -1,7 +1,7 @@
 // The project's configuration lives in the record: each change to a setting is one
 // setting_changes row, and a setting's current value is its newest row (trustmybot/tmb#408).
 import { runningName } from "../platform/index.ts";
-import { DEFAULT_LINK_WAY, LINK_WAYS, type LinkWay } from "../graph/index.ts";
+import { DEFAULT_RESOLUTION_STRATEGY, RESOLUTION_STRATEGIES, type ResolutionStrategy } from "../graph/index.ts";
 import { HUMAN_ROLE, isRoleName, isShippedRole } from "../gates/permissions.ts";
 import type { Actor, Role, Store } from "../record/index.ts";
 
@@ -43,7 +43,7 @@ export const DEFAULT_HOST_ROLE: HostRole = "planner";
  * Human's choice; one that names none uses the workspace's (trustmybot/tmb#216). Its shared folders
  * are linked from its main folder into every task worktree (trustmybot/tmb#286).
  */
-export type RepoPolicy = { base_branch?: string; checks?: string[]; shared_folders?: string[]; review_mode?: ReviewMode; graph_links?: LinkWay; exempt?: boolean; git?: false };
+export type RepoPolicy = { base_branch?: string; checks?: string[]; shared_folders?: string[]; review_mode?: ReviewMode; graph_links?: ResolutionStrategy; exempt?: boolean; git?: false };
 /** Each folder of a workspace by its path from the workspace folder, with forward slashes. */
 export type RepoPolicies = Record<string, RepoPolicy>;
 
@@ -66,7 +66,7 @@ export type SettingValues = {
   review_mode: ReviewMode;
   checks: string[];
   shared_folders: string[];
-  graph_links: LinkWay;
+  graph_links: ResolutionStrategy;
   repos: RepoPolicies;
   issue_sync: IssueSync;
   role_models: RoleModels;
@@ -90,10 +90,10 @@ function reviewMode(value: unknown): ReviewMode {
   return value as ReviewMode;
 }
 
-/** Checks a way to make the code graph's links (trustmybot/tmb#311). Throws SettingError. */
-function graphLinks(value: unknown): LinkWay {
-  if (!LINK_WAYS.includes(value as LinkWay)) throw new SettingError(`graph links must be ${LINK_WAYS.join(" or ")}, got ${JSON.stringify(value)}`);
-  return value as LinkWay;
+/** Checks a resolution strategy for the code graph's edges (trustmybot/tmb#311). Throws SettingError. */
+function resolutionStrategy(value: unknown): ResolutionStrategy {
+  if (!RESOLUTION_STRATEGIES.includes(value as ResolutionStrategy)) throw new SettingError(`graph links must be ${RESOLUTION_STRATEGIES.join(" or ")}, got ${JSON.stringify(value)}`);
+  return value as ResolutionStrategy;
 }
 
 /** Checks one host role. Throws SettingError. */
@@ -218,7 +218,7 @@ function repoPolicies(value: unknown): RepoPolicies {
     if (fields.checks !== undefined) policy.checks = checkList(fields.checks);
     if (fields.shared_folders !== undefined) policy.shared_folders = folderList(fields.shared_folders);
     if (fields.review_mode !== undefined) policy.review_mode = reviewMode(fields.review_mode);
-    if (fields.graph_links !== undefined) policy.graph_links = graphLinks(fields.graph_links);
+    if (fields.graph_links !== undefined) policy.graph_links = resolutionStrategy(fields.graph_links);
     if (policy.exempt !== true && policy.base_branch === undefined) throw new SettingError(`the repo ${name} needs a base_branch, or exempt: true`);
     repos[name] = policy;
   }
@@ -241,7 +241,7 @@ export function validateSetting<N extends SettingName>(name: N, value: unknown):
     case "shared_folders":
       return folderList(value) as SettingValues[N];
     case "graph_links":
-      return graphLinks(value) as SettingValues[N];
+      return resolutionStrategy(value) as SettingValues[N];
     case "repos":
       return repoPolicies(value) as SettingValues[N];
     case "issue_sync":
@@ -294,12 +294,12 @@ export function reviewModeOf(settings: Settings, repo: string | null): ReviewMod
 }
 
 /**
- * The way a repo's code graph makes its links (trustmybot/tmb#311): the repo's own, else the
- * workspace's, else the language's tool (DEFAULT_LINK_WAY; trustmybot/tmb#337). `repo` null is the project folder of a single-repo project.
+ * The resolution strategy a repo's code graph makes its edges by (trustmybot/tmb#311): the repo's
+ * own, else the workspace's, else type-based (DEFAULT_RESOLUTION_STRATEGY; trustmybot/tmb#337). `repo` null is the project folder of a single-repo project.
  */
-export function graphLinksOf(settings: Settings, repo: string | null): LinkWay {
+export function resolutionStrategyOf(settings: Settings, repo: string | null): ResolutionStrategy {
   const own = repo === null ? undefined : settings.repos?.[repo]?.graph_links;
-  return own ?? settings.graph_links ?? DEFAULT_LINK_WAY;
+  return own ?? settings.graph_links ?? DEFAULT_RESOLUTION_STRATEGY;
 }
 
 /**
@@ -355,9 +355,9 @@ export function repoPolicyLine(name: string, policy: RepoPolicy, workspaceMode: 
   const checks = policy.checks ?? [];
   const mode =
     policy.review_mode !== undefined ? `, review mode ${policy.review_mode} (its own)` : workspaceMode !== null ? `, review mode ${workspaceMode} (the workspace's)` : "";
-  const links = policy.graph_links === undefined ? "" : `, graph links ${policy.graph_links}`;
+  const strategy = policy.graph_links === undefined ? "" : `, graph links ${policy.graph_links}`;
   const shared = (policy.shared_folders ?? []).length === 0 ? "" : `, shared folders ${policy.shared_folders!.join(", ")}`;
-  return `${name} on ${policy.base_branch}${checks.length === 0 ? "" : `, checks ${checks.map((check) => JSON.stringify(check)).join(", ")}`}${shared}${mode}${links}`;
+  return `${name} on ${policy.base_branch}${checks.length === 0 ? "" : `, checks ${checks.map((check) => JSON.stringify(check)).join(", ")}`}${shared}${mode}${strategy}`;
 }
 
 /** One line per setting, as the command line shows them. */

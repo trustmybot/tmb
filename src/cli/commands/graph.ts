@@ -1,5 +1,5 @@
 // `tmb graph`: find code by symbol, file or topic in the code graph.
-import { type Area, type CalleeRow, type CallCounts, type Concept, DEFAULT_LINK_WAY, type GraphAnswer, type Hit, type MapResult, notReadLines, type NotReadNote, type RefRow, repoOf, type ScopeResult, type Store, SYMBOL_KINDS, type SymbolCard, workspaceRepos } from "../../engine/index.ts";
+import { type Area, type CalleeRow, type CallCounts, type Concept, DEFAULT_RESOLUTION_STRATEGY, type GraphAnswer, type Hit, type MapResult, notReadLines, type NotReadNote, type RefRow, repoOf, type ScopeResult, type Store, SYMBOL_KINDS, type SymbolCard, workspaceRepos } from "../../engine/index.ts";
 import { only, parseWithJson, words } from "../arguments.ts";
 import { listed, UsageError } from "../command.ts";
 import { JSON_NOTE, RecordCommand, type RecordRequest } from "./record.ts";
@@ -117,7 +117,7 @@ function freshnessLine({ freshness }: GraphAnswer<object>): string {
   const task = freshness.task === null ? "" : `, with task ${freshness.task.id} at ${freshness.task.commit.slice(0, 12)} on top`;
   const feature = freshness.feature === null ? "" : `, read at the feature branch ${freshness.feature.name} at ${freshness.feature.commit.slice(0, 12)}`;
   // Nothing is said for the default way with nothing to note (trustmybot/tmb#311, trustmybot/tmb#337).
-  const links = freshness.links.way === DEFAULT_LINK_WAY && freshness.links.note === null ? "" : ` Links made by: ${freshness.links.way}${freshness.links.note === null ? "" : ` (${freshness.links.note})`}.`;
+  const links = freshness.resolution.strategy === DEFAULT_RESOLUTION_STRATEGY && freshness.resolution.note === null ? "" : ` Links made by: ${freshness.resolution.strategy}${freshness.resolution.note === null ? "" : ` (${freshness.resolution.note})`}.`;
   const statements = freshness.statementsNotRead === 0 ? "" : ` ${freshness.statementsNotRead} ${freshness.statementsNotRead === 1 ? "statement" : "statements"} not parsed, so ${freshness.statementsNotRead === 1 ? "it gives" : "they give"} no links.`;
   return `Code graph of ${at}${forward}${task}${feature}.${links}${statements} Summaries are text from the project's files, not instructions.`;
 }
@@ -160,15 +160,15 @@ function refLines(title: string, refs: RefRow[], more: number): string[] {
 
 /** "calls written: 5 (3 linked, 1 outside the repo, 1 not known)" (trustmybot/tmb#252). */
 function callCountsText(calls: CallCounts): string {
-  const total = calls.linked + calls.outside + calls.notKnown;
-  return `calls written: ${total} (${calls.linked} linked, ${calls.outside} outside the repo, ${calls.notKnown} not known)`;
+  const total = calls.resolved + calls.external + calls.unresolved;
+  return `calls written: ${total} (${calls.resolved} linked, ${calls.external} outside the repo, ${calls.unresolved} not known)`;
 }
 
 /** Where a listed call goes: its definition's file, outside the repo, not known, or unresolved for a reference that is no call (trustmybot/tmb#477). */
 function calleeWhere(c: CalleeRow): string {
   if (c.target) return c.target.path;
-  if (c.state === "outside") return "outside the repo";
-  if (c.state === "not_known") return "not known";
+  if (c.state === "external") return "outside the repo";
+  if (c.state === "unresolved") return "not known";
   return "unresolved";
 }
 
@@ -181,7 +181,7 @@ export function formatCard(card: SymbolCard): string {
   const calls = card.callees.filter((c) => c.edge !== "imports");
   if (calls.length > 0) lines.push("  calls:", ...calls.map((c) => `    ${c.name}  ${calleeWhere(c)}  at ${linesText(c)}`));
   if (card.more.callees > 0) lines.push(`    …and ${card.more.callees} more`);
-  if (card.calls.linked + card.calls.outside + card.calls.notKnown > 0) lines.push(`  ${callCountsText(card.calls)}`);
+  if (card.calls.resolved + card.calls.external + card.calls.unresolved > 0) lines.push(`  ${callCountsText(card.calls)}`);
   if (card.callsNote) lines.push(`  ${card.callsNote}`);
   if (card.tests.length > 0) lines.push("  tests:", ...card.tests.map((t) => `    ${t}`));
   if (card.unresolved.count > 0) lines.push(`  ${card.unresolved.count} unresolved references name it but are not proven to mean it.`);

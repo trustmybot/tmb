@@ -419,7 +419,7 @@ function extractRust(root: Node, src: string, out: Collector, moduleSymbol: numb
     } else if (DATA_ITEMS.has(t) && node.parent?.type === 'source_file') {
       // A constant or a static at a file's top level is file-level data; a call in its value belongs to it.
       if (name) {
-        const symbol = symbolOf(SYMBOL_KINDS.fileData, name, node, moduleSymbol, isPub(node));
+        const symbol = symbolOf(SYMBOL_KINDS.globalVariable, name, node, moduleSymbol, isPub(node));
         nodeOf.set(node.id, symbol);
         inner = { ...at, scope: symbol, owner: symbol };
       }

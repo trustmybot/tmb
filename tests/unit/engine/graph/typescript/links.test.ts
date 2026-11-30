@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pinnedHono } from "../../../../lib/pinned-repo.ts";
 import { buildLayer } from "../../../../../src/engine/graph/build.ts";
-import { BUILT_IN, LANGUAGE_TOOL, type LinkWay } from "../../../../../src/engine/graph/ways.ts";
+import { NAME_BASED, TYPE_BASED, type ResolutionStrategy } from "../../../../../src/engine/graph/strategies.ts";
 import { openGraphDb } from "../../../../../src/engine/graph/db.ts";
 import { resolveCommit } from "../../../../../src/engine/graph/git-source.ts";
 import { type CallReport, checkLayer, checkLinks, checkRepo, commitTexts, compilerCalls, compilerLookup, compilerProgram, type GraphLink, graphLinks, judge, type LinkReport } from "../../../../benchmark/typescript_links.ts";
@@ -55,10 +55,10 @@ function makeRepo(files: Record<string, string>): { dir: string; commit: string 
 }
 
 /** The cross-file links of the repo's graph, built the way asked. */
-async function linksOf(dir: string, commit: string, way: LinkWay): Promise<GraphLink[]> {
+async function linksOf(dir: string, commit: string, way: ResolutionStrategy): Promise<GraphLink[]> {
   const db = openGraphDb(path.join(dir, "scratch"));
   try {
-    await buildLayer(db, dir, commit, "base", { force: true, links: way });
+    await buildLayer(db, dir, commit, "base", { force: true, strategy: way });
     return graphLinks(db);
   } finally {
     db.close();
@@ -71,7 +71,7 @@ let links: GraphLink[];
 
 beforeAll(async () => {
   ({ dir: fixture, commit } = makeRepo(FIXTURE));
-  links = await linksOf(fixture, commit, BUILT_IN);
+  links = await linksOf(fixture, commit, NAME_BASED);
 });
 
 afterAll(() => {
@@ -193,7 +193,7 @@ describe("links right judges a call by its position", () => {
   });
 
   test("the graph records each call where its name is written, and each link is judged right", async () => {
-    const made = (await linksOf(repo.dir, repo.commit, LANGUAGE_TOOL)).filter((l) => l.src === "use.ts" && l.name === "get");
+    const made = (await linksOf(repo.dir, repo.commit, TYPE_BASED)).filter((l) => l.src === "use.ts" && l.name === "get");
     expect(made.map((l) => `${l.pos} ${l.dst}`).sort()).toEqual([`${posA} store.ts`, `${posB} cache.ts`].sort());
     const lookup = compilerLookup(repo.dir, repo.commit);
     for (const l of made) expect(judge(l, lookup).verdict).toBe("right");
@@ -241,7 +241,7 @@ describe("a call through a method with only a declaration", () => {
   const named = (all: GraphLink[], src: string, name: string) => all.filter((l) => l.src === src && l.name === name && l.kind === "calls").map((l) => `${l.line} ${l.dst}:${l.start}-${l.end}`);
 
   test("way B links each call to the method's declaration, an interface's overloads as one node", async () => {
-    const made = await linksOf(repo.dir, repo.commit, LANGUAGE_TOOL);
+    const made = await linksOf(repo.dir, repo.commit, TYPE_BASED);
     expect(named(made, "drive.ts", "read")).toEqual(["4 vault.ts:2-3"]);
     expect(named(made, "drive.ts", "spin")).toEqual(["5 vault.ts:6-6"]);
     expect(named(made, "vault.ts", "spin")).toEqual(["8 vault.ts:6-6"]);
@@ -250,7 +250,7 @@ describe("a call through a method with only a declaration", () => {
   });
 
   test("way A links a call on a class's object, and none through an interface", async () => {
-    const made = await linksOf(repo.dir, repo.commit, BUILT_IN);
+    const made = await linksOf(repo.dir, repo.commit, NAME_BASED);
     expect(named(made, "drive.ts", "read")).toEqual([]);
     expect(named(made, "drive.ts", "spin")).toEqual(["5 vault.ts:6-6"]);
     expect(named(made, "vault.ts", "spin")).toEqual(["8 vault.ts:6-6"]);
@@ -293,7 +293,7 @@ describe("a call to a method an alias lists, or a class and an interface of one 
   const named = (all: GraphLink[], name: string) => all.filter((l) => l.src === "shop.ts" && l.name === name && l.kind === "calls").map((l) => `${l.line} ${l.dst}:${l.start}-${l.end}`);
 
   test("way B links the alias's method, and the class's definition of the merged one", async () => {
-    const made = await linksOf(repo.dir, repo.commit, LANGUAGE_TOOL);
+    const made = await linksOf(repo.dir, repo.commit, TYPE_BASED);
     expect(named(made, "open")).toEqual(["4 till.ts:2-2"]);
     expect(named(made, "tick")).toEqual(["5 till.ts:8-8"]);
     const lookup = compilerLookup(repo.dir, repo.commit);
@@ -301,7 +301,7 @@ describe("a call to a method an alias lists, or a class and an interface of one 
   });
 
   test("way A links the class's method and nothing through an alias", async () => {
-    const made = await linksOf(repo.dir, repo.commit, BUILT_IN);
+    const made = await linksOf(repo.dir, repo.commit, NAME_BASED);
     expect(named(made, "open")).toEqual([]);
     expect(named(made, "tick")).toEqual(["5 till.ts:8-8"]);
   });
@@ -356,11 +356,11 @@ describe("an import type in a function is no call, and a dynamic import is one",
     expect(Object.fromEntries(compilerCalls("port.ts", PORT["port.ts"]!))).toEqual(CALLS);
   });
 
-  for (const way of [BUILT_IN, LANGUAGE_TOOL]) {
+  for (const way of [NAME_BASED, TYPE_BASED]) {
     test(`the graph built by ${way} counts the same calls, each in one state`, async () => {
       const db = openGraphDb(path.join(repo.dir, `scratch-${way}`));
       try {
-        await buildLayer(db, repo.dir, repo.commit, "base", { force: true, links: way });
+        await buildLayer(db, repo.dir, repo.commit, "base", { force: true, strategy: way });
         const texts = commitTexts(repo.dir, repo.commit);
         const { calls } = checkLayer(db, compilerProgram(repo.dir, repo.commit, texts), texts);
         expectCallsAccounted(calls);
@@ -400,7 +400,7 @@ describe("a call through parentheses or with an import type argument links as it
     rmSync(repo.dir, { recursive: true, force: true });
   });
 
-  for (const way of [BUILT_IN, LANGUAGE_TOOL]) {
+  for (const way of [NAME_BASED, TYPE_BASED]) {
     test(`the graph built by ${way} links each where its name is written, as the compiler does`, async () => {
       const made = (await linksOf(repo.dir, repo.commit, way)).filter((l) => l.src === "main.ts" && l.kind === "calls");
       expect(made.map((l) => `${l.line} ${l.name} ${l.dst}:${l.start}`).sort()).toEqual(EXPECTED);

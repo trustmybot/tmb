@@ -246,7 +246,7 @@ function callAt(rows: CallRow[], file: string, pos: number): CallRow {
 async function built(files: Record<string, string> = FILES): Promise<Database> {
   const sha = commit(files);
   const db = openGraphDb(project, null);
-  await buildLayer(db, project, sha, "a", { force: true, links: "built-in" });
+  await buildLayer(db, project, sha, "a", { force: true, strategy: "built-in" });
   return db;
 }
 
@@ -382,20 +382,20 @@ describe("way A", () => {
         const r = callAt(rows, file, at(BED, needle, nth));
         return [r.call_state, r.dst, r.dst_line];
       };
-      expect(link("count()", 0)).toEqual(["linked", `${file}:Bed.count`, 21]);
-      expect(link("warm()", 0)).toEqual(["linked", `${file}:Bed.warm`, 26]);
-      expect(link("count()", 2)).toEqual(["linked", `${file}:Bed.count`, 21]);
+      expect(link("count()", 0)).toEqual(["resolved", `${file}:Bed.count`, 21]);
+      expect(link("warm()", 0)).toEqual(["resolved", `${file}:Bed.warm`, 26]);
+      expect(link("count()", 2)).toEqual(["resolved", `${file}:Bed.count`, 21]);
       // From a member class, the walk goes out to the class around it when the member class has no such member.
-      expect(link("count()", 3)).toEqual(["linked", `${file}:Bed.count`, 21]);
-      expect(link("sprout()", 0)).toEqual(["linked", `${file}:Bed.Seed.sprout`, 46]);
+      expect(link("count()", 3)).toEqual(["resolved", `${file}:Bed.count`, 21]);
+      expect(link("sprout()", 0)).toEqual(["resolved", `${file}:Bed.Seed.sprout`, 46]);
       // `this.m()` looks in the class of `this` only.
-      expect(link("sprout()", 1)).toEqual(["linked", `${file}:Bed.Seed.sprout`, 46]);
+      expect(link("sprout()", 1)).toEqual(["resolved", `${file}:Bed.Seed.sprout`, 46]);
       // An interface's method with no body is the target.
-      expect(link("use()", 1)).toEqual(["linked", `${file}:Bed.Tool.use`, 52]);
-      expect(link("use()", 2)).toEqual(["linked", `${file}:Bed.Tool.use`, 52]);
-      expect(link("check()")).toEqual(["linked", `${file}:Bed.Plot.check`, 83]);
+      expect(link("use()", 1)).toEqual(["resolved", `${file}:Bed.Tool.use`, 52]);
+      expect(link("use()", 2)).toEqual(["resolved", `${file}:Bed.Tool.use`, 52]);
+      expect(link("check()")).toEqual(["resolved", `${file}:Bed.Plot.check`, 83]);
       // From a local class, out to the class whose method declares it.
-      expect(link("warm()", 2)).toEqual(["linked", `${file}:Bed.warm`, 26]);
+      expect(link("warm()", 2)).toEqual(["resolved", `${file}:Bed.warm`, 26]);
     } finally {
       db.close();
     }
@@ -409,10 +409,10 @@ describe("way A", () => {
         const r = callAt(rows, file, at(text, needle, nth));
         return [r.call_state, r.dst];
       };
-      expect(link("garden/Bed.java", BED, "Seed()")).toEqual(["linked", "garden/Bed.java:Bed.Seed"]);
-      expect(link("garden/Bed.java", BED, "this(1)")).toEqual(["linked", "garden/Bed.java:Bed"]);
-      expect(link("garden/Shed.java", SHED, "super()", 2)).toEqual(["linked", "garden/Shed.java:Base"]);
-      expect(link("garden/Shed.java", SHED, "Derived()", 1)).toEqual(["linked", "garden/Shed.java:Derived"]);
+      expect(link("garden/Bed.java", BED, "Seed()")).toEqual(["resolved", "garden/Bed.java:Bed.Seed"]);
+      expect(link("garden/Bed.java", BED, "this(1)")).toEqual(["resolved", "garden/Bed.java:Bed"]);
+      expect(link("garden/Shed.java", SHED, "super()", 2)).toEqual(["resolved", "garden/Shed.java:Base"]);
+      expect(link("garden/Shed.java", SHED, "Derived()", 1)).toEqual(["resolved", "garden/Shed.java:Derived"]);
     } finally {
       db.close();
     }
@@ -455,17 +455,17 @@ describe("way A", () => {
         return [r.call_state, r.dst];
       };
       // A member interface, a member class and a top-level interface of the file, like `new Base()`.
-      expect(state("Tool() {")).toEqual(["linked", "garden/Kit.java:Kit.Tool"]);
-      expect(state("Base() {")).toEqual(["linked", "garden/Kit.java:Kit.Base"]);
-      expect(state("Pot() {")).toEqual(["linked", "garden/Kit.java:Pot"]);
-      expect(state("Base();")).toEqual(["linked", "garden/Kit.java:Kit.Base"]);
+      expect(state("Tool() {")).toEqual(["resolved", "garden/Kit.java:Kit.Tool"]);
+      expect(state("Base() {")).toEqual(["resolved", "garden/Kit.java:Kit.Base"]);
+      expect(state("Pot() {")).toEqual(["resolved", "garden/Kit.java:Pot"]);
+      expect(state("Base();")).toEqual(["resolved", "garden/Kit.java:Kit.Base"]);
       // A public type of java.lang (7.3) is outside.
-      expect(state("Runnable() {")).toEqual(["outside", null]);
+      expect(state("Runnable() {")).toEqual(["external", null]);
       // Through an outer object (15.9.1), a scoped name, a single-type import and a local class: not known.
-      expect(state("Inner() {")).toEqual(["not_known", null]);
-      expect(state("Tool() {", 1)).toEqual(["not_known", null]);
-      expect(state("ArrayList<String>() {")).toEqual(["not_known", null]);
-      expect(state("Local() {")).toEqual(["not_known", null]);
+      expect(state("Inner() {")).toEqual(["unresolved", null]);
+      expect(state("Tool() {", 1)).toEqual(["unresolved", null]);
+      expect(state("ArrayList<String>() {")).toEqual(["unresolved", null]);
+      expect(state("Local() {")).toEqual(["unresolved", null]);
     } finally {
       db.close();
     }
@@ -477,18 +477,18 @@ describe("way A", () => {
       const rows = calls(db, "a");
       const state = (file: string, text: string, needle: string, nth = 0) => callAt(rows, file, at(text, needle, nth)).call_state;
       // A class that names no superclass extends Object (8.1.4); an enum extends Enum (8.9).
-      expect(state("garden/Bed.java", BED, "toString()")).toBe("outside");
-      expect(state("garden/Bed.java", BED, "super()")).toBe("outside");
-      expect(state("garden/Shed.java", SHED, "super()", 1)).toBe("outside");
-      expect(state("garden/Bed.java", BED, "ordinal()")).toBe("outside");
+      expect(state("garden/Bed.java", BED, "toString()")).toBe("external");
+      expect(state("garden/Bed.java", BED, "super()")).toBe("external");
+      expect(state("garden/Shed.java", SHED, "super()", 1)).toBe("external");
+      expect(state("garden/Bed.java", BED, "ordinal()")).toBe("external");
       // A type of java.lang, which every file imports on demand (7.3): its construction and its static methods.
-      expect(state("garden/Bed.java", BED, "StringBuilder()")).toBe("outside");
+      expect(state("garden/Bed.java", BED, "StringBuilder()")).toBe("external");
       // A creation of an anonymous class of a java.lang interface (15.9.5).
-      expect(state("garden/Bed.java", BED, "Runnable()")).toBe("outside");
-      expect(state("garden/Shed.java", SHED, "valueOf(s)")).toBe("outside");
-      expect(state("garden/Shed.java", SHED, "abs(-1)")).toBe("outside");
+      expect(state("garden/Bed.java", BED, "Runnable()")).toBe("external");
+      expect(state("garden/Shed.java", SHED, "valueOf(s)")).toBe("external");
+      expect(state("garden/Shed.java", SHED, "abs(-1)")).toBe("external");
       // The package declares its own Thread, which hides java.lang's (6.4.1).
-      expect(state("garden/Shed.java", SHED, "Thread()")).toBe("not_known");
+      expect(state("garden/Shed.java", SHED, "Thread()")).toBe("unresolved");
     } finally {
       db.close();
     }
@@ -502,29 +502,29 @@ describe("way A", () => {
         const r = callAt(rows, file, at(text, needle, nth));
         return [r.call_state, r.dst];
       };
-      const notKnown = ["not_known", null];
+      const unresolved = ["unresolved", null];
       const bed = "garden/Bed.java";
       const shed = "garden/Shed.java";
       // Two methods of the name: which one is chosen by the arguments' types (15.12.2).
-      expect(state(bed, BED, "soak(n)")).toEqual(notKnown);
-      expect(state(bed, BED, "soak(1)")).toEqual(notKnown);
+      expect(state(bed, BED, "soak(n)")).toEqual(unresolved);
+      expect(state(bed, BED, "soak(1)")).toEqual(unresolved);
       // A method called on a value: its type is the tool's to work out.
-      expect(state(bed, BED, "forEach(")).toEqual(notKnown);
-      expect(state(bed, BED, "grow()")).toEqual(notKnown);
+      expect(state(bed, BED, "forEach(")).toEqual(unresolved);
+      expect(state(bed, BED, "grow()")).toEqual(unresolved);
       // An enum's and a record's implicit members (8.9.3, 8.10.3) have no declaration to link.
-      expect(state(bed, BED, "values()")).toEqual(notKnown);
-      expect(state(bed, BED, "width()")).toEqual(notKnown);
+      expect(state(bed, BED, "values()")).toEqual(unresolved);
+      expect(state(bed, BED, "width()")).toEqual(unresolved);
       // A local class's construction.
-      expect(state(bed, BED, "Helper()")).toEqual(notKnown);
+      expect(state(bed, BED, "Helper()")).toEqual(unresolved);
       // A class that extends another: what it inherits is not written here.
-      expect(state(shed, SHED, "super()", 0)).toEqual(notKnown);
-      expect(state(shed, SHED, "count()")).toEqual(notKnown);
-      expect(state(shed, SHED, "toString()")).toEqual(notKnown);
+      expect(state(shed, SHED, "super()", 0)).toEqual(unresolved);
+      expect(state(shed, SHED, "count()")).toEqual(unresolved);
+      expect(state(shed, SHED, "toString()")).toEqual(unresolved);
       // A static import (7.5.3) and a single-type import (7.5.1) name code in another file or outside.
-      expect(state(shed, SHED, "max(1")).toEqual(notKnown);
-      expect(state(shed, SHED, "Rake()")).toEqual(notKnown);
+      expect(state(shed, SHED, "max(1")).toEqual(unresolved);
+      expect(state(shed, SHED, "Rake()")).toEqual(unresolved);
       // A name that is a variable is no type (6.5.2): `Byte` here is a parameter.
-      expect(state(shed, SHED, "hashCode()")).toEqual(notKnown);
+      expect(state(shed, SHED, "hashCode()")).toEqual(unresolved);
     } finally {
       db.close();
     }

@@ -96,8 +96,8 @@ export function graphCallCounts(db: Database, files: ReadonlySet<string>): { byF
     if (!files.has(r.path)) continue;
     const key = `${r.path}:${FUNCTION_KINDS.has(r.kind) ? `${r.start}-${r.end}` : ""}`;
     byFunction.set(key, (byFunction.get(key) ?? 0) + 1);
-    if (r.state === "linked") states.linked++;
-    else if (r.state === "outside") states.outside++;
+    if (r.state === "resolved") states.linked++;
+    else if (r.state === "external") states.outside++;
     else states.notKnown++;
   }
   return { byFunction, ...states };

@@ -1,13 +1,13 @@
-// Links a reference to its definition only on proof, carried over from the plugin's resolver:
+// Resolves a reference to its definition only on proof, carried over from the plugin's resolver:
 // the same file, a resolved import, an explicit path, a declared receiver type, or the one
 // definition of a script. A bare name that matches a symbol elsewhere is never
-// proof, so such a reference stays unresolved rather than risk a wrong link.
+// proof, so such a reference stays unresolved rather than risk a wrong edge.
 import { basename, posix } from "node:path";
 import { type EdgeKind, type ExtractedEdge, type ExtractedExport, SYMBOL_KINDS, type SymbolKind } from "./extract.ts";
 import { fileCandidates, ImportConfig } from "./import-config.ts";
 
 /**
- * A symbol an edge may link to; `id` is the caller's own index for it. `reach` marks a function
+ * A symbol an edge may end at; `id` is the caller's own index for it. `reach` marks a function
  * nested in another, which only its own file's bare call may name, and one bound as an object's
  * key or an assignment's target, which no bare call names. `within` is a nested function's
  * parent's lines: the only lines whose bare call may name it.
@@ -29,8 +29,8 @@ export type Candidate = {
   fields?: readonly string[];
 };
 
-/** Why a reference was linked: `exact` on a proof that names the definition, `name` on a receiver's declared type. */
-export type Link = { dst: number; how: "exact" | "name" };
+/** Where a reference resolved to, and why: `exact` on a proof that names the definition, `name` on a receiver's declared type. */
+export type ResolvedTarget = { dst: number; how: "exact" | "name" };
 
 /** The kinds that are callables: a function and a method. A class is named by a call too (isClass). */
 const CALLABLE_KINDS = new Set<SymbolKind>([SYMBOL_KINDS.function, SYMBOL_KINDS.method]);
@@ -42,14 +42,14 @@ const isClass = (c: Candidate): boolean => c.kind === SYMBOL_KINDS.type && c.mak
 /** Whether a reference may name `c` as a callable: a function, a method or a class. */
 const callable = (c: Candidate): boolean => CALLABLE_KINDS.has(c.kind) || isClass(c);
 /**
- * File-level data: a name a statement of the file declares outside any type or function
+ * Global variables: a name a statement of the file declares outside any type or function
  * (CODE_GRAPH.md, "Kinds of symbol"). A call whose name the language's lookup ends at such a
- * declaration, in the file's own scope or through an import, is linked to it: the declaration is
- * the proof, so no type is needed (trustmybot/tmb#332). Only a call is linked so; any other use of
- * the name is not.
+ * declaration, in the file's own scope or through an import, resolves to it: the declaration is
+ * the proof, so no type is needed (trustmybot/tmb#332). Only a call resolves so; any other use of
+ * the name does not.
  */
-const FILE_DATA = new Set<SymbolKind>([SYMBOL_KINDS.fileData]);
-/** Edges that name a key, not a symbol: they are never linked. */
+const GLOBAL_VARIABLES = new Set<SymbolKind>([SYMBOL_KINDS.globalVariable]);
+/** Edges that name a key, not a symbol: they are never resolved. */
 export const NAME_ONLY_EDGES: ReadonlySet<EdgeKind> = new Set<EdgeKind>(["reads_config", "covers"]);
 
 /** A symbol's name as references use it: a method's own name, else its qualified name. */
@@ -122,7 +122,7 @@ export class Resolver {
   private readonly topLevel = new Map<string, Set<string>>();
   private readonly followed = new Map<string, Origin | null>();
 
-  /** Imports that name the repo's own code (a relative path, a `paths` alias, a package of the repo) and link no file. */
+  /** Imports that name the repo's own code (a relative path, a `paths` alias, a package of the repo) and resolve to no file. */
   unresolvedImports = 0;
 
   constructor(
@@ -274,7 +274,7 @@ export class Resolver {
 
   /**
    * The top-level symbol `name` declared in `origin` that a reference may name, when it is a
-   * declaration: a callable, or file-level data for a call. Never a class's method of that name.
+   * declaration: a callable, or a global variable for a call. Never a class's method of that name.
    */
   private declarationAt(origin: Origin | null, call: boolean): number | undefined {
     if (origin === null || "namespace" in origin) return undefined;
@@ -352,9 +352,9 @@ export class Resolver {
   private readonly packages = new Map<string, boolean>();
 
   /**
-   * Whether the module an import of `from` names is a package outside the repo (trustmybot/tmb#252).
+   * Whether the module an import of `from` names is an external package (trustmybot/tmb#252).
    * With `searched`, the paths at which the language finds it in any folder it searches, it is
-   * outside when no file of the repo is at one of them. Without, it is outside when the repo's
+   * external when no file of the repo is at one of them. Without, it is external when the repo's
    * import settings resolve it to no file and to none of the repo's own code, the same answer
    * that makes such an import no miss.
    */
@@ -362,16 +362,16 @@ export class Resolver {
     const key = searched === undefined ? `${posix.dirname(from)}\u0000${spec}` : `\u0000${searched.join("\u0000")}`;
     const known = this.packages.get(key);
     if (known !== undefined) return known;
-    let outside: boolean;
+    let external: boolean;
     if (searched !== undefined) {
       const at = searched.map((s) => `/${s}`);
-      outside = !this.anyFile((f) => at.some((s) => (s.endsWith("/") ? `/${f}`.includes(s) : `/${f}`.endsWith(s))));
+      external = !this.anyFile((f) => at.some((s) => (s.endsWith("/") ? `/${f}`.includes(s) : `/${f}`.endsWith(s))));
     } else {
       const target = this.config.resolve(from, spec, this.fileSet);
-      outside = target.file === null && !target.local;
+      external = target.file === null && !target.local;
     }
-    this.packages.set(key, outside);
-    return outside;
+    this.packages.set(key, external);
+    return external;
   }
 
   private anyFile(test: (file: string) => boolean): boolean {
@@ -379,36 +379,36 @@ export class Resolver {
     return false;
   }
 
-  resolve(from: string, edge: ExtractedEdge): Link | null {
+  resolve(from: string, edge: ExtractedEdge): ResolvedTarget | null {
     if (NAME_ONLY_EDGES.has(edge.kind)) return null;
     if (edge.kind === "imports") {
       const target = this.importTarget(from, edge).file;
       if (!target) return null;
       const hit = (this.byName.get(edge.dst_name) ?? []).find((c) => c.path === target);
-      return link(hit?.id ?? this.modules.get(target), "exact");
+      return resolvedTo(hit?.id ?? this.modules.get(target), "exact");
     }
-    if (edge.kind === "bundles") return link(this.modules.get(edge.dst_name), "exact");
-    if (edge.kind === "runs" || edge.kind === "sources") return link(this.scriptTarget(edge.dst_name)?.id, "exact");
+    if (edge.kind === "bundles") return resolvedTo(this.modules.get(edge.dst_name), "exact");
+    if (edge.kind === "runs" || edge.kind === "sources") return resolvedTo(this.scriptTarget(edge.dst_name)?.id, "exact");
     const call = edge.call === 1;
     const cands = (this.byName.get(edge.dst_name) ?? []).filter(callable);
     // A bare or imported name is never a class's method of that name (trustmybot/tmb#242). A call
-    // of it may name file-level data too (trustmybot/tmb#332).
+    // of it may name a global variable too (trustmybot/tmb#332).
     const declared = (this.byName.get(edge.dst_name) ?? []).filter((c) => namable(c, call) && c.reach === undefined && c.kind !== SYMBOL_KINDS.method);
     // A name bound around the reference is looked up there first, and only there (trustmybot/tmb#246).
     if (edge.bound === "value") return null;
     if (edge.bound === "self") {
       const cls = edge.hint === null ? null : this.classOf(from, edge.hint);
-      return cls === null ? null : link(this.methodOf(cls, edge.dst_name, new Set()) ?? undefined, "exact");
+      return cls === null ? null : resolvedTo(this.methodOf(cls, edge.dst_name, new Set()) ?? undefined, "exact");
     }
     if (edge.bound === "import") {
       const file = this.importTarget(from, { ...edge, kind: "imports" }).file;
       if (file === null) return null;
       const there = declared.filter((c) => c.path === file);
-      return link(there.length > 0 ? sole(there)?.id : this.declarationAt(this.originOf(file, edge.dst_name), call), "exact");
+      return resolvedTo(there.length > 0 ? sole(there)?.id : this.declarationAt(this.originOf(file, edge.dst_name), call), "exact");
     }
     if (edge.bound === "function") {
       const at = cands.filter((c) => c.path === from && c.reach !== "member" && String(c.line) === edge.hint);
-      return link(at.length === 1 ? at[0]!.id : undefined, "exact");
+      return resolvedTo(at.length === 1 ? at[0]!.id : undefined, "exact");
     }
     // A call on `this` outside a class it can name has nothing to look in.
     if (edge.hint === "this") return null;
@@ -416,59 +416,66 @@ export class Resolver {
       // `ns.f()` on a name imported from a file that exports it as `export * as ns from`.
       const imported = this.importBindings.get(from)?.get(edge.hint);
       const namespace = imported?.file ? this.originOf(imported.file, imported.name) : null;
-      if (namespace !== null && "namespace" in namespace) return link(this.declarationAt(this.originOf(namespace.namespace, edge.dst_name), call), "exact");
-      // A receiver's type is only a name: the call links only when that name is proven to be a
+      if (namespace !== null && "namespace" in namespace) return resolvedTo(this.declarationAt(this.originOf(namespace.namespace, edge.dst_name), call), "exact");
+      // A receiver's type is only a name: the call resolves only when that name is proven to be a
       // class of this repo, defined in this file or imported from a file of it.
       const cls = this.classOf(from, edge.hint);
       if (cls === null) return null;
-      return link(sole(this.ownMethods(cls, edge.dst_name))?.id, "exact");
+      return resolvedTo(sole(this.ownMethods(cls, edge.dst_name))?.id, "exact");
     }
     // A name the file declares twice names neither on proof (trustmybot/tmb#287).
     const same = declared.filter((c) => c.path === from);
     // Data the file binds by an import as well is bound twice, and which binding holds depends on
     // the order they run in, which the graph does not keep: neither is proof (trustmybot/tmb#332).
-    if (same.some((c) => FILE_DATA.has(c.kind)) && this.importBindings.get(from)?.has(edge.dst_name)) return null;
-    if (same.length > 0) return link(sole(same)?.id, "exact");
-    // A function nested in another is linked by its bare name from inside its parent, and only when
+    if (same.some((c) => GLOBAL_VARIABLES.has(c.kind)) && this.importBindings.get(from)?.has(edge.dst_name)) return null;
+    if (same.length > 0) return resolvedTo(sole(same)?.id, "exact");
+    // A function nested in another is resolved by its bare name from inside its parent, and only when
     // no other nested function of that name is in reach there.
     const nested = cands.filter((c) => c.reach === "nested" && c.path === from && c.within && edge.line >= c.within[0] && edge.line <= c.within[1]);
-    if (nested.length === 1) return link(nested[0]!.id, "exact");
+    if (nested.length === 1) return resolvedTo(nested[0]!.id, "exact");
     const viaImport = this.importMap.get(from)?.get(edge.dst_name);
     if (viaImport) {
       const direct = declared.filter((c) => c.path === viaImport);
-      // A name the imported file re-exports is linked where it is declared (trustmybot/tmb#233).
-      return link(direct.length > 0 ? sole(direct)?.id : this.declarationAt(this.originOf(viaImport, edge.dst_name), call), "exact");
+      // A name the imported file re-exports resolves to where it is declared (trustmybot/tmb#233).
+      return resolvedTo(direct.length > 0 ? sole(direct)?.id : this.declarationAt(this.originOf(viaImport, edge.dst_name), call), "exact");
     }
     const viaSource = (this.sourced.get(from) ?? []).map((p) => declared.find((c) => c.path === p)).find(Boolean);
-    return link(viaSource?.id, "exact");
+    return resolvedTo(viaSource?.id, "exact");
   }
 }
 
 /**
- * The state of a call written in a function (trustmybot/tmb#252): linked to a definition of the
- * repo, to code outside the repo, or not known.
+ * The state of a call written in a function (trustmybot/tmb#252): resolved to a definition of the
+ * repo, external (code outside the repo: built-ins and packages), or unresolved.
+ *
+ * Distinct from an edge's `resolution` ('exact', 'name' or 'unresolved'), which says how an edge of
+ * any kind found its target node. A call state is set on calls alone and adds where an edge with no
+ * target goes: an external call and an unresolved call both have resolution 'unresolved'. A
+ * resolved call has resolution 'exact' or 'name'.
  */
-export type CallState = "linked" | "outside" | "not_known";
+export const CALL_STATES = ["resolved", "external", "unresolved"] as const;
+export type CallState = (typeof CALL_STATES)[number];
 
 /**
- * Where a call goes when it is not linked, on the same proof a link needs (trustmybot/tmb#252):
- * outside the repo when the language's lookup ends at one of its built-ins that no file of the
- * repo declares at its top level, or at an import of a module that names no file of the repo
- * and none of its own code; else not known.
+ * Where a call goes when it is not resolved, on the same proof an edge needs (trustmybot/tmb#252):
+ * external when the language's lookup ends at one of its built-ins that no file of the repo
+ * declares at its top level, or at an import of a module that names no file of the repo and none
+ * of its own code; else unresolved.
  */
-export function callState(resolver: Resolver, from: string, edge: ExtractedEdge, link: Link | null): CallState {
-  if (link !== null) return "linked";
-  const outside = edge.outside;
-  if (outside === undefined) return "not_known";
-  if (outside.kind === "builtin") return resolver.declaresAtTop(outside.name) ? "not_known" : "outside";
-  return resolver.isPackage(from, outside.module, outside.searched) ? "outside" : "not_known";
+export function callState(resolver: Resolver, from: string, edge: ExtractedEdge, target: ResolvedTarget | null): CallState {
+  if (target !== null) return "resolved";
+  const external = edge.external;
+  if (external === undefined) return "unresolved";
+  if (external.kind === "builtin") return resolver.declaresAtTop(external.name) ? "unresolved" : "external";
+  return resolver.isPackage(from, external.module, external.searched) ? "external" : "unresolved";
 }
 
-function link(dst: number | undefined, how: Link["how"]): Link | null {
+function resolvedTo(dst: number | undefined, how: ResolvedTarget["how"]): ResolvedTarget | null {
   return dst === undefined ? null : { dst, how };
 }
 
-/** Whether a reference may name `c`: a callable always, file-level data only from a call. */
+/** Whether a reference may name `c`: a callable always, a global variable only from a call. */
 function namable(c: Candidate, call: boolean): boolean {
-  return callable(c) || (call && FILE_DATA.has(c.kind));
+  return callable(c) || (call && GLOBAL_VARIABLES.has(c.kind));
+
 }

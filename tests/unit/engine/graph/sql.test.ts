@@ -131,7 +131,7 @@ beforeAll(async () => {
       .query(
         `SELECT s.kind, s.signature AS sig, s.qualified_name AS name, s.path, p.qualified_name AS parent
            FROM symbols s LEFT JOIN symbols p ON p.id = s.parent_id
-          WHERE s.layer = ? AND s.kind NOT IN ('file', 'function', 'method', 'type', 'file_level_data')`,
+          WHERE s.layer = ? AND s.kind NOT IN ('file', 'function', 'method', 'type', 'global_variable')`,
       )
       .all(view.layer) as { kind: string; sig: string; name: string; path: string; parent: string | null }[];
     nodes = symbols.map((s) => `${s.kind}:${s.kind === "data_source" ? `${s.sig}:` : ""}${s.name} @${s.path} in ${s.parent ?? "-"}`).sort();
@@ -241,7 +241,7 @@ describe("a statement's tables, from the parser", () => {
             WHERE e.layer = ? AND s.qualified_name = 'installShelfTrigger' AND e.kind = 'calls' AND e.dst_name = 'shelf_added'`,
         )
         .all(view.layer) as { dst: number | null; state: string }[];
-      expect(calls).toEqual([{ dst: null, state: "not_known" }]);
+      expect(calls).toEqual([{ dst: null, state: "unresolved" }]);
     } finally {
       view.db.close();
     }

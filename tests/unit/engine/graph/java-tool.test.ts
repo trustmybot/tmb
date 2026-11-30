@@ -242,13 +242,13 @@ async function built(links: "language-tool" | "built-in" = "language-tool"): Pro
     ["src/main/java11/module-info.java"]: lines("module harbor {", "  requires faraway.lib;", "}"),
   });
   const db = openGraphDb(project, null);
-  const stats = await buildLayer(db, project, sha, "b", { force: true, links });
-  return { db, note: stats.linksNote };
+  const stats = await buildLayer(db, project, sha, "b", { force: true, strategy: links });
+  return { db, note: stats.strategyNote };
 }
 
-const linked = (dst: string) => ({ dst, call_state: "linked" });
-const outside = { dst: null, call_state: "outside" };
-const notKnown = { dst: null, call_state: "not_known" };
+const linked = (dst: string) => ({ dst, call_state: "resolved" });
+const outside = { dst: null, call_state: "external" };
+const unresolved = { dst: null, call_state: "unresolved" };
 
 jdkDescribe("way B for Java", () => {
   test("a call links to the method javac names: an overload by its arguments' types, an inherited method, a method in another file and package, an interface's method through a value", async () => {
@@ -277,7 +277,7 @@ jdkDescribe("way B for Java", () => {
       expect(call(rows, sail, "Crane")).toMatchObject(linked(`${crane("Crane.java")}:Crane@3`));
       expect(call(rows, sail, "Berth")).toMatchObject(linked(`${top("Captain.java")}:Captain.Berth@10`));
       expect(call(rows, `${dock("Crate.java")}:Crate.build`, "Crate")).toMatchObject(linked(`${dock("Crate.java")}:Crate@3`));
-      expect(rows.filter((r) => r.dst_name === "this").map((r) => [r.src, r.call_state, r.dst])).toEqual([[`${dock("Crate.java")}:Crate.Crate`, "linked", `${dock("Crate.java")}:Crate@3`]]);
+      expect(rows.filter((r) => r.dst_name === "this").map((r) => [r.src, r.call_state, r.dst])).toEqual([[`${dock("Crate.java")}:Crate.Crate`, "resolved", `${dock("Crate.java")}:Crate@3`]]);
       expect(call(rows, `${dock("Pallet.java")}:Pallet.Pallet`, "super")).toMatchObject(linked(`${dock("Crate.java")}:Crate@3`));
     } finally {
       db.close();
@@ -315,10 +315,10 @@ jdkDescribe("way B for Java", () => {
       const rows = calls(db, "b");
       const sail = `${top("Captain.java")}:Captain.sail`;
       // An enum's `values` and a record's accessor have no declaration in the file (JLS 8.9.3, 8.10.3).
-      expect(call(rows, sail, "values")).toMatchObject(notKnown);
-      expect(call(rows, sail, "depth")).toMatchObject(notKnown);
+      expect(call(rows, sail, "values")).toMatchObject(unresolved);
+      expect(call(rows, sail, "depth")).toMatchObject(unresolved);
       // faraway.Charts is in no file and not in the JDK, and nothing is downloaded.
-      expect(call(rows, sail, "read")).toMatchObject(notKnown);
+      expect(call(rows, sail, "read")).toMatchObject(unresolved);
     } finally {
       db.close();
     }
@@ -329,17 +329,17 @@ jdkDescribe("way B for Java", () => {
     try {
       const rows = calls(db, "b");
       // No `load` takes a boolean: javac reports an error at the call.
-      expect(call(rows, `${dock("Pallet.java")}:Pallet.tip`, "load")).toMatchObject(notKnown);
+      expect(call(rows, `${dock("Pallet.java")}:Pallet.tip`, "load")).toMatchObject(unresolved);
       // `Tarp` is no type javac finds, so which `load` the call chooses is not proven.
-      expect(call(rows, `${dock("Pallet.java")}:Pallet.wrap`, "load")).toMatchObject(notKnown);
+      expect(call(rows, `${dock("Pallet.java")}:Pallet.wrap`, "load")).toMatchObject(unresolved);
       // Bay's superclass is missing and may declare its own `sweep` (JLS 15.12.1).
-      expect(call(rows, `${dock("Depot.java")}:Depot.Bay.open`, "sweep")).toMatchObject(notKnown);
+      expect(call(rows, `${dock("Depot.java")}:Depot.Bay.open`, "sweep")).toMatchObject(unresolved);
       // `Rope` in Quay is faraway.Rope, which javac cannot find, not harbor.dock.Rope.
       const moor = `${dock("Quay.java")}:Quay.moor`;
-      expect(call(rows, moor, "Rope")).toMatchObject(notKnown);
-      expect(call(rows, moor, "coil")).toMatchObject(notKnown);
+      expect(call(rows, moor, "Rope")).toMatchObject(unresolved);
+      expect(call(rows, moor, "coil")).toMatchObject(unresolved);
       // faraway.Knots may declare a `build` too, an overload of the one Deck imports.
-      expect(call(rows, `${top("Deck.java")}:Deck.batten`, "build")).toMatchObject(notKnown);
+      expect(call(rows, `${top("Deck.java")}:Deck.batten`, "build")).toMatchObject(unresolved);
     } finally {
       db.close();
     }
@@ -350,10 +350,10 @@ jdkDescribe("way B for Java", () => {
     try {
       const rows = calls(db, "b");
       const batten = `${top("Deck.java")}:Deck.batten`;
-      expect(call(rows, batten, "Hatch")).toMatchObject(notKnown);
-      expect(call(rows, batten, "shut")).toMatchObject(notKnown);
-      expect(call(rows, `${dock("Hatch.java")}:Hatch.shut`, "latch")).toMatchObject(notKnown);
-      expect(call(rows, "src/main/java9/harbor/dock/Hatch.java:Hatch.shut", "latch")).toMatchObject(notKnown);
+      expect(call(rows, batten, "Hatch")).toMatchObject(unresolved);
+      expect(call(rows, batten, "shut")).toMatchObject(unresolved);
+      expect(call(rows, `${dock("Hatch.java")}:Hatch.shut`, "latch")).toMatchObject(unresolved);
+      expect(call(rows, "src/main/java9/harbor/dock/Hatch.java:Hatch.shut", "latch")).toMatchObject(unresolved);
     } finally {
       db.close();
     }
@@ -371,8 +371,8 @@ jdkDescribe("way B for Java", () => {
     try {
       const rows = calls(db, "b");
       const stack = `${dock("Pallet.java")}:Pallet.stack`;
-      expect(rows.filter((r) => r.src === stack && r.dst_name === "load").map((r) => r.call_state)).toEqual(["not_known", "not_known"]);
-      expect(call(rows, `${top("Captain.java")}:Captain.sail`, "build")).toMatchObject(notKnown);
+      expect(rows.filter((r) => r.src === stack && r.dst_name === "load").map((r) => r.call_state)).toEqual(["unresolved", "unresolved"]);
+      expect(call(rows, `${top("Captain.java")}:Captain.sail`, "build")).toMatchObject(unresolved);
     } finally {
       db.close();
     }
@@ -389,9 +389,9 @@ test("without `java` on PATH, way B for Java does not run: the built-in rules ma
     setEnv("PATH", empty);
     const db = openGraphDb(project, null);
     try {
-      const stats = await buildLayer(db, project, sha, "b", { force: true, links: "language-tool" });
-      expect(stats.linksNote).toContain("java: javac cannot run (a JDK is missing: no `java` on PATH), so the built-in rules");
-      expect(layerRow(db, "b")?.links_note).toBe(stats.linksNote);
+      const stats = await buildLayer(db, project, sha, "b", { force: true, strategy: "language-tool" });
+      expect(stats.strategyNote).toContain("java: javac cannot run (a JDK is missing: no `java` on PATH), so name-based resolution");
+      expect(layerRow(db, "b")?.links_note).toBe(stats.strategyNote);
       expect(call(calls(db, "b"), `${dock("Hatch.java")}:Hatch.shut`, "latch")).toMatchObject(linked(`${dock("Hatch.java")}:Hatch.latch@6`));
     } finally {
       db.close();

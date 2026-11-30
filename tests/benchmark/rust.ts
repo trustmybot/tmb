@@ -38,8 +38,8 @@ export const REFERENCE_VERSION = 3;
 
 /** How each way builds the graph, as the program builds it. */
 const BUILD: Record<Way, BuildOptions> = {
-  A: { links: "built-in" },
-  B: { links: "language-tool" },
+  A: { strategy: "built-in" },
+  B: { strategy: "language-tool" },
 };
 
 /** Way B's links are made by the very tool that judges them. */
@@ -255,7 +255,7 @@ function referenceCalls(ref: RustReference, files: ReadonlySet<string>, answers:
     for (const c of answer.named) {
       const a = answers.at(file, c.pos, c.name.length);
       if (!("repo" in a)) {
-        states["outside" in a ? "outside" : "notKnown"]++;
+        states["external" in a ? "outside" : "notKnown"]++;
         continue;
       }
       states.repo++;
@@ -265,7 +265,7 @@ function referenceCalls(ref: RustReference, files: ReadonlySet<string>, answers:
       const a = answers.asCall(file, m.pos, m.name.length);
       if (a === null) continue;
       if (!("repo" in a)) {
-        states["outside" in a ? "outside" : "notKnown"]++;
+        states["external" in a ? "outside" : "notKnown"]++;
         continue;
       }
       states.repo++;
@@ -281,7 +281,7 @@ function graphCalls(db: Database, files: ReadonlySet<string>): (GraphCall & { ds
     .query(
       `SELECT s.path AS file, e.line AS line, e.pos AS pos, e.dst_name AS name, d.path AS dst, d.qualified_name AS dstName, d.start_line AS start, d.end_line AS end
          FROM edges e JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id
-        WHERE e.layer = ? AND e.call_state = 'linked'`,
+        WHERE e.layer = ? AND e.call_state = 'resolved'`,
     )
     .all(BASE_LAYER) as (GraphCall & { dstName: string })[];
   return rows.filter((r) => files.has(r.file));
@@ -313,7 +313,7 @@ function linksRight(answers: Answers, graph: readonly (GraphCall & { dstName: st
   const result = { right: 0, wrong: [] as string[], notJudged: 0 };
   for (const g of graph) {
     const a = answers.at(g.file, g.pos, g.name.length);
-    if ("notKnown" in a) {
+    if ("unresolved" in a) {
       result.notJudged++;
       continue;
     }

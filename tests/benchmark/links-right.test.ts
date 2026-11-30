@@ -11,7 +11,7 @@ import path from "node:path";
 import { BASE_LAYER } from "../../src/engine/graph/db.ts";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
 import { compilerProgram } from "./typescript_links.ts";
-import { BUILT_IN } from "../../src/engine/graph/ways.ts";
+import { NAME_BASED } from "../../src/engine/graph/strategies.ts";
 import { withGraph } from "./graph.ts";
 import { linksRight } from "./typescript.ts";
 
@@ -61,7 +61,7 @@ function rateLinks(db: Database): Row[] {
 describe("links right judges every link, in the same file too, by position", () => {
   test("each same-file link that names the compiler's declaration for its call is right", async () => {
     const program = compilerProgram(repo, commit);
-    const got = await withGraph(repo, commit, { links: BUILT_IN }, (db) => linksRight(db, program.lookup));
+    const got = await withGraph(repo, commit, { strategy: NAME_BASED }, (db) => linksRight(db, program.lookup));
     // `rate()` in inner, `rate()` in price, and `inner()`: three calls, each to a function of the file.
     expect(got.wrong).toEqual([]);
     expect({ links: got.links, right: got.right }).toEqual({ links: 3, right: 3 });
@@ -69,7 +69,7 @@ describe("links right judges every link, in the same file too, by position", () 
 
   test("a same-file link to another declaration than the compiler's, for the call at its position, is wrong", async () => {
     const program = compilerProgram(repo, commit);
-    const got = await withGraph(repo, commit, { links: BUILT_IN }, (db) => {
+    const got = await withGraph(repo, commit, { strategy: NAME_BASED }, (db) => {
       const [nested, outer] = rateLinks(db);
       expect([nested?.start, outer?.start]).toEqual([4, 1]);
       // Swap the targets of the two `rate` calls on line 4. Both names are on the line, so only

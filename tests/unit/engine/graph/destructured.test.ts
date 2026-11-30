@@ -129,20 +129,20 @@ const PY_FILES = {
   "kiln/pot.py": lines("from kiln.glaze import amber, others", "", "", "def throw():", "    return amber"),
 };
 
-const data = (name: string, start: number, end: number): Node => ({ kind: "file_level_data", qualified_name: name, start_line: start, end_line: end });
+const data = (name: string, start: number, end: number): Node => ({ kind: "global_variable", qualified_name: name, start_line: start, end_line: end });
 
 describe("TypeScript and JavaScript", () => {
   async function bothWays() {
     const sha = commit(TS_FILES);
     const db = openGraphDb(project, null);
-    await buildLayer(db, project, sha, "a", { force: true, links: "built-in" });
-    await buildLayer(db, project, sha, "b", { force: true, links: "language-tool" });
+    await buildLayer(db, project, sha, "a", { force: true, strategy: "built-in" });
+    await buildLayer(db, project, sha, "b", { force: true, strategy: "language-tool" });
     return db;
   }
 
   test("each name a file-level destructuring binds is a data node spanning the whole declaration", async () => {
     const db = await bothWays();
-    const data_ = nodesOf(db, "a", "src/forge.ts").filter((n) => n.kind === "file_level_data");
+    const data_ = nodesOf(db, "a", "src/forge.ts").filter((n) => n.kind === "global_variable");
     expect(data_).toEqual([data("douse", 7, 11), data("ignite", 7, 11), data("spare", 7, 11), data("lefty", 12, 12), data("righty", 12, 12), data("spark", 13, 15)]);
     db.close();
   });
@@ -151,7 +151,7 @@ describe("TypeScript and JavaScript", () => {
     const db = await bothWays();
     // The object `supply` returns holds functions named `ignite` and `quench`: those are its own nodes.
     const names = nodesOf(db, "a", "src/forge.ts")
-      .filter((n) => n.kind === "file_level_data")
+      .filter((n) => n.kind === "global_variable")
       .map((n) => n.qualified_name);
     for (const none of ["quench", "core", "ownIgnite", "ownLefty"]) expect(names).not.toContain(none);
     db.close();
@@ -166,21 +166,21 @@ describe("TypeScript and JavaScript", () => {
   test("way B links a call whose declaration is the binding, in its file and through an import, a renamed one included", async () => {
     const db = await bothWays();
     const b = edgesOf(db, "b");
-    expect(call(b, "src/forge.ts:smith", "ignite")).toMatchObject({ dst: "src/forge.ts:ignite", call_state: "linked" });
-    expect(call(b, "src/forge.ts:smith", "douse")).toMatchObject({ dst: "src/forge.ts:douse", call_state: "linked" });
-    expect(call(b, "src/forge.ts:smith", "lefty")).toMatchObject({ dst: "src/forge.ts:lefty", call_state: "linked" });
-    expect(call(b, "src/forge.ts:smith", "spark")).toMatchObject({ dst: "src/forge.ts:spark", call_state: "linked" });
-    expect(call(b, "src/anvil.ts:strike", "ignite")).toMatchObject({ dst: "src/forge.ts:ignite", call_state: "linked" });
-    expect(call(b, "src/anvil.ts:strike", "douse")).toMatchObject({ dst: "src/forge.ts:douse", call_state: "linked" });
-    expect(call(b, "src/anvil.ts:strike", "lefty")).toMatchObject({ dst: "src/forge.ts:lefty", call_state: "linked" });
+    expect(call(b, "src/forge.ts:smith", "ignite")).toMatchObject({ dst: "src/forge.ts:ignite", call_state: "resolved" });
+    expect(call(b, "src/forge.ts:smith", "douse")).toMatchObject({ dst: "src/forge.ts:douse", call_state: "resolved" });
+    expect(call(b, "src/forge.ts:smith", "lefty")).toMatchObject({ dst: "src/forge.ts:lefty", call_state: "resolved" });
+    expect(call(b, "src/forge.ts:smith", "spark")).toMatchObject({ dst: "src/forge.ts:spark", call_state: "resolved" });
+    expect(call(b, "src/anvil.ts:strike", "ignite")).toMatchObject({ dst: "src/forge.ts:ignite", call_state: "resolved" });
+    expect(call(b, "src/anvil.ts:strike", "douse")).toMatchObject({ dst: "src/forge.ts:douse", call_state: "resolved" });
+    expect(call(b, "src/anvil.ts:strike", "lefty")).toMatchObject({ dst: "src/forge.ts:lefty", call_state: "resolved" });
     db.close();
   });
 
   test("way B leaves a call of a local binding not known: its declaration is no node", async () => {
     const db = await bothWays();
     const b = edgesOf(db, "b");
-    expect(call(b, "src/forge.ts:smith", "ownIgnite")).toMatchObject({ dst: null, call_state: "not_known" });
-    expect(call(b, "src/forge.ts:smith", "ownLefty")).toMatchObject({ dst: null, call_state: "not_known" });
+    expect(call(b, "src/forge.ts:smith", "ownIgnite")).toMatchObject({ dst: null, call_state: "unresolved" });
+    expect(call(b, "src/forge.ts:smith", "ownLefty")).toMatchObject({ dst: null, call_state: "unresolved" });
     db.close();
   });
 
@@ -205,9 +205,9 @@ describe("TypeScript and JavaScript", () => {
       ["src/anvil.ts:strike", "douse", "src/forge.ts:douse"],
       ["src/anvil.ts:strike", "lefty", "src/forge.ts:lefty"],
     ] as const) {
-      expect(call(a, src, name)).toMatchObject({ dst, call_state: "linked" });
+      expect(call(a, src, name)).toMatchObject({ dst, call_state: "resolved" });
     }
-    expect(call(a, "src/forge.ts:smith", "ownIgnite")).toMatchObject({ dst: null, call_state: "not_known" });
+    expect(call(a, "src/forge.ts:smith", "ownIgnite")).toMatchObject({ dst: null, call_state: "unresolved" });
     db.close();
   });
 });
@@ -216,13 +216,13 @@ describe("Python", () => {
   async function built() {
     const sha = commit(PY_FILES);
     const db = openGraphDb(project, null);
-    await buildLayer(db, project, sha, "a", { force: true, links: "built-in" });
+    await buildLayer(db, project, sha, "a", { force: true, strategy: "built-in" });
     return db;
   }
 
   test("each name a module-level target list binds is a data node spanning the whole statement", async () => {
     const db = await built();
-    expect(nodesOf(db, "a", "kiln/glaze.py").filter((n) => n.kind === "file_level_data")).toEqual([
+    expect(nodesOf(db, "a", "kiln/glaze.py").filter((n) => n.kind === "global_variable")).toEqual([
       data("amber", 5, 5),
       data("umber", 5, 5),
       data("ochre", 6, 6),

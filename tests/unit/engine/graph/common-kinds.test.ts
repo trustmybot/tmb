@@ -41,7 +41,7 @@ const TYPE = "type";
 const FUNCTION = "function";
 const METHOD = "method";
 const FIELD = "field";
-const FILE_DATA = "file_level_data";
+const FILE_DATA = "global_variable";
 const DATA_SOURCE = "data_source";
 const COMMON: readonly string[] = [FILE, TYPE, FUNCTION, METHOD, FIELD, FILE_DATA, DATA_SOURCE];
 
@@ -298,7 +298,7 @@ describe("links and lookups in the common kinds", () => {
   test("a construction links to its class, an interface's name proves no receiver, and a function shares its name with a type", async () => {
     const sha = commit(LINKS);
     const db = openGraphDb(project, null);
-    await buildLayer(db, project, sha, LAYER, { force: true, links: "built-in" });
+    await buildLayer(db, project, sha, LAYER, { force: true, strategy: "built-in" });
     const links = linksOf(db);
     expect(one(links, "close", "Register")).toMatchObject({ dst: "src/till.ts#Register", dst_kind: TYPE });
     expect(one(links, "close", "open")).toMatchObject({ dst: "src/till.ts#Register.open", dst_kind: METHOD });
@@ -311,7 +311,7 @@ describe("links and lookups in the common kinds", () => {
   test("graph_find and graph_symbol answer in the common kinds", async () => {
     const sha = commit(LINKS);
     const db = openGraphDb(project, null);
-    await buildLayer(db, project, sha, LAYER, { force: true, links: "built-in" });
+    await buildLayer(db, project, sha, LAYER, { force: true, strategy: "built-in" });
     const hit = find(db, LAYER, "Register").find((h) => h.kind === "symbol" && h.qualifiedName === "Register");
     expect(hit).toMatchObject({ symbolKind: TYPE });
     const ledger = lookupSymbol(db, LAYER, "Ledger").cards[0]!;

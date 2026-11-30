@@ -218,13 +218,13 @@ function call(rows: CallRow[], src: string, name: string, line?: number): CallRo
 async function built(links: "language-tool" | "built-in" = "language-tool"): Promise<{ db: Database; rows: CallRow[]; note: string | null }> {
   const sha = commit(FILES);
   const db = openGraphDb(project, null);
-  const stats = await buildLayer(db, project, sha, "b", { force: true, links });
-  return { db, rows: calls(db, "b"), note: stats.linksNote };
+  const stats = await buildLayer(db, project, sha, "b", { force: true, strategy: links });
+  return { db, rows: calls(db, "b"), note: stats.strategyNote };
 }
 
-const linked = (dst: string) => ({ dst, call_state: "linked" });
-const outside = { dst: null, call_state: "outside" };
-const notKnown = { dst: null, call_state: "not_known" };
+const linked = (dst: string) => ({ dst, call_state: "resolved" });
+const outside = { dst: null, call_state: "external" };
+const unresolved = { dst: null, call_state: "unresolved" };
 
 const HARVEST = "orchard/grove.c:harvest";
 const SURVEY = "yard/survey.cc:survey";
@@ -245,9 +245,9 @@ describe.skipIf(!HAS_CLANGD)("way B for C and C++", () => {
     database();
     const { db, rows } = await built();
     try {
-      expect(call(rows, HARVEST, "sort")).toMatchObject(notKnown);
-      expect(call(rows, HARVEST, "wither")).toMatchObject(notKnown);
-      expect(call(rows, HARVEST, "ripen", 14)).toMatchObject(notKnown);
+      expect(call(rows, HARVEST, "sort")).toMatchObject(unresolved);
+      expect(call(rows, HARVEST, "wither")).toMatchObject(unresolved);
+      expect(call(rows, HARVEST, "ripen", 14)).toMatchObject(unresolved);
     } finally {
       db.close();
     }
@@ -258,7 +258,7 @@ describe.skipIf(!HAS_CLANGD)("way B for C and C++", () => {
     const { db, rows } = await built();
     try {
       expect(call(rows, HARVEST, "ripen", 11)).toMatchObject(linked("orchard/tree.c:ripen@3"));
-      expect(call(rows, HARVEST, "ripen", 12)).toMatchObject(notKnown);
+      expect(call(rows, HARVEST, "ripen", 12)).toMatchObject(unresolved);
     } finally {
       db.close();
     }
@@ -289,10 +289,10 @@ describe.skipIf(!HAS_CLANGD)("way B for C and C++", () => {
     const { db, rows } = await built();
     try {
       const acres = rows.filter((r) => r.dst_name === "acres");
-      expect(call(acres, "yard/survey.cc:measure", "acres")).toMatchObject({ call_state: "linked" });
+      expect(call(acres, "yard/survey.cc:measure", "acres")).toMatchObject({ call_state: "resolved" });
       expect(call(acres, "yard/survey.cc:measure", "acres").dst).toMatch(/^yard\/shapes\.h:.*acres@6$/);
       expect(call(acres, SURVEY, "acres").dst).toMatch(/^yard\/shapes\.cc:.*acres@6$/);
-      expect(call(rows, SURVEY, "Field")).toMatchObject({ call_state: "linked" });
+      expect(call(rows, SURVEY, "Field")).toMatchObject({ call_state: "resolved" });
       expect(call(rows, SURVEY, "Field").dst).toMatch(/^yard\/shapes\.h:.*Field@9$/);
       expect(call(rows, SURVEY, "measure")).toMatchObject(linked("yard/survey.cc:measure@4"));
       expect(call(rows, SURVEY, "abs")).toMatchObject(outside);
@@ -305,7 +305,7 @@ describe.skipIf(!HAS_CLANGD)("way B for C and C++", () => {
     database();
     const { db, rows, note } = await built();
     try {
-      expect(call(rows, "orchard/frost.c:thaw", "ripen")).toMatchObject(notKnown);
+      expect(call(rows, "orchard/frost.c:thaw", "ripen")).toMatchObject(unresolved);
       expect(note).toContain("clangd: 1 file the compile database neither compiles nor includes, whose calls are not known");
     } finally {
       db.close();
@@ -316,7 +316,7 @@ describe.skipIf(!HAS_CLANGD)("way B for C and C++", () => {
     database();
     const { db, rows } = await built("built-in");
     try {
-      expect(call(rows, HARVEST, "ripen", 8)).toMatchObject(notKnown);
+      expect(call(rows, HARVEST, "ripen", 8)).toMatchObject(unresolved);
     } finally {
       db.close();
     }
@@ -325,9 +325,9 @@ describe.skipIf(!HAS_CLANGD)("way B for C and C++", () => {
   test("without a compile database, way B does not run: the built-in rules make the links, and the layer says why", async () => {
     const { db, rows, note } = await built();
     try {
-      expect(note).toContain("c, cpp: clangd cannot run (no compile database: no compile_commands.json or build/compile_commands.json in the repo), so the built-in rules");
+      expect(note).toContain("c, cpp: clangd cannot run (no compile database: no compile_commands.json or build/compile_commands.json in the repo), so name-based resolution");
       expect(layerRow(db, "b")?.links_note).toBe(note);
-      expect(call(rows, HARVEST, "ripen", 8)).toMatchObject(notKnown);
+      expect(call(rows, HARVEST, "ripen", 8)).toMatchObject(unresolved);
     } finally {
       db.close();
     }
@@ -338,7 +338,7 @@ describe.skipIf(!HAS_CLANGD)("way B for C and C++", () => {
     const { db, note } = await built();
     try {
       expect(note).toContain("c, cpp: clangd cannot run (the compile database build/compile_commands.json is partial: entry 6 names");
-      expect(note).toContain("so the built-in rules");
+      expect(note).toContain("so name-based resolution");
     } finally {
       db.close();
     }
@@ -375,8 +375,8 @@ test("without `clangd` on PATH, way B for C and C++ does not run, and the layer 
     setEnv("PATH", empty);
     const db = openGraphDb(project, null);
     try {
-      const stats = await buildLayer(db, project, sha, "b", { force: true, links: "language-tool" });
-      expect(stats.linksNote).toContain("c, cpp: clangd cannot run (clangd is missing: no `clangd` on PATH or in tmb's tools folder; `tmb tools install` installs it), so the built-in rules");
+      const stats = await buildLayer(db, project, sha, "b", { force: true, strategy: "language-tool" });
+      expect(stats.strategyNote).toContain("c, cpp: clangd cannot run (clangd is missing: no `clangd` on PATH or in tmb's tools folder; `tmb tools install` installs it), so name-based resolution");
     } finally {
       db.close();
     }

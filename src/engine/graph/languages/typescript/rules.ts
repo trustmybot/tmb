@@ -938,12 +938,12 @@ export function extractTs(file: SourceFile, out: Collector): void {
   // Where a call's lookup ends past the functions, blocks and declarations of the file
   // (trustmybot/tmb#252): an import, with its module, or a global of the compiler's library.
   // `member` is the name called on the object, which the global must declare as callable.
-  const outside = (name: string, member?: string): CallMark => {
+  const externalMark = (name: string, member?: string): CallMark => {
     const module = names.imports.get(name);
-    if (module !== undefined) return module.startsWith('.') ? {} : { outside: { kind: 'import', module } };
+    if (module !== undefined) return module.startsWith('.') ? {} : { external: { kind: 'import', module } };
     if (names.declared.has(name)) return {};
     const global = GLOBALS.get(name);
-    return global !== undefined && (member === undefined || global.has(member)) ? { outside: { kind: 'builtin', name } } : {};
+    return global !== undefined && (member === undefined || global.has(member)) ? { external: { kind: 'builtin', name } } : {};
   };
   const imported = new Map<string, { name: string; source: string }>();
   for (const s of root.descendantsOfType('import_specifier')) {
@@ -1089,7 +1089,7 @@ export function extractTs(file: SourceFile, out: Collector): void {
         const isFn = value !== null && FUNCTION_NODES.has(value.type);
         const bodyStart = value?.type === 'arrow_function' ? value.childForFieldName('body')?.startIndex : undefined;
         const symbol: ExtractedSymbol = {
-          kind: isFn ? SYMBOL_KINDS.function : SYMBOL_KINDS.fileData,
+          kind: isFn ? SYMBOL_KINDS.function : SYMBOL_KINDS.globalVariable,
           qualified_name: n.text,
           signature: dataSignature(decl, bodyStart),
           doc: docOf(decl),
@@ -1112,7 +1112,7 @@ export function extractTs(file: SourceFile, out: Collector): void {
         patternNames(n, bound);
         for (const each of bound) {
           out.symbol({
-            kind: SYMBOL_KINDS.fileData,
+            kind: SYMBOL_KINDS.globalVariable,
             qualified_name: each,
             signature: dataSignature(decl),
             doc: docOf(decl),
@@ -1133,7 +1133,7 @@ export function extractTs(file: SourceFile, out: Collector): void {
       patternNames(left, bound);
       for (const each of bound) {
         out.symbol({
-          kind: SYMBOL_KINDS.fileData,
+          kind: SYMBOL_KINDS.globalVariable,
           qualified_name: each,
           signature: dataSignature(node, node.childForFieldName('body')?.startIndex),
           doc: docOf(node),
@@ -1157,7 +1157,7 @@ export function extractTs(file: SourceFile, out: Collector): void {
         bound = spec !== undefined ? 'import' : local?.bound;
         callee = local === null ? target(fn.text) : fn.text;
         if (local?.bound === 'function') receiver = String(local.line);
-        if (local === null) mark = outside(fn.text);
+        if (local === null) mark = externalMark(fn.text);
       } else if (fn?.type === 'member_expression') {
         callee = fn.childForFieldName('property')?.text;
         const objectNode = fn.childForFieldName('object');
@@ -1176,7 +1176,7 @@ export function extractTs(file: SourceFile, out: Collector): void {
           receiver = type ?? object;
           if (type === null) bound = 'value';
           if (/^[A-Z]/.test(object) && boundValue(objectNode, object)) reference(scope, 'calls', object, objectNode);
-          if (callee !== undefined && localBinding(objectNode, object) === null) mark = outside(object, callee);
+          if (callee !== undefined && localBinding(objectNode, object) === null) mark = externalMark(object, callee);
         } else receiver = objectNode && object !== undefined ? (typeOf(objectNode) ?? object) : undefined;
       }
       // A call whose callee is no name, such as `f()()` or `handlers[k]()`, is a call all the same:

@@ -55,7 +55,7 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-const counts = (linked: number, outside: number, notKnown: number): CallCounts => ({ linked, outside, notKnown });
+const counts = (resolved: number, external: number, unresolved: number): CallCounts => ({ resolved, external, unresolved });
 
 function card(db: Database, layer: string, name: string, file: string) {
   const [found] = lookupSymbol(db, layer, name, file).cards;
@@ -117,8 +117,8 @@ describe("TypeScript", () => {
       expect(measure.callsNote).toBe("Calls not known: 4 of 13. The graph could not prove where they go; search its body by text for them.");
       expect(card(db, layer, "shadowed", "src/use.ts").calls).toEqual(counts(0, 0, 1));
       const fileShadow = card(db, layer, "fileShadow", "src/use.ts").calls;
-      expect(fileShadow.outside).toBe(0);
-      expect(fileShadow.linked + fileShadow.notKnown).toBe(1);
+      expect(fileShadow.external).toBe(0);
+      expect(fileShadow.resolved + fileShadow.unresolved).toBe(1);
       expect(card(db, layer, "notAMember", "src/use.ts").calls).toEqual(counts(0, 0, 1));
       expect(card(db, layer, "surface", "src/shapes.ts").calls).toEqual(counts(0, 0, 0));
       expect(card(db, layer, "surface", "src/shapes.ts").callsNote).toBeUndefined();
@@ -132,9 +132,9 @@ describe("TypeScript", () => {
     try {
       const measure = card(db, layer, "measure", "src/use.ts");
       const callee = (name: string) => measure.callees.find((c) => c.name === name);
-      expect(callee("surface")).toMatchObject({ state: "linked", target: { path: "src/shapes.ts" } });
-      expect(callee("parseFloat")).toMatchObject({ state: "outside", target: null });
-      expect(callee("gone")).toMatchObject({ state: "not_known", target: null });
+      expect(callee("surface")).toMatchObject({ state: "resolved", target: { path: "src/shapes.ts" } });
+      expect(callee("parseFloat")).toMatchObject({ state: "external", target: null });
+      expect(callee("gone")).toMatchObject({ state: "unresolved", target: null });
       const text = formatCard(measure);
       expect(text).toMatch(/^ {4}surface {2}src\/shapes\.ts {2}at /m);
       expect(text).toMatch(/^ {4}parseFloat {2}outside the repo {2}at /m);
@@ -201,15 +201,15 @@ describe("Python", () => {
       const measure = card(db, layer, "measure", "pkg/use.py").calls;
       // 12 calls: surface linked; len, os.getcwd, j.dumps, OrderedDict, sorted, abs, str.upper
       // outside; items.append, "x".join, dict.nothing_such not known; helpers.go linked or not known.
-      expect(measure.outside).toBe(7);
-      expect(measure.linked + measure.outside + measure.notKnown).toBe(12);
-      expect(measure.notKnown).toBeGreaterThanOrEqual(3);
+      expect(measure.external).toBe(7);
+      expect(measure.resolved + measure.external + measure.unresolved).toBe(12);
+      expect(measure.unresolved).toBeGreaterThanOrEqual(3);
       const ownOpen = card(db, layer, "own_open", "pkg/use.py").calls;
-      expect(ownOpen.outside).toBe(0);
-      expect(ownOpen.linked + ownOpen.notKnown).toBe(1);
+      expect(ownOpen.external).toBe(0);
+      expect(ownOpen.resolved + ownOpen.unresolved).toBe(1);
       const shelf = card(db, layer, "Shelf", "pkg/use.py").calls;
-      expect(shelf.outside).toBe(0);
-      expect(shelf.linked + shelf.notKnown).toBe(1);
+      expect(shelf.external).toBe(0);
+      expect(shelf.resolved + shelf.unresolved).toBe(1);
       expect(card(db, layer, "uses", "pkg/starred.py").calls).toEqual(counts(0, 0, 1));
     } finally {
       close();

@@ -8,7 +8,7 @@
 import type { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { BUILT_IN_RULES, type BuildOptions } from "../../src/engine/graph/build.ts";
+import { NAME_BASED_FALLBACK, type BuildOptions } from "../../src/engine/graph/build.ts";
 import { BASE_LAYER, layerRow } from "../../src/engine/graph/db.ts";
 import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { listTree, resolveCommit } from "../../src/engine/graph/git-source.ts";
@@ -25,8 +25,8 @@ export const JUDGED_BY = `judged by ${JUDGE}`;
 
 /** How each way builds the graph, as the program builds it: way B uses tmb's pinned copy of pyright. */
 const BUILD: Record<Way, BuildOptions> = {
-  A: { links: "built-in" },
-  B: { links: "language-tool" },
+  A: { strategy: "built-in" },
+  B: { strategy: "language-tool" },
 };
 
 /**
@@ -310,7 +310,7 @@ function graphLinks(db: Database, files: ReadonlySet<string>): (PythonLink & Gra
     .query(
       `SELECT s.path AS file, e.line AS line, e.pos AS pos, e.dst_name AS name, d.path AS dst, d.qualified_name AS qualified, d.start_line AS start, d.end_line AS end
          FROM edges e JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id
-        WHERE e.layer = ? AND e.call_state = 'linked'`,
+        WHERE e.layer = ? AND e.call_state = 'resolved'`,
     )
     .all(BASE_LAYER) as { file: string; line: number; pos: number | null; name: string; dst: string; qualified: string; start: number | null; end: number | null }[];
   return rows
@@ -360,7 +360,7 @@ export async function measurePython(repoDir: string, sha: string, way: Way): Pro
     // answers rest on, such as which environment it read, is no fallback.
     const note = (layerRow(db, BASE_LAYER)?.links_note ?? "")
       .split("; ")
-      .find((part) => part.endsWith(BUILT_IN_RULES) && part.split(":")[0]!.split(", ").some((lang) => LANGUAGES.has(lang as SourceLanguage)));
+      .find((part) => part.endsWith(NAME_BASED_FALLBACK) && part.split(":")[0]!.split(", ").some((lang) => LANGUAGES.has(lang as SourceLanguage)));
     if (way === "B" && note !== undefined) throw new Error(`way B was not built: ${note}`);
     const t = performance.now();
     const texts = languageTexts(repoDir, sha, LANGUAGES);

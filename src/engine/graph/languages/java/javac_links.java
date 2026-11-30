@@ -13,8 +13,8 @@
 //   {"repo": {"file", "name", "start", "end"}}  a declaration in the repo: its file, its simple name,
 //                                               and its first and last lines; a construction's is
 //                                               the class
-//   {"outside": "java.lang.Math.max"}           a declaration javac reads from outside the repo
-//   {"notKnown": "why"}                         no answer
+//   {"external": "java.lang.Math.max"}           a declaration javac reads from outside the repo
+//   {"unresolved": "why"}                         no answer
 //
 // How javac is run (javac's documented options):
 // - Annotation processing is off (-proc:none): no code of the repo, or of anyone else, runs.
@@ -273,7 +273,7 @@ public final class javac_links {
           ExpressionTree select = t.getMethodSelect();
           String simple = select instanceof IdentifierTree ? ((IdentifierTree) select).getName().toString() : "";
           String callee = simple.equals("this") || simple.equals("super") ? simple : select instanceof IdentifierTree ? "name" : "qualified";
-          emit(t, select, callee, wholeFile != null ? notKnown(wholeFile) : errorAt(t) ? notKnown("javac reports an error at the call") : invocation(getCurrentPath(), t, callee, staticImportFailed));
+          emit(t, select, callee, wholeFile != null ? unresolved(wholeFile) : errorAt(t) ? unresolved("javac reports an error at the call") : invocation(getCurrentPath(), t, callee, staticImportFailed));
           return super.visitMethodInvocation(t, v);
         }
 
@@ -282,7 +282,7 @@ public final class javac_links {
           Tree type = t.getIdentifier();
           while (type instanceof ParameterizedTypeTree || type instanceof AnnotatedTypeTree)
             type = type instanceof ParameterizedTypeTree ? ((ParameterizedTypeTree) type).getType() : ((AnnotatedTypeTree) type).getUnderlyingType();
-          emit(t, type, "creation", wholeFile != null ? notKnown(wholeFile) : errorAt(t) ? notKnown("javac reports an error at the call") : creation(getCurrentPath(), t, type));
+          emit(t, type, "creation", wholeFile != null ? unresolved(wholeFile) : errorAt(t) ? unresolved("javac reports an error at the call") : creation(getCurrentPath(), t, type));
           return super.visitNewClass(t, v);
         }
       }.scan(cu, null);
@@ -291,45 +291,45 @@ public final class javac_links {
 
     String invocation(TreePath path, MethodInvocationTree t, String callee, boolean staticImportFailed) {
       Element el = trees.getElement(path);
-      if (!(el instanceof ExecutableElement)) return notKnown("javac names no method");
+      if (!(el instanceof ExecutableElement)) return unresolved("javac names no method");
       ExecutableElement method = (ExecutableElement) el;
       for (ExpressionTree arg : t.getArguments()) {
         TypeMirror type = trees.getTypeMirror(new TreePath(path, arg));
-        if (type == null || hasError(type)) return notKnown("an argument's type is one javac cannot find");
+        if (type == null || hasError(type)) return unresolved("an argument's type is one javac cannot find");
       }
-      for (VariableElement p : method.getParameters()) if (hasError(p.asType())) return notKnown("a parameter's type is one javac cannot find");
+      for (VariableElement p : method.getParameters()) if (hasError(p.asType())) return unresolved("a parameter's type is one javac cannot find");
       ExpressionTree select = t.getMethodSelect();
       if (callee.equals("qualified")) {
         ExpressionTree qualifier = ((MemberSelectTree) select).getExpression();
         TypeMirror type = trees.getTypeMirror(new TreePath(new TreePath(path, select), qualifier));
-        if (type == null || restsOnError(type)) return notKnown("the type the method is looked up in has a type javac cannot find");
+        if (type == null || restsOnError(type)) return unresolved("the type the method is looked up in has a type javac cannot find");
       } else if (callee.equals("name")) {
         String why = scopeError(path, method.getEnclosingElement());
         if (why != null) return why;
-        if (!memberOfEnclosing(path, method.getEnclosingElement()) && staticImportFailed) return notKnown("a static import javac cannot find may name an overload");
+        if (!memberOfEnclosing(path, method.getEnclosingElement()) && staticImportFailed) return unresolved("a static import javac cannot find may name an overload");
       }
       return target(method.getKind() == ElementKind.CONSTRUCTOR ? method.getEnclosingElement() : method);
     }
 
     String creation(TreePath path, NewClassTree t, Tree type) {
       Element el = trees.getElement(path);
-      if (!(el instanceof ExecutableElement)) return notKnown("javac names no constructor");
+      if (!(el instanceof ExecutableElement)) return unresolved("javac names no constructor");
       Element cls = el.getEnclosingElement();
-      if (!(cls instanceof TypeElement)) return notKnown("javac names no class");
+      if (!(cls instanceof TypeElement)) return unresolved("javac names no class");
       // An anonymous class has no name: its creation constructs the class it extends, or the one interface it implements (JLS 15.9.5).
       if (((TypeElement) cls).getNestingKind() == NestingKind.ANONYMOUS) {
         cls = anonymousSupertype((TypeElement) cls);
-        if (cls == null) return notKnown("javac names no type the anonymous class extends");
+        if (cls == null) return unresolved("javac names no type the anonymous class extends");
       }
       if (t.getEnclosingExpression() != null) {
         TypeMirror outer = trees.getTypeMirror(new TreePath(path, t.getEnclosingExpression()));
-        if (outer == null || restsOnError(outer)) return notKnown("the type the class is looked up in has a type javac cannot find");
+        if (outer == null || restsOnError(outer)) return unresolved("the type the class is looked up in has a type javac cannot find");
       } else if (type instanceof IdentifierTree) {
         String why = scopeError(path, cls.getEnclosingElement());
         if (why != null) return why;
       } else if (type instanceof MemberSelectTree) {
         Element qualifier = trees.getElement(new TreePath(new TreePath(path, type), ((MemberSelectTree) type).getExpression()));
-        if (qualifier instanceof TypeElement && restsOnError(qualifier.asType())) return notKnown("the type the class is looked up in has a type javac cannot find");
+        if (qualifier instanceof TypeElement && restsOnError(qualifier.asType())) return unresolved("the type the class is looked up in has a type javac cannot find");
       }
       return target(cls);
     }
@@ -350,8 +350,8 @@ public final class javac_links {
       for (TreePath p = path; p != null; p = p.getParentPath()) {
         if (!(p.getLeaf() instanceof ClassTree)) continue;
         Element c = trees.getElement(p);
-        if (!(c instanceof TypeElement)) return notKnown("javac names no class around the call");
-        if (restsOnError(c.asType())) return notKnown("a class around the call has a supertype javac cannot find");
+        if (!(c instanceof TypeElement)) return unresolved("javac names no class around the call");
+        if (restsOnError(c.asType())) return unresolved("a class around the call has a supertype javac cannot find");
         if (isMemberOf(c, owner)) return null;
       }
       return null;
@@ -373,14 +373,14 @@ public final class javac_links {
     String target(Element target) {
       Element outermost = target;
       while (!(outermost.getEnclosingElement() instanceof PackageElement) && outermost.getEnclosingElement() != null) outermost = outermost.getEnclosingElement();
-      if (!(outermost instanceof TypeElement)) return notKnown("javac names no class");
-      if (trees.getPath(outermost) == null) return "{\"outside\":" + quote(qualified(target)) + "}";
-      if (twice.contains(((TypeElement) outermost).getQualifiedName().toString())) return notKnown("two files declare its class");
+      if (!(outermost instanceof TypeElement)) return unresolved("javac names no class");
+      if (trees.getPath(outermost) == null) return "{\"external\":" + quote(qualified(target)) + "}";
+      if (twice.contains(((TypeElement) outermost).getQualifiedName().toString())) return unresolved("two files declare its class");
       TreePath at = trees.getPath(target);
-      if (at == null || at.getLeaf() == null) return notKnown("the language declares it: no file writes it");
+      if (at == null || at.getLeaf() == null) return unresolved("the language declares it: no file writes it");
       CompilationUnitTree cu = at.getCompilationUnit();
       long start = sp.getStartPosition(cu, at.getLeaf()), end = sp.getEndPosition(cu, at.getLeaf());
-      if (start < 0 || end < 0) return notKnown("the language declares it: no file writes it");
+      if (start < 0 || end < 0) return unresolved("the language declares it: no file writes it");
       String name = target.getSimpleName().toString();
       return "{\"repo\":{\"file\":" + quote(relative(root, cu.getSourceFile())) + ",\"name\":" + quote(name) + ",\"start\":" + cu.getLineMap().getLineNumber(start) + ",\"end\":" + cu.getLineMap().getLineNumber(Math.max(start, end - 1)) + "}}";
     }
@@ -460,8 +460,8 @@ public final class javac_links {
     return owner instanceof QualifiedNameable ? ((QualifiedNameable) owner).getQualifiedName() + "." + own : own;
   }
 
-  static String notKnown(String why) {
-    return "{\"notKnown\":" + quote(why) + "}";
+  static String unresolved(String why) {
+    return "{\"unresolved\":" + quote(why) + "}";
   }
 
   static String[] reversed(String[] parts) {

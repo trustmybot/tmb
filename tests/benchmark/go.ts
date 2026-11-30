@@ -28,8 +28,8 @@ export const REFERENCE_VERSION = 2;
 
 /** How each way builds the graph, as the program builds it. */
 const BUILD: Record<Way, BuildOptions> = {
-  A: { links: "built-in" },
-  B: { links: "language-tool" },
+  A: { strategy: "built-in" },
+  B: { strategy: "language-tool" },
 };
 
 /** Way B's links are made by the very tool that judges them. */
@@ -131,7 +131,7 @@ function graphCalls(db: Database, files: ReadonlySet<string>): (GraphCall & { ds
     .query(
       `SELECT s.path AS file, e.line AS line, e.pos AS pos, e.dst_name AS name, d.path AS dst, d.qualified_name AS dstName, d.start_line AS start, d.end_line AS end
          FROM edges e JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id
-        WHERE e.layer = ? AND e.call_state = 'linked'`,
+        WHERE e.layer = ? AND e.call_state = 'resolved'`,
     )
     .all(BASE_LAYER) as (GraphCall & { dstName: string })[];
   return rows.filter((r) => files.has(r.file));

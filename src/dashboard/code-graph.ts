@@ -227,7 +227,7 @@ export class CodeGraphView {
     const tallies = db
       .query(
         `SELECT e.src_id AS id,
-                sum(e.resolution = 'unresolved' AND e.kind <> 'imports' AND e.call_state IS NOT 'outside') AS unresolved,
+                sum(e.resolution = 'unresolved' AND e.kind <> 'imports' AND e.call_state IS NOT 'external') AS unresolved,
                 sum(e.dst_id IS NOT NULL AND e.kind IN (${CALL_KINDS.map(() => "?").join(", ")}) AND d.path <> ?) AS calls_out
            FROM edges e JOIN symbols s ON s.id = e.src_id LEFT JOIN symbols d ON d.id = e.dst_id
           WHERE s.layer = ? AND s.path = ? GROUP BY e.src_id`,
@@ -312,7 +312,7 @@ export class CodeGraphView {
       callers,
       callees,
       more: { callers: card.more.callers, callees: card.more.callees },
-      unresolved: card.callees.filter((c) => c.resolution === "unresolved" && c.edge !== "imports" && c.state !== "outside").length,
+      unresolved: card.callees.filter((c) => c.resolution === "unresolved" && c.edge !== "imports" && c.state !== "external").length,
     };
   }
 

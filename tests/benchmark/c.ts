@@ -9,7 +9,7 @@ import type { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { BUILT_IN_RULES, type BuildOptions } from "../../src/engine/graph/build.ts";
+import { NAME_BASED_FALLBACK, type BuildOptions } from "../../src/engine/graph/build.ts";
 import { BASE_LAYER, layerRow } from "../../src/engine/graph/db.ts";
 import { DATABASE_PLACES } from "../../src/engine/graph/languages/c/clangd.ts";
 import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
@@ -22,8 +22,8 @@ const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["c", "cpp"]);
 
 /** How each way builds the graph, as the program builds it. */
 const BUILD: Record<Way, BuildOptions> = {
-  A: { links: "built-in" },
-  B: { links: "language-tool" },
+  A: { strategy: "built-in" },
+  B: { strategy: "language-tool" },
 };
 
 /** Way B's links are judged by clang, the compiler clangd is built on. */
@@ -130,7 +130,7 @@ function graphLinks(db: Database, files: ReadonlySet<string>): Linked[] {
     .query(
       `SELECT s.path AS file, e.line AS line, e.pos AS pos, e.dst_name AS name, d.path AS dst, d.start_line AS start, d.end_line AS end
          FROM edges e JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id
-        WHERE e.layer = ? AND e.call_state = 'linked'`,
+        WHERE e.layer = ? AND e.call_state = 'resolved'`,
     )
     .all(BASE_LAYER) as Linked[];
   return rows.filter((r) => files.has(r.file));
@@ -194,7 +194,7 @@ export async function measureC(repoDir: string, sha: string, database: string, w
   return withGraph(repoDir, sha, BUILD[way], (db, graphMs) => {
     // A way B graph whose C and C++ fell back to the built-in rules is no measure of way B.
     const notes = (layerRow(db, BASE_LAYER)?.links_note ?? "").split("; ").filter((part) => part.split(":")[0]!.split(", ").some((lang) => LANGUAGES.has(lang as SourceLanguage)));
-    const fellBack = notes.find((part) => part.endsWith(BUILT_IN_RULES));
+    const fellBack = notes.find((part) => part.endsWith(NAME_BASED_FALLBACK));
     if (way === "B" && fellBack !== undefined) throw new Error(`way B was not built: ${fellBack}`);
     const t = performance.now();
     const texts = languageTexts(repoDir, sha, LANGUAGES);

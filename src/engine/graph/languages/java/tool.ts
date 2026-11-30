@@ -32,8 +32,8 @@ const ADAPTER_FILE = "javac_links.java";
  */
 export const MODULE_DECLARATION = "module-info.java";
 
-const NOT_KNOWN: ToolAnswer = { state: "not_known" };
-const OUTSIDE: ToolAnswer = { state: "outside" };
+const UNRESOLVED: ToolAnswer = { state: "unresolved" };
+const EXTERNAL: ToolAnswer = { state: "external" };
 
 /** The adapter's answer for one call; see javac_links.java. */
 export type AdapterCall = {
@@ -42,7 +42,7 @@ export type AdapterCall = {
   line: number;
   name: string;
   callee: "name" | "qualified" | "creation" | "this" | "super";
-  answer: { repo?: { file: string; name: string; start: number; end: number }; outside?: string; notKnown?: string };
+  answer: { repo?: { file: string; name: string; start: number; end: number }; external?: string; unresolved?: string };
 };
 
 export type AdapterOutput = { java: string; errors: number; firstErrors: string[]; calls: AdapterCall[] };
@@ -119,17 +119,17 @@ export function answerCalls(input: ToolInput, out: AdapterOutput): ToolAnswer[] 
   const byPlace = new Map<string, AdapterCall>();
   for (const c of out.calls) byPlace.set(`${c.file}\u0000${c.pos}\u0000${c.name}`, c);
   const answerOf = (c: AdapterCall): ToolAnswer => {
-    const { repo, outside } = c.answer;
-    if (outside !== undefined) return OUTSIDE;
-    if (repo === undefined) return NOT_KNOWN;
+    const { repo, external } = c.answer;
+    if (external !== undefined) return EXTERNAL;
+    if (repo === undefined) return UNRESOLVED;
     const node = nodeOf(nodesByFile.get(repo.file) ?? [], repo);
-    return node === undefined ? NOT_KNOWN : { nodes: [node] };
+    return node === undefined ? UNRESOLVED : { nodes: [node] };
   };
   // A call is answered by javac's call at its position, of its name; a call javac has none at is
   // not known.
   return input.calls.map((call) => {
     const c = byPlace.get(`${call.path}\u0000${call.pos}\u0000${call.name}`);
-    return c === undefined ? NOT_KNOWN : answerOf(c);
+    return c === undefined ? UNRESOLVED : answerOf(c);
   });
 }
 

@@ -222,17 +222,17 @@ describe("a small project", () => {
     const cart = new CodeGraphView(db, layer).file("src/shop/cart.ts")!;
     const by = (name: string) => cart.symbols.find((s) => s.qualifiedName === name)!;
     // Cart.total writes `.map(…)` and `.reduce(…)`, on no proven type; its callback calls applyDiscount.
-    expect(by("Cart.total").calls).toEqual({ linked: 0, outside: 0, notKnown: 2 });
-    expect(by("callback of `map`").calls).toEqual({ linked: 1, outside: 0, notKnown: 0 });
+    expect(by("Cart.total").calls).toEqual({ resolved: 0, external: 0, unresolved: 2 });
+    expect(by("callback of `map`").calls).toEqual({ resolved: 1, external: 0, unresolved: 0 });
     const view = new CodeGraphView(db, layer).functionView(by("Cart.total").id)!;
-    expect(view.card.calls).toEqual({ linked: 1, outside: 0, notKnown: 2 });
+    expect(view.card.calls).toEqual({ resolved: 1, external: 0, unresolved: 2 });
     expect(view.card.callsNote).toContain("Calls not known: 2 of 3.");
   });
 
   test("a call outside the repo is not counted as not resolved (trustmybot/tmb#477)", () => {
     const pricing = new CodeGraphView(db, layer).file("src/shop/pricing.ts")!;
     const rounded = pricing.symbols.find((s) => s.qualifiedName === "rounded")!;
-    expect(rounded.calls).toEqual({ linked: 0, outside: 2, notKnown: 0 });
+    expect(rounded.calls).toEqual({ resolved: 0, external: 2, unresolved: 0 });
     expect(rounded.unresolved).toBe(0);
     expect(new CodeGraphView(db, layer).functionView(rounded.id)!.unresolved).toBe(0);
     // Calls not known still count.

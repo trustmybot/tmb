@@ -16,7 +16,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { BUILT_IN_RULES, buildLayer } from "../../../../src/engine/graph/build.ts";
+import { NAME_BASED_FALLBACK, buildLayer } from "../../../../src/engine/graph/build.ts";
 import { layerRow, openGraphDb } from "../../../../src/engine/graph/db.ts";
 import { goTypeChecker, HELPER, helperKey } from "../../../../src/engine/graph/languages/go/tool.ts";
 import { TOOL_PATHS_FILE, toolsFolder } from "../../../../src/engine/graph/tool-copy.ts";
@@ -124,8 +124,8 @@ function call(rows: CallRow[], src: string, name: string): CallRow {
 
 async function index(sha: string, layer = "b"): Promise<{ db: Database; note: string | null }> {
   const db = openGraphDb(project, null);
-  const stats = await buildLayer(db, project, sha, layer, { force: true, links: "language-tool" });
-  return { db, note: stats.linksNote };
+  const stats = await buildLayer(db, project, sha, layer, { force: true, strategy: "language-tool" });
+  return { db, note: stats.strategyNote };
 }
 
 describe.skipIf(!HAS_GO)("Go's helper is built once", () => {
@@ -147,7 +147,7 @@ describe.skipIf(!HAS_GO)("Go's helper is built once", () => {
     const second = await index(sha, "c");
     try {
       expect(second.note).toBeNull();
-      expect(call(calls(second.db, "c"), "shuttle/shuttle.go:Weave", "knot")).toMatchObject({ dst: "shuttle/spool.go:knot", call_state: "linked" });
+      expect(call(calls(second.db, "c"), "shuttle/shuttle.go:Weave", "knot")).toMatchObject({ dst: "shuttle/spool.go:knot", call_state: "resolved" });
     } finally {
       second.db.close();
     }
@@ -200,7 +200,7 @@ describe.skipIf(!HAS_GO)("Go's helper is built once", () => {
     const { db, note } = await index(sha);
     try {
       expect(note).toBeNull();
-      expect(call(calls(db, "b"), "shuttle/shuttle.go:Weave", "knot")).toMatchObject({ dst: "shuttle/spool.go:knot", call_state: "linked" });
+      expect(call(calls(db, "b"), "shuttle/shuttle.go:Weave", "knot")).toMatchObject({ dst: "shuttle/spool.go:knot", call_state: "resolved" });
     } finally {
       db.close();
     }
@@ -214,11 +214,11 @@ describe.skipIf(!HAS_GO)("Go's helper is built once", () => {
     try {
       expect(note).toContain(`go: ${TOOL} cannot run`);
       expect(note).toContain("tmb-test: the compiler broke");
-      expect(note).toContain(BUILT_IN_RULES);
+      expect(note).toContain(NAME_BASED_FALLBACK);
       const rows = calls(db, "b");
       // The built-in rules link a name the same file declares, and leave one in another file not known.
-      expect(call(rows, "shuttle/shuttle.go:Weave", "thread")).toMatchObject({ dst: "shuttle/shuttle.go:thread", call_state: "linked", way: "built-in" });
-      expect(call(rows, "shuttle/shuttle.go:Weave", "knot")).toMatchObject({ dst: null, call_state: "not_known" });
+      expect(call(rows, "shuttle/shuttle.go:Weave", "thread")).toMatchObject({ dst: "shuttle/shuttle.go:thread", call_state: "resolved", way: "built-in" });
+      expect(call(rows, "shuttle/shuttle.go:Weave", "knot")).toMatchObject({ dst: null, call_state: "unresolved" });
     } finally {
       db.close();
     }
@@ -233,8 +233,8 @@ describe.skipIf(!HAS_GO)("a package the helper cannot check at all", () => {
     try {
       expect(note).toContain(`go: ${TOOL} failed`);
       expect(note).toContain("could not check");
-      expect(note).toContain(BUILT_IN_RULES);
-      expect(call(calls(db, "b"), "shuttle/shuttle.go:Weave", "thread")).toMatchObject({ dst: "shuttle/shuttle.go:thread", call_state: "linked", way: "built-in" });
+      expect(note).toContain(NAME_BASED_FALLBACK);
+      expect(call(calls(db, "b"), "shuttle/shuttle.go:Weave", "thread")).toMatchObject({ dst: "shuttle/shuttle.go:thread", call_state: "resolved", way: "built-in" });
     } finally {
       db.close();
     }
@@ -249,8 +249,8 @@ describe.skipIf(!HAS_GO)("a package the helper cannot check at all", () => {
     try {
       expect(note).toContain(`go: ${TOOL} failed`);
       expect(note).toContain("could not check example.test/loom/shuttle");
-      expect(note).toContain(BUILT_IN_RULES);
-      expect(call(calls(db, "b"), "shuttle/shuttle.go:Weave", "knot")).toMatchObject({ dst: null, call_state: "not_known", way: "built-in" });
+      expect(note).toContain(NAME_BASED_FALLBACK);
+      expect(call(calls(db, "b"), "shuttle/shuttle.go:Weave", "knot")).toMatchObject({ dst: null, call_state: "unresolved", way: "built-in" });
     } finally {
       db.close();
     }
@@ -263,8 +263,8 @@ describe.skipIf(!HAS_GO)("a package the helper cannot check at all", () => {
       expect(note).toBeNull();
       const rows = calls(db, "b");
       // `thread` takes one argument: the type checker reports an error at this call.
-      expect(call(rows, "shuttle/shuttle.go:Tangle", "thread")).toMatchObject({ dst: null, call_state: "not_known" });
-      expect(call(rows, "shuttle/shuttle.go:Weave", "knot")).toMatchObject({ dst: "shuttle/spool.go:knot", call_state: "linked" });
+      expect(call(rows, "shuttle/shuttle.go:Tangle", "thread")).toMatchObject({ dst: null, call_state: "unresolved" });
+      expect(call(rows, "shuttle/shuttle.go:Weave", "knot")).toMatchObject({ dst: "shuttle/spool.go:knot", call_state: "resolved" });
     } finally {
       db.close();
     }

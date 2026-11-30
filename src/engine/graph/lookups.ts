@@ -50,7 +50,7 @@ export type CalleeRow = {
 };
 
 /** The calls written in a symbol, by state (trustmybot/tmb#252); the three add up to every call written there. */
-export type CallCounts = { linked: number; outside: number; notKnown: number };
+export type CallCounts = { resolved: number; external: number; unresolved: number };
 
 export type SymbolCard = {
   symbol: { kind: string; qualifiedName: string; path: string; startLine: number | null; endLine: number | null; signature: string; doc: string; exported: boolean };
@@ -363,7 +363,7 @@ export function symbolCard(db: Database, layer: string, row: SymbolRow): SymbolC
       callees: Math.max(0, callees.length - CARD_LIST_MAX),
     },
     calls,
-    ...(calls.notKnown > 0 ? { callsNote: callsNote(calls) } : {}),
+    ...(calls.unresolved > 0 ? { callsNote: callsNote(calls) } : {}),
     tests: [...tests].sort(),
     unresolved: {
       count: unresolvedRows.length,
@@ -391,13 +391,13 @@ export function callCounts(db: Database, id: number): CallCounts {
 /** Call counts from rows of a call state and how many calls are in it. */
 export function countsOf(rows: { state: CallState; n: number }[]): CallCounts {
   const n = (state: CallState) => rows.find((r) => r.state === state)?.n ?? 0;
-  return { linked: n("linked"), outside: n("outside"), notKnown: n("not_known") };
+  return { resolved: n("resolved"), external: n("external"), unresolved: n("unresolved") };
 }
 
 /** "Calls not known: 3 of 10. …", for a symbol with calls not known. */
 export function callsNote(calls: CallCounts): string {
-  const total = calls.linked + calls.outside + calls.notKnown;
-  return `Calls not known: ${calls.notKnown} of ${total}. The graph could not prove where they go; search its body by text for them.`;
+  const total = calls.resolved + calls.external + calls.unresolved;
+  return `Calls not known: ${calls.unresolved} of ${total}. The graph could not prove where they go; search its body by text for them.`;
 }
 
 /**

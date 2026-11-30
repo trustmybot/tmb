@@ -64,8 +64,8 @@ export const DIAGNOSTICS_FLAGS = ["--disable-build-scripts", "--disable-proc-mac
 /** The longest a command's output may be. */
 const MAX_OUTPUT_BYTES = 1024 * 1024 * 1024;
 
-const NOT_KNOWN: ToolAnswer = { state: "not_known" };
-const OUTSIDE: ToolAnswer = { state: "outside" };
+const UNRESOLVED: ToolAnswer = { state: "unresolved" };
+const EXTERNAL: ToolAnswer = { state: "external" };
 
 /** An error `rust-analyzer diagnostics` prints: its file, and its range as 0-based lines and UTF-8 columns. */
 const ERROR_LINE = /^at crate .*?, file (.+?): Error .*? from LineCol \{ line: (\d+), col: (\d+) \} to LineCol \{ line: (\d+), col: (\d+) \}/;
@@ -315,7 +315,7 @@ export const identifierName = (identifier: string): string => identifier.replace
 export type Definition = { file: string; line: number; name: string };
 
 /** rust-analyzer's answer for the name at a place: the definition in the repo it names, outside the repo, or why there is none. */
-export type Answer = { repo: Definition } | { outside: string } | { notKnown: string };
+export type Answer = { repo: Definition } | { external: string } | { unresolved: string };
 
 /**
  * The call expression around the name at `pos`: the whole call, receiver and arguments included;
@@ -407,29 +407,29 @@ export function readAnswers(
   const symbolsOf = (file: string, pos: number): Set<string> | Answer => {
     const doc = documents.get(file);
     const text = files.get(file);
-    if (doc === undefined || text === undefined) return { notKnown: "a file rust-analyzer does not load" };
+    if (doc === undefined || text === undefined) return { unresolved: "a file rust-analyzer does not load" };
     const place = placeOf(text, startsOf(file, text), pos, doc.encoding);
-    return symbolsAt(doc, place.line, place.column) ?? { notKnown: "no symbol" };
+    return symbolsAt(doc, place.line, place.column) ?? { unresolved: "no symbol" };
   };
   const answers = {
     at(file: string, pos: number, length: number): Answer {
       const text = files.get(file);
       const symbols = symbolsOf(file, pos);
-      if (!(symbols instanceof Set) || text === undefined) return symbols instanceof Set ? { notKnown: "a file rust-analyzer does not load" } : symbols;
-      if (symbols.size !== 1) return { notKnown: "more than one symbol" };
+      if (!(symbols instanceof Set) || text === undefined) return symbols instanceof Set ? { unresolved: "a file rust-analyzer does not load" } : symbols;
+      if (symbols.size !== 1) return { unresolved: "more than one symbol" };
       let symbol = [...symbols][0]!;
-      if (isLocal(symbol)) return { notKnown: "a local" };
-      if (inError(file, text, pos, length)) return { notKnown: "an error in the call" };
+      if (isLocal(symbol)) return { unresolved: "a local" };
+      if (inError(file, text, pos, length)) return { unresolved: "an error in the call" };
       // A variant is its enum's: a construction links to the type (CODE_GRAPH.md, "Two ways to make links").
       if (kinds.get(symbol) === KIND_ENUM_MEMBER) {
         const owner = ownerOfType(symbol);
-        if (owner === null) return { notKnown: "a variant of no type" };
+        if (owner === null) return { unresolved: "a variant of no type" };
         symbol = owner;
       }
-      if (twice.has(symbol)) return { notKnown: "a symbol defined at two places" };
+      if (twice.has(symbol)) return { unresolved: "a symbol defined at two places" };
       const definition = defined.get(symbol);
       if (definition !== undefined) return { repo: definition };
-      return ownPackages.has(packageOf(symbol)) ? { notKnown: "a symbol of the repo with no definition in it" } : { outside: packageOf(symbol) };
+      return ownPackages.has(packageOf(symbol)) ? { unresolved: "a symbol of the repo with no definition in it" } : { external: packageOf(symbol) };
     },
     // A name written as a call in a macro's input: answered as a call when the one symbol at it is
     // a function or a method; null, so dropped, otherwise.
@@ -455,14 +455,14 @@ export function answerCalls(input: ToolInput, out: RustAnalyzerOutput, parser: P
   const nodeOf = (d: Definition): ToolAnswer => {
     const holding = (nodesByFile.get(d.file) ?? []).filter((n) => identifierName(n.name) === d.name && n.start <= d.line && n.end >= d.line);
     const chosen = holding.length > 1 ? holding.filter((n) => n.start === d.line) : holding;
-    return chosen.length === 1 ? { nodes: [chosen[0]!.index] } : NOT_KNOWN;
+    return chosen.length === 1 ? { nodes: [chosen[0]!.index] } : UNRESOLVED;
   };
   const answers = readAnswers(input.files, out, parser);
   try {
     return input.calls.map((call): ToolAnswer => {
       const a = call.inMacro ? answers.asCall(call.path, call.pos, call.name.length) : answers.at(call.path, call.pos, call.name.length);
       if (a === null) return { call: false };
-      return "repo" in a ? nodeOf(a.repo) : "outside" in a ? OUTSIDE : NOT_KNOWN;
+      return "repo" in a ? nodeOf(a.repo) : "external" in a ? EXTERNAL : UNRESOLVED;
     });
   } finally {
     answers.close();

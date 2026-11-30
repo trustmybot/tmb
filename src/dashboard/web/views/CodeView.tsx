@@ -37,7 +37,7 @@ export type FileSymbol = {
   calls: CallCounts;
 };
 /** The calls written in a function by state: linked to the repo's code, outside the repo, not known. */
-export type CallCounts = { linked: number; outside: number; notKnown: number };
+export type CallCounts = { resolved: number; external: number; unresolved: number };
 export type FileData = Base & {
   path: string;
   lang: string | null;
@@ -72,8 +72,8 @@ type Hit = { id: number; name: string; qualifiedName: string; kind: string; path
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const lines = (start: number | null, end: number | null) => (start === null ? '' : end === null || end === start ? `line ${start}` : `lines ${start}–${end}`);
-const callsText = (c: CallCounts) => `${plural(c.linked + c.outside + c.notKnown, 'call')} written: ${c.linked} linked, ${c.outside} outside the repo, ${c.notKnown} not known`;
-const hasCalls = (c: CallCounts) => c.linked + c.outside + c.notKnown > 0;
+const callsText = (c: CallCounts) => `${plural(c.resolved + c.external + c.unresolved, 'call')} written: ${c.resolved} linked, ${c.external} outside the repo, ${c.unresolved} not known`;
+const hasCalls = (c: CallCounts) => c.resolved + c.external + c.unresolved > 0;
 const width = (n: number) => Math.min(1 + Math.log2(n + 1), 6);
 
 const COSE: LayoutOptions = { name: 'cose', animate: false, nodeDimensionsIncludeLabels: true, padding: 24, componentSpacing: 60, nodeRepulsion: () => 8000, idealEdgeLength: () => 80 } as LayoutOptions;

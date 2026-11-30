@@ -264,7 +264,7 @@ function callAt(rows: CallRow[], file: string, pos: number): CallRow {
 async function built(files: Record<string, string> = FILES): Promise<Database> {
   const sha = commit(files);
   const db = openGraphDb(project, null);
-  await buildLayer(db, project, sha, "a", { force: true, links: "built-in" });
+  await buildLayer(db, project, sha, "a", { force: true, strategy: "built-in" });
   return db;
 }
 
@@ -279,8 +279,8 @@ describe("nodes", () => {
       const want = [
         // A constant and a static at the file's top level are file-level data (items/constant-items.html,
         // items/static-items.html); a node starts at its first doc comment (comments.html#doc-comments).
-        { kind: "file_level_data", qualified_name: "ROWS", start_line: 5, end_line: 6, parent: LIB },
-        { kind: "file_level_data", qualified_name: "NAME", start_line: 8, end_line: 8, parent: LIB },
+        { kind: "global_variable", qualified_name: "ROWS", start_line: 5, end_line: 6, parent: LIB },
+        { kind: "global_variable", qualified_name: "NAME", start_line: 8, end_line: 8, parent: LIB },
         // A function item (items/functions.html).
         { kind: "function", qualified_name: "rows", start_line: 10, end_line: 12, parent: LIB },
         // A struct, an enum (items/structs.html, items/enumerations.html) is a type; it starts at its doc
@@ -432,18 +432,18 @@ describe("way A", () => {
         return [r.call_state, r.dst, r.dst_line];
       };
       // A file-level function, from a constant's value, an associated constant's, a method and a closure.
-      expect(link("rows()", 0)).toEqual(["linked", `${LIB}:rows`, 10]);
-      expect(link("rows()", 2)).toEqual(["linked", `${LIB}:rows`, 10]);
-      expect(link("rows()", 3)).toEqual(["linked", `${LIB}:rows`, 10]);
-      expect(link("soak(n)")).toEqual(["linked", `${LIB}:soak`, 68]);
+      expect(link("rows()", 0)).toEqual(["resolved", `${LIB}:rows`, 10]);
+      expect(link("rows()", 2)).toEqual(["resolved", `${LIB}:rows`, 10]);
+      expect(link("rows()", 3)).toEqual(["resolved", `${LIB}:rows`, 10]);
+      expect(link("soak(n)")).toEqual(["resolved", `${LIB}:soak`, 68]);
       // An item of the block wins over the module's of the same name; out of the block, the module's.
-      expect(link("helper();")).toEqual(["linked", `${LIB}:helper`, 69]);
-      expect(link("helper()", 0)).toEqual(["linked", `${LIB}:helper`, 76]);
+      expect(link("helper();")).toEqual(["resolved", `${LIB}:helper`, 69]);
+      expect(link("helper()", 0)).toEqual(["resolved", `${LIB}:helper`, 76]);
       // Inside a module, its own items: `lock`, and its own `helper`, not the file's.
-      expect(link("lock()")).toEqual(["linked", `${LIB}:shed.lock`, 86]);
-      expect(link("helper()\n    }\n\n    fn helper")).toEqual(["linked", `${LIB}:shed.helper`, 90]);
+      expect(link("lock()")).toEqual(["resolved", `${LIB}:shed.lock`, 86]);
+      expect(link("helper()\n    }\n\n    fn helper")).toEqual(["resolved", `${LIB}:shed.helper`, 90]);
       const glob = callAt(rows, "src/glob.rs", at(GLOB, "local();"));
-      expect([glob.call_state, glob.dst]).toEqual(["linked", "src/glob.rs:local"]);
+      expect([glob.call_state, glob.dst]).toEqual(["resolved", "src/glob.rs:local"]);
     } finally {
       db.close();
     }
@@ -457,9 +457,9 @@ describe("way A", () => {
         const r = callAt(rows, LIB, at(GARDEN, needle, nth));
         return [r.call_state, r.dst];
       };
-      expect(link("Seed(1).0")).toEqual(["linked", `${LIB}:Seed`]);
-      expect(link("Self(self.0)")).toEqual(["linked", `${LIB}:Seed`]);
-      expect(link("Spring(self")).toEqual(["linked", `${LIB}:Season`]);
+      expect(link("Seed(1).0")).toEqual(["resolved", `${LIB}:Seed`]);
+      expect(link("Self(self.0)")).toEqual(["resolved", `${LIB}:Seed`]);
+      expect(link("Spring(self")).toEqual(["resolved", `${LIB}:Season`]);
     } finally {
       db.close();
     }
@@ -473,29 +473,29 @@ describe("way A", () => {
         const r = callAt(rows, file, at(text, needle, nth));
         return [r.call_state, r.dst];
       };
-      const notKnown = ["not_known", null];
+      const unresolved = ["unresolved", null];
       // A method call: which impl it reaches is the type checker's (expressions/method-call-expr.html).
-      expect(state(LIB, GARDEN, "iter()")).toEqual(notKnown);
-      expect(state(LIB, GARDEN, "for_each(")).toEqual(notKnown);
-      expect(state(LIB, GARDEN, "use_it()", 0)).toEqual(notKnown);
-      expect(state(LIB, GARDEN, "twice()")).toEqual(notKnown);
+      expect(state(LIB, GARDEN, "iter()")).toEqual(unresolved);
+      expect(state(LIB, GARDEN, "for_each(")).toEqual(unresolved);
+      expect(state(LIB, GARDEN, "use_it()", 0)).toEqual(unresolved);
+      expect(state(LIB, GARDEN, "twice()")).toEqual(unresolved);
       // An associated function by its type's path: an impl of the type may be in any module of the crate.
-      expect(state(LIB, GARDEN, "new().width")).toEqual(notKnown);
-      expect(state(LIB, GARDEN, "rake()")).toEqual(notKnown);
-      expect(state(LIB, GARDEN, "new().len")).toEqual(notKnown);
+      expect(state(LIB, GARDEN, "new().width")).toEqual(unresolved);
+      expect(state(LIB, GARDEN, "rake()")).toEqual(unresolved);
+      expect(state(LIB, GARDEN, "new().len")).toEqual(unresolved);
       // A path through another module.
-      expect(state(LIB, GARDEN, "rows() as u8")).toEqual(notKnown);
+      expect(state(LIB, GARDEN, "rows() as u8")).toEqual(unresolved);
       // A local variable of the name hides the item (names/scopes.html#pattern-binding-scopes): a parameter here.
-      expect(state(LIB, GARDEN, "helper() + unsafe")).toEqual(notKnown);
+      expect(state(LIB, GARDEN, "helper() + unsafe")).toEqual(unresolved);
       // A function of an extern block has its code elsewhere.
-      expect(state(LIB, GARDEN, "abs(-1)")).toEqual(notKnown);
+      expect(state(LIB, GARDEN, "abs(-1)")).toEqual(unresolved);
       // Two items of the name, as cfg writes them: which one is compiled the parser cannot say.
-      expect(state("src/sep.rs", SEP, "sep()\n")).toEqual(notKnown);
+      expect(state("src/sep.rs", SEP, "sep()\n")).toEqual(unresolved);
       // A name a glob import or an item macro may bring.
-      expect(state("src/glob.rs", GLOB, "store()")).toEqual(notKnown);
-      expect(state("src/made.rs", MADE, "made();")).toEqual(notKnown);
+      expect(state("src/glob.rs", GLOB, "store()")).toEqual(unresolved);
+      expect(state("src/made.rs", MADE, "made();")).toEqual(unresolved);
       // A name written as a call in a macro's input, with no tool to ask: not known, and no link.
-      expect(state(LIB, GARDEN, "rows());")).toEqual(notKnown);
+      expect(state(LIB, GARDEN, "rows());")).toEqual(unresolved);
     } finally {
       db.close();
     }

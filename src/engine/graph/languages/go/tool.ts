@@ -45,8 +45,8 @@ export const HELPER_ENV = { GOPROXY: "off", GOTOOLCHAIN: "local", CGO_ENABLED: "
 /** The longest the helper's output may be. */
 const MAX_OUTPUT_BYTES = 1024 * 1024 * 1024;
 
-const NOT_KNOWN: ToolAnswer = { state: "not_known" };
-const OUTSIDE: ToolAnswer = { state: "outside" };
+const UNRESOLVED: ToolAnswer = { state: "unresolved" };
+const EXTERNAL: ToolAnswer = { state: "external" };
 
 /** What a declaration in the repo must be to be a node of the graph: no local, parameter or field. */
 export const NODE_DECLARATIONS: ReadonlySet<string> = new Set(["func", "method", "interface method", "type", "var", "const"]);
@@ -61,7 +61,7 @@ export type HelperCall = {
   /** How the callee is written: a name (`f`), through a package's name (`pkg.F`), a selector (`x.f`), or other. */
   callee: "name" | "pkgname" | "selector" | "other";
   kind: "call" | "conversion" | "builtin";
-  answer: { repo?: { file: string; line: number; name: string; what: string }; outside?: string; notKnown?: string };
+  answer: { repo?: { file: string; line: number; name: string; what: string }; external?: string; unresolved?: string };
 };
 
 /**
@@ -264,21 +264,21 @@ export function answerCalls(input: ToolInput, out: HelperOutput): ToolAnswer[] {
   const byPlace = new Map<string, HelperCall>();
   for (const c of out.calls) if (c.name !== "") byPlace.set(`${c.file}\u0000${c.pos}\u0000${c.name}`, c);
   const answerOf = (c: HelperCall): ToolAnswer => {
-    const { repo, outside } = c.answer;
-    if (outside !== undefined) return OUTSIDE;
-    if (repo === undefined || !NODE_DECLARATIONS.has(repo.what)) return NOT_KNOWN;
+    const { repo, external } = c.answer;
+    if (external !== undefined) return EXTERNAL;
+    if (repo === undefined || !NODE_DECLARATIONS.has(repo.what)) return UNRESOLVED;
     const nodes = (nodesByFile.get(repo.file) ?? []).filter((n) => n.name === repo.name && n.start <= repo.line && n.end >= repo.line);
     // A method of an interface sits inside its type, which may share its name: the declaration
     // is the innermost node that holds its line, when only one is.
     const size = Math.min(...nodes.map((n) => n.end - n.start));
     const innermost = nodes.filter((n) => n.end - n.start === size);
-    return innermost.length === 1 ? { nodes: [innermost[0]!.index] } : NOT_KNOWN;
+    return innermost.length === 1 ? { nodes: [innermost[0]!.index] } : UNRESOLVED;
   };
   // A call is answered by the helper's call at its position, of its name; a call the helper has
   // none at, as in a file it does not load, is not known.
   return input.calls.map((call) => {
     const c = byPlace.get(`${call.path}\u0000${call.pos}\u0000${call.name}`);
-    return c === undefined ? NOT_KNOWN : answerOf(c);
+    return c === undefined ? UNRESOLVED : answerOf(c);
   });
 }
 

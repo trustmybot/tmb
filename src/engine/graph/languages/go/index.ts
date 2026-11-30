@@ -203,7 +203,7 @@ function extractGo(root: Node, src: string, out: Collector, moduleSymbol: number
     const bound: Bound | undefined = boundAround(call, name) || (c.indexed && topData.has(name)) ? 'value' : undefined;
     // A predeclared name is in the universe scope, the last place Go looks ("Declarations and scope").
     const universe = bound === undefined && !topData.has(name) && !types.has(name) && BUILTINS.has(name);
-    out.edge(scope, 'calls', name, line, null, bound, undefined, universe ? { ...at, outside: { kind: 'builtin', name } } : at);
+    out.edge(scope, 'calls', name, line, null, bound, undefined, universe ? { ...at, external: { kind: 'builtin', name } } : at);
   };
 
   // A function literal that is the one value of a package-level name: that name's own node.
@@ -267,7 +267,7 @@ function extractGo(root: Node, src: string, out: Collector, moduleSymbol: number
         const ids = own.map((n) =>
           lit
             ? symbolOf('function', n.text, node, anchor, moduleSymbol, textSignature(anchor, lit.childForFieldName('body')?.startIndex ?? lit.endIndex))
-            : symbolOf(SYMBOL_KINDS.fileData, n.text, node, anchor, moduleSymbol, textSignature(anchor, node.endIndex)),
+            : symbolOf(SYMBOL_KINDS.globalVariable, n.text, node, anchor, moduleSymbol, textSignature(anchor, node.endIndex)),
         );
         if (lit) made.set(lit.id, ids[0]!);
         // A call in the value of a spec that binds one name belongs to that name; else to the file.

@@ -15,7 +15,7 @@ export const SYMBOL_KINDS = {
   function: 'function',
   method: 'method',
   field: 'field',
-  fileData: 'file_level_data',
+  globalVariable: 'global_variable',
   dataSource: 'data_source',
 } as const;
 
@@ -135,7 +135,7 @@ export interface ExtractedEdge {
   pos?: number;
   // On a call: where the language's lookup ends for its name, or for the name of the object it is
   // called on, when that is no definition of the repo it could link.
-  outside?: Outside;
+  external?: ExternalLookup;
   // On a call: the one symbol of the same file the language's own lookup proves it goes to, as an
   // index into Extraction.symbols. That symbol is its link, with no lookup by name; absent when the
   // language's rules prove none.
@@ -155,10 +155,10 @@ export interface ExtractedEdge {
 //   outside the repo: by the repo's import settings, or, when `searched` is given, by the paths at
 //   which the language finds the module in any folder it searches (`a/b.py`; a folder ends in
 //   `/`): outside only when no file of the repo is at one of them.
-export type Outside = { kind: 'builtin'; name: string } | { kind: 'import'; module: string; searched?: readonly string[] };
+export type ExternalLookup = { kind: 'builtin'; name: string } | { kind: 'import'; module: string; searched?: readonly string[] };
 
 /** What a call edge adds to a reference. */
-export type CallMark = { outside?: Outside; target?: number };
+export type CallMark = { external?: ExternalLookup; target?: number };
 
 // A call edge's mark and its position: the offset in the file's text, in UTF-16 code units as the
 // parser reports it, where the name it calls is written, else, when it calls no name, where the
@@ -242,7 +242,7 @@ export class Collector {
         ? {
             call: 1 as const,
             pos: call.pos,
-            ...(call.outside ? { outside: call.outside } : {}),
+            ...(call.external ? { external: call.external } : {}),
             ...(call.target !== undefined ? { target: call.target } : {}),
             ...(call.inMacro ? { inMacro: call.inMacro } : {}),
           }
@@ -337,7 +337,7 @@ export interface ToolInput {
 // its index in ToolInput.nodes, of the declarations the language proves the call can go to, one or
 // more (trustmybot/tmb#344); else outside the repo, or not known. For a name in a macro's input
 // (ToolCall.inMacro), `{ call: false }` says the tool does not answer it as a call: it is dropped.
-export type ToolAnswer = { nodes: readonly [number, ...number[]] } | { state: 'outside' | 'not_known' } | { call: false };
+export type ToolAnswer = { nodes: readonly [number, ...number[]] } | { state: 'external' | 'unresolved' } | { call: false };
 
 // A language's own tool, opened for one repo with the copy the find order found (CODE_GRAPH.md,
 // "Where a language's tool comes from"); one that cannot run in the repo says why. Opening may wait

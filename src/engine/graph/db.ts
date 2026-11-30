@@ -8,10 +8,11 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { newId, PROJECT_DIR_NAME } from "../platform/index.ts";
 import { SYMBOL_KINDS, type SymbolKind } from "./languages/contract.ts";
-import { BUILT_IN, LINK_WAYS } from "./ways.ts";
+import { CALL_STATES, type CallState } from "./resolve.ts";
+import { NAME_BASED, RESOLUTION_STRATEGIES } from "./strategies.ts";
 
 export const GRAPH_FILE_NAME = "graph.db";
-export const GRAPH_SCHEMA_VERSION = 13;
+export const GRAPH_SCHEMA_VERSION = 14;
 const BUSY_TIMEOUT_MS = 30_000;
 
 export const BASE_LAYER = "base";
@@ -23,8 +24,37 @@ export const taskLayer = (taskId: string): string => `task:${taskId}`;
 /** One layer per feature branch that is neither merged nor closed, at the branch's tip (trustmybot/tmb#182). */
 export const featureLayer = (featureId: string): string => `feature:${featureId}`;
 
-/** The ways to make links, as SQL values. */
-const WAYS_SQL = LINK_WAYS.map((w) => `'${w}'`).join(", ");
+/** The resolution strategies, as SQL values: an edge's provenance, stored in its column `way`. */
+const STRATEGIES_SQL = RESOLUTION_STRATEGIES.map((w) => `'${w}'`).join(", ");
+
+/** The states of a call (CallState in resolve.ts), as SQL values. */
+const CALL_STATES_SQL = CALL_STATES.map((s) => `'${s}'`).join(", ");
+
+/**
+ * The edges table. `resolution` says how an edge of any kind found its target node: 'exact',
+ * 'name', or 'unresolved' when it found none. `call_state` is set on a call alone and says where it
+ * goes: 'resolved' to a node of the repo, 'external' to code outside the repo, or 'unresolved' when
+ * the graph cannot prove either. An external call and an unresolved call both have resolution
+ * 'unresolved'; the two columns share that word for "no target node found".
+ */
+const EDGES_TABLE = `
+CREATE TABLE IF NOT EXISTS edges (
+  layer      TEXT NOT NULL,
+  src_id     INTEGER NOT NULL,
+  dst_id     INTEGER,
+  dst_name   TEXT NOT NULL,
+  kind       TEXT NOT NULL,
+  resolution TEXT NOT NULL CHECK (resolution IN ('exact', 'name', 'unresolved')),
+  line       INTEGER,
+  pos        INTEGER,
+  hint       TEXT,
+  call_state TEXT CHECK (call_state IN (${CALL_STATES_SQL})),
+  way        TEXT CHECK (way IN (${STRATEGIES_SQL}))
+);
+CREATE INDEX IF NOT EXISTS edges_src ON edges(src_id);
+CREATE INDEX IF NOT EXISTS edges_dst ON edges(dst_id);
+CREATE INDEX IF NOT EXISTS edges_name ON edges(layer, dst_name);
+`;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS layers (
@@ -40,7 +70,7 @@ CREATE TABLE IF NOT EXISTS layers (
   functions  INTEGER NOT NULL DEFAULT 0,
   not_parsed INTEGER NOT NULL DEFAULT 0,
   not_read   TEXT NOT NULL DEFAULT '{}',
-  links      TEXT NOT NULL DEFAULT '${BUILT_IN}',
+  links      TEXT NOT NULL DEFAULT '${NAME_BASED}',
   links_note TEXT,
   built_with TEXT
 );
@@ -90,22 +120,7 @@ CREATE INDEX IF NOT EXISTS symbols_qualified ON symbols(layer, qualified_name CO
 CREATE INDEX IF NOT EXISTS symbols_path ON symbols(layer, path);
 CREATE INDEX IF NOT EXISTS symbols_parent ON symbols(parent_id);
 CREATE INDEX IF NOT EXISTS symbols_named ON symbols(named_id);
-CREATE TABLE IF NOT EXISTS edges (
-  layer      TEXT NOT NULL,
-  src_id     INTEGER NOT NULL,
-  dst_id     INTEGER,
-  dst_name   TEXT NOT NULL,
-  kind       TEXT NOT NULL,
-  resolution TEXT NOT NULL CHECK (resolution IN ('exact', 'name', 'unresolved')),
-  line       INTEGER,
-  pos        INTEGER,
-  hint       TEXT,
-  call_state TEXT CHECK (call_state IN ('linked', 'outside', 'not_known')),
-  way        TEXT CHECK (way IN (${WAYS_SQL}))
-);
-CREATE INDEX IF NOT EXISTS edges_src ON edges(src_id);
-CREATE INDEX IF NOT EXISTS edges_dst ON edges(dst_id);
-CREATE INDEX IF NOT EXISTS edges_name ON edges(layer, dst_name);
+${EDGES_TABLE}
 CREATE VIRTUAL TABLE IF NOT EXISTS symbols_fts USING fts5(symbol_id UNINDEXED, layer UNINDEXED, terms, doc);
 CREATE VIRTUAL TABLE IF NOT EXISTS files_fts USING fts5(layer UNINDEXED, path UNINDEXED, terms, summary);
 CREATE VIRTUAL TABLE IF NOT EXISTS dirs_fts USING fts5(layer UNINDEXED, path UNINDEXED, terms, summary);
@@ -170,7 +185,7 @@ CREATE TABLE IF NOT EXISTS misses (
 /**
  * Schema 10 stores the kinds of symbol as one set for every language (CODE_GRAPH.md, "Kinds of
  * symbol"; trustmybot/tmb#314). The kinds a graph stored before it, each rewritten to the kind of
- * the set it now is: a file's own row, a class, an interface, file-level data and a shell function.
+ * the set it now is: a file's own row, a class, an interface, a global variable and a shell function.
  * Every layer was built by an older extractor, so the next read rebuilds it; until then its rows
  * answer in the new kinds.
  */
@@ -178,7 +193,7 @@ const KINDS_BEFORE_SCHEMA_10: Readonly<Record<string, SymbolKind>> = {
   module: SYMBOL_KINDS.file,
   class: SYMBOL_KINDS.type,
   interface: SYMBOL_KINDS.type,
-  const: SYMBOL_KINDS.fileData,
+  const: SYMBOL_KINDS.globalVariable,
   sh_function: SYMBOL_KINDS.function,
 };
 const SCHEMA_9_TO_10 = Object.entries(KINDS_BEFORE_SCHEMA_10).map(([before, now]) => `UPDATE symbols SET kind = '${now}' WHERE kind = '${before}'`);
@@ -201,23 +216,46 @@ const SCHEMA_11_TO_12 = [
 ];
 
 /**
- * Schema 13 records, for a tool tmb builds a helper for, the helper a way B layer was built with:
+ * Schema 14 renames stored values to the industry's standard terms: a call's state 'linked', 'outside' and 'not_known' becomes 'resolved', 'external' and
+ * 'unresolved', and the node label 'file_level_data' becomes 'global_variable'. SQLite cannot
+ * change a CHECK constraint in place, so the edges table is made again under the new constraint and
+ * its rows copied over, each state rewritten.
+ */
+const CALL_STATES_BEFORE_SCHEMA_14: Readonly<Record<string, CallState>> = { linked: "resolved", outside: "external", not_known: "unresolved" };
+const GLOBAL_VARIABLE_KIND_BEFORE_SCHEMA_14 = "file_level_data";
+const EDGE_COLUMNS = "layer, src_id, dst_id, dst_name, kind, resolution, line, pos, hint, call_state, way";
+const SCHEMA_13_TO_14 = [
+  "DROP INDEX IF EXISTS edges_src",
+  "DROP INDEX IF EXISTS edges_dst",
+  "DROP INDEX IF EXISTS edges_name",
+  "ALTER TABLE edges RENAME TO edges_before_14",
+  EDGES_TABLE,
+  `INSERT INTO edges (${EDGE_COLUMNS}) SELECT layer, src_id, dst_id, dst_name, kind, resolution, line, pos, hint,
+     CASE call_state ${Object.entries(CALL_STATES_BEFORE_SCHEMA_14).map(([before, now]) => `WHEN '${before}' THEN '${now}'`).join(" ")} ELSE call_state END, way
+     FROM edges_before_14`,
+  "DROP TABLE edges_before_14",
+  `UPDATE symbols SET kind = '${SYMBOL_KINDS.globalVariable}' WHERE kind = '${GLOBAL_VARIABLE_KIND_BEFORE_SCHEMA_14}'`,
+];
+
+/**
+ * Schema 13 records, for a tool tmb builds a helper for, the helper a type-based layer was built with:
  * its key, its source and the tool that built it (trustmybot/tmb#394). A record made before it
  * names no helper, so it is dropped: the layer is stale and the next read rebuilds it, as for 11.
  */
 const SCHEMA_12_TO_13 = ["UPDATE layers SET built_with = NULL"];
 
 /**
- * Schema 11 records, for each tool a way B layer was built with, whose copy it was and where it is
+ * Schema 11 records, for each tool a type-based layer was built with, whose copy it was and where it is
  * (trustmybot/tmb#392). A record made before it names no copy, so it is dropped: the layer is stale
  * and the next read rebuilds it, as one built before schema 9.
  */
 const SCHEMA_10_TO_11 = ["UPDATE layers SET built_with = NULL"];
 
 /**
- * Schema 9 records what each way B layer was built with: each tool's version and the installed
- * packages it read (trustmybot/tmb#325). A way B layer built before it records nothing, so it is
- * stale and the next read rebuilds it; a layer built by the built-in rules rests on neither.
+ * Schema 9 records what each type-based layer was built with: each checker's version and the
+ * installed packages it read (trustmybot/tmb#325). A type-based layer built before it records
+ * nothing, so it is stale and the next read rebuilds it; a layer built by name-based resolution
+ * rests on neither.
  */
 const SCHEMA_8_TO_9 = ["ALTER TABLE layers ADD COLUMN built_with TEXT"];
 
@@ -229,28 +267,29 @@ const SCHEMA_8_TO_9 = ["ALTER TABLE layers ADD COLUMN built_with TEXT"];
 const SCHEMA_7_TO_8 = ["ALTER TABLE edges ADD COLUMN pos INTEGER"];
 
 /**
- * Schema 7 records the way that made each link or gave each call its state, and the way each layer
- * was asked to be built by, with why a language was built by the built-in rules instead
- * (trustmybot/tmb#311). Layers built before it are rebuilt by the newer extractor. A layer that
- * names no way was built by the built-in rules, the only way there was, whatever the default is now.
+ * Schema 7 records each edge's provenance, the resolution strategy that made it or gave its call a
+ * state, and the strategy each layer was asked to be built by, with why a language was resolved by
+ * name instead (trustmybot/tmb#311). Layers built before it are rebuilt by the newer extractor. A
+ * layer that names no strategy was built by name-based resolution, the only one there was, whatever
+ * the default is now.
  */
 const SCHEMA_6_TO_7 = [
-  `ALTER TABLE edges ADD COLUMN way TEXT CHECK (way IN (${WAYS_SQL}))`,
-  `ALTER TABLE layers ADD COLUMN links TEXT NOT NULL DEFAULT '${BUILT_IN}'`,
+  `ALTER TABLE edges ADD COLUMN way TEXT CHECK (way IN (${STRATEGIES_SQL}))`,
+  `ALTER TABLE layers ADD COLUMN links TEXT NOT NULL DEFAULT '${NAME_BASED}'`,
   "ALTER TABLE layers ADD COLUMN links_note TEXT",
 ];
 
 /**
- * Schema 6 records the state of each call written in a function: linked, to code outside the repo,
- * or not known; null on any other reference (trustmybot/tmb#252). Layers built before it are
- * rebuilt by the newer extractor.
+ * Schema 6 records the state of each call written in a function, in the values of its time
+ * (rewritten by schema 14); null on any other reference (trustmybot/tmb#252). Layers built before
+ * it are rebuilt by the newer extractor.
  */
 const SCHEMA_5_TO_6 = ["ALTER TABLE edges ADD COLUMN call_state TEXT CHECK (call_state IN ('linked', 'outside', 'not_known'))"];
 
 /** Schema 5 counts what the graph does not read: unread languages and files left out by rule (trustmybot/tmb#234). */
 const SCHEMA_4_TO_5 = ["ALTER TABLE layers ADD COLUMN not_read TEXT NOT NULL DEFAULT '{}'"];
 
-/** Schema 3 counts the imports of the repo's own code that link no file (trustmybot/tmb#147). */
+/** Schema 3 counts the imports of the repo's own code that resolve to no file (trustmybot/tmb#147). */
 const SCHEMA_2_TO_3 = ["ALTER TABLE layers ADD COLUMN unresolved_imports INTEGER NOT NULL DEFAULT 0"];
 
 const SCHEMA_1_TO_2 = [
@@ -308,6 +347,7 @@ export function openGraphDb(projectDir: string, repo: string | null = null): Dat
         if (version >= 1 && version <= 11 && !hasLang) db.run(SCHEMA_11_TO_12_COLUMN);
         if (version >= 1 && version <= 11) for (const statement of SCHEMA_11_TO_12) db.run(statement);
         if (version >= 1 && version <= 12) for (const statement of SCHEMA_12_TO_13) db.run(statement);
+        if (version >= 1 && version <= 13) for (const statement of SCHEMA_13_TO_14) db.run(statement);
         ensureTestsArea(db);
         db.run(`PRAGMA user_version = ${GRAPH_SCHEMA_VERSION}`);
       }).immediate();
@@ -354,11 +394,11 @@ export type LayerRow = {
   functions: number;
   not_parsed: number;
   not_read: string;
-  /** The way the layer was asked to make its links by. */
+  /** The resolution strategy the layer was asked to be built by (a stored column, named before the term). */
   links: string;
-  /** Why a language of the layer was built by the built-in rules although the language's tool was asked for; null when none was. */
+  /** Why a language of the layer was resolved by name although type-based resolution was asked for; null when none was. */
   links_note: string | null;
-  /** What a way B layer was built with (BuiltWithRecord in build.ts, as JSON); null for one built by the built-in rules, or before it was recorded. */
+  /** What a type-based layer was built with (BuiltWithRecord in build.ts, as JSON); null for one built by name-based resolution, or before it was recorded. */
   built_with: string | null;
 };
 

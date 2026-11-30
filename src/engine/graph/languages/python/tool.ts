@@ -30,8 +30,8 @@ import { type Exporting, loadPyright, PYRIGHT_DIR, PYRIGHT_HOLDS, TYPESHED_ROOT 
 import type { BuiltWith, FoundCopy, LanguageTool, OpenedTool, ToolAnswer, ToolCall, ToolInput, ToolNode, ToolRelease } from "../contract.ts";
 import { npmRelease } from "../npm.ts";
 
-const NOT_KNOWN: ToolAnswer = { state: "not_known" };
-const OUTSIDE: ToolAnswer = { state: "outside" };
+const UNRESOLVED: ToolAnswer = { state: "unresolved" };
+const EXTERNAL: ToolAnswer = { state: "external" };
 
 /**
  * A Python virtual environment is a folder that holds this file (PEP 405), which every tool that
@@ -380,11 +380,11 @@ function answerCalls(
     const answerAt = (uri: Uri, position: Position): ToolAnswer => {
       const found = new DefinitionProvider(program, uri, position, DefinitionFilter.All, CancellationToken.None).getDefinitions() as { uri: Uri; range: Range }[] | undefined;
       const decls = (found ?? []).filter((d) => !d.uri.isEmpty());
-      if (decls.length === 0) return NOT_KNOWN;
+      if (decls.length === 0) return UNRESOLVED;
       const own = decls.filter((d) => inRepo(d.uri));
-      if (own.length === 0) return OUTSIDE;
+      if (own.length === 0) return EXTERNAL;
       const nodes = new Set(own.flatMap((d) => nodesOf(d.uri, d.range)));
-      return nodes.size === 1 ? { nodes: [[...nodes][0]!] } : NOT_KNOWN;
+      return nodes.size === 1 ? { nodes: [[...nodes][0]!] } : UNRESOLVED;
     };
 
     /**
@@ -416,11 +416,11 @@ function answerCalls(
     const answerOf = (call: ToolCall): ToolAnswer => {
       const uri = uriOf(call.path);
       const parsed = program.getParseResults(uri);
-      if (parsed === undefined) return NOT_KNOWN;
+      if (parsed === undefined) return UNRESOLVED;
       const name = findNodeByOffset(parsed.parserOutput.parseTree, call.pos) as ParseNode | undefined;
-      if (name === undefined || name.nodeType !== NODE.Name || name.start !== call.pos) return NOT_KNOWN;
+      if (name === undefined || name.nodeType !== NODE.Name || name.start !== call.pos) return UNRESOLVED;
       const written = name.d.value as string;
-      if (call.name !== written && originalsOf(call.path, parsed.parserOutput.parseTree).get(written) !== call.name) return NOT_KNOWN;
+      if (call.name !== written && originalsOf(call.path, parsed.parserOutput.parseTree).get(written) !== call.name) return UNRESOLVED;
       const parent = name.parent;
       const callee =
         parent?.nodeType === NODE.Call && parent.d.leftExpr === name
@@ -428,7 +428,7 @@ function answerCalls(
           : parent?.nodeType === NODE.MemberAccess && parent.d.member === name && parent.parent?.nodeType === NODE.Call && parent.parent.d.leftExpr === parent
             ? parent
             : null;
-      if (callee === null) return NOT_KNOWN;
+      if (callee === null) return UNRESOLVED;
       return answerAt(uri, convertOffsetToPosition(call.pos, parsed.tokenizerOutput.lines));
     };
 

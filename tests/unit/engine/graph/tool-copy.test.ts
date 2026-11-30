@@ -225,9 +225,9 @@ describe("a build: whose copy built the layer", () => {
     const sha = spawnSync("git", ["rev-parse", "HEAD"], { cwd: project, encoding: "utf8" }).stdout.trim();
     const db = openGraphDb(project, null);
     try {
-      const stats = await buildLayer(db, project, sha, "base", { force: true, links: "language-tool" });
+      const stats = await buildLayer(db, project, sha, "base", { force: true, strategy: "language-tool" });
       const row = layerRow(db, "base")!;
-      return { note: stats.linksNote, record: JSON.parse(row.built_with ?? "{}") };
+      return { note: stats.strategyNote, record: JSON.parse(row.built_with ?? "{}") };
     } finally {
       db.close();
     }
@@ -245,7 +245,7 @@ describe("a build: whose copy built the layer", () => {
     const { record, note } = await build();
     expect(record["rust-analyzer"]).toMatchObject({ whose: "tmb", path: tmbs, tool: "rust-analyzer 1.95.0 (def 2026-03-01)" });
     expect(note ?? "").toContain("rust-analyzer 1.80.0");
-    expect(note ?? "").not.toContain("so the built-in rules");
+    expect(note ?? "").not.toContain("so name-based resolution");
   });
 
   test("rustup's copy in Cargo's home is the user's copy too", async () => {
@@ -257,7 +257,7 @@ describe("a build: whose copy built the layer", () => {
   test("no copy at all: the built-in rules build it, the note names the missing tool, and the layer records it missing", async () => {
     const { record, note } = await build();
     expect(note ?? "").toContain("rust: rust-analyzer cannot run (");
-    expect(note ?? "").toContain("so the built-in rules");
+    expect(note ?? "").toContain("so name-based resolution");
     expect(record["rust-analyzer"]).toMatchObject({ whose: "missing", path: null });
   });
 

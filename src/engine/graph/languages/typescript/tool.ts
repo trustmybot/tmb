@@ -34,9 +34,9 @@ import { npmRelease } from "../npm.ts";
 import { calleeOf, type CommitFiles, isBodilessMethod, isCallNode, originalNames, type TypeScriptModule } from "./compiler.ts";
 import { projectsOf } from "./projects.ts";
 
-type NotLinked = { state: "outside" | "not_known" };
-const NOT_KNOWN: NotLinked = { state: "not_known" };
-const OUTSIDE: NotLinked = { state: "outside" };
+type NotLinked = { state: "external" | "unresolved" };
+const UNRESOLVED: NotLinked = { state: "unresolved" };
+const EXTERNAL: NotLinked = { state: "external" };
 
 /**
  * The compiler tmb uses, and the only one: version 5.9.3 of the `typescript` package, from the npm
@@ -162,27 +162,27 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
 
   const answerOf = (checker: TS.TypeChecker, callee: TS.Identifier | TS.PrivateIdentifier): ToolAnswer => {
     let sym = checker.getSymbolAtLocation(callee);
-    if (sym === undefined) return NOT_KNOWN;
+    if (sym === undefined) return UNRESOLVED;
     if (sym.flags & ts.SymbolFlags.Alias) {
       try {
         sym = checker.getAliasedSymbol(sym);
       } catch {
-        return NOT_KNOWN;
+        return UNRESOLVED;
       }
     }
     // A member of a union or an intersection type is each member type's own member: the compiler
     // gives one symbol for each, its root symbols, and the call can go to any of them.
     const linked = new Set<number>();
-    let outside = 0;
+    let external = 0;
     const roots = checker.getRootSymbols(sym);
     for (const root of roots) {
       const answer = symbolAnswer(root);
       if ("nodes" in answer) for (const node of answer.nodes) linked.add(node);
-      else if (answer.state === "outside") outside++;
+      else if (answer.state === "external") external++;
     }
     const [first, ...more] = [...linked];
     if (first !== undefined) return { nodes: [first, ...more] };
-    return outside === roots.length && roots.length > 0 ? OUTSIDE : NOT_KNOWN;
+    return external === roots.length && roots.length > 0 ? EXTERNAL : UNRESOLVED;
   };
 
   /**
@@ -192,17 +192,17 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
    */
   const symbolAnswer = (sym: TS.Symbol): { nodes: number[] } | NotLinked => {
     const decls = sym.declarations ?? [];
-    if (decls.length === 0) return NOT_KNOWN;
+    if (decls.length === 0) return UNRESOLVED;
     const own = decls.filter((d) => inRepo(d.getSourceFile()));
-    if (own.length === 0) return OUTSIDE;
+    if (own.length === 0) return EXTERNAL;
     // A method declared in one place and defined in another, as an interface merged with a class,
     // is the definition, the code that runs; its declarations are its nodes only when it has none.
     const defined = own.filter((d) => !isBodilessMethod(ts, d));
     const definedNodes = new Set(defined.flatMap(nodesOf));
-    if (definedNodes.size > 0) return definedNodes.size === 1 ? { nodes: [...definedNodes] } : NOT_KNOWN;
+    if (definedNodes.size > 0) return definedNodes.size === 1 ? { nodes: [...definedNodes] } : UNRESOLVED;
     // None runs: a call of it goes to each of its declarations that is a node.
     const declared = new Set(own.flatMap(nodesOf));
-    return declared.size > 0 ? { nodes: [...declared] } : NOT_KNOWN;
+    return declared.size > 0 ? { nodes: [...declared] } : UNRESOLVED;
   };
 
   // Each file's calls, by their position, where the name each calls is written, and that name: the
@@ -236,7 +236,7 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
 
   // A call is answered by the compiler's call at its position, of its name; a call the compiler
   // has none at is not known.
-  return input.calls.map((call: ToolCall) => callsOf(call.path).get(placeKey(call.pos, call.name)) ?? NOT_KNOWN);
+  return input.calls.map((call: ToolCall) => callsOf(call.path).get(placeKey(call.pos, call.name)) ?? UNRESOLVED);
 }
 
 /** A folder's entries, or none when it cannot be read. */

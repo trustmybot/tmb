@@ -418,7 +418,7 @@ function extractJava(root: Node, src: string, out: Collector, moduleSymbol: numb
       if (t.kind === 'record' && declared.length === 0 && (componentsOf(t).has(name) || RECORD_IMPLICIT_METHODS.has(name))) return {};
       const given = INHERITED[t.kind]?.methods;
       if (declared.length > 0) return declared.length === 1 && !given?.has(name) ? { target: declared[0]! } : {};
-      if (given?.has(name)) return { outside: { kind: 'builtin', name } };
+      if (given?.has(name)) return { external: { kind: 'builtin', name } };
     }
     return {};
   };
@@ -434,7 +434,7 @@ function extractJava(root: Node, src: string, out: Collector, moduleSymbol: numb
       // `T.m()`: a simple name that is no variable is a type (6.5.2); java.lang's type is outside.
       if (object.type === 'identifier' && !variables.has(object.text) && !imports.statics.has(object.text) && !imports.staticOnDemand) {
         const type = typeNamed(object.text, from);
-        if (type === 'builtin') return { name, hint, mark: { outside: { kind: 'builtin', name: object.text } } };
+        if (type === 'builtin') return { name, hint, mark: { external: { kind: 'builtin', name: object.text } } };
       }
       return { name, hint, mark: {} };
     }
@@ -444,11 +444,11 @@ function extractJava(root: Node, src: string, out: Collector, moduleSymbol: numb
       // `this(…)` invokes a constructor of the class itself, `super(…)` one of its superclass (8.8.7.1).
       if (name.type === 'this') return { name, hint: null, mark: { target: from.symbol } };
       const sup = superclassOf(from.node);
-      if (sup === null) return { name, hint: null, mark: from.kind === 'class' ? { outside: { kind: 'builtin', name: OBJECT } } : {} };
+      if (sup === null) return { name, hint: null, mark: from.kind === 'class' ? { external: { kind: 'builtin', name: OBJECT } } : {} };
       const supName = simpleTypeName(sup);
       // The superclass is named in the scope around the class, not in its own body (6.3).
       const found = supName === null ? null : typeNamed(supName, from.outer);
-      const mark: CallMark = found === null ? {} : found === 'builtin' ? { outside: { kind: 'builtin', name: supName! } } : { target: found.symbol };
+      const mark: CallMark = found === null ? {} : found === 'builtin' ? { external: { kind: 'builtin', name: supName! } } : { target: found.symbol };
       return { name, hint: null, mark };
     }
     // A class instance creation (15.9) calls the class or interface it names, an anonymous class's
@@ -459,7 +459,7 @@ function extractJava(root: Node, src: string, out: Collector, moduleSymbol: numb
     const simple = call.childForFieldName('type')?.type !== 'scoped_type_identifier' && simpleTypeName(call.childForFieldName('type')) !== null;
     if (!unqualified || !simple) return { name, hint: null, mark: {} };
     const found = typeNamed(name.text, from);
-    const mark: CallMark = found === null ? {} : found === 'builtin' ? { outside: { kind: 'builtin', name: name.text } } : { target: found.symbol };
+    const mark: CallMark = found === null ? {} : found === 'builtin' ? { external: { kind: 'builtin', name: name.text } } : { target: found.symbol };
     return { name, hint: null, mark };
   };
 

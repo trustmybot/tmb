@@ -746,7 +746,7 @@ export function extractFamily(dialect: Dialect, root: Node, src: string, out: Co
       return;
     }
     if (fileLevel) {
-      const made = data.map(({ name }) => symbolOf(SYMBOL_KINDS.fileData, name, node, node, ctx.container, !ctx.internal && !hasStorage(node, 'static')));
+      const made = data.map(({ name }) => symbolOf(SYMBOL_KINDS.globalVariable, name, node, node, ctx.container, !ctx.internal && !hasStorage(node, 'static')));
       if (made.length === 1) scope = made[0]!;
     }
     visitChildren(node, { ...ctx, scope });
@@ -961,7 +961,7 @@ export function extractFamily(dialect: Dialect, root: Node, src: string, out: Co
       if (nested?.length === 1 && compiledWith(nested[0]!.node, call, reading.kept)) return { target: nested[0]!.symbol };
       return {};
     }
-    // Outside a class, `f()` with no arguments has no associated namespaces to search
+    // ExternalLookup a class, `f()` with no arguments has no associated namespaces to search
     // ([basic.lookup.argdep] p2), so the name is looked up from its block out to its namespace
     // ([basic.lookup.unqual]). The file declaring `f` there before the call, and defining one
     // function `f` in that namespace and nothing else by that name, proves the call's target.

@@ -175,7 +175,7 @@ function callAt(rows: CallRow[], file: string, pos: number): CallRow {
 async function built(files: Record<string, string> = FILES): Promise<Database> {
   const sha = commit(files);
   const db = openGraphDb(project, null);
-  await buildLayer(db, project, sha, "a", { force: true, links: "built-in" });
+  await buildLayer(db, project, sha, "a", { force: true, strategy: "built-in" });
   return db;
 }
 
@@ -208,9 +208,9 @@ describe("nodes", () => {
         { kind: "type", qualified_name: "row", start_line: 12, end_line: 14, parent: file },
         { kind: "type", qualified_name: "lid", start_line: 16, end_line: 16, parent: file },
         // A variable declared at file scope is file-level data (6.9.2), one node per name.
-        { kind: "file_level_data", qualified_name: "capacity", start_line: 18, end_line: 18, parent: file },
-        { kind: "file_level_data", qualified_name: "filled", start_line: 19, end_line: 19, parent: file },
-        { kind: "file_level_data", qualified_name: "spare", start_line: 19, end_line: 19, parent: file },
+        { kind: "global_variable", qualified_name: "capacity", start_line: 18, end_line: 18, parent: file },
+        { kind: "global_variable", qualified_name: "filled", start_line: 19, end_line: 19, parent: file },
+        { kind: "global_variable", qualified_name: "spare", start_line: 19, end_line: 19, parent: file },
         // A function definition is a function (6.9.1); its prototype on line 21 is no node.
         { kind: "function", qualified_name: "count_jars", start_line: 24, end_line: 26, parent: file },
         { kind: "function", qualified_name: "helper", start_line: 28, end_line: 28, parent: file },
@@ -286,9 +286,9 @@ describe("way A", () => {
         const r = callAt(rows, file, at(SHELF, needle, nth));
         return [r.call_state, r.dst, r.dst_line];
       };
-      expect(link("count_jars(3)")).toEqual(["linked", `${file}:count_jars`, 24]);
-      expect(link("helper()", 0)).toEqual(["linked", `${file}:helper`, 28]);
-      expect(link("count_jars(1)")).toEqual(["linked", `${file}:count_jars`, 24]);
+      expect(link("count_jars(3)")).toEqual(["resolved", `${file}:count_jars`, 24]);
+      expect(link("helper()", 0)).toEqual(["resolved", `${file}:helper`, 28]);
+      expect(link("count_jars(1)")).toEqual(["resolved", `${file}:count_jars`, 24]);
     } finally {
       db.close();
     }
@@ -303,22 +303,22 @@ describe("way A", () => {
         const r = callAt(rows, file, at(SHELF, needle, nth));
         return [r.call_state, r.dst];
       };
-      const notKnown = ["not_known", null];
+      const unresolved = ["unresolved", null];
       // A call through a field: its target is a value.
-      expect(state("open(1)")).toEqual(notKnown);
+      expect(state("open(1)")).toEqual(unresolved);
       // A function the file does not define: another file or a library has it, which the file does not say.
-      expect(state('printf("x")')).toEqual(notKnown);
-      expect(state("label_of(1)")).toEqual(notKnown);
+      expect(state('printf("x")')).toEqual(unresolved);
+      expect(state("label_of(1)")).toEqual(unresolved);
       // A macro (6.10.3) is no function.
-      expect(state("LABEL(2)")).toEqual(notKnown);
+      expect(state("LABEL(2)")).toEqual(unresolved);
       // A name a block declares hides the file's (6.2.1 p4).
-      expect(state("pick(2)")).toEqual(notKnown);
-      expect(state("helper()", 1)).toEqual(notKnown);
+      expect(state("pick(2)")).toEqual(unresolved);
+      expect(state("helper()", 1)).toEqual(unresolved);
       // Two definitions in different conditional groups, and one compiled only under a condition the call is not under.
-      expect(state("width()")).toEqual(notKnown);
-      expect(state("height()")).toEqual(notKnown);
+      expect(state("width()")).toEqual(unresolved);
+      expect(state("height()")).toEqual(unresolved);
       // A function a macro writes the head of: its real name is not written.
-      expect(state("lid_fits()")).toEqual(notKnown);
+      expect(state("lid_fits()")).toEqual(unresolved);
     } finally {
       db.close();
     }
@@ -357,9 +357,9 @@ describe("a function a macro wraps", () => {
       const all = calls(db, "a");
       // The file defines each once: a call by the plain name links to it (C11 6.2.1).
       const rowsOf = callAt(all, file, at(BED, "rows_of(1)"));
-      expect([rowsOf.src, rowsOf.call_state, rowsOf.dst]).toEqual([`${file}:sow`, "linked", `${file}:rows_of`]);
+      expect([rowsOf.src, rowsOf.call_state, rowsOf.dst]).toEqual([`${file}:sow`, "resolved", `${file}:rows_of`]);
       const firstPlot = callAt(all, file, at(BED, "first_plot(b)"));
-      expect([firstPlot.src, firstPlot.call_state, firstPlot.dst]).toEqual([`${file}:sow`, "linked", `${file}:first_plot`]);
+      expect([firstPlot.src, firstPlot.call_state, firstPlot.dst]).toEqual([`${file}:sow`, "resolved", `${file}:first_plot`]);
     } finally {
       db.close();
     }
@@ -388,8 +388,8 @@ describe("a call in a macro's arguments", () => {
         const r = callAt(all, file, at(SEEDS, needle));
         return [r.src, r.call_state, r.dst];
       };
-      expect(state("weigh(kind)")).toEqual([`${file}:sort_seed`, "not_known", null]);
-      expect(state("weigh(0)")).toEqual([`${file}:sort_seed`, "linked", `${file}:weigh`]);
+      expect(state("weigh(kind)")).toEqual([`${file}:sort_seed`, "unresolved", null]);
+      expect(state("weigh(0)")).toEqual([`${file}:sort_seed`, "resolved", `${file}:weigh`]);
     } finally {
       db.close();
     }
@@ -454,7 +454,7 @@ describe("a conditional inside a construct", () => {
           { kind: "function", qualified_name: "heat", start_line: 1, end_line: 1, parent: file },
           { kind: "function", qualified_name: "fire", start_line: 3, end_line: 13, parent: file },
           { kind: "function", qualified_name: "spark", start_line: 16, end_line: 16, parent: file },
-          { kind: "file_level_data", qualified_name: "glazes", start_line: 17, end_line: 22, parent: file },
+          { kind: "global_variable", qualified_name: "glazes", start_line: 17, end_line: 22, parent: file },
           { kind: "function", qualified_name: "cool", start_line: 24, end_line: 26, parent: file },
           { kind: "function", qualified_name: "vent", start_line: 28, end_line: 36, parent: file },
           { kind: "function", qualified_name: "stoke", start_line: 38, end_line: 38, parent: file },
@@ -466,10 +466,10 @@ describe("a conditional inside a construct", () => {
         const r = callAt(all, file, at(KILN, needle));
         return [r.src, r.call_state, r.dst];
       };
-      expect(state("heat(i)")).toEqual([`${file}:fire`, "linked", `${file}:heat`]);
-      expect(state("heat(glazes")).toEqual([`${file}:cool`, "linked", `${file}:heat`]);
-      expect(state("spark()")).toEqual([`${file}:cool`, "not_known", null]);
-      expect(state("heat(2)")).toEqual([`${file}:stoke`, "linked", `${file}:heat`]);
+      expect(state("heat(i)")).toEqual([`${file}:fire`, "resolved", `${file}:heat`]);
+      expect(state("heat(glazes")).toEqual([`${file}:cool`, "resolved", `${file}:heat`]);
+      expect(state("spark()")).toEqual([`${file}:cool`, "unresolved", null]);
+      expect(state("heat(2)")).toEqual([`${file}:stoke`, "resolved", `${file}:heat`]);
     } finally {
       db.close();
     }

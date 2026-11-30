@@ -183,7 +183,7 @@ function at(text: string, needle: string, nth = 0): number {
 async function built(files: Record<string, string> = FILES): Promise<Database> {
   const sha = commit(files);
   const db = openGraphDb(project, null);
-  await buildLayer(db, project, sha, "a", { force: true, links: "built-in" });
+  await buildLayer(db, project, sha, "a", { force: true, strategy: "built-in" });
   return db;
 }
 
@@ -207,10 +207,10 @@ describe("nodes", () => {
           // A function written as the value of a file-level name is one callable node, from where the declaration starts.
           { kind: "function", qualified_name: "opener", start_line: 18, end_line: 18, parent: file },
           // Each name a file-level declaration binds is file-level data.
-          { kind: "file_level_data", qualified_name: "top", start_line: 20, end_line: 20, parent: file },
-          { kind: "file_level_data", qualified_name: "bottom", start_line: 20, end_line: 20, parent: file },
-          { kind: "file_level_data", qualified_name: "depth", start_line: 22, end_line: 22, parent: file },
-          { kind: "file_level_data", qualified_name: "Grams", start_line: 26, end_line: 26, parent: file },
+          { kind: "global_variable", qualified_name: "top", start_line: 20, end_line: 20, parent: file },
+          { kind: "global_variable", qualified_name: "bottom", start_line: 20, end_line: 20, parent: file },
+          { kind: "global_variable", qualified_name: "depth", start_line: 22, end_line: 22, parent: file },
+          { kind: "global_variable", qualified_name: "Grams", start_line: 26, end_line: 26, parent: file },
           { kind: "function", qualified_name: "weigh", start_line: 28, end_line: 30, parent: file },
           { kind: "function", qualified_name: "level", start_line: 32, end_line: 32, parent: file },
           // A method is named through its receiver's base type, a pointer or a generic one included, and held by it.
@@ -321,13 +321,13 @@ describe("way A", () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
-      expect(call(rows, "pantry/pantry.go:opener", "weigh")).toMatchObject({ dst: "pantry/pantry.go:weigh", call_state: "linked" });
-      expect(call(rows, "pantry/pantry.go:depth", "level")).toMatchObject({ dst: "pantry/pantry.go:level", call_state: "linked" });
+      expect(call(rows, "pantry/pantry.go:opener", "weigh")).toMatchObject({ dst: "pantry/pantry.go:weigh", call_state: "resolved" });
+      expect(call(rows, "pantry/pantry.go:depth", "level")).toMatchObject({ dst: "pantry/pantry.go:level", call_state: "resolved" });
       const stock = "pantry/pantry.go:Shelf.Stock";
-      expect(call(rows, stock, "weigh")).toMatchObject({ dst: "pantry/pantry.go:weigh", call_state: "linked" });
-      expect(call(rows, stock, "opener")).toMatchObject({ dst: "pantry/pantry.go:opener", call_state: "linked" });
-      expect(rows.find((r) => r.line === 35 && r.dst_name === "weigh")).toMatchObject({ dst: "pantry/pantry.go:weigh", call_state: "linked" });
-      expect(call(rows, "tally/tally.go:Use", "pick")).toMatchObject({ dst: "tally/tally.go:pick", call_state: "linked" });
+      expect(call(rows, stock, "weigh")).toMatchObject({ dst: "pantry/pantry.go:weigh", call_state: "resolved" });
+      expect(call(rows, stock, "opener")).toMatchObject({ dst: "pantry/pantry.go:opener", call_state: "resolved" });
+      expect(rows.find((r) => r.line === 35 && r.dst_name === "weigh")).toMatchObject({ dst: "pantry/pantry.go:weigh", call_state: "resolved" });
+      expect(call(rows, "tally/tally.go:Use", "pick")).toMatchObject({ dst: "tally/tally.go:pick", call_state: "resolved" });
     } finally {
       db.close();
     }
@@ -337,10 +337,10 @@ describe("way A", () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
-      expect(call(rows, "pantry/pantry.go:Shelf.Stock", "fill")).toMatchObject({ dst: null, call_state: "not_known" });
-      expect(call(rows, "pantry/shadow.go:hide", "len")).toMatchObject({ dst: null, call_state: "not_known" });
-      expect(call(rows, "pantry/shadow.go:hide", "level")).toMatchObject({ dst: null, call_state: "not_known" });
-      expect(call(rows, "pantry/shadow.go:cast", "T")).toMatchObject({ dst: null, call_state: "not_known" });
+      expect(call(rows, "pantry/pantry.go:Shelf.Stock", "fill")).toMatchObject({ dst: null, call_state: "unresolved" });
+      expect(call(rows, "pantry/shadow.go:hide", "len")).toMatchObject({ dst: null, call_state: "unresolved" });
+      expect(call(rows, "pantry/shadow.go:hide", "level")).toMatchObject({ dst: null, call_state: "unresolved" });
+      expect(call(rows, "pantry/shadow.go:cast", "T")).toMatchObject({ dst: null, call_state: "unresolved" });
     } finally {
       db.close();
     }
@@ -350,11 +350,11 @@ describe("way A", () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
-      for (const name of ["make", "append", "int", "int64", "len"]) expect(call(rows, "pantry/grow.go:grow", name)).toMatchObject({ dst: null, call_state: "outside" });
-      expect(call(rows, "pantry/pantry.go:weigh", "len")).toMatchObject({ call_state: "outside" });
-      expect(call(rows, "other/other.go:Low", "max")).toMatchObject({ dst: null, call_state: "outside" });
+      for (const name of ["make", "append", "int", "int64", "len"]) expect(call(rows, "pantry/grow.go:grow", name)).toMatchObject({ dst: null, call_state: "external" });
+      expect(call(rows, "pantry/pantry.go:weigh", "len")).toMatchObject({ call_state: "external" });
+      expect(call(rows, "other/other.go:Low", "max")).toMatchObject({ dst: null, call_state: "external" });
       // tally declares a `min`: the repo is looked up first, so other's `min` is not proven the built-in.
-      expect(call(rows, "other/other.go:Low", "min")).toMatchObject({ dst: null, call_state: "not_known" });
+      expect(call(rows, "other/other.go:Low", "min")).toMatchObject({ dst: null, call_state: "unresolved" });
     } finally {
       db.close();
     }
@@ -365,10 +365,10 @@ describe("way A", () => {
     try {
       const rows = calls(db, "a");
       // pantry/more.go is in pantry's package, and tally declares a `level` of its own.
-      expect(call(rows, "pantry/more.go:Shelf.Restock", "level")).toMatchObject({ dst: null, call_state: "not_known" });
-      expect(call(rows, "pantry/more.go:Shelf.Restock", "weigh")).toMatchObject({ dst: null, call_state: "not_known" });
-      expect(call(rows, "pantry/pantry.go:weigh", "Repeat")).toMatchObject({ dst: null, call_state: "not_known" });
-      expect(rows.filter((r) => r.src === "tally/tally.go:Raw").map((r) => r.call_state)).toEqual(["not_known"]);
+      expect(call(rows, "pantry/more.go:Shelf.Restock", "level")).toMatchObject({ dst: null, call_state: "unresolved" });
+      expect(call(rows, "pantry/more.go:Shelf.Restock", "weigh")).toMatchObject({ dst: null, call_state: "unresolved" });
+      expect(call(rows, "pantry/pantry.go:weigh", "Repeat")).toMatchObject({ dst: null, call_state: "unresolved" });
+      expect(rows.filter((r) => r.src === "tally/tally.go:Raw").map((r) => r.call_state)).toEqual(["unresolved"]);
     } finally {
       db.close();
     }

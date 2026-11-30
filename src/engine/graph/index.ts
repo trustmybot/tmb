@@ -13,4 +13,4 @@ export { UNTRUSTED_NOTE } from "./summary.ts";
 export { installsOff, machinePlaces } from "./tool-copy.ts";
 export { type InstallOptions, installTool, missingTools } from "./tool-install.ts";
 export { baseLanguages, toolLine, type ToolRow, toolRows } from "./tool-report.ts";
-export { DEFAULT_LINK_WAY, LANGUAGE_TOOL, LINK_WAYS, type LinkWay } from "./ways.ts";
+export { DEFAULT_RESOLUTION_STRATEGY, TYPE_BASED, RESOLUTION_STRATEGIES, type ResolutionStrategy } from "./strategies.ts";

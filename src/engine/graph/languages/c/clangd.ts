@@ -39,8 +39,8 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 import { atLeast, versionNumbers } from "../../tool-copy.ts";
 import type { BuiltWith, LanguageTool, OpenedTool, ToolAnswer, ToolInput, ToolRelease } from "../contract.ts";
 
-const NOT_KNOWN: ToolAnswer = { state: "not_known" };
-const OUTSIDE: ToolAnswer = { state: "outside" };
+const UNRESOLVED: ToolAnswer = { state: "unresolved" };
+const EXTERNAL: ToolAnswer = { state: "external" };
 
 /** Where clangd looks for the project's compile database beside the code: the folder, then its `build/`. */
 export const DATABASE_PLACES = ["compile_commands.json", "build/compile_commands.json"] as const;
@@ -353,33 +353,33 @@ export function answerOf(
   name: string,
   symbols: readonly SymbolDetails[] | null,
   definitions: readonly Location[] | null,
-  outside?: Set<string>,
+  external?: Set<string>,
 ): ToolAnswer {
   // A using-declaration names the declarations it brings in (C++ [namespace.udecl]): clangd gives
   // both, and the call goes to what it names. clang's USR marks one with `@UD@`.
   const named = (symbols ?? []).filter((s) => !s.usr?.includes("@UD@"));
-  if (named.length !== 1) return NOT_KNOWN;
+  if (named.length !== 1) return UNRESOLVED;
   const s = named[0]!;
-  if (s.name !== name) return NOT_KNOWN;
+  if (s.name !== name) return UNRESOLVED;
   const constructor = lastPart(s.containerName) === s.name;
   const definition = definitions?.length === 1 ? definitions[0] : s.definitionRange;
   const where = constructor ? s.declarationRange : (definition ?? s.declarationRange);
-  if (where === undefined) return NOT_KNOWN;
+  if (where === undefined) return UNRESOLVED;
   const file = repoPath(root, where.uri);
   if (file === null) {
     // Declared outside the repo: outside, unless the repo defines it.
     const def = definition === undefined ? null : repoPath(root, definition.uri);
-    if (def !== null) return NOT_KNOWN;
-    outside?.add(fileURLToPath(where.uri));
-    return OUTSIDE;
+    if (def !== null) return UNRESOLVED;
+    external?.add(fileURLToPath(where.uri));
+    return EXTERNAL;
   }
   const line = where.range.start.line + 1;
   const fit = (nodes.get(file) ?? []).filter((n) => n.name === s.name && n.start <= line && n.end >= line);
-  if (fit.length === 0) return NOT_KNOWN;
+  if (fit.length === 0) return UNRESOLVED;
   const sizes = fit.map((n) => n.end - n.start);
   const pick = constructor ? Math.max(...sizes) : Math.min(...sizes);
   const chosen = fit.filter((n) => n.end - n.start === pick);
-  return chosen.length === 1 ? { nodes: [chosen[0]!.index] } : NOT_KNOWN;
+  return chosen.length === 1 ? { nodes: [chosen[0]!.index] } : UNRESOLVED;
 }
 
 /** The files to ask, in order: the database's own, then the headers they include, as clangd resolves each `#include`. */
@@ -421,8 +421,8 @@ export async function answerCalls(
     here.push({ index, name: node.name, start: node.start, end: node.end });
     nodes.set(node.path, here);
   });
-  const answers: ToolAnswer[] = input.calls.map(() => NOT_KNOWN);
-  const outside = new Set<string>();
+  const answers: ToolAnswer[] = input.calls.map(() => UNRESOLVED);
+  const external = new Set<string>();
   const conn = new Connection(program, database.folder, root);
   try {
     await conn.request("initialize", { processId: process.pid, rootUri: pathToFileURL(root).href, capabilities: { textDocument: { publishDiagnostics: {} } } });
@@ -446,7 +446,7 @@ export async function answerCalls(
             conn.request<SymbolDetails[] | null>("textDocument/symbolInfo", where),
             conn.request<Location[] | null>("textDocument/definition", where),
           ]);
-          answers[i] = answerOf(root, nodes, call.name, symbols, definitions, outside);
+          answers[i] = answerOf(root, nodes, call.name, symbols, definitions, external);
         }),
       );
     }
@@ -455,7 +455,7 @@ export async function answerCalls(
   } finally {
     await conn.close();
   }
-  readFrom([...outside].sort());
+  readFrom([...external].sort());
   return answers;
 }
 

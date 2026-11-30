@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
 import { openGraphDb } from "../../../../src/engine/graph/db.ts";
-import type { LinkWay } from "../../../../src/engine/graph/ways.ts";
+import type { ResolutionStrategy } from "../../../../src/engine/graph/strategies.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
 import { git } from "../../../lib/git.ts";
 
@@ -35,7 +35,7 @@ afterEach(() => {
 const lines = (...l: string[]) => `${l.join("\n")}\n`;
 
 /** The repo's graph built by one way, at a commit of the files. */
-async function built(files: Record<string, string>, links: LinkWay, layer: string): Promise<Database> {
+async function built(files: Record<string, string>, links: ResolutionStrategy, layer: string): Promise<Database> {
   for (const [file, text] of Object.entries({ ".gitignore": ".tmb/\n", ...files })) {
     mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
     writeFileSync(path.join(project, file), text);
@@ -43,7 +43,7 @@ async function built(files: Record<string, string>, links: LinkWay, layer: strin
   git(project, "add", "-A");
   git(project, "commit", "-q", "-m", "first");
   const db = openGraphDb(project, null);
-  await buildLayer(db, project, git(project, "rev-parse", "HEAD"), layer, { force: true, links });
+  await buildLayer(db, project, git(project, "rev-parse", "HEAD"), layer, { force: true, strategy: links });
   return db;
 }
 
@@ -111,7 +111,7 @@ const EASEL = lines("from paint.stencil import tint", "", "", "def sketch():", "
 
 const FILES = { "paint/__init__.py": "", "paint/stencil.py": STENCIL, "paint/easel.py": EASEL };
 
-const WAYS: [string, LinkWay, string][] = [
+const WAYS: [string, ResolutionStrategy, string][] = [
   ["way A, the built-in rules", "built-in", "a"],
   ["way B, pyright", "language-tool", "b"],
 ];
@@ -132,10 +132,10 @@ for (const [title, way, layer] of WAYS) {
 
     test("a call links to the definition that runs: across files, in its file, and on the object itself", async () => {
       const db = await built(FILES, way, layer);
-      expect(callsOf(db, layer, "paint/easel.py:sketch")).toEqual([{ name: "tint", line: 5, dst: "paint/stencil.py:tint", dst_start: 10, state: "linked" }]);
+      expect(callsOf(db, layer, "paint/easel.py:sketch")).toEqual([{ name: "tint", line: 5, dst: "paint/stencil.py:tint", dst_start: 10, state: "resolved" }]);
       expect(callsOf(db, layer, "paint/stencil.py:Palette.swatch")).toEqual([
-        { name: "mix", line: 33, dst: "paint/stencil.py:Palette.mix", dst_start: 19, state: "linked" },
-        { name: "tint", line: 33, dst: "paint/stencil.py:tint", dst_start: 10, state: "linked" },
+        { name: "mix", line: 33, dst: "paint/stencil.py:Palette.mix", dst_start: 19, state: "resolved" },
+        { name: "tint", line: 33, dst: "paint/stencil.py:tint", dst_start: 10, state: "resolved" },
       ]);
       db.close();
     });
@@ -187,13 +187,13 @@ for (const [title, way, layer] of WAYS) {
       const parent = db.query(`SELECT p.qualified_name AS name FROM symbols s JOIN symbols p ON p.id = s.parent_id WHERE s.layer = ? AND s.path = 'loom/thread.py' AND s.qualified_name = 'Spool.wind'`).get(layer) as { name: string } | null;
       expect(parent?.name).toBe("Spool");
       // On the object itself, in its class and in a class that inherits it: both ways prove it.
-      expect(callsOf(db, layer, "loom/thread.py:Spool.twist")).toEqual([{ name: "wind", line: 12, dst: "loom/thread.py:Spool.wind", dst_start: 6, state: "linked" }]);
-      expect(callsOf(db, layer, "loom/thread.py:Bobbin.turn")).toEqual([{ name: "wind", line: 17, dst: "loom/thread.py:Spool.wind", dst_start: 6, state: "linked" }]);
+      expect(callsOf(db, layer, "loom/thread.py:Spool.twist")).toEqual([{ name: "wind", line: 12, dst: "loom/thread.py:Spool.wind", dst_start: 6, state: "resolved" }]);
+      expect(callsOf(db, layer, "loom/thread.py:Bobbin.turn")).toEqual([{ name: "wind", line: 17, dst: "loom/thread.py:Spool.wind", dst_start: 6, state: "resolved" }]);
       // On a parameter whose type is written: the language's tool proves it; the built-in rules do not.
       expect(callsOf(db, layer, "loom/frame.py:weave")).toEqual([
         way === "language-tool"
-          ? { name: "wind", line: 5, dst: "loom/thread.py:Spool.wind", dst_start: 6, state: "linked" }
-          : { name: "wind", line: 5, dst: null, dst_start: null, state: "not_known" },
+          ? { name: "wind", line: 5, dst: "loom/thread.py:Spool.wind", dst_start: 6, state: "resolved" }
+          : { name: "wind", line: 5, dst: null, dst_start: null, state: "unresolved" },
       ]);
       db.close();
     });

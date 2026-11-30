@@ -30,8 +30,8 @@ export const REFERENCE_VERSION = 4;
  * the one the program uses, and nothing is passed in.
  */
 const BUILD: Record<Way, BuildOptions> = {
-  A: { links: "built-in" },
-  B: { links: "language-tool" },
+  A: { strategy: "built-in" },
+  B: { strategy: "language-tool" },
 };
 
 /**
@@ -247,7 +247,7 @@ function graphCalls(db: Database, files: ReadonlySet<string>): GraphCall[] {
     .query(
       `SELECT s.path AS file, e.line AS line, e.pos AS pos, e.dst_name AS name, d.path AS dst, d.start_line AS start, d.end_line AS end
          FROM edges e JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id
-        WHERE e.layer = ? AND e.call_state = 'linked'`,
+        WHERE e.layer = ? AND e.call_state = 'resolved'`,
     )
     .all(BASE_LAYER) as { file: string; line: number; pos: number; name: string; dst: string; start: number | null; end: number | null }[];
   return rows.filter((r) => files.has(r.file)).map((r) => ({ ...r, start: r.start ?? 0, end: r.end ?? r.start ?? 0 }));

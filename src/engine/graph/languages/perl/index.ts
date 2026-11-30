@@ -166,7 +166,7 @@ function extractPerl(src: string, out: Collector): void {
       let end = i;
       while (end < lines.length - 1 && !/;\s*(#.*)?$/.test(lines[end]!)) end++;
       out.symbol({
-        kind: SYMBOL_KINDS.fileData,
+        kind: SYMBOL_KINDS.globalVariable,
         qualified_name: name,
         signature: clip(oneLine(lines.slice(i, end + 1).join(' ').replace(/^\s*use\s+constant\s+/, '').replace(/;\s*(#.*)?$/, '')), 200),
         doc: hashCommentDoc(lines, i),
@@ -180,7 +180,7 @@ function extractPerl(src: string, out: Collector): void {
     const block = perlConstantKeys(lines, i, line.indexOf('{', constant.index + constant[0].length - 1));
     for (const [name, row] of block.keys) {
       out.symbol({
-        kind: SYMBOL_KINDS.fileData,
+        kind: SYMBOL_KINDS.globalVariable,
         qualified_name: name,
         signature: clip(oneLine(lines[row]!).replace(/,$/, ''), 200),
         doc: hashCommentDoc(lines, row) || hashCommentDoc(lines, i),

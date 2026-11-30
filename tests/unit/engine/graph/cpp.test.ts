@@ -172,7 +172,7 @@ function callAt(rows: CallRow[], file: string, pos: number): CallRow {
 async function built(files: Record<string, string> = FILES): Promise<Database> {
   const sha = commit(files);
   const db = openGraphDb(project, null);
-  await buildLayer(db, project, sha, "a", { force: true, links: "built-in" });
+  await buildLayer(db, project, sha, "a", { force: true, strategy: "built-in" });
   return db;
 }
 
@@ -214,7 +214,7 @@ describe("nodes", () => {
         // A member of a class the file does not define is held by the file (CODE_GRAPH.md, "Kinds of symbol", edge case 3).
         { kind: "method", qualified_name: "Pot.Fill", start_line: 63, end_line: 63, parent: file },
         // A variable of the global namespace is file-level data.
-        { kind: "file_level_data", qualified_name: "counter", start_line: 65, end_line: 65, parent: file },
+        { kind: "global_variable", qualified_name: "counter", start_line: 65, end_line: 65, parent: file },
         // A nested namespace definition names each namespace it opens ([namespace.def]).
         { kind: "type", qualified_name: "kitchen.tools", start_line: 67, end_line: 70, parent: file },
         { kind: "function", qualified_name: "kitchen.tools.Sharpen", start_line: 69, end_line: 69, parent: "kitchen.tools" },
@@ -302,13 +302,13 @@ describe("way A", () => {
         return [r.call_state, r.dst, r.dst_line];
       };
       // A pure virtual function is the target of a call through its class.
-      expect(link("Level() +")).toEqual(["linked", `${file}:kitchen.Burner.Level`, 14]);
+      expect(link("Level() +")).toEqual(["resolved", `${file}:kitchen.Burner.Level`, 14]);
       // A member declared in the class and defined outside it: the definition.
-      expect(link("Step()", 0)).toEqual(["linked", `${file}:kitchen.Burner.Step`, 31]);
+      expect(link("Step()", 0)).toEqual(["resolved", `${file}:kitchen.Burner.Step`, 31]);
       // `this->m()` is the same lookup.
-      expect(link("Boost();")).toEqual(["linked", `${file}:kitchen.Burner.Boost`, 15]);
+      expect(link("Boost();")).toEqual(["resolved", `${file}:kitchen.Burner.Boost`, 15]);
       // In a member defined outside its class, the class's scope is searched too ([basic.lookup.unqual] p8).
-      expect(link("Level();")).toEqual(["linked", `${file}:kitchen.Burner.Level`, 14]);
+      expect(link("Level();")).toEqual(["resolved", `${file}:kitchen.Burner.Level`, 14]);
     } finally {
       db.close();
     }
@@ -323,8 +323,8 @@ describe("way A", () => {
         const r = callAt(rows, file, at(STOVE, needle));
         return [r.call_state, r.dst];
       };
-      expect(link("Flame()")).toEqual(["linked", `${file}:kitchen.Burner.Flame`]);
-      expect(link("Burner(2)")).toEqual(["linked", `${file}:kitchen.Burner`]);
+      expect(link("Flame()")).toEqual(["resolved", `${file}:kitchen.Burner.Flame`]);
+      expect(link("Burner(2)")).toEqual(["resolved", `${file}:kitchen.Burner`]);
     } finally {
       db.close();
     }
@@ -339,9 +339,9 @@ describe("way A", () => {
         const r = callAt(rows, file, at(STOVE, needle, nth));
         return [r.call_state, r.dst];
       };
-      expect(link("Warm();", 0)).toEqual(["linked", `${file}:kitchen.Warm`]);
+      expect(link("Warm();", 0)).toEqual(["resolved", `${file}:kitchen.Warm`]);
       // In a lambda of that function, the same lookup.
-      expect(link("Warm();", 1)).toEqual(["linked", `${file}:kitchen.Warm`]);
+      expect(link("Warm();", 1)).toEqual(["resolved", `${file}:kitchen.Warm`]);
     } finally {
       db.close();
     }
@@ -356,25 +356,25 @@ describe("way A", () => {
         const r = callAt(rows, file, at(STOVE, needle, nth));
         return [r.call_state, r.dst];
       };
-      const notKnown = ["not_known", null];
+      const unresolved = ["unresolved", null];
       // Overloads: the arguments' types choose ([over.match]).
-      expect(state("Twice(1)")).toEqual(notKnown);
+      expect(state("Twice(1)")).toEqual(unresolved);
       // A using-declaration brings a base's members in ([namespace.udecl]); a name the class does not declare is a base's, in another file.
-      expect(state("Reset()")).toEqual(notKnown);
-      expect(state("Wipe()")).toEqual(notKnown);
+      expect(state("Reset()")).toEqual(unresolved);
+      expect(state("Wipe()")).toEqual(unresolved);
       // A call through a value.
-      expect(state("front()")).toEqual(notKnown);
+      expect(state("front()")).toEqual(unresolved);
       // Declared only after the call, so lookup there finds another declaration.
-      expect(state("Later()")).toEqual(notKnown);
+      expect(state("Later()")).toEqual(unresolved);
       // With arguments, argument-dependent lookup searches other namespaces too ([basic.lookup.argdep]).
-      expect(state("Simmer(2)")).toEqual(notKnown);
+      expect(state("Simmer(2)")).toEqual(unresolved);
       // A local variable, a qualified name and a library's function.
-      expect(state("stir(1)")).toEqual(notKnown);
-      expect(state("Cook();", 1)).toEqual(notKnown);
-      expect(state("Sharpen();")).toEqual(notKnown);
-      expect(state("sort(")).toEqual(notKnown);
+      expect(state("stir(1)")).toEqual(unresolved);
+      expect(state("Cook();", 1)).toEqual(unresolved);
+      expect(state("Sharpen();")).toEqual(unresolved);
+      expect(state("sort(")).toEqual(unresolved);
       // In a member of a class the file does not define, the class's members are not in the file.
-      expect(state("Cook();", 0)).toEqual(notKnown);
+      expect(state("Cook();", 0)).toEqual(unresolved);
     } finally {
       db.close();
     }
@@ -608,7 +608,7 @@ describe("a conditional inside a construct", () => {
       );
       expect(rows).toHaveLength(6);
       const r = callAt(calls(db, "a"), file, at(LADDER, "Climb(height_)"));
-      expect([r.src, r.call_state, r.dst]).toEqual([`${file}:orchard.Ladder.Height`, "linked", `${file}:orchard.Ladder.Climb`]);
+      expect([r.src, r.call_state, r.dst]).toEqual([`${file}:orchard.Ladder.Height`, "resolved", `${file}:orchard.Ladder.Climb`]);
     } finally {
       db.close();
     }

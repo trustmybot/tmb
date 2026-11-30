@@ -389,19 +389,19 @@ export function checkCalls(db: Database, texts: ReadonlyMap<string, string>, loo
   }
   const outsideWrong: string[] = [];
   for (const r of rows) {
-    if (r.state !== "outside") continue;
+    if (r.state !== "external") continue;
     // Checked against every reference to the name on the call's line, as the call states have been.
     const answers = lookup(r.path, { line: r.line, pos: null }, r.name);
     if (answers.some((a) => a.kind === "declared") && !answers.some((a) => a.kind !== "declared")) outsideWrong.push(`${r.path}:${r.line} \`${r.name}\``);
   }
   const count = (state: string) => rows.filter((r) => r.state === state).length;
-  const linked = count("linked");
-  const notKnown = count("not_known");
+  const linked = count("resolved");
+  const notKnown = count("unresolved");
   return {
     compiler: [...compiler.values()].reduce((a, b) => a + b, 0),
     accounted: rows.filter((r) => read.has(r.path)).length,
     linked,
-    outside: count("outside"),
+    outside: count("external"),
     notKnown,
     linksFound: linked + notKnown === 0 ? 0 : linked / (linked + notKnown),
     differ: differ.sort(),

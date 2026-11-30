@@ -118,8 +118,8 @@ describe("TypeScript and JavaScript", () => {
   async function bothWays() {
     const sha = commit(TS_FILES);
     const db = openGraphDb(project, null);
-    await buildLayer(db, project, sha, "a", { force: true, links: "built-in" });
-    await buildLayer(db, project, sha, "b", { force: true, links: "language-tool" });
+    await buildLayer(db, project, sha, "a", { force: true, strategy: "built-in" });
+    await buildLayer(db, project, sha, "b", { force: true, strategy: "language-tool" });
     return db;
   }
 
@@ -139,7 +139,7 @@ describe("TypeScript and JavaScript", () => {
     const db = await bothWays();
     const a = callsOf(db, "a");
     for (const [src, name, dst] of LINKED.filter(([src]) => src.startsWith("lib/loom.ts"))) {
-      expect({ name, ...call(a, src, name) }).toMatchObject({ name, dst, call_state: "linked" });
+      expect({ name, ...call(a, src, name) }).toMatchObject({ name, dst, call_state: "resolved" });
     }
     db.close();
   });
@@ -148,36 +148,36 @@ describe("TypeScript and JavaScript", () => {
     const db = await bothWays();
     const a = callsOf(db, "a");
     for (const [src, name, dst] of LINKED.filter(([src]) => src.startsWith("lib/mill.ts"))) {
-      expect({ name, ...call(a, src, name) }).toMatchObject({ name, dst, call_state: "linked" });
+      expect({ name, ...call(a, src, name) }).toMatchObject({ name, dst, call_state: "resolved" });
     }
     db.close();
   });
 
   test("a call through a re-export under a new name links where the name is declared", async () => {
     const db = await bothWays();
-    expect(call(callsOf(db, "a"), "lib/mill.ts:run", "flyer")).toMatchObject({ dst: "lib/loom.ts:shuttle", call_state: "linked" });
+    expect(call(callsOf(db, "a"), "lib/mill.ts:run", "flyer")).toMatchObject({ dst: "lib/loom.ts:shuttle", call_state: "resolved" });
     db.close();
   });
 
   test("way A's links are the compiler's: way B links each of the same calls to the same node", async () => {
     const db = await bothWays();
     const b = callsOf(db, "b");
-    for (const [src, name, dst] of LINKED) expect({ name, ...call(b, src, name) }).toMatchObject({ name, dst, call_state: "linked" });
+    for (const [src, name, dst] of LINKED) expect({ name, ...call(b, src, name) }).toMatchObject({ name, dst, call_state: "resolved" });
     db.close();
   });
 
   test("a parameter or a local of the same name decides first: the call is not linked", async () => {
     const db = await bothWays();
     const a = callsOf(db, "a");
-    expect(call(a, "lib/loom.ts:warp", "shuttle")).toMatchObject({ dst: null, call_state: "not_known" });
-    expect(call(a, "lib/loom.ts:weft", "bobbin")).toMatchObject({ dst: null, call_state: "not_known" });
+    expect(call(a, "lib/loom.ts:warp", "shuttle")).toMatchObject({ dst: null, call_state: "unresolved" });
+    expect(call(a, "lib/loom.ts:weft", "bobbin")).toMatchObject({ dst: null, call_state: "unresolved" });
     db.close();
   });
 
   test("a name a loop binds at file level is a local: no node, and its call is not linked", async () => {
     const db = await bothWays();
     expect(names(db, "a", "lib/loom.ts")).not.toContain("treadle");
-    expect(call(callsOf(db, "a"), "lib/loom.ts:lib/loom.ts", "treadle")).toMatchObject({ dst: null, call_state: "not_known" });
+    expect(call(callsOf(db, "a"), "lib/loom.ts:lib/loom.ts", "treadle")).toMatchObject({ dst: null, call_state: "unresolved" });
     db.close();
   });
 
@@ -192,7 +192,7 @@ describe("TypeScript and JavaScript", () => {
 
   test("a member call on a receiver way A does not prove is not linked to the data node of that name", async () => {
     const db = await bothWays();
-    expect(call(callsOf(db, "a"), "lib/loom.ts:loose", "shuttle")).toMatchObject({ dst: null, call_state: "not_known" });
+    expect(call(callsOf(db, "a"), "lib/loom.ts:loose", "shuttle")).toMatchObject({ dst: null, call_state: "unresolved" });
     db.close();
   });
 });
@@ -247,7 +247,7 @@ describe("Python", () => {
   async function built() {
     const sha = commit(PY_FILES);
     const db = openGraphDb(project, null);
-    await buildLayer(db, project, sha, "a", { force: true, links: "built-in" });
+    await buildLayer(db, project, sha, "a", { force: true, strategy: "built-in" });
     return db;
   }
 
@@ -262,7 +262,7 @@ describe("Python", () => {
       ["reel/mill.py:run", "bobbin", "reel/loom.py:bobbin"],
       ["reel/mill.py:inner", "heddle", "reel/loom.py:heddle"],
     ] as const) {
-      expect({ name, ...call(a, src, name) }).toMatchObject({ name, dst, call_state: "linked" });
+      expect({ name, ...call(a, src, name) }).toMatchObject({ name, dst, call_state: "resolved" });
     }
     db.close();
   });
@@ -270,8 +270,8 @@ describe("Python", () => {
   test("a parameter or a local of the same name decides first: the call is not linked", async () => {
     const db = await built();
     const a = callsOf(db, "a");
-    expect(call(a, "reel/loom.py:warp", "shuttle")).toMatchObject({ dst: null, call_state: "not_known" });
-    expect(call(a, "reel/loom.py:weft", "bobbin")).toMatchObject({ dst: null, call_state: "not_known" });
+    expect(call(a, "reel/loom.py:warp", "shuttle")).toMatchObject({ dst: null, call_state: "unresolved" });
+    expect(call(a, "reel/loom.py:weft", "bobbin")).toMatchObject({ dst: null, call_state: "unresolved" });
     db.close();
   });
 

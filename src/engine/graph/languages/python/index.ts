@@ -320,7 +320,7 @@ function pyBases(superclasses: Node | null): string[] {
 function importMark(module: string): CallMark {
   if (module.startsWith('.')) return {};
   const base = module.split('.').join('/');
-  return { outside: { kind: 'import', module, searched: [`${base}.py`, `${base}/`] } };
+  return { external: { kind: 'import', module, searched: [`${base}.py`, `${base}/`] } };
 }
 
 // The names a module's or a class's own body binds (trustmybot/tmb#252), which Python looks in
@@ -657,7 +657,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
   const moduleNames = bodyNames(root);
   const globals = globalNames(root);
   const classNames = new Map<number, BodyNames>();
-  const outside = (at: Node, name: string, member?: string): CallMark => {
+  const externalMark = (at: Node, name: string, member?: string): CallMark => {
     for (let a = at.parent; a && !PY_SCOPES.has(a.type); a = a.parent) {
       if (a.type !== 'class_definition') continue;
       const body = a.childForFieldName('body');
@@ -669,7 +669,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
     if (module !== undefined && !globals.has(name)) return importMark(module);
     if (moduleNames.bound.has(name) || moduleNames.star || globals.has(name)) return {};
     const builtin = BUILTINS.get(name);
-    return builtin !== undefined && (member === undefined || builtin.has(member)) ? { outside: { kind: 'builtin', name } } : {};
+    return builtin !== undefined && (member === undefined || builtin.has(member)) ? { external: { kind: 'builtin', name } } : {};
   };
   // A module-level name: one a `from m import A as B` binds is looked up in m by A (trustmybot/tmb#287).
   // A call passes its place in `call`; a use that is no call, where its name is written in `at`.
@@ -701,10 +701,10 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
   };
 
   // A file-level data node for a name `stmt` binds, spanning `stmt` from its start to the end of `last`.
-  const fileData = (name: string, stmt: Node, last: Node = stmt): number => {
+  const globalVariable = (name: string, stmt: Node, last: Node = stmt): number => {
     const text = src.slice(stmt.startIndex, last.endIndex);
     return out.symbol({
-      kind: SYMBOL_KINDS.fileData,
+      kind: SYMBOL_KINDS.globalVariable,
       qualified_name: name,
       signature: clip(oneLine(text.slice(0, DATA_SIGNATURE_TEXT)), SIGNATURE_MAX),
       doc: docOf(stmt),
@@ -777,14 +777,14 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
       const assignment = node.namedChildren[0];
       const hasValue = assignment?.type === 'assignment' && assignment.childForFieldName('right') !== null;
       const left = hasValue ? assignment.childForFieldName('left') : null;
-      if (left?.type === 'identifier') inner = fileData(left.text, node);
+      if (left?.type === 'identifier') inner = globalVariable(left.text, node);
       else if (left) {
         // Each name a module-level target list binds, `a, b = …` or `(a, [b, *c]) = …`, is file-level
         // data (trustmybot/tmb#322), and its lines are the whole statement, shared by every name it
         // binds. No one of those names owns the calls of the value: the module does.
         const names: string[] = [];
         targetNames(left, names);
-        for (const name of new Set(names)) fileData(name, node);
+        for (const name of new Set(names)) globalVariable(name, node);
       }
     } else if ((t === 'for_statement' || t === 'with_statement') && place === 'module') {
       // A `for` or `with` outside any function or class binds module names, seen by the whole file
@@ -795,7 +795,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
       const names: string[] = [];
       for (const target of targets) targetNames(target, names);
       const header = node.childForFieldName('body')?.previousSibling ?? node;
-      for (const name of new Set(names)) fileData(name, node, header);
+      for (const name of new Set(names)) globalVariable(name, node, header);
     } else if (t === 'call') {
       const fn = node.childForFieldName('function');
       const line = node.startPosition.row + 1;
@@ -804,7 +804,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
       let written = false;
       if (fn?.type === 'identifier') {
         const b = localBinding(fn, fn.text);
-        if (b === undefined) moduleReference(scope, isClass(fn.text) ? 'instantiates' : 'calls', fn.text, line, { ...outside(fn, fn.text), ...at(fn) });
+        if (b === undefined) moduleReference(scope, isClass(fn.text) ? 'instantiates' : 'calls', fn.text, line, { ...externalMark(fn, fn.text), ...at(fn) });
         else if (b.kind === 'import') out.edge(scope, /^[A-Z]/.test(b.name) ? 'instantiates' : 'calls', b.name, line, b.module, 'import', undefined, { ...importMark(b.module), ...at(fn) });
         else if (b.kind === 'function') out.edge(scope, 'calls', fn.text, line, String(b.line), b.kind, undefined, at(fn));
         else out.edge(scope, 'calls', fn.text, line, null, 'value', undefined, at(fn));
@@ -817,7 +817,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
           const ofClass = object.type === 'identifier' && PY_RECEIVERS_OF_CLASS.has(object.text) && cls;
           // A receiver bound in the function around the call is no class or module the file names.
           const local = !ofClass && object.type === 'identifier' && localBinding(object, object.text) !== undefined;
-          const mark = { ...(!ofClass && !local && object.type === 'identifier' ? outside(object, object.text, callee) : {}), ...at(attribute) };
+          const mark = { ...(!ofClass && !local && object.type === 'identifier' ? externalMark(object, object.text, callee) : {}), ...at(attribute) };
           if (ofClass) out.edge(scope, 'calls', callee, line, cls, 'self', undefined, mark);
           // The receiver by the name the module binds it: the resolver follows an import under a new name to its file.
           else out.edge(scope, 'calls', callee, line, memberHint(object.text), local ? 'value' : undefined, undefined, mark);

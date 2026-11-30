@@ -301,15 +301,15 @@ describe("way B through an installed copy", () => {
   async function build(dir: string, sha: string): Promise<{ note: string | null; record: Record<string, { whose: string; path: string | null; tool: string }>; links: string[]; built: string | null }> {
     const db = openGraphDb(dir, null);
     try {
-      const stats = await buildLayer(db, dir, sha, "base", { force: true, links: "language-tool" });
+      const stats = await buildLayer(db, dir, sha, "base", { force: true, strategy: "language-tool" });
       const built = layerRow(db, "base")?.built_with ?? null;
       const links = (
-        db.query("SELECT s.qualified_name AS src, d.qualified_name AS dst FROM edges e JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id WHERE e.layer = 'base' AND e.call_state = 'linked'").all() as {
+        db.query("SELECT s.qualified_name AS src, d.qualified_name AS dst FROM edges e JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id WHERE e.layer = 'base' AND e.call_state = 'resolved'").all() as {
           src: string;
           dst: string;
         }[]
       ).map((r) => `${r.src} -> ${r.dst}`);
-      return { note: stats.linksNote ?? null, record: JSON.parse(built ?? "{}"), links, built };
+      return { note: stats.strategyNote ?? null, record: JSON.parse(built ?? "{}"), links, built };
     } finally {
       db.close();
     }
@@ -352,7 +352,7 @@ describe("way B through an installed copy", () => {
       expect(before.record[name]).toMatchObject({ whose: "missing", path: null });
     }
     expect(before.note ?? "").toContain("tools install`");
-    expect(before.note ?? "").toContain("so the built-in rules");
+    expect(before.note ?? "").toContain("so name-based resolution");
     expect(stillBuiltWith(dir, before.built)).toBe(true);
     // The copy is installed: the layer it did not rest on is stale.
     cpSync(toolsFolder(savedEnv("TMB_STATE_DIR")!), toolsFolder(empty), { recursive: true });

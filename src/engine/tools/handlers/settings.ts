@@ -25,7 +25,7 @@ import {
 } from "../../workspace/index.ts";
 import { workingRepos } from "../../workspace/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
-import { LINK_WAYS } from "../../graph/index.ts";
+import { RESOLUTION_STRATEGIES } from "../../graph/index.ts";
 import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
@@ -102,7 +102,7 @@ export const settingsSetSchema: InputSchema = {
       type: "string",
       description:
         "Which way makes the code graph's links: language-tool, the language's own tool (the default; tmb carries the TypeScript compiler), or built-in, tmb's own rules. A language with no tool uses built-in, and the graph's answer says so. In a workspace, the workspace's; a repo's own in repos.",
-      enum: LINK_WAYS,
+      enum: RESOLUTION_STRATEGIES,
     },
     issue_sync: {
       type: "string",
@@ -140,7 +140,7 @@ export const settingsSetSchema: InputSchema = {
               `${WORKSPACE_REVIEW_MODE} takes the repo's own mode away, so it follows the workspace's review_mode. Left out, the repo keeps the mode it has.`,
             enum: [...AVAILABLE_REVIEW_MODES, WORKSPACE_REVIEW_MODE],
           },
-          graph_links: { type: "string", description: "The repo's own way to make the code graph's links; left out, it follows the workspace's graph_links.", enum: LINK_WAYS },
+          graph_links: { type: "string", description: "The repo's own way to make the code graph's links; left out, it follows the workspace's graph_links.", enum: RESOLUTION_STRATEGIES },
           exempt: { type: "boolean" },
         },
         required: [],

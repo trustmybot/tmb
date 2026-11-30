@@ -185,7 +185,7 @@ describe("a field is never a name of its file's top level", () => {
       });
       const db = openGraphDb(project, null);
       try {
-        await buildLayer(db, project, sha, "g", { force: true, links: "built-in" });
+        await buildLayer(db, project, sha, "g", { force: true, strategy: "built-in" });
         const states = db
           .query(
             `SELECT e.call_state AS state FROM edges e JOIN symbols s ON s.id = e.src_id
@@ -203,11 +203,11 @@ describe("a field is never a name of its file's top level", () => {
   }
 
   test("a class expression's field named like a built-in leaves the built-in's calls outside", async () => {
-    expect(await parseIntState("export const Holder = class { parseInt = 1; };\n")).toBe("outside");
+    expect(await parseIntState("export const Holder = class { parseInt = 1; };\n")).toBe("external");
   });
 
   test("a named class's field named like a built-in leaves the built-in's calls outside", async () => {
-    expect(await parseIntState("export class Cart { parseInt = 1; }\n")).toBe("outside");
+    expect(await parseIntState("export class Cart { parseInt = 1; }\n")).toBe("external");
   });
 
   test("a class expression's field is a member", () => {
