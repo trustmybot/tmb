@@ -228,7 +228,7 @@ flowchart TD
 - **Example 1.** GitHub's CLI is signed in. tmb files the issue, and the record keeps the report and its link.
 - **Example 2.** A link to a filled-in form is kept under 7,500 characters. A longer report is saved to a file to attach.
 - **Example 3.** With no network, the draft uses a built-in copy of the form. The build takes that copy from the same form file.
-- **Edge case 1.** GitHub drops the labels of an issue filed through its API by someone who cannot write to the repo. So a report filed through the CLI carries one hidden line, `<!-- tmb-feedback form=bug.yml -->`, and a workflow on the repo adds that form's labels. Labels come from the form on both routes.
+- **Edge case 1.** GitHub drops the labels and the issue type of an issue filed through its API by someone who cannot write to the repo. So a report filed through the CLI carries one hidden line, `<!-- tmb-feedback form=bug.yml -->`, and a workflow on the repo adds that form's labels. Labels come from the form on both routes. The type `Bug` the CLI sends lands only when the sender can write to the repo; an outsider's report arrives with no type.
 - **Edge case 2.** For an opened form, the record cannot know whether the user pressed submit.
 - **Planned (trustmybot/tmb#446).** A check for an earlier or matching report before a new one is offered.
 
