@@ -317,6 +317,73 @@ describe("the fixture module, with tmb's pinned pyright", () => {
     db.close();
   });
 
+  test("a `test*` method is a test only in a `Test*` class with no `__init__`, as pytest's default python_classes; a fixture method counts in any class", async () => {
+    const { db, rows } = await typeBased({
+      ...SHOP,
+      "tests/conftest.py": lines("import pytest", "from shop.app import App", "", "", "@pytest.fixture", "def app():", "    return App()"),
+      "tests/test_classes.py": lines(
+        "import pytest",
+        "from shop.app import App",
+        "",
+        "",
+        "class NotATest:",
+        "    def test_m(self, app):",
+        "        app.route()",
+        "",
+        "",
+        "class TestWithInit:",
+        "    def __init__(self):",
+        "        pass",
+        "",
+        "    def test_m(self, app):",
+        "        app.route()",
+        "",
+        "    class TestInner:",
+        "        def test_m(self, app):",
+        "            app.route()",
+        "",
+        "",
+        "class TestPlain:",
+        "    def test_m(self, app):",
+        "        app.route()",
+        "",
+        "    class TestInner:",
+        "        def test_m(self, app):",
+        "            app.route()",
+        "",
+        "",
+        "class Helper:",
+        "    @pytest.fixture",
+        "    def made(self, app):",
+        "        app.route()",
+        "        return App()",
+      ),
+    });
+    for (const src of ["NotATest.test_m", "TestWithInit.test_m", "TestWithInit.TestInner.test_m"]) expect(target(call(rows, `tests/test_classes.py:${src}`, "route"))).toBe("unresolved");
+    for (const src of ["TestPlain.test_m", "TestPlain.TestInner.test_m", "Helper.made"]) expect(target(call(rows, `tests/test_classes.py:${src}`, "route"))).toBe("shop/app.py:App.route");
+    db.close();
+  });
+
+  test("a name a module-level `pytestmark` parametrizes, alone or in a list, is no fixture for that module's tests", async () => {
+    const conftest = lines("import pytest", "from shop.app import App", "", "", "@pytest.fixture", "def app():", "    return App()", "", "", "@pytest.fixture", "def other():", "    return App()");
+    const body = ["", "", "def test_top(app, other):", "    app.route()", "    other.test_client()", "", "", "class TestIn:", "    def test_in(self, app):", "        app.route()"];
+    const { db, rows } = await typeBased({
+      ...SHOP,
+      "tests/conftest.py": conftest,
+      "tests/test_alone.py": lines("import pytest", "", 'pytestmark = pytest.mark.parametrize("app", [1])', ...body),
+      "tests/test_list.py": lines("import pytest", "", 'pytestmark = [pytest.mark.slow, pytest.mark.parametrize(argnames=["app"], argvalues=[(1,)])]', ...body),
+      // The same tests with no pytestmark: `app` is the fixture.
+      "tests/test_none.py": lines("import pytest", ...body),
+    });
+    for (const file of ["test_alone", "test_list"]) {
+      for (const src of ["test_top", "TestIn.test_in"]) expect(target(call(rows, `tests/${file}.py:${src}`, "route"))).toBe("unresolved");
+      // A name the mark does not give is still a fixture.
+      expect(target(call(rows, `tests/${file}.py:test_top`, "test_client"))).toBe("shop/app.py:App.test_client");
+    }
+    for (const src of ["test_top", "TestIn.test_in"]) expect(target(call(rows, `tests/test_none.py:${src}`, "route"))).toBe("shop/app.py:App.route");
+    db.close();
+  });
+
   test("an import pyright does not resolve to the fixture's class types nothing: the parameter is left as it was", async () => {
     // `kit` holds no `__init__.py`, so the class's import name is `app`: the conftest.py beside
     // `kit` reaches it as `kit.app`, but the import appended to the test's copy names the repo's
@@ -332,7 +399,7 @@ describe("the fixture module, with tmb's pinned pyright", () => {
     db.close();
   });
 
-  test("no file on disk changes, and a file with no fixture parameter gets pyright's own answer for every call", async () => {
+  test("no file on disk changes; a file whose inference depends on no overlaid file gets pyright's own answer, and a subclass in another file gets the overlay's types", async () => {
     const shared = {
       ...SHOP,
       "shop/use.py": lines("from shop.app import App", "", "", "def build():", "    return App().route()"),
@@ -341,11 +408,16 @@ describe("the fixture module, with tmb's pinned pyright", () => {
     const fixtures = {
       "tests/conftest.py": lines("import pytest", "from shop.app import App", "", "", "@pytest.fixture", "def app():", "    return App()"),
       "tests/test_x.py": lines("def test_x(app):", "    app.route()"),
+      // An autouse fixture method keeps the fixture on `self`; a subclass in another file reads it there.
+      "tests/test_base.py": lines("import pytest", "", "", "class TestBase:", "    @pytest.fixture(autouse=True)", "    def setup(self, app):", "        self.app = app"),
+      "tests/test_more.py": lines("from tests.test_base import TestBase", "", "", "class TestMore(TestBase):", "    def test_two(self):", "        self.app.route()"),
     };
     const { db, rows } = await typeBased({ ...shared, ...fixtures });
     const onDisk = snapshot(project);
     const plainWith = rows.filter((r) => r.src.startsWith("tests/test_plain.py") || r.src.startsWith("shop/"));
     expect(target(call(rows, "tests/test_x.py:test_x", "route"))).toBe("shop/app.py:App.route");
+    // test_more.py has no fixture parameter, but it subclasses an overlaid file's class: pyright infers `self.app` from the copy.
+    expect(target(call(rows, "tests/test_more.py:TestMore.test_two", "route"))).toBe("shop/app.py:App.route");
     db.close();
     // The commit's files are as they were, and the working tree is clean.
     for (const [file, text] of Object.entries({ ...shared, ...fixtures })) expect(onDisk.get(file)).toBe(text);
@@ -412,6 +484,7 @@ describe("the fixture module's parts", () => {
     const { Parser, ParseOptions } = exporting("Parser");
     const { DiagnosticSink } = exporting("DiagnosticSink");
     const text = lines(
+      "pytestmark = [m]",
       "@pytest.mark.parametrize(['a'], ('b', 'c'))",
       "class C:",
       "    def f(self, a=1):",
@@ -431,7 +504,10 @@ describe("the fixture module's parts", () => {
     expect(of("Call").map((n) => n.d.leftExpr.d.member.d.value)).toEqual(["parametrize"]);
     expect(of("MemberAccess")).toHaveLength(2);
     expect(of("Argument")).toHaveLength(2);
-    expect(of("List")).toHaveLength(1);
+    expect(of("List")).toHaveLength(2);
+    // The assignment, the lambda, the yield and the return each sit in one.
+    expect(of("StatementList")).toHaveLength(4);
+    expect(of("Assignment").map((n) => [n.d.leftExpr.d.value, n.d.rightExpr.nodeType])).toEqual([["pytestmark", FIXTURE_NODE.List]]);
     expect(of("Tuple")).toHaveLength(1);
     expect(of("StringList")).toHaveLength(4);
     expect(of("String").map((n) => n.d.value)).toEqual(["a", "b", "c"]);
@@ -444,6 +520,6 @@ describe("the fixture module's parts", () => {
     expect(of("Lambda")).toHaveLength(1);
     expect(of("Yield").map((n) => n.d.expr.d.value)).toEqual(["a"]);
     expect(of("Return")).toHaveLength(1);
-    expect(of("Name").map((n) => n.d.value)).toContain("pytest");
+    expect(of("Name").map((n) => n.d.value)).toEqual(expect.arrayContaining(["pytest", "pytestmark", "m"]));
   });
 });

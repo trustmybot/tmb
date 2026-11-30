@@ -14,7 +14,8 @@
 // definition follows the stubs and they are one node together; and a construction resolves to the
 // class, which is what pyright names. Before any call is asked, the fixture module (fixtures.ts)
 // gives pyright, in memory, a copy of each test file whose pytest fixture parameters it can type,
-// and the calls of that file are answered from the copy.
+// and the calls of that file are answered from the copy; a file that imports from or subclasses a
+// copied file is answered with the types pyright infers from the copy.
 //
 // tmb uses its pinned pyright, installed on ask into its tools folder (load.ts), loaded only when
 // type-based resolution builds a Python graph, with the developer's own Python environment (CODE_GRAPH.md,

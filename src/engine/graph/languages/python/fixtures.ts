@@ -3,9 +3,9 @@
 // gets no answer. This module tells pyright each such parameter's type and lets pyright answer:
 // 1. It finds the fixtures: a def decorated by any decorator whose last dotted name is `fixture`,
 //    named by its `name=` argument, else by the def's name.
-// 2. It finds the consumers, the test functions and the fixtures, and resolves each of their
-//    parameters as pytest looks a fixture up: the same class, the same module, then `conftest.py`
-//    in the same folder and in each folder above.
+// 2. It finds the consumers, the test functions (a `test*` method only in a `Test*` class with no
+//    `__init__`) and the fixtures, and resolves each of their parameters as pytest looks a fixture
+//    up: the same class, the same module, then `conftest.py` in the same folder and in each folder above.
 // 3. It types each fixture by asking pyright the type definition of the value its last `return` or
 //    `yield` gives, in an in-memory copy of the file, and keeps a type only when it is exactly one
 //    class of the graph that an import can name. A fixture that takes fixtures is typed in a later
@@ -22,6 +22,7 @@ import path from "node:path";
  */
 export const FIXTURE_NODE = {
   Argument: 1,
+  Assignment: 3,
   Call: 9,
   Class: 10,
   Decorator: 16,
@@ -32,6 +33,7 @@ export const FIXTURE_NODE = {
   Name: 38,
   Parameter: 41,
   Return: 44,
+  StatementList: 47,
   StringList: 48,
   String: 49,
   Tuple: 52,
@@ -127,11 +129,13 @@ function fixtureName(fn: ParseNode): string | null {
   return null;
 }
 
-/** The names `@pytest.mark.parametrize` gives, as one string of names split by commas or as a list or tuple of strings. */
-function parametrized(decorators: readonly ParseNode[]): Set<string> {
+/**
+ * The names the `pytest.mark.parametrize` marks among these expressions give, as one string of names
+ * split by commas or as a list or tuple of strings, by its first argument or `argnames=`.
+ */
+function parametrized(marks: readonly ParseNode[]): Set<string> {
   const out = new Set<string>();
-  for (const decorator of decorators) {
-    const expr = decorator.d.expr as ParseNode;
+  for (const expr of marks) {
     if (expr.nodeType !== FIXTURE_NODE.Call || lastName(expr) !== "parametrize") continue;
     const names = argument(expr, "argnames", true);
     const one = stringValue(names);
@@ -144,6 +148,36 @@ function parametrized(decorators: readonly ParseNode[]): Set<string> {
     }
   }
   return out;
+}
+
+/** The expressions of a def's or a class's decorators. */
+const decoratorMarks = (node: ParseNode): ParseNode[] => (node.d.decorators as ParseNode[]).map((decorator) => decorator.d.expr as ParseNode);
+
+/**
+ * The marks a module's `pytestmark` gives every test in it: the value of its last assignment at the
+ * module's top, a mark alone or a list of marks, as pytest reads it ("Marking whole classes or modules").
+ */
+function moduleMarks(statements: readonly ParseNode[]): ParseNode[] {
+  let value: ParseNode | null = null;
+  for (const statement of statements) {
+    if (statement.nodeType !== FIXTURE_NODE.StatementList) continue;
+    for (const simple of statement.d.statements as ParseNode[]) {
+      if (simple.nodeType !== FIXTURE_NODE.Assignment) continue;
+      const target = simple.d.leftExpr as ParseNode;
+      if (target.nodeType === FIXTURE_NODE.Name && target.d.value === "pytestmark") value = simple.d.rightExpr as ParseNode;
+    }
+  }
+  if (value === null) return [];
+  return value.nodeType === FIXTURE_NODE.List ? (value.d.items as ParseNode[]) : [value];
+}
+
+/**
+ * Whether pytest collects the test methods of a class, by its default `python_classes`: a class
+ * named `Test*` with no `__init__` ("Conventions for Python test discovery"), inside a class it collects.
+ */
+function collectsTests(cls: ParseNode): boolean {
+  if (!(cls.d.name.d.value as string).startsWith("Test")) return false;
+  return !(cls.d.suite.d.statements as ParseNode[]).some((s) => s.nodeType === FIXTURE_NODE.Function && s.d.name.d.value === "__init__");
 }
 
 /** The value a fixture's last `return` or `yield` gives, by place; a function, class or lambda inside it is not its own. */
@@ -190,15 +224,21 @@ class FixtureIndex {
     for (const file of [...files.keys()].sort()) {
       if (!isTestFile(file)) continue;
       const module = tree(file);
-      if (module !== undefined) this.scan(file, module.d.statements as ParseNode[], [], new Set());
+      if (module === undefined) continue;
+      const statements = module.d.statements as ParseNode[];
+      this.scan(file, statements, [], parametrized(moduleMarks(statements)), true);
     }
   }
 
-  private scan(file: string, statements: readonly ParseNode[], classes: readonly string[], classGiven: ReadonlySet<string>): void {
+  /**
+   * Reads one module or class body. `given` holds the names the marks around it parametrize;
+   * `collected` says whether pytest collects the `test*` defs of this body as tests.
+   */
+  private scan(file: string, statements: readonly ParseNode[], classes: readonly string[], given: ReadonlySet<string>, collected: boolean): void {
     for (const statement of statements) {
       if (statement.nodeType === FIXTURE_NODE.Class) {
         const inner = [...classes, statement.d.name.d.value as string];
-        this.scan(file, statement.d.suite.d.statements as ParseNode[], inner, new Set([...classGiven, ...parametrized(statement.d.decorators as ParseNode[])]));
+        this.scan(file, statement.d.suite.d.statements as ParseNode[], inner, new Set([...given, ...parametrized(decoratorMarks(statement))]), collected && collectsTests(statement));
         continue;
       }
       if (statement.nodeType !== FIXTURE_NODE.Function) continue;
@@ -212,10 +252,10 @@ class FixtureIndex {
         const scope = this.scopes.get(key) ?? new Map<string, Fixture>();
         scope.set(name, fixture);
         this.scopes.set(key, scope);
-        this.consumers.push({ file, classes, params: fixtureParameters(statement, inClass, parametrized(statement.d.decorators as ParseNode[])), fixture });
-      } else if ((statement.d.name.d.value as string).startsWith("test") && path.posix.basename(file) !== CONFTEST) {
-        const given = new Set([...classGiven, ...parametrized(statement.d.decorators as ParseNode[])]);
-        this.consumers.push({ file, classes, params: fixtureParameters(statement, inClass, given), fixture: null });
+        this.consumers.push({ file, classes, params: fixtureParameters(statement, inClass, parametrized(decoratorMarks(statement))), fixture });
+      } else if (collected && (statement.d.name.d.value as string).startsWith("test") && path.posix.basename(file) !== CONFTEST) {
+        const testGiven = new Set([...given, ...parametrized(decoratorMarks(statement))]);
+        this.consumers.push({ file, classes, params: fixtureParameters(statement, inClass, testGiven), fixture: null });
       }
     }
   }

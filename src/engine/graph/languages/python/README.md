@@ -32,12 +32,12 @@ The repo's test files as pytest's default discovery finds them: `test_*.py`, `*_
 
 ### The rules
 
-They are pytest's own ([How to use fixtures](https://docs.pytest.org/en/stable/how-to/fixtures.html), [conftest.py: sharing fixtures across multiple files](https://docs.pytest.org/en/stable/reference/fixtures.html#conftest-py-sharing-fixtures-across-multiple-files)), never one repo's.
+They are pytest's own ([How to use fixtures](https://docs.pytest.org/en/stable/how-to/fixtures.html), [conftest.py: sharing fixtures across multiple files](https://docs.pytest.org/en/stable/reference/fixtures.html#conftest-py-sharing-fixtures-across-multiple-files), [Conventions for Python test discovery](https://docs.pytest.org/en/stable/explanation/goodpractices.html#conventions-for-python-test-discovery), [Marking whole classes or modules](https://docs.pytest.org/en/stable/example/markers.html#marking-whole-classes-or-modules)), never one repo's.
 
 1. **Find the fixtures.** A fixture is a def decorated by any decorator whose last dotted name is `fixture`: `@pytest.fixture`, `@pytest.fixture(...)`, `@pytest_asyncio.fixture`. It is named by its `name=` argument, else by the def's name. Of two defs of one name in one module or class body, the later one is the fixture, as Python binds the name.
 2. **Find the consumers and resolve their parameters.**
-   - The consumers are the test functions, a `test*` def in a test file other than `conftest.py`, at its top or in a class, and the fixtures themselves.
-   - A parameter is no fixture when it has a default, is `self` or `cls` first in a method, is already annotated, is `*args` or `**kwargs`, or is a name `@pytest.mark.parametrize` gives the function or a class around it.
+   - The consumers are the test functions and the fixtures themselves. A test function is a `test*` def in a test file other than `conftest.py`: at its top, or a method of a class named `Test*` that has no `__init__`, inside such classes alone, as pytest's default `python_classes` collects. A fixture is a consumer in any class.
+   - A parameter is no fixture when it has a default, is `self` or `cls` first in a method, is already annotated, is `*args` or `**kwargs`, or is a name `pytest.mark.parametrize` gives the function, a class around it, or every test of the module through a `pytestmark = ...` at the module's top, alone or in a list. The names are its first argument or `argnames=`: one string of names split by commas, or a list or tuple of strings.
    - A parameter is looked up in pytest's order: the same class and the classes around it, then the same module, then `conftest.py` in the same folder, then in each folder above. A fixture that takes a parameter of its own name gets the fixture of that name one step out, as a fixture overrides another.
 3. **Type each fixture by asking pyright.**
    - The value of the fixture's last `return` or `yield` is wrapped as `(_tmb_fx_N := value)` in an in-memory copy of its file, and pyright is asked the type definition at `_tmb_fx_N`. A value that is a plain name is asked at the name itself.
@@ -76,9 +76,11 @@ and `app.route()` resolves to `App.route`. Without the module, it is unresolved.
 
 ### Edge cases
 
-- A file with no fixture parameter the module could type is read as the commit holds it, so pyright's answer for each of its calls is the one it gives without the module.
+- A file whose inference depends on no overlaid file gets pyright's own answer for each of its calls, the one it gives without the module. A file that imports from or subclasses an overlaid file is answered with the overlay's types, as pyright infers them from the copy: `class TestBase` in `tests/test_base.py` with an autouse fixture method `def setup(self, app): self.app = app`, and `class TestMore(TestBase)` in `tests/test_more.py`, whose `self.app.route()` resolves to `App.route` although that file has no fixture parameter. A file that calls a conftest.py fixture directly, `client(None).get()`, gets its return type the same way. These are the answers at run time.
+- A fixture that returns a class object, `return App`, is typed by what pyright's type definition names at the value: when it names the class `App`, the parameter is annotated as `App`, an instance, not the class object.
 - A fixture whose value is a string, a path or an object of a package gets no type: its class is no node of the graph. A tuple is never one class, and is not asked.
-- pytest's `python_files` and `python_functions` from the repo's config are not read; its default discovery is used.
+- pytest's `python_files`, `python_classes` and `python_functions` from the repo's config are not read; its default discovery is used.
+- `metafunc.parametrize` in a `pytest_generate_tests` hook is not read: a name it gives is still taken for a fixture when one of that name is found.
 - Fixtures from plugins (`pytest_plugins`, entry points) and pytest's built-in fixtures (`tmp_path`, `monkeypatch`) are not followed.
 - Only the last `return` or `yield` is typed: a fixture that returns different classes on different paths gets the last one. `yield from`, a fixture's own return annotation, `indirect=True` parametrize and `request.param` are not read.
 - The cost is one more round of pyright's questions, for the copied files alone.
