@@ -4,13 +4,13 @@ The code graph's scores on public repos, each at a fixed commit and against its 
 
 | Test | Run | What it proves |
 |---|---|---|
-| [run.ts](run.ts) | `bun run test:benchmark` | tmb, hono, flask and datasette: functions found, links right, links found (against the reference, the score of record; and from the call states, shown only) and calls accounted for, per way, with the missing links by cause. |
+| [run.ts](run.ts) | `bun run test:benchmark` | tmb, hono, flask and datasette: symbols found by kind (files and types found for TypeScript and JavaScript, against the compiler, and for Python, against Python's own parser, every class a type, with the missed types by where the class is written; functions found for every language), links right, links found (against the reference, the score of record; and from the call states, shown only) and calls accounted for, per way, with the missing links by cause. `--language <name>` measures one language's repos and keeps the other stored entries. |
 | [score.test.ts](score.test.ts), [reference.test.ts](reference.test.ts), [repos.test.ts](repos.test.ts), [decorators.test.ts](decorators.test.ts) | `bun test` | The benchmark's arithmetic: each score as the code graph's design defines it, every repo at a fixed commit, a decorator's call owned by what encloses the decorated thing, an enforced stored score that falls fails, and a way not built has no score rather than a zero; Python's own parser and the TypeScript compiler, as references, on small fixtures. |
 | [python-links.test.ts](python-links.test.ts) | `bun test` | Way B's Python links, judged by Jedi. |
 
 ## Stored scores
 
-- `--check` fails when an enforced score stored in [scores.json](scores.json) falls. It runs on version tags in CI.
+- `--check` fails when an enforced score stored in [scores.json](scores.json) falls. No CI job runs it yet: run it by hand.
 - `--write` alone writes that file, and refuses when a score fell.
 - tmb's own pin is read from its history and moves only in a pull request that runs `--write`.
 - A pull request that raises a score shows the run's output.

@@ -9,8 +9,8 @@ import { fileCandidates, ImportConfig } from "./import-config.ts";
 /**
  * A symbol an edge may link to; `id` is the caller's own index for it. `reach` marks a function
  * nested in another, which only its own file's bare call may name, and one bound as an object's
- * key or an assignment's target, which no bare call names. `within` is a nested function's
- * parent's lines: the only lines whose bare call may name it.
+ * key or an assignment's target, which no bare call names. `within` is a nested function's or
+ * class's parent's lines: the only lines whose bare call, or whose class lookup, may name it.
  */
 export type Candidate = {
   id: number;
@@ -19,6 +19,8 @@ export type Candidate = {
   qualified_name: string;
   reach?: "nested" | "member";
   within?: [number, number];
+  /** The `id` of the symbol that holds it, when one does. */
+  parent?: number;
   /** The line it starts on. */
   line?: number;
   /** 1 on a type its language calls a class (ExtractedSymbol.makesObjects). */
@@ -111,6 +113,7 @@ function push<V>(map: Map<string, V[]>, key: string, value: V): void {
 
 export class Resolver {
   private readonly byName = new Map<string, Candidate[]>();
+  private readonly byId = new Map<number, Candidate>();
   private readonly modules = new Map<string, number>();
   private readonly byBase = new Map<string, Candidate[]>();
   private readonly fileSet = new Set<string>();
@@ -132,6 +135,7 @@ export class Resolver {
     private readonly exports: ReadonlyMap<string, readonly ExtractedExport[]> = new Map(),
   ) {
     for (const c of candidates) {
+      this.byId.set(c.id, c);
       if (c.kind === SYMBOL_KINDS.file) {
         this.modules.set(c.path, c.id);
         this.fileSet.add(c.path);
@@ -281,36 +285,47 @@ export class Resolver {
     return sole((this.byName.get(origin.name) ?? []).filter((c) => c.path === origin.path && c.reach === undefined && c.kind !== SYMBOL_KINDS.method && namable(c, call)))?.id;
   }
 
-  /** The classes named `name` that `path` declares. */
-  private classesAt(path: string, name: string): Candidate[] {
-    return (this.byName.get(name) ?? []).filter((c) => c.path === path && isClass(c));
+  /**
+   * The classes named `name` that `path` declares and a lookup written on `line` of it sees: those
+   * of the file's top, and those declared in a function or a block around that line, which hide
+   * the ones further out. A line of another file (null) sees no class declared in a function.
+   */
+  private classesAt(path: string, name: string, line: number | null): Candidate[] {
+    const all = (this.byName.get(name) ?? []).filter((c) => c.path === path && isClass(c));
+    const local = all.filter((c) => c.reach === "nested" && line !== null && c.within !== undefined && line >= c.within[0] && line <= c.within[1]);
+    if (local.length === 0) return all.filter((c) => c.reach === undefined);
+    const innermost = Math.max(...local.map((c) => c.within![0]));
+    return local.filter((c) => c.within![0] === innermost);
   }
 
   /**
-   * The class named `name` as `from` sees it: its own, or the one its import binding that name
-   * leads to, an import under a new name included (trustmybot/tmb#287). Null when no one class
-   * is proven: the file declares two of that name, or the import names no class of the repo.
+   * The class named `name` as a lookup on `line` of `from` sees it: its own, or the one its import
+   * binding that name leads to, an import under a new name included (trustmybot/tmb#287). Null
+   * when no one class is proven: the file declares two of that name in reach, or the import names
+   * no class of the repo.
    */
-  private classOf(from: string, name: string): { path: string; name: string } | null {
-    const own = this.classesAt(from, name);
-    if (own.length > 0) return own.length === 1 ? { path: from, name } : null;
+  private classOf(from: string, name: string, line: number | null): Candidate | null {
+    const own = this.classesAt(from, name, line);
+    if (own.length > 0) return sole(own) ?? null;
     const bound = this.importBindings.get(from)?.get(name);
     if (bound === undefined || bound === null || bound.file === null) return null;
-    const there = this.classesAt(bound.file, bound.name);
-    if (there.length > 0) return there.length === 1 ? { path: bound.file, name: bound.name } : null;
+    const there = this.classesAt(bound.file, bound.name, null);
+    if (there.length > 0) return sole(there) ?? null;
     const origin = this.originOf(bound.file, bound.name);
-    return origin !== null && "path" in origin && this.classesAt(origin.path, origin.name).length === 1 ? origin : null;
+    return origin !== null && "path" in origin ? (sole(this.classesAt(origin.path, origin.name, null)) ?? null) : null;
   }
 
-  /** The class `cls` names, once classOf has proven it is the one class of that name in its file. */
-  private classRow(cls: { path: string; name: string }): Candidate | undefined {
-    return sole(this.classesAt(cls.path, cls.name));
-  }
-
-  /** The methods of the class `cls` declares under `name`. */
-  private ownMethods(cls: { path: string; name: string }, name: string): Candidate[] {
-    const qualified = `${cls.name}.${name}`;
-    return (this.byName.get(name) ?? []).filter((c) => c.kind === SYMBOL_KINDS.method && c.path === cls.path && c.qualified_name === qualified);
+  /**
+   * The methods the class `cls` declares under `name`: those named through it in its file, less
+   * those another type of that name holds, such as a class declared in a function.
+   */
+  private ownMethods(cls: Candidate, name: string): Candidate[] {
+    const qualified = `${cls.qualified_name}.${name}`;
+    return (this.byName.get(name) ?? []).filter((c) => {
+      if (c.kind !== SYMBOL_KINDS.method || c.path !== cls.path || c.qualified_name !== qualified) return false;
+      const holder = c.parent === undefined ? undefined : this.byId.get(c.parent);
+      return holder === undefined || holder.kind !== SYMBOL_KINDS.type || holder.id === cls.id;
+    });
   }
 
   /**
@@ -320,19 +335,18 @@ export class Resolver {
    * null when a class has the name as no one method, a parent is not a class of the repo or two
    * parents give two methods, so no answer is proof.
    */
-  private methodOf(cls: { path: string; name: string }, name: string, seen: ReadonlySet<string>): number | undefined | null {
-    const key = `${cls.path}\u0000${cls.name}`;
-    if (seen.has(key)) return null;
-    const row = this.classRow(cls);
-    if (row?.fields?.includes(name)) return null;
+  private methodOf(cls: Candidate, name: string, seen: ReadonlySet<number>): number | undefined | null {
+    if (seen.has(cls.id)) return null;
+    if (cls.fields?.includes(name)) return null;
     const own = this.ownMethods(cls, name);
     if (own.length > 0) return sole(own)?.id ?? null;
-    const bases = row?.bases ?? [];
+    const bases = cls.bases ?? [];
     const found = new Set<number>();
     for (const base of bases) {
-      const parent = base === "" ? null : this.classOf(cls.path, base);
+      // A class's bases are looked up where the class is written.
+      const parent = base === "" ? null : this.classOf(cls.path, base, cls.line ?? null);
       if (parent === null) return null;
-      const hit = this.methodOf(parent, name, new Set(seen).add(key));
+      const hit = this.methodOf(parent, name, new Set(seen).add(cls.id));
       if (hit === null) return null;
       if (hit !== undefined) found.add(hit);
     }
@@ -397,7 +411,7 @@ export class Resolver {
     // A name bound around the reference is looked up there first, and only there (trustmybot/tmb#246).
     if (edge.bound === "value") return null;
     if (edge.bound === "self") {
-      const cls = edge.hint === null ? null : this.classOf(from, edge.hint);
+      const cls = edge.hint === null ? null : this.classOf(from, edge.hint, edge.line);
       return cls === null ? null : link(this.methodOf(cls, edge.dst_name, new Set()) ?? undefined, "exact");
     }
     if (edge.bound === "import") {
@@ -419,7 +433,7 @@ export class Resolver {
       if (namespace !== null && "namespace" in namespace) return link(this.declarationAt(this.originOf(namespace.namespace, edge.dst_name), call), "exact");
       // A receiver's type is only a name: the call links only when that name is proven to be a
       // class of this repo, defined in this file or imported from a file of it.
-      const cls = this.classOf(from, edge.hint);
+      const cls = this.classOf(from, edge.hint, edge.line);
       if (cls === null) return null;
       return link(sole(this.ownMethods(cls, edge.dst_name))?.id, "exact");
     }

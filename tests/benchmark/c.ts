@@ -228,7 +228,7 @@ export async function measureC(repoDir: string, sha: string, database: string, w
       return n;
     }, {});
     const scores: WayScores = {
-      functionsFound: functionsFound(functions, graphFunctionLines(db, functions.keys())),
+      functionsFound: functionsFound(functions, graphFunctionLines(db, functions.keys(), LANGUAGES)),
       linksRight: { n: links.right, of: links.right + links.wrong.length, ...(way === "B" ? { note: SAME_COMPILER } : {}) },
       linksFoundByState: linksFoundByState(graph),
       linksFoundByReference: { n: byReference.n, of: byReference.of },

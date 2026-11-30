@@ -177,7 +177,7 @@ export async function measureJava(repoDir: string, sha: string, way: Way): Promi
     const states = { repo: 0, outside: 0, notKnown: 0 };
     for (const c of javac.calls) states[c.answer.repo !== undefined ? "repo" : c.answer.outside !== undefined ? "outside" : "notKnown"]++;
     const scores: WayScores = {
-      functionsFound: functionsFound(functions, graphFunctionLines(db, functions.keys())),
+      functionsFound: functionsFound(functions, graphFunctionLines(db, functions.keys(), LANGUAGES)),
       linksRight: { n: links.right, of: links.right + links.wrong.length, ...(way === "B" ? { note: SAME_TOOL } : {}) },
       linksFoundByState: linksFoundByState(graph),
       linksFoundByReference: { n: byReference.n, of: byReference.of },

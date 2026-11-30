@@ -8,10 +8,10 @@ import type { BuildOptions } from "../../src/engine/graph/build.ts";
 import { BASE_LAYER } from "../../src/engine/graph/database/db.ts";
 import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { isBodilessMethod } from "../../src/engine/graph/languages/typescript/compiler.ts";
-import { compilerFunctions, coveredLanguage } from "../../src/engine/graph/languages/typescript/coverage.ts";
+import { compilerFunctions, coveredLanguage, scriptKind, valueDeclaration } from "../../src/engine/graph/languages/typescript/coverage.ts";
 import { checkLayer, type CompilerCall, type CompilerLookup, compilerProgram, commitTexts, type GraphLink, graphLinks, judge } from "./typescript_links.ts";
-import { graphFunctionLines, languageTexts, parsedFiles, withGraph } from "./graph.ts";
-import { callsAccountedFor, functionsFound, type GraphCall, linksFoundByReference, linksFoundByState, type ReferenceCall, type Way, type WayScores } from "./score.ts";
+import { graphFileNodes, graphFunctionLines, graphTypeLines, languageTexts, parsedFiles, withGraph } from "./graph.ts";
+import { callsAccountedFor, filesFound, functionsFound, typesFound, sortCauses, type Causes, type GraphCall, linksFoundByReference, linksFoundByState, type ReferenceCall, type Way, type WayScores } from "./score.ts";
 
 const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["typescript", "tsx", "javascript"]);
 
@@ -159,6 +159,88 @@ export function declaresANode(call: CompilerCall, checker: ts.TypeChecker): bool
   });
 }
 
+/**
+ * The TypeScript constructs that are a type, by "Kinds of symbol" and its cases in CODE_GRAPH.md:
+ * a named shape that holds members. A union, an intersection or a mapped type an alias names, a
+ * `declare module "name"` or `declare global` block, and a class with no name are left out.
+ */
+export const TYPE_CONSTRUCTS = {
+  classDeclaration: "a class declaration with a name",
+  classExpression: "a class expression bound to a name",
+  interface: "an interface",
+  enum: "an enum",
+  objectAlias: "a type alias of an object literal type",
+  namespace: "a namespace (`namespace A`, `module A`), each name of `A.B` its own",
+} as const;
+export type TypeConstruct = (typeof TYPE_CONSTRUCTS)[keyof typeof TYPE_CONSTRUCTS];
+
+/** A type the compiler finds: its `start-end` lines and the construct that declares it. */
+export type CompilerType = { lines: string; construct: TypeConstruct };
+
+/** Whether a class expression is bound to a name: it has its own, or it is a variable's, a field's or a property's value. */
+function boundToName(node: ts.ClassExpression): boolean {
+  if (node.name !== undefined) return true;
+  let at: ts.Node = node;
+  let p = node.parent;
+  while (ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isSatisfiesExpression(p) || ts.isNonNullExpression(p) || ts.isTypeAssertionExpression(p)) {
+    at = p;
+    p = p.parent;
+  }
+  if (ts.isVariableDeclaration(p)) return p.initializer === at && ts.isIdentifier(p.name);
+  return (ts.isPropertyDeclaration(p) || ts.isPropertyAssignment(p)) && p.initializer === at;
+}
+
+/** Whether an alias names an object literal type, through parentheses. */
+function namesObjectType(type: ts.TypeNode): boolean {
+  let t = type;
+  while (ts.isParenthesizedTypeNode(t)) t = t.type;
+  return ts.isTypeLiteralNode(t);
+}
+
+/**
+ * Each type the TypeScript compiler finds in a file, as `start-end` lines with its construct
+ * ({@link TYPE_CONSTRUCTS}), by start line and then end line. A class expression that is a field's or a file-level name's value
+ * starts where that declaration starts, as a function written there does.
+ */
+export function compilerTypes(relPath: string, text: string): CompilerType[] {
+  const file = ts.createSourceFile(relPath, text, ts.ScriptTarget.Latest, true, scriptKind(relPath));
+  const line = (pos: number) => file.getLineAndCharacterOfPosition(pos).line + 1;
+  const out: CompilerType[] = [];
+  const add = (from: ts.Node, node: ts.Node, construct: TypeConstruct) => out.push({ lines: `${line(from.getStart(file))}-${line(node.getEnd())}`, construct });
+  const visit = (node: ts.Node): void => {
+    if (ts.isClassDeclaration(node) && node.name !== undefined) add(node, node, TYPE_CONSTRUCTS.classDeclaration);
+    else if (ts.isClassExpression(node) && boundToName(node)) add(valueDeclaration(node) ?? node, node, TYPE_CONSTRUCTS.classExpression);
+    else if (ts.isInterfaceDeclaration(node)) add(node, node, TYPE_CONSTRUCTS.interface);
+    else if (ts.isEnumDeclaration(node)) add(node, node, TYPE_CONSTRUCTS.enum);
+    else if (ts.isTypeAliasDeclaration(node) && namesObjectType(node.type)) add(node, node, TYPE_CONSTRUCTS.objectAlias);
+    else if (ts.isModuleDeclaration(node) && ts.isIdentifier(node.name) && (node.flags & ts.NodeFlags.GlobalAugmentation) === 0) add(node, node, TYPE_CONSTRUCTS.namespace);
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  const span = (t: CompilerType) => t.lines.split("-").map(Number) as [number, number];
+  return out.sort((a, b) => span(a)[0] - span(b)[0] || span(a)[1] - span(b)[1]);
+}
+
+/** The reference's types the graph misses, each with its file and construct, paired back from the missed lines one to one. */
+export function missedTypes(reference: ReadonlyMap<string, readonly CompilerType[]>, missed: ReadonlyMap<string, readonly string[]>): (CompilerType & { file: string })[] {
+  const out: (CompilerType & { file: string })[] = [];
+  for (const [file, lines] of missed) {
+    const left = [...(reference.get(file) ?? [])];
+    for (const l of lines) {
+      const at = left.findIndex((t) => t.lines === l);
+      if (at >= 0) out.push({ file, ...left.splice(at, 1)[0]! });
+    }
+  }
+  return out;
+}
+
+/** Missed types counted by the construct that declares them, largest first. */
+export function typeMissesByConstruct(missed: readonly CompilerType[]): Causes {
+  const out: Causes = {};
+  for (const t of missed) out[t.construct] = (out[t.construct] ?? 0) + 1;
+  return sortCauses(out);
+}
+
 /** Every call the graph links, in the given files, with the declaration it links. */
 function graphCalls(db: Database, files: ReadonlySet<string>): GraphCall[] {
   const rows = db
@@ -208,6 +290,17 @@ function examples(missed: readonly ReferenceCall[]): string[] {
   return [...shown].map(([cause, list]) => `missed, ${cause}: ${list.join(", ")}`);
 }
 
+/** A few missed types of each construct, `file:start-end`. */
+function typeExamples(missed: readonly (CompilerType & { file: string })[]): string[] {
+  const shown = new Map<string, string[]>();
+  for (const t of missed) {
+    const here = shown.get(t.construct) ?? [];
+    if (here.length < EXAMPLES_PER_CAUSE) here.push(`${t.file}:${t.lines}`);
+    shown.set(t.construct, here);
+  }
+  return [...shown].map(([construct, list]) => `missed type, ${construct}: ${list.join(", ")}`);
+}
+
 export type Measured = { scores: WayScores; ms: { graph: number; reference: number }; detail: string[] };
 
 /** Measures one way on the repo at `sha`. */
@@ -216,7 +309,11 @@ export async function measureTypescript(repoDir: string, sha: string, way: Way):
     const t = performance.now();
     const scope = languageTexts(repoDir, sha, LANGUAGES);
     const reference = new Map([...scope].map(([file, text]) => [file, compilerFunctions(file, text)]));
-    const functions = functionsFound(reference, graphFunctionLines(db, scope.keys()));
+    const functions = functionsFound(reference, graphFunctionLines(db, scope.keys(), LANGUAGES));
+    const files = filesFound(scope.keys(), graphFileNodes(db));
+    const typeReference = new Map([...scope].map(([file, text]) => [file, compilerTypes(file, text)]));
+    const types = typesFound(new Map([...typeReference].map(([file, list]) => [file, list.map((t) => t.lines)])), graphTypeLines(db, scope.keys(), LANGUAGES));
+    const typesMissed = missedTypes(typeReference, types.missed);
 
     const texts = commitTexts(repoDir, sha);
     const program = compilerProgram(repoDir, sha, texts);
@@ -237,6 +334,8 @@ export async function measureTypescript(repoDir: string, sha: string, way: Way):
     const referenceMs = Math.round(performance.now() - t);
 
     const scores: WayScores = {
+      filesFound: { n: files.n, of: files.of },
+      typesFound: { n: types.n, of: types.of },
       functionsFound: functions,
       linksRight: { n: links.right, of: links.right + links.wrong.length, ...(way === "B" ? { note: SAME_TOOL } : {}) },
       linksFoundByState: linksFoundByState(calls),
@@ -247,6 +346,10 @@ export async function measureTypescript(repoDir: string, sha: string, way: Way):
     const detail = [
       `links right: ${links.links} links, ${links.sameFile} of them in the same file, ${links.right} right, ${links.wrong.length} wrong, not judged ${JSON.stringify(links.notJudged)}`,
       `calls: ${calls.accounted} of ${calls.compiler} with a state, ${calls.linked} linked, ${calls.outside} outside, ${calls.notKnown} not known; ${calls.differ.length} functions counted otherwise, ${calls.outsideWrong.length} outside calls the compiler declares in the repo`,
+      ...files.missed.slice(0, EXAMPLES_PER_CAUSE).map((f) => `missed file: ${f}`),
+      `files: ${files.n} of ${files.of} found${files.missed.length > 0 ? `, ${files.missed.length} missed` : ""}`,
+      ...Object.entries(typeMissesByConstruct(typesMissed)).map(([construct, n]) => `types missed, ${construct}: ${n}`),
+      ...typeExamples(typesMissed),
       ...links.wrong.map((w) => `wrong link: ${w}`),
       ...examples(byReference.missed),
     ];

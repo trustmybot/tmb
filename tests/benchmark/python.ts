@@ -12,10 +12,10 @@ import { BUILT_IN_RULES, type BuildOptions } from "../../src/engine/graph/build.
 import { BASE_LAYER, layerRow } from "../../src/engine/graph/database/db.ts";
 import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { listTree, resolveCommit } from "../../src/engine/graph/git-source.ts";
-import { graphCallCounts, graphFunctionLines, languageTexts, parsedFiles, withGraph } from "./graph.ts";
+import { graphCallCounts, graphFileNodes, graphFunctionLines, graphTypeLines, languageTexts, parsedFiles, withGraph } from "./graph.ts";
 import { CHECKER_VERSION, checkerDeclarations, type Declaration, type LspPosition } from "./python_checker.ts";
 import { JUDGE, judgeDeclarations, NOT_WRITTEN, type NotWritten } from "./python_judge.ts";
-import { callsAccountedFor, functionsFound, type GraphCall, linksFoundByReference, linksFoundByState, type ReferenceCall, type Way, type WayScores } from "./score.ts";
+import { type Causes, callsAccountedFor, filesFound, functionsFound, type GraphCall, linksFoundByReference, linksFoundByState, type ReferenceCall, sortCauses, typesFound, type Way, type WayScores } from "./score.ts";
 import type { Measured } from "./typescript.ts";
 
 const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["python"]);
@@ -34,17 +34,37 @@ const BUILD: Record<Way, BuildOptions> = {
  * 3: links are judged against pyright's answer (trustmybot/tmb#399).
  * 4: way B's links right is judged by Jedi, a tool that is not way B's (trustmybot/tmb#427).
  * 5: each file gives its classes' fields (trustmybot/tmb#312).
+ * 6: each file gives its classes, every `class` statement, for files and types found.
+ * 7: the reference runs on Python 3.14, whose parser places a call inside an f-string where it is
+ *    written (PEP 701, Python 3.12), so those calls are judged rather than counted as misplaced.
  */
-export const REFERENCE_VERSION = 5;
+export const REFERENCE_VERSION = 7;
 
 const SCRIPT = path.join(import.meta.dir, "python_reference.py");
 
 /** The answer of python_reference.py for each file. */
-type FileAnswer = { functions: string[]; calls: Record<string, number>; fields: string[]; sites: Site[]; declarations: Record<string, [string, DeclaredKind, number]> } | { error: string };
+type FileAnswer = { functions: string[]; calls: Record<string, number>; fields: string[]; classes: [string, ClassPlace][]; sites: Site[]; declarations: Record<string, [string, DeclaredKind, number]> } | { error: string };
 /** A call whose callee is a name: its offset, line and character where the name is written, the names it may be recorded by, and how the callee is written. */
 type Site = [number, number, number, string[], Shape];
 type Shape = "name" | "self" | "parent" | "attribute" | "chain";
 type DeclaredKind = "class" | "function" | "data";
+/** Where python_reference.py finds a class: the scope it is written in. */
+type ClassPlace = keyof typeof TYPE_CAUSES;
+
+/**
+ * Where a class is written, for types found's misses by cause: the innermost scope around its
+ * `class` statement. Each is a place in Python's syntax; none names a repo or a symbol.
+ */
+export const TYPE_CAUSES = {
+  file: "a class at file level",
+  block: "a class in a block at file level (`if`, `try`, `with`, a loop)",
+  class: "a class inside a class",
+  function: "a class inside a function",
+} as const;
+export type TypeCause = (typeof TYPE_CAUSES)[ClassPlace];
+
+/** A class Python's parser finds: its `start-end` lines and where it is written. */
+export type ReferenceType = { lines: string; cause: TypeCause };
 export type PythonReference = { version: string; files: Record<string, FileAnswer> };
 
 /** Python's own parser's functions and calls for the given files, run with the Python on PATH in isolated mode. */
@@ -54,9 +74,14 @@ export function pythonReference(texts: ReadonlyMap<string, string>, python = "py
   return JSON.parse(run.stdout) as PythonReference;
 }
 
-/** The reference's functions by file and its calls by function, `file:start-end`, or for the file, `file:`; and the files it cannot parse. */
-export function referenceCounts(ref: PythonReference): { functions: Map<string, string[]>; calls: Map<string, number>; errors: string[] } {
+/**
+ * The reference's functions by file and its calls by function, `file:start-end`, or for the file,
+ * `file:`; its types (every class) by file; and the files it cannot parse. The files it parses are
+ * the keys of `functions` and of `types`.
+ */
+export function referenceCounts(ref: PythonReference): { functions: Map<string, string[]>; types: Map<string, ReferenceType[]>; calls: Map<string, number>; errors: string[] } {
   const functions = new Map<string, string[]>();
+  const types = new Map<string, ReferenceType[]>();
   const calls = new Map<string, number>();
   const errors: string[] = [];
   for (const [file, answer] of Object.entries(ref.files)) {
@@ -65,9 +90,33 @@ export function referenceCounts(ref: PythonReference): { functions: Map<string, 
       continue;
     }
     functions.set(file, answer.functions);
+    types.set(
+      file,
+      answer.classes.map(([lines, place]) => ({ lines, cause: TYPE_CAUSES[place] })),
+    );
     for (const [owner, n] of Object.entries(answer.calls)) calls.set(`${file}:${owner}`, n);
   }
-  return { functions, calls, errors };
+  return { functions, types, calls, errors };
+}
+
+/** The reference's types the graph misses, each with its file and cause, paired back from the missed lines one to one. */
+export function missedTypes(reference: ReadonlyMap<string, readonly ReferenceType[]>, missed: ReadonlyMap<string, readonly string[]>): (ReferenceType & { file: string })[] {
+  const out: (ReferenceType & { file: string })[] = [];
+  for (const [file, lines] of missed) {
+    const left = [...(reference.get(file) ?? [])];
+    for (const l of lines) {
+      const at = left.findIndex((t) => t.lines === l);
+      if (at >= 0) out.push({ file, ...left.splice(at, 1)[0]! });
+    }
+  }
+  return out;
+}
+
+/** Missed types counted by cause, largest first. */
+export function typeMissesByCause(missed: readonly ReferenceType[]): Causes {
+  const out: Causes = {};
+  for (const t of missed) out[t.cause] = (out[t.cause] ?? 0) + 1;
+  return sortCauses(out);
 }
 
 /**
@@ -294,6 +343,17 @@ function examples(missed: readonly ReferenceCall[]): string[] {
   return [...shown].map(([cause, list]) => `missed, ${cause}: ${list.join(", ")}`);
 }
 
+/** A few missed types of each cause, `file:start-end`. */
+function typeExamples(missed: readonly (ReferenceType & { file: string })[]): string[] {
+  const shown = new Map<string, string[]>();
+  for (const t of missed) {
+    const here = shown.get(t.cause) ?? [];
+    if (here.length < EXAMPLES) here.push(`${t.file}:${t.lines}`);
+    shown.set(t.cause, here);
+  }
+  return [...shown].map(([cause, list]) => `missed type, ${cause}: ${list.join(", ")}`);
+}
+
 /** Measures one way on the repo at `sha`. */
 export async function measurePython(repoDir: string, sha: string, way: Way): Promise<Measured & { reference: string }> {
   return withGraph(repoDir, sha, BUILD[way], async (db, graphMs) => {
@@ -307,7 +367,11 @@ export async function measurePython(repoDir: string, sha: string, way: Way): Pro
     const t = performance.now();
     const texts = languageTexts(repoDir, sha, LANGUAGES);
     const ref = pythonReference(texts);
-    const { functions, calls, errors } = referenceCounts(ref);
+    const { functions, types: typeReference, calls, errors } = referenceCounts(ref);
+    // Files and types found: the files Python's parser reads, and every class in them.
+    const files = filesFound(functions.keys(), graphFileNodes(db));
+    const types = typesFound(new Map([...typeReference].map(([file, list]) => [file, list.map((t) => t.lines)])), graphTypeLines(db, typeReference.keys(), LANGUAGES));
+    const typesMissed = missedTypes(typeReference, types.missed);
     const read = new Set([...parsedFiles(db)].filter((f) => texts.has(f)));
     const graph = graphCallCounts(db, read);
     // A call in a file Python's parser cannot read has no reference to be accounted against.
@@ -341,7 +405,9 @@ export async function measurePython(repoDir: string, sha: string, way: Way): Pro
     const reference = referenceLinks(ref, answers, scored);
     const byReference = linksFoundByReference(reference.calls, linked);
     const scores: WayScores = {
-      functionsFound: functionsFound(functions, graphFunctionLines(db, functions.keys())),
+      filesFound: { n: files.n, of: files.of },
+      typesFound: { n: types.n, of: types.of },
+      functionsFound: functionsFound(functions, graphFunctionLines(db, functions.keys(), LANGUAGES)),
       linksRight: { n: verdicts.right, of: verdicts.right + verdicts.wrong.length, ...(way === "B" ? { note: JUDGED_BY } : {}) },
       linksFoundByState: linksFoundByState(graph),
       linksFoundByReference: { n: byReference.n, of: byReference.of },
@@ -356,6 +422,10 @@ export async function measurePython(repoDir: string, sha: string, way: Way): Pro
       `calls: ${graph.linked + graph.outside + graph.notKnown} with a state, ${graph.linked} linked, ${graph.outside} outside, ${graph.notKnown} not known`,
       `files: ${texts.size} Python files read by the page's rules, ${read.size} parsed by the graph, ${errors.length} Python's parser cannot read`,
       ...errors.map((e) => `not read by Python ${ref.version}: ${e}`),
+      ...files.missed.slice(0, EXAMPLES).map((f) => `missed file: ${f}`),
+      `files found: ${files.n} of ${files.of}${files.missed.length > 0 ? `, ${files.missed.length} missed` : ""}`,
+      ...Object.entries(typeMissesByCause(typesMissed)).map(([cause, n]) => `types missed, ${cause}: ${n}`),
+      ...typeExamples(typesMissed),
       ...verdicts.wrong.map((w) => `wrong link: ${w}`),
       ...examples(byReference.missed),
     ];

@@ -5,6 +5,9 @@
 //   bun tests/benchmark/run.ts           measure, print the scores, and say which stored ones fell or rose
 //   bun tests/benchmark/run.ts --check   the same, and fail when an enforced stored score fell (the heavy test)
 //   bun tests/benchmark/run.ts --write   measure and store the scores in scores.json, refused when one fell
+//   bun tests/benchmark/run.ts --language <name> [--check | --write]
+//                                        the same for one language's repos only: its stored entries
+//                                        are compared and replaced, every other entry is kept as stored
 //   bun tests/benchmark/run.ts --write --accept-fall <issue>
 //                                        the same, but a fall in links found is stored with the issue
 //                                        that caused it, refused unless links right is 100% for that
@@ -30,13 +33,15 @@ import { measureJava, REFERENCE_VERSION as JAVA_REFERENCE_VERSION } from "./java
 import { measurePython, REFERENCE_VERSION as PY_REFERENCE_VERSION } from "./python.ts";
 import { measureRust, REFERENCE_VERSION as RUST_REFERENCE_VERSION } from "./rust.ts";
 import { BENCH_REPOS, locate } from "./repos.ts";
-import { acceptFallIssue, acceptFalls, carryAccepted, type Entry, entry, falls, format, isNotScored, rises, SCORE_NAMES, type ScoreName, type Stored, type Way, WAYS } from "./score.ts";
+import { acceptFallIssue, acceptFalls, carryAccepted, type Entry, entry, falls, format, isNotScored, type Language, rises, SCORE_NAMES, scoreOf, type ScoreName, type Stored, type Way, WAYS } from "./score.ts";
 import { measureTypescript, REFERENCE as TS_REFERENCE, REFERENCE_VERSION as TS_REFERENCE_VERSION } from "./typescript.ts";
 
 export const SCORES_FILE = path.join(import.meta.dir, "scores.json");
 const COMMAND = "bun tests/benchmark/run.ts --write";
 
 const TITLES: Record<ScoreName, string> = {
+  filesFound: "Files found",
+  typesFound: "Types found",
   functionsFound: "Functions found",
   linksRight: "Links right",
   linksFoundByState: "Links found, by call state (shown, not enforced)",
@@ -64,13 +69,13 @@ const INSTALLED: Record<string, Record<Way, string>> = {
 type Seconds = { graph: number; reference: number };
 type Run = { stored: Stored; seconds: Record<string, Partial<Record<Way, Seconds>>>; detail: Record<string, string[]> };
 
-/** Measures every repo of the set; throws, naming each, when one cannot be measured. */
-async function measureAll(): Promise<Run> {
+/** Measures every repo of the set, or only those of `language`; throws, naming each, when one cannot be measured. */
+async function measureAll(language: Language | null): Promise<Run> {
   const errors: string[] = [];
   const entries: Entry[] = [];
   const seconds: Run["seconds"] = {};
   const detail: Run["detail"] = {};
-  for (const r of BENCH_REPOS) {
+  for (const r of BENCH_REPOS.filter((repo) => language === null || repo.language === language)) {
     const where = locate(r);
     if ("error" in where) {
       errors.push(`${r.repo}: ${where.error}`);
@@ -108,7 +113,37 @@ async function measureAll(): Promise<Run> {
     detail[r.repo] = [...a.detail.map((d) => `way A, ${d}`), ...b.detail.map((d) => `way B, ${d}`)];
   }
   if (errors.length > 0) throw new Error(`the benchmark cannot measure:\n${errors.join("\n")}`);
-  return { stored: { command: COMMAND, referenceVersions: { typescript: TS_REFERENCE_VERSION, python: PY_REFERENCE_VERSION, go: GO_REFERENCE_VERSION, java: JAVA_REFERENCE_VERSION, rust: RUST_REFERENCE_VERSION, c: C_REFERENCE_VERSION, cpp: C_REFERENCE_VERSION }, entries }, seconds, detail };
+  const versions: Record<Language, number> = { typescript: TS_REFERENCE_VERSION, python: PY_REFERENCE_VERSION, go: GO_REFERENCE_VERSION, java: JAVA_REFERENCE_VERSION, rust: RUST_REFERENCE_VERSION, c: C_REFERENCE_VERSION, cpp: C_REFERENCE_VERSION };
+  const referenceVersions = language === null ? versions : { [language]: versions[language] };
+  return { stored: { command: COMMAND, referenceVersions, entries }, seconds, detail };
+}
+
+/** The languages of the set, for `--language`. */
+const LANGUAGES: readonly Language[] = [...new Set(BENCH_REPOS.map((r) => r.language))];
+
+/** The language after `--language`, null when the flag is absent, or an error. */
+export function languageArg(args: string[]): Language | null | { error: string } {
+  const at = args.indexOf("--language");
+  if (at < 0) return null;
+  const name = args[at + 1];
+  const found = LANGUAGES.find((l) => l === name);
+  return found ?? { error: `--language needs one of ${LANGUAGES.join(", ")}, got ${name === undefined ? "nothing" : `'${name}'`}` };
+}
+
+/** The stored scores of one language alone, to compare a run of that language with; all of them when `language` is null. */
+function storedOf(stored: Stored, language: Language | null): Stored {
+  if (language === null) return stored;
+  const version = stored.referenceVersions?.[language];
+  return { ...stored, referenceVersions: version === undefined ? {} : { [language]: version }, entries: stored.entries.filter((e) => e.language === language) };
+}
+
+/** The stored file with one language's entries and reference version replaced by a run of that language; the run itself when `language` is null. */
+function mergedInto(stored: Stored | null, run: Stored, language: Language | null): Stored {
+  if (language === null || stored === null) return run;
+  const others = stored.entries.filter((e) => e.language !== language);
+  const order = new Map(BENCH_REPOS.map((r, i) => [`${r.repo} ${r.language}`, i]));
+  const entries = [...others, ...run.entries].sort((a, b) => (order.get(`${a.repo} ${a.language}`) ?? 0) - (order.get(`${b.repo} ${b.language}`) ?? 0));
+  return { command: COMMAND, referenceVersions: { ...stored.referenceVersions, ...run.referenceVersions }, entries };
 }
 
 /** The scores as Markdown tables, for the terminal and for a pull request. */
@@ -117,7 +152,7 @@ export function report(run: Run): string {
   out.push(`| Repo | Language | Commit | Way | ${SCORE_NAMES.map((n) => TITLES[n]).join(" | ")} |`);
   out.push(`|---|---|---|---|${SCORE_NAMES.map(() => "---").join("|")}|`);
   for (const e of run.stored.entries) {
-    for (const way of WAYS) out.push(`| ${e.repo} | ${e.language} | ${e.commit.slice(0, 7)} | ${way} | ${SCORE_NAMES.map((n) => format(e.ways[way][n])).join(" | ")} |`);
+    for (const way of WAYS) out.push(`| ${e.repo} | ${e.language} | ${e.commit.slice(0, 7)} | ${way} | ${SCORE_NAMES.map((n) => format(scoreOf(e.ways[way], n))).join(" | ")} |`);
   }
   out.push("", "Time, in seconds: the graph built (time to index) and the reference and scoring, per way.", "", "| Repo | Reference | Way | Graph built | Reference and scoring |", "|---|---|---|---|---|");
   for (const e of run.stored.entries) {
@@ -151,12 +186,18 @@ async function main(args: string[]): Promise<number> {
     console.error(issue.error);
     return 2;
   }
+  const language = languageArg(args);
+  if (language !== null && typeof language === "object") {
+    console.error(language.error);
+    return 2;
+  }
   // Way B for TypeScript and Python loads its tool from tmb's tools folder: tmb's pinned copies are installed first.
   await installPinnedTools();
-  const run = await measureAll();
+  const run = await measureAll(language);
   console.log(report(run));
   for (const [repo, lines] of Object.entries(run.detail)) for (const line of lines) console.log(`${repo}: ${line}`);
-  const stored = readStored();
+  const whole = readStored();
+  const stored = whole === null ? null : storedOf(whole, language);
   const fell = stored === null ? [] : falls(stored, run.stored);
   const rose = stored === null ? [] : rises(stored, run.stored);
   if (stored === null) console.log(`\nno stored scores yet in ${SCORES_FILE}`);
@@ -177,7 +218,7 @@ async function main(args: string[]): Promise<number> {
     return 1;
   }
   if (write) {
-    writeFileSync(SCORES_FILE, `${JSON.stringify(toWrite, null, 2)}\n`);
+    writeFileSync(SCORES_FILE, `${JSON.stringify(mergedInto(whole, toWrite, language), null, 2)}\n`);
     console.log(`\nwrote ${SCORES_FILE}`);
   }
   return 0;
