@@ -376,7 +376,7 @@ export async function measureRust(repoDir: string, sha: string, strategy: Strate
         `edge precision: ${edges.length} edges, ${precision.right} right, ${precision.wrong.length} wrong, ${precision.notJudged} rust-analyzer gives no answer for`,
         `calls: ${graph.resolved + graph.external + graph.unresolved} with a state, ${graph.resolved} resolved, ${graph.external} external, ${graph.unresolved} unresolved`,
         `files: ${texts.size} Rust files read by the page's rules, ${read.size} parsed by the graph, ${errors.length} rust-analyzer's parser cannot read`,
-        `rust-analyzer: ${ra.workspaces.length} Cargo workspaces indexed, ${ra.errors.length} errors; its named calls: ${states.repo} in the repo, ${states.external} outside, ${states.unresolved} no answer`,
+        `rust-analyzer: ${ra.workspaces.length} Cargo workspaces indexed, ${ra.errors.length} errors; its named calls: ${states.repo} in the repo, ${states.external} external, ${states.unresolved} no answer`,
         ...ra.failed.map((f) => `rust-analyzer failed: ${f}`),
         ...errors.map((e) => `not read by ${ref.version}: ${e}`),
         ...precision.wrong.map((w) => `wrong edge: ${w}`),

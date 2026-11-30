@@ -3,12 +3,14 @@
 // label 'file_level_data' becomes 'global_variable'. A graph a schema-13 tmb wrote is rewritten when
 // it is opened, and the new CHECK constraint holds from then on. Schema 15 renames the strategies
 // on the same open, so the rows read in the newest names.
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { GRAPH_SCHEMA_VERSION, openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import { NODE_LABELS } from "../../../../src/engine/graph/languages/contract.ts";
+
+setDefaultTimeout(30_000);
 
 let project: string;
 

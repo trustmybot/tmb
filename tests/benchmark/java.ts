@@ -188,7 +188,7 @@ export async function measureJava(repoDir: string, sha: string, strategy: Strate
       `edge precision: ${edges.length} edges, ${precision.right} right, ${precision.wrong.length} wrong, ${precision.notJudged} javac cannot answer for`,
       `calls: ${graph.resolved + graph.external + graph.unresolved} with a state, ${graph.resolved} resolved, ${graph.external} external, ${graph.unresolved} unresolved`,
       `files: ${texts.size} Java files read by the page's rules, ${read.size} parsed by the graph, ${errors.length} javac's parser cannot read`,
-      `javac: ${javac.java}, no class path, ${javac.errors} errors${javac.firstErrors.length > 0 ? `, first: ${javac.firstErrors[0]}` : ""}; its calls: ${states.repo} in the repo, ${states.external} outside, ${states.unresolved} no answer`,
+      `javac: ${javac.java}, no class path, ${javac.errors} errors${javac.firstErrors.length > 0 ? `, first: ${javac.firstErrors[0]}` : ""}; its calls: ${states.repo} in the repo, ${states.external} external, ${states.unresolved} no answer`,
       ...errors.map((e) => `not read by ${ref.version}: ${e}`),
       ...precision.wrong.map((w) => `wrong edge: ${w}`),
       ...examples(byGroundTruth.missed),

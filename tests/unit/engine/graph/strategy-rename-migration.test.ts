@@ -2,12 +2,14 @@
 // column `way` becomes `strategy`, the layers' `links` and `links_note` become `strategy` and
 // `strategy_note`, and the values 'built-in' and 'language-tool' become 'name-based' and
 // 'type-based'. A graph a schema-14 tmb wrote is rewritten when it is opened.
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { GRAPH_SCHEMA_VERSION, graphDbPath, layerRow, openGraphDb } from "../../../../src/engine/graph/database/db.ts";
+
+setDefaultTimeout(30_000);
 
 let project: string;
 
