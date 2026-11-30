@@ -164,6 +164,25 @@ export class RunRepository {
     return (this.log.db.query("SELECT * FROM runs WHERE role = ? AND ended_at IS NOT NULL AND ended_at >= ? ORDER BY id").all(role, since) as RunRow[]).map(toRun);
   }
 
+  /**
+   * The newest run of a role an agent on `host` started, by start time; only on `taskId` when
+   * given. Null when that host started none.
+   */
+  latestHostRun(role: Role, host: string, taskId?: string): Run | null {
+    const where = "role = ? AND json_extract(created_by, '$.kind') = 'agent' AND json_extract(created_by, '$.host') = ?";
+    const row = (
+      taskId === undefined
+        ? this.log.db.query(`SELECT * FROM runs WHERE ${where} ORDER BY started_at DESC, id DESC LIMIT 1`).get(role, host)
+        : this.log.db.query(`SELECT * FROM runs WHERE ${where} AND task_id = ? ORDER BY started_at DESC, id DESC LIMIT 1`).get(role, host, taskId)
+    ) as RunRow | null;
+    return row ? toRun(row) : null;
+  }
+
+  /** Writes a cost onto a run, ended or not; its end and outcome stay as they are (trustmybot/tmb#133). */
+  setRunCost(actor: Actor, id: string, cost: ModelUsage[]): void {
+    this.log.update(actor, "run", id, { cost });
+  }
+
   /** Runs of any role that have a start and no end, oldest first: what is stuck, or still running. */
   unendedRuns(): Run[] {
     return (this.log.db.query(`SELECT * FROM runs WHERE ${UNENDED} ORDER BY id`).all() as RunRow[]).map(toRun);

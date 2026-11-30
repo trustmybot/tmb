@@ -5,7 +5,7 @@
 // judges no file write and reads no shell command: git's pre-push hook holds every push, whatever
 // was typed, and a step only the Human may take runs only on a terminal.
 // A record tmb cannot read denies, so nothing runs unguarded in a project whose record is broken.
-import { adoptWorktree, featureNameInPrompt, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
+import { adoptWorktree, featureNameInPrompt, reviewTaskIdInPrompt, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { hostRole } from "../workspace/index.ts";
 import { FINISHED, STOPPED, startTaskRun } from "../team/index.ts";
@@ -147,7 +147,7 @@ class EventRules {
   /**
    * The reviewer may start on any change; its start is recorded as a run, which a review needs. The
    * run names what the start prompt names (trustmybot/tmb#459): the feature branch of its
-   * feature= line, the task of its task_id= line, or nothing, as for a name not in the record.
+   * feature= line, the task of its review_task= or task_id= line, or nothing, as for a name not in the record.
    */
   private reviewerStart(): Decision {
     const target = this.reviewTarget();
@@ -161,7 +161,8 @@ class EventRules {
     const prompt = this.event.action;
     const name = featureNameInPrompt(prompt);
     const feature = name === null ? null : this.store.findFeature(name);
-    const taskId = taskIdInPrompt(prompt);
+    // A truest task's review line names its task as a worker's start line does.
+    const taskId = reviewTaskIdInPrompt(prompt) ?? taskIdInPrompt(prompt);
     const task = taskId === null ? null : this.store.getTask(taskId);
     return { ...(feature ? { featureId: feature.id } : {}), ...(task ? { taskId: task.id } : {}) };
   }
@@ -178,11 +179,9 @@ class EventRules {
     const ownHost = (run: Run) => run.createdBy.kind === "agent" && run.createdBy.host === event.host;
     // A stop ends only a run its own host started: another host's run is not this host's to end.
     const open = this.store.openRuns(role, event.task).filter(ownHost);
+    if (open.length === 0) return this.lateCost(role);
     if (open.length !== 1) {
-      const which = event.task === undefined ? "" : ` on task ${event.task}`;
-      const reason =
-        open.length === 0 ? `no open ${role} run${which} to end` : `${open.length} ${role} runs are open and the stop names no task, so none was ended`;
-      return { decision: "allow", reason };
+      return { decision: "allow", reason: `${open.length} ${role} runs are open and the stop names no task, so none was ended` };
     }
     const run = open[0]!;
     if (event.task === undefined) {
@@ -192,13 +191,44 @@ class EventRules {
       if (endedWithTask !== undefined) {
         return {
           decision: "allow",
-          reason: `${role} run ${endedWithTask.id} ended with its task while run ${run.id} was open, and the stop names no task, so none was ended`,
+          reason: `${role} run ${endedWithTask.id} ended with its task while run ${run.id} was open, and the stop names no task, so none was ended${event.cost ? " and its cost was written to no run" : ""}`,
         };
       }
     }
     const outcome = this.outcomeOf(run);
     this.store.endRun(this.actor, run.id, { outcome, cost: event.cost ?? null });
     return { decision: "allow", reason: `${role} run ${run.id} ended, ${outcome}` };
+  }
+
+  /**
+   * A stop that found no open run to end: its agent's run may have ended with its task, closed or
+   * dropped before the agent stopped, and the stop is the only event that carries the agent's cost
+   * (trustmybot/tmb#133). The cost goes onto that ended run, which keeps its end and outcome: a run
+   * of this host and role, on the task the stop names when it names one, that ended with its task,
+   * carries no cost, and ended no earlier than the newest such run started, so an older run whose
+   * stop never came is not taken for it. With several such runs nothing tells them apart, and the
+   * cost is written to none: never onto another agent's run.
+   */
+  private lateCost(role: Role): Decision {
+    const { event } = this;
+    const which = event.task === undefined ? "" : ` on task ${event.task}`;
+    const none = `no open ${role} run${which} to end`;
+    if (!event.cost) return { decision: "allow", reason: none };
+    const newest = this.store.latestHostRun(role, event.host, event.task);
+    if (newest === null) return { decision: "allow", reason: none };
+    const candidates = this.store
+      .runsEndedSince(role, newest.startedAt)
+      .filter((run) => run.createdBy.kind === "agent" && run.createdBy.host === event.host)
+      .filter((run) => event.task === undefined || run.taskId === event.task)
+      .filter((run) => run.cost === null && run.taskId !== null && this.store.getTask(run.taskId)?.state !== OPEN);
+    if (candidates.length === 0) return { decision: "allow", reason: none };
+    if (candidates.length > 1) {
+      const ids = candidates.map((run) => run.id).join(", ");
+      return { decision: "allow", reason: `${none}, and ${role} runs ${ids} each ended with their task without a cost, so the stop's cost was written to none of them` };
+    }
+    const run = candidates[0]!;
+    this.store.setRunCost(this.actor, run.id, event.cost);
+    return { decision: "allow", reason: `${role} run ${run.id} had ended with its task, so the stop's cost was written to it` };
   }
 
   /**

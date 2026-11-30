@@ -46,9 +46,18 @@ describe("projectRootOf under the test flag", () => {
     expect(projectRootOf(path.join(project, "a"))).toBe(path.join(project, "a"));
   });
 
-  test("with TMB_TEST=1, a record in the folder itself is still found", () => {
+  test("with TMB_TEST=1, the answer is the folder itself: a record in it opens, and a folder without one opens none", () => {
     process.env.TMB_TEST = "1";
-    expect(projectRootOf(project)).toBe(project);
+    const withRecord = projectRootOf(project);
+    expect(withRecord).toBe(project);
+    const opened = openProjectStore(withRecord, { create: false });
+    expect(opened.ok).toBe(true);
+    if (opened.ok) opened.store.close();
+
+    const withoutRecord = projectRootOf(sub);
+    expect(withoutRecord).toBe(sub);
+    const missing = openProjectStore(withoutRecord, { create: false });
+    expect(missing.ok ? null : missing.error.failure).toBe("missing");
   });
 
   test("with TMB_TEST unset, a subfolder climbs to the project that holds the record", () => {

@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { decide, writeSetting } from "../../../../../src/engine/index.ts";
 import { featureStart, reviewRecord, taskClose, taskDrop, taskReview } from "../../../../../src/engine/tools/handlers/index.ts";
 import { openRunsOf } from "../../../../../src/engine/team/index.ts";
-import type { Actor } from "../../../../../src/engine/record/index.ts";
+import type { Actor, ModelUsage } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { asyncRefusal, commitFile, context, HUMAN, project, refusal, REVIEWER, startTask, store, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
 
@@ -25,8 +25,17 @@ async function featureWithWork(name: string): Promise<{ featureId: string; tip: 
   return { featureId: store.findFeature(name)!.id, tip: git(project, "rev-parse", name) };
 }
 
-function workerStop() {
-  return decide({ type: "after-agent-stop", projectDir: project, host: HOST, role: "worker", action: "worker" });
+const COST: ModelUsage[] = [{ model: "model-a", inputTokens: 10, outputTokens: 20, cacheReadTokens: 30, cacheWriteTokens: 40 }];
+
+function workerStop(cost?: ModelUsage[], task?: string) {
+  return decide({ type: "after-agent-stop", projectDir: project, host: HOST, role: "worker", action: "worker", ...(cost ? { cost } : {}), ...(task ? { task } : {}) });
+}
+
+/** Starts a worker on the task through the gate, as the host's start does; returns its run's id. */
+function startedWorkerRun(taskId: string): string {
+  const answer = decide({ type: "before-agent-start", projectDir: project, host: HOST, role: "worker", action: `task_id=${taskId}` });
+  expect(answer.decision).toBe("allow");
+  return store.openRuns("worker", taskId).at(-1)!.id;
 }
 
 describe("a task's runs end with the task", () => {
@@ -72,16 +81,89 @@ describe("a task's runs end with the task", () => {
     expect(store.getRun(worker)).toMatchObject({ outcome: "finished" });
   });
 
-  test("the worker's stop after its task closed is harmless: no throw, and no other run ends", async () => {
+  test("the worker's stop after its task closed writes its cost onto the run the close ended", async () => {
     featureStart(store, HUMAN, { name: "feat/goal" }, context());
     const started = startTask(["a.txt"], { feature: "feat/goal" });
-    const worker = store.appendRun(WORKER, { taskId: started.id, role: "worker" });
+    const worker = startedWorkerRun(started.id);
     commitFile(started.worktree, "a.txt");
     await taskClose(store, WORKER, { id: started.id }, context());
 
-    const answer = workerStop();
-    expect(answer).toEqual({ decision: "allow", reason: "no open worker run to end" });
-    expect(store.getRun(worker)).toMatchObject({ outcome: "finished" });
+    const answer = workerStop(COST);
+    expect(answer).toEqual({ decision: "allow", reason: `worker run ${worker} had ended with its task, so the stop's cost was written to it` });
+    expect(store.getRun(worker)).toMatchObject({ outcome: "finished", endedAt: expect.any(String), cost: COST });
+  });
+
+  test("a stop with no cost after its task closed changes nothing", async () => {
+    featureStart(store, HUMAN, { name: "feat/goal" }, context());
+    const started = startTask(["a.txt"], { feature: "feat/goal" });
+    const worker = startedWorkerRun(started.id);
+    commitFile(started.worktree, "a.txt");
+    await taskClose(store, WORKER, { id: started.id }, context());
+    const before = store.getRun(worker);
+
+    expect(workerStop()).toEqual({ decision: "allow", reason: "no open worker run to end" });
+    expect(store.getRun(worker)).toEqual(before);
+  });
+
+  test("a stop's cost goes onto no run when two workers' runs ended with their tasks and the stop cannot tell them apart", async () => {
+    featureStart(store, HUMAN, { name: "feat/goal" }, context());
+    const first = startTask(["a.txt"], { feature: "feat/goal" });
+    const second = startTask(["b.txt"], { feature: "feat/goal" });
+    const firstRun = startedWorkerRun(first.id);
+    const secondRun = startedWorkerRun(second.id);
+    commitFile(first.worktree, "a.txt");
+    await taskClose(store, WORKER, { id: first.id }, context());
+    commitFile(second.worktree, "b.txt");
+    await taskClose(store, WORKER, { id: second.id }, context());
+
+    const answer = workerStop(COST);
+    expect(answer.decision).toBe("allow");
+    expect(answer.reason).toContain("so the stop's cost was written to none of them");
+    for (const id of [firstRun, secondRun]) expect(store.getRun(id)).toMatchObject({ outcome: "finished", cost: null });
+  });
+
+  test("a stop naming its task writes its cost onto that task's run, not the other's", async () => {
+    featureStart(store, HUMAN, { name: "feat/goal" }, context());
+    const first = startTask(["a.txt"], { feature: "feat/goal" });
+    const second = startTask(["b.txt"], { feature: "feat/goal" });
+    const firstRun = startedWorkerRun(first.id);
+    const secondRun = startedWorkerRun(second.id);
+    commitFile(first.worktree, "a.txt");
+    await taskClose(store, WORKER, { id: first.id }, context());
+    commitFile(second.worktree, "b.txt");
+    await taskClose(store, WORKER, { id: second.id }, context());
+
+    workerStop(COST, first.id);
+    expect(store.getRun(firstRun)).toMatchObject({ cost: COST });
+    expect(store.getRun(secondRun)).toMatchObject({ cost: null });
+  });
+
+  test("an older run whose stop never came does not take a later worker's cost", async () => {
+    featureStart(store, HUMAN, { name: "feat/goal" }, context());
+    const first = startTask(["a.txt"], { feature: "feat/goal" });
+    const older = startedWorkerRun(first.id);
+    commitFile(first.worktree, "a.txt");
+    await taskClose(store, WORKER, { id: first.id }, context());
+    const second = startTask(["b.txt"], { feature: "feat/goal" });
+    const newer = startedWorkerRun(second.id);
+    commitFile(second.worktree, "b.txt");
+    await taskClose(store, WORKER, { id: second.id }, context());
+
+    workerStop(COST);
+    expect(store.getRun(newer)).toMatchObject({ cost: COST });
+    expect(store.getRun(older)).toMatchObject({ cost: null });
+  });
+
+  test("a stop's cost does not land on a run of another host", async () => {
+    featureStart(store, HUMAN, { name: "feat/goal" }, context());
+    const started = startTask(["a.txt"], { feature: "feat/goal" });
+    const worker = startedWorkerRun(started.id);
+    commitFile(started.worktree, "a.txt");
+    await taskClose(store, WORKER, { id: started.id }, context());
+
+    const answer = decide({ type: "after-agent-stop", projectDir: project, host: "host-b", role: "worker", action: "worker", cost: COST });
+    expect(answer.reason).toBe("no open worker run to end");
+    expect(store.getRun(worker)).toMatchObject({ cost: null });
   });
 
   test("a stop naming no task does not end a parallel worker's run once the other's task closed", async () => {
@@ -169,6 +251,33 @@ describe("a verdict attaches to the run that reviewed it", () => {
 
     expect(store.getRun(named)).toMatchObject({ outcome: "finished", endedAt: expect.any(String) });
     expect(openRunsOf(store, reviewerHost).map((run) => run.id)).toEqual([older]);
+  });
+
+  test("a reviewer started with the truest close's review_task= line opens the run that takes the task's verdict", async () => {
+    writeSetting(store, HUMAN, "review_mode", "truest");
+    const started = startTask(["a.txt"]);
+    const sha = commitFile(started.worktree, "a.txt");
+    const closed = await taskClose(store, WORKER, { id: started.id }, context());
+    const line = /review_task=\S+/.exec(closed.next ?? "")![0];
+
+    expect(decide({ type: "before-agent-start", projectDir: project, host: HOST, role: "reviewer", action: `Review it.\n${line}` }).decision).toBe("allow");
+    const [run] = store.openRuns("reviewer");
+    expect(run).toMatchObject({ taskId: started.id });
+    taskReview(store, REVIEWER, { id: started.id, commit: sha, verdict: "pass" }, context());
+    expect(store.listRunReviews(run!.id)).toHaveLength(1);
+  });
+
+  test("a truest task review with only another task's reviewer run open is refused, naming the review_task= line", async () => {
+    writeSetting(store, HUMAN, "review_mode", "truest");
+    const started = startTask(["a.txt"]);
+    const sha = commitFile(started.worktree, "a.txt");
+    await taskClose(store, WORKER, { id: started.id }, context());
+    const other = startTask(["b.txt"]);
+    store.appendRun(REVIEWER, { role: "reviewer", taskId: other.id });
+
+    const error = refusal(() => taskReview(store, REVIEWER, { id: started.id, commit: sha, verdict: "pass" }, context()));
+    expect(error.message).toContain(`review_task=${started.id}`);
+    expect(error.message).not.toContain("task_id=");
   });
 
   test("a truest task review takes the run naming the task over an older run naming nothing", async () => {

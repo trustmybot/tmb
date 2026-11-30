@@ -32,7 +32,7 @@ import {
   requireHeadAt,
   type TaskCloseResult,
 } from "./task-close.ts";
-import { requireTask, taskStartLine, worktreeReady } from "./task-brief.ts";
+import { requireTask, worktreeReady } from "./task-brief.ts";
 import { allTaskWaivers, firstOf, taskReviewLine, truestReviewOf } from "./truest-coverage.ts";
 import { movedBase, ORIGIN, patchId, truestBase } from "./truest-base.ts";
 import {
@@ -106,7 +106,7 @@ export class TruestService {
     if (run === undefined) {
       throw new HandlerError(
         "refused",
-        `no open reviewer run names task ${task.id} or names nothing: each open one reviews another change. Start the reviewer with the ${taskStartLine(task.id)} line in its prompt, so its run names the task`,
+        `no open reviewer run names task ${task.id} or names nothing: each open one reviews another change. Start the reviewer with the ${taskReviewLine(task.id)} line in its prompt, so its run names the task`,
       );
     }
     const reviewId = store.transaction(() => {

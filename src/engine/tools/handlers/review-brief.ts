@@ -24,6 +24,15 @@ export function featureNameInPrompt(prompt: string): string | null {
 }
 
 /**
+ * The task id a reviewer's start prompt names with a truest task's review line, review_task=<id>,
+ * upper case, or null when it names none.
+ */
+export function reviewTaskIdInPrompt(prompt: string): string | null {
+  const match = /(?<![0-9A-Za-z_])review_task=([0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25})(?![0-9A-Za-z])/u.exec(prompt);
+  return match ? match[1]!.toUpperCase() : null;
+}
+
+/**
  * Each closed task's commits on the branch, in the order they landed: along the branch's own line
  * of commits from where it leaves the base branch. A merge of the base branch starts the next
  * group after it, so no group shows the base's changes as the task's.

@@ -65,6 +65,20 @@ describe("the reviewer's run names its target from the start prompt", () => {
     expect(answer.reason).toContain(`on task ${taskId}`);
   });
 
+  test("a truest close's review_task= line names the run's task", () => {
+    const { taskId } = seed();
+    const answer = reviewerStart(`Review the task.\nreview_task=${taskId}`);
+    expect(answer.decision).toBe("allow");
+    expect(openReviewerRuns()[0]).toMatchObject({ role: "reviewer", taskId, featureId: null });
+    expect(answer.reason).toContain(`on task ${taskId}`);
+  });
+
+  test("a review_task= line ending a sentence still names the task", () => {
+    const { taskId } = seed();
+    reviewerStart(`Review review_task=${taskId.toLowerCase()}.`);
+    expect(openReviewerRuns()[0]).toMatchObject({ taskId });
+  });
+
   test("a prompt naming neither opens a run naming nothing, as before", () => {
     seed();
     const answer = reviewerStart("Review whatever changed.");
@@ -77,8 +91,9 @@ describe("the reviewer's run names its target from the start prompt", () => {
     seed();
     expect(reviewerStart("feature=feat/nowhere").decision).toBe("allow");
     expect(reviewerStart(`task_id=${newId()}`).decision).toBe("allow");
+    expect(reviewerStart(`review_task=${newId()}`).decision).toBe("allow");
     const runs = openReviewerRuns();
-    expect(runs).toHaveLength(2);
+    expect(runs).toHaveLength(3);
     for (const run of runs) expect(run).toMatchObject({ featureId: null, taskId: null });
   });
 
