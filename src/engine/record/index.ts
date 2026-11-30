@@ -1,4 +1,4 @@
-export { type Actor, ActorError, assertActor, ROLES, type Role, TMB_SOURCES, type TmbSource } from "./actor.ts";
+export { type Actor, ActorError, assertActor, HUMAN_ROLE, isRoleName, isShippedRole, MAIN_AGENT, ROLES, type Role, type RoleName, SHIPPED_ROLES, type ShippedRole, TMB_SOURCES, type TmbSource, UNNAMED_AGENT } from "./actor.ts";
 export { CLOSED, MERGED, OPEN, ValueError } from "./values.ts";
 export { type OpenResult, StoreOpenError, type StoreOpenFailure, currentWriter, openStore, peekOpenTask } from "./open.ts";
 export { type RecordKind, type StoredEvent } from "./projections.ts";

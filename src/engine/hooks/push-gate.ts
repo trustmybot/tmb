@@ -5,10 +5,10 @@
 // never deleted. Every other push, a feature or task branch's backup among them, goes freely.
 import type { Decision } from "./decide.ts";
 import { type Git, SYSTEM_GIT } from "../platform/index.ts";
-import { coveredCommits } from "../tools/handlers/review-coverage.ts";
+import { coveredCommits } from "../tools/handlers/index.ts";
 import { runningName } from "../platform/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
-import { TRUEST } from "../tools/handlers/common.ts";
+import { TRUEST } from "../tools/handlers/index.ts";
 import { readSettings, repoOf, reviewModeOf } from "../workspace/index.ts";
 import type { Actor, Store } from "../record/index.ts";
 

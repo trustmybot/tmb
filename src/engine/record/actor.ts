@@ -8,6 +8,40 @@ export type Role = (typeof ROLES)[number];
 /** How an agent's role is named: lowercase letters, digits and -, starting with a letter. */
 const AGENT_ROLE = /^[a-z][a-z0-9-]*$/;
 
+/** A role's name: one tmb ships (the Human, planner, worker, reviewer) or one a project adds. */
+export type RoleName = string;
+
+/** The Human: the caller the command line records. */
+export const HUMAN_ROLE = "human";
+
+/** Every role tmb ships: the Human and its agent roles. gates' DEFAULT_ROLES gives each of these, and only these, its actions. */
+export const SHIPPED_ROLES = [HUMAN_ROLE, ...ROLES] as const;
+export type ShippedRole = (typeof SHIPPED_ROLES)[number];
+
+const ROLE_NAME = /^[a-z][a-z0-9-]*$/;
+
+/** True for a well-formed role name: lowercase letters, digits and -, starting with a letter. */
+export function isRoleName(name: string): boolean {
+  return ROLE_NAME.test(name);
+}
+
+/** True for a role tmb ships: the Human, planner, worker or reviewer. */
+export function isShippedRole(role: RoleName): boolean {
+  return (SHIPPED_ROLES as readonly string[]).includes(role);
+}
+
+/**
+ * The role an adapter gives an event from the host's main agent, which is not a subagent. The
+ * engine reads the host's role in the record for it: the planner, unless init or onboard named another.
+ */
+export const MAIN_AGENT = "main-agent";
+
+/**
+ * The role an adapter gives an agent starting when the host's input does not say which agent it
+ * is. The start goes through, and its recorded decision says tmb could not tell, as a finding.
+ */
+export const UNNAMED_AGENT = "unnamed-agent";
+
 export const ACTOR_KINDS = ["human", "agent", "tmb"] as const;
 
 /** The parts of tmb that write as tmb: the syncer, for what it learned from the remote, and an upgrade of the record. */

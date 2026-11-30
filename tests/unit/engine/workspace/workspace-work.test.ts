@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { featureList, featureStart, featureUpdate, issueCreate, taskBrief, taskClose, taskDrop, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
 import { judgePush, openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
-import { sessionStartContext } from "../../../../src/engine/session/start.ts";
+import { sessionStartContext } from "../../../../src/engine/hooks/session-start.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
 import { a, b, HUMAN, makeRepo, PLANNER, refusal, scratch, setUpEachTest, withStore, WORKER, workspace, ZERO } from "./workspace-fixtures.ts";

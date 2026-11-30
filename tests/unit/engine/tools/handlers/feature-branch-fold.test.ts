@@ -8,7 +8,7 @@ import { featureStart, taskClose } from "../../../../../src/engine/tools/handler
 import { adoptWorktree } from "../../../../../src/engine/tools/handlers/adopt.ts";
 import { moveFeature } from "../../../../../src/engine/tools/handlers/fold.ts";
 import { retryKeptCheckouts } from "../../../../../src/engine/tools/handlers/fold-checkout-cleanup.ts";
-import { sessionStartContext } from "../../../../../src/engine/session/start.ts";
+import { sessionStartContext } from "../../../../../src/engine/hooks/session-start.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
 import {

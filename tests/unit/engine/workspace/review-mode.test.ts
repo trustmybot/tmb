@@ -8,7 +8,7 @@ import path from "node:path";
 import { featureStart, issueCreate, OPERATIONS, settingsSet, taskClose, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
 import { emptySettings } from "../../../../src/engine/tools/handlers/settings.ts";
 import { judgePush, openProjectStore, readSettings, reviewModeOf, settingLines, writeSetting } from "../../../../src/engine/index.ts";
-import { sessionStartContext } from "../../../../src/engine/session/start.ts";
+import { sessionStartContext } from "../../../../src/engine/hooks/session-start.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
 import { a, b, HUMAN, PLANNER, refusal, setUpEachTest, withStore, WORKER, ZERO } from "./review-mode-fixtures.ts";
