@@ -63,6 +63,8 @@ const TOOLS = [
   "graph_miss",
   "feedback_draft",
   "feedback_send",
+  "skill_eval",
+  "skill_eval_report",
 ];
 
 let scratch: string;

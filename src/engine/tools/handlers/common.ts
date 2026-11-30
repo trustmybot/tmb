@@ -12,7 +12,38 @@ import { HandlerError } from "../errors.ts";
 /** `remoteIssues` writes a change to a mirrored issue on its remote; given by the door, which wires the syncer. */
 /** `questionUi` is the host's own way to ask the Human, given by the door from the host's adapter; without it a questionnaire goes out as tmb words it. */
 /** `modelAdvice` is the host's advice on the models its subagents run on, given by the door from the host's adapter; without it no role's model is asked. */
-export type OperationContext = { projectDir: string; checkTimeoutMs?: number; unattended?: boolean; feedback?: FeedbackEnv; remoteIssues?: RemoteIssueWriter; questionUi?: QuestionUi; modelAdvice?: ModelAdvice };
+/** `skillEvaluator` runs a skill's evaluation, given by the door from the host's adapter; without it the skill_eval tools refuse. */
+export type OperationContext = {
+  projectDir: string;
+  checkTimeoutMs?: number;
+  unattended?: boolean;
+  feedback?: FeedbackEnv;
+  remoteIssues?: RemoteIssueWriter;
+  questionUi?: QuestionUi;
+  modelAdvice?: ModelAdvice;
+  skillEvaluator?: SkillEvaluator;
+};
+
+/** What a skill evaluation starts with: the project, the skill's folder in it, and the host's options, passed as given. */
+export type SkillEvalStart = { projectDir: string; skillDir: string; runs?: number; model?: string };
+
+/** One evaluation case's score with the skill and without it, and the difference. */
+export type SkillEvalCase = { name: string; withSkill: number; withoutSkill: number; delta: number };
+
+/** Where a skill evaluation stands: still running since `startedAt` (an ISO time), done with its scores, or failed. */
+export type SkillEvalState =
+  | { state: "running"; startedAt: string }
+  | { state: "done"; cases: SkillEvalCase[]; withSkill: number; withoutSkill: number; delta: number; reportPath: string }
+  | { state: "failed"; error: string };
+
+/**
+ * The host's way to evaluate a skill: `start` begins a run and returns at once with its id, which
+ * the engine keeps opaque; `read` says where that run stands. A run takes minutes.
+ */
+export type SkillEvaluator = {
+  start(request: SkillEvalStart): { runId: string } | Promise<{ runId: string }>;
+  read(runId: string): SkillEvalState | Promise<SkillEvalState>;
+};
 
 /** Which remote issue a write is for: the remote repository as host/owner/name, and the issue's address there. */
 export type RemoteIssueTarget = { remote: string; url: string };
