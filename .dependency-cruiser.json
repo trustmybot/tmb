@@ -451,11 +451,8 @@
         "path": "^src/engine/([^/]+)/",
         "pathNot": [
           "^src/engine/gates/decide\\.ts$",
-          "^src/engine/gates/permissions\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
-          "^src/engine/session/start\\.ts$",
-          "^src/engine/workspace/setting-validation\\.ts$",
-          "^src/engine/tools/handlers/roles\\.ts$"
+          "^src/engine/session/start\\.ts$"
         ]
       },
       "to": {
@@ -575,11 +572,8 @@
         "path": "^src/engine/(tools)/",
         "pathNot": [
           "^src/engine/gates/decide\\.ts$",
-          "^src/engine/gates/permissions\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
-          "^src/engine/session/start\\.ts$",
-          "^src/engine/workspace/setting-validation\\.ts$",
-          "^src/engine/tools/handlers/roles\\.ts$"
+          "^src/engine/session/start\\.ts$"
         ]
       },
       "to": {
@@ -594,11 +588,8 @@
         "path": "^src/engine/(gates|session|team)/",
         "pathNot": [
           "^src/engine/gates/decide\\.ts$",
-          "^src/engine/gates/permissions\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
-          "^src/engine/session/start\\.ts$",
-          "^src/engine/workspace/setting-validation\\.ts$",
-          "^src/engine/tools/handlers/roles\\.ts$"
+          "^src/engine/session/start\\.ts$"
         ]
       },
       "to": {
@@ -613,11 +604,8 @@
         "path": "^src/engine/(workspace)/",
         "pathNot": [
           "^src/engine/gates/decide\\.ts$",
-          "^src/engine/gates/permissions\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
-          "^src/engine/session/start\\.ts$",
-          "^src/engine/workspace/setting-validation\\.ts$",
-          "^src/engine/tools/handlers/roles\\.ts$"
+          "^src/engine/session/start\\.ts$"
         ]
       },
       "to": {
@@ -632,11 +620,8 @@
         "path": "^src/engine/(record|graph|feedback)/",
         "pathNot": [
           "^src/engine/gates/decide\\.ts$",
-          "^src/engine/gates/permissions\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
-          "^src/engine/session/start\\.ts$",
-          "^src/engine/workspace/setting-validation\\.ts$",
-          "^src/engine/tools/handlers/roles\\.ts$"
+          "^src/engine/session/start\\.ts$"
         ]
       },
       "to": {
@@ -651,11 +636,8 @@
         "path": "^src/engine/(platform|linguist)/",
         "pathNot": [
           "^src/engine/gates/decide\\.ts$",
-          "^src/engine/gates/permissions\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
-          "^src/engine/session/start\\.ts$",
-          "^src/engine/workspace/setting-validation\\.ts$",
-          "^src/engine/tools/handlers/roles\\.ts$"
+          "^src/engine/session/start\\.ts$"
         ]
       },
       "to": {
@@ -677,22 +659,6 @@
           "^src/engine/tools/handlers/adopt\\.ts$",
           "^src/engine/tools/handlers/task-brief\\.ts$",
           "^src/engine/tools/handlers/common\\.ts$"
-        ]
-      }
-    },
-    {
-      "name": "engine-exception-gates-permissions",
-      "comment": "Named exception to the one-door and one-way rules: gates/permissions.ts -> tools/errors.ts. Why: permissions throws the tools' HandlerError when it refuses. Each pair gets its own later task; otherwise this file keeps both rules.",
-      "severity": "error",
-      "from": {
-        "path": "^src/engine/gates/permissions\\.ts$"
-      },
-      "to": {
-        "path": "^src/engine/",
-        "pathNot": [
-          "^src/engine/gates/",
-          "^src/engine/(session|team|workspace|record|graph|feedback|platform|linguist)/index\\.ts$",
-          "^src/engine/tools/errors\\.ts$"
         ]
       }
     },
@@ -729,38 +695,6 @@
           "^src/engine/tools/handlers/review-brief\\.ts$",
           "^src/engine/tools/handlers/settings\\.ts$",
           "^src/engine/tools/handlers/pull-request-state\\.ts$"
-        ]
-      }
-    },
-    {
-      "name": "engine-exception-workspace-settings",
-      "comment": "Named exception to the one-door and one-way rules: workspace/setting-validation.ts -> gates/permissions.ts. Why: setting validation checks role names with permissions (HUMAN_ROLE, isRoleName, isShippedRole). Each pair gets its own later task; otherwise this file keeps both rules.",
-      "severity": "error",
-      "from": {
-        "path": "^src/engine/workspace/setting-validation\\.ts$"
-      },
-      "to": {
-        "path": "^src/engine/",
-        "pathNot": [
-          "^src/engine/workspace/",
-          "^src/engine/(record|graph|feedback|platform|linguist)/index\\.ts$",
-          "^src/engine/gates/permissions\\.ts$"
-        ]
-      }
-    },
-    {
-      "name": "engine-exception-tools-handlers-roles",
-      "comment": "Named exception to the one-door rule: tools/handlers/roles.ts -> gates/decide.ts. Why: roles names the main agent and an unnamed agent as decide does (MAIN_AGENT, UNNAMED_AGENT). The target imports upward, so its folder's index.ts leaves it out. Each pair gets its own later task; otherwise this file keeps both rules.",
-      "severity": "error",
-      "from": {
-        "path": "^src/engine/tools/handlers/roles\\.ts$"
-      },
-      "to": {
-        "path": "^src/engine/",
-        "pathNot": [
-          "^src/engine/tools/",
-          "^src/engine/(gates|session|team|workspace|record|graph|feedback|platform|linguist)/index\\.ts$",
-          "^src/engine/gates/decide\\.ts$"
         ]
       }
     },
