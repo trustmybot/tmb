@@ -1,6 +1,6 @@
 // `tmb role`: list each role's actions in this project, and grant or revoke one.
 import { HOST_ADAPTERS, type HostAdapter } from "../../adapters/index.ts";
-import { readSettings, type RoleChangeResult, type RoleView, runningName, type Store, subagentRolesOf } from "../../engine/index.ts";
+import { readSettings, type RoleChangeResult, type RoleView, runningName, type Store, type SubagentRole, subagentRolesOf } from "../../engine/index.ts";
 import { listed, parseWithJson, UsageError } from "../program/index.ts";
 import { JSON_NOTE, RecordCommand, type RecordContext, type RecordRequest } from "./record.ts";
 
@@ -67,9 +67,18 @@ ${JSON_NOTE}`;
    */
   protected override afterRun(store: Store, projectDir: string, request: RecordRequest, result: unknown): void {
     if (request.operation !== "team_role_change" || !(result as RoleChangeResult).changed) return;
-    const settings = readSettings(store);
-    const ids = new Set([...Object.keys(settings.host_roles ?? {}), ...(settings.host === null ? [] : [settings.host])]);
-    const roles = subagentRolesOf(store);
+    let ids: Set<string>;
+    let roles: SubagentRole[];
+    try {
+      const settings = readSettings(store);
+      ids = new Set([...Object.keys(settings.host_roles ?? {}), ...(settings.host === null ? [] : [settings.host])]);
+      roles = subagentRolesOf(store);
+    } catch (error) {
+      // The change is recorded and printed already, so a failed read must not fail the command.
+      const message = error instanceof Error ? error.message : String(error);
+      this.context.output.err(`tmb role: the change is recorded, but the agent files were not rewritten: ${message}. Run \`${runningName()} init\` to write them again.`);
+      return;
+    }
     for (const adapter of this.adapters.filter((candidate) => ids.has(candidate.id))) {
       try {
         const lines = adapter.writeRoles?.(projectDir, roles) ?? [];
