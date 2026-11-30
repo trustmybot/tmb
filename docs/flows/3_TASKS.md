@@ -49,6 +49,24 @@ flowchart LR
 - **Example 2.** The reviewer records a finding. It goes back to the author. A design misfit goes back to the planner's spec.
 - **Edge case.** A later step or CI catches a cheap check. That is a leak, and it points upstream: the fix is to move the check into the step that owns it. A leak rate per step as the health metric is Planned (trustmybot/tmb#439).
 
+### Guarding against special-cased code
+
+**An author can make a check pass by hardcoding a value or adding a branch that only serves the test, instead of writing the general solution. A line in a prompt does not stop that, so each of the three layers above guards against it in its own way.**
+
+| Layer | Owner | Method | What it guards |
+|---|---|---|---|
+| Spec | planner | judgment | The spec names the general rule the change implements, and the one place each of the rule's values lives: a setting, a named constant or a data file |
+| Checks at close | the repo's checks, run by the engine | deterministic | The repo's own lint catches magic numbers and repeated literals, where the planner recommended turning those rules on at onboarding ([2_ONBOARD.md](2_ONBOARD.md#the-repos-checks)). The close reports a commit that changes code and also changes lines its existing tests already had |
+| Review | reviewer | judgment | The diff, judged against the spec's rule: a value hardcoded where the rule says it lives elsewhere, or a branch that only a test reaches, is a blocking finding. The reviewer also lists, with git, the existing test lines each task's commit changed alongside code, the same evidence the close reports |
+
+- **Example 1.** The spec says "free shipping starts at the threshold in the shipping settings". The worker writes `if (total > 50)`. The repo's lint flags the magic number, and the close is refused.
+- **Example 2.** A worker changes the price code and also edits `expect(price).toBe(90)` to `toBe(95)` in an existing test. The close passes its checks but reports the test change. The reviewer judges whether the spec asked for the new value.
+- **Example 3.** A worker adds `if (name === "fixture-a") return 3`. No lint can tell that only a test reaches that branch, so the reviewer finds it and blocks.
+- **Edge case 1.** A worker only adds new tests to an existing test file. The close does not report it: new lines change no value the test expected before.
+- **Edge case 2.** The repo has no linter, or the Human turns down the rules. The checks layer then has only the close's report, and the review carries the rest.
+
+Open, for the Human (trustmybot/tmb#306): should the acceptance test be written by a different agent than the worker? That needs a step the task flow does not have yet: who writes the test, when, and what keeps the worker from changing it.
+
 ## 3.1 Task
 
 **Any change that touches code is a code task. The planner plans and judges, a worker implements, the reviewer reviews and the Human merges.** The engine does every git step ([ENGINE.md](../architecture/ENGINE.md#containment)).
@@ -84,16 +102,19 @@ flowchart LR
 - **Example 1.** A check could not run. It is recorded as not run, with the reason, and the task stays open.
 - **Edge case 2.** A task with no checks never closes.
 
-**A close reports two things without refusing.**
+**A close reports three things without refusing.**
 
 - **Example 1.** The commit changes a file the spec does not list. The close names the file and the spec stays as written. The planner or the reviewer checks those names with git.
 - **Example 2.** A file in the main folder changed since the task started. The close lists each one with the command that puts it back, and the planner raises the list to the Human.
-- **Edge case 3.** tmb puts nothing back in the main folder, because the change may be the Human's own.
+- **Example 3.** The commit changes a file that is not a test and also removes or changes lines in a test file that existed when the task started. The close names each such test file, for the reviewer to judge against the spec ([Guarding against special-cased code](#guarding-against-special-cased-code)). Test files are known by the code graph's test-path convention. Lines only added to a test, a new test file, or a commit that changes only tests are not reported.
+- **Edge case 3.** Any file that is not a test counts as code, docs included: a commit that edits a doc and an existing test line is reported.
+- **Edge case 4.** A test file renamed in the commit counts as deleted, so it is reported.
+- **Edge case 5.** tmb puts nothing back in the main folder, because the change may be the Human's own.
 
 **Two tasks may change the same file. There is no lock.**
 
 - **Example 1.** A task starts while another open task lists the same file. The engine names that task, as information, and starts the new one.
-- **Edge case 4.** Both tasks change the file. git settles it at the fold, and a clash holds back the later task's close.
+- **Edge case 6.** Both tasks change the file. git settles it at the fold, and a clash holds back the later task's close.
 
 **The planner closes the issue.** Planned (trustmybot/tmb#438): it closes itself once all its tasks' commits reach the base branch.
 
