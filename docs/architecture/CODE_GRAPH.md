@@ -35,7 +35,9 @@ The high level comes first: what the graph holds, how its parts connect and why.
 | Callable | Code that can be called: a function or a method | `total()`, `Cart.total()` |
 | Name | The word the code uses for a symbol at one place. A name is not the symbol: the same word can mean different symbols in different files, and one symbol can be reached under several names | `total` in `cart.ts` and `total` in `report.ts` are two symbols. `import { total as sum }` makes `sum` a second name for one symbol |
 | Qualified name | A symbol's full name inside its file, which tells it apart from others of the same name | `Cart.total` |
-| Edge | A proven relation between two nodes: a call, an import, a database read or write, or a test covering code | `checkout()` calls `Cart.total` |
+| Edge | A relation between two nodes: a call, an import, a database read or write, or a test covering code. Each edge is a must edge or a may edge | `checkout()` calls `Cart.total` |
+| Must edge | An edge that is proven: every run of the code takes it | `checkout()` calls `Cart.total`, and `cart` is typed `Cart` |
+| May edge | An edge that is possible but not proven: some run might take it. It carries its label, so the agent knows to check it | `item.save()` where `item` may be an `Order` or a `User`: a may edge to each `save` |
 | Edge type | What kind of relation an edge is | calls, imports, reads, writes |
 | Resolve | To find which symbol a name means at the place it is used | `sum(...)` in `checkout.ts` resolves to `total` in `cart.ts` |
 | Layer | One snapshot of a repo at one commit | The base branch's commit; an open task's commit |
@@ -139,7 +141,12 @@ Each language is a module of its own. Every module answers the same questions fo
 
 ## Edges on proof
 
-The graph never guesses. An edge is made only on proof, and that is the one promise. What could not be resolved is reported as unresolved. There is no second set of less-sure edges, marked or not: a missing edge is reported and the agent searches by text for the rest, while a wrong edge sends it to the wrong code with no warning.
+Recall comes first: the graph aims to find every real edge. A missed edge is rarely checked again, because the agent does not know it is missing; a wrong edge is checked when the agent reads the code it points to. Never guessing is the goal, not a promise.
+
+- **Must edges are the default.** An edge made on proof is a must edge. A wrong must edge is a bug.
+- **May edges raise recall.** Where the code allows more than one target and no proof picks one, the graph may add a may edge to each possible target, each labelled as a may edge. Planned ([Planned](#planned)): today every edge is a must edge.
+- **Precision has a floor.** Edges are added for recall only while precision of all edges stays at or above its floor ([Benchmark](#benchmark)).
+- **What is still not resolved is reported as unresolved**, and the agent searches by text for it.
 
 **How a name is resolved.** Not by searching for the word. tmb parses each file into its syntax tree with a parser (tree-sitter), so it knows which words are calls and imports and which are variables, strings or comments. It then resolves each called or imported name by the language's own scope rules, the way the compiler would. This is name-based resolution. It runs no compiler; the TypeScript compiler is the independent check that every edge it makes is right ([Benchmark](#benchmark)). Asking the compiler itself is type-based resolution ([Name-based and type-based resolution](#name-based-and-type-based-resolution)).
 
@@ -196,7 +203,7 @@ The goal is recall close to 100%. tmb builds two ways to resolve names, side by 
 | Strong at | Any repo, any commit, offline | A method call on an object, an inherited method, a worked-out type |
 | Weak at | Calls that need a type | A repo that is not set up, a language with no tool, a commit the tool did not index |
 
-- **The promise is the same for both.** An edge is made only on proof. In type-based resolution the proof is the compiler's own answer for that name.
+- **The rule is the same for both.** A must edge is made only on proof. In type-based resolution the proof is the compiler's own answer for that name.
 - **The nodes are the same for both.** The built-in parser decides which symbols exist. Each adds edges and never adds or removes a node, so the two are compared edge by edge.
 - **The language's tool is the default.** Where a language has a tool, type-based resolution makes its edges. Name-based resolution serves a language with no tool and is the fallback. tmb does not try to beat a language's own compiler, and a user trusts the compiler's answer more than tmb's.
 - **Which tool: the official compiler first, then a reputable open source tool.** The choice is made by an A/B test on the benchmark, not by the word "official".
@@ -265,7 +272,7 @@ The graph is a code graph, not a data graph. A data source is a leaf at its edge
 
 The examples of each rule, triggers, indexes, the SQL parser and its dialects are in [Data sources: cases](#data-sources-cases).
 
-Four kinds of call give no edge, listed at the end of the same section. The graph never guesses.
+Four kinds of call give no edge, listed at the end of the same section.
 
 ## Concepts
 
@@ -347,17 +354,19 @@ flowchart LR
 
 ## Benchmark
 
-The graph is measured against each language's own tool, on tmb's own repo and on public repos at fixed commits. The scores are kept in a file in the repo. Planned ([Planned](#planned)): a runner fails when a score falls; today precision runs on every pull request, and the other scores only when the benchmark is run by hand.
+The graph is measured against each language's own tool, on tmb's own repo and on public repos at fixed commits. The measures are precision and recall, each reported on its own; there is no combined score such as F1 or F2. The scores are kept in a file in the repo. Planned ([Planned](#planned)): a runner fails when a score falls; today precision runs on every pull request, and the other scores only when the benchmark is run by hand.
 
 | Measure | Target | How it is held |
 |---|---|---|
 | Precision and recall of nodes | 100% of each node label: files, types and functions | A test per node label: the language's ground truth lists every file, type and function, and the graph must match each list one to one. What counts as a file and a type is [Node labels](#node-labels) and its cases. A node of another language found inside a string, such as SQL in a TypeScript string, is not counted: the ground truth does not read it. Planned: files and types; functions are scored today |
-| Precision | 100% | A test on every pull request: no edge the graph makes is a false positive, in the same file or across files. TypeScript and JavaScript are checked on tmb's own repo and a pinned public repo; Python on a small repo kept in the tests |
-| Recall | Close to 100% of the calls that can be proven | Scored per resolution and per language when the benchmark is run. The score may not fall, except to remove edges that were not proven. Planned ([Planned](#planned)): a runner that fails a fall; today it is checked by hand |
+| Recall of edges | The target: 100% | Scored per resolution and per language when the benchmark is run. The score may not fall. Planned ([Planned](#planned)): a runner that fails a fall; today it is checked by hand |
+| Precision of edges | Floor: 95% of all edges. Must edges: 100% | A test on every pull request, in the same file or across files. TypeScript and JavaScript are checked on tmb's own repo and a pinned public repo; Python on a small repo kept in the tests. Today every edge is a must edge, so the test holds 100% |
 | Call-site coverage | 100% | A test: in every function, resolved plus external plus unresolved call sites equal the call sites the compiler finds, and no call site marked external is one the compiler declares in the repo |
 
-- **Precision comes before recall.** A change that raises recall and adds one false positive fails.
-  - **Edge case.** A fix removes edges that were right by luck and not by proof. Recall falls, and the fall is accepted: the new score is recorded with the issue that removed them, and precision must still be 100%.
+- **Recall comes before precision, above the floor.** A change that raises recall passes while precision stays at or above 95% and its new false positives are all may edges.
+  - **Example.** A change adds 100 may edges, 90 of them right. Recall rises; precision of all edges falls from 100% to 99%. It passes.
+  - **Edge case 1.** A change adds one false positive that is a must edge. It fails, whatever it does to recall: a must edge is proven, so a wrong one is a bug.
+  - **Edge case 2.** A fix removes edges that were right by luck and not by proof. Recall falls, and the fall is accepted: the new score is recorded with the issue that removed them.
 - **Files, types and functions are each scored.** They are the skeleton every edge hangs on: a type the graph misses hides all its methods' edges, and one score for all three would let a miss in one node label hide behind the others.
   - **Example.** TypeScript on tmb: the ground truth lists 5,484 functions and the graph has all 5,484, so recall of functions is 5,484 of 5,484. Files and types get the same one-to-one test (Planned).
 - **Example.** A file has 10 call sites: 6 resolved, 3 to an external package, 1 unresolved. Recall is 6 of 7: 6 true positives, 1 false negative. Call-site coverage is 10 of 10.
@@ -672,7 +681,7 @@ flowchart LR
 
   - **Edge case 10.** Python code imports a module, and the list names the package it was installed from. The installed package's own metadata, in the Python environment type-based resolution found, says which package holds the module. With no environment, the call gives no data source node.
 
-**The graph never guesses. Four kinds of call give no edge:**
+**Four kinds of call give no edge, since nothing in the code proves the store or the access:**
 
 - A call into a store package that does not say read or write, such as `pool.query(sql)`.
 - A package that serves several stores, where the package alone does not say the kind.
@@ -755,7 +764,7 @@ The repos, the scoring rules and the judging rules of the [Benchmark](#benchmark
   - **Edge case 2.** Jedi gives no answer, or an answer that is not where the name is written. The edge is not judged, and is counted as not judged.
   - **Edge case 3.** The judge is test setup only: tmb never installs it for a user.
 - **An edge the compiler places outside the repo is a false positive.** The graph has edges only to the repo's own code, so an edge to a repo symbol for a name the compiler declares only outside the repo fails the test.
-- **When an edge is a true positive.** It names a declaration the compiler gives for that name. A false negative is no failure. An edge the compiler cannot answer for is counted and not judged.
+- **When an edge is a true positive.** It names a declaration the compiler gives for that name. A false negative lowers recall but fails no test. An edge the compiler cannot answer for is counted and not judged. Must edges and may edges are scored apart and together, so the 100% target of must edges and the 95% floor of all edges are each checked.
 - **Why name-based resolution has false negatives.** Two reasons:
   - It leaves a call unresolved when proving it needs the type of the thing it is called on ([Edges on proof](#edges-on-proof)).
   - Where a language has its own tool, name-based resolution does not grow toward it ([Name-based and type-based resolution](#name-based-and-type-based-resolution)), so the calls its rules do not yet prove stay unresolved. Those false negatives are type-based resolution's to find, not name-based resolution's bugs.
@@ -1168,6 +1177,7 @@ All are FTS5 virtual tables.
 
 | Piece | Tracked in |
 |---|---|
+| May edges, each labelled, scored apart from must edges ([Edges on proof](#edges-on-proof)) | A local issue, not on GitHub yet |
 | A type's fields are nodes, with read and write edges | trustmybot/tmb#312 |
 | A bucket and a collection are data sources ([Data sources](#data-sources)) | trustmybot/tmb#398 |
 | A runner checks every benchmark score and fails when one falls ([Benchmark detail](#benchmark-detail)) | A local issue, not on GitHub yet |
