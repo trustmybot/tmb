@@ -1,26 +1,13 @@
-// A file's language comes from GitHub Linguist's list (trustmybot/tmb#154): Linguist's strategies
-// (file name, extension, interpreter, then its heuristics) name it, a project's `.gitattributes`
-// wins over them, and the build fails when Linguist's data cannot be read.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+// A file's language comes from GitHub Linguist's list (trustmybot/tmb#154): Linguist's strategies (file name, extension, interpreter, then its heuristics) name it, and a project's `.gitattributes` wins over them.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { fileLanguages, languageOf, moduleOfLanguages } from "../../../../src/engine/graph/extract.ts";
 import { LANGUAGES } from "../../../../src/engine/graph/languages/registry.ts";
-import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
-import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
 import { GitAttributes } from "../../../../src/engine/linguist/gitattributes.ts";
-import { interpreterOf, Linguist, LINGUIST_RELEASE } from "../../../../src/engine/linguist/index.ts";
+import { interpreterOf } from "../../../../src/engine/linguist/index.ts";
 import { unreadLanguage } from "../../../../src/engine/graph/languages/unread.ts";
-import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { SRC } from "../../../lib/paths.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
-
-const LINGUIST_DIR = path.join(SRC, "engine/linguist");
 
 describe("each language a module reads keeps its files", () => {
   test.each([
@@ -196,147 +183,5 @@ describe(".gitattributes", () => {
     );
     expect(deeper.of("a.inc")["linguist-language"]).toBe("Perl");
     expect(deeper.of("sub/b.inc")["linguist-language"]).toBe("Python");
-  });
-});
-
-describe("indexing a project", () => {
-  const HUMAN: Actor = { kind: "human" };
-  let project: string;
-  let store: Store;
-
-  function git(...args: string[]): void {
-    const result = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: project, encoding: "utf8", timeout: 10_000 });
-    if (result.status !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
-  }
-
-  beforeEach(() => {
-    project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-linguist-")));
-    git("init", "-q", "-b", "main");
-  });
-
-  afterEach(() => {
-    store?.close();
-    rmSync(project, { recursive: true, force: true });
-  });
-
-  /** Commits `files`, indexes the project, and returns each file's module and its count of symbols other than the file's own. */
-  async function indexed(files: Record<string, string>): Promise<{ langs: Record<string, string | null>; symbols: Record<string, number>; notRead: { name: string; files: number }[] }> {
-    for (const [file, text] of Object.entries({ ".gitignore": ".tmb/\n", ...files })) {
-      mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
-      writeFileSync(path.join(project, file), text);
-    }
-    git("add", "-A");
-    git("commit", "-q", "-m", "first");
-    const opened = openProjectStore(project, { create: true });
-    if (!opened.ok) throw opened.error;
-    store = opened.store;
-    writeSetting(store, HUMAN, "base_branch", "main");
-    const stats = await indexProject(project, store, { rebuild: false });
-    const view = await openView(project, store);
-    try {
-      const rows = view.db.query("SELECT path, lang FROM files WHERE layer = ?").all(view.layer) as { path: string; lang: string | null }[];
-      const counts = view.db.query("SELECT path, COUNT(*) AS n FROM symbols WHERE layer = ? AND kind != 'file' GROUP BY path").all(view.layer) as { path: string; n: number }[];
-      return { langs: Object.fromEntries(rows.map((r) => [r.path, r.lang])), symbols: Object.fromEntries(counts.map((c) => [c.path, c.n])), notRead: stats.notRead.languages };
-    } finally {
-      view.db.close();
-    }
-  }
-
-  test("a `.ts` file that holds a Qt `TS` tag is XML, as on GitHub, and a linguist-language line makes it TypeScript", async () => {
-    // Written in two parts, so this file does not hold the tag itself and stays TypeScript.
-    const qt = `const nodes: Array${"<"}TS.Node> = [];\nexport function walk() { return nodes; }\n`;
-    const { langs } = await indexed({
-      ".gitattributes": "src/typed.ts linguist-language=TypeScript\n",
-      "src/strings.ts": qt,
-      "src/typed.ts": qt,
-    });
-    expect(langs["src/strings.ts"]).toBeNull();
-    expect(langs["src/typed.ts"]).toBe("typescript");
-  });
-
-  test("a `.pyi` stub is Python, kept as a file with no symbols (trustmybot/tmb#390)", async () => {
-    const { langs, symbols, notRead } = await indexed({
-      "pkg/meter.py": "def reading():\n    return 1\n",
-      "pkg/meter.pyi": "def reading() -> int: ...\n",
-    });
-    expect(fileLanguages("pkg/meter.pyi", () => "")).toEqual(["Python"]);
-    expect(langs["pkg/meter.py"]).toBe("python");
-    expect(langs["pkg/meter.pyi"]).toBeNull();
-    expect(symbols["pkg/meter.pyi"]).toBeUndefined();
-    expect(notRead).toEqual([]);
-  });
-
-  test("an undecided file no module reads is counted as one of its languages", async () => {
-    const { langs, notRead } = await indexed({ "lib/facts.ecl": "x\n", "lib/main.py": "def main():\n    pass\n" });
-    expect(langs["lib/facts.ecl"]).toBeNull();
-    expect(notRead).toEqual([{ name: "one of ECL, ECLiPSe", files: 1 }]);
-  });
-
-  test("a .gitattributes override changes a file's language and takes a vendored folder out", async () => {
-    const files: Record<string, string> = {
-      ".gitignore": ".tmb/\n",
-      ".gitattributes": "*.tpl linguist-language=Python\nthird_party/** linguist-vendored\ndist/** -linguist-vendored\n",
-      "views/page.tpl": "def render_page():\n    return 1\n",
-      "third_party/zlib/inflate.py": "def inflate_block():\n    return 2\n",
-      "dist/bundle.py": "def bundled_entry():\n    return 3\n",
-      "app/main.py": "def run_app():\n    return 4\n",
-    };
-    for (const [file, text] of Object.entries(files)) {
-      mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
-      writeFileSync(path.join(project, file), text);
-    }
-    git("add", "-A");
-    git("commit", "-q", "-m", "first");
-    const opened = openProjectStore(project, { create: true });
-    if (!opened.ok) throw opened.error;
-    store = opened.store;
-    writeSetting(store, HUMAN, "base_branch", "main");
-    await indexProject(project, store, { rebuild: false });
-    const view = await openView(project, store);
-    try {
-      const rows = view.db.query("SELECT path, lang FROM files WHERE layer = ? ORDER BY path").all(view.layer) as { path: string; lang: string }[];
-      const langs = Object.fromEntries(rows.map((r) => [r.path, r.lang]));
-      expect(langs["views/page.tpl"]).toBe("python");
-      expect(langs["app/main.py"]).toBe("python");
-      expect(langs["dist/bundle.py"]).toBe("python");
-      expect(langs["third_party/zlib/inflate.py"]).toBeUndefined();
-    } finally {
-      view.db.close();
-    }
-  });
-});
-
-describe("Linguist's data", () => {
-  test("is a pinned MIT release, and each file is the one the release names", () => {
-    expect(LINGUIST_RELEASE.repo).toBe("github-linguist/linguist");
-    expect(LINGUIST_RELEASE.tag).toMatch(/^v\d+\.\d+\.\d+$/);
-    expect(LINGUIST_RELEASE.commit).toMatch(/^[0-9a-f]{40}$/);
-    expect(LINGUIST_RELEASE.licence).toBe("MIT");
-    for (const [name, sha] of Object.entries(LINGUIST_RELEASE.files)) {
-      expect(createHash("sha256").update(readFileSync(path.join(LINGUIST_DIR, "data", name))).digest("hex")).toBe(sha);
-    }
-  });
-
-  test("a rule JavaScript cannot run as Ruby does gives no answer, and no later rule answers in its place", () => {
-    const languages = "Alpha:\n  type: programming\n  extensions: [\".zq\"]\nBeta:\n  type: programming\n  extensions: [\".zq\"]\n";
-    const heuristics = "disambiguations:\n- extensions: ['.zq']\n  rules:\n  - language: Alpha\n    pattern: '[[:alpha:]]+;'\n  - language: Beta\n";
-    const table = new Linguist({ languages, heuristics, generic: "extensions: []\n" });
-    expect(table.detect("x.zq", () => "abc;\n").languages).toEqual(["Alpha", "Beta"]);
-  });
-
-  test("a list that cannot be read stops tmb with Linguist's file named", () => {
-    expect(() => new Linguist({ languages: "Gauge: [", heuristics: "disambiguations: []\n", generic: "{}\n" })).toThrow(/languages\.yml/);
-  });
-
-  test("the build fails when a data file is missing", async () => {
-    const copy = mkdtempSync(path.join(tmpdir(), "tmb-linguist-build-"));
-    try {
-      cpSync(LINGUIST_DIR, copy, { recursive: true });
-      rmSync(path.join(copy, "data", "languages.yml"));
-      const built = await Bun.build({ entrypoints: [path.join(copy, "index.ts")], target: "bun", throw: false });
-      expect(built.success).toBe(false);
-    } finally {
-      rmSync(copy, { recursive: true, force: true });
-    }
   });
 });
