@@ -335,9 +335,9 @@ function answerCalls(
     };
 
     /**
-     * The node a declaration in the repo is, by "Kinds of symbol": a class or a function at the top
-     * of its file, a method of such a class, or file-level data. A function or a class inside
-     * another has no node yet (trustmybot/tmb#141). Matched by place, so an `@overload` stub
+     * The node a declaration in the repo is, by "Kinds of symbol": a class or a function wherever it
+     * is declared, at the top of its file, in a class or in another function, or file-level data.
+     * Matched by place, so an `@overload` stub
      * matches the node of its stubs when no definition follows them, and else none, since the
      * definition that runs is the node: of its name, in its file, its lines overlapping the node's; of
      * several, the one that starts where the declaration or its name does, when only one does.
@@ -355,12 +355,6 @@ function answerCalls(
       const owner = name.parent;
       let declared: ParseNode;
       if (owner !== undefined && (owner.nodeType === NODE.Function || owner.nodeType === NODE.Class) && owner.d.name === name) {
-        const around = owner.parent;
-        let scope: ParseNode | undefined;
-        for (scope = around; scope !== undefined; scope = scope.parent) if (scope.nodeType === NODE.Function || scope.nodeType === NODE.Class || scope.nodeType === NODE.Lambda) break;
-        const top = scope === undefined;
-        const methodOfTopClass = scope !== undefined && owner.nodeType === NODE.Function && scope.nodeType === NODE.Class && fileLevel(scope);
-        if (!top && !methodOfTopClass) return [];
         declared = owner;
       } else if (fileLevel(name)) {
         declared = name;

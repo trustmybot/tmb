@@ -79,7 +79,8 @@ const PY_RECEIVERS_OF_CLASS = new Set(['self', 'cls']);
 /** The longest a call's text is kept as its name when its callee is no name. */
 const CALLEE_TEXT_MAX = 80;
 
-type PyPlace = 'module' | 'class' | 'nested';
+/** What code is written directly in: the module, a class body, or a function's or a lambda's body. */
+type PyPlace = 'module' | 'class' | 'function';
 
 // Python's own scopes, each with names of its own: a function, a lambda and a comprehension.
 // A class body is none for the functions inside it.
@@ -126,10 +127,18 @@ function pyImports(root: Node, out: Collector, moduleSymbol: number): { aliases:
 
 /**
  * How a scope binds a name: an import of `name` from `module`, a module itself (`import a.b as m`
- * binds `m` to `a.b`; `import a.b` binds `a` to `a`), a function defined there, an `@overload`
- * stub, or any other value. A function's and a stub's line is where its first decorator is.
+ * binds `m` to `a.b`; `import a.b` binds `a` to `a`), a function or a class defined there, an
+ * `@overload` stub, a `global` declaration, which leaves the name to the module, or any other value.
+ * A function's, a class's and a stub's line is where its first decorator is.
  */
-type PyBinding = { kind: 'import'; name: string; module: string } | { kind: 'module'; module: string } | { kind: 'function'; line: number } | { kind: 'stub'; line: number } | { kind: 'value' };
+type PyBinding =
+  | { kind: 'import'; name: string; module: string }
+  | { kind: 'module'; module: string }
+  | { kind: 'function'; line: number }
+  | { kind: 'class'; line: number }
+  | { kind: 'stub'; line: number }
+  | { kind: 'global' }
+  | { kind: 'value' };
 
 // The decorator that marks a definition as an overload stub (The Python Standard Library,
 // `typing.overload`): `overload` of `typing`, or of `typing_extensions`, which re-exports it.
@@ -164,9 +173,10 @@ function paramName(p: Node): string | null {
 
 // Every name a scope binds, and how (trustmybot/tmb#246): its parameters, and in its body each
 // assignment, loop, `with … as`, `except … as`, `:=`, import, and function or class defined
-// there. Scopes inside it are not entered. A name declared `global` or `nonlocal` is not its
-// own. A name bound more than once is a value, unless each time by the same import: no one
-// place proves it. `isStub` says which definitions are `@overload` stubs; with none given, none is.
+// there. Scopes inside it are not entered. A name declared `nonlocal` is not its own; one declared
+// `global` is the module's, whatever the scope binds it to. A name bound more than once is a value,
+// unless each time by the same import: no one place proves it. `isStub` says which definitions are
+// `@overload` stubs; with none given, none is.
 function pyScopeBindings(scope: Node, isStub: (definition: Node) => boolean = () => false): Map<string, PyBinding> {
   const found = new Map<string, PyBinding[]>();
   const add = (name: string, b: PyBinding): void => {
@@ -175,6 +185,7 @@ function pyScopeBindings(scope: Node, isStub: (definition: Node) => boolean = ()
     else found.set(name, [b]);
   };
   const notOwn = new Set<string>();
+  const globals = new Set<string>();
   const params = scope.childForFieldName('parameters');
   for (const p of params ? named(params) : []) {
     const n = paramName(p);
@@ -187,7 +198,7 @@ function pyScopeBindings(scope: Node, isStub: (definition: Node) => boolean = ()
         case 'class_definition': {
           const n = c.childForFieldName('name')?.text;
           const line = (c.parent?.type === 'decorated_definition' ? c.parent : c).startPosition.row + 1;
-          if (n) add(n, c.type !== 'function_definition' ? { kind: 'value' } : { kind: isStub(c) ? 'stub' : 'function', line });
+          if (n) add(n, c.type !== 'function_definition' ? { kind: 'class', line } : { kind: isStub(c) ? 'stub' : 'function', line });
           continue;
         }
         case 'lambda':
@@ -213,7 +224,7 @@ function pyScopeBindings(scope: Node, isStub: (definition: Node) => boolean = ()
         }
         case 'global_statement':
         case 'nonlocal_statement':
-          for (const n of named(c)) if (n.type === 'identifier') notOwn.add(n.text);
+          for (const n of named(c)) if (n.type === 'identifier') (c.type === 'global_statement' ? globals : notOwn).add(n.text);
           continue;
         case 'import_statement':
           for (const n of c.childrenForFieldName('name')) {
@@ -254,8 +265,9 @@ function pyScopeBindings(scope: Node, isStub: (definition: Node) => boolean = ()
     }
   }
   const bindings = new Map<string, PyBinding>();
+  for (const name of globals) bindings.set(name, { kind: 'global' });
   for (const [name, all] of found) {
-    if (notOwn.has(name)) continue;
+    if (notOwn.has(name) || globals.has(name)) continue;
     // An `@overload` stub binds its name to a stand-in that the definition after it replaces: the
     // stubs are one function with it. Stubs with no other binding are one function together, the
     // first stub's.
@@ -315,13 +327,14 @@ function pyExports(root: Node, out: Collector): void {
 
 // A class's bases by the names the module gives them, which the resolver looks up as the module
 // binds them (trustmybot/tmb#287); '' for one that is no plain name, such as `mod.Base` or
-// `Generic[T]`. A keyword such as `metaclass=` is no base, nor is `object`.
-function pyBases(superclasses: Node | null): string[] {
+// `Generic[T]`, or a name `isLocal` says a function around the class binds. A keyword such as
+// `metaclass=` is no base, nor is `object`.
+function pyBases(superclasses: Node | null, isLocal: (base: Node) => boolean): string[] {
   const bases: string[] = [];
   for (const c of superclasses ? named(superclasses) : []) {
     if (c.type === 'keyword_argument' || c.type === 'comment') continue;
     if (c.type === 'identifier') {
-      if (c.text !== 'object') bases.push(c.text);
+      if (c.text !== 'object') bases.push(isLocal(c) ? '' : c.text);
     } else bases.push('');
   }
   return bases;
@@ -428,20 +441,36 @@ const nearestClass = (node: Node): Node | null => {
   return a;
 };
 
+const nearestFunction = (node: Node): Node | null => {
+  let a = node.parent;
+  while (a && a.type !== 'function_definition' && a.type !== 'lambda') a = a.parent;
+  return a;
+};
+
+/** A lambda's name: the call it is passed to, by keyword or not, else its line. */
+function lambdaLabel(lambda: Node): string {
+  const arg = lambda.parent?.type === 'keyword_argument' ? lambda.parent : lambda;
+  const args = arg.parent;
+  const fn = args?.type === 'argument_list' && args.parent?.type === 'call' ? args.parent.childForFieldName('function') : null;
+  const name = fn?.type === 'identifier' ? fn.text : fn?.type === 'attribute' ? fn.childForFieldName('attribute')?.text : undefined;
+  return name ? `callback of \`${name}\`` : `function at line ${lambda.startPosition.row + 1}`;
+}
+
 // The names a class binds to anything but a method (trustmybot/tmb#287), each of which hides a
 // parent's method of that name: a name its body binds other than by a `def` alone, an annotation
 // with no value included (PEP 526), and a name its own methods assign on `self` or `cls` that its
 // body does not bind.
 function pyFields(cls: Node, bindings: ReadonlyMap<string, PyBinding>): string[] {
   const fields = new Set<string>();
-  for (const [n, b] of bindings) if (b.kind !== 'function') fields.add(n);
+  const own = new Map([...bindings].filter(([, b]) => b.kind !== 'global'));
+  for (const [n, b] of own) if (b.kind !== 'function') fields.add(n);
   const body = cls.childForFieldName('body');
   for (const a of body ? body.descendantsOfType(['assignment', 'augmented_assignment']) : []) {
     if (!a || nearestClass(a)?.id !== cls.id) continue;
     for (const t of attributeTargets(a.childForFieldName('left'))) {
       const object = t.childForFieldName('object');
       const attr = t.childForFieldName('attribute')?.text;
-      if (object?.type === 'identifier' && PY_RECEIVERS_OF_CLASS.has(object.text) && attr && !bindings.has(attr)) fields.add(attr);
+      if (object?.type === 'identifier' && PY_RECEIVERS_OF_CLASS.has(object.text) && attr && !own.has(attr)) fields.add(attr);
     }
   }
   return [...fields].sort();
@@ -631,7 +660,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
           else if (c.type !== 'function_definition' && c.type !== 'class_definition' && !PY_SCOPES.has(c.type)) walk(c);
         }
       };
-      const body = scope.type === 'class_definition' ? scope.childForFieldName('body') : scope;
+      const body = scope.type === 'module' ? scope : scope.childForFieldName('body');
       if (body) walk(body);
       for (const list of byName.values()) {
         let runs = list.length - 1;
@@ -645,9 +674,10 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
   };
   const stubNodes = new Map<number, number>();
   // How the scopes around a node bind a name, the innermost first (trustmybot/tmb#246); undefined
-  // when none does, so the module's own names and imports answer for it. A class body's names
-  // hold for the statements directly in it, and not inside the functions, lambdas and
-  // comprehensions there, since a class body is no scope around them (trustmybot/tmb#287).
+  // when none does, or a scope declares it `global`, so the module's own names and imports answer
+  // for it. A class body's names hold for the statements directly in it, and not inside the
+  // functions, lambdas and comprehensions there, since a class body is no scope around them
+  // (trustmybot/tmb#287).
   const localBinding = (node: Node, name: string): PyBinding | undefined => scopedBinding(bindingsOf, node, name);
   function scopedBinding(of: (scope: Node) => Map<string, PyBinding>, node: Node, name: string): PyBinding | undefined {
     let crossed = false;
@@ -659,6 +689,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
       if (evaluatedOutside(a, child, grandchild)) continue;
       if (classScope && crossed) continue;
       const b = of(a).get(name);
+      if (b?.kind === 'global') return undefined;
       if (b) return b;
       if (!classScope) crossed = true;
     }
@@ -693,7 +724,8 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
   };
   const exportedName = (name: string): number => (name.startsWith('_') ? 0 : 1);
   // A definition's node; `last`, for stubs that are one node together, is where the node ends.
-  const definition = (node: Node, kind: SymbolKind, qualifiedName: string, exported: number, parent: number, last: Node = node): number => {
+  // `reach` limits where its name is seen: 'nested' only in the function around it, 'member' nowhere by itself.
+  const definition = (node: Node, kind: SymbolKind, qualifiedName: string, exported: number, parent: number, last: Node = node, reach?: 'nested' | 'member'): number => {
     const anchor = node.parent?.type === 'decorated_definition' ? node.parent : node;
     const anchorOf = (n: Node): Node => (n.parent?.type === 'decorated_definition' ? n.parent : n);
     // Each definition is its own symbol, so two of one name in a module stay two (trustmybot/tmb#287).
@@ -708,6 +740,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
         body_hash: last === node ? normalizedHash(anchor) : md5(src.slice(anchor.startIndex, anchorOf(last).endIndex)),
         exported,
         parent,
+        ...(reach ? { reach } : {}),
       },
       `def\u0000${anchor.startIndex}`,
     );
@@ -728,43 +761,60 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
     });
   };
 
-  const visit = (node: Node, scope: number, cls: string | null, place: PyPlace): void => {
-    let inner = scope;
-    let innerCls = cls;
-    let innerPlace = place;
+  // A class's bases and their references, looked up where the class is written: a base a function
+  // or a class body around it binds is no name of the module, so it stays '' among the bases.
+  const classBases = (node: Node, cls: number): void => {
+    const superclasses = node.childForFieldName('superclasses');
+    for (const base of superclasses ? named(superclasses).filter((c) => c.type === 'identifier') : []) {
+      const line = base.startPosition.row + 1;
+      const b = localBinding(base, base.text);
+      if (b === undefined) moduleReference(cls, 'instantiates', base.text, line, undefined, base.startIndex);
+      else if (b.kind === 'import') out.edge(cls, 'instantiates', b.name, line, b.module, 'import', undefined, undefined, base.startIndex);
+      else out.edge(cls, 'instantiates', base.text, line, null, 'value', undefined, undefined, base.startIndex);
+    }
+    const bases = pyBases(superclasses, (base) => localBinding(base, base.text) !== undefined);
+    if (bases.length > 0) out.symbols[cls]!.bases = bases;
+  };
+
+  // Where the walk is: `scope` is the node a call here belongs to, `container` what holds a node made
+  // here, and `owner` the nearest named node, which lookups name for a lambda. `place` is what the
+  // code is written directly in, and `holder` the qualified name of the class whose body it is.
+  // `cls` is the class a call on `self` or `cls` looks in. `inFunction` is set inside any def or
+  // lambda: a def or a class declared there is named only there.
+  type Around = { scope: number; container: number; owner: number; place: PyPlace; holder: string | null; cls: string | null; inFunction: boolean };
+
+  const visit = (node: Node, at: Around): void => {
+    let next = at;
     const t = node.type;
     if (t === 'import_statement' || t === 'import_from_statement' || t === 'future_import_statement') return;
     if (t === 'class_definition') {
       const n = node.childForFieldName('name')?.text;
-      innerPlace = 'nested';
-      innerCls = null;
-      if (n && place === 'module') {
-        inner = definition(node, SYMBOL_KINDS.type, n, exportedName(n), scope);
-        out.symbols[inner]!.makesObjects = 1;
-        innerCls = n;
-        innerPlace = 'class';
-        const superclasses = node.childForFieldName('superclasses');
-        for (const base of superclasses ? named(superclasses).filter((c) => c.type === 'identifier') : []) {
-          moduleReference(inner, 'instantiates', base.text, base.startPosition.row + 1, undefined, base.startIndex);
-        }
-        const bases = pyBases(superclasses);
-        if (bases.length > 0) out.symbols[inner]!.bases = bases;
+      next = { ...at, place: 'class', holder: null, cls: null };
+      // A class in a class body is named through that class, as Python's `__qualname__` names it.
+      const qualified = n === undefined ? undefined : at.place === 'class' ? (at.holder === null ? undefined : `${at.holder}.${n}`) : n;
+      if (qualified !== undefined) {
+        const top = at.place === 'module';
+        const id = definition(node, SYMBOL_KINDS.type, qualified, top ? exportedName(n!) : 0, at.container, node, at.inFunction ? 'nested' : undefined);
+        out.symbols[id]!.makesObjects = 1;
+        classBases(node, id);
         const fields = pyFields(node, bindingsOf(node));
-        if (fields.length > 0) out.symbols[inner]!.fields = fields;
-        // Each field is held by its class and named through it. It is no scope: a call in the class
-        // body stays the class's ("Who owns a call").
-        for (const f of pyFieldNodes(node)) {
+        if (fields.length > 0) out.symbols[id]!.fields = fields;
+        // A class declared in a function is named only there, so no call on `self` is looked up by its name.
+        next = { scope: id, container: id, owner: id, place: 'class', holder: qualified, cls: at.inFunction ? null : qualified, inFunction: at.inFunction };
+        // Each field of a class of the file's top is held by its class and named through it. It is
+        // no scope: a call in the class body stays the class's ("Who owns a call").
+        for (const f of top ? pyFieldNodes(node) : []) {
           out.symbol(
             {
               kind: SYMBOL_KINDS.field,
-              qualified_name: `${n}.${f.name}`,
+              qualified_name: `${qualified}.${f.name}`,
               signature: clip(oneLine(f.statement.text.slice(0, DATA_SIGNATURE_TEXT)), SIGNATURE_MAX),
               doc: docOf(f.statement),
               start_line: f.statement.startPosition.row + 1,
               end_line: f.statement.endPosition.row + 1,
               body_hash: normalizedHash(f.statement),
               exported: 0,
-              parent: inner,
+              parent: id,
             },
             `field\u0000${node.startIndex}\u0000${f.name}`,
           );
@@ -772,26 +822,56 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
       }
     } else if (t === 'function_definition') {
       const n = node.childForFieldName('name')?.text;
-      innerPlace = 'nested';
+      next = { ...at, place: 'function', holder: null, inFunction: true };
       // An `@overload` stub is no node: the one definition that runs is. Stubs that no definition
       // follows are one node together (CODE_GRAPH.md, "Overload stubs are one function").
-      const runs = (kind: SymbolKind, qualifiedName: string, exported: number, around: Node): number => {
-        if (!isStub(node)) return definition(node, kind, qualifiedName, exported, scope);
+      const runs = (kind: SymbolKind, qualifiedName: string, exported: number, around: Node, reach?: 'nested' | 'member'): number | null => {
+        if (!isStub(node)) return definition(node, kind, qualifiedName, exported, at.container, node, reach);
         const group = unfollowed(node, around);
-        if (group === undefined) return scope;
+        if (group === undefined) return null;
         let id = stubNodes.get(group[0]!.id);
-        if (id === undefined) stubNodes.set(group[0]!.id, (id = definition(group[0]!, kind, qualifiedName, exported, scope, group[group.length - 1])));
+        if (id === undefined) stubNodes.set(group[0]!.id, (id = definition(group[0]!, kind, qualifiedName, exported, at.container, group[group.length - 1], reach)));
         return id;
       };
-      const around = place === 'class' ? nearestClass(node) : null;
-      if (n && place === 'module') inner = runs('function', n, exportedName(n), root);
-      else if (n && place === 'class' && cls && around) inner = runs('method', `${cls}.${n}`, 0, around);
+      let id: number | null = null;
+      if (n !== undefined && at.place === 'module') id = runs('function', n, exportedName(n), root);
+      else if (n !== undefined && at.place === 'class' && at.holder !== null) {
+        // A method of a class declared in a function is a member no name reaches from outside it.
+        const around = nearestClass(node);
+        if (around) id = runs('method', `${at.holder}.${n}`, 0, around, at.inFunction ? 'member' : undefined);
+      } else if (n !== undefined && at.place === 'function') {
+        // A def in a function is named only there: its bare name reaches only the function around it.
+        const around = nearestFunction(node);
+        if (around) id = runs('function', n, 0, around, 'nested');
+      }
+      if (id !== null) next = { ...next, scope: id, container: id, owner: id };
+    } else if (t === 'lambda') {
+      // A lambda is a function with no name, owned by the nearest named node (CODE_GRAPH.md, "Every function").
+      const id = out.symbol(
+        {
+          kind: 'function',
+          qualified_name: lambdaLabel(node),
+          signature: signatureOf(node, src),
+          doc: '',
+          start_line: node.startPosition.row + 1,
+          end_line: node.endPosition.row + 1,
+          body_hash: normalizedHash(node),
+          exported: 0,
+          parent: at.container,
+          unnamed: 1,
+          owner: at.owner,
+        },
+        `lambda\u0000${node.startIndex}`,
+      );
+      next = { ...at, scope: id, container: id, place: 'function', holder: null, inFunction: true };
     } else if (t === 'expression_statement' && node.parent?.type === 'module') {
       const assignment = node.namedChildren[0];
       const hasValue = assignment?.type === 'assignment' && assignment.childForFieldName('right') !== null;
       const left = hasValue ? assignment.childForFieldName('left') : null;
-      if (left?.type === 'identifier') inner = fileData(left.text, node);
-      else if (left) {
+      if (left?.type === 'identifier') {
+        const id = fileData(left.text, node);
+        next = { ...at, scope: id, owner: id };
+      } else if (left) {
         // Each name a module-level target list binds, `a, b = …` or `(a, [b, *c]) = …`, is file-level
         // data (trustmybot/tmb#322), and its lines are the whole statement, shared by every name it
         // binds. No one of those names owns the calls of the value: the module does.
@@ -799,7 +879,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
         targetNames(left, names);
         for (const name of new Set(names)) fileData(name, node);
       }
-    } else if ((t === 'for_statement' || t === 'with_statement') && place === 'module') {
+    } else if ((t === 'for_statement' || t === 'with_statement') && at.place === 'module') {
       // A `for` or `with` outside any function or class binds module names, seen by the whole file
       // wherever it is written (CODE_GRAPH.md, "Kinds of symbol: cases"; trustmybot/tmb#341). Each
       // name its target binds is file-level data spanning the header, up to the `:` before the body;
@@ -810,17 +890,21 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
       const header = node.childForFieldName('body')?.previousSibling ?? node;
       for (const name of new Set(names)) fileData(name, node, header);
     } else if (t === 'call') {
+      const scope = at.scope;
+      const cls = at.cls;
       const fn = node.childForFieldName('function');
       const line = node.startPosition.row + 1;
       // Its position: where the name it calls is written, else where the call starts.
-      const at = (n: Node) => ({ pos: n.startIndex });
+      const pos = (n: Node) => ({ pos: n.startIndex });
       let written = false;
       if (fn?.type === 'identifier') {
         const b = localBinding(fn, fn.text);
-        if (b === undefined) moduleReference(scope, isClass(fn.text) ? 'instantiates' : 'calls', fn.text, line, { ...outside(fn, fn.text), ...at(fn) });
-        else if (b.kind === 'import') out.edge(scope, /^[A-Z]/.test(b.name) ? 'instantiates' : 'calls', b.name, line, b.module, 'import', undefined, { ...importMark(b.module), ...at(fn) });
-        else if (b.kind === 'function') out.edge(scope, 'calls', fn.text, line, String(b.line), b.kind, undefined, at(fn));
-        else out.edge(scope, 'calls', fn.text, line, null, 'value', undefined, at(fn));
+        if (b === undefined) moduleReference(scope, isClass(fn.text) ? 'instantiates' : 'calls', fn.text, line, { ...outside(fn, fn.text), ...pos(fn) });
+        else if (b.kind === 'import') out.edge(scope, /^[A-Z]/.test(b.name) ? 'instantiates' : 'calls', b.name, line, b.module, 'import', undefined, { ...importMark(b.module), ...pos(fn) });
+        else if (b.kind === 'function') out.edge(scope, 'calls', fn.text, line, String(b.line), 'function', undefined, pos(fn));
+        // A class declared in a function or a class body around the call: the one class it may construct.
+        else if (b.kind === 'class') out.edge(scope, 'instantiates', fn.text, line, String(b.line), 'function', undefined, pos(fn));
+        else out.edge(scope, 'calls', fn.text, line, null, 'value', undefined, pos(fn));
         written = true;
       } else if (fn?.type === 'attribute') {
         const attribute = fn.childForFieldName('attribute');
@@ -830,7 +914,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
           const ofClass = object.type === 'identifier' && PY_RECEIVERS_OF_CLASS.has(object.text) && cls;
           // A receiver bound in the function around the call is no class or module the file names.
           const local = !ofClass && object.type === 'identifier' && localBinding(object, object.text) !== undefined;
-          const mark = { ...(!ofClass && !local && object.type === 'identifier' ? outside(object, object.text, callee) : {}), ...at(attribute) };
+          const mark = { ...(!ofClass && !local && object.type === 'identifier' ? outside(object, object.text, callee) : {}), ...pos(attribute) };
           if (ofClass) out.edge(scope, 'calls', callee, line, cls, 'self', undefined, mark);
           // The receiver by the name the module binds it: the resolver follows an import under a new name to its file.
           else out.edge(scope, 'calls', callee, line, memberHint(object.text), local ? 'value' : undefined, undefined, mark);
@@ -839,16 +923,18 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
       }
       // A call whose callee is no name, such as `f()()` or `handlers[k]()`, is a call all the same:
       // it is named by its callee's text and is not known.
-      if (!written) out.edge(scope, 'calls', clip(oneLine((fn ?? node).text), CALLEE_TEXT_MAX), line, null, undefined, undefined, at(node));
+      if (!written) out.edge(scope, 'calls', clip(oneLine((fn ?? node).text), CALLEE_TEXT_MAX), line, null, undefined, undefined, pos(node));
     }
     if ((t === 'string' || joinsStrings(node)) && !joinsStrings(node.parent)) {
       // SQL in a string, read whole across what joins it.
       const text = stringValue(node);
-      if (text !== null) sqlInCode(text, inner, node.startPosition.row + 1, node.endPosition.row + 1, out);
+      if (text !== null) sqlInCode(text, next.scope, node.startPosition.row + 1, node.endPosition.row + 1, out);
     }
-    for (const c of named(node)) visit(c, inner, innerCls, innerPlace);
+    // A def's parameters and return annotation, a lambda's parameters and a class's bases are
+    // evaluated where the definition is written: their calls belong to the code around it.
+    for (const c of named(node)) visit(c, evaluatedOutside(node, c, null) && node.type !== 'list_comprehension' ? at : next);
   };
-  visit(root, moduleSymbol, null, 'module');
+  visit(root, { scope: moduleSymbol, container: moduleSymbol, owner: moduleSymbol, place: 'module', holder: null, cls: null, inFunction: false });
 }
 
 export const python: LanguageModule = {
