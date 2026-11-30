@@ -95,6 +95,12 @@ describe("skill_eval", () => {
     expect(evaluator.started[0]).toMatchObject({ runs: 5, model: "sonnet" });
   });
 
+  test("describes model as the model that runs the cases, not one that judges them", () => {
+    const model = (OPERATIONS.skill_eval.inputSchema.properties as Record<string, { description: string }>).model!;
+    expect(model.description).toMatch(/model that runs every case/);
+    expect(model.description).not.toMatch(/judge/);
+  });
+
   test("takes a quoted description holding a colon and a | block description", async () => {
     writeSkill(["---", "name: my-skill", 'description: "Writes code: tests first."', "---"]);
     expect(await evaluate(fakeEvaluator(), { skill_dir: SKILL })).toMatchObject({ run_id: "run-1" });

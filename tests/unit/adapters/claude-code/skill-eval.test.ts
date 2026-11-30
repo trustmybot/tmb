@@ -18,7 +18,7 @@ let root: string;
 let project: string;
 let skillDir: string;
 let fakeTmb: string;
-const savedEnv = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, FAKE_MODE: process.env.FAKE_MODE, FAKE_RELEASE: process.env.FAKE_RELEASE, TMB_UNATTENDED: process.env.TMB_UNATTENDED };
+const savedEnv = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, FAKE_MODE: process.env.FAKE_MODE, FAKE_RELEASE: process.env.FAKE_RELEASE, TMB_UNATTENDED: process.env.TMB_UNATTENDED, CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR };
 
 function run(command: string, args: string[], cwd: string): string {
   const result = spawnSync(command, args, { cwd, encoding: "utf8", timeout: 20_000 });
@@ -52,6 +52,7 @@ const FAKE_CLAUDE = `#!/usr/bin/env bash
 json=""; prev=""
 for arg in "$@"; do [ "$prev" = "--json" ] && json="$arg"; prev="$arg"; done
 printf '%s\\n' "$@" > "$json.args"
+printf '%s\\n' "TMB_UNATTENDED=\${TMB_UNATTENDED-unset}" "CLAUDE_PROJECT_DIR=\${CLAUDE_PROJECT_DIR-unset}" > "$json.env"
 plugin="$3"
 case "\${FAKE_MODE:-ok}" in
   fail) echo "eval: the plugin failed to load" >&2; exit 3 ;;
@@ -185,6 +186,33 @@ describe("start", () => {
       expect(Bun.YAML.parse(promptB.split("---")[1]!)).toEqual({ allowed_tools: ["Read", PLUGIN_TOOL("issue_get")] });
       const args = argsOf(runId, arm);
       expect(args[args.indexOf("--allow-tools") + 1]).toBe([PLUGIN_TOOL("issue_get"), PLUGIN_TOOL("issue_list"), PLUGIN_TOOL("task_list")].join(","));
+    }
+  });
+
+  test("starts the eval without the server's TMB_UNATTENDED or CLAUDE_PROJECT_DIR", async () => {
+    process.env.TMB_UNATTENDED = "1";
+    process.env.CLAUDE_PROJECT_DIR = project;
+    const { runId } = await evaluator.start({ projectDir: project, skillDir });
+    await settled(runId);
+    for (const arm of ["with-skill", "without-skill"]) {
+      const env = readFileSync(path.join(runId, `${arm}.json.env`), "utf8").trimEnd().split("\n");
+      expect(env).toEqual(["TMB_UNATTENDED=unset", "CLAUDE_PROJECT_DIR=unset"]);
+    }
+    // The server's own environment is left as it was.
+    expect(process.env.TMB_UNATTENDED).toBe("1");
+  });
+
+  test("loads the skill without its evals/, while the eval still gets every case", async () => {
+    const { runId } = await evaluator.start({ projectDir: project, skillDir });
+    await settled(runId);
+    const skill = path.join(plugin(runId, "with-skill"), "skills", "demo");
+    expect(existsSync(path.join(skill, "SKILL.md"))).toBe(true);
+    expect(existsSync(path.join(skill, "evals"))).toBe(false);
+    for (const arm of ["with-skill", "without-skill"]) {
+      expect(argsOf(runId, arm)[2]).toBe(plugin(runId, arm));
+      for (const name of ["case-a", "case-b"]) {
+        for (const file of ["prompt.md", "case.yaml"]) expect(existsSync(path.join(plugin(runId, arm), "evals", name, file))).toBe(true);
+      }
     }
   });
 

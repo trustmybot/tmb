@@ -152,7 +152,9 @@ function buildPlugin(dir: string, skillDir: string, withSkill: boolean, server: 
   const resultsFrom = path.join(evalsFrom, "results");
   const evalsTo = path.join(dir, SKILL_EVAL.evalsDir);
   cpSync(evalsFrom, evalsTo, { recursive: true, filter: (source) => source !== resultsFrom });
-  if (withSkill) cpSync(skillDir, path.join(dir, SKILL_EVAL.pluginSkillsDir, path.basename(skillDir)), { recursive: true, filter: (source) => source !== resultsFrom });
+  // The skill goes in without its evals/, so a with-skill run cannot read its own graders and
+  // expected outcomes; the eval reads the cases from the plugin's own evals/ above.
+  if (withSkill) cpSync(skillDir, path.join(dir, SKILL_EVAL.pluginSkillsDir, path.basename(skillDir)), { recursive: true, filter: (source) => source !== evalsFrom });
   const tools = new Set<string>();
   for (const caseDir of caseFolders(evalsTo)) {
     for (const tool of translatePrompt(path.join(caseDir, SKILL_EVAL.casePrompt))) tools.add(tool);
@@ -170,6 +172,17 @@ const armFiles = (runDir: string, arm: string) => ({
   exit: path.join(runDir, `${arm}.exit`),
 });
 
+/** The variables of tmb's own session that the eval and its cases must not inherit: unattended
+ * mode is the onboard line's alone, and each case's project is its scaffold's copy, not this one. */
+const NOT_INHERITED = [UNATTENDED_VARIABLE, "CLAUDE_PROJECT_DIR"] as const;
+
+/** The server's environment without the variables the eval must not inherit. */
+function evalEnvironment(extra: Record<string, string>): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, ...extra };
+  for (const name of NOT_INHERITED) delete env[name];
+  return env;
+}
+
 /** Starts `claude plugin eval` on one arm's plugin, detached, writing its exit status to a file once it ends. */
 function startArm(runDir: string, arm: string, plugin: string, tools: readonly string[], request: SkillEvalStart): void {
   const files = armFiles(runDir, arm);
@@ -184,7 +197,7 @@ function startArm(runDir: string, arm: string, plugin: string, tools: readonly s
       cwd: runDir,
       detached: true,
       stdio: ["ignore", log, log],
-      env: { ...process.env, TMB_OUT: files.stdout, TMB_ERR: files.stderr, TMB_EXIT: files.exit },
+      env: evalEnvironment({ TMB_OUT: files.stdout, TMB_ERR: files.stderr, TMB_EXIT: files.exit }),
     });
     child.unref();
   } finally {
