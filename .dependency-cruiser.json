@@ -3,13 +3,10 @@
   "forbidden": [
     {
       "name": "no-circular",
-      "comment": "No import cycles in src/, dynamic imports included: imports point one way. Named exception, cycles not yet broken, their own later task: tools/handlers: features.ts <-> pull-request-state.ts.",
+      "comment": "No import cycles in src/, dynamic imports included: imports point one way.",
       "severity": "error",
       "from": {
-        "path": "^src/",
-        "pathNot": [
-          "^src/engine/tools/handlers/(features|pull-request-state)\\.ts$"
-        ]
+        "path": "^src/"
       },
       "to": {
         "circular": true

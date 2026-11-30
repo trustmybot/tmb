@@ -2,7 +2,7 @@
 // as the groups to review in, its reviews and waivers, and whether one covers the tip.
 import { runGit } from "../../platform/index.ts";
 import type { Feature, Store } from "../../record/index.ts";
-import { featureDir, featureTip, knownBase } from "./features.ts";
+import { featureDir, featureTip, knownBase } from "./feature-branches.ts";
 import { isAncestor } from "./fold.ts";
 import { type FeatureBrief, type ReviewGroup, summaryOf } from "./review-inputs.ts";
 import { allWaivers, coverageAt } from "./review-coverage.ts";

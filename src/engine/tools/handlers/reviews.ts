@@ -9,7 +9,7 @@ import { endHostReviewerRun, ensureHostReviewerRun, FINISHED, isReviewerHost, op
 import type { Actor, Feature, Store } from "../../record/index.ts";
 import { CLOSED_UNMERGED, endReadyLine, localMergeCommand, OPEN, type OperationContext, PR_OPEN, READY } from "./common.ts";
 import { HandlerError } from "../errors.ts";
-import { featureDir, featureTip } from "./features.ts";
+import { featureDir, featureTip } from "./feature-branches.ts";
 import { hasOrigin, pushFeature } from "./fold.ts";
 import { markRequiredOn, markReviewed, trySendPendingMarks, waivedLine } from "./marks.ts";
 import { featureBriefOf, reviewLine } from "./review-brief.ts";

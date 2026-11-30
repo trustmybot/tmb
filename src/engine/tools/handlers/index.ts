@@ -4,6 +4,7 @@ import { runningName } from "../../platform/index.ts";
 import { type Action, requirePermission } from "../../gates/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import * as feature from "./features.ts";
+import * as featureInputs from "./feature-inputs.ts";
 import * as feedback from "./feedback.ts";
 import * as graph from "./graph.ts";
 import * as graphAreas from "./graph-areas.ts";
@@ -88,28 +89,28 @@ const DEFINITIONS = {
     action: "feature.start",
     description:
       "Start a feature branch for a milestone's work, before its first task: tmb cuts it from the base branch's latest commit, fetched from origin first unless the local base branch is ahead of it, checking it out nowhere, and records it. Every task is cut from a feature branch and folds back into it when it closes. For the planner.",
-    inputSchema: feature.featureStartSchema,
+    inputSchema: featureInputs.featureStartSchema,
     run: feature.featureStart,
   },
   feature_update: {
     action: "feature.update",
     description:
       "Bring the base branch into a feature branch: tmb fetches the base from origin (the local one when it is ahead or there is no origin), merges it into the branch with a merge commit, never a rebase, and pushes the branch as a backup. Call it before you start the reviewer on the branch, and earlier whenever the base moved. A conflict changes nothing and names the files: settle it in a task on the branch, or raise it to the Human. For the planner.",
-    inputSchema: feature.featureUpdateSchema,
+    inputSchema: featureInputs.featureUpdateSchema,
     run: feature.featureUpdate,
   },
   feature_drop: {
     action: "feature.drop",
     description:
       "End a feature branch without a merge tmb saw, with the reason: one nobody will merge, or one whose work reached the base branch in a way tmb cannot tell (say where it went). An open, closed or ready branch is dropped; one whose pull request is open is refused, since GitHub could still merge it: the Human closes the pull request first. Refused while a task on it is open or in review. The branch is kept, and the answer says how to delete it. A dropped branch takes no task and opens no pull request. For the planner.",
-    inputSchema: feature.featureDropSchema,
+    inputSchema: featureInputs.featureDropSchema,
     run: feature.featureDrop,
   },
   feature_list: {
     action: "record.read",
     description:
       "List the feature branches in the project's tmb record, each with the base branch and commit it was cut from, its state and the ids of its tasks. A feature branch in pr_open whose pull request merged or closed moves to merged or closed first, read through the Human's GitHub command line; a ready one (a repo with no remote) moves to merged once the local base branch holds its tip. Use it before starting a task to see which feature branch it belongs on.",
-    inputSchema: feature.featureListSchema,
+    inputSchema: featureInputs.featureListSchema,
     run: feature.featureList,
   },
   feature_brief: {
@@ -388,6 +389,8 @@ export function isOperationName(name: unknown): name is OperationName {
 export { HandlerError, type HandlerErrorCode } from "../errors.ts";
 export { type FieldSchema, type InputSchema } from "../input.ts";
 export * from "./features.ts";
+export * from "./feature-branches.ts";
+export * from "./feature-inputs.ts";
 export * from "./feedback.ts";
 export * from "./graph.ts";
 export * from "./graph-areas.ts";

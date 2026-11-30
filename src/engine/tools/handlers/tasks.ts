@@ -10,7 +10,7 @@ import { SharedFolders } from "../../workspace/index.ts";
 import { type Actor, type Feature, type Store, type Task, clip } from "../../record/index.ts";
 import { CLOSED, CLOSED_UNMERGED, DROPPED, IN_REVIEW, OPEN, type OperationContext, READY, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
 import { HandlerError } from "../errors.ts";
-import { featureForTask, featureTip, noBaseBranch } from "./features.ts";
+import { featureForTask, featureTip, noBaseBranch } from "./feature-branches.ts";
 import { backupPush, isAncestor, moveFeature, rebaseOnto } from "./fold.ts";
 import { branchHoldsWork, checkoutLeftAlone, removeTaskCheckout } from "./fold-checkout-cleanup.ts";
 import { validateInput } from "../input.ts";

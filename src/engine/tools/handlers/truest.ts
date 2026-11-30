@@ -14,7 +14,7 @@ import type { Actor, Store, Task } from "../../record/index.ts";
 import { CLOSED, endReadyLine, IN_REVIEW, localMergeCommand, OPEN, type OperationContext, READY, TRUEST } from "./common.ts";
 import { openRunsOf } from "../../team/index.ts";
 import { HandlerError } from "../errors.ts";
-import { noBaseBranch } from "./features.ts";
+import { noBaseBranch } from "./feature-branches.ts";
 import { hasOrigin, isAncestor, pushFeature, rebaseOnto, undoRebase } from "./fold.ts";
 import { removeTaskCheckout } from "./fold-checkout-cleanup.ts";
 import { validateInput } from "../input.ts";
