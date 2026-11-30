@@ -2,7 +2,7 @@
 // session resumes from the record rather than from any earlier conversation, then the project's
 // layout from the code graph as it was last indexed.
 import { namingProgram, runningName } from "../platform/index.ts";
-import { firstRunSection } from "../feedback/first-run.ts";
+import { firstRunSection } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { retryKeptCheckouts, tasksToCleanUp } from "../tools/handlers/fold-checkout-cleanup.ts";
 import { featureBriefOf, reviewLine } from "../tools/handlers/review-brief.ts";

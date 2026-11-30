@@ -9,3 +9,4 @@ export * from "./setting.ts";
 export * from "./environment.ts";
 export { type Draft, draftReport, draftReportFile, draftText, readDraft, RECENT_EVENT_KINDS, reportFacts, routeLine, type SendResult, sendDraft } from "./drafts.ts";
 export * from "./last-error.ts";
+export { feedbackExplanation, FEEDBACK_HEADING, firstRunAtInit, firstRunSection } from "./first-run.ts";

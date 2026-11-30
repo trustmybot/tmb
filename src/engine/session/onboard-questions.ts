@@ -2,7 +2,7 @@
 // options with the recommended one first and why, and the actual values tmb found. The planner
 // shows it on the host's cards and `tmb onboard` walks it on a terminal; both ask the same thing.
 import { FALLBACK_BASE_BRANCH } from "../workspace/index.ts";
-import { foreignHooks } from "../gates/foreign-hooks.ts";
+import { foreignHooks } from "../gates/index.ts";
 import { type Answers, type Question, type Questionnaire, YES } from "./questionnaire.ts";
 import { repoDirOf, workingRepos } from "../workspace/index.ts";
 import type { ModelAdvice } from "../team/index.ts";

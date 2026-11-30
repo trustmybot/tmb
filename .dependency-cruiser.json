@@ -277,9 +277,7 @@
           "^src/engine/gates/permissions\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
-          "^src/engine/workspace/settings\\.ts$",
           "^src/engine/workspace/setting-validation\\.ts$",
-          "^src/engine/session/onboard-questions\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
         ]
@@ -303,8 +301,7 @@
           "^src/engine/gates/decide\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
-          "^src/engine/tools/server\\.ts$",
-          "^src/engine/index\\.ts$"
+          "^src/engine/tools/server\\.ts$"
         ]
       },
       "to": {
@@ -314,7 +311,7 @@
     },
     {
       "name": "engine-exception-tools-server",
-      "comment": "Named exception to the tools/handlers door: tools/server.ts -> tools/handlers/common.ts. Why: the server takes the remote issue writer by its type (RemoteIssueWriter), which handlers/index.ts leaves out. Each pair gets its own later task; otherwise this file keeps the door rule.",
+      "comment": "Named exception to the tools/handlers door: tools/server.ts -> tools/handlers/common.ts. Why: the server takes the remote issue writer by its type (RemoteIssueWriter); handlers/index.ts now exports it too, so this pair can go through the door in its own later task. Otherwise this file keeps the door rule.",
       "severity": "error",
       "from": {
         "path": "^src/engine/tools/server\\.ts$"
@@ -328,21 +325,35 @@
       }
     },
     {
-      "name": "engine-exception-engine-entry-handlers",
-      "comment": "Named exception to the tools/handlers door: index.ts -> tools/handlers/common.ts; index.ts -> tools/handlers/fold-checkout-cleanup.ts; index.ts -> tools/handlers/marks.ts; index.ts -> tools/handlers/settings.ts; index.ts -> tools/handlers/pull-request-state.ts. Why: the engine's entry re-exports these handler names directly (endReadyLine, OperationContext and the remote issue types, keptCheckouts, removeTaskCheckout, tasksToCleanUp, MARK_CONTEXT, requiredMarkOn, requireMarkHowTo, emptySettings, PullRequestReader, refreshPullRequestStates); a later task gives the engine entry its own door rule. Otherwise this file keeps the door rule.",
+      "name": "engine-entry-through-the-doors",
+      "comment": "One door: the engine's entry, src/engine/index.ts, imports an engine folder only through that folder's index.ts, and tools/handlers/ only through handlers/index.ts. gates/ and session/ hold the entry's named exceptions, so engine-exception-engine-entry pins them instead.",
       "severity": "error",
       "from": {
         "path": "^src/engine/index\\.ts$"
       },
       "to": {
-        "path": "^src/engine/tools/handlers/",
+        "path": "^src/engine/[^/]+/",
         "pathNot": [
+          "^src/engine/[^/]+/index\\.ts$",
           "^src/engine/tools/handlers/index\\.ts$",
-          "^src/engine/tools/handlers/common\\.ts$",
-          "^src/engine/tools/handlers/fold-checkout-cleanup\\.ts$",
-          "^src/engine/tools/handlers/marks\\.ts$",
-          "^src/engine/tools/handlers/settings\\.ts$",
-          "^src/engine/tools/handlers/pull-request-state\\.ts$"
+          "^src/engine/(gates|session)/"
+        ]
+      }
+    },
+    {
+      "name": "engine-exception-engine-entry",
+      "comment": "Named exception to engine-entry-through-the-doors: index.ts -> gates/decide.ts; index.ts -> gates/push-gate.ts; index.ts -> session/start.ts. Why: the entry re-exports decide and its agent and event names, the push gate's judgePush, parsePushRefs, PushRef and NO_RECORD, and the session start's context, role and texts (sessionStartContext, sessionRole, plannerRole, reviewerRole and the headings). Each target imports tools/handlers/ upward, and handlers/common.ts imports session/index.ts, which imports gates/index.ts, so their folders' index.ts leave them out to keep imports free of cycles. Otherwise the entry reaches gates/ and session/ only through their index.ts.",
+      "severity": "error",
+      "from": {
+        "path": "^src/engine/index\\.ts$"
+      },
+      "to": {
+        "path": "^src/engine/(gates|session)/",
+        "pathNot": [
+          "^src/engine/(gates|session)/index\\.ts$",
+          "^src/engine/gates/decide\\.ts$",
+          "^src/engine/gates/push-gate\\.ts$",
+          "^src/engine/session/start\\.ts$"
         ]
       }
     },
@@ -407,9 +418,7 @@
           "^src/engine/gates/permissions\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
-          "^src/engine/workspace/settings\\.ts$",
           "^src/engine/workspace/setting-validation\\.ts$",
-          "^src/engine/session/onboard-questions\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
         ]
@@ -429,9 +438,7 @@
           "^src/engine/gates/permissions\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
-          "^src/engine/workspace/settings\\.ts$",
           "^src/engine/workspace/setting-validation\\.ts$",
-          "^src/engine/session/onboard-questions\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
         ]
@@ -451,9 +458,7 @@
           "^src/engine/gates/permissions\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
-          "^src/engine/workspace/settings\\.ts$",
           "^src/engine/workspace/setting-validation\\.ts$",
-          "^src/engine/session/onboard-questions\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
         ]
@@ -473,9 +478,7 @@
           "^src/engine/gates/permissions\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
-          "^src/engine/workspace/settings\\.ts$",
           "^src/engine/workspace/setting-validation\\.ts$",
-          "^src/engine/session/onboard-questions\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
         ]
@@ -495,9 +498,7 @@
           "^src/engine/gates/permissions\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
-          "^src/engine/workspace/settings\\.ts$",
           "^src/engine/workspace/setting-validation\\.ts$",
-          "^src/engine/session/onboard-questions\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
         ]
@@ -559,7 +560,7 @@
     },
     {
       "name": "engine-exception-session-start",
-      "comment": "Named exception to the one-door and one-way rules: session/start.ts -> tools/handlers/fold-checkout-cleanup.ts; session/start.ts -> tools/handlers/review-brief.ts; session/start.ts -> tools/handlers/settings.ts; session/start.ts -> tools/handlers/pull-request-state.ts; session/start.ts -> feedback/first-run.ts. Why: the session brief reuses handler code for clean-up, feature briefs, detected settings and ended pull requests (retryKeptCheckouts, tasksToCleanUp, featureBriefOf, reviewLine, detectedSettings, emptySettings, refreshPullRequestStates), and adds the first-run feedback note (firstRunSection), which feedback/index.ts leaves out because first-run.ts imports that door back. Each pair gets its own later task; otherwise this file keeps both rules.",
+      "comment": "Named exception to the one-door and one-way rules: session/start.ts -> tools/handlers/fold-checkout-cleanup.ts; session/start.ts -> tools/handlers/review-brief.ts; session/start.ts -> tools/handlers/settings.ts; session/start.ts -> tools/handlers/pull-request-state.ts. Why: the session brief reuses handler code for clean-up, feature briefs, detected settings and ended pull requests (retryKeptCheckouts, tasksToCleanUp, featureBriefOf, reviewLine, detectedSettings, emptySettings, refreshPullRequestStates). Each pair gets its own later task; otherwise this file keeps both rules.",
       "severity": "error",
       "from": {
         "path": "^src/engine/session/start\\.ts$"
@@ -572,17 +573,16 @@
           "^src/engine/tools/handlers/fold-checkout-cleanup\\.ts$",
           "^src/engine/tools/handlers/review-brief\\.ts$",
           "^src/engine/tools/handlers/settings\\.ts$",
-          "^src/engine/tools/handlers/pull-request-state\\.ts$",
-          "^src/engine/feedback/first-run\\.ts$"
+          "^src/engine/tools/handlers/pull-request-state\\.ts$"
         ]
       }
     },
     {
       "name": "engine-exception-workspace-settings",
-      "comment": "Named exception to the one-door and one-way rules: workspace/settings.ts and workspace/setting-validation.ts -> gates/permissions.ts. Why: settings validates role names with permissions (HUMAN_ROLE, isRoleName, isShippedRole). Each pair gets its own later task; otherwise this file keeps both rules.",
+      "comment": "Named exception to the one-door and one-way rules: workspace/setting-validation.ts -> gates/permissions.ts. Why: setting validation checks role names with permissions (HUMAN_ROLE, isRoleName, isShippedRole). Each pair gets its own later task; otherwise this file keeps both rules.",
       "severity": "error",
       "from": {
-        "path": "^src/engine/workspace/(settings|setting-validation)\\.ts$"
+        "path": "^src/engine/workspace/setting-validation\\.ts$"
       },
       "to": {
         "path": "^src/engine/",
@@ -594,24 +594,8 @@
       }
     },
     {
-      "name": "engine-exception-session-onboard-questions",
-      "comment": "Named exception to the one-door rule: session/onboard-questions.ts -> gates/foreign-hooks.ts. Why: onboarding names the git hooks of other tools (foreignHooks). Its folder's index.ts leaves the target out. Each pair gets its own later task; otherwise this file keeps both rules.",
-      "severity": "error",
-      "from": {
-        "path": "^src/engine/session/onboard-questions\\.ts$"
-      },
-      "to": {
-        "path": "^src/engine/",
-        "pathNot": [
-          "^src/engine/session/",
-          "^src/engine/(gates|team|workspace|record|graph|feedback|platform|linguist)/index\\.ts$",
-          "^src/engine/gates/foreign-hooks\\.ts$"
-        ]
-      }
-    },
-    {
       "name": "engine-exception-tools-handlers-onboard",
-      "comment": "Named exception to the one-door rule: tools/handlers/onboard.ts -> session/onboard-questions.ts; tools/handlers/onboard.ts -> session/onboard-question-ids.ts; tools/handlers/onboard.ts -> session/onboard-answers.ts. Why: the onboard tool asks and checks the onboarding questions (ONBOARD, onboardQuestionnaire, checkOnboardAnswer and the rest). The target imports upward, so its folder's index.ts leaves it out. Each pair gets its own later task; otherwise this file keeps both rules.",
+      "comment": "Named exception to the one-door rule: tools/handlers/onboard.ts -> session/onboard-questions.ts; tools/handlers/onboard.ts -> session/onboard-question-ids.ts; tools/handlers/onboard.ts -> session/onboard-answers.ts. Why: the onboard tool asks and checks the onboarding questions (ONBOARD, onboardQuestionnaire, checkOnboardAnswer and the rest). session/index.ts now exports these names too, so each pair can go through the door in its own later task; otherwise this file keeps both rules.",
       "severity": "error",
       "from": {
         "path": "^src/engine/tools/handlers/onboard\\.ts$"
