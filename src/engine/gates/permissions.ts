@@ -157,6 +157,8 @@ export function mayTake(actor: Actor, action: string, changes: readonly RoleActi
  */
 export function roleChangeRefusal(role: string, action: string, change: RoleActionChange["change"]): string | null {
   if (!isRoleName(role)) return `a role is named in lowercase letters, digits and -, got ${JSON.stringify(role)}`;
+  // A former name is refused, not taken: the caller learns the name the action has now.
+  if (Object.hasOwn(RENAMED_ACTIONS, action)) return `${action} is now ${RENAMED_ACTIONS[action]}; give the action as ${RENAMED_ACTIONS[action]}`;
   if (!isAction(action)) return `${JSON.stringify(action)} is no action; the actions are ${Object.keys(ACTIONS).join(", ")}`;
   if (role === HUMAN_ROLE) return "the Human's own actions are not granted or revoked";
   if ((FIXED_HUMAN_ACTIONS as readonly string[]).includes(action)) return `${action} is the Human's alone (to ${ACTIONS[action]}), so no role is granted it`;

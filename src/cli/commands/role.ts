@@ -1,7 +1,8 @@
 // `tmb role`: list each role's actions in this project, and grant or revoke one.
-import type { RoleChangeResult, RoleView } from "../../engine/index.ts";
+import { HOST_ADAPTERS, type HostAdapter } from "../../adapters/index.ts";
+import { readSettings, type RoleChangeResult, type RoleView, runningName, type Store, subagentRolesOf } from "../../engine/index.ts";
 import { listed, parseWithJson, UsageError } from "../program/index.ts";
-import { JSON_NOTE, RecordCommand, type RecordRequest } from "./record.ts";
+import { JSON_NOTE, RecordCommand, type RecordContext, type RecordRequest } from "./record.ts";
 
 /** One role's line: its actions, a granted one marked +, a revoked one listed after a -. */
 function roleLine(view: RoleView): string {
@@ -16,6 +17,14 @@ export class RoleCommand extends RecordCommand {
   readonly summary = "List, grant and revoke each role's actions";
   readonly listing = listed("Project");
   override readonly actions = ["list", "grant", "revoke"] as const;
+
+  constructor(
+    context: RecordContext,
+    /** The hosts tmb knows; the project's own come from its settings. */
+    private readonly adapters: readonly HostAdapter[] = HOST_ADAPTERS,
+  ) {
+    super(context);
+  }
 
   usage(): string {
     return `  tmb role list             List each role's actions in this project; a role the project
@@ -48,6 +57,29 @@ ${JSON_NOTE}`;
       }
       default:
         throw this.actionError(action);
+    }
+  }
+
+  /**
+   * A grant or revoke that changed the role's actions rewrites the agent files of each host the
+   * project is set up for, through the adapter's writeRoles, as the tool server does after
+   * team_role_change, so the host offers the role the tools its actions now allow.
+   */
+  protected override afterRun(store: Store, projectDir: string, request: RecordRequest, result: unknown): void {
+    if (request.operation !== "team_role_change" || !(result as RoleChangeResult).changed) return;
+    const settings = readSettings(store);
+    const ids = new Set([...Object.keys(settings.host_roles ?? {}), ...(settings.host === null ? [] : [settings.host])]);
+    const roles = subagentRolesOf(store);
+    for (const adapter of this.adapters.filter((candidate) => ids.has(candidate.id))) {
+      try {
+        const lines = adapter.writeRoles?.(projectDir, roles) ?? [];
+        // Only the files the change rewrote are named; the rest already matched.
+        if (!request.json) for (const line of lines.filter((line) => !line.endsWith("nothing to change."))) this.context.output.out(line);
+      } catch (error) {
+        // The change is recorded either way; the Human learns which files did not follow it.
+        const message = error instanceof Error ? error.message : String(error);
+        this.context.output.err(`tmb role: the change is recorded, but ${adapter.name}'s agent files were not rewritten: ${message}. Run \`${runningName()} init\` to write them again.`);
+      }
     }
   }
 }

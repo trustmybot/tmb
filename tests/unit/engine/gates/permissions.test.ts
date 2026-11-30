@@ -67,6 +67,14 @@ describe("the permission table", () => {
     for (const action of ["task.start", "task.close", "task.drop", "task.pr", "code_graph.write"] as const) expect(mayTake(agent("planner"), action)).toBe(true);
   });
 
+  test("a grant or revoke under a former action name is refused with the name the action has now", () => {
+    const renamed = { "graph.read": "code_graph.read", "graph.write": "code_graph.write", "role.create": "team.role_create", "role.delete": "team.role_delete" };
+    for (const [old, now] of Object.entries(renamed)) {
+      for (const change of ["grant", "revoke"] as const) expect(roleChangeRefusal("worker", old, change)).toContain(`${old} is now ${now}`);
+    }
+    expect(roleChangeRefusal("worker", "graph.nothing", "grant")).toContain("is no action");
+  });
+
   test("only the Human's own steps ask for a typed yes on the command line", () => {
     for (const action of [...FIXED_HUMAN_ACTIONS, "permissions.manage", "settings.review-mode", "feature.waive", "task.waive"] as const) expect(isHumanStep(action)).toBe(true);
     for (const action of ["issue.update", "issue.note", "feature.start", "settings.set", "team.role_create"] as const) expect(isHumanStep(action)).toBe(false);

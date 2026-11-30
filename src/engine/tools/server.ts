@@ -7,7 +7,7 @@ import { runningName } from "../platform/index.ts";
 import type { QuestionUi } from "../session/index.ts";
 import type { ModelAdvice } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
-import { HandlerError, isOperationName, OPERATIONS, type RemoteIssueWriter, type SkillEvaluator } from "./handlers/index.ts";
+import { HandlerError, isOperationName, OPERATIONS, type RemoteIssueWriter, type RoleChangeResult, type SkillEvaluator } from "./handlers/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { HUMAN_ROLE, isRoleName } from "../gates/index.ts";
 import { type SubagentRole, subagentRolesOf } from "../team/index.ts";
@@ -84,8 +84,8 @@ export async function briefly(work: Promise<void> | void): Promise<boolean> {
   }
 }
 
-/** The tools whose change to the project's roles reaches the host's agent files. */
-const ROLE_TOOLS: readonly string[] = ["team_role_create", "team_role_delete"];
+/** The tools whose change to the project's roles or their actions reaches the host's agent files. */
+const ROLE_TOOLS: readonly string[] = ["team_role_create", "team_role_delete", "team_role_change"];
 /** The tools that may change a role's model, which reaches the host's agent files too. */
 const ROLE_MODEL_TOOLS: readonly string[] = ["settings_set", "settings_answer"];
 
@@ -160,7 +160,9 @@ export class ToolSession {
           // The setting is recorded either way; tmb doctor's host-files check names a host file left behind.
         }
       }
-      if (ROLE_TOOLS.includes(name) || (modelsBefore !== null && modelsBefore !== JSON.stringify(readSettings(store).role_models))) {
+      // A grant or revoke that changed nothing leaves the agent files as they are.
+      const rolesChanged = ROLE_TOOLS.includes(name) && (name !== "team_role_change" || (result as RoleChangeResult).changed);
+      if (rolesChanged || (modelsBefore !== null && modelsBefore !== JSON.stringify(readSettings(store).role_models))) {
         try {
           this.onRoles?.(this.projectDir, subagentRolesOf(store));
         } catch {

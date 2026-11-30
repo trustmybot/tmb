@@ -1,7 +1,9 @@
 // The command line reads the record an agent writes through the tool server, and keeps no
 // command that writes an issue: one record, two doors. Run as separate processes.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { callJson, connect, newGitProject, openScratch, removeScratch, run, tmb, tmbJson } from "./doors-harness.ts";
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { callJson, connect, human, newGitProject, openScratch, removeScratch, run, tmb, tmbJson } from "./doors-harness.ts";
 import { runningName } from "../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -59,6 +61,31 @@ describe("command line", () => {
     expect(badFlag.status).toBe(2);
     expect(badFlag.stderr).toContain("--colour");
   });
+});
+
+describe("tmb role grant and revoke", () => {
+  test("rewrite the agent files at once, leave them as they are when nothing changed, and name a former action's new name", () => {
+    const project = newGitProject();
+    tmb(["init"], project);
+    tmb(["onboard", "--yes"], project);
+    const workerFile = path.join(project, ".claude", "agents", "worker.md");
+    const denied = () => readFileSync(workerFile, "utf8").split("\n").find((line) => line.startsWith("disallowedTools:")) ?? "";
+    expect(denied()).toContain("mcp__tmb__task_drop");
+
+    expect(human(["role", "grant", "worker", "task.drop"], project)).toContain("Granted task.drop to worker.");
+    expect(denied()).not.toContain("mcp__tmb__task_drop");
+
+    // An edit a rewrite would undo shows whether a grant that changes nothing wrote the files again.
+    const edited = `${readFileSync(workerFile, "utf8")}\nEdited after the grant.\n`;
+    writeFileSync(workerFile, edited);
+    expect(human(["role", "grant", "worker", "task.drop"], project)).toContain("worker already holds task.drop; nothing was recorded.");
+    expect(readFileSync(workerFile, "utf8")).toBe(edited);
+
+    expect(human(["role", "revoke", "worker", "task.drop"], project)).toContain("Revoked task.drop from worker.");
+    expect(denied()).toContain("mcp__tmb__task_drop");
+
+    expect(() => human(["role", "grant", "worker", "graph.write"], project)).toThrow("graph.write is now code_graph.write");
+  }, 90_000);
 });
 
 describe("one record, two doors", () => {
