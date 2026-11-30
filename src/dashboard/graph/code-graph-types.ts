@@ -1,0 +1,70 @@
+// The code graph page's data types: what each of CodeGraphView's reads returns.
+import type { CallCounts, SymbolCard } from "../../engine/index.ts";
+
+/**
+ * A child's area is its main area: for a file the first of its areas, for a folder the one main
+ * area every file under it shares, else null. The page draws each area as a box around its children.
+ */
+export type TreeChild =
+  | { kind: "dir"; path: string; name: string; files: number; functions: number; area: string | null }
+  | { kind: "file"; path: string; name: string; lang: string | null; lane: string; functions: number; notParsed: string | null; area: string | null };
+
+/** Proven edges between two children of the folder: calls and imports, counted. */
+export type TreeEdge = { from: string; to: string; calls: number; imports: number };
+
+export type TreeArea = { name: string; purpose: string; parent: string | null; status: string };
+
+export type TreeResult = { path: string; functions: number; children: TreeChild[]; edges: TreeEdge[]; areas: TreeArea[] };
+
+export type FileSymbol = {
+  id: number;
+  kind: string;
+  name: string;
+  qualifiedName: string;
+  unnamed: boolean;
+  /** The class or function it sits inside; null at the top of the file. */
+  parent: number | null;
+  startLine: number | null;
+  endLine: number | null;
+  signature: string;
+  /** Calls made inside it that could not be proven to mean one definition; an external call is not one (trustmybot/tmb#477). */
+  unresolved: number;
+  /** Proven calls made inside it to definitions in other files. */
+  callsOut: number;
+  /** The calls written in it, not in the unnamed functions inside it, by state (trustmybot/tmb#252). */
+  calls: CallCounts;
+};
+
+export type FileResult = {
+  path: string;
+  lang: string | null;
+  lane: string;
+  notParsed: string | null;
+  /** The file's areas, its main one first; each of its functions is in them too. */
+  areas: string[];
+  functions: number;
+  symbols: FileSymbol[];
+  /** Proven calls between the symbols of this file. */
+  edges: { from: number; to: number; count: number }[];
+};
+
+/** One caller or callee, listed once with its lines (the first few, and a count of the rest), and the id to open it by. */
+export type NodeRef = { id: number | null; qualifiedName: string; kind: string; path: string; lines: number[]; moreLines: number };
+
+export type FunctionResult = {
+  id: number;
+  name: string;
+  unnamed: boolean;
+  parent: number | null;
+  card: SymbolCard;
+  /** The card's callers, each with the id to open it by; a caller at the top level of a file has no id. */
+  callers: NodeRef[];
+  /** The card's proven callees, each with its id. */
+  callees: NodeRef[];
+  /** How many distinct callers and callees the card left out past its cap. */
+  more: { callers: number; callees: number };
+  /** References made inside it that could not be proven; an external call is not one (trustmybot/tmb#477). */
+  unresolved: number;
+};
+
+export type SearchHit = { id: number; name: string; qualifiedName: string; kind: string; path: string; line: number | null; unnamed: boolean };

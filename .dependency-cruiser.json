@@ -319,6 +319,18 @@
       }
     },
     {
+      "name": "dashboard-web-not-server",
+      "comment": "The web is the browser's code: no file under src/dashboard/web/ imports a dashboard server file (src/dashboard/ outside web/).",
+      "severity": "error",
+      "from": {
+        "path": "^src/dashboard/web/"
+      },
+      "to": {
+        "path": "^src/dashboard/",
+        "pathNot": "^src/dashboard/web/"
+      }
+    },
+    {
       "name": "engine-folder-through-its-door",
       "comment": "One door: a file in one engine folder imports another engine folder only through that folder's index.ts. Named exceptions follow as engine-exception-* rules.",
       "severity": "error",
