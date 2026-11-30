@@ -30,7 +30,7 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-const noPoll: SessionStartSync = async () => ({ ended: () => true, giveUp: () => false });
+const noPoll: SessionStartSync = async () => ({ ended: () => true, outcomes: () => [], giveUp: () => false });
 
 /** The session start's state text, as `tmb hook session-start` answers it in this process. */
 async function sessionStart(): Promise<string> {
