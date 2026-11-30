@@ -12,18 +12,19 @@ export type NotScored = { notScored: string };
 export type Score = Ratio | NotScored;
 
 /**
- * The scores: node recall by label (file, type and function recall), edge precision, edge recall two ways
- * (from the call states, and against the ground truth), and classified call sites.
+ * The scores: node recall by label (file, type and function recall), edge precision, edge recall three ways
+ * (from the call states, against the ground truth, and against the calls seen while the repo's own
+ * tests run), and classified call sites.
  */
-export const SCORE_NAMES = ["fileRecall", "typeRecall", "functionRecall", "edgePrecision", "resolvedCallSites", "edgeRecall", "classifiedCallSites"] as const;
+export const SCORE_NAMES = ["fileRecall", "typeRecall", "functionRecall", "edgePrecision", "resolvedCallSites", "edgeRecall", "runtimeEdgeRecall", "classifiedCallSites"] as const;
 export type ScoreName = (typeof SCORE_NAMES)[number];
 
 /**
  * The scores that may not fall. Edge recall is scored against the ground truth (CODE_GRAPH.md,
  * Benchmark); resolved call sites is shown beside it and never enforced, because
- * some unresolved calls reach outside the repo.
+ * some unresolved calls reach outside the repo. Runtime edge recall is shown, not yet enforced.
  */
-export const ENFORCED: readonly ScoreName[] = SCORE_NAMES.filter((name) => name !== "resolvedCallSites");
+export const ENFORCED: readonly ScoreName[] = SCORE_NAMES.filter((name) => name !== "resolvedCallSites" && name !== "runtimeEdgeRecall");
 
 /** The false negatives against the ground truth, counted by the kind of code that hides them. */
 export type Causes = Record<string, number>;
@@ -34,9 +35,11 @@ export type Causes = Record<string, number>;
  * never a zero: the score is absent, and read as not scored ({@link scoreOf}).
  */
 export const KIND_SCORES = ["fileRecall", "typeRecall"] as const;
-type KindScore = (typeof KIND_SCORES)[number];
+/** The scores only some languages' measures have: the kinds above, and recall against the calls seen at runtime (Python's alone). */
+type OptionalScore = (typeof KIND_SCORES)[number] | "runtimeEdgeRecall";
 
-export type StrategyScores = Record<Exclude<ScoreName, KindScore>, Score> & Partial<Record<KindScore, Score>> & { falseNegativesByCause: Causes | NotScored };
+export type StrategyScores = Record<Exclude<ScoreName, OptionalScore>, Score> &
+  Partial<Record<OptionalScore, Score>> & { falseNegativesByCause: Causes | NotScored; runtimeUnmappedByCause?: Causes | NotScored };
 
 /** Why a kind a language's measure does not build has no score. */
 export const KIND_NOT_MEASURED = "not measured for this language";
@@ -181,6 +184,48 @@ export function edgeRecall(groundTruth: readonly GroundTruthCall[], graph: reado
     }
   }
   return { n, of: groundTruth.length, misses: sortCauses(misses), missed };
+}
+
+/**
+ * A call seen while the repo's tests ran, explicit, mapped to the graph: the node of the code that
+ * made it, its line, and the nodes it may be recorded to (the function started, and for a
+ * construction the class constructed); for a call that spans lines, its first and last; or why it
+ * maps to no node.
+ */
+export type RuntimeCall = { caller: number; line: number; callees: readonly number[]; lines?: readonly [first: number, last: number] } | { unmapped: string };
+/** A resolved call of the graph: the node that owns it, its line, and the node it resolves to. */
+export type GraphLink = { src: number; line: number; dst: number };
+
+/**
+ * Runtime edge recall: of the explicit calls seen at runtime that map to the graph's nodes, each
+ * counted once, the share the graph also has, an edge from the same node to one of the nodes the
+ * call may be recorded to, at the same line or, for a call that spans lines, at any line of its own
+ * span: Python places a method call at its attribute's line, the graph at the call's first line.
+ * Every call seen at runtime is real, so a miss is a call the graph lacks. The calls that map to no
+ * node are not scored, and are counted by cause; `otherLine` counts the misses whose two nodes the
+ * graph links at another line.
+ */
+export function runtimeEdgeRecall(calls: readonly RuntimeCall[], graph: readonly GraphLink[]): Ratio & { unmapped: Causes; otherLine: number } {
+  const at = new Set(graph.map((g) => `${g.src}:${g.line}:${g.dst}`));
+  const pairs = new Map<string, number[]>();
+  for (const g of graph) pairs.set(`${g.src}:${g.dst}`, [...(pairs.get(`${g.src}:${g.dst}`) ?? []), g.line]);
+  const unmapped: Causes = {};
+  const seen = new Set<string>();
+  let n = 0;
+  let otherLine = 0;
+  for (const c of calls) {
+    if ("unmapped" in c) {
+      unmapped[c.unmapped] = (unmapped[c.unmapped] ?? 0) + 1;
+      continue;
+    }
+    const key = `${c.caller}:${c.line}:${[...c.callees].sort((a, b) => a - b).join(",")}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const [first, last] = c.lines ?? [c.line, c.line];
+    if (c.callees.some((dst) => at.has(`${c.caller}:${c.line}:${dst}`) || (pairs.get(`${c.caller}:${dst}`) ?? []).some((line) => line >= first && line <= last))) n++;
+    else if (c.callees.some((dst) => pairs.has(`${c.caller}:${dst}`))) otherLine++;
+  }
+  return { n, of: seen.size, unmapped: sortCauses(unmapped), otherLine };
 }
 
 /** Causes, largest first, so the next fix is chosen by size. */

@@ -22,4 +22,15 @@ describe("every repo is at a fixed commit", () => {
     if ("error" in where) expect(where.error).toContain(TMB_PIN.commit);
     else expect(where.ref).toBe(TMB_PIN.commit);
   });
+
+  test("the Python repos are flask, datasette, requests, rich and httpx, each at its release commit", () => {
+    const python = Object.fromEntries(BENCH_REPOS.filter((r) => r.language === "python").map((r) => [r.repo, r.pinned.commit]));
+    expect(python).toEqual({
+      flask: "49943b5a94413a530761350f04e896f76e8d620e",
+      datasette: "b91f2668004b3c115a8672474739a88f08945605",
+      requests: "6e83187b8feb273ed4c6cdab5efd8d54901dfab3",
+      rich: "6ac483cbea39cab124dfd3483bba70ffafb71050",
+      httpx: "c894c553dbbc6ecc25843d9ea8159a1e826f01d3",
+    });
+  });
 });

@@ -10,12 +10,14 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { NAME_BASED_FALLBACK, type BuildOptions } from "../../src/engine/graph/build.ts";
 import { BASE_LAYER, layerRow } from "../../src/engine/graph/database/db.ts";
+import { NODE_LABELS } from "../../src/engine/graph/languages/contract.ts";
 import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { listTree, resolveCommit } from "../../src/engine/graph/git-source.ts";
 import { graphCallCounts, graphFileNodes, graphFunctionLines, graphTypeLines, languageTexts, parsedFiles, withGraph } from "./graph.ts";
 import { CHECKER_VERSION, checkerDeclarations, type Declaration, type LspPosition } from "./python_checker.ts";
 import { JUDGE, judgeDeclarations, NOT_WRITTEN, type NotWritten } from "./python_judge.ts";
-import { type Causes, classifiedCallSites, fileRecall, functionRecall, type GraphCall, edgeRecall, resolvedCallSites, type GroundTruthCall, sortCauses, typeRecall, type Strategy, type StrategyScores } from "./score.ts";
+import type { RuntimeEdge, RuntimeEnd, RuntimeFile } from "./python_runtime.ts";
+import { type Causes, classifiedCallSites, fileRecall, functionRecall, type GraphCall, type GraphLink, edgeRecall, resolvedCallSites, type GroundTruthCall, type RuntimeCall, runtimeEdgeRecall, sortCauses, typeRecall, type Strategy, type StrategyScores } from "./score.ts";
 import type { Measured } from "./typescript.ts";
 
 const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["python"]);
@@ -330,6 +332,138 @@ function namedNodes(db: Database): Map<string, { name: string; start: number; en
   return out;
 }
 
+/** A node of the graph a runtime edge's end may map to: a file, a type, a function or a method. */
+export type RuntimeNode = { id: number; path: string; kind: string; name: string; start: number; end: number; unnamed: boolean; qualified: string };
+
+/** Why a runtime edge's end maps to no node. Each is a kind of code object or a place in the graph; none names a repo or a symbol. */
+export const RUNTIME_UNMAPPED = {
+  file: "its file has no node in the graph",
+  module: "a module's top level, which is no function",
+  anonymous: "a generator expression or a comprehension, which is no node",
+  none: "no node starts on its line",
+  otherName: "the nodes that start on its line have other names",
+  several: "several nodes of its name start on its line",
+} as const;
+
+/** The graph's file, type, function and method nodes, by file. */
+export function runtimeNodes(db: Database): Map<string, RuntimeNode[]> {
+  const kinds = [NODE_LABELS.file, NODE_LABELS.type, NODE_LABELS.function, NODE_LABELS.method];
+  const rows = db
+    .query(`SELECT id, path, kind, qualified_name AS qualified, start_line AS start, end_line AS end, unnamed FROM symbols WHERE layer = ? AND kind IN (${kinds.map(() => "?").join(", ")})`)
+    .all(BASE_LAYER, ...kinds) as { id: number; path: string; kind: string; qualified: string; start: number | null; end: number | null; unnamed: number }[];
+  const out = new Map<string, RuntimeNode[]>();
+  for (const r of rows) {
+    const node = { id: r.id, path: r.path, kind: r.kind, qualified: r.qualified, name: r.qualified.slice(r.qualified.lastIndexOf(".") + 1), start: r.start ?? 0, end: r.end ?? r.start ?? 0, unnamed: r.unnamed === 1 };
+    out.set(r.path, [...(out.get(r.path) ?? []), node]);
+  }
+  return out;
+}
+
+/**
+ * The node a runtime edge's end maps to, or why none. A code object maps by its file and its
+ * co_firstlineno, which for a decorated function or class is its first decorator's line, as the
+ * graph's node starts at its first decorator; among the nodes that start there, by its own name, a
+ * lambda to an unnamed node. A caller may also be a class body (its type node), a module's top level
+ * (its file node), or a generator expression or a comprehension, whose calls the graph gives to the
+ * innermost node around them, as it does every call; a callee is a function or a method.
+ */
+export function runtimeEndNode(end: RuntimeEnd, role: "caller" | "callee", nodes: ReadonlyMap<string, readonly RuntimeNode[]>): RuntimeNode | { unmapped: string } {
+  const [file, line, qualname] = end;
+  const inFile = nodes.get(file);
+  const fileNode = inFile?.find((n) => n.kind === NODE_LABELS.file);
+  if (inFile === undefined || fileNode === undefined) return { unmapped: RUNTIME_UNMAPPED.file };
+  const own = qualname.slice(qualname.lastIndexOf(".") + 1);
+  if (own === "<module>") return role === "caller" ? fileNode : { unmapped: RUNTIME_UNMAPPED.module };
+  const kinds: ReadonlySet<string> = new Set(role === "caller" ? [NODE_LABELS.type, NODE_LABELS.function, NODE_LABELS.method] : [NODE_LABELS.function, NODE_LABELS.method]);
+  if (own.startsWith("<") && own !== "<lambda>") {
+    if (role === "callee") return { unmapped: RUNTIME_UNMAPPED.anonymous };
+    const around = inFile.filter((n) => kinds.has(n.kind) && n.start <= line && n.end >= line).sort((a, b) => a.end - a.start - (b.end - b.start));
+    return around[0] ?? fileNode;
+  }
+  const starting = inFile.filter((n) => kinds.has(n.kind) && n.start === line);
+  if (starting.length === 0) return { unmapped: RUNTIME_UNMAPPED.none };
+  const named = starting.filter((n) => (own === "<lambda>" ? n.unnamed : !n.unnamed && n.name === own));
+  if (named.length === 1) return named[0]!;
+  return { unmapped: named.length === 0 ? RUNTIME_UNMAPPED.otherName : RUNTIME_UNMAPPED.several };
+}
+
+/**
+ * Each explicit runtime edge mapped to the graph: its caller's node, its line (and for a call that
+ * spans lines, its first and last), and the nodes it may be recorded to, the function started and,
+ * for a construction, the class constructed, found by its file and its qualified name, else, when
+ * that file holds no type of the name, by the one type of that qualified name in the repo; several
+ * are no match. Implicit edges are not mapped: they are reported, not scored.
+ */
+export function runtimeCalls(edges: readonly RuntimeEdge[], nodes: ReadonlyMap<string, readonly RuntimeNode[]>): RuntimeCall[] {
+  const types = new Map<string, RuntimeNode[]>();
+  for (const list of nodes.values()) for (const n of list) if (n.kind === NODE_LABELS.type) types.set(n.qualified, [...(types.get(n.qualified) ?? []), n]);
+  const constructedClass = ([file, qualname]: [string | null, string]): RuntimeNode | undefined => {
+    const inFile = file === null ? undefined : nodes.get(file)?.find((n) => n.kind === NODE_LABELS.type && n.qualified === qualname);
+    if (inFile !== undefined) return inFile;
+    const named = types.get(qualname) ?? [];
+    return named.length === 1 ? named[0] : undefined;
+  };
+  return edges
+    .filter((e) => e.kind === "explicit")
+    .map((e) => {
+      const caller = runtimeEndNode(e.caller, "caller", nodes);
+      if ("unmapped" in caller) return { unmapped: `the caller: ${caller.unmapped}` };
+      const callee = runtimeEndNode(e.callee, "callee", nodes);
+      if ("unmapped" in callee) return { unmapped: `the callee: ${callee.unmapped}` };
+      const constructed = e.class === undefined ? undefined : constructedClass(e.class);
+      return { caller: caller.id, line: e.line, callees: constructed === undefined ? [callee.id] : [callee.id, constructed.id], ...(e.lines === undefined ? {} : { lines: e.lines }) };
+    });
+}
+
+/**
+ * Every resolved call of the graph: the node that owns it, its line, and its target. A call owned
+ * by a node that is no file, type, function or method, such as the variable of a module-level or
+ * class-level assignment (`BIG = Box(3)`), counts as owned by the innermost such node around it, as
+ * a runtime caller is a module's top level or a class body.
+ */
+export function graphLinks(db: Database, nodes: ReadonlyMap<string, readonly RuntimeNode[]> = runtimeNodes(db)): GraphLink[] {
+  const rows = db
+    .query(
+      "SELECT e.src_id AS src, e.line, e.dst_id AS dst, s.kind, s.path, s.start_line AS start, s.end_line AS end FROM edges e JOIN symbols s ON s.id = e.src_id WHERE e.layer = ? AND e.call_state = 'resolved' AND e.dst_id IS NOT NULL",
+    )
+    .all(BASE_LAYER) as (GraphLink & { kind: string; path: string; start: number | null; end: number | null })[];
+  const owners: ReadonlySet<string> = new Set([NODE_LABELS.file, NODE_LABELS.type, NODE_LABELS.function, NODE_LABELS.method]);
+  const around = new Map<number, number>();
+  const owner = (r: (typeof rows)[number]): number => {
+    if (owners.has(r.kind)) return r.src;
+    const known = around.get(r.src);
+    if (known !== undefined) return known;
+    const start = r.start ?? 0;
+    const end = r.end ?? start;
+    const inFile = nodes.get(r.path) ?? [];
+    const inner = inFile.filter((n) => n.kind !== NODE_LABELS.file && n.start <= start && n.end >= end).sort((a, b) => a.end - a.start - (b.end - b.start))[0];
+    const id = (inner ?? inFile.find((n) => n.kind === NODE_LABELS.file))?.id ?? r.src;
+    around.set(r.src, id);
+    return id;
+  };
+  return rows.map((r) => ({ src: owner(r), line: r.line, dst: r.dst }));
+}
+
+/** Runtime edge recall of a graph against a runtime answer, with the lines that explain it. */
+export function scoreRuntime(db: Database, runtime: RuntimeFile): { recall: ReturnType<typeof runtimeEdgeRecall>; detail: string[] } {
+  const nodes = runtimeNodes(db);
+  const recall = runtimeEdgeRecall(runtimeCalls(runtime.edges, nodes), graphLinks(db, nodes));
+  const explicit = runtime.edges.filter((e) => e.kind === "explicit");
+  const implicit: Causes = {};
+  for (const e of runtime.edges) if (e.kind === "implicit") implicit[e.via] = (implicit[e.via] ?? 0) + 1;
+  const t = runtime.tests;
+  const detail = [
+    `runtime: Python ${runtime.python}, tests ${t.passed} passed, ${t.failed} failed, ${t.errored} errored, ${t.skipped} skipped; ${explicit.length} explicit edges, ${runtime.edges.length - explicit.length} implicit (not scored); ${runtime.faults} collector faults`,
+    `runtime edge recall: ${recall.n} of ${recall.of} explicit edges that map to nodes, ${recall.otherLine} missed whose two nodes the graph links at another line`,
+    ...Object.entries(sortCauses(implicit)).map(([via, n]) => `runtime implicit edges, by ${via}: ${n}`),
+    ...Object.entries(recall.unmapped).map(([cause, n]) => `runtime edges unmapped, ${cause}: ${n}`),
+  ];
+  return { recall, detail };
+}
+
+/** Why runtime edge recall has no value when the measure is given no runtime answer. */
+const NO_RUNTIME = "no runtime calls given";
+
 /** How many missed calls of each cause, and wrong edges, the output shows. */
 const EXAMPLES = 3;
 
@@ -354,8 +488,8 @@ function typeExamples(missed: readonly (GroundTruthType & { file: string })[]): 
   return [...shown].map(([cause, list]) => `missed type, ${cause}: ${list.join(", ")}`);
 }
 
-/** Measures one strategy on the repo at `sha`. */
-export async function measurePython(repoDir: string, sha: string, strategy: Strategy): Promise<Measured & { groundTruth: string }> {
+/** Measures one strategy on the repo at `sha`; recall against the calls of the repo's tests too, when `runtime` holds them. */
+export async function measurePython(repoDir: string, sha: string, strategy: Strategy, runtime?: RuntimeFile): Promise<Measured & { groundTruth: string }> {
   return withGraph(repoDir, sha, BUILD[strategy], async (db, graphMs) => {
     // A type-based resolution graph whose Python fell back to the built-in rules is no measure of type-based resolution. The note
     // names, per part, the languages it is about: `python, …: why`; a part about what pyright's
@@ -404,6 +538,7 @@ export async function measurePython(repoDir: string, sha: string, strategy: Stra
     }
     const groundTruth = groundTruthEdges(ref, answers, scored);
     const byGroundTruth = edgeRecall(groundTruth.calls, edges);
+    const byRuntime = runtime === undefined ? null : scoreRuntime(db, runtime);
     const scores: StrategyScores = {
       fileRecall: { n: files.n, of: files.of },
       typeRecall: { n: types.n, of: types.of },
@@ -411,8 +546,10 @@ export async function measurePython(repoDir: string, sha: string, strategy: Stra
       edgePrecision: { n: verdicts.right, of: verdicts.right + verdicts.wrong.length, ...(strategy === "typeBased" ? { note: JUDGED_BY } : {}) },
       resolvedCallSites: resolvedCallSites(graph),
       edgeRecall: { n: byGroundTruth.n, of: byGroundTruth.of },
+      runtimeEdgeRecall: byRuntime === null ? { notScored: NO_RUNTIME } : { n: byRuntime.recall.n, of: byRuntime.recall.of },
       classifiedCallSites: classifiedCallSites(calls, scoredGraph.byFunction),
       falseNegativesByCause: byGroundTruth.misses,
+      runtimeUnmappedByCause: byRuntime === null ? { notScored: NO_RUNTIME } : byRuntime.recall.unmapped,
     };
     const c = groundTruth.counts;
     const detail = [
@@ -428,7 +565,8 @@ export async function measurePython(repoDir: string, sha: string, strategy: Stra
       ...typeExamples(typesMissed),
       ...verdicts.wrong.map((w) => `wrong edge: ${w}`),
       ...examples(byGroundTruth.missed),
+      ...(byRuntime?.detail ?? []),
     ];
-    return { scores, ms: { graph: graphMs, groundTruth: Math.round(performance.now() - t) }, detail, groundTruth: `Python ${ref.version} ast, pyright ${CHECKER_VERSION}, type-based resolution's edge precision by ${JUDGE}` };
+    return { scores, ms: { graph: graphMs, groundTruth: Math.round(performance.now() - t) }, detail, groundTruth: `Python ${ref.version} ast, pyright ${CHECKER_VERSION}, type-based resolution's edge precision by ${JUDGE}${runtime === undefined ? "" : `, runtime edge recall by the calls of the repo's tests under Python ${runtime.python}`}` };
   });
 }
