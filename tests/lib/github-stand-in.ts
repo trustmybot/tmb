@@ -1,31 +1,117 @@
 // A stand-in for GitHub: a fake `gh` on PATH backed by a JSON file, enough for tmb's mark on a
-// reviewed commit. It keeps the commit statuses tmb sets, but only on a commit the bare origin
-// has (any other gets 422, as on GitHub), answers whether a branch's protection requires a
-// status check, and opens a pull request. A project is pointed at it by giving its
-// origin a GitHub address that git rewrites to the bare repository, so pushes still go there.
+// reviewed commit and for the syncer's reads. It keeps the commit statuses tmb sets, but only on
+// a commit the bare origin has (any other gets 422, as on GitHub), answers whether a branch's
+// protection requires a status check, and opens a pull request. It also holds a remote's issues,
+// pull requests, comments and milestones, and answers the REST reads the syncer makes: the lists
+// with state, since, sort, direction and pages, single items, and ETag / If-None-Match → 304.
+// A project is pointed at it by giving its origin a GitHub address that git rewrites to the bare
+// repository, so pushes still go there.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 export type Status = { state: string; context: string; description: string };
-type State = { statuses: Record<string, Status[]>; protection: Record<string, string[]>; origins: string[] };
+type Raw = Record<string, unknown>;
+/** The remote's items in GitHub's own REST shapes. Issues and pull requests share one run of numbers. */
+type Remote = { clock: number; nextNumber: number; nextCommentId: number; issues: Raw[]; pulls: Raw[]; comments: Raw[]; reviewComments: Raw[]; milestones: Raw[]; deleted: number[] };
+type State = { statuses: Record<string, Status[]>; protection: Record<string, string[]>; origins: string[]; remote: Remote };
 
 export const GITHUB_URL = "https://github.com/example/project.git";
 export const PR_URL = "https://github.com/example/project/pull/1";
+/** The remote repository the syncer names for a project pointed at the stand-in. */
+export const REMOTE = "github.com/example/project";
+/** The remote account that writes every item the stand-in holds. */
+export const REMOTE_ACCOUNT = "octocat";
+const API_ROOT = "https://api.github.com/repos/example/project";
+const PAGE_ROOT = "https://github.com/example/project";
+
+// The syncer's reads, part of the fake gh's program: `state`, `method`, `endpoint`, `include` and
+// `headers` are set by the part before it. A path may be a full URL, as a next page's link is.
+const REST_READS = String.raw`
+const API = "https://api.github.com/";
+const ROOT = "repos/example/project/";
+const relative = endpoint === null ? "" : endpoint.startsWith(API) ? endpoint.slice(API.length) : endpoint;
+if (method === "GET" && relative.startsWith(ROOT)) {
+  const url = new URL(API + relative);
+  const route = url.pathname.slice(("/" + ROOT).length);
+  const query = url.searchParams;
+  const remote = state.remote;
+  const reasons = { 200: "OK", 304: "Not Modified", 404: "Not Found", 410: "Gone" };
+  // As gh prints an answer: with --include the status line and headers first; non-zero for anything but 2xx.
+  const answer = (status, body, extra = {}) => {
+    const tag = status === 200 ? 'W/"' + require("node:crypto").createHash("sha1").update(body).digest("hex") + '"' : null;
+    if (tag !== null && headers["if-none-match"] === tag) return answer(304, "", { ETag: tag });
+    const sent = { "Content-Type": "application/json; charset=utf-8", ...(tag === null ? {} : { ETag: tag }), ...extra };
+    if (include) process.stdout.write("HTTP/2.0 " + status + " " + reasons[status] + "\r\n" + Object.entries(sent).map(([name, value]) => name + ": " + value + "\r\n").join("") + "\r\n");
+    process.stdout.write(body);
+    if (status >= 300) { process.stderr.write("gh: " + reasons[status] + " (HTTP " + status + ")\n"); process.exit(1); }
+    process.exit(0);
+  };
+  const notFound = () => answer(404, JSON.stringify({ message: "Not Found", documentation_url: "https://docs.github.com/rest" }));
+  // The issues list holds the pull requests too, each marked with pull_request.
+  const pullAsIssue = (pull) => ({
+    url: API + ROOT + "issues/" + pull.number, html_url: pull.html_url, number: pull.number, node_id: pull.node_id, title: pull.title, body: pull.body,
+    state: pull.state, user: pull.user, labels: pull.labels, assignees: pull.assignees, milestone: pull.milestone,
+    created_at: pull.created_at, updated_at: pull.updated_at, pull_request: { url: pull.url, html_url: pull.html_url },
+  });
+  const list = (items, options) => {
+    const wanted = query.get("state") ?? "open";
+    const since = query.get("since");
+    const key = query.get("sort") === "updated" ? "updated_at" : options.sortKey;
+    const direction = query.get("direction") ?? options.direction;
+    const chosen = items
+      .filter((item) => !options.stated || wanted === "all" || item.state === wanted)
+      .filter((item) => since === null || item.updated_at >= since)
+      .sort((a, b) => (a[key] < b[key] ? -1 : a[key] > b[key] ? 1 : 0) * (direction === "asc" ? 1 : -1));
+    const perPage = Number(query.get("per_page") ?? 30);
+    const page = Number(query.get("page") ?? 1);
+    const extra = {};
+    if (page * perPage < chosen.length) {
+      const next = new URLSearchParams(query);
+      next.set("page", String(page + 1));
+      extra.Link = "<" + API + ROOT + route + "?" + next.toString() + '>; rel="next"';
+    }
+    answer(200, JSON.stringify(chosen.slice((page - 1) * perPage, page * perPage)), extra);
+  };
+  const one = (items, key, value) => {
+    const found = items.find((item) => String(item[key]) === value);
+    return found === undefined ? notFound() : answer(200, JSON.stringify(found));
+  };
+  let found;
+  if (route === "issues") list([...remote.issues, ...remote.pulls.map(pullAsIssue)], { stated: true, sortKey: "created_at", direction: "desc" });
+  else if (route === "issues/comments") list(remote.comments, { stated: false, sortKey: "created_at", direction: "asc" });
+  else if (route === "pulls/comments") list(remote.reviewComments, { stated: false, sortKey: "created_at", direction: "asc" });
+  else if (route === "pulls") list(remote.pulls, { stated: true, sortKey: "created_at", direction: "desc" });
+  else if (route === "milestones") list(remote.milestones, { stated: true, sortKey: "number", direction: "asc" });
+  else if ((found = /^issues\/comments\/(\d+)$/.exec(route))) one(remote.comments, "id", found[1]);
+  else if ((found = /^pulls\/comments\/(\d+)$/.exec(route))) one(remote.reviewComments, "id", found[1]);
+  else if ((found = /^pulls\/(\d+)$/.exec(route))) one(remote.pulls, "number", found[1]);
+  else if ((found = /^milestones\/(\d+)$/.exec(route))) one(remote.milestones, "number", found[1]);
+  else if ((found = /^issues\/(\d+)$/.exec(route))) {
+    // GitHub answers 410 Gone for a deleted issue, and serves a pull request at its issue address too.
+    if (remote.deleted.includes(Number(found[1]))) answer(410, JSON.stringify({ message: "This issue was deleted" }));
+    one([...remote.issues, ...remote.pulls.map(pullAsIssue)], "number", found[1]);
+  } else notFound();
+}
+`;
 
 // The fake gh's program: `gh api` reads and writes the state file, `gh pr` opens a pull request.
 const PROGRAM = `
 const { appendFileSync, existsSync, readFileSync, writeFileSync } = require("node:fs");
 const { spawnSync } = require("node:child_process");
-const [statePath, downPath, logPath, ...args] = process.argv.slice(2);
+const [statePath, downPath, offlinePath, logPath, ...args] = process.argv.slice(2);
 appendFileSync(logPath, args.join(" ") + "\\n");
 const fail = (said) => { process.stderr.write(said + "\\n"); process.exit(1); };
 if (args[0] === "pr" && args[1] === "create") { console.log(${JSON.stringify(PR_URL)}); process.exit(0); }
 if (args[0] === "pr" && args[1] === "list") process.exit(0);
 if (args[0] !== "api") fail("unknown command " + args.join(" "));
+// What gh prints when it cannot reach github.com at all.
+if (existsSync(offlinePath)) fail("error connecting to api.github.com\\ncheck your internet connection or https://githubstatus.com");
 if (existsSync(downPath)) fail("HTTP 502: Bad Gateway");
-let method = "GET", endpoint = null; const fields = {};
+let method = "GET", endpoint = null, include = false; const fields = {}, headers = {};
 for (let i = 1; i < args.length; i++) {
   if (args[i] === "--hostname") i++;
+  else if (args[i] === "--include") include = true;
+  else if (args[i] === "-H") { const header = args[++i]; const at = header.indexOf(":"); headers[header.slice(0, at).trim().toLowerCase()] = header.slice(at + 1).trim(); }
   else if (args[i] === "--method") method = args[++i];
   else if (args[i] === "-f") { const field = args[++i]; const at = field.indexOf("="); fields[field.slice(0, at)] = field.slice(at + 1); }
   else endpoint = args[i];
@@ -48,6 +134,9 @@ if (method === "GET" && rule) {
   console.log(JSON.stringify({ strict: false, contexts }));
   process.exit(0);
 }
+` +
+  REST_READS +
+  `
 fail("HTTP 404: Not Found (" + method + " " + endpoint + ")");
 `;
 
@@ -58,15 +147,32 @@ export function githubStandIn(scratch: string, env: Record<string, string>, git:
   mkdirSync(bin, { recursive: true });
   const statePath = path.join(folder, "state.json");
   const downPath = path.join(folder, "down");
+  const offlinePath = path.join(folder, "offline");
   const logPath = path.join(folder, "gh.log");
   const programPath = path.join(folder, "gh.cjs");
-  writeFileSync(statePath, JSON.stringify({ statuses: {}, protection: {}, origins: [] } satisfies State));
+  const remote: Remote = { clock: 0, nextNumber: 1, nextCommentId: 1, issues: [], pulls: [], comments: [], reviewComments: [], milestones: [], deleted: [] };
+  writeFileSync(statePath, JSON.stringify({ statuses: {}, protection: {}, origins: [], remote } satisfies State));
   writeFileSync(logPath, "");
   writeFileSync(programPath, PROGRAM);
-  writeFileSync(path.join(bin, "gh"), `#!/bin/sh\nexec '${process.execPath}' '${programPath}' '${statePath}' '${downPath}' '${logPath}' "$@"\n`, { mode: 0o755 });
+  writeFileSync(path.join(bin, "gh"), `#!/bin/sh\nexec '${process.execPath}' '${programPath}' '${statePath}' '${downPath}' '${offlinePath}' '${logPath}' "$@"\n`, { mode: 0o755 });
   env.PATH = `${bin}${path.delimiter}${env.PATH}`;
 
   const read = (): State => JSON.parse(readFileSync(statePath, "utf8")) as State;
+  /** Changes the remote's items and moves its clock one second on; `change` gets the time it gives the change. */
+  const onRemote = <T>(change: (remote: Remote, at: string) => T): T => {
+    const state = read();
+    state.remote.clock += 1;
+    const at = new Date(Date.UTC(2026, 0, 1) + state.remote.clock * 1000).toISOString().replace(".000Z", "Z");
+    const result = change(state.remote, at);
+    writeFileSync(statePath, JSON.stringify(state));
+    return result;
+  };
+  const user = { login: REMOTE_ACCOUNT };
+  const findIssue = (remote: Remote, number: number): Raw => {
+    const issue = remote.issues.find((one) => one.number === number);
+    if (issue === undefined) throw new Error(`the stand-in has no issue ${number}`);
+    return issue;
+  };
   return {
     /** The statuses set on `sha`, oldest first. */
     statuses(sha: string): Status[] {
@@ -84,8 +190,96 @@ export function githubStandIn(scratch: string, env: Record<string, string>, git:
       if (isDown) writeFileSync(downPath, "");
       else if (existsSync(downPath)) rmSync(downPath);
     },
+    /** Takes github.com out of reach as a lost network does: gh cannot connect at all. Or brings it back. */
+    offline(isOffline: boolean): void {
+      if (isOffline) writeFileSync(offlinePath, "");
+      else if (existsSync(offlinePath)) rmSync(offlinePath);
+    },
     log(): string {
       return readFileSync(logPath, "utf8");
+    },
+    /** Opens an issue on the remote; returns its number. */
+    openIssue(title: string, body = ""): number {
+      return onRemote((remote, at) => {
+        const number = remote.nextNumber++;
+        remote.issues.push({
+          url: `${API_ROOT}/issues/${number}`,
+          html_url: `${PAGE_ROOT}/issues/${number}`,
+          number,
+          node_id: `I_${number}`,
+          title,
+          body,
+          state: "open",
+          state_reason: null,
+          user,
+          labels: [],
+          assignees: [],
+          milestone: null,
+          created_at: at,
+          updated_at: at,
+          closed_at: null,
+        });
+        return number;
+      });
+    },
+    /** Closes an issue on the remote, as completed. */
+    closeIssue(number: number): void {
+      onRemote((remote, at) => Object.assign(findIssue(remote, number), { state: "closed", state_reason: "completed", closed_at: at, updated_at: at }));
+    },
+    /** Deletes an issue on the remote: no list holds it, and asking for it answers 410 Gone. */
+    deleteIssue(number: number): void {
+      onRemote((remote) => {
+        const deleted = findIssue(remote, number);
+        remote.issues = remote.issues.filter((issue) => issue !== deleted);
+        remote.comments = remote.comments.filter((comment) => comment.issue_url !== `${API_ROOT}/issues/${number}`);
+        remote.deleted.push(number);
+      });
+    },
+    /** Writes a comment on an issue, which changes the issue too, as on GitHub; returns the comment's id. */
+    comment(number: number, body: string): number {
+      return onRemote((remote, at) => {
+        findIssue(remote, number).updated_at = at;
+        const id = remote.nextCommentId++;
+        remote.comments.push({
+          url: `${API_ROOT}/issues/comments/${id}`,
+          html_url: `${PAGE_ROOT}/issues/${number}#issuecomment-${id}`,
+          issue_url: `${API_ROOT}/issues/${number}`,
+          id,
+          node_id: `IC_${id}`,
+          body,
+          user,
+          created_at: at,
+          updated_at: at,
+        });
+        return id;
+      });
+    },
+    /** Opens a pull request on the remote, from a branch of the same repository; returns its number. */
+    openPullRequest(title: string, head: string): number {
+      return onRemote((remote, at) => {
+        const number = remote.nextNumber++;
+        const repo = { full_name: "example/project" };
+        remote.pulls.push({
+          url: `${API_ROOT}/pulls/${number}`,
+          html_url: `${PAGE_ROOT}/pull/${number}`,
+          number,
+          node_id: `PR_${number}`,
+          title,
+          body: "",
+          state: "open",
+          draft: false,
+          merged_at: null,
+          user,
+          head: { ref: head, sha: "0".repeat(40), repo },
+          base: { ref: "main", sha: "1".repeat(40), repo },
+          labels: [],
+          assignees: [],
+          milestone: null,
+          created_at: at,
+          updated_at: at,
+        });
+        return number;
+      });
     },
     /** Gives the project's origin the stand-in's GitHub address; git still pushes to and fetches from the bare repository. */
     point(project: string): void {
