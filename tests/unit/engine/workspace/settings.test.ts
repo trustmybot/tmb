@@ -30,7 +30,7 @@ afterEach(() => {
 
 describe("settings in the record", () => {
   test("start unset", () => {
-    expect(readSettings(store)).toEqual({ host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null });
+    expect(readSettings(store)).toEqual({ host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
   });
 
   test("each set is one setting change by the actor, and the current value is the newest", () => {
@@ -38,7 +38,7 @@ describe("settings in the record", () => {
     expect(writeSetting(store, HUMAN, "checks", ["bun run lint", "bun test"])).toBe(true);
     expect(writeSetting(store, HUMAN, "base_branch", "develop")).toBe(true);
 
-    expect(readSettings(store)).toEqual({ host: null, host_roles: null, base_branch: "develop", review_mode: null, checks: ["bun run lint", "bun test"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null });
+    expect(readSettings(store)).toEqual({ host: null, host_roles: null, base_branch: "develop", review_mode: null, checks: ["bun run lint", "bun test"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
     const audit = store.listSettingChanges();
     expect(audit).toHaveLength(3);
     expect(audit.every((entry) => entry.createdBy.kind === "human")).toBe(true);
@@ -142,7 +142,7 @@ describe("validation", () => {
 
 describe("settingLines", () => {
   test("shows one line per setting, quoting each check and naming what is unset", () => {
-    expect(settingLines({ host: "host-a", host_roles: { "host-a": "planner", "host-b": "reviewer" }, base_branch: "main", review_mode: "agile", checks: ["bun run lint", "go test ./..."], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null })).toEqual([
+    expect(settingLines({ host: "host-a", host_roles: { "host-a": "planner", "host-b": "reviewer" }, base_branch: "main", review_mode: "agile", checks: ["bun run lint", "go test ./..."], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null })).toEqual([
       "host: host-a",
       "host roles: host-a planner, host-b reviewer",
       "base branch: main",
@@ -152,11 +152,12 @@ describe("settingLines", () => {
       "graph resolution: (not set)",
       "issue sync: open (not set)",
       "role models: each role on its own default (not set)",
+      "labels: status (at most 1): status/triage; decision (at most 1): decision/needs-human, decision/reviewed; theme: theme/design-gap, theme/docs-drift, theme/regression, theme/tech-debt; area: (none) (tmb's default, not set)",
     ]);
-    const none = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null } as const;
-    expect(settingLines({ ...none, role_models: { worker: { model: "m", effort: "e" }, reviewer: { model: "n" } } }).at(-1)).toBe("role models: worker m:e, reviewer n");
-    expect(settingLines({ ...none, role_models: {} }).at(-1)).toBe("role models: each role on its own default");
-    expect(settingLines({ host: null, host_roles: null, base_branch: null, review_mode: null, checks: [], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null })).toEqual([
+    const none = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, labels: null } as const;
+    expect(settingLines({ ...none, role_models: { worker: { model: "m", effort: "e" }, reviewer: { model: "n" } } }).at(-2)).toBe("role models: worker m:e, reviewer n");
+    expect(settingLines({ ...none, role_models: {} }).at(-2)).toBe("role models: each role on its own default");
+    expect(settingLines({ host: null, host_roles: null, base_branch: null, review_mode: null, checks: [], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null })).toEqual([
       "host: (not set)",
       "host roles: (not set)",
       "base branch: (not set)",
@@ -166,6 +167,7 @@ describe("settingLines", () => {
       "graph resolution: (not set)",
       "issue sync: open (not set)",
       "role models: each role on its own default (not set)",
+      "labels: status (at most 1): status/triage; decision (at most 1): decision/needs-human, decision/reviewed; theme: theme/design-gap, theme/docs-drift, theme/regression, theme/tech-debt; area: (none) (tmb's default, not set)",
     ]);
   });
 });
@@ -194,7 +196,7 @@ describe("issue sync", () => {
   });
 });
 
-const NO_SETTINGS_FOR_SYNC = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null } as const;
+const NO_SETTINGS_FOR_SYNC = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null } as const;
 
 describe("shared folders (trustmybot/tmb#286)", () => {
   test("are folders inside the repo, cleaned and named once", () => {

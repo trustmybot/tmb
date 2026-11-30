@@ -103,6 +103,22 @@ describe("the project", () => {
     expect(settings!.fix!.say).toBe("`tmb onboard`");
   });
 
+  test("a hand-edited label list that fails the rules is named with the rule, and tmb reads its default", () => {
+    const other = path.join(root, "bad-labels");
+    mkdirSync(other);
+    git(other, "init", "-q");
+    withStore(other, (store) => {
+      writeSetting(store, HUMAN, "base_branch", "main");
+      writeSetting(store, HUMAN, "review_mode", "agile");
+      writeSetting(store, HUMAN, "checks", ["bun test"]);
+    });
+    const config = path.join(other, ".tmb", "config.toml");
+    writeFileSync(config, `${readFileSync(config, "utf8")}labels.groups.theme.labels."theme/regression" = ""\n`);
+    const [settings] = notOk(of(runChecks(env({ cwd: other })), "settings"));
+    expect(settings!.summary).toBe("the labels in the config file fail the rules, so tmb uses its default list: the label theme/regression has no description: every label has a description of what it means, got \"\"");
+    expect(settings!.fix!.say).toBe(`fix labels in ${config}, or ask the Human to`);
+  });
+
   test("runs and tasks with a start and no end are shown for the planner to decide", () => {
     withStore(project, (store) => {
       const issue = store.createIssue(PLANNER, { title: "x" });

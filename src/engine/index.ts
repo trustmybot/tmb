@@ -81,6 +81,7 @@ export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./r
 export { detectChecks } from "./gates/index.ts";
 export { chooseReviewMode, RECOMMENDED_REVIEW_MODE, REVIEW_MODE_COSTS, reviewModeChosenVia } from "./workspace/index.ts";
 export { roleModelText, settingLines } from "./workspace/index.ts";
+export { AREA_GROUP, checkIssueLabels, DEFAULT_LABEL_LIST, type IssueLabelFacts, type LabelCheck, type LabelGroup, type LabelList, labelListInForce, type LabelListInForce, labelListOf } from "./workspace/index.ts";
 export { AVAILABLE_REVIEW_MODES, DEFAULT_HOST_ROLE, HOST_ROLES, type HostRole, type HostRoles, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, DEFAULT_ISSUE_SYNC, type IssueSync, REVIEW_MODES, type ReviewMode, type ReviewModeChooser, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./workspace/index.ts";
 export { validateHostRole, SettingError, validateSetting } from "./workspace/index.ts";
 export { hostRole, issueSyncOf, issueSyncOn, readSettings, reviewModeOf, sharedFoldersOf, writeSetting } from "./workspace/index.ts";
@@ -106,6 +107,7 @@ export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerm
 export { createIdFactory } from "./platform/index.ts";
 export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, programName, programOf, programStateDir, runningName, runningProgram } from "./platform/index.ts";
 export { PROJECT_DIR_NAME } from "./platform/index.ts";
+export { configFilePath } from "./workspace/index.ts";
 export { type PullRequestReader, refreshPullRequestStates } from "./tools/handlers/index.ts";
 export { pushActorFrom } from "./gates/index.ts";
 export { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, pushGateOffLine } from "./gates/index.ts";

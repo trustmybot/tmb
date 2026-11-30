@@ -213,6 +213,14 @@ describe("TOML", () => {
       },
       issue_sync: "open",
       role_models: { worker: { model: "opus", effort: "high" }, "my-role": { model: "session" } },
+      labels: {
+        groups: {
+          status: { at_most: 1, labels: { "status/triage": "Not triaged yet." } },
+          area: { labels: {} },
+          "big-group": { at_most: 12, labels: { "big-group/a.b_c": 'quoted "text" \\ and ünïcode' } },
+        },
+        mapping: { "Bug Report": "status/triage", "needs/triage": "status/triage" },
+      },
     };
     const table = settings as unknown as TomlTable;
     expect(roundTrip(table)).toEqual(table);
@@ -228,7 +236,8 @@ describe("TOML", () => {
   });
 
   test("a shape the settings never take is refused", () => {
-    expect(() => emitToml({ n: 3 as unknown as string })).toThrow(/n cannot be written as TOML/);
+    expect(() => emitToml({ n: Number.NaN })).toThrow(/n cannot be written as TOML/);
+    expect(() => emitToml({ n: [1, 2] as unknown as string })).toThrow(/n cannot be written as TOML/);
     expect(() => emitToml({ n: null as unknown as string })).toThrow(/n cannot be written as TOML/);
   });
 

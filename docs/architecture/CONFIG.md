@@ -5,7 +5,7 @@ tmb's settings: where each one lives, who may set it and what it does. The user'
 ```mermaid
 flowchart LR
     subgraph P["Per project, in the workspace"]
-        S["The ten keys"]
+        S["The eleven keys"]
     end
     subgraph M["Per machine, in the home folder"]
         F["The feedback program"]
@@ -20,13 +20,13 @@ flowchart LR
 
 **A setting lives where its owner is: the project, the person's machine, or one run.**
 
-- **Project settings** are the ten [keys](#keys). They belong to the workspace and are the same for every session in it.
+- **Project settings** are the eleven [keys](#keys). They belong to the workspace and are the same for every session in it.
 - **Machine settings** belong to the person, not the project ([Kept per machine](#kept-per-machine-not-in-the-record)).
 - **Environment variables** hold for one run ([Environment variables](#environment-variables)).
 
 ## Project settings live in a config file
 
-**The ten project keys live in one TOML file, `.tmb/config.toml`, in the workspace, beside the record. tmb reads a setting from that file and never from the record. The record is for trajectory only.**
+**The eleven project keys live in one TOML file, `.tmb/config.toml`, in the workspace, beside the record. tmb reads a setting from that file and never from the record. The record is for trajectory only.**
 
 ```mermaid
 flowchart LR
@@ -67,6 +67,7 @@ tmb writes the file whole, through a temp file it renames over the old one: the 
 | `graph_resolution` | string: `name-based` \| `type-based` | `type-based` | the planner via `settings_set` | Which resolution makes the code graph's edges ([CODE_GRAPH.md](CODE_GRAPH.md#name-based-and-type-based-resolution)). A language with no type-based tool uses `name-based`, and the answer says so. A settings record from before the rename is read under the new names. |
 | `issue_sync` | string: `open` \| `all` \| `off` | unset, read as `open`. A record that says `on` reads as `all` | the Human, by the planner's question or `tmb onboard --issue-sync`; the planner via `settings_set` on the Human's word | How much of the remote's issues comes in ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). `open`: the issues open on the remote, and their later closes. `all`: open and closed. `off`: the syncer reads nothing from the remote, and a change to a mirrored issue is still written to the remote first. |
 | `role_models` | object: `{"<role>": {"model": string, "effort"?: string}}` | unset: each role runs on its header's default pair. Onboarding offers the pair the host's adapter recommends | the Human, by the planner's question or `tmb onboard --role-model`; the planner via `settings_set` on the Human's word | The model and effort each role's subagents run on ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)). The names are the host's and are stored as given. `effort` is optional: a pair without it sets only the model, and the host picks the effort. The model `session` runs the role on the session's model and effort. A role left out runs on its header's pair, or the session's when it has no header. |
+| `labels` | object: `{"groups": {"<group>": {"at_most"?: integer, "labels": {"<group>/<value>": description}}}, "mapping"?: {"<project's label>": "<group>/<value>"}}` | unset: tmb's default list, defined in code and never in the record ([The labels list](#the-labels-list)) | the Human; the planner via `settings_set` on the Human's word | The project's issue labels ([ISSUES.md](ISSUES.md#the-list-is-a-setting)). Each write is checked against the rules; a hand-edited list that fails them reads as the default, and `tmb doctor` names it. |
 | `repos` | object: `{"<repo path>": policy}` | unset in a single-repo project. In a multi-repo workspace `tmb init` fills it with the repos it finds | `tmb init`; the planner via `settings_set`; `tmb onboard --repo <name>` | One policy per folder of a workspace, by its path from the workspace folder. |
 
 ### The `repos` policy
@@ -82,6 +83,23 @@ A repo is named by its path inside the workspace, relative and with forward slas
 | `graph_resolution` | `name-based` \| `type-based` | The repo's own resolution for the code graph's edges. A repo that names none follows the workspace's. |
 | `exempt` | `true` | tmb does no work in the repo and wires nothing in it. |
 | `git` | `false` only | The folder is not a repo: tmb records it and leaves it alone. It takes no other field. |
+
+### The labels list
+
+**The `labels` key is the project's whole label vocabulary: its groups, each label with a description, how many of a group one issue may carry, and a mapping from labels the project already has** ([ISSUES.md](ISSUES.md#the-list-is-a-setting); trustmybot/tmb#417).
+
+```toml
+labels.groups.status.at_most = 1
+labels.groups.status.labels."status/triage" = "Not triaged yet: the issue lacks a type, a priority or an area."
+labels.groups.area.labels."area/billing" = "The billing pages and their API."
+labels.mapping."Billing Bug" = "area/billing"
+```
+
+- **The rules on a write.** A group's name and a label's value are lower case with no spaces, and a label is written `<group>/<value>` in its own group. Every label has a description. `at_most` is a positive integer, or left out for any number. Every mapping target is a label in the list; the mapping's keys are the project's own names, so the naming rule spares them. A refusal names the entry and the rule it breaks.
+- **Unset.** tmb's default list is in force: `status` (at most one: `status/triage`), `decision` (at most one: `decision/needs-human`, `decision/reviewed`), `theme` (any number: `theme/design-gap`, `theme/docs-drift`, `theme/regression`, `theme/tech-debt`) and an empty `area`. It lives in code, `src/engine/workspace/label-list.ts`; the record keeps none of it.
+- **Shown.** `settings_get` returns the list in force beside the settings, marked as the default when unset; `tmb config` prints it on its `labels` line.
+- **Edge case.** The Human edits the list by hand and breaks a rule. Readers take the default list instead of failing, and `tmb doctor` names the entry and the rule.
+- **Planned.** Nothing applies the check to an issue yet: filing or changing an issue against the list is trustmybot/tmb#402 and trustmybot/tmb#409.
 
 ## Unset means not set
 
@@ -141,4 +159,3 @@ A repo is named by its path inside the workspace, relative and with forward slas
 ## Planned: more in the config file
 
 - **For a repo shared with others** (trustmybot/tmb#411): the user's account on the remote, and which remote repository issues come from, such as the upstream of a fork. The record reads both and stores neither.
-- **The project's issue labels** (trustmybot/tmb#417): the groups, each label with a description, how many of a group one issue may carry, and the mapping from labels the project already has. tmb ships a default list ([ISSUES.md](ISSUES.md#the-list-is-a-setting)). The record holds which labels each issue carries, never the list.

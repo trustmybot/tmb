@@ -1,8 +1,8 @@
 // Writes the project's settings as TOML: the shapes tmb's settings take, and nothing more. Bun's
 // built-in parser reads the text back (trustmybot/tmb#305); tmb takes no TOML package.
 
-/** A value the settings hold: a text, a flag, a list of texts, or a table of these. */
-export type TomlValue = string | boolean | string[] | TomlTable;
+/** A value the settings hold: a text, a flag, a number, a list of texts, or a table of these. */
+export type TomlValue = string | boolean | number | string[] | TomlTable;
 export type TomlTable = { [key: string]: TomlValue };
 
 const BARE_KEY = /^[A-Za-z0-9_-]+$/;
@@ -20,8 +20,10 @@ function isTable(value: TomlValue): value is TomlTable {
 function scalarText(key: string, value: Exclude<TomlValue, TomlTable>): string {
   if (typeof value === "string") return tomlString(value);
   if (typeof value === "boolean") return String(value);
+  // String() writes an integer as TOML's integer and any other finite number as a TOML float.
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
   if (Array.isArray(value) && value.every((item) => typeof item === "string")) return `[${value.map(tomlString).join(", ")}]`;
-  throw new Error(`${key} cannot be written as TOML: a setting holds texts, flags, lists of texts and tables, got ${JSON.stringify(value)}`);
+  throw new Error(`${key} cannot be written as TOML: a setting holds texts, flags, numbers, lists of texts and tables, got ${JSON.stringify(value)}`);
 }
 
 function lines(prefix: string, value: TomlValue): string[] {
