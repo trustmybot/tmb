@@ -13,6 +13,7 @@ import * as roles from "./roles.ts";
 import * as onboard from "./onboard.ts";
 import * as settings from "./settings.ts";
 import * as task from "./tasks.ts";
+import * as taskInputs from "./task-inputs.ts";
 import * as trail from "./trail.ts";
 import * as dryRun from "./dry-run.ts";
 import * as truest from "./truest.ts";
@@ -141,21 +142,21 @@ const DEFINITIONS = {
     action: "task.start",
     description:
       "Start a task on an open issue once its spec is written: its kind (code for a worker, docs for you), the intent, the files it may touch, its success criteria and any checks of its own. tmb cuts the task's branch from the tip of its feature branch, the one named or else the only one open (in truest mode, from the base branch), adds its worktree and returns the brief, with the task_id=<id> line to put in the worker's start prompt, and the open tasks that share one of its files, as information: git merges changes to different lines, and a clash on the same lines reopens the later task. For the planner.",
-    inputSchema: task.taskStartSchema,
+    inputSchema: taskInputs.taskStartSchema,
     run: task.taskStart,
   },
   task_brief: {
     action: "record.read",
     description:
       "Read one task's brief: its spec, its worktree and branch, and every check that must pass before it closes. A worker reads it first and works only in that worktree, in its project folder, which is the worktree unless the project is below its repo's top.",
-    inputSchema: task.taskBriefSchema,
+    inputSchema: taskInputs.taskBriefSchema,
     run: task.taskBrief,
   },
   task_close: {
     action: "task.close",
     description:
       "Close a task once its work is committed in its worktree. tmb runs the project's checks and the task's own on the worktree's commit and closes the task only when all pass; otherwise it refuses, naming the failing check and the end of its output. On a pass it folds the commit into the feature branch, first rebasing it and running the checks again when the feature branch moved, removes the task's branch and worktree, and pushes the feature branch to origin as a backup. In truest mode a pass instead leaves the task in review at its commit, worktree kept, for the reviewer and then task_pr. For the worker, which closes its own task. The planner closes its own docs tasks, and may close a worker's task, such as one whose worker ended without closing; then it must pass reason: tmb keeps it as a note on the task's issue, and the record names who closed.",
-    inputSchema: task.taskCloseSchema,
+    inputSchema: taskInputs.taskCloseSchema,
     run: task.taskClose,
   },
   task_review: {
@@ -184,14 +185,14 @@ const DEFINITIONS = {
     action: "task.drop",
     description:
       "Drop a task whose approach is wrong or that nobody will finish, with the reason: it ends without its work, as an open task or a truest task in review. tmb removes its worktree as at a close, unless it holds work nobody committed, and keeps its branch while that holds commits. A new task can name it in task_start's replaces. For the planner.",
-    inputSchema: task.taskDropSchema,
+    inputSchema: taskInputs.taskDropSchema,
     run: task.taskDrop,
   },
   task_list: {
     action: "record.read",
     description:
       "List the open tasks in the project's tmb record, or those in review, the ready ones (waiting for the Human's local merge in a repo with no remote; one the base branch holds moves to closed first), the closed ones, the dropped ones or all, with each one's state, branch, worktree, files and, once closed, its commit. Use it before starting a task to see which open tasks hold the same files.",
-    inputSchema: task.taskListSchema,
+    inputSchema: taskInputs.taskListSchema,
     run: task.taskList,
   },
   run_list: {
@@ -394,6 +395,9 @@ export * from "./reviews.ts";
 export * from "./roles.ts";
 export * from "./settings.ts";
 export * from "./tasks.ts";
+export * from "./task-brief.ts";
+export * from "./task-close.ts";
+export * from "./task-inputs.ts";
 export * from "./trail.ts";
 export * from "./dry-run.ts";
 export * from "./truest.ts";

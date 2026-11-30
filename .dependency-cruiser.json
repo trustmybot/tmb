@@ -3,12 +3,12 @@
   "forbidden": [
     {
       "name": "no-circular",
-      "comment": "No import cycles in src/, dynamic imports included: imports point one way. Named exception, a cycle not yet broken, its own later task: tools/handlers: truest.ts <-> tasks.ts, truest.ts <-> reviews.ts (now truest-coverage.ts <-> reviews.ts), features.ts <-> pull-request-state.ts, and features.ts -> pull-request-state.ts -> reviews.ts -> truest.ts -> features.ts.",
+      "comment": "No import cycles in src/, dynamic imports included: imports point one way. Named exception, a cycle not yet broken, its own later task: tools/handlers: truest.ts <-> tasks.ts, truest.ts -> task-close.ts -> task-brief.ts -> truest-coverage.ts -> reviews.ts -> truest.ts, truest.ts <-> task-brief.ts, truest.ts <-> reviews.ts (now truest-coverage.ts <-> reviews.ts), features.ts <-> pull-request-state.ts, and features.ts -> pull-request-state.ts -> reviews.ts -> truest.ts -> features.ts.",
       "severity": "error",
       "from": {
         "path": "^src/",
         "pathNot": [
-          "^src/engine/tools/handlers/(truest|truest-coverage|tasks|reviews|features|pull-request-state)\\.ts$"
+          "^src/engine/tools/handlers/(truest|truest-coverage|tasks|task-brief|task-close|reviews|features|pull-request-state)\\.ts$"
         ]
       },
       "to": {
@@ -345,7 +345,7 @@
     },
     {
       "name": "engine-exception-gates-decide",
-      "comment": "Named exception to the one-door and one-way rules: gates/decide.ts -> tools/handlers/adopt.ts; gates/decide.ts -> tools/handlers/tasks.ts; gates/decide.ts -> tools/handlers/common.ts. Why: decide adopts a worktree and reads task-start lines with handler code (adoptWorktree, taskIdInPrompt, taskStartLine, worktreeReady, OPEN). Each pair gets its own later task; otherwise this file keeps both rules.",
+      "comment": "Named exception to the one-door and one-way rules: gates/decide.ts -> tools/handlers/adopt.ts; gates/decide.ts -> tools/handlers/tasks.ts; gates/decide.ts -> tools/handlers/task-brief.ts; gates/decide.ts -> tools/handlers/common.ts. Why: decide adopts a worktree and reads task-start lines with handler code (adoptWorktree, taskIdInPrompt, taskStartLine, worktreeReady, OPEN). Each pair gets its own later task; otherwise this file keeps both rules.",
       "severity": "error",
       "from": {
         "path": "^src/engine/gates/decide\\.ts$"
@@ -357,6 +357,7 @@
           "^src/engine/(session|team|workspace|record|graph|feedback|platform|linguist)/index\\.ts$",
           "^src/engine/tools/handlers/adopt\\.ts$",
           "^src/engine/tools/handlers/tasks\\.ts$",
+          "^src/engine/tools/handlers/task-brief\\.ts$",
           "^src/engine/tools/handlers/common\\.ts$"
         ]
       }

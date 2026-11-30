@@ -28,10 +28,9 @@ import {
   committedHead,
   recordFindings,
   requireHeadAt,
-  requireTask,
   type TaskCloseResult,
-  worktreeReady,
-} from "./tasks.ts";
+} from "./task-close.ts";
+import { requireTask, worktreeReady } from "./task-brief.ts";
 import { allTaskWaivers, firstOf, taskReviewLine, truestReviewOf } from "./truest-coverage.ts";
 import { movedBase, ORIGIN, patchId, truestBase } from "./truest-base.ts";
 import {
