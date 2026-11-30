@@ -8,42 +8,57 @@ import { LANGUAGES, languageNamed, type Parsers } from "./languages/index.ts";
 
 export type { Parsers };
 
-let runtime: Promise<void> | null = null;
-const parsers = new Map<string, Promise<Parser>>();
-
 function retried<T>(promise: Promise<T>, forget: () => void): Promise<T> {
   promise.catch(forget);
   return promise;
 }
 
-async function compile(grammar: string): Promise<Parser> {
-  if (!runtime) runtime = retried(Parser.init({ locateFile: () => runtimeWasm }), () => (runtime = null));
-  await runtime;
-  const parser = new Parser();
-  parser.setLanguage(await Language.load(new Uint8Array(await Bun.file(grammar).arrayBuffer())));
-  return parser;
+/** The tree-sitter runtime and each language's compiled parser, loaded once per process. */
+class GrammarLoader {
+  private runtime: Promise<void> | null = null;
+  private readonly parsers = new Map<string, Promise<Parser>>();
+
+  private async compile(grammar: string): Promise<Parser> {
+    if (!this.runtime) {
+      this.runtime = retried(Parser.init({ locateFile: () => runtimeWasm }), () => (this.runtime = null));
+    }
+    await this.runtime;
+    const parser = new Parser();
+    parser.setLanguage(await Language.load(new Uint8Array(await Bun.file(grammar).arrayBuffer())));
+    return parser;
+  }
+
+  async load(names?: Iterable<string>): Promise<Parsers> {
+    const wanted = names ? [...new Set(names)].map(languageNamed) : LANGUAGES;
+    const out = new Map<string, Parser>();
+    for (const lang of wanted) {
+      if (!lang?.grammar) continue;
+      let pending = this.parsers.get(lang.name);
+      if (!pending) {
+        pending = retried(this.compile(lang.grammar), () => this.parsers.delete(lang.name));
+        this.parsers.set(lang.name, pending);
+      }
+      out.set(lang.name, await pending);
+    }
+    return out;
+  }
+
+  loaded(): string[] {
+    return [...this.parsers.keys()].sort();
+  }
 }
+
+const grammars = new GrammarLoader();
 
 /**
  * The parsers of the named languages, every language with a grammar when none is named, each
  * compiled once per process; a failed load is tried again on the next call.
  */
 export async function loadParsers(names?: Iterable<string>): Promise<Parsers> {
-  const wanted = names ? [...new Set(names)].map(languageNamed) : LANGUAGES;
-  const out = new Map<string, Parser>();
-  for (const lang of wanted) {
-    if (!lang?.grammar) continue;
-    let pending = parsers.get(lang.name);
-    if (!pending) {
-      pending = retried(compile(lang.grammar), () => parsers.delete(lang.name));
-      parsers.set(lang.name, pending);
-    }
-    out.set(lang.name, await pending);
-  }
-  return out;
+  return grammars.load(names);
 }
 
 /** The languages whose grammar this process has loaded, or is loading. */
 export function loadedGrammars(): string[] {
-  return [...parsers.keys()].sort();
+  return grammars.loaded();
 }

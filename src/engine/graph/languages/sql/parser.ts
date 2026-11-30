@@ -33,15 +33,24 @@ type Exports = {
   analyze_json(text: number, textLen: number, hole: number, holeLen: number): number;
 };
 
-let loaded: Exports | null = null;
+/** The parser's WebAssembly instance, loaded on first use and dropped after a trap. */
+class SqlParserInstance {
+  private loaded: Exports | null = null;
 
-function parser(): Exports {
-  if (loaded === null) {
-    const module = new WebAssembly.Module(readFileSync(wasmFile as unknown as string));
-    loaded = new WebAssembly.Instance(module, {}).exports as unknown as Exports;
+  get(): Exports {
+    if (this.loaded === null) {
+      const module = new WebAssembly.Module(readFileSync(wasmFile as unknown as string));
+      this.loaded = new WebAssembly.Instance(module, {}).exports as unknown as Exports;
+    }
+    return this.loaded;
   }
-  return loaded;
+
+  reset(): void {
+    this.loaded = null;
+  }
 }
+
+const sqlParser = new SqlParserInstance();
 
 function put(wasm: Exports, bytes: Uint8Array): number {
   const at = wasm.block_alloc(bytes.length);
@@ -55,7 +64,7 @@ function put(wasm: Exports, bytes: Uint8Array): number {
  * (a trap) is one statement not read, and the parser is loaded anew for the next text.
  */
 export function readSql(text: string, hole: string): SqlStatement[] {
-  const wasm = parser();
+  const wasm = sqlParser.get();
   const encoder = new TextEncoder();
   const textBytes = encoder.encode(text);
   const holeBytes = encoder.encode(hole);
@@ -72,7 +81,7 @@ export function readSql(text: string, hole: string): SqlStatement[] {
     wasm.block_free(holeAt, holeBytes.length);
     return JSON.parse(json) as SqlStatement[];
   } catch {
-    loaded = null;
+    sqlParser.reset();
     return [{ line: 1, end: text.split("\n").length, read: false, of: 0 }];
   }
 }
