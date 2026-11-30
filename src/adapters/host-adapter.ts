@@ -87,6 +87,12 @@ export interface HostAdapter {
    * reads where a run stands. Absent when the host has none, and the skill_eval tools then refuse.
    */
   readonly evaluateSkill?: SkillEvaluator;
+  /**
+   * The command the project's wiring runs tmb with, as the host's files hold it: the program, then
+   * its entry file when it runs from source, without the words the adapter adds after them. Null
+   * when the host's files wire no tmb here, or cannot be read. Never throws.
+   */
+  wiredCommand?(projectDir: string): string[] | null;
   /** Undoes exactly what init added; returns what changed, one line each. */
   remove(projectDir: string): string[];
   /**

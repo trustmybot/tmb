@@ -138,6 +138,10 @@ export class ClaudeCodeAdapter implements HostAdapter {
     return this.parts.worktreeLinks.set(projectDir, folders);
   }
 
+  wiredCommand(projectDir: string): string[] | null {
+    return this.parts.toolServer.wiredCommand(projectDir);
+  }
+
   wiringGaps(projectDir: string, tmbCommand: readonly string[], sharedFolders: readonly string[] = []): string[] {
     const { toolServer, settings, roleFiles, skillFiles, worktreeLinks } = this.parts;
     const server = toolServer.gap(projectDir, tmbCommand);

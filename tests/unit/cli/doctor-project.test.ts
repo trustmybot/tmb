@@ -3,7 +3,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { roleFiles } from "../../../src/adapters/claude-code/index.ts";
+import { adapter as claudeCode, roleFiles } from "../../../src/adapters/claude-code/index.ts";
 import { exitCode, runChecks, runDoctorCommand } from "../../../src/cli/commands/doctor/index.ts";
 import { projectDbPath, tieProgram, writeSetting } from "../../../src/engine/index.ts";
 import { git } from "../../lib/git.ts";
@@ -48,11 +48,39 @@ describe("the project", () => {
     expect(gate!.summary).toContain("pre-push");
   });
 
-  test("a project tied to another program is shown with what to run", () => {
-    withStore(project, (store) => tieProgram(store, HUMAN, { program: "tmb-rc", version: "1.3.0-rc.1", command: ["tmb-rc"] }));
+  test("a project wired by another program is shown with what to run, with the version from the record's history", () => {
+    claudeCode.setup(project, ["/opt/bin/tmb-rc"]);
+    withStore(project, (store) => tieProgram(store, HUMAN, { program: "tmb-rc", version: "1.3.0-rc.1", command: ["/opt/bin/tmb-rc"] }));
     const [tie] = of(runChecks(env()), "program tie");
     expect(tie!.status).toBe("warn");
     expect(tie!.summary).toContain("tied to tmb-rc 1.3.0-rc.1");
+    expect(tie!.fix!.say).toContain("`tmb-rc doctor`");
+  });
+
+  test("the program tie is read from the wiring: a record row naming another program leaves it ok", () => {
+    withStore(project, (store) => tieProgram(store, HUMAN, { program: "tmb-rc", version: "1.3.0-rc.1", command: ["/opt/bin/tmb-rc"] }));
+    const [tie] = of(runChecks(env()), "program tie");
+    expect(tie!.status).toBe("ok");
+    expect(tie!.summary).toBe("tied to tmb");
+  });
+
+  test("a project wired by this program shows the version that last wired it", () => {
+    const [tie] = of(runChecks(env()), "program tie");
+    expect(tie!.status).toBe("ok");
+    expect(tie!.summary).toBe("tied to tmb 1.2.0");
+  });
+
+  test("a project with no wiring warns that no program is wired, with init", () => {
+    claudeCode.remove(project);
+    const [tie] = of(runChecks(env()), "program tie");
+    expect(tie!.status).toBe("warn");
+    expect(tie!.summary).toBe("no tmb program is wired in this project");
+    expect(tie!.fix!.say).toBe("`tmb init`");
+  });
+
+  test("the host files are checked against the wired program's command when another program is wired", () => {
+    claudeCode.setup(project, ["/opt/bin/tmb-rc"]);
+    expect(of(runChecks(env()), "host files").find((finding) => finding.summary.includes("Claude Code"))!.status).toBe("ok");
   });
 
   test("a running session pinning the project to an older build is shown", () => {

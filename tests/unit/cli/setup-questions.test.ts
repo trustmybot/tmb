@@ -153,4 +153,14 @@ describe("the program the project is tied to (trustmybot/tmb#89)", () => {
     expect(output).toContain("Moved this project from tmb-dev 1.0.0-dev.4 to tmb 1.0.0.");
     expect(output).toContain("This project runs tmb: its hooks and tool server call /bin/tmb.");
   });
+
+  test("onboard names the program the wiring calls, not the record's, in the line for another tool's push hook", async () => {
+    const wired: HostAdapter = { ...A, wiredCommand: () => ["/opt/bin/tmb-rc"] };
+    await init({ adapters: [wired], program: { name: "tmb-dev", version: "1.0.0-dev.3" }, tmbCommand: ["/bin/tmb-dev"] });
+    writeFileSync(path.join(project, ".git", "hooks", "pre-push"), "#!/usr/bin/env python3\nprint('mine')\n", { mode: 0o755 });
+    output = [];
+    await runOnboard(optionsOf({ adapters: [wired], flags: { yes: true } }));
+    const line = output.find((said) => said.startsWith("The push gate stays off in"));
+    expect(line).toContain("`'tmb-rc' 'pre-push'");
+  });
 });

@@ -174,13 +174,13 @@ flowchart TD
 
 ### The host files follow at a session start
 
-**When another version of the same program last wired the project, a session start redoes init's wiring:** Claude Code's project files and git's push hook.
+**When another version of the same program last wired the project, a session start redoes init's wiring:** Claude Code's project files and git's push hook. The wiring names the program; the record keeps the version that last wired it.
 
 - **Example 1.** The refresh changes only what tmb wrote. It asks nothing and changes no setting.
 - **Example 2.** An older version refreshes as a newer one does, so the files match the program that runs.
 - **Example 3.** The record keeps each refresh as a change of the program tie: the program, from which version to which, and what changed.
 - **Edge case 1.** A task is open. The refresh waits; it never runs while a task is open.
-- **Edge case 2.** The project is tied to another channel's program. The refresh does not run: moving a project stays the Human's `init`.
+- **Edge case 2.** The project's wiring calls another channel's program. The refresh does not run: moving a project stays the Human's `init`.
 - **Edge case 3.** A refresh fails. It never stops the session: the line says what failed and names `init`.
 
 ### Switch channels
