@@ -12,6 +12,7 @@ import { pathWithFakeClaude } from "../../lib/fake-host.ts";
 import { asHuman } from "../../lib/as-human.ts";
 import { roleFiles } from "../../../src/adapters/claude-code/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
+import { withParentClimb } from "../../lib/test-flag.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -183,7 +184,8 @@ describe("tmb remove", () => {
 });
 
 describe("tmb remove and tmb purge name the project they run in", () => {
-  const refused = (args: string[], cwd: string) => spawnSync(process.execPath, [CLI, ...args], { cwd, env, encoding: "utf8", timeout: 30_000 });
+  // These run tmb from a subfolder, which climbs to the project only without the test flag.
+  const refused = (args: string[], cwd: string) => spawnSync(process.execPath, [CLI, ...args], { cwd, env: withParentClimb(env), encoding: "utf8", timeout: 30_000 });
 
   test("with no name, a path or another name, each is refused and changes nothing; the refusal names the project found", () => {
     const project = newGitProject();
@@ -212,7 +214,7 @@ describe("tmb remove and tmb purge name the project they run in", () => {
     setUp(project);
     const sub = path.join(project, "src");
     mkdirSync(sub);
-    const result = asHuman(process.execPath, [CLI, "purge", path.basename(project)], { cwd: sub, env });
+    const result = asHuman(process.execPath, [CLI, "purge", path.basename(project)], { cwd: sub, env: withParentClimb(env) });
     expect(result.status).toBe(0);
     expect(result.output).toContain(`Project folder: ${project}. Its record there cannot be recovered.`);
     expect(result.output).toContain("its trajectory cannot be recovered");

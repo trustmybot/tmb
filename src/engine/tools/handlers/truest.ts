@@ -12,7 +12,7 @@ import { runGit } from "../../platform/index.ts";
 import { repoOfRow } from "../../workspace/index.ts";
 import type { Actor, Store, Task } from "../../record/index.ts";
 import { CLOSED, endReadyLine, IN_REVIEW, localMergeCommand, OPEN, type OperationContext, READY, TRUEST } from "./common.ts";
-import { openRunsOf } from "../../team/index.ts";
+import { endTaskRuns, FINISHED, verdictRunOf } from "../../team/index.ts";
 import { HandlerError } from "../errors.ts";
 import { noBaseBranch } from "./feature-branches.ts";
 import { hasOrigin, isAncestor, pushFeature, rebaseOnto, undoRebase } from "./fold.ts";
@@ -68,6 +68,7 @@ export class TruestService {
       if (requireTask(store, task.id).state !== OPEN) throw new HandlerError("refused", `task ${task.id} was closed while its checks ran`);
       requireHeadAt(worktree, head);
       store.updateTask(actor, task.id, { state: IN_REVIEW, commitSha: head, ...(baseCommit === null ? {} : { baseCommit }) });
+      endTaskRuns(store, actor, task.id, FINISHED);
     });
     recordFindings(task, repo.dir);
     const next = `task ${task.id} is in review at ${head}: start the reviewer with the ${taskReviewLine(task.id)} line in its prompt; once it passes, open the pull request with task_pr`;
@@ -99,9 +100,16 @@ export class TruestService {
       );
     }
     const findings: Finding[] = [...blocking.map((text) => ({ text, blocking: true })), ...notes.map((text) => ({ text, blocking: false }))];
+    // The review names the run that wrote it: this host's open reviewer run naming the task, else one naming nothing; failing those, any host's by the same rule.
+    const target = { taskId: task.id };
+    const run = verdictRunOf(store, actor.host, target) ?? verdictRunOf(store, null, target);
+    if (run === undefined) {
+      throw new HandlerError(
+        "refused",
+        `no open reviewer run names task ${task.id} or names nothing: each open one reviews another change. Start the reviewer with the ${taskReviewLine(task.id)} line in its prompt, so its run names the task`,
+      );
+    }
     const reviewId = store.transaction(() => {
-      // The review names the run that wrote it: this host's oldest open reviewer run, or any open one.
-      const run = openRunsOf(store, actor.host)[0] ?? store.openRuns("reviewer")[0]!;
       const id = store.appendReview(actor, { target: { kind: "commit", ref: task.id }, verdict: given.verdict, findings, commitSha: task.commitSha, runId: run.id });
       // A fail sends the work back: the task reopens in the same worktree for its worker.
       if (given.verdict === "fail") store.updateTask(actor, task.id, { state: OPEN });

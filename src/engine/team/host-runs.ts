@@ -2,7 +2,7 @@
 // its run. Its run opens at the host's session start, or when it next reads a brief after a
 // verdict, and ends with the verdict it records or, failing that, with the session.
 import { hostRole } from "../workspace/index.ts";
-import type { Actor, Role, Run, Store } from "../record/index.ts";
+import { type Actor, type Role, ROLES, type Run, type Store } from "../record/index.ts";
 
 /** A run that did what it was started for: a worker's task left the open state, a reviewer recorded its verdict (trustmybot/tmb#133). */
 export const FINISHED = "finished";
@@ -35,9 +35,14 @@ export function ensureHostReviewerRun(store: Store, host: string): void {
   if (isReviewerHost(store, host) && openRunsOf(store, host).length === 0) openHostReviewerRun(store, host);
 }
 
-/** Ends the reviewer host's oldest open run with the outcome; returns its id, or null when none was open. */
-export function endHostReviewerRun(store: Store, host: string, outcome: string): string | null {
-  const run = openRunsOf(store, host)[0];
+/**
+ * Ends one of the reviewer host's open runs with the outcome: the run `runId` names, when it is
+ * one of them, such as the run a verdict was written by; otherwise the oldest. Returns its id, or
+ * null when no such run was open.
+ */
+export function endHostReviewerRun(store: Store, host: string, outcome: string, runId?: string): string | null {
+  const open = openRunsOf(store, host);
+  const run = runId === undefined ? open[0] : open.find((each) => each.id === runId);
   if (!run) return null;
   store.endRun(reviewerActor(host), run.id, { outcome });
   return run.id;
@@ -53,4 +58,30 @@ export function startTaskRun(store: Store, actor: Actor, taskId: string, role: R
     for (const run of store.openRuns(role, taskId)) store.endRun(actor, run.id, { outcome: STOPPED, cost: null });
     return store.appendRun(actor, { taskId, role });
   });
+}
+
+/** What a verdict judges: a feature branch, or a task in truest mode. */
+export type VerdictTarget = { featureId: string } | { taskId: string };
+
+/**
+ * The open reviewer run a verdict on `target` is written by (trustmybot/tmb#459): among the open
+ * reviewer runs of `host`, or of every host when `host` is null, the oldest that names the target,
+ * and only when none does the oldest that names nothing. A run naming another target never takes
+ * the verdict. Undefined when no run fits.
+ */
+export function verdictRunOf(store: Store, host: string | null, target: VerdictTarget): Run | undefined {
+  const open = host === null ? store.openRuns("reviewer") : openRunsOf(store, host);
+  const names = (run: Run) => ("featureId" in target ? run.featureId === target.featureId : run.taskId === target.taskId);
+  return open.find(names) ?? open.find((run) => run.featureId === null && run.taskId === null);
+}
+
+/**
+ * Ends every open run on a task, of any role, with the outcome (trustmybot/tmb#459): finished when
+ * the task closes, stopped when it is dropped. The caller runs it in the transaction that records
+ * the task's new state, so the two are written together.
+ */
+export function endTaskRuns(store: Store, actor: Actor, taskId: string, outcome: string): void {
+  for (const role of ROLES) {
+    for (const run of store.openRuns(role, taskId)) store.endRun(actor, run.id, { outcome, cost: null });
+  }
 }

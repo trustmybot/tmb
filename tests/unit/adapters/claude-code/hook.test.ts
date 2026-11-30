@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore } from "../../../../src/engine/index.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
+import { useParentClimb } from "../../../lib/test-flag.ts";
 import { ATTENDED, breakRecord, createRecord, guardDecisions, preToolUse, project, subfolder, useTempProject } from "./hook-fixture.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -80,6 +81,9 @@ describe("hook pre-tool-use", () => {
   });
 
   describe("from a subfolder of the project", () => {
+    // These find the record from a subfolder, a climb the test flag turns off.
+    useParentClimb();
+
     function denies(output: string): boolean {
       return output !== "" && JSON.parse(output).hookSpecificOutput.permissionDecision === "deny";
     }
@@ -119,6 +123,8 @@ describe("hook pre-tool-use", () => {
 });
 
 describe("hook post-tool-use-failure (trustmybot/tmb#285)", () => {
+  // A worker starts from the task's repo folder inside the project, a climb the test flag turns off.
+  useParentClimb();
   const PLANNER = { kind: "agent", role: "planner", host: "claude-code" } as const;
 
   /** A workspace task in the repo api, whose worktree folder exists. */
@@ -191,11 +197,16 @@ describe("hook subagent-stop", () => {
     expect(adapter.answerHook("subagent-stop", JSON.stringify({ cwd: project }), ATTENDED)).toBe("");
   });
 
-  test("records the stop from a subfolder of the project", () => {
-    createRecord();
-    expect(adapter.answerHook("subagent-stop", JSON.stringify({ cwd: subfolder(), agent_type: "worker" }), ATTENDED)).toBe("");
-    expect(guardDecisions().map((decision) => JSON.parse(decision.event))).toEqual([
-      { type: "after-agent-stop", role: "worker", action: "worker" },
-    ]);
+  describe("from a subfolder of the project", () => {
+    // The stop is recorded from a subfolder, a climb the test flag turns off.
+    useParentClimb();
+
+    test("records the stop from a subfolder of the project", () => {
+      createRecord();
+      expect(adapter.answerHook("subagent-stop", JSON.stringify({ cwd: subfolder(), agent_type: "worker" }), ATTENDED)).toBe("");
+      expect(guardDecisions().map((decision) => JSON.parse(decision.event))).toEqual([
+        { type: "after-agent-stop", role: "worker", action: "worker" },
+      ]);
+    });
   });
 });

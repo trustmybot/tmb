@@ -212,8 +212,8 @@ The skill files tmb ships follow the same table. Planned (trustmybot/tmb#437, tr
 
 - **Example 1.** Machine-wide state is swapped before any test runs. Every tmb a test starts, in its own process or as a child, keeps its state in a scratch folder. The feedback program is off for them.
 - **Example 2.** Each test works in a project of its own. A fixture is copied into a fresh repo in a temp folder, removed on exit. The record is found only in a folder or above it, so a temp folder never reaches a real one.
+- **Example 3.** A test run started inside a tmb project cannot reach its record. The test preload sets `TMB_TEST=1`, and under it the record is looked for only in the folder given, never in its parents (trustmybot/tmb#444).
 - **Edge case.** A past run left rows behind. An agent never deletes them: `tmb doctor` shows what it finds, and the Human decides.
-- Planned (trustmybot/tmb#444): under a test flag the record is never looked up, so a test run started inside a tmb project cannot reach its record either.
 
 ### Enforcement
 
