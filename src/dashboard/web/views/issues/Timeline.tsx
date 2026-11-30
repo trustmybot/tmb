@@ -1,10 +1,8 @@
 import type { ReactNode } from 'react';
 import { CommentIcon } from '@primer/octicons-react';
-import type { Row } from '../../api.ts';
-import { Markdown } from '../../Markdown.tsx';
-import { Label } from '../../ui/Label.tsx';
-import { RelativeTime } from '../../ui/RelativeTime.tsx';
-import { Avatar } from './Avatar.tsx';
+import type { Row } from '../../api/index.ts';
+import { Markdown, Label, RelativeTime } from '../../ui/index.ts';
+import { Avatar } from '../../shared/index.ts';
 import { openedAt } from './remote.tsx';
 
 const SHORT_NOTE = 90;

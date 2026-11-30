@@ -1,8 +1,5 @@
-import type { ReactNode } from 'react';
-import { useApi, type Row } from '../api.ts';
-import { DataTable, type Column } from '../DataTable.tsx';
-import { authorCell, badge, endedBadge, RUN_COLUMNS, shaCell, TASK_TITLE_COLUMN, time } from '../shared/columns.tsx';
-import { Loading } from '../shared/Loading.tsx';
+import { useApi, type Row } from '../../api/index.ts';
+import { DataTable, type Column, authorCell, badge, endedBadge, RUN_COLUMNS, shaCell, TASK_TITLE_COLUMN, time, Loading, Subhead } from '../../shared/index.ts';
 
 export const CHECK_RUN_COLUMNS: Column[] = [
   TASK_TITLE_COLUMN,
@@ -27,10 +24,6 @@ export const GUARD_DECISION_COLUMNS: Column[] = [
   { key: 'decision', header: 'Decision', cell: badge('decision') },
   { key: 'reason', header: 'Reason', truncate: 'fill' },
 ];
-
-export function Subhead({ children }: { children: ReactNode }) {
-  return <h2 className="mb-4 border-b border-(--borderColor-muted) pb-2 text-base font-semibold text-fg">{children}</h2>;
-}
 
 export function RunsView() {
   const runs = useApi<Row[]>('runs?limit=300');

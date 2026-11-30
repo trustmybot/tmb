@@ -1,6 +1,5 @@
-import type { Row, Summary } from '../../api.ts';
-import { DataTable } from '../../DataTable.tsx';
-import { RUN_COLUMNS } from '../../shared/columns.tsx';
+import type { Row, Summary } from '../../api/index.ts';
+import { DataTable, RUN_COLUMNS } from '../../shared/index.ts';
 import { OpenIssues } from './OpenIssues.tsx';
 import { StatRow } from './StatRow.tsx';
 import { TasksByStatus } from './TasksByStatus.tsx';

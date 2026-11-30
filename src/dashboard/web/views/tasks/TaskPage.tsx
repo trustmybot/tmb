@@ -1,8 +1,7 @@
 import { GitBranchIcon, IssueOpenedIcon } from '@primer/octicons-react';
-import type { TaskDetail } from '../../api.ts';
-import { statusVariant } from '../../shared/Badge.tsx';
-import { taskState } from '../../shared/taskState.ts';
-import { Label } from '../../ui/Label.tsx';
+import type { TaskDetail } from '../../api/index.ts';
+import { statusVariant, taskState } from '../../shared/index.ts';
+import { Label } from '../../ui/index.ts';
 import { TaskSidebar } from './TaskSidebar.tsx';
 import { AgentRunsSection, CheckRunsSection, SpecSection } from './sections.tsx';
 

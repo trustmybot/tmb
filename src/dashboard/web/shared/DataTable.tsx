@@ -10,10 +10,9 @@ import {
   type ColumnDef,
   type SortingState,
 } from '@tanstack/react-table';
-import type { Row } from './api.ts';
-import { FIELD } from './shared/classes.ts';
-import { Blankslate } from './ui/Blankslate.tsx';
-import { Box } from './ui/Box.tsx';
+import type { Row } from '../api/index.ts';
+import { FIELD } from './classes.ts';
+import { Blankslate, Box } from '../ui/index.ts';
 
 export interface Column {
   key: string;

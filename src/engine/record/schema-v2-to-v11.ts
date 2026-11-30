@@ -1,0 +1,121 @@
+// Schema steps to versions 2 through 11: the columns, tables and indexes each version adds, as
+// SQL run in order after the baseline in schema-v1.ts.
+
+// Version 2: a task records its worktree and the commit it was cut from, and a check run
+// records each command it ran.
+export const VERSION_2_SQL = `
+ALTER TABLE tasks ADD COLUMN worktree TEXT;
+ALTER TABLE tasks ADD COLUMN base_commit TEXT;
+CREATE INDEX idx_tasks_state ON tasks(state, id);
+ALTER TABLE check_runs ADD COLUMN commands TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(commands));
+CREATE INDEX idx_runs_open ON runs(role, ended_at, id);
+`;
+
+// Version 3: feature branches. A feature is a new record kind, and SQLite cannot change a
+// CHECK in place, so the events are copied into a table that allows it, rows and ids kept.
+// A task records its feature branch, its kind, and at close its review mode and its push.
+export const VERSION_3_SQL = `
+CREATE TABLE events_v3 (
+  id          TEXT PRIMARY KEY,
+  record_kind TEXT NOT NULL CHECK (record_kind IN ('issue','discussion','task','run','check_run','review','guard_decision','audit','feature')),
+  record_id   TEXT NOT NULL,
+  type        TEXT NOT NULL,
+  data        TEXT NOT NULL CHECK (json_valid(data)),
+  actor_kind  TEXT NOT NULL CHECK (actor_kind IN ('human','agent')),
+  actor_role  TEXT CHECK (actor_role IN ('planner','worker','reviewer')),
+  actor_host  TEXT,
+  at          TEXT NOT NULL,
+  CHECK (
+    (actor_kind = 'human' AND actor_role IS NULL AND actor_host IS NULL)
+    OR (actor_kind = 'agent' AND actor_role IS NOT NULL AND length(trim(actor_host)) > 0)
+  )
+);
+INSERT INTO events_v3 (id, record_kind, record_id, type, data, actor_kind, actor_role, actor_host, at)
+  SELECT id, record_kind, record_id, type, data, actor_kind, actor_role, actor_host, at FROM events ORDER BY id;
+DROP TABLE events;
+ALTER TABLE events_v3 RENAME TO events;
+CREATE INDEX idx_events_record ON events(record_id, id);
+CREATE TRIGGER events_no_update BEFORE UPDATE ON events
+BEGIN SELECT RAISE(ABORT, 'events are append-only: UPDATE is refused'); END;
+CREATE TRIGGER events_no_delete BEFORE DELETE ON events
+BEGIN SELECT RAISE(ABORT, 'events are append-only: DELETE is refused'); END;
+
+CREATE TABLE features (
+  id          TEXT PRIMARY KEY,
+  name        TEXT NOT NULL UNIQUE CHECK (length(trim(name)) > 0),
+  base_branch TEXT NOT NULL,
+  base_commit TEXT NOT NULL,
+  state       TEXT NOT NULL DEFAULT 'open',
+  created_by  TEXT NOT NULL,
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+CREATE INDEX idx_features_state ON features(state, id);
+
+ALTER TABLE tasks ADD COLUMN feature_id TEXT REFERENCES features(id);
+ALTER TABLE tasks ADD COLUMN kind TEXT;
+ALTER TABLE tasks ADD COLUMN review_mode TEXT;
+ALTER TABLE tasks ADD COLUMN push_result TEXT;
+ALTER TABLE tasks ADD COLUMN push_detail TEXT;
+CREATE INDEX idx_tasks_feature ON tasks(feature_id, id);
+`;
+
+// Version 4: the review of a feature branch. A review names the feature branch it judged and
+// the commit it judged it at, so a later commit is never taken as reviewed; a feature branch
+// records the pull request the engine opened for it.
+export const VERSION_4_SQL = `
+ALTER TABLE reviews ADD COLUMN feature_id TEXT REFERENCES features(id);
+ALTER TABLE reviews ADD COLUMN commit_sha TEXT;
+CREATE INDEX idx_reviews_feature ON reviews(feature_id, id);
+ALTER TABLE features ADD COLUMN pr_url TEXT;
+`;
+
+// Version 5: truest mode. A task reviewed on its own reaches the base branch through its own
+// pull request, which the task records.
+export const VERSION_5_SQL = `
+ALTER TABLE tasks ADD COLUMN pr_url TEXT;
+`;
+
+// Version 6: the record's own facts, apart from its history: which tmb wrote its shape, so an
+// older tmb that meets it can name that version, and which tmb program the project is tied to,
+// so its hooks and tool server call it (trustmybot/tmb#89).
+export const VERSION_6_SQL = `
+CREATE TABLE meta (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL CHECK (json_valid(value))
+);
+`;
+
+// Version 7: a task records the main folder as it was at the task's start, so its close can name
+// what changed there (trustmybot/tmb#98).
+export const VERSION_7_SQL = `
+ALTER TABLE tasks ADD COLUMN main_snapshot TEXT;
+`;
+
+// Version 8: a workspace of several repos shares one record, so a feature branch and a task
+// record the repo they were cut in; NULL is the project folder itself (trustmybot/tmb#163).
+export const VERSION_8_SQL = `
+ALTER TABLE features ADD COLUMN repo TEXT;
+ALTER TABLE tasks ADD COLUMN repo TEXT;
+`;
+
+// Version 9: a task can be dropped, with the reason, and a new task can name the dropped one it
+// replaces (trustmybot/tmb#170).
+export const VERSION_9_SQL = `
+ALTER TABLE tasks ADD COLUMN drop_reason TEXT;
+ALTER TABLE tasks ADD COLUMN replaces TEXT REFERENCES tasks(id);
+`;
+
+// Version 10: a run links to what it worked on, a task or, for a branch review, a feature branch,
+// and a review names the run that wrote it (trustmybot/tmb#135). A run's cost is filled when it
+// ends (trustmybot/tmb#133).
+export const VERSION_10_SQL = `
+ALTER TABLE runs ADD COLUMN feature_id TEXT REFERENCES features(id);
+CREATE INDEX idx_runs_feature ON runs(feature_id, id);
+ALTER TABLE reviews ADD COLUMN run_id TEXT REFERENCES runs(id);
+`;
+
+// Version 11: a feature branch can be dropped, with the reason, like a task (trustmybot/tmb#214).
+export const VERSION_11_SQL = `
+ALTER TABLE features ADD COLUMN drop_reason TEXT;
+`;

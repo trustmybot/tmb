@@ -6,7 +6,7 @@ import type { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { childOf, CodeGraphView } from "../../../src/dashboard/code-graph.ts";
+import { childOf, CodeGraphView } from "../../../src/dashboard/graph/index.ts";
 import { FUNCTION_KINDS } from "../../../src/engine/graph/build.ts";
 import { indexProject, openView } from "../../../src/engine/workspace/fresh.ts";
 import { lookupSymbol } from "../../../src/engine/graph/lookups.ts";

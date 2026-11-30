@@ -1,7 +1,7 @@
-import type { Actor, Row } from '../api.ts';
-import type { Column } from '../DataTable.tsx';
-import { RelativeTime } from '../ui/RelativeTime.tsx';
-import { Avatar } from '../views/issues/Avatar.tsx';
+import type { Actor, Row } from '../api/index.ts';
+import type { Column } from './DataTable.tsx';
+import { RelativeTime } from '../ui/index.ts';
+import { Avatar } from './Avatar.tsx';
 import { Badge } from './Badge.tsx';
 
 export const SHA_LENGTH = 7;

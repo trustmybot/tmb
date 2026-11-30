@@ -1,12 +1,10 @@
 // The dashboard's API, path by path. Pages are read from the read-only connection; the Human's
 // changes to an issue go through the engine's own operations, acting as the Human, so a change to
 // a mirrored issue reaches its remote first, as the planner's does.
-import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type Store, workingRepos, workspaceRepos } from "../engine/index.ts";
-import type { GraphReads } from "./graph-reads.ts";
-import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest } from "./http.ts";
-import type { PullRequestRefresher } from "./pull-requests.ts";
-import { clampLimit, type RecordQueries } from "./queries.ts";
-import type { RequestGuard } from "./request-guard.ts";
+import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
+import type { GraphReads } from "../graph/index.ts";
+import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
+import { type PullRequestRefresher, clampLimit, type RecordQueries } from "../record/index.ts";
 
 type Handler = (req: RouteRequest) => Response | Promise<Response>;
 
