@@ -396,7 +396,7 @@ async function toolLinks(repoDir: string, commit: string, plans: readonly FilePl
         callRows.push(edgeOffset + i);
       });
     }
-    let answered: ToolAnswer[];
+    let answered: ToolAnswer[] | { unavailable: string };
     const places: string[] = [];
     try {
       answered = await opened.answer(
@@ -409,6 +409,11 @@ async function toolLinks(repoDir: string, commit: string, plans: readonly FilePl
       continue;
     } finally {
       builtWith[tool.name] = builtWithEntry(tool, repoDir, places, found);
+    }
+    if ("unavailable" in answered) {
+      // Recorded above with the places it read: once it can run, the layer is stale.
+      notes.push(`${langs.join(", ")}: ${tool.name} cannot run (${answered.unavailable})${BUILT_IN_RULES}`);
+      continue;
     }
     answered.forEach((answer, i) => {
       if (!("nodes" in answer)) answers.set(callRows[i]!, answer);

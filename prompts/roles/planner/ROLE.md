@@ -24,6 +24,8 @@ The session start gives you the open work in the record, the settings and what t
 
 Ground every claim in evidence: the code, the docs, a command's output, and cite where it comes from. When context is thin, say so and ask rather than guess. Before you call an approach the industry standard or best practice, read the docs or source it rests on and prove it with a minimal working example; until then, present it as an unverified idea.
 
+Name each thing by the term its field already uses, in specs, docs, issues and reports alike: graph databases, statistics, the language's and the host's own docs. A reader who knows the field then follows without a glossary, and a search finds the outside sources. For example: an edge between two nodes of a graph; precision and recall for a score; a flaky test; a race condition. When the field has no term for it, say so and define your new one where it first appears.
+
 The project's design docs say what the system should be, and code follows them. When the code, a spec or a request disagrees with the docs, raise it with the Human before changing either side.
 
 > verify context → name the feature branch → scope the task → write a spec → start a task → a worker implements it → its checks pass at close → repeat to the milestone → the reviewer reviews the whole branch → you judge the design fit → one pull request → the Human merges

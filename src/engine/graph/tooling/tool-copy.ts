@@ -14,13 +14,13 @@
 // Finding runs only the copy's version command, and reads a library's package file: it downloads
 // and installs nothing.
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { runningName } from "../../platform/index.ts";
-import { type CopyPlaces, type FoundCopy, type ReleaseAsset, type ToolCopy, type ToolRelease, toolsFolder } from "../languages/index.ts";
+import { type CopyPlaces, type FoundCopy, type ReleaseAsset, type ToolCopy, type ToolRelease, fileName, onPath, runnable, toolsFolder } from "../languages/index.ts";
 
 export type { CopyPlaces, FoundCopy, ToolCopy, Whose } from "../languages/index.ts";
-export { machinePlaces, toolsFolder } from "../languages/index.ts";
+export { fileName, machinePlaces, onPath, toolsFolder } from "../languages/index.ts";
 
 /** Where the copy came from, or that none was found. */
 export type CopySearch = FoundCopy | { missing: string };
@@ -43,9 +43,6 @@ export const copyName = (tool: ToolCopy): string => ("library" in tool ? tool.li
 
 /** The asset of a release for a machine: its own, else the one for every machine. */
 export const assetFor = (release: ToolRelease | undefined, kind: string): ReleaseAsset | undefined => release?.assets[kind] ?? release?.everyMachine;
-
-/** A program's file name on this platform. */
-export const fileName = (program: string): string => (process.platform === "win32" ? `${program}.exe` : program);
 
 /** The machine's tool settings as written; a missing or unreadable file sets nothing. */
 function toolSettings(stateDir: string): { paths?: unknown; install?: unknown } {
@@ -75,27 +72,6 @@ function howToInstall(tool: ToolCopy, stateDir: string): string {
   if (installsOff(stateDir)) return `installs are off in ${path.join(stateDir, TOOL_PATHS_FILE)}`;
   if (assetFor(tool.release, machineKind()) === undefined) return `tmb has no release of it for ${machineKind()}`;
   return `\`${runningName()} tools install\` installs it`;
-}
-
-/** Whether a file is there and may be run. */
-function runnable(file: string): boolean {
-  try {
-    if (!statSync(file).isFile()) return false;
-    accessSync(file, constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** The first folder of a search path that holds the program. */
-function onPath(program: string, folders: readonly string[]): string | null {
-  for (const folder of folders) {
-    if (folder === "") continue;
-    const file = path.join(folder, fileName(program));
-    if (runnable(file)) return file;
-  }
-  return null;
 }
 
 type Spawned = Extract<ToolCopy, { program: string }>;

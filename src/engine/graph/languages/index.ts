@@ -29,5 +29,5 @@ export {
 } from "./contract.ts";
 export { clip, DOC_MAX, isBannerLine, isRuleLine, md5, oneLine, splitWords, STOPWORDS } from "./kit.ts";
 export { endingOwner, fileLanguages, LANGUAGES, languageNamed, moduleReading, readingModule } from "./registry.ts";
-export { atLeast, type CopyPlaces, machinePlaces, TOOLS_FOLDER, toolsFolder, versionNumbers } from "./tool-kit.ts";
+export { atLeast, type CopyPlaces, fileName, machinePlaces, onPath, runnable, TOOLS_FOLDER, toolsFolder, versionNumbers } from "./tool-kit.ts";
 export { unreadLanguage, unreadLanguageOf } from "./unread.ts";

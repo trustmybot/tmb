@@ -1,5 +1,6 @@
 // What the language tools share about tmb's tools folder and versions, kept inside languages/ so a
 // language's tool reads it as a sibling; tool-copy.ts uses it through the folder's door.
+import { accessSync, constants, statSync } from "node:fs";
 import path from "node:path";
 import { programStateDir, runningName } from "../../platform/index.ts";
 
@@ -29,3 +30,27 @@ export function atLeast(version: readonly number[], lowest: readonly number[]): 
 
 /** The numbers of a dotted version, such as `1.92.0`. */
 export const versionNumbers = (text: string): number[] => text.split(".").map((part) => Number.parseInt(part, 10) || 0);
+
+/** A program's file name on this platform. */
+export const fileName = (program: string): string => (process.platform === "win32" ? `${program}.exe` : program);
+
+/** Whether a file is there and may be run. */
+export function runnable(file: string): boolean {
+  try {
+    if (!statSync(file).isFile()) return false;
+    accessSync(file, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The first folder of a search path that holds the program. */
+export function onPath(program: string, folders: readonly string[]): string | null {
+  for (const folder of folders) {
+    if (folder === "") continue;
+    const file = path.join(folder, fileName(program));
+    if (runnable(file)) return file;
+  }
+  return null;
+}
