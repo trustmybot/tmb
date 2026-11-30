@@ -19,7 +19,7 @@ import { COLLECTOR, RUNTIME_VERSION, readRuntime, type RuntimeEdge, type Runtime
 import { runtimeEdgeRecall } from "./score.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
-setDefaultTimeout(60_000);
+setDefaultTimeout(30_000);
 
 const FIXTURE = path.join(import.meta.dir, "..", "fixtures", "benchmark-runtime");
 const CART = "shop/cart.py";
