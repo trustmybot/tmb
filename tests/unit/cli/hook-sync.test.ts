@@ -143,11 +143,12 @@ test("a remote never synced is said to be never synced", async () => {
   expect(context).toContain(`${UNREAD}, so this brief is from the record as it is: ${REMOTE} (no_sign_in: gh is not signed in; never synced).`);
 });
 
-test("a poll that read, was held, is off or did not end adds no line", async () => {
+test("a poll that read, was held, is off, met an origin not on GitHub or did not end adds no line", async () => {
   const outcomes: SyncOutcome[][] = [
     [{ repo: ".", remote: REMOTE, ok: true, changed: true, count: { created: 1, updated: 0, skipped: 0 }, incomplete: [], fullPass: false }],
     [{ repo: ".", remote: REMOTE, ok: false, cannot: "held", why: "claimed until later", until: "2026-11-30T00:02:00.000Z" }],
     [{ repo: ".", remote: null, ok: false, cannot: "off", why: "issue sync is off" }],
+    [{ repo: ".", remote: null, ok: false, cannot: "not_github", why: "origin names no GitHub repository" }],
   ];
   for (const done of outcomes) expect((await hook("session-start", poll(true, () => undefined, done))).context).not.toContain(UNREAD);
   const noNetwork: SyncOutcome = { repo: ".", remote: REMOTE, ok: false, cannot: "no_network", why: "offline" };

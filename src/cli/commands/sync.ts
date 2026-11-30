@@ -24,7 +24,8 @@ export class SyncCommand extends ParsedCommand<void> {
     return `  tmb sync                  Poll every repo's remote now and fold its changes into the record.
                             Skips the two-minute floor between polls, never another poll's
                             claim or the remote's own wait. Prints one line per repo; exits 1
-                            when a repo's remote could not be read`;
+                            when a repo's remote could not be read (an origin not on
+                            GitHub has nothing to sync and exits 0)`;
   }
 
   protected parse(args: readonly string[]): void {
@@ -38,9 +39,9 @@ export class SyncCommand extends ParsedCommand<void> {
   }
 }
 
-/** True when the poll read the remote, or rightly did not: held by a claim or the remote's wait, or issue sync off. */
+/** True when the poll read the remote, or rightly did not: held by a claim or the remote's wait, issue sync off, or an origin not on GitHub, which has nothing to sync. */
 function polled(outcome: SyncOutcome): boolean {
-  return outcome.ok || outcome.cannot === "held" || outcome.cannot === "off";
+  return outcome.ok || outcome.cannot === "held" || outcome.cannot === "off" || outcome.cannot === "not_github";
 }
 
 /** One repo's line: what changed, until when it is held, or why it was not read. */
@@ -51,5 +52,6 @@ export function syncLine(outcome: SyncOutcome): string {
     return `${where}: ${outcome.changed ? "changed" : "unchanged"}, ${created} created, ${updated} updated, ${skipped} skipped`;
   }
   if (outcome.cannot === "held") return `${where}: held until ${outcome.until} (${outcome.why})`;
+  if (outcome.cannot === "not_github") return `${where}: not_github: ${outcome.why}, so there is nothing to sync`;
   return `${where}: ${outcome.cannot}: ${outcome.why}`;
 }

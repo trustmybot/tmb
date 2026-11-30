@@ -1,5 +1,6 @@
 // `tmb sync` polls every repo's remote now, on recorded answers: it passes the floor, never a live
 // claim, prints one line per repo and exits 1 only when a remote could not be read. No network.
+import { spawnSync } from "node:child_process";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { SyncCommand, type SyncCommandOptions } from "../../../src/cli/commands/sync.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
@@ -66,6 +67,15 @@ describe("tmb sync", () => {
     expect(code).toBe(0);
     expect(asked.asked).toEqual([]);
     expect(lines).toEqual([".: off: issue sync is off"]);
+  });
+
+  test("an origin not on GitHub says there is nothing to sync and exits 0", async () => {
+    spawnSync("git", ["-C", dir, "remote", "set-url", "origin", "/srv/git/project.git"]);
+    const asked = recordedAsk(everyList());
+    const { code, lines } = await sync({ askFor: () => asked.ask });
+    expect(code).toBe(0);
+    expect(asked.asked).toEqual([]);
+    expect(lines).toEqual([".: not_github: origin names no GitHub repository, so there is nothing to sync"]);
   });
 
   test("a remote that could not be read says why and exits 1", async () => {

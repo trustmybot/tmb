@@ -144,11 +144,12 @@ export class HookCommand extends ParsedCommand<HookOptions> {
 /**
  * The session start's line when its poll ended and could not read a repo's remote, such as with no
  * network: the brief is then from the record, as of its last sync. A poll that read, was held, is
- * off or did not end in time says nothing. Never throws.
+ * off, has no record, met an origin not on GitHub (nothing to sync) or did not end in time says
+ * nothing. Never throws.
  */
 export function unreadRemoteLine(projectDir: string, sync: BriefSync | null): string | null {
   try {
-    const unread = (sync?.outcomes() ?? []).filter((outcome): outcome is Extract<SyncOutcome, { ok: false }> => !outcome.ok && outcome.cannot !== "held" && outcome.cannot !== "off" && outcome.cannot !== "no_record");
+    const unread = (sync?.outcomes() ?? []).filter((outcome): outcome is Extract<SyncOutcome, { ok: false }> => !outcome.ok && outcome.cannot !== "held" && outcome.cannot !== "off" && outcome.cannot !== "no_record" && outcome.cannot !== "not_github");
     if (unread.length === 0) return null;
     const opened = openProjectStore(projectDir, { create: false });
     const syncedAt = (remote: string | null): string | null => (remote === null || !opened.ok ? null : lastSynced(opened.store.mirror.syncRows(remote)));
