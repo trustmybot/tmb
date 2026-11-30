@@ -5,8 +5,7 @@
 import { runningName } from "../platform/index.ts";
 import { readdirSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
-import { runGit } from "../platform/index.ts";
-import { HandlerError } from "../tools/errors.ts";
+import { HandlerError, runGit } from "../platform/index.ts";
 import { readSettings, type RepoPolicies, type RepoPolicy } from "./settings.ts";
 import type { Store } from "../record/index.ts";
 

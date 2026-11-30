@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
-import { layerRow, openGraphDb } from "../../../../src/engine/graph/db.ts";
+import { layerRow, openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import { git } from "../../../lib/git.ts";
 import { setEnv, restoreEnv } from "../../../lib/env.ts";
 

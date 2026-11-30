@@ -14,21 +14,16 @@
 // Finding runs only the copy's version command, and reads a library's package file: it downloads
 // and installs nothing.
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { programStateDir, runningName } from "../platform/index.ts";
-import type { FoundCopy, ReleaseAsset, ToolCopy, ToolRelease } from "./languages/contract.ts";
+import { runningName } from "../../platform/index.ts";
+import { type CopyPlaces, type FoundCopy, type ReleaseAsset, type ToolCopy, type ToolRelease, fileName, onPath, runnable, toolsFolder } from "../languages/index.ts";
 
-export type { FoundCopy, ToolCopy, Whose } from "./languages/contract.ts";
+export type { CopyPlaces, FoundCopy, ToolCopy, Whose } from "../languages/index.ts";
+export { fileName, machinePlaces, onPath, toolsFolder } from "../languages/index.ts";
 
 /** Where the copy came from, or that none was found. */
 export type CopySearch = FoundCopy | { missing: string };
-
-/** The machine's places the order looks in: the PATH it searches, and tmb's machine-wide state folder. */
-export type CopyPlaces = { searchPath: string; stateDir: string };
-
-/** tmb's tools folder, inside its machine-wide state folder: one folder per tool, holding `bin/<program>`, or a library's package. */
-export const TOOLS_FOLDER = "tools";
 
 /**
  * The machine's tool settings, a file in the state folder the user edits: the path of a tool, by
@@ -40,9 +35,6 @@ export const TOOL_PATHS_FILE = "tools.json";
 /** The file of a package that names it and its version. */
 const PACKAGE_FILE = "package.json";
 
-/** tmb's tools folder in a state folder. */
-export const toolsFolder = (stateDir: string): string => path.join(stateDir, TOOLS_FOLDER);
-
 /** tmb's own folder for one tool, in its tools folder: it holds `bin/<program>` and what the release lays out beside it, or a library's package. */
 export const toolFolder = (stateDir: string, name: string): string => path.join(toolsFolder(stateDir), name);
 
@@ -51,14 +43,6 @@ export const copyName = (tool: ToolCopy): string => ("library" in tool ? tool.li
 
 /** The asset of a release for a machine: its own, else the one for every machine. */
 export const assetFor = (release: ToolRelease | undefined, kind: string): ReleaseAsset | undefined => release?.assets[kind] ?? release?.everyMachine;
-
-/** A program's file name on this platform. */
-export const fileName = (program: string): string => (process.platform === "win32" ? `${program}.exe` : program);
-
-/** The machine's places now: its PATH and the running program's state folder. */
-export function machinePlaces(env: NodeJS.ProcessEnv = process.env): CopyPlaces {
-  return { searchPath: env.PATH ?? "", stateDir: programStateDir(runningName(), env) };
-}
 
 /** The machine's tool settings as written; a missing or unreadable file sets nothing. */
 function toolSettings(stateDir: string): { paths?: unknown; install?: unknown } {
@@ -88,27 +72,6 @@ function howToInstall(tool: ToolCopy, stateDir: string): string {
   if (installsOff(stateDir)) return `installs are off in ${path.join(stateDir, TOOL_PATHS_FILE)}`;
   if (assetFor(tool.release, machineKind()) === undefined) return `tmb has no release of it for ${machineKind()}`;
   return `\`${runningName()} tools install\` installs it`;
-}
-
-/** Whether a file is there and may be run. */
-function runnable(file: string): boolean {
-  try {
-    if (!statSync(file).isFile()) return false;
-    accessSync(file, constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** The first folder of a search path that holds the program. */
-export function onPath(program: string, folders: readonly string[]): string | null {
-  for (const folder of folders) {
-    if (folder === "") continue;
-    const file = path.join(folder, fileName(program));
-    if (runnable(file)) return file;
-  }
-  return null;
 }
 
 type Spawned = Extract<ToolCopy, { program: string }>;
@@ -185,16 +148,3 @@ export function findCopy(tool: ToolCopy, places: CopyPlaces): CopySearch {
   if (older === null) return { missing: none };
   return { missing: `${older}, and ${tool.tmbInstalls ? "tmb's tools folder holds no copy" : "tmb installs no language"}${how}` };
 }
-
-/** Whether a version, as numbers, is at or above the lowest, as numbers: a part not given is 0. */
-export function atLeast(version: readonly number[], lowest: readonly number[]): boolean {
-  for (let i = 0; i < Math.max(version.length, lowest.length); i++) {
-    const a = version[i] ?? 0;
-    const b = lowest[i] ?? 0;
-    if (a !== b) return a > b;
-  }
-  return true;
-}
-
-/** The numbers of a dotted version, such as `1.92.0`. */
-export const versionNumbers = (text: string): number[] => text.split(".").map((part) => Number.parseInt(part, 10) || 0);

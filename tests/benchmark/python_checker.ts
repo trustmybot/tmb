@@ -15,7 +15,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { PYRIGHT_PIN, pyright } from "../../src/engine/graph/languages/python/tool.ts";
-import { findCopy, machinePlaces } from "../../src/engine/graph/tool-copy.ts";
+import { findCopy, machinePlaces } from "../../src/engine/graph/tooling/tool-copy.ts";
 import { installPinnedTools } from "../lib/pinned-tools.ts";
 
 /** The version of pyright the reference asks: tmb's pin. */

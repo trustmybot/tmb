@@ -5,7 +5,7 @@
 import goWasm from 'tree-sitter-go/tree-sitter-go.wasm' with { type: 'file' };
 import type { Node } from 'web-tree-sitter';
 import { type Bound, type CallAt, type Collector, type ExtractedSymbol, type LanguageModule, SYMBOL_KINDS, type SymbolKind } from '../contract.ts';
-import { clip, docOf, memberHint, named, normalizedHash, oneLine, signatureOf, syntaxTree } from '../kit.ts';
+import { clip, docOf, endLine, memberHint, named, normalizedHash, oneLine, signatureOf, startLine, syntaxTree } from '../kit.ts';
 import { BUILTINS } from './builtins.ts';
 import { goTypeChecker } from './tool.ts';
 
@@ -20,8 +20,6 @@ const BLANK = '_';
 /** A name is exported when its first character is an upper-case letter ("Exported identifiers"). */
 const exportedName = (name: string): number => (/^\p{Lu}/u.test(name) ? 1 : 0);
 
-const startLine = (n: Node): number => n.startPosition.row + 1;
-const endLine = (n: Node): number => n.endPosition.row + 1;
 
 /** Whether a declaration writes its specs in parentheses, `var ( … )`: each spec then starts at its own name. */
 const grouped = (decl: Node): boolean => decl.children.some((c) => c?.type === '(' || c?.type === 'var_spec_list');
