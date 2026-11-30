@@ -3,12 +3,12 @@
   "forbidden": [
     {
       "name": "no-circular",
-      "comment": "No import cycles in src/, dynamic imports included: imports point one way. Named exception, a cycle not yet broken, its own later task: tools/handlers: truest.ts <-> tasks.ts, truest.ts <-> reviews.ts, features.ts <-> pull-request-state.ts, and features.ts -> pull-request-state.ts -> reviews.ts -> truest.ts -> features.ts.",
+      "comment": "No import cycles in src/, dynamic imports included: imports point one way. Named exception, cycles not yet broken, their own later task: tools/handlers: features.ts <-> pull-request-state.ts, features.ts -> pull-request-state.ts -> reviews.ts -> features.ts, and reviews.ts <-> truest-coverage.ts.",
       "severity": "error",
       "from": {
         "path": "^src/",
         "pathNot": [
-          "^src/engine/tools/handlers/(truest|tasks|reviews|features|pull-request-state)\\.ts$"
+          "^src/engine/tools/handlers/(features|pull-request-state|reviews|truest-coverage)\\.ts$"
         ]
       },
       "to": {
@@ -161,6 +161,112 @@
       },
       "to": {
         "path": "^src/cli/(index\\.ts$|(dispatch|commands|program)/)"
+      }
+    },
+    {
+      "name": "adapters-folder-through-its-door",
+      "comment": "One door: a file in one adapters folder, at any depth such as claude-code/ or claude-code/migrate-plugin/, imports another adapters folder only through that folder's index.ts. Files in one folder import each other directly, and a subfolder may import its top folder's plain files, such as migrate-plugin/ -> claude-code/host.ts.",
+      "severity": "error",
+      "from": {
+        "path": "^src/adapters/(([^/]+)/?.*)/[^/]+\\.ts$"
+      },
+      "to": {
+        "path": "^src/adapters/[^/]+/",
+        "pathNot": [
+          "^src/adapters/$1/[^/]+\\.ts$",
+          "^src/adapters/$2/[^/]+\\.ts$",
+          "^src/adapters/.+/index\\.ts$"
+        ]
+      }
+    },
+    {
+      "name": "adapters-entry-through-the-doors",
+      "comment": "One door: the adapters' entry, src/adapters/index.ts, imports an adapters folder only through that folder's index.ts.",
+      "severity": "error",
+      "from": {
+        "path": "^src/adapters/index\\.ts$"
+      },
+      "to": {
+        "path": "^src/adapters/[^/]+/",
+        "pathNot": "^src/adapters/[^/]+/index\\.ts$"
+      }
+    },
+    {
+      "name": "adapters-one-way-claude-code",
+      "comment": "One way: index.ts -> claude-code -> common -> host-adapter.ts, registry.ts. claude-code imports nothing above it: not the adapters' entry, src/adapters/index.ts.",
+      "severity": "error",
+      "from": {
+        "path": "^src/adapters/claude-code/"
+      },
+      "to": {
+        "path": "^src/adapters/index\\.ts$"
+      }
+    },
+    {
+      "name": "adapters-one-way-common",
+      "comment": "One way: index.ts -> claude-code -> common -> host-adapter.ts, registry.ts. common imports no folder above it, nor the adapters' entry.",
+      "severity": "error",
+      "from": {
+        "path": "^src/adapters/common/"
+      },
+      "to": {
+        "path": "^src/adapters/(index\\.ts$|claude-code/)"
+      }
+    },
+    {
+      "name": "adapters-one-way-host-adapter-registry",
+      "comment": "One way: index.ts -> claude-code -> common -> host-adapter.ts, registry.ts. host-adapter.ts and registry.ts import no adapters folder, nor the adapters' entry.",
+      "severity": "error",
+      "from": {
+        "path": "^src/adapters/(host-adapter|registry)\\.ts$"
+      },
+      "to": {
+        "path": "^src/adapters/(index\\.ts$|[^/]+/)"
+      }
+    },
+    {
+      "name": "syncer-one-way-sync",
+      "comment": "One way: index.ts -> sync.ts -> reader.ts, writer.ts -> fold.ts, github.ts, transport.ts -> types.ts. sync.ts imports nothing above it: not the syncer's entry, src/syncer/index.ts.",
+      "severity": "error",
+      "from": {
+        "path": "^src/syncer/sync\\.ts$"
+      },
+      "to": {
+        "path": "^src/syncer/index\\.ts$"
+      }
+    },
+    {
+      "name": "syncer-one-way-reader-writer",
+      "comment": "One way: index.ts -> sync.ts -> reader.ts, writer.ts -> fold.ts, github.ts, transport.ts -> types.ts. reader.ts and writer.ts import nothing above them.",
+      "severity": "error",
+      "from": {
+        "path": "^src/syncer/(reader|writer)\\.ts$"
+      },
+      "to": {
+        "path": "^src/syncer/(index|sync)\\.ts$"
+      }
+    },
+    {
+      "name": "syncer-one-way-fold-github-transport",
+      "comment": "One way: index.ts -> sync.ts -> reader.ts, writer.ts -> fold.ts, github.ts, transport.ts -> types.ts. fold.ts, github.ts and transport.ts import nothing above them.",
+      "severity": "error",
+      "from": {
+        "path": "^src/syncer/(fold|github|transport)\\.ts$"
+      },
+      "to": {
+        "path": "^src/syncer/(index|sync|reader|writer)\\.ts$"
+      }
+    },
+    {
+      "name": "syncer-one-way-types",
+      "comment": "One way: index.ts -> sync.ts -> reader.ts, writer.ts -> fold.ts, github.ts, transport.ts -> types.ts. types.ts imports no syncer file.",
+      "severity": "error",
+      "from": {
+        "path": "^src/syncer/types\\.ts$"
+      },
+      "to": {
+        "path": "^src/syncer/",
+        "pathNot": "^src/syncer/types\\.ts$"
       }
     },
     {
@@ -351,7 +457,7 @@
     },
     {
       "name": "engine-exception-gates-decide",
-      "comment": "Named exception to the one-door and one-way rules: gates/decide.ts -> tools/handlers/adopt.ts; gates/decide.ts -> tools/handlers/tasks.ts; gates/decide.ts -> tools/handlers/common.ts. Why: decide adopts a worktree and reads task-start lines with handler code (adoptWorktree, taskIdInPrompt, taskStartLine, worktreeReady, OPEN). Each pair gets its own later task; otherwise this file keeps both rules.",
+      "comment": "Named exception to the one-door and one-way rules: gates/decide.ts -> tools/handlers/adopt.ts; gates/decide.ts -> tools/handlers/task-brief.ts; gates/decide.ts -> tools/handlers/common.ts. Why: decide adopts a worktree and reads task-start lines with handler code (adoptWorktree, taskIdInPrompt, taskStartLine, worktreeReady, OPEN). Each pair gets its own later task; otherwise this file keeps both rules.",
       "severity": "error",
       "from": {
         "path": "^src/engine/gates/decide\\.ts$"
@@ -362,7 +468,7 @@
           "^src/engine/gates/",
           "^src/engine/(session|team|workspace|record|graph|feedback|platform|linguist)/index\\.ts$",
           "^src/engine/tools/handlers/adopt\\.ts$",
-          "^src/engine/tools/handlers/tasks\\.ts$",
+          "^src/engine/tools/handlers/task-brief\\.ts$",
           "^src/engine/tools/handlers/common\\.ts$"
         ]
       }
@@ -385,7 +491,7 @@
     },
     {
       "name": "engine-exception-gates-push-gate",
-      "comment": "Named exception to the one-door and one-way rules: gates/push-gate.ts -> tools/handlers/reviews.ts; gates/push-gate.ts -> tools/handlers/truest.ts; gates/push-gate.ts -> tools/handlers/common.ts. Why: the push gate reads reviewed and truest commits with handler code (coveredCommits, truestTaskCommits, TRUEST). Each pair gets its own later task; otherwise this file keeps both rules.",
+      "comment": "Named exception to the one-door and one-way rules: gates/push-gate.ts -> tools/handlers/reviews.ts; gates/push-gate.ts -> tools/handlers/common.ts. Why: the push gate reads reviewed commits and the truest mode with handler code (coveredCommits, TRUEST). Each pair gets its own later task; otherwise this file keeps both rules.",
       "severity": "error",
       "from": {
         "path": "^src/engine/gates/push-gate\\.ts$"
@@ -396,7 +502,6 @@
           "^src/engine/gates/",
           "^src/engine/(session|team|workspace|record|graph|feedback|platform|linguist)/index\\.ts$",
           "^src/engine/tools/handlers/reviews\\.ts$",
-          "^src/engine/tools/handlers/truest\\.ts$",
           "^src/engine/tools/handlers/common\\.ts$"
         ]
       }
