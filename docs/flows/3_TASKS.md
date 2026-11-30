@@ -49,6 +49,24 @@ flowchart LR
 - **Example 2.** The reviewer records a finding. It goes back to the author. A design misfit goes back to the planner's spec.
 - **Edge case.** A later step or CI catches a cheap check. That is a leak, and it points upstream: the fix is to move the check into the step that owns it. A leak rate per step as the health metric is Planned (trustmybot/tmb#439).
 
+### Guarding against special-cased code
+
+**An author can make a check pass by hardcoding a value or adding a branch that only serves the test, instead of writing the general solution. A line in a prompt does not stop that, so each of the three layers above guards against it in its own way.** Planned (trustmybot/tmb#306).
+
+| Layer | Owner | Method | What it guards |
+|---|---|---|---|
+| Spec | planner | judgment | The spec names the general rule the change implements, and the one place each of the rule's values lives: a setting, a named constant or a data file |
+| Checks at close | the repo's checks, run by the engine | deterministic | The repo's own lint catches magic numbers and repeated literals, where the planner recommended turning those rules on at onboarding ([2_ONBOARD.md](2_ONBOARD.md#the-repos-checks)). The close reports a commit that changes code and also changes lines its existing tests already had |
+| Review | reviewer | judgment | The diff, judged against the spec's rule: a value hardcoded where the rule says it lives elsewhere, or a branch that only a test reaches, is a blocking finding. The reviewer also reads the close's report |
+
+- **Example 1.** The spec says "free shipping starts at the threshold in the shipping settings". The worker writes `if (total > 50)`. The repo's lint flags the magic number, and the close is refused.
+- **Example 2.** A worker changes the price code and also edits `expect(price).toBe(90)` to `toBe(95)` in an existing test. The close passes its checks but reports the test change. The reviewer judges whether the spec asked for the new value.
+- **Example 3.** A worker adds `if (name === "fixture-a") return 3`. No lint can tell that only a test reaches that branch, so the reviewer finds it and blocks.
+- **Edge case 1.** A worker only adds new tests to an existing test file. The close does not report it: new lines change no value the test expected before.
+- **Edge case 2.** The repo has no linter, or the Human turns down the rules. The checks layer then has only the close's report, and the review carries the rest.
+
+Open, for the Human (trustmybot/tmb#306): should the acceptance test be written by a different agent than the worker? That needs a step the task flow does not have yet: who writes the test, when, and what keeps the worker from changing it.
+
 ## 3.1 Task
 
 **Any change that touches code is a code task. The planner plans and judges, a worker implements, the reviewer reviews and the Human merges.** The engine does every git step ([ENGINE.md](../architecture/ENGINE.md#containment)).

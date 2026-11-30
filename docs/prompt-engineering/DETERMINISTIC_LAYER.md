@@ -117,6 +117,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | Never records its own verdict | 1 |
 | Close runs the project's and the task's checks on the committed work; refuses on any failure | 1 (close) |
 | Edits stay inside the spec's files | 1 (close, reported and not refused) + review |
+| No hardcoded value or branch that only serves a test ([3_TASKS.md](../flows/3_TASKS.md#guarding-against-special-cased-code)) | Planned (trustmybot/tmb#306): 1 (close: the repo's lint, and a report when a commit changes both code and lines its existing tests had) + review |
 
 ### Reviewer
 
@@ -131,6 +132,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | A fail reopens a truest task; in agile mode the planner starts fix tasks | 1 (truest); 6 only (agile) |
 | Cannot edit code (read-only review) | 3 (Claude Code) |
 | Diff-level judgment: whether a behaviour change the probes show is a bug | 6 only |
+| Special-casing judged against the spec's rule, with the close's report on changed test lines as input | Planned (trustmybot/tmb#306): 6 only, fed by layer 1's report |
 
 ### Consultants
 
