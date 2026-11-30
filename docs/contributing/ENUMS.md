@@ -206,7 +206,7 @@ The engine checks it.
 
 ### `guard_decisions.event` — host events
 
-`event` holds JSON whose `type` is one of the host-neutral events below. Every host adapter raises the same ones (`src/engine/gates/decide.ts`).
+`event` holds JSON whose `type` is one of the host-neutral events below. Every host adapter raises the same ones (`src/engine/hooks/decide.ts`).
 
 | Value | Raised when |
 |---|---|

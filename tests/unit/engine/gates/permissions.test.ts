@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ACTIONS, DEFAULT_ROLES, FIXED_HUMAN_ACTIONS, HandlerError, isHumanStep, mayTake, OPERATIONS, openProjectStore, requirePermission, roleChangeRefusal } from "../../../../src/engine/index.ts";
 import { settingsSetActions } from "../../../../src/engine/tools/handlers/settings.ts";
-import type { Actor, Store } from "../../../../src/engine/record/index.ts";
+import { type Actor, isShippedRole, SHIPPED_ROLES, type Store } from "../../../../src/engine/record/index.ts";
+import { isShippedRole as gatesIsShippedRole } from "../../../../src/engine/gates/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -13,6 +14,16 @@ const HUMAN: Actor = { kind: "human" };
 const agent = (role: string): Actor => ({ kind: "agent", role, host: "host-a" }) as Actor;
 
 describe("the permission table", () => {
+  test("the record's shipped roles are exactly the roles the table gives actions to", () => {
+    expect([...SHIPPED_ROLES as readonly string[]].sort()).toEqual(Object.keys(DEFAULT_ROLES).sort());
+  });
+
+  test("isShippedRole is true for each role in the table and false for any other name", () => {
+    for (const role of Object.keys(DEFAULT_ROLES)) expect(isShippedRole(role)).toBe(true);
+    for (const name of ["designer", "bro", "main-agent", "", "Planner", "toString", "constructor", "__proto__"]) expect(isShippedRole(name)).toBe(false);
+    expect(gatesIsShippedRole).toBe(isShippedRole);
+  });
+
   test("every role may read the record and the code graph, a role tmb does not ship included", () => {
     for (const role of ["planner", "worker", "reviewer", "designer"]) {
       expect(mayTake(agent(role), "record.read")).toBe(true);

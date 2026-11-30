@@ -5,13 +5,13 @@
 // judges no file write and reads no shell command: git's pre-push hook holds every push, whatever
 // was typed, and a step only the Human may take runs only on a terminal.
 // A record tmb cannot read denies, so nothing runs unguarded in a project whose record is broken.
-import { adoptWorktree } from "../tools/handlers/adopt.ts";
-import { taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/task-brief.ts";
+import { adoptWorktree, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { hostRole } from "../workspace/index.ts";
 import { FINISHED, STOPPED, startTaskRun } from "../team/index.ts";
-import { OPEN } from "../tools/handlers/common.ts";
-import { type Actor, type ModelUsage, ROLES, type Role, type OpenResult, type Run, type Store, type StoreOpenError } from "../record/index.ts";
+import { type Actor, MAIN_AGENT, OPEN, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type OpenResult, type Run, type Store, type StoreOpenError } from "../record/index.ts";
+
+export { MAIN_AGENT, UNNAMED_AGENT };
 
 export const TMB_EVENT_TYPES = [
   "session-start",
@@ -22,17 +22,6 @@ export const TMB_EVENT_TYPES = [
 ] as const;
 export type TmbEventType = (typeof TMB_EVENT_TYPES)[number];
 
-/**
- * The role an adapter gives an event from the host's main agent, which is not a subagent. The
- * engine reads the host's role in the record for it: the planner, unless init or onboard named another.
- */
-export const MAIN_AGENT = "main-agent";
-
-/**
- * The role an adapter gives an agent starting when the host's input does not say which agent it
- * is. The start goes through, and its recorded decision says tmb could not tell, as a finding.
- */
-export const UNNAMED_AGENT = "unnamed-agent";
 
 /** A host-neutral event: the same fields whatever host raised it. */
 export type TmbEvent = {

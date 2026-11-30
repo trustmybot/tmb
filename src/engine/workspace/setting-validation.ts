@@ -1,8 +1,7 @@
 // Checks each setting's value before it is stored, and refuses a role model for a role that runs no
 // subagent: every refusal is a SettingError that says what failed.
 import { RESOLUTION_STRATEGIES, type ResolutionStrategy } from "../graph/index.ts";
-import { HUMAN_ROLE, isRoleName, isShippedRole } from "../gates/permissions.ts";
-import type { Store } from "../record/index.ts";
+import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/index.ts";
 import { renamedHint } from "./setting-renames.ts";
 import { AVAILABLE_REVIEW_MODES, HOST_ROLES, type HostRole, type HostRoles, ISSUE_SYNC_MODES, type IssueSync, type RepoPolicies, type RepoPolicy, type ReviewMode, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type SettingValues } from "./setting-types.ts";
 

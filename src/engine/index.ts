@@ -1,7 +1,7 @@
 import type { FeedbackEnv } from "./feedback/index.ts";
 import { endHostReviewerRun, isReviewerHost, NO_VERDICT } from "./team/index.ts";
 import { openProjectStore } from "./workspace/index.ts";
-import { type SessionStartTexts, sessionRole, sessionStartContext } from "./session/start.ts";
+import { type SessionStartTexts, sessionRole, sessionStartContext } from "./hooks/index.ts";
 import { plannerTurnContext } from "./session/index.ts";
 
 /**
@@ -46,7 +46,7 @@ export function handleEvent(event: EngineEvent): EngineAnswer {
   }
 }
 
-export { type Decision, decide, MAIN_AGENT, UNNAMED_AGENT, TMB_EVENT_TYPES, type TmbEvent, type TmbEventType } from "./gates/decide.ts";
+export { type Decision, decide, MAIN_AGENT, UNNAMED_AGENT, TMB_EVENT_TYPES, type TmbEvent, type TmbEventType } from "./hooks/index.ts";
 export { CAPABILITIES, type Capability, createdSubagentRole, projectSubagentRoles, SUBAGENT_ROLES, type SubagentRole, subagentRolesOf, withRoleModels } from "./team/index.ts";
 export { isSessionModel, mergedRoleModels, type ModelAdvice, type ModelChoice, parseRoleModel, sameRoleModel, SESSION_MODEL, SESSION_ROLE_MODEL } from "./team/index.ts";
 export { type Skill, SKILLS, skillOf } from "./team/index.ts";
@@ -54,7 +54,7 @@ export { LOADED_FILES, parseRoleFolder, RULES, RULES_HEADING, withRules } from "
 export { parsePromptFile, parseRuleFile, parseRuleFolder, parseSkillFolder } from "./team/index.ts";
 export { type ReferenceFile, type RoleFile, type RoleHeader, type RuleFile } from "./team/index.ts";
 export { OPERATIONS, toolsOutOfReach, type SkillEvalCase, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./tools/handlers/index.ts";
-export { judgePush, parsePushRefs, type PushRef } from "./gates/push-gate.ts";
+export { judgePush, parsePushRefs, type PushRef } from "./hooks/index.ts";
 export { installPushGate, installPushGates, pushGateGaps, removePushGate, removePushGates } from "./gates/index.ts";
 export {
   AWAITING_REVIEW_HEADING,
@@ -68,7 +68,7 @@ export {
   type SessionStartTexts,
   UNATTENDED_SECTION,
   UNATTENDED_VARIABLE,
-} from "./session/start.ts";
+} from "./hooks/index.ts";
 export { OPEN_WORK_HEADING, OPEN_WORK_MAX } from "./session/index.ts";
 export { plannerTurnContext } from "./session/index.ts";
 export { NO_VERDICT } from "./team/index.ts";
@@ -109,7 +109,7 @@ export { PROJECT_DIR_NAME } from "./platform/index.ts";
 export { type PullRequestReader, refreshPullRequestStates } from "./tools/handlers/index.ts";
 export { pushActorFrom } from "./gates/index.ts";
 export { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, pushGateOffLine } from "./gates/index.ts";
-export { NO_RECORD } from "./gates/push-gate.ts";
+export { NO_RECORD } from "./hooks/index.ts";
 export { otherProjectInRepo } from "./gates/index.ts";
 export { repoTopOf } from "./gates/index.ts";
 export { inGitWorkTree, isManaged, type Repo, repoDirOf, repoOf, repoOfRow, type Scan, scanRepos, scanWorkspace, unnamedRepos, unnamedReposFix, workingRepos, workspaceRepos } from "./workspace/index.ts";

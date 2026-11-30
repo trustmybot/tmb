@@ -4,9 +4,10 @@
 // a row in the record. A project's grants and revokes, kept in the record, change the defaults; a
 // role that is neither shipped nor created gets only what every role may do. To add an action, add
 // it to ACTIONS and to the roles that take it.
-import { HandlerError } from "../tools/errors.ts";
-import { runningName } from "../platform/index.ts";
-import type { Actor } from "../record/index.ts";
+import { HandlerError, runningName } from "../platform/index.ts";
+import { type Actor, HUMAN_ROLE, isRoleName, isShippedRole, type RoleName, type ShippedRole } from "../record/index.ts";
+
+export { HUMAN_ROLE, isRoleName, isShippedRole, type RoleName };
 
 /** Every action, by resource, with what it does in a few words for a message. */
 export const ACTIONS = {
@@ -41,12 +42,6 @@ export const ACTIONS = {
 } as const;
 
 export type Action = keyof typeof ACTIONS;
-
-/** A role's name: one tmb ships (the Human, planner, worker, reviewer) or one a project adds. */
-export type RoleName = string;
-
-/** The Human: the caller the command line records. */
-export const HUMAN_ROLE = "human";
 
 /** What every role may do, a role with no row included. */
 export const EVERY_ROLE: readonly Action[] = ["record.read", "code_graph.read"];
@@ -89,7 +84,7 @@ const SHARED_WITH_PLANNER: readonly Action[] = [
  */
 const PLANNER_AND_AGENTS: readonly Action[] = ["task.start", "task.close", "task.drop", "task.pr", "code_graph.write"];
 
-/** The actions tmb gives each role it ships, on top of what every role may do. */
+/** The actions tmb gives each role it ships, on top of what every role may do: one entry for each of the record's SHIPPED_ROLES, which isShippedRole reads. */
 export const DEFAULT_ROLES: Readonly<Record<RoleName, readonly Action[]>> = {
   [HUMAN_ROLE]: [...FIXED_HUMAN_ACTIONS, ...SHARED_WITH_PLANNER],
   // The planner closes any task, as a recovery: the close records its reason as a note on the task's issue.
@@ -98,7 +93,7 @@ export const DEFAULT_ROLES: Readonly<Record<RoleName, readonly Action[]>> = {
   planner: [...SHARED_WITH_PLANNER, ...PLANNER_AND_AGENTS, "checks.dry-run", "skill.eval"],
   worker: ["task.close"],
   reviewer: ["review.record"],
-};
+} satisfies Record<ShippedRole, readonly Action[]>;
 
 export function isAction(name: string): name is Action {
   return Object.hasOwn(ACTIONS, name);
@@ -155,25 +150,13 @@ export function mayTake(actor: Actor, action: string, changes: readonly RoleActi
   return effectiveActions(role, changes).has(action);
 }
 
-const ROLE_NAME = /^[a-z][a-z0-9-]*$/;
-
-/** True for a well-formed role name: lowercase letters, digits and -, starting with a letter. */
-export function isRoleName(name: string): boolean {
-  return ROLE_NAME.test(name);
-}
-
-/** True for a role tmb ships: the Human, planner, worker or reviewer. */
-export function isShippedRole(role: RoleName): boolean {
-  return Object.hasOwn(DEFAULT_ROLES, role);
-}
-
 /**
  * Why a project may not grant or revoke `action` for `role`, or null when it may. The Human's
  * fixed steps are never granted, what every role may do is never revoked, and the Human's own
  * actions are not changed.
  */
 export function roleChangeRefusal(role: string, action: string, change: RoleActionChange["change"]): string | null {
-  if (!ROLE_NAME.test(role)) return `a role is named in lowercase letters, digits and -, got ${JSON.stringify(role)}`;
+  if (!isRoleName(role)) return `a role is named in lowercase letters, digits and -, got ${JSON.stringify(role)}`;
   if (!isAction(action)) return `${JSON.stringify(action)} is no action; the actions are ${Object.keys(ACTIONS).join(", ")}`;
   if (role === HUMAN_ROLE) return "the Human's own actions are not granted or revoked";
   if ((FIXED_HUMAN_ACTIONS as readonly string[]).includes(action)) return `${action} is the Human's alone (to ${ACTIONS[action]}), so no role is granted it`;

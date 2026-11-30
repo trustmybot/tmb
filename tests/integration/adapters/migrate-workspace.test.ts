@@ -6,7 +6,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { workspaceRepos } from "../../../src/engine/workspace/repos.ts";
-import { sessionStartContext } from "../../../src/engine/session/start.ts";
+import { sessionStartContext } from "../../../src/engine/hooks/session-start.ts";
 import { tmbProcesses } from "../../lib/tmb-processes.ts";
 import { pluginFixtures } from "./migrate-plugin.ts";
 

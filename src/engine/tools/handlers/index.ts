@@ -1,10 +1,11 @@
 // The door to the record's operations: the operation table and every handler's exports. A file
 // outside tools/handlers imports this folder only through this file.
 export { isOperationName, type Operation, type OperationName, OPERATIONS, possibleActionsOf, type ToolAnnotations, toolsOutOfReach } from "./operation-table.ts";
-export { endReadyLine, type OperationContext, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter } from "./common.ts";
+export { adoptWorktree } from "./adopt.ts";
+export { endReadyLine, type OperationContext, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, TRUEST } from "./common.ts";
 export { type SkillEvalCase, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./common.ts";
 export * from "./skill-eval.ts";
-export { keptCheckouts, removeTaskCheckout, tasksToCleanUp } from "./fold-checkout-cleanup.ts";
+export { keptCheckouts, removeTaskCheckout, retryKeptCheckouts, tasksToCleanUp } from "./fold-checkout-cleanup.ts";
 export { type PullRequestReader, refreshPullRequestStates } from "./pull-request-state.ts";
 export { HandlerError, type HandlerErrorCode } from "../errors.ts";
 export { type FieldSchema, type InputSchema } from "../input.ts";
