@@ -32,7 +32,7 @@ Recognizable by the verb. **Anything that is *classifying*, *composing*, or *wei
 | **Weigh / trade off** | "Should I raise this concern with the human?" "Is the simpler alternative acceptable?" "Should the scope split into multiple tasks?" |
 | **Synthesize from novel context** | Code review qualitative assessment, consultant-style analysis (consultants: Planned, trustmybot/tmb#437) |
 | **Recognize patterns in unfamiliar input** | "Does this diff match the spec?" "Is this a regression in the diff?" |
-| **Order the tools around a judgment** | "Read the issue with `issue_get`; when the goal is vague, ask the Human; then draft the scope with `graph_scope`": the recipe a skill over tmb's tools holds, each fixed step naming its tool |
+| **Order the tools around a judgment** | "Read the issue with `issue_get`; when the goal is vague, ask the Human; then draft the scope with `code_graph_scope`": the recipe a skill over tmb's tools holds, each fixed step naming its tool |
 
 Code cannot replace these: each needs judgment in context, and the possible inputs are open-ended.
 

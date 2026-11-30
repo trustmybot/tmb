@@ -165,7 +165,7 @@ When a planner's session starts and the base branch, the review mode or the chec
 - **It applies the base branch and the checks it recommends** and shows them. It reminds you that `tmb onboard` can be run again and that it can change a value when you ask. In an unattended run it names each value it applied.
 - **It never applies the review mode.** It asks you with the host's question tool (AskUserQuestion in Claude Code), showing each mode with what it costs and marking agile as recommended, and stores your answer.
 
-`onboard_questions` gives the planner the questions as one document, and `onboard_answer` stores your answers, all or none. `settings_get` reads the settings and what tmb found; `settings_set` is the planner's alone.
+`settings_questions` gives the planner the questions as one document, and `settings_answer` stores your answers, all or none. `settings_get` reads the settings and what tmb found; `settings_set` is the planner's alone.
 
 ### The review mode is yours
 
@@ -418,37 +418,29 @@ It keeps the record in `.tmb/`, because that is your data. It does not remove th
 
 ## Tools
 
-The agents work through tmb's tool server, registered as `tmb`. Planned (trustmybot/tmb#566): the names below, and each role listed only the tools its [actions](#roles-and-their-actions) allow it to call. The calls are gated by role as they are today.
+The agents work through tmb's tool server, registered as `tmb`. Each call is gated by the caller's role and its [actions](#roles-and-their-actions). Planned (trustmybot/tmb#566): each role is listed only the tools its actions allow it to call, and each tool carries MCP annotations.
 
 **A tool's name starts with the thing it acts on, in full words.** `issue_note` adds a note to an issue, and `code_graph_scope` reads the code graph. Edge cases:
 - A tool that only reads still takes its object's prefix: `trajectory_runs` lists runs and changes nothing.
 - Whether a tool reaches GitHub is not in its name, because a setting such as remote issue tracking can change it. Each tool's MCP annotations say it instead: `openWorldHint` for a tool that may reach GitHub, `readOnlyHint` for one that only reads.
 
-| Prefix | New name | Name today |
-|---|---|---|
-| `issue_` | `issue_create`, `issue_get`, `issue_list`, `issue_update` | Unchanged |
-| | `issue_note` | `discussion_append` |
-| | `issue_search` | `search` |
-| | `issue_history` | `history` |
-| `feature_` | `feature_start`, `feature_list`, `feature_brief`, `feature_update`, `feature_drop`, `feature_waive`, `feature_pr` | Unchanged |
-| `task_` | `task_start`, `task_brief`, `task_list`, `task_close`, `task_drop`, `task_waive`, `task_pr`, `task_history` | Unchanged |
-| `review_` | `review_feature` | `review_record` |
-| | `review_task` | `task_review` |
-| `trajectory_` | `trajectory_runs` | `run_list` |
-| `check_` | `check_dry_run` | Unchanged |
-| `settings_` | `settings_get`, `settings_set` | Unchanged |
-| | `settings_questions` | `onboard_questions` |
-| | `settings_answer` | `onboard_answer` |
-| `team_` | `team_roles` | `role_list` |
-| | `team_role_create`, `team_role_change`, `team_role_delete` | `role_create`, `role_change`, `role_delete` |
-| `code_graph_` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`, `code_graph_miss`, `code_graph_areas`, `code_graph_area_remove`, `code_graph_concepts` | `graph_map`, `graph_find`, `graph_symbol`, `graph_scope`, `graph_miss`, `graph_areas`, `graph_area_remove`, `graph_concepts` |
-| | `code_graph_area_set` | `graph_area_upsert` |
-| | `code_graph_concept_set` | `graph_concept_upsert` |
-| `feedback_` | `feedback_draft`, `feedback_send` | Unchanged |
+| Prefix | Tools |
+|---|---|
+| `issue_` | `issue_create`, `issue_get`, `issue_list`, `issue_update`, `issue_note`, `issue_search`, `issue_history` |
+| `feature_` | `feature_start`, `feature_list`, `feature_brief`, `feature_update`, `feature_drop`, `feature_waive`, `feature_pr` |
+| `task_` | `task_start`, `task_brief`, `task_list`, `task_close`, `task_drop`, `task_waive`, `task_pr`, `task_history` |
+| `review_` | `review_feature`, `review_task` |
+| `trajectory_` | `trajectory_runs` |
+| `check_` | `check_dry_run` |
+| `settings_` | `settings_get`, `settings_set`, `settings_questions`, `settings_answer` |
+| `team_` | `team_roles`, `team_role_create`, `team_role_change`, `team_role_delete` |
+| `code_graph_` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`, `code_graph_miss`, `code_graph_areas`, `code_graph_area_remove`, `code_graph_area_set`, `code_graph_concepts`, `code_graph_concept_set` |
+| `skill_` | `skill_eval`, `skill_eval_report` |
+| `feedback_` | `feedback_draft`, `feedback_send` |
 
-Open, for the Human (trustmybot/tmb#566):
-- Whether `feature_pr` and `task_pr` keep "pr".
-- Whether the permission actions follow the tool prefixes.
+**Former names**, for reading older transcripts: `discussion_append` is `issue_note`; `search` and `history` are `issue_search` and `issue_history`; `review_record` and `task_review` are `review_feature` and `review_task`; `run_list` is `trajectory_runs`; `onboard_questions` and `onboard_answer` are `settings_questions` and `settings_answer`; `role_list` is `team_roles`, and `role_create`, `role_change` and `role_delete` take the `team_` prefix; each `graph_` tool takes the `code_graph_` prefix, with `graph_area_upsert` and `graph_concept_upsert` now `code_graph_area_set` and `code_graph_concept_set`. The actions `graph.read` and `graph.write` are `code_graph.read` and `code_graph.write`, and `role.create` and `role.delete` are `team.role_create` and `team.role_delete`. A grant or revoke recorded under a former action name still applies.
+
+Open, for the Human (trustmybot/tmb#566): whether `feature_pr` and `task_pr` keep "pr".
 
 ## Roles and their actions
 
