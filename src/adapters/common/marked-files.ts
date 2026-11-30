@@ -1,5 +1,6 @@
 // The files tmb writes into a host's folders, one per item (a role, a skill): each marked as tmb's,
 // rewritten when it differs, left alone when it is not tmb's, and removed when tmb no longer has its item.
+// A file of tmb's someone edited since tmb wrote it is kept as theirs, never rewritten or removed by an update.
 // A host gives where each file goes, its text and how it knows its own; the rest is here, once.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -9,8 +10,11 @@ import { shown } from "./record.ts";
 /** The names tmb gives its own files: lowercase letters, digits and hyphens. */
 const ITEM_NAME = /^[a-z][a-z0-9-]*$/;
 
-/** Item names in each outcome: written or rewritten, already current, or left alone because the file is not tmb's; and the files removed. */
-export type MarkedFilesResult = { written: string[]; current: string[]; notOurs: string[]; removed: string[] };
+/**
+ * Item names in each outcome: written or rewritten, already current, left alone because the file is not tmb's,
+ * or kept because it was edited since tmb wrote it; the files removed, and the edited files kept for an item tmb no longer has.
+ */
+export type MarkedFilesResult = { written: string[]; current: string[]; notOurs: string[]; edited: string[]; removed: string[]; editedGone: string[] };
 
 export abstract class MarkedFiles<Item extends { readonly name: string }> {
   /** `kind` names one item in report lines, such as "role". */
@@ -24,13 +28,15 @@ export abstract class MarkedFiles<Item extends { readonly name: string }> {
   protected abstract textOf(projectDir: string): (item: Item) => string;
   /** Whether tmb wrote the file. */
   protected abstract isOurs(file: string): boolean;
+  /** Whether a file of tmb's was edited since tmb wrote it; one tmb cannot tell of counts as unchanged. */
+  protected abstract isEdited(file: string): boolean;
   /** Every file in the folder tmb marked as its own, in the order remove and the gaps report them; `only` picks which. */
   protected abstract ownedFiles(projectDir: string, only: (file: string) => boolean): string[];
   /** What is left to tidy once files were removed. */
   protected afterRemove(_projectDir: string, _removed: readonly string[]): void {}
 
   write(projectDir: string, items: readonly Item[]): MarkedFilesResult {
-    const result: MarkedFilesResult = { written: [], current: [], notOurs: [], removed: [] };
+    const result: MarkedFilesResult = { written: [], current: [], notOurs: [], edited: [], removed: [], editedGone: [] };
     const textOf = this.textOf(projectDir);
     for (const item of items) {
       if (!ITEM_NAME.test(item.name)) throw new Error(`${this.kind} name ${JSON.stringify(item.name)} must be lowercase letters, digits and hyphens`);
@@ -39,6 +45,10 @@ export abstract class MarkedFiles<Item extends { readonly name: string }> {
       if (existsSync(file)) {
         if (!this.isOurs(file)) {
           result.notOurs.push(item.name);
+          continue;
+        }
+        if (this.isEdited(file)) {
+          result.edited.push(item.name);
           continue;
         }
         if (readFileSync(file, "utf8") === text) {
@@ -50,9 +60,11 @@ export abstract class MarkedFiles<Item extends { readonly name: string }> {
       writeFileSync(file, text);
       result.written.push(item.name);
     }
-    // A file of tmb's for an item this version no longer has goes, as tmb remove would take it.
+    // A file of tmb's for an item this version no longer has goes, as tmb remove would take it, unless it was edited.
     const wanted = this.wanted(projectDir, items);
-    result.removed = this.remove(projectDir, (file) => !wanted.has(file));
+    result.editedGone = this.ownedFiles(projectDir, (file) => !wanted.has(file) && this.isEdited(file));
+    const kept = new Set(result.editedGone);
+    result.removed = this.remove(projectDir, (file) => !wanted.has(file) && !kept.has(file));
     return result;
   }
 
@@ -73,11 +85,14 @@ export abstract class MarkedFiles<Item extends { readonly name: string }> {
       const relative = path.relative(projectDir, file);
       if (!existsSync(file)) gaps.push(`${relative} is missing: the ${item.name} ${this.kind} is not written`);
       else if (!this.isOurs(file)) gaps.push(`${relative} is not tmb's, so the ${item.name} ${this.kind} is not tmb's either; tmb leaves it alone`);
+      else if (this.isEdited(file)) gaps.push(`${relative} differs from what tmb wrote and is kept as yours; delete it and run tmb init to take tmb's back`);
       else if (readFileSync(file, "utf8") !== textOf(item)) gaps.push(`${relative} is not this version's ${item.name} ${this.kind}`);
     }
     const wanted = this.wanted(projectDir, items);
     for (const file of this.ownedFiles(projectDir, (owned) => !wanted.has(owned))) {
-      gaps.push(`${path.relative(projectDir, file)} is tmb's ${this.kind} file for a ${this.kind} this version no longer has`);
+      const relative = path.relative(projectDir, file);
+      if (this.isEdited(file)) gaps.push(`${relative} differs from what tmb wrote and is kept as yours, for a ${this.kind} this version no longer has`);
+      else gaps.push(`${relative} is tmb's ${this.kind} file for a ${this.kind} this version no longer has`);
     }
     return gaps;
   }
@@ -90,11 +105,17 @@ export abstract class MarkedFiles<Item extends { readonly name: string }> {
       ...result.written.map((name) => `Wrote the ${name} ${this.kind} to ${file(name)}.`),
       ...result.current.map((name) => `${file(name)} already holds the ${name} ${this.kind}; nothing to change.`),
       ...result.notOurs.map((name) => `${file(name)} is not tmb's, so it was kept as it is and the ${name} ${this.kind} was not written.`),
+      ...result.edited.map(
+        (name) => `${file(name)} differs from what tmb wrote, so it was kept as yours; delete it and run tmb init to take tmb's ${name} ${this.kind} back.`,
+      ),
       ...result.removed.map((removed) => `Removed tmb's ${this.kind} file ${shown(projectDir, removed)}, for a ${this.kind} this version no longer has.`),
+      ...result.editedGone.map(
+        (kept) => `${shown(projectDir, kept)} differs from what tmb wrote, so it was kept as yours; this version no longer has that ${this.kind}, so delete the file once you no longer want it.`,
+      ),
     ];
   }
 
-  /** Removes every file of tmb's and says so, one line each, for tmb remove. */
+  /** Removes every file of tmb's, edited or not, and says so, one line each, for tmb remove. */
   tearDown(projectDir: string): string[] {
     return this.remove(projectDir).map((file) => `Removed tmb's ${this.kind} file ${shown(projectDir, file)}.`);
   }

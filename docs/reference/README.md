@@ -195,7 +195,7 @@ The keys, and where they are kept, are in [CONFIG.md](../architecture/CONFIG.md)
 - Lists the project's shared folders under `worktree.symlinkDirectories` in `.claude/settings.local.json`, beside your own entries, so every worktree Claude Code makes links them; tmb's onboarding and `settings_set` keep the list current, and `tmb remove` takes only tmb's entries away.
 - Writes two agent files in `.claude/agents/`, marked as tmb's: `worker.md`, the worker that carries out one task, and `reviewer.md`, the reviewer that judges a finished change. The reviewer gets no tool that edits files, and keeps its shell to run checks. Both get tmb's tools.
 - Writes tmb's own skills in `.claude/skills/`, one folder each, marked as tmb's. A role loads one when its trigger fires.
-- Never overwrites an agent file in `.claude/agents/` that tmb did not write. Planned (trustmybot/tmb#461): nor one of its own that you edited.
+- Never overwrites an agent file in `.claude/agents/` that tmb did not write, nor one of its own that you edited since tmb wrote it.
 - In a git work tree, adds `.tmb/` and `.claude/settings.local.json` to `.gitignore`. It also adds `.mcp.json` if init created that file.
 - In a git work tree, writes git's pre-push hook, so every push asks tmb first, and tmb refuses only an unreviewed push to the base branch; in a multi-repo workspace, one in each repo tmb works in. A pre-push hook that is not tmb's is left alone, and init prints the line to add to it.
 - Indexes the code graph of the base branch, once it has a commit; in a multi-repo workspace, each repo's from its own base branch.

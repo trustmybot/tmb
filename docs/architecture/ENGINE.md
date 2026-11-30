@@ -179,22 +179,22 @@ flowchart TD
 
 ### A file tmb wrote, at an update
 
-**Planned (trustmybot/tmb#461). Each build carries the checksum of every version of each file tmb has shipped. A file on disk that matches one is unchanged, and an update replaces it. Any other is edited, and is the Human's.** tmb keeps no list of checksums in the project.
+**Each file tmb writes carries its own checksum, on the line after its marker: the sha256 of the file's whole text without that line. A file whose text matches it is unchanged, and an update replaces it. One whose text does not match is edited, and is the Human's. A file with no checksum line, written by an earlier build, counts as unchanged and is replaced once.** tmb keeps no list of checksums in the project.
 
 | The file | An update, a refresh, or init run again |
 |---|---|
 | Not written by tmb | Never touched |
 | tmb's, unchanged | Replaced by this version's |
-| tmb's, edited since | Kept. The session start and the health check say so, and that deleting it and running init brings tmb's back |
+| tmb's, edited since | Kept. Init and the health check say so, and that deleting it and running init brings tmb's back. Planned (trustmybot/tmb#461): the session start says so too |
 | tmb's, unchanged, for something this version no longer ships | Removed |
-| The same, edited | Kept, and named |
+| The same, edited | Kept, and named by init and the health check |
 | An agent or a skill the Human approved (Planned, trustmybot/tmb#437) | Never removed. It is in the record, and is written again from it when missing |
 | Missing | Written |
 
 - **Example.** The Human tunes the worker's prompt in its role file. The next update leaves the file, and the health check says it differs from this version's.
 - **Edge case 1.** A settings file holds the Human's entries and tmb's. tmb changes only its own entries.
 
-The skill files tmb ships follow the same table. Planned (trustmybot/tmb#437, trustmybot/tmb#112): the agent and cheatcode files the Human approves one by one ([4_EXTENDING.md](../flows/4_EXTENDING.md)).
+The skill files tmb ships follow the same table; a skill whose SKILL.md is kept as edited keeps its reference files as they are. Planned (trustmybot/tmb#437, trustmybot/tmb#112): the agent and cheatcode files the Human approves one by one ([4_EXTENDING.md](../flows/4_EXTENDING.md)).
 
 **On the machine.** tmb is one program for every project, so two things live outside any project. Each channel's program has its own, and one never touches another's.
 

@@ -1,11 +1,11 @@
 // Claude Code reads subagent definitions from the project's .claude/agents/<name>.md. tmb
 // writes one file per subagent role, marks it as its own, and never touches an agent file
-// it did not write.
+// it did not write, nor one of its own the Human edited since.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { CAPABILITIES, type Capability, inGitWorkTree, SESSION_MODEL, type SubagentRole } from "../../engine/index.ts";
-import { MarkedFiles } from "../common/index.ts";
-import { CACHE_TTLS, FILES, MARKERS, MODELS } from "./host.ts";
+import { checksumState, MarkedFiles, withChecksum } from "../common/index.ts";
+import { CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, MARKERS, MODELS } from "./host.ts";
 
 const ROLE_FILE_EXTENSION = ".md";
 
@@ -25,10 +25,30 @@ export function roleDeniedTools(role: SubagentRole): string[] {
   return CAPABILITIES.filter((capability) => !role.capabilities.includes(capability)).flatMap((capability) => CAPABILITY_TOOLS[capability]);
 }
 
-/** Whether tmb wrote the file: its frontmatter opens with tmb's marker. Role files and skill files share it. */
+/** The checksum line's place in a file of tmb's: right after the frontmatter's opening line and the marker. */
+const CHECKSUM_AT = 2;
+
+function normalisedText(file: string): string {
+  return readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+}
+
+/** Whether tmb wrote the file: its frontmatter opens with tmb's marker, with or without a checksum after it. Role files and skill files share it. */
 export function isTmbFile(file: string): boolean {
-  const text = readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+  const text = normalisedText(file);
   return [MARKERS.current, MARKERS.earlier].some((marker) => text.startsWith(`---\n${marker}\n`));
+}
+
+/** A file's text as tmb writes it, `---` and the marker first: its checksum line inserted right after the marker. */
+export function withTmbChecksum(text: string): string {
+  return withChecksum(text, CHECKSUM_LINE_PREFIX, CHECKSUM_AT);
+}
+
+/**
+ * Whether a file of tmb's was edited since tmb wrote it: it carries a checksum line its text does not match.
+ * A file with no checksum line, from an earlier build, counts as unchanged. Role files and skill files share it.
+ */
+export function isEditedTmbFile(file: string): boolean {
+  return checksumState(normalisedText(file), CHECKSUM_LINE_PREFIX, CHECKSUM_AT) === "differs";
 }
 
 /**
@@ -68,7 +88,7 @@ export function roleFileText(role: SubagentRole, options: RoleFileOptions = { ho
   if (role.maxTurns !== undefined) lines.push(`maxTurns: ${role.maxTurns}`);
   if (role.cacheTtl !== undefined && CACHE_TTLS.includes(role.cacheTtl)) lines.push("experimental:", `  cacheTtl: ${JSON.stringify(role.cacheTtl)}`);
   lines.push("---", "", role.prompt.trimEnd(), "");
-  return lines.join("\n");
+  return withTmbChecksum(lines.join("\n"));
 }
 
 /** tmb's agent files in the project's .claude/agents. */
@@ -102,6 +122,10 @@ export class RoleFiles extends MarkedFiles<SubagentRole> {
 
   protected override isOurs(file: string): boolean {
     return isTmbFile(file);
+  }
+
+  protected override isEdited(file: string): boolean {
+    return isEditedTmbFile(file);
   }
 
   protected override ownedFiles(projectDir: string, only: (file: string) => boolean): string[] {

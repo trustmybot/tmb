@@ -47,6 +47,12 @@ export const MARKERS = {
 } as const;
 
 /**
+ * Opens the YAML comment right after the marker that holds the file's own checksum, `sha256:<hex>`
+ * of its whole text without that line: a file whose text no longer matches it was edited since tmb wrote it.
+ */
+export const CHECKSUM_LINE_PREFIX = "# checksum: ";
+
+/**
  * Claude Code's cap on one text a hook gives it, in characters. Over it, the model sees a path and
  * the first 2,000 characters only; the cap is per text, and cannot be raised.
  */

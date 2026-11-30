@@ -140,6 +140,24 @@ describe("refreshing a project's host files after an update", () => {
     expect(withStore(old, tiedProgram)).toEqual({ program: "tmb", version: B, command: COMMAND });
   });
 
+  test("a role file tmb wrote and the Human edited survives the session-start refresh; an unchanged one is brought to B (trustmybot/tmb#461)", () => {
+    const old = newProject("old");
+    wire(old, A);
+    ageFiles(old);
+    const reviewer = roleFiles.filePath(old, SUBAGENT_ROLES[1]!.name);
+    const edited = `${readFileSync(reviewer, "utf8")}My own line.\n`;
+    writeFileSync(reviewer, edited);
+    const fresh = newProject("fresh");
+    wire(fresh, B);
+
+    const line = refresh(old);
+    expect(line).toContain(`tmb refreshed this project's host files from tmb ${A} to ${B}`);
+    expect(readFileSync(reviewer, "utf8")).toBe(edited);
+    const worker = path.join(".claude", "agents", `${SUBAGENT_ROLES[0]!.name}.md`);
+    expect(wiredFiles(old)[`.claude/agents/${SUBAGENT_ROLES[0]!.name}.md`]).toBe(wiredFiles(fresh)[`.claude/agents/${SUBAGENT_ROLES[0]!.name}.md`]);
+    expect(refreshes(old)[0]!.changed.join("\n")).toContain(worker);
+  });
+
   test("a second session start with B changes nothing and records nothing", () => {
     const dir = newProject("p");
     wire(dir, A);

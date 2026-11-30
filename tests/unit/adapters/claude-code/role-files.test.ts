@@ -4,6 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter, roleFiles, settingsFile } from "../../../../src/adapters/claude-code/index.ts";
+import { createHash } from "node:crypto";
+import { CHECKSUM_LINE_PREFIX } from "../../../../src/adapters/claude-code/host.ts";
 import { roleFileLimits, roleFileText } from "../../../../src/adapters/claude-code/role-files.ts";
 import { type SubagentRole, SUBAGENT_ROLES, withRoleModels } from "../../../../src/engine/index.ts";
 
@@ -39,6 +41,18 @@ function deniedIn(agentFileText: string): string[] {
   return line ? (JSON.parse(line[1]!) as string).split(", ") : [];
 }
 
+/** The text with its checksum line taken out, as a build before checksums wrote it. */
+function withoutChecksum(text: string): string {
+  return text.split("\n").filter((line) => !line.startsWith(CHECKSUM_LINE_PREFIX)).join("\n");
+}
+
+/** A hand edit to a file of tmb's: a line added to its prompt. */
+function editByHand(file: string): string {
+  const edited = `${readFileSync(file, "utf8")}My own line.\n`;
+  writeFileSync(file, edited);
+  return edited;
+}
+
 function writeHumanAgent(name: string, text: string): string {
   const file = roleFiles.filePath(project, name);
   mkdirSync(path.dirname(file), { recursive: true });
@@ -48,7 +62,7 @@ function writeHumanAgent(name: string, text: string): string {
 
 describe("role files", () => {
   test("write each role as a Claude Code agent file with its frontmatter and prompt, marked as tmb's", () => {
-    expect(roleFiles.write(project, [FIXTURE, PLAIN])).toEqual({ written: ["fixture-worker", "plain"], current: [], notOurs: [], removed: [] });
+    expect(roleFiles.write(project, [FIXTURE, PLAIN])).toEqual({ written: ["fixture-worker", "plain"], current: [], notOurs: [], edited: [], removed: [], editedGone: [] });
 
     const text = readFileSync(roleFiles.filePath(project, "fixture-worker"), "utf8");
     expect(text).toBe(roleFileText(FIXTURE));
@@ -73,7 +87,7 @@ describe("role files", () => {
 
   test("a second write changes nothing, and a changed role rewrites tmb's own file", () => {
     roleFiles.write(project, [FIXTURE]);
-    expect(roleFiles.write(project, [FIXTURE])).toEqual({ written: [], current: ["fixture-worker"], notOurs: [], removed: [] });
+    expect(roleFiles.write(project, [FIXTURE])).toEqual({ written: [], current: ["fixture-worker"], notOurs: [], edited: [], removed: [], editedGone: [] });
 
     const changed = { ...FIXTURE, model: "opus" };
     expect(roleFiles.write(project, [changed]).written).toEqual(["fixture-worker"]);
@@ -83,7 +97,7 @@ describe("role files", () => {
   test("never overwrite an agent file tmb did not write", () => {
     const human = "---\nname: fixture-worker\ndescription: mine\n---\n\nThe Human's own agent.\n";
     const file = writeHumanAgent("fixture-worker", human);
-    expect(roleFiles.write(project, [FIXTURE])).toEqual({ written: [], current: [], notOurs: ["fixture-worker"], removed: [] });
+    expect(roleFiles.write(project, [FIXTURE])).toEqual({ written: [], current: [], notOurs: ["fixture-worker"], edited: [], removed: [], editedGone: [] });
     expect(readFileSync(file, "utf8")).toBe(human);
   });
 
@@ -91,7 +105,7 @@ describe("role files", () => {
     const human = writeHumanAgent("helper", "---\nname: helper\ndescription: mine\n---\n\nHelp.\n");
     roleFiles.write(project, [FIXTURE, PLAIN]);
 
-    expect(roleFiles.write(project, [PLAIN])).toEqual({ written: [], current: ["plain"], notOurs: [], removed: [roleFiles.filePath(project, "fixture-worker")] });
+    expect(roleFiles.write(project, [PLAIN])).toEqual({ written: [], current: ["plain"], notOurs: [], edited: [], removed: [roleFiles.filePath(project, "fixture-worker")], editedGone: [] });
     expect(existsSync(roleFiles.filePath(project, "fixture-worker"))).toBe(false);
     expect(existsSync(human)).toBe(true);
     expect(roleFiles.write(project, [PLAIN]).removed).toEqual([]);
@@ -113,13 +127,94 @@ describe("role files", () => {
 
   test("recognise a file an earlier build marked as written by tmb setup: init replaces it and remove deletes it", () => {
     mkdirSync(roleFiles.dir(project), { recursive: true });
-    const earlier = roleFileText(PLAIN).replace("# Written by tmb init and deleted by tmb remove; tmb init replaces any edit.", "# Written by tmb setup and deleted by tmb remove; tmb setup replaces any edit.");
+    // An earlier build wrote no checksum line.
+    const earlier = withoutChecksum(roleFileText(PLAIN)).replace("# Written by tmb init and deleted by tmb remove; tmb init replaces any edit.", "# Written by tmb setup and deleted by tmb remove; tmb setup replaces any edit.");
     expect(earlier).not.toBe(roleFileText(PLAIN));
     writeFileSync(roleFiles.filePath(project, "plain"), earlier);
-    expect(roleFiles.write(project, [PLAIN])).toEqual({ written: ["plain"], current: [], notOurs: [], removed: [] });
+    expect(roleFiles.write(project, [PLAIN])).toEqual({ written: ["plain"], current: [], notOurs: [], edited: [], removed: [], editedGone: [] });
     expect(readFileSync(roleFiles.filePath(project, "plain"), "utf8")).toBe(roleFileText(PLAIN));
     writeFileSync(roleFiles.filePath(project, "plain"), earlier);
     roleFiles.remove(project);
+    expect(existsSync(roleFiles.dir(project))).toBe(false);
+  });
+
+  test("each role file carries a sha256 checksum line right after the marker, of its whole text without that line", () => {
+    const lines = roleFileText(FIXTURE).split("\n");
+    expect(lines[0]).toBe("---");
+    expect(lines[1]).toStartWith("# Written by tmb init");
+    expect(lines[2]).toMatch(/^# checksum: sha256:[0-9a-f]{64}$/);
+    const rest = [...lines.slice(0, 2), ...lines.slice(3)].join("\n");
+    expect(lines[2]).toBe(`${CHECKSUM_LINE_PREFIX}sha256:${createHash("sha256").update(rest).digest("hex")}`);
+    expect(roleFileText(FIXTURE)).toBe(roleFileText(FIXTURE));
+  });
+
+  test("a role file tmb wrote and the Human edited is kept by write and setUp, which says how to take tmb's back", () => {
+    roleFiles.write(project, [FIXTURE]);
+    const file = roleFiles.filePath(project, "fixture-worker");
+    const edited = editByHand(file);
+
+    const changed = { ...FIXTURE, model: "opus" };
+    expect(roleFiles.write(project, [changed])).toEqual({ written: [], current: [], notOurs: [], edited: ["fixture-worker"], removed: [], editedGone: [] });
+    expect(readFileSync(file, "utf8")).toBe(edited);
+    expect(roleFiles.setUp(project, [changed])).toContain(
+      `${path.join(".claude", "agents", "fixture-worker.md")} differs from what tmb wrote, so it was kept as yours; delete it and run tmb init to take tmb's fixture-worker role back.`,
+    );
+    expect(readFileSync(file, "utf8")).toBe(edited);
+
+    // Deleting it and running init again takes tmb's back.
+    rmSync(file);
+    expect(roleFiles.write(project, [changed]).written).toEqual(["fixture-worker"]);
+    expect(readFileSync(file, "utf8")).toBe(roleFileText(changed));
+  });
+
+  test("an edit to the checksum line itself counts as an edit", () => {
+    roleFiles.write(project, [FIXTURE]);
+    const file = roleFiles.filePath(project, "fixture-worker");
+    writeFileSync(file, readFileSync(file, "utf8").replace(/sha256:[0-9a-f]{64}/, `sha256:${"0".repeat(64)}`));
+    expect(roleFiles.write(project, [FIXTURE]).edited).toEqual(["fixture-worker"]);
+  });
+
+  test("a file of tmb's with no checksum line, from an earlier build, counts as unchanged and is replaced", () => {
+    mkdirSync(roleFiles.dir(project), { recursive: true });
+    const file = roleFiles.filePath(project, "fixture-worker");
+    writeFileSync(file, `${withoutChecksum(roleFileText(FIXTURE))}An older line.\n`);
+    expect(roleFiles.write(project, [FIXTURE])).toEqual({ written: ["fixture-worker"], current: [], notOurs: [], edited: [], removed: [], editedGone: [] });
+    expect(readFileSync(file, "utf8")).toBe(roleFileText(FIXTURE));
+    expect(roleFiles.gaps(project, [FIXTURE])).toEqual([]);
+  });
+
+  test("a role this version no longer has keeps its file when the Human edited it, and loses it when not", () => {
+    roleFiles.write(project, [FIXTURE, PLAIN]);
+    const fixture = roleFiles.filePath(project, "fixture-worker");
+    const plain = roleFiles.filePath(project, "plain");
+    const edited = editByHand(fixture);
+
+    expect(roleFiles.write(project, [])).toEqual({ written: [], current: [], notOurs: [], edited: [], removed: [plain], editedGone: [fixture] });
+    expect(readFileSync(fixture, "utf8")).toBe(edited);
+    expect(existsSync(plain)).toBe(false);
+    expect(roleFiles.setUp(project, [])).toEqual([
+      `${path.join(".claude", "agents", "fixture-worker.md")} differs from what tmb wrote, so it was kept as yours; this version no longer has that role, so delete the file once you no longer want it.`,
+    ]);
+    expect(readFileSync(fixture, "utf8")).toBe(edited);
+  });
+
+  test("doctor names an edited file as kept as the Human's, and tmb remove still deletes it", () => {
+    roleFiles.write(project, [FIXTURE, PLAIN]);
+    editByHand(roleFiles.filePath(project, "fixture-worker"));
+    editByHand(roleFiles.filePath(project, "plain"));
+    expect(roleFiles.gaps(project, [FIXTURE])).toEqual([
+      `${path.join(".claude", "agents", "fixture-worker.md")} differs from what tmb wrote and is kept as yours; delete it and run tmb init to take tmb's back`,
+      `${path.join(".claude", "agents", "plain.md")} differs from what tmb wrote and is kept as yours, for a role this version no longer has`,
+    ]);
+    // An unchanged file that is not this version's keeps today's line.
+    rmSync(roleFiles.filePath(project, "fixture-worker"));
+    roleFiles.write(project, [FIXTURE]);
+    expect(roleFiles.gaps(project, [{ ...FIXTURE, model: "opus" }])[0]).toBe(`${path.join(".claude", "agents", "fixture-worker.md")} is not this version's fixture-worker role`);
+
+    expect(roleFiles.tearDown(project)).toEqual([
+      `Removed tmb's role file ${path.join(".claude", "agents", "fixture-worker.md")}.`,
+      `Removed tmb's role file ${path.join(".claude", "agents", "plain.md")}.`,
+    ]);
     expect(existsSync(roleFiles.dir(project))).toBe(false);
   });
 
