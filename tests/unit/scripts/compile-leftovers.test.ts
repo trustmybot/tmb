@@ -7,7 +7,10 @@ import path from "node:path";
 import { BUN_BUILD_LEFTOVER, withoutCompileLeftovers } from "../../../scripts/compile-leftovers.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
-setDefaultTimeout(60_000);
+setDefaultTimeout(30_000);
+
+// A real compile can take longer than the default on a busy machine.
+const COMPILE_TIMEOUT = 60_000;
 
 let folder: string;
 beforeEach(() => {
@@ -38,14 +41,14 @@ describe("withoutCompileLeftovers", () => {
     expect(success).toBe(true);
     expect(existsSync(outfile)).toBe(true);
     expect(bunBuildFiles()).toEqual([]);
-  });
+  }, COMPILE_TIMEOUT);
 
   test("a later compile in the same process, whose file Bun numbers past 00000000, leaves none behind", async () => {
     await compileIn(folder);
     const { outfile } = await compileIn(folder);
     expect(existsSync(outfile)).toBe(true);
     expect(bunBuildFiles()).toEqual([]);
-  });
+  }, COMPILE_TIMEOUT);
 
   test("a .bun-build file already in the folder is left alone", async () => {
     const existing = ".0123456789abcdef-00000000.bun-build";
@@ -53,7 +56,7 @@ describe("withoutCompileLeftovers", () => {
     writeFileSync(path.join(folder, existing), "");
     await compileIn(folder);
     expect(bunBuildFiles()).toEqual([existing]);
-  });
+  }, COMPILE_TIMEOUT);
 
   test("the file is removed when the compile throws", async () => {
     const leftover = ".fedcba9876543210-00000000.bun-build";
