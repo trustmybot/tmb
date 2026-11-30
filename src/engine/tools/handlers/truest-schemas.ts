@@ -3,7 +3,7 @@
 import type { LocalMerge } from "./common.ts";
 import { type InputSchema, NOT_BLANK, RECORD_ID } from "../input.ts";
 import type { MarkResult } from "./marks.ts";
-import type { ReviewSummary, Verdict } from "./reviews.ts";
+import type { ReviewSummary, Verdict } from "./review-inputs.ts";
 import type { TaskWaiver } from "./truest-coverage.ts";
 
 // --- task_review --------------------------------------------------------------------------

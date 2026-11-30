@@ -5,7 +5,7 @@
 import { runGit } from "../platform/index.ts";
 import { parseRemoteUrl } from "../platform/index.ts";
 import { repoDirOf, workingRepos } from "./repos.ts";
-import type { RepoPolicies } from "./settings.ts";
+import type { RepoPolicies } from "./setting-types.ts";
 import type { Actor, Store, Task } from "../record/index.ts";
 
 /** The source an import from the plugin names; its detail holds the plugin repo it read and the ids it gave. */

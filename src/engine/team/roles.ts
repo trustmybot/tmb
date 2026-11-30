@@ -4,7 +4,8 @@ import { namingProgram } from "../platform/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { readSettings, type RoleModels } from "../workspace/index.ts";
 import type { ProjectRole, Store } from "../record/index.ts";
-import { CAPABILITIES, type Capability, REVIEWER_FILE, type RoleFile, WORKER_FILE, withRules } from "./prompt-files.ts";
+import { REVIEWER_FILE, WORKER_FILE, withRules } from "./prompt-files.ts";
+import { CAPABILITIES, type Capability, type RoleFile } from "./prompt-types.ts";
 import { isSessionModel, SESSION_MODEL } from "./role-models.ts";
 
 export { CAPABILITIES, type Capability };

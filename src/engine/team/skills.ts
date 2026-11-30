@@ -2,7 +2,8 @@
 // host-neutral form, which a role loads when its trigger fires so the role's always-loaded prompt
 // stays short. Each host adapter writes them in its host's own format.
 import { namingProgram } from "../platform/index.ts";
-import { type ReferenceFile, SKILL_FILES, type SkillFile, type SkillHeader } from "./prompt-files.ts";
+import { SKILL_FILES } from "./prompt-files.ts";
+import type { ReferenceFile, SkillFile, SkillHeader } from "./prompt-types.ts";
 
 /** A skill, with the Agent Skills spec's optional header fields its SKILL.md gave, which the host's file carries unchanged. */
 export type Skill = SkillHeader & {

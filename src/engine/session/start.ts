@@ -1,165 +1,29 @@
 // What a new session is told: the planner role, then the open work from the record, so the
 // session resumes from the record rather than from any earlier conversation, then the project's
 // layout from the code graph as it was last indexed.
-import { existsSync } from "node:fs";
 import { namingProgram, runningName } from "../platform/index.ts";
-import { firstRunSection } from "../feedback/first-run.ts";
+import { firstRunSection } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
-import { retryKeptCheckouts, tasksToCleanUp } from "../tools/handlers/fold.ts";
-import { featureBriefOf, reviewLine } from "../tools/handlers/reviews.ts";
+import { retryKeptCheckouts, tasksToCleanUp } from "../tools/handlers/fold-checkout-cleanup.ts";
+import { featureBriefOf, reviewLine } from "../tools/handlers/review-brief.ts";
 import { detectedSettings, emptySettings } from "../tools/handlers/settings.ts";
-import { ensureHostReviewerRun, isReviewerHost, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { type AreaFlags, areaFlags, BASE_LAYER, graphDbPath, layerRow, openGraphDb } from "../graph/index.ts";
+import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
 import { takeOutsideChanges } from "./outside-changes.ts";
+import { openWork } from "./open-work.ts";
+import { oneLineText, projectMapSection } from "./project-map.ts";
+import { fitted, joined, type ListSizes, listSizes } from "./fit.ts";
+import { reviewsHere } from "./turn-context.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { refreshPullRequestStates } from "../tools/handlers/pull-request-state.ts";
-import { repoDirOf, workspaceRepos } from "../workspace/index.ts";
-import { DEFAULT_ISSUE_SYNC, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, readSettings, REVIEW_MODE_COSTS, type RepoPolicies, type RepoPolicy, type ReviewMode } from "../workspace/index.ts";
-import { type Actor, type Store, type Task, clip } from "../record/index.ts";
+import { repoDirOf } from "../workspace/index.ts";
+import { DEFAULT_ISSUE_SYNC, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, readSettings, REVIEW_MODE_COSTS, type ReviewMode } from "../workspace/index.ts";
+import { type Actor, type Store, type Task } from "../record/index.ts";
 
-export const OPEN_WORK_HEADING = "## Open work in the record";
 export const AWAITING_REVIEW_HEADING = "## Feature branches waiting for your review";
-export const OPEN_WORK_MAX = 20;
 export const PULL_REQUESTS_ENDED_HEADING = "## Pull requests and local merges that ended since the last session";
 export const EMPTY_SETTINGS_HEADING = "## The project's settings are not set";
 export const HOST_FILES_HEADING = "## tmb's files in this project";
 export const DOCTOR_HEADING = "## What tmb doctor finds";
-export const PROJECT_MAP_HEADING = "## The project, from the code graph";
-export const PROJECT_MAP_MAX_DIRS = 40;
-const PROJECT_MAP_DEPTH = 2;
-const MAP_SUMMARY_MAX = 120;
-
-function openWork(store: Store, max: number): string {
-  return `${OPEN_WORK_HEADING}\n\n${openIssues(store, max)}${openTasks(store, max)}${inReviewTasks(store, max)}`;
-}
-
-function openIssues(store: Store, max: number): string {
-  // Ids sort in time order, so the newest issues come last in the store's list.
-  const open = store.listIssues({ state: "open" }).reverse();
-  if (open.length === 0) return "No open issues.";
-  const lines = open.slice(0, max).map((issue) => {
-    const decision = store.newestDecision(issue.id);
-    return `- ${issue.id} ${issue.title}${decision ? ` (decision: ${clip(decision.body)})` : ""}`;
-  });
-  if (open.length > max) lines.push(`- …and ${open.length - max} older open issues; issue_list shows them all.`);
-  return `Newest first:\n\n${lines.join("\n")}`;
-}
-
-/** The open tasks, oldest first, so a session resumes a task a worker left open; empty when none is. */
-function openTasks(store: Store, max: number): string {
-  const open = store.listTasks("open");
-  if (open.length === 0) return "";
-  const lines = open.slice(0, max).map((task) => {
-    const feature = task.featureId === null ? null : store.getFeature(task.featureId)?.name;
-    return `- ${task.id} ${task.title} (issue ${task.issueId}${feature ? `, feature branch ${feature}` : ""}, worktree ${task.worktree ?? "none"})`;
-  });
-  if (open.length > max) lines.push(`- …and ${open.length - max} newer open tasks; task_list shows them all.`);
-  return `\n\nOpen tasks, oldest first:\n\n${lines.join("\n")}`;
-}
-
-/** Truest tasks waiting on their review or their pull request, oldest first; empty when none is. */
-function inReviewTasks(store: Store, max: number): string {
-  const waiting = store.listTasks("in_review");
-  if (waiting.length === 0) return "";
-  const lines = waiting.slice(0, max).map((task) => `- ${task.id} ${task.title} (issue ${task.issueId}, at ${task.commitSha?.slice(0, 12) ?? "no commit"})`);
-  if (waiting.length > max) lines.push(`- …and ${waiting.length - max} newer tasks in review; task_list shows them all.`);
-  return `\n\nTasks in review, oldest first (task_brief shows whether a review covers each; task_pr opens a covered one's pull request):\n\n${lines.join("\n")}`;
-}
-
-/** Text from the project's files on one line, so a path or summary cannot forge a heading of this context. */
-const oneLineText = (text: string): string => text.replace(/[\s\p{Cc}]+/gu, " ").trim();
-const shorten = (text: string): string => (text.length <= MAP_SUMMARY_MAX ? text : `${text.slice(0, MAP_SUMMARY_MAX - 1)}…`);
-
-/**
- * The base branch's directories as the graph last indexed them, without bringing it forward:
- * session start must stay fast, and graph_map answers from the newest commit. Empty when the
- * project has no graph yet or it cannot be read.
- */
-function projectMapSection(projectDir: string, store: Store, maxDirs: number): string {
-  const repos = workspaceRepos(store);
-  if (repos !== null) return workspaceSection(projectDir, repos, readSettings(store).review_mode);
-  if (!existsSync(graphDbPath(projectDir))) return "";
-  try {
-    const db = openGraphDb(projectDir);
-    try {
-      const layer = layerRow(db, BASE_LAYER);
-      if (layer === null) return "";
-      const dirs = db
-        .query("SELECT path, summary, file_count FROM dirs WHERE layer = ? AND depth <= ? ORDER BY depth, path LIMIT ?")
-        .all(BASE_LAYER, PROJECT_MAP_DEPTH, maxDirs) as { path: string; summary: string; file_count: number }[];
-      const total = (db.query("SELECT count(*) AS n FROM dirs WHERE layer = ?").get(BASE_LAYER) as { n: number }).n;
-      const lines = dirs.map((dir) => {
-        const summary = dir.summary ? `: ${shorten(oneLineText(dir.summary))}` : "";
-        return `- ${dir.path === "." ? "./" : `${oneLineText(dir.path)}/`} (${dir.file_count} files)${summary}`;
-      });
-      if (total > dirs.length) lines.push(`- …and ${total - dirs.length} more directories; graph_map shows them.`);
-      const areas = areaLine(areaFlags(db, BASE_LAYER));
-      return (
-        `\n\n${PROJECT_MAP_HEADING}\n\nAs indexed at ${layer.commit_sha.slice(0, 12)}: ${layer.files} files, ${layer.symbols} symbols. ` +
-        `graph_map, graph_find, graph_symbol and graph_scope bring the graph to the newest commit first.\n\n${lines.join("\n")}${areas === null ? "" : `\n\n${areas}`}`
-      );
-    } finally {
-      db.close();
-    }
-  } catch {
-    return "";
-  }
-}
-
-/**
- * The one line on the areas the last index flagged: files in no area, and areas marked broken or
- * for review; null when every file is placed and no area is marked. The planner redraws them
- * itself (trustmybot/tmb#465).
- */
-export function areaLine(flags: AreaFlags): string | null {
-  const parts: string[] = [];
-  if (flags.unplaced > 0) parts.push(`${flags.unplaced} file${flags.unplaced === 1 ? " is" : "s are"} in no area`);
-  if (flags.broken.length > 0) parts.push(`broken, matching no file: ${flags.broken.map(oneLineText).join(", ")}`);
-  if (flags.review.length > 0) parts.push(`for review, their size moved by more than a quarter: ${flags.review.map(oneLineText).join(", ")}`);
-  if (parts.length === 0) return null;
-  return `Areas: ${parts.join("; ")}. Redraw them with graph_area_upsert or graph_area_remove; graph_areas lists them.`;
-}
-
-/** A repo's graph as last indexed, in a few words, without bringing it forward. */
-function indexedLine(projectDir: string, repo: string): string {
-  if (!existsSync(graphDbPath(projectDir, repo))) return "not indexed yet";
-  try {
-    const db = openGraphDb(projectDir, repo);
-    try {
-      const layer = layerRow(db, BASE_LAYER);
-      if (layer === null) return "not indexed yet";
-      const areas = areaLine(areaFlags(db, BASE_LAYER));
-      return `indexed at ${layer.commit_sha.slice(0, 12)}: ${layer.files} files, ${layer.symbols} symbols${areas === null ? "" : `. ${areas}`}`;
-    } finally {
-      db.close();
-    }
-  } catch {
-    return "its graph cannot be read";
-  }
-}
-
-/** A repo's review mode in a few words: its own, else the workspace's (trustmybot/tmb#216). */
-function repoModeText(policy: RepoPolicy, workspaceMode: ReviewMode | null): string {
-  if (policy.review_mode !== undefined) return `${policy.review_mode} mode (its own)`;
-  return workspaceMode === null ? "no review mode chosen" : `${workspaceMode} mode (the workspace's)`;
-}
-
-/** In a workspace: its repos, each with its base branch, review mode and graph, and that work names its repo. */
-function workspaceSection(projectDir: string, repos: RepoPolicies, workspaceMode: ReviewMode | null): string {
-  const names = Object.keys(repos);
-  const lines = names.map((name) => {
-    const policy = repos[name]!;
-    if (policy.git === false) return `- ${oneLineText(name)}: not a repo, tmb does no work in it`;
-    if (policy.exempt === true) return `- ${oneLineText(name)}: exempt, tmb does no work in it`;
-    return `- ${oneLineText(name)} on \`${oneLineText(policy.base_branch ?? "")}\`, ${repoModeText(policy, workspaceMode)}: ${indexedLine(projectDir, name)}`;
-  });
-  return (
-    `\n\n${PROJECT_MAP_HEADING}\n\nThis project is a workspace of ${names.length} repo${names.length === 1 ? "" : "s"} sharing one record. ` +
-    "feature_start, task_start and the graph tools take repo, the repo's name below; with several repos they refuse a call that names none. " +
-    "Each repo follows its own review mode, below: a truest repo has no feature branches. " +
-    `A task works in its feature branch's repo.\n\n${lines.length === 0 ? `- none found; \`${runningName()} init\` finds them` : lines.join("\n")}`
-  );
-}
 
 const SETTING_LABELS = { base_branch: "base branch", review_mode: "review mode", checks: "checks" } as const;
 
@@ -231,38 +95,6 @@ function reviewerState(projectDir: string, host: string): string {
   }
 }
 
-/** Whether the record sets the host up as the reviewer; false when there is no host or no readable record. */
-function reviewsHere(projectDir: string, host: string | undefined): boolean {
-  if (host === undefined) return false;
-  const opened = openProjectStore(projectDir, { create: false });
-  if (!opened.ok) return false;
-  try {
-    return isReviewerHost(opened.store, host);
-  } catch {
-    return false;
-  } finally {
-    opened.store.close();
-  }
-}
-
-/**
- * What the planner is told before its next turn: the issues changed outside its chat since it was
- * last told, or nothing. Empty on a host set up as the reviewer, and when there is no readable
- * record. Never throws.
- */
-export function plannerTurnContext(projectDir: string, host?: string): string {
-  if (reviewsHere(projectDir, host)) return "";
-  const opened = openProjectStore(projectDir, { create: false });
-  if (!opened.ok) return "";
-  try {
-    return takeOutsideChanges(opened.store);
-  } catch {
-    return "";
-  } finally {
-    opened.store.close();
-  }
-}
-
 /**
  * How the host takes the session start. `withRole` puts the role in the same text as the state;
  * without it the host takes the role apart, from `sessionRole`. `budget` is the most characters
@@ -302,36 +134,6 @@ export function sessionStartContext(
   texts: SessionStartTexts = { withRole: true },
 ): string {
   return new SessionStart({ projectDir, unattended, host, feedback, refreshed, doctor }).context(texts);
-}
-
-/** The parts that have text, a blank line between each, ending in one newline; empty when none has. */
-function joined(parts: readonly string[]): string {
-  const kept = parts.map((part) => part.trim()).filter((part) => part !== "");
-  return kept.length === 0 ? "" : `${kept.join("\n\n")}\n`;
-}
-
-/** How many items each list shows: the open work's lists, and the map's directories. */
-type ListSizes = { work: number; dirs: number };
-
-/** The sizes tried, longest first, each half the one before, down to none. */
-function listSizes(): ListSizes[] {
-  const sizes: ListSizes[] = [{ work: OPEN_WORK_MAX, dirs: PROJECT_MAP_MAX_DIRS }];
-  for (let last = sizes[0]!; last.work > 0 || last.dirs > 0; ) {
-    last = { work: Math.floor(last.work / 2), dirs: Math.floor(last.dirs / 2) };
-    sizes.push(last);
-  }
-  return sizes;
-}
-
-/**
- * The first text, longest first, within the budget. When even the shortest is over, tmb cuts it
- * at the budget and says so, so the host never cuts it and the agent knows which tools list the rest.
- */
-function fitted(texts: readonly string[], budget: number | undefined): string {
-  const fit = budget === undefined ? texts[0] : texts.find((text) => text.length <= budget);
-  if (fit !== undefined || budget === undefined) return fit ?? "";
-  const note = `\n\n…cut to fit tmb's budget of ${budget} characters for this text; issue_list, task_list, settings_get and graph_map show the rest.\n`;
-  return `${texts[0]!.slice(0, Math.max(0, budget - note.length)).trimEnd()}${note}`;
 }
 
 /** The feedback program's first-run section; never throws, as a session start must not fail. */

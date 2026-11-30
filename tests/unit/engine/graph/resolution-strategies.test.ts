@@ -20,7 +20,8 @@ import { BASE_LAYER, GRAPH_SCHEMA_VERSION, graphDbPath, layerRow, openGraphDb } 
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { baseOptions, commitProgram } from "../../../../src/engine/graph/languages/typescript/compiler.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
-import { resolutionStrategyOf, readSettings, validateSetting } from "../../../../src/engine/workspace/settings.ts";
+import { resolutionStrategyOf, readSettings } from "../../../../src/engine/workspace/settings.ts";
+import { validateSetting } from "../../../../src/engine/workspace/setting-validation.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
 import { git } from "../../../lib/git.ts";

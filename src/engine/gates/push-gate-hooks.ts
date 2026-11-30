@@ -1,0 +1,92 @@
+// Installing, removing and checking tmb's pre-push hook: in the project, or in each workspace repo.
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { ADDED_MARK, FOREIGN_GAP, foreignHookLine, hasAddedLine, runsAddedLineFirst } from "./foreign-hooks.ts";
+import { gateCommand, gatedDirs, hookPath, HOOK_MARK, hookProject, isOurs, real } from "./pre-push-hook.ts";
+import { openProjectStore, projectDbPath, readSettings, type RepoPolicies } from "../workspace/index.ts";
+
+/**
+ * The other tmb project whose push gate is already in the repo of \`dir\`: one repo holds one tmb
+ * project for now, so init refuses a second one rather than turn the first one's gate off.
+ */
+export function otherProjectInRepo(dir: string, projectDir: string): string | null {
+  const file = hookPath(dir);
+  if (file === null || !existsSync(file) || !isOurs(file)) return null;
+  const other = hookProject(readFileSync(file, "utf8"), dir);
+  if (other === null || real(other) === real(projectDir)) return null;
+  return existsSync(projectDbPath(other)) ? other : null;
+}
+/**
+ * Writes git's pre-push hook, which runs `tmb pre-push`. Leaves a pre-push hook that is not
+ * tmb's alone and says how to add the gate to it. Returns what it did, one line each.
+ */
+export function installPushGate(dir: string, tmbCommand: readonly string[], projectDir: string = dir): string[] {
+  const file = hookPath(dir);
+  if (file === null) return ["Not a git work tree, so git's pre-push hook was not written; the push gate is off here."];
+  const command = gateCommand(tmbCommand, dir, projectDir);
+  const other = otherProjectInRepo(dir, projectDir);
+  if (other !== null) return [`git's pre-push hook ${file} is the push gate of the tmb project in ${other}, and one repo holds one tmb project for now, so it was left alone; the push gate is off for this project.`];
+  if (existsSync(file) && !isOurs(file)) {
+    return [foreignHookLine(dir, file)];
+  }
+  const script = `#!/bin/sh\n${HOOK_MARK} tmb init wrote this file and tmb remove deletes it.\nexec ${command} "$@"\n`;
+  const before = existsSync(file) ? readFileSync(file, "utf8") : null;
+  if (before === script) return [`git's pre-push hook ${file} already runs the push gate.`];
+  writeFileSync(file, script, { mode: 0o755 });
+  return [`Wrote git's pre-push hook ${file}: every push from this project asks tmb first.`];
+}
+
+/** Deletes the pre-push hook init wrote; a hook that is not tmb's, or is another project's, stays. Returns what it did. */
+export function removePushGate(dir: string, projectDir: string = dir): string[] {
+  const file = hookPath(dir);
+  if (file === null || !(statSync(file, { throwIfNoEntry: false })?.isFile() ?? false)) return [];
+  if (!isOurs(file)) {
+    const text = readFileSync(file, "utf8");
+    if (!hasAddedLine(text)) return [`git's pre-push hook ${file} is not tmb's, so it was left alone.`];
+    writeFileSync(file, text.split("\n").filter((line) => !line.includes(ADDED_MARK)).join("\n"));
+    return [`Took tmb's line out of git's pre-push hook ${file}; the rest of it was left alone.`];
+  }
+  const owner = hookProject(readFileSync(file, "utf8"), dir);
+  if (owner !== null && real(owner) !== real(projectDir)) return [`git's pre-push hook ${file} is the push gate of the tmb project in ${owner}, so it was left alone.`];
+  rmSync(file);
+  return [`Removed git's pre-push hook ${file}.`];
+}
+
+/** Writes the pre-push hook into the project, or into each workspace repo that is not exempt. */
+export function installPushGates(projectDir: string, repos: RepoPolicies | null, tmbCommand: readonly string[]): string[] {
+  const dirs = gatedDirs(projectDir, repos, false);
+  if (repos !== null && dirs.length === 0) return ["This workspace has no repo tmb works in, so no pre-push hook was written."];
+  return dirs.flatMap((dir) => installPushGate(dir, tmbCommand, projectDir));
+}
+
+/**
+ * Deletes the pre-push hooks init wrote: the project's own, and in a workspace each registered
+ * repo's, exempt ones too, in case one was gated before it was made exempt.
+ */
+export function removePushGates(projectDir: string): string[] {
+  let repos: RepoPolicies | null = null;
+  const opened = openProjectStore(projectDir, { create: false });
+  if (opened.ok) {
+    try {
+      repos = readSettings(opened.store).repos;
+    } finally {
+      opened.store.close();
+    }
+  }
+  return gatedDirs(projectDir, repos, true).flatMap((dir) => removePushGate(dir, projectDir));
+}
+
+/**
+ * What `tmb doctor` finds wrong with git's pre-push hooks: one line each, for every folder that
+ * should run the push gate and does not run it with `tmbCommand`. Reads only.
+ */
+export function pushGateGaps(projectDir: string, repos: RepoPolicies | null, tmbCommand: readonly string[]): string[] {
+  return gatedDirs(projectDir, repos, false).flatMap((dir) => {
+    const command = gateCommand(tmbCommand, dir, projectDir);
+    const file = hookPath(dir);
+    if (file === null) return [];
+    if (!existsSync(file)) return [`git's pre-push hook is missing in ${dir}: the push gate is off there`];
+    const text = readFileSync(file, "utf8");
+    if (!isOurs(file)) return runsAddedLineFirst(text) || text.includes(`${command} "$@"`) ? [] : [`${FOREIGN_GAP} ${file} is not tmb's and does not run the push gate`];
+    return text.includes(`exec ${command} "$@"`) ? [] : [`git's pre-push hook ${file} runs another tmb than this one, or names another project folder than ${projectDir}`];
+  });
+}
