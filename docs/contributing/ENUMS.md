@@ -39,6 +39,7 @@ A vocabulary is owned in one of three places:
 | `role_change` | `role_changes` |
 | `role` | `roles` |
 | `repo` | `repos` |
+| `remote` | `remotes` |
 | `milestone` | `milestones` |
 | `pull_request` | `pull_requests` |
 
