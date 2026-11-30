@@ -309,6 +309,10 @@ When tmb itself goes wrong, a bug report can reach tmb's maintainers as a public
 
 The planner has two tools for this, `feedback_draft` and `feedback_send`. Both are the planner's alone and are refused while the program is off. `feedback_send` is refused unless it carries your yes to that draft. In an [unattended run](#unattended-runs) a draft is kept as a file and no report is sent.
 
+## Evaluate a skill
+
+The planner evaluates a skill you or it wrote with two tools, both its alone (`skill.eval`). `skill_eval` checks the skill's folder against the [Agent Skills specification](https://agentskills.io/specification) and starts a run of the cases in its `evals/` folder, each once with the skill and once without it, in a throwaway copy of your base branch with tmb set up; it returns a run id at once. `skill_eval_report` reads the run: still running, done with each case's score in both arms and the difference, or failed with the error. The report stays on your machine under `.tmb/skill-evals/`. Only Claude Code is covered so far; on another host both tools refuse. How it works: [SKILLS_EVAL.md](../prompt-engineering/SKILLS_EVAL.md).
+
 ## The record from the command line
 
 The planner records work through tmb's tools: issues and notes, feature branches, tasks and pull requests. You read the same record yourself, and take the few steps that are yours, from the project folder or any folder below it, such as one repo of a workspace. The flows behind these commands are in [3_TASKS.md](../flows/3_TASKS.md), [3_WORKFLOW.md](../flows/3_WORKFLOW.md) and [3_GIT.md](../flows/3_GIT.md).
