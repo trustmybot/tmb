@@ -11,7 +11,7 @@ import { runGit } from "../../platform/index.ts";
 import { CLOSED, CLOSED_UNMERGED, MERGED, READY } from "./common.ts";
 import { featureDir } from "./features.ts";
 import { branchRef, isAncestor } from "./fold.ts";
-import { PR_OPEN } from "./reviews.ts";
+import { PR_OPEN } from "./review-inputs.ts";
 import { repoOfRow } from "../../workspace/index.ts";
 import type { Actor, Feature, Store } from "../../record/index.ts";
 

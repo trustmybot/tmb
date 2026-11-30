@@ -18,7 +18,8 @@ import { noBaseBranch } from "./features.ts";
 import { hasOrigin, isAncestor, pushFeature, rebaseOnto, removeTaskCheckout, undoRebase } from "./fold.ts";
 import { validateInput } from "../input.ts";
 import { markRequiredOn, markReviewed, trySendPendingMarks, waivedLine } from "./marks.ts";
-import { type Finding, GH_PULL_REQUESTS, type PullRequests, summaryOf } from "./reviews.ts";
+import { type Finding, summaryOf } from "./review-inputs.ts";
+import { GH_PULL_REQUESTS, type PullRequests } from "./review-pull-requests.ts";
 import {
   type CheckRunOutcome,
   checkCommit,
