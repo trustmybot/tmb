@@ -19,7 +19,7 @@ It has two purposes, and the second stands on the first.
 | 2. Bridge design and code | Design and code drift apart in every real project. The graph ties a design to the code that carries it out, so the project's picture stays fresh and drift is seen | Planned (trustmybot/tmb#471). [Concepts](#concepts) and [Areas](#areas) are its first parts |
 
 - **Example 1.** A worker is about to change `Cart.total`. A text search for "total" returns every use of the word. The graph returns the callers of that one method, and the worker reads only those.
-- **Example 2.** A bridge on a graph that misses half the calls would tie a design to half the code. So coverage comes first.
+- **Example 2.** A bridge on a graph that misses half the calls would tie a design to half the code. So recall comes first.
 
 It is the middle of the three knowledge layers ([README.md](README.md#three-layers-of-knowledge)): it holds the relationships the docs leave out and the code leaves implicit. A change to the code reaches it at the next index, so it never drifts from the code.
 
@@ -37,7 +37,7 @@ The high level comes first: what the graph holds, how its parts connect and why.
 | Qualified name | A symbol's full name inside its file, which tells it apart from others of the same name | `Cart.total` |
 | Edge | A relation between two nodes: a call, an import, a database read or write, or a test covering code. Each edge is a must edge or a may edge | `checkout()` calls `Cart.total` |
 | Must edge | An edge that is proven: every run of the code takes it | `checkout()` calls `Cart.total`, and `cart` is typed `Cart` |
-| May edge | An edge that is possible but not proven: some run might take it. It carries its label, so the agent knows to check it | `item.save()` where `item` may be an `Order` or a `User`: a may edge to each `save` |
+| May edge | An edge that is possible but not proven: some run might take it. It carries its label and how many candidates there are, so the agent knows to check it | `item.save()` where `item` may be an `Order` or a `User`: a may edge to each `save` |
 | Edge type | What kind of relation an edge is | calls, imports, reads, writes |
 | Resolve | To find which symbol a name means at the place it is used | `sum(...)` in `checkout.ts` resolves to `total` in `cart.ts` |
 | Layer | One snapshot of a repo at one commit | The base branch's commit; an open task's commit |
@@ -89,7 +89,7 @@ The graph shows code at function level, and no function is left out.
 - **Unnamed functions never show to a reader.** They stay out of search, and a lookup names the nearest named function instead.
   - **Example.** A test calls `total()` inside `it("adds", () => { ... })`. The answer to "who calls `total`" names the nearest named function around the callback, not the callback.
   - **Its edges can leave the file.** Nothing in another file can call a function with no name, but the calls it makes can reach any file, so they need this owner.
-- **A coverage test holds it at 100%** ([Benchmark](#benchmark)).
+- **A recall test holds it at 100%** ([Benchmark](#benchmark)).
 - **Nothing is skipped in silence.** A file that could not be parsed is in the graph as a file marked so, and indexing prints how many there are. "Not parsed" means only a file in a language tmb reads that failed to parse.
 - **What the graph does not read is named and counted.**
   - **Example.** A lookup finds nothing. Its answer names the unread languages, so "not there" is never mistaken for "not read". A lookup of a file in an unread language says the file is there and its language is not read.
@@ -141,10 +141,11 @@ Each language is a module of its own. Every module answers the same questions fo
 
 ## Edges on proof
 
-Recall comes first: the graph aims to find every real edge. A missed edge is rarely checked again, because the agent does not know it is missing; a wrong edge is checked when the agent reads the code it points to. Never guessing is the goal, not a promise.
+Recall comes first: the graph aims to find every real edge. A missed edge is rarely checked again, because the agent does not know it is missing; a wrong edge is checked when the agent reads the code it points to. Never guessing is the goal, not a promise. Static analysis names the two kinds must and may; code-navigation tools show the same split as precise and search-based results ([References](#references)).
 
 - **Must edges are the default.** An edge made on proof is a must edge. A wrong must edge is a bug.
-- **May edges raise recall.** Where the code allows more than one target and no proof picks one, the graph may add a may edge to each possible target, each labelled as a may edge. Planned ([Planned](#planned)): today every edge is a must edge.
+- **May edges raise recall.** Where the code allows more than one target and no proof picks one, the graph may add a may edge to each possible target, each labelled as a may edge with its candidate count. Planned ([Planned](#planned)): today every edge is a must edge.
+  - **Example.** `item.save()`, where `item` may be an `Order`, a `User` or an `Invoice`, gives three may edges, each labelled "may, 1 of 3".
 - **Precision has a floor.** Edges are added for recall only while precision of all edges stays at or above its floor ([Benchmark](#benchmark)).
 - **What is still not resolved is reported as unresolved**, and the agent searches by text for it.
 
@@ -354,22 +355,23 @@ flowchart LR
 
 ## Benchmark
 
-The graph is measured against each language's own tool, on tmb's own repo and on public repos at fixed commits. The measures are precision and recall, each reported on its own; there is no combined score such as F1 or F2. The scores are kept in a file in the repo. Planned ([Planned](#planned)): a runner fails when a score falls; today precision runs on every pull request, and the other scores only when the benchmark is run by hand.
+The graph is measured against each language's own tool, on tmb's own repo and on public repos at fixed commits. The measures are precision and recall, each reported on its own; there is no combined score such as F1 or F2. This is how call-graph research reports its tools ([References](#references)). The scores are kept in a file in the repo. Planned ([Planned](#planned)): a runner fails when a score falls; today precision runs on every pull request, and the other scores only when the benchmark is run by hand.
 
 | Measure | Target | How it is held |
 |---|---|---|
 | Precision and recall of nodes | 100% of each node label: files, types and functions | A test per node label: the language's ground truth lists every file, type and function, and the graph must match each list one to one. What counts as a file and a type is [Node labels](#node-labels) and its cases. A node of another language found inside a string, such as SQL in a TypeScript string, is not counted: the ground truth does not read it. Planned: files and types; functions are scored today |
-| Recall of edges | The target: 100% | Scored per resolution and per language when the benchmark is run. The score may not fall. Planned ([Planned](#planned)): a runner that fails a fall; today it is checked by hand |
-| Precision of edges | Floor: 95% of all edges. Must edges: 100% | A test on every pull request, in the same file or across files. TypeScript and JavaScript are checked on tmb's own repo and a pinned public repo; Python on a small repo kept in the tests. Today every edge is a must edge, so the test holds 100% |
-| Call-site coverage | 100% | A test: in every function, resolved plus external plus unresolved call sites equal the call sites the compiler finds, and no call site marked external is one the compiler declares in the repo |
+| Recall of edges | The target: 100% | Scored per edge type, per resolution and per language when the benchmark is run, against the compiler's ground truth and, Planned, the calls seen when the repo's tests run. The score may not fall. Planned ([Planned](#planned)): a runner that fails a fall; today it is checked by hand |
+| Precision of edges | Floor: 95% of all edges. Must edges: 100% | Scored per edge type, and for must edges, may edges and all edges. A test on every pull request, in the same file or across files. TypeScript and JavaScript are checked on tmb's own repo and a pinned public repo; Python on a small repo kept in the tests. Today every edge is a must edge, so the test holds 100% |
+| Resolved, external and unresolved call sites | The three counts add up to every call site | A test: in every function, the three counts add up to the call sites the compiler finds, and no call site counted as external is one the compiler declares in the repo |
 
 - **Recall comes before precision, above the floor.** A change that raises recall passes while precision stays at or above 95% and its new false positives are all may edges.
   - **Example.** A change adds 100 may edges, 90 of them right. Recall rises; precision of all edges falls from 100% to 99%. It passes.
   - **Edge case 1.** A change adds one false positive that is a must edge. It fails, whatever it does to recall: a must edge is proven, so a wrong one is a bug.
   - **Edge case 2.** A fix removes edges that were right by luck and not by proof. Recall falls, and the fall is accepted: the new score is recorded with the issue that removed them.
+- **Each edge type is scored.** Calls and imports each get their own precision and recall, so a miss in one cannot hide behind the other. Planned ([Planned](#planned)): imports; calls are scored today.
 - **Files, types and functions are each scored.** They are the skeleton every edge hangs on: a type the graph misses hides all its methods' edges, and one score for all three would let a miss in one node label hide behind the others.
   - **Example.** TypeScript on tmb: the ground truth lists 5,484 functions and the graph has all 5,484, so recall of functions is 5,484 of 5,484. Files and types get the same one-to-one test (Planned).
-- **Example.** A file has 10 call sites: 6 resolved, 3 to an external package, 1 unresolved. Recall is 6 of 7: 6 true positives, 1 false negative. Call-site coverage is 10 of 10.
+- **Example.** A file has 10 call sites: 6 resolved, 3 to an external package, 1 unresolved. Recall is 6 of 7: 6 true positives, 1 false negative. The three counts, 6, 3 and 1, add up to all 10.
 
 The repos and each language's ground truth, how the scores are kept and when an edge is a true positive are in [Benchmark detail](#benchmark-detail).
 
@@ -754,6 +756,8 @@ The repos, the scoring rules and the judging rules of the [Benchmark](#benchmark
 - **The scores are kept in a file in the repo**, one set per resolution, per language and per repo. Precision is a test on every pull request: for TypeScript and JavaScript on tmb and hono, for Python on a small repo kept in the tests. Planned ([Planned](#planned)): a runner checks every other score and fails when one falls; today they are checked only when the benchmark is run by hand.
 - **Every repo is at a fixed commit, tmb's own included.** New code in tmb would otherwise move the scores with no change to the graph. A pin moves only in a pull request that runs the benchmark again.
 - **Recall is scored against the ground truth**: of the in-repo edges the ground truth gives, the share the graph has. Unresolved calls are not the measure, because some of them reach outside the repo.
+- **Recall gets a second ground truth: the calls seen when the repo's own tests run.** Every call seen at runtime is real, so recall against it is trusted, and it catches calls the compiler misses. The compiler stays the ground truth for precision: an edge the tests never run is not wrong, since tests do not run every path. Call-graph research measures recall this way ([References](#references)). Planned ([Planned](#planned)).
+  - **Example.** The tests run `handlers[name](req)` and record a call to `getUser`. The compiler cannot say where `handlers[name]` points, so only the runtime ground truth counts the edge the graph missed.
 - **The ground truth counts what the graph counts.** A call through a global variable that holds a function resolves to the variable, so the ground truth counts the variable as its target. Where the page says a thing is no node, such as an overload stub, the ground truth leaves it out too.
 - **A ground truth that grows may raise name-based resolution's false negatives.** When the ground truth starts to count edges name-based resolution cannot prove, its false negatives rise with no edge lost. The new score is recorded with the issue, as an accepted fall is.
 - **A language with no module is not scored.** It joins the benchmark when its module does (trustmybot/tmb#141).
@@ -764,7 +768,8 @@ The repos, the scoring rules and the judging rules of the [Benchmark](#benchmark
   - **Edge case 2.** Jedi gives no answer, or an answer that is not where the name is written. The edge is not judged, and is counted as not judged.
   - **Edge case 3.** The judge is test setup only: tmb never installs it for a user.
 - **An edge the compiler places outside the repo is a false positive.** The graph has edges only to the repo's own code, so an edge to a repo symbol for a name the compiler declares only outside the repo fails the test.
-- **When an edge is a true positive.** It names a declaration the compiler gives for that name. A false negative lowers recall but fails no test. An edge the compiler cannot answer for is counted and not judged. Must edges and may edges are scored apart and together, so the 100% target of must edges and the 95% floor of all edges are each checked.
+- **When an edge is a true positive.** It names a declaration the compiler gives for that name. A false negative lowers recall but fails no test. An edge the compiler cannot answer for is counted and not judged.
+- **Must edges, may edges and all edges are each scored.** The 100% target of must edges and the 95% floor of all edges are each checked, and may edges get their own precision, since they are the edges the agent checks.
 - **Why name-based resolution has false negatives.** Two reasons:
   - It leaves a call unresolved when proving it needs the type of the thing it is called on ([Edges on proof](#edges-on-proof)).
   - Where a language has its own tool, name-based resolution does not grow toward it ([Name-based and type-based resolution](#name-based-and-type-based-resolution)), so the calls its rules do not yet prove stay unresolved. Those false negatives are type-based resolution's to find, not name-based resolution's bugs.
@@ -1173,18 +1178,36 @@ All are FTS5 virtual tables.
 | `edges_dst` | `edges` | `dst_id` | no |
 | `edges_src` | `edges` | `src_id` | no |
 
+### References
+
+The research and tools the edge labels and the [Benchmark](#benchmark) rest on.
+
+| Source | What it shows |
+|---|---|
+| [PyCG: Practical Call Graph Generation in Python](https://arxiv.org/abs/2103.00587), Salis et al., ICSE 2021 | Python call graphs scored by precision and recall, each on its own: about 99% precision and 70% recall |
+| [Jarvis: Scalable and Precise Application-Centered Call Graph Construction for Python](https://arxiv.org/abs/2305.05949), 2023 | A later Python tool scored by precision and recall against PyCG, with recall measured from test runs |
+| [On the Recall of Static Call Graph Construction in Practice](https://2020.icse-conferences.org/details/icse-2020-papers/47/On-the-Recall-of-Static-Call-Graph-Construction-in-Practice), Sui et al., ICSE 2020 | Recall measured against the calls seen at runtime; more precision does little for recall, so the two are separate measures |
+| [Total Recall? How Good Are Static Call Graphs Really?](https://2024.issta.org/details/issta-2024-papers/10/Total-Recall-How-Good-Are-Static-Call-Graphs-Really-), ISSTA 2024 | Runtime ground truths for static call graphs, and how far a test-based one can understate recall |
+| [Reducing Static Analysis Unsoundness with Approximate Interpretation](https://cs.au.dk/~amoeller/papers/approx), Laursen, Xu and Møller, PLDI 2024 | Recall raised from 75.9% to 88.1% with negligible loss of precision: the trade of recall first above a precision floor |
+| [Jelly](https://github.com/cs-au-dk/jelly), Aarhus University | A JavaScript and TypeScript call-graph tool that compares call graphs by precision and recall and records runtime call graphs to measure recall |
+| [Sourcegraph: precise code navigation](https://sourcegraph.com/docs/code-navigation/precise-code-navigation) | Two tiers of results, precise from a compiler index and search-based from heuristics, with each result marked by its tier |
+| [GitHub: introducing stack graphs](https://github.blog/open-source/introducing-stack-graphs) | Precise name resolution built on tree-sitter, beside search-based results |
+| Code-graph servers for agents: [codegraph](https://glama.ai/mcp/servers/Doublehead/codegraph), [code-graph-mcp](https://github.com/danweinerdev/code-graph-mcp), [code-graph](https://github.com/brandyn-s/code-graph) | Each call edge labelled by certainty, such as exact, inferred or ambiguous, with the candidate count or the resolver that made it |
+
 ### Planned
 
 | Piece | Tracked in |
 |---|---|
-| May edges, each labelled, scored apart from must edges ([Edges on proof](#edges-on-proof)) | A local issue, not on GitHub yet |
+| May edges, each labelled with its candidate count, scored apart from must edges ([Edges on proof](#edges-on-proof)) | A local issue, not on GitHub yet |
+| Recall against the calls seen when each benchmark repo's tests run ([Benchmark detail](#benchmark-detail)) | A local issue, not on GitHub yet |
+| Precision and recall of import edges ([Benchmark](#benchmark)) | A local issue, not on GitHub yet |
 | A type's fields are nodes, with read and write edges | trustmybot/tmb#312 |
 | A bucket and a collection are data sources ([Data sources](#data-sources)) | trustmybot/tmb#398 |
 | A runner checks every benchmark score and fails when one falls ([Benchmark detail](#benchmark-detail)) | A local issue, not on GitHub yet |
 | A second judge of type-based resolution's precision for TypeScript, Go, Java, Rust, C and C++ ([Benchmark detail](#benchmark-detail)) | A local issue, not on GitHub yet |
 | A call into a store package gets an edge to the store | trustmybot/tmb#378 |
 | A C or C++ function that a macro's expansion defines is a node, supplied by clangd | trustmybot/tmb#431 |
-| Python, bash and the other languages get every function too, each with its own coverage test. Their rules are written as tree-sitter queries, the form GitHub's code navigation and Neovim use; TypeScript's rules move to that form after | trustmybot/tmb#141 |
+| Python, bash and the other languages get every function too, each with its own recall test. Their rules are written as tree-sitter queries, the form GitHub's code navigation and Neovim use; TypeScript's rules move to that form after | trustmybot/tmb#141 |
 | A task's scope follows table edges: a function in scope that reads or writes a table brings in the file that defines the table | trustmybot/tmb#309 |
 | The planner keeps concepts and areas written: a rule for when it writes them, and a view of the code not yet placed | trustmybot/tmb#310 |
 | The benchmark scores files and types found, as it scores functions | A local issue, not on GitHub yet |
