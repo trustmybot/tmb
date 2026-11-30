@@ -23,6 +23,7 @@ export const RECORD_KINDS = [
   "role_change",
   "role",
   "repo",
+  "remote",
   "milestone",
   "pull_request",
 ] as const;
@@ -59,7 +60,7 @@ type RecordShape = {
   lists?: Record<string, readonly string[]>;
 };
 
-/** The columns every mirrored row keeps of its item on the remote (trustmybot/tmb#70). */
+/** The columns every mirrored row keeps of its item on the remote (trustmybot/tmb#70); `remote` holds its `remotes.id` (trustmybot/tmb#467). */
 const REMOTE_COLUMNS = ["remote", "remote_id", "remote_updated_at", "remote_gone_at"] as const;
 /** What the syncer sets on an issue mirrored from the remote; a local issue leaves them empty. */
 const MIRRORED_ISSUE_COLUMNS = ["state", "state_reason", "milestone_id", "type", "labels", "assignees", "remote_url", "remote_created_at", ...REMOTE_COLUMNS] as const;
@@ -148,6 +149,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   import: { table: "imports", columns: ["source", "repo_id", "detail"], updatable: ["repo_id"], retired: ["repo"], hasUpdatedAt: false, searchable: false },
   role_change: { table: "role_changes", columns: ["role", "action", "change"], updatable: [], hasUpdatedAt: false, searchable: false, lists: { change: ROLE_CHANGE_KINDS } },
   repo: { table: "repos", columns: ["path"], updatable: [], hasUpdatedAt: false, searchable: false },
+  // A remote first made for the project folder moves to the repo the syncer polls it for (trustmybot/tmb#467).
+  remote: { table: "remotes", columns: ["repo_id", "url", "remote_id"], updatable: ["repo_id"], hasUpdatedAt: true, searchable: false },
   milestone: {
     table: "milestones",
     columns: ["title", "description", "state", "repo_id", ...REMOTE_COLUMNS],

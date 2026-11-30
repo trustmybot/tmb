@@ -6,7 +6,7 @@ import { writeSetting } from "../../../src/engine/index.ts";
 import { type Answer, type Ask, syncBriefly, syncTrigger } from "../../../src/syncer/index.ts";
 import { RECORD_READ_WAIT_MS, SYNC_RUNNING_NOTE } from "../../../src/engine/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
-import { dir, eventCount, everyList, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { dir, everyList, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -114,7 +114,8 @@ describe("when the syncer runs", () => {
     expect(withStore((store) => store.mirror.syncRows(REMOTE).map((row) => row.claimedBy))).toContain("hook@host");
     expect(sync.giveUp()).toBe(true);
     expect(withStore((store) => store.mirror.syncRows(REMOTE).every((row) => row.claimedBy === null && row.claimUntil === null && row.lastError === null))).toBe(true);
-    expect(eventCount()).toBe(0);
+    // Nothing was folded in: the only events made the remote's row, which its sync_state rows name (trustmybot/tmb#467).
+    expect(withStore((store) => store.recentEventKinds(10_000))).toEqual(["repo created", "remote created"]);
     const next = recordedAsk(everyList());
     await syncTrigger({ askFor: () => next.ask })(dir);
     expect(withStore((store) => store.listIssues().length)).toBe(2);

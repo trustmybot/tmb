@@ -412,14 +412,14 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 19` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 20` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. Planned (trustmybot/tmb#440): a generator with a freshness test that fails when it drifts.
 
 The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of truth for workflow state. Its tables fall into four groups:
 
 - **Events** — `events`, the one append-only table. Every write to the record is one event; nothing else is the source of truth.
-- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `discussions`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `guard_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`. Planned: `sessions`, `remotes`, `extensions`, `issue_links`, `docs`.
+- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `discussions`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `guard_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`. Planned: `sessions`, `extensions`, `issue_links`, `docs`.
 - **Search** — `search`, one full-text index.
 - **Not folded from events** — `meta`, the record's own facts, and `sync_state`, where each poll of the remote stopped.
 
@@ -445,7 +445,7 @@ Every table, and every change to one, meets these requirements.
 
 ### Diagram
 
-A solid line is built and a dashed line is Planned. Every foreign key refuses the delete of a row that another row points at (`ON DELETE NO ACTION`), and the record opens with `foreign_keys = ON`.
+A solid line is built and a dashed line is Planned. Every foreign key refuses the delete of a row that another row points at (`ON DELETE NO ACTION`), and the record opens with `foreign_keys = ON`. The links to `remotes` are checked when their transaction ends rather than at each statement: a rebuild replays an event from before version 20 that named the remote by its text, then the upgrade's event that points it at its row.
 
 ```mermaid
 erDiagram
@@ -468,12 +468,12 @@ erDiagram
     repos |o--o{ features : "cut in"
     repos |o--o{ tasks : "cut in"
     repos |o..o{ setting_changes : "set for"
-    repos ||..o{ remotes : "has"
-    remotes |o..o{ issues : "mirrors"
-    remotes |o..o{ discussions : "mirrors"
-    remotes |o..o{ pull_requests : "mirrors"
-    remotes |o..o{ milestones : "mirrors"
-    remotes ||..o{ sync_state : "polled as"
+    repos ||--o{ remotes : "has"
+    remotes |o--o{ issues : "mirrors"
+    remotes |o--o{ discussions : "mirrors"
+    remotes |o--o{ pull_requests : "mirrors"
+    remotes |o--o{ milestones : "mirrors"
+    remotes ||--o{ sync_state : "polled as"
     extensions |o..o{ runs : "ran"
     issues ||..o{ issue_links : "from"
     issues ||..o{ issue_links : "to"
@@ -600,19 +600,19 @@ One row per milestone, made by the syncer. Record kind `milestone`.
 
 #### `remotes`
 
-Planned (trustmybot/tmb#467). **One row per remote repository of a repo, so every mirrored row names its remote by foreign key.** The table is identity only: which remote issues come from is a setting ([CONFIG.md](CONFIG.md)).
+**One row per remote repository of a repo, so every mirrored row and every `sync_state` row names its remote by foreign key** (trustmybot/tmb#467). Record kind `remote`. The table is identity only: which remote issues come from is a setting ([CONFIG.md](CONFIG.md)). The syncer passes a remote as its text and the record finds its row by `url`, or makes it, before it writes a mirrored row or a `sync_state` row; readers get the text back through a join. A row made for no named repo belongs to the project folder's `repos` row (`.`); the syncer moves it, by one `updated` event that sets `repo_id`, to the repo it polls the remote for. An upgrade to version 20 makes one row, of the project folder's repo, for each remote a row named.
 
 - **Example.** A fork has two rows for one repo: the fork and its upstream.
-- **Edge case 1.** The remote repository is renamed. One row changes, found by `remote_id`; no mirrored row is touched.
-- **Edge case 2.** A contributor's fork is not one of the project's remotes. It gets no row, and a pull request names it as text.
+- **Edge case 1.** The remote repository is renamed. `remote_id`, which a rename does not change, is there to find the row by; nothing fills it yet, so the new name gets a row of its own.
+- **Edge case 2.** A contributor's fork is not one of the project's remotes. It gets no row, and a pull request names it as text in `head_remote`.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
 | `id` | TEXT | PK |  |
 | `repo_id` | TEXT | NOT NULL | FK → `repos.id` |
-| `url` | TEXT | NOT NULL | UNIQUE. Its address |
-| `remote_id` | TEXT | nullable | The remote's own id for the repository, which a rename does not change |
-| `created_at`, `updated_at` | TEXT | NOT NULL |  |
+| `url` | TEXT | NOT NULL | UNIQUE. The remote repository as its host, owner and name |
+| `remote_id` | TEXT | nullable | The remote's own id for the repository, which a rename does not change. NULL: nothing fills it yet |
+| `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
 #### `extensions`
 
@@ -921,7 +921,7 @@ One row per remote repository and list. It is not folded from events: a poll tha
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
-| `remote` | TEXT | NOT NULL | The remote repository, as its host, owner and name. PK with `list`. Planned (trustmybot/tmb#467): FK → `remotes.id`. A fork has two remotes, so two sets of rows |
+| `remote` | TEXT | NOT NULL | FK → `remotes.id`: the remote repository. PK with `list`. A fork has two remotes, so two sets of rows |
 | `list` | TEXT | NOT NULL | Issues, comments, review comments, pull requests or milestones |
 | `tag` | TEXT | nullable | The tag the remote gave last time, sent back to ask "has anything changed?" |
 | `since` | TEXT | nullable | The time the next "what changed?" asks from |
@@ -950,7 +950,7 @@ One row per remote repository and list. It is not folded from events: a poll tha
 
 | Column | Holds |
 |---|---|
-| `remote` | The remote repository the row is mirrored from, as its host, owner and name. Planned (trustmybot/tmb#467): FK → `remotes.id`. For a fork it is the upstream |
+| `remote` | FK → `remotes.id`: the remote repository the row is mirrored from (trustmybot/tmb#467). For a fork it is the upstream |
 | `remote_id` | The remote's own id for the item, which a rename does not change. UNIQUE with `remote`. NULL for a local row, which the syncer leaves alone |
 | `remote_updated_at` | The remote's time of last change, so an unchanged item is skipped |
 | `remote_gone_at` | When the syncer found it deleted or out of reach. NULL while it is there |
@@ -1018,6 +1018,7 @@ It covers issues and discussions. Planned: a task's title and spec (trustmybot/t
 | `idx_issues_milestone` | `issues` | `milestone_id, id` | no |
 | `idx_issues_remote_url` | `issues` | `remote_url` | yes |
 | `idx_milestones_title` | `milestones` | `repo_id, title` | yes |
+| `idx_remotes_repo` | `remotes` | `repo_id, id` | no |
 | `idx_pull_requests_repo`, `_feature`, `_task` | `pull_requests` | the column, then `id` | no |
 | `idx_issues_remote`, `idx_discussions_remote`, `idx_milestones_remote`, `idx_pull_requests_remote` | each mirrored table | `remote, remote_id` | yes |
 

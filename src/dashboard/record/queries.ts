@@ -48,12 +48,12 @@ export function clampLimit(raw: string | null): number {
 }
 
 const ISSUE_LIST_SQL = `
-SELECT i.id, i.title, i.state, i.milestone, i.created_by, i.created_at, i.updated_at, i.remote, i.remote_url, i.remote_created_at,
+SELECT i.id, i.title, i.state, i.milestone, i.created_by, i.created_at, i.updated_at, r.url AS remote, i.remote_url, i.remote_created_at,
   COALESCE(i.remote_created_at, i.created_at) AS opened_at,
   (SELECT count(*) FROM tasks t WHERE t.issue_id = i.id) AS task_count,
   (SELECT count(*) FROM tasks t WHERE t.issue_id = i.id AND t.state = 'closed') AS tasks_done,
   (SELECT count(*) FROM discussions d WHERE d.issue_id = i.id) AS discussion_count
-FROM issues i ORDER BY i.id`;
+FROM issues i LEFT JOIN remotes r ON r.id = i.remote ORDER BY i.id`;
 
 const TASK_SQL = `
 SELECT t.id, t.issue_id, i.title AS issue_title, t.title, t.spec, t.state, t.kind, t.branch, t.worktree,
