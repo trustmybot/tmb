@@ -1,6 +1,7 @@
 // Tasks: the unit of work a worker or the planner does on its own branch.
 import type { Actor } from "./actor.ts";
 import { type EventLog, actorOf } from "./event-log.ts";
+import { linkedPullRequestUrl, recordOpenedPullRequest } from "./pull-requests.ts";
 import { repoIdOfName, selectWithRepoName } from "./repos.ts";
 
 /** The state a task is recorded in when its start names none. */
@@ -41,7 +42,7 @@ export type Task = {
   reviewMode: string | null;
   pushResult: string | null;
   pushDetail: string | null;
-  /** The pull request the engine opened for a truest task; null until then. */
+  /** The pull request the engine opened for a truest task, read from its linked `pull_requests` row; null until then. */
   prUrl: string | null;
   /** The commit that holds the main folder as it was when the task started; null for a task started before tasks kept one. */
   mainSnapshot: string | null;
@@ -61,7 +62,10 @@ export type TaskChanges = {
   reviewMode?: string | null;
   pushResult?: string | null;
   pushDetail?: string | null;
+  /** The pull request tmb opened for the task: recorded as its `pull_requests` row (trustmybot/tmb#405); null records none. */
   prUrl?: string | null;
+  /** The commit the pull request opened at, when known. */
+  prHeadCommit?: string | null;
   /** A truest task rebased onto a moved base branch now leaves it at the new base. */
   baseCommit?: string | null;
   /** The worktree a worker's host made and tmb adopted as the task's. */
@@ -124,7 +128,7 @@ function toTask(row: TaskRow): Task {
   };
 }
 
-const TASK_SELECT = selectWithRepoName("tasks");
+const TASK_SELECT = selectWithRepoName("tasks", `${linkedPullRequestUrl("tasks")} AS pr_url`);
 
 export class TaskRepository {
   constructor(private readonly log: EventLog) {}
@@ -148,18 +152,26 @@ export class TaskRepository {
   }
 
   updateTask(actor: Actor, id: string, changes: TaskChanges): void {
-    this.log.transaction(() => this.log.update(actor, "task", id, {
-      state: changes.state,
-      commit_sha: changes.commitSha,
-      review_mode: changes.reviewMode,
-      push_result: changes.pushResult,
-      push_detail: changes.pushDetail,
-      pr_url: changes.prUrl,
-      base_commit: changes.baseCommit,
-      worktree: changes.worktree,
-      drop_reason: changes.dropReason,
-      repo_id: changes.repo === undefined ? undefined : repoIdOfName(this.log, actor, changes.repo),
-    }));
+    this.log.transaction(() => {
+      const columns = {
+        state: changes.state,
+        commit_sha: changes.commitSha,
+        review_mode: changes.reviewMode,
+        push_result: changes.pushResult,
+        push_detail: changes.pushDetail,
+        base_commit: changes.baseCommit,
+        worktree: changes.worktree,
+        drop_reason: changes.dropReason,
+        repo_id: changes.repo === undefined ? undefined : repoIdOfName(this.log, actor, changes.repo),
+      };
+      const prUrl = changes.prUrl ?? null;
+      if (prUrl === null || Object.values(columns).some((value) => value !== undefined)) this.log.update(actor, "task", id, columns);
+      if (prUrl === null) return;
+      const row = this.log.db.query("SELECT repo_id FROM tasks WHERE id = ?").get(id) as { repo_id: string | null } | null;
+      if (row === null) throw new Error(`no task ${id}`);
+      const repoId = row.repo_id ?? repoIdOfName(this.log, actor, null);
+      recordOpenedPullRequest(this.log, actor, { taskId: id, repoId }, prUrl, changes.prHeadCommit ?? null);
+    });
   }
 
   getTask(id: string): Task | null {

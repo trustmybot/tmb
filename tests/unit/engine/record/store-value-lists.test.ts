@@ -100,8 +100,8 @@ describe("value lists in the engine, and tmb as an actor (trustmybot/tmb#404)", 
     if (!result.ok) throw result.error;
     store = result.store;
     const upgraded = peek(everything);
-    // Version 18 trades each feature's and task's `repo` path for `repo_id`.
-    const withoutRepo = (rows: unknown[]) => rows.map((row) => Object.fromEntries(Object.entries(row as object).filter(([column]) => column !== "repo")));
+    // Version 18 trades each feature's and task's `repo` path for `repo_id`, and version 21 its `pr_url` for a pull_requests row.
+    const withoutRepo = (rows: unknown[]) => rows.map((row) => Object.fromEntries(Object.entries(row as object).filter(([column]) => column !== "repo" && column !== "pr_url")));
     expect(kept(before, upgraded)).toEqual({ ...before, features: withoutRepo(before.features!), tasks: withoutRepo(before.tasks!) });
     // The old waiver is a waivers row now, and the NULL repo is the project folder's repos row,
     // each written as a new event by tmb's upgrade.

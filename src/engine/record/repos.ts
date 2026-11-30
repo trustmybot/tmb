@@ -29,8 +29,8 @@ export function selectWithRepoPath(table: "setting_changes" | "imports"): string
 
 /**
  * The SQL that reads a row of `table` with its repo named as tools name it, `repo`: its workspace
- * name, or NULL for the project folder.
+ * name, or NULL for the project folder; `extra` adds further columns read with it.
  */
-export function selectWithRepoName(table: "tasks" | "features"): string {
-  return `SELECT ${table}.*, nullif(repos.path, '${PROJECT_FOLDER_PATH}') AS repo FROM ${table} LEFT JOIN repos ON repos.id = ${table}.repo_id`;
+export function selectWithRepoName(table: "tasks" | "features", extra?: string): string {
+  return `SELECT ${table}.*, nullif(repos.path, '${PROJECT_FOLDER_PATH}') AS repo${extra === undefined ? "" : `, ${extra}`} FROM ${table} LEFT JOIN repos ON repos.id = ${table}.repo_id`;
 }

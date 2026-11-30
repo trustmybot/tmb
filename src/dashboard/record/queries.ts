@@ -62,7 +62,7 @@ const DISCUSSION_SQL = "SELECT d.*, r.url AS remote FROM discussions d LEFT JOIN
 
 const TASK_SQL = `
 SELECT t.id, t.issue_id, i.title AS issue_title, t.title, t.spec, t.state, t.kind, t.branch, t.worktree,
-  t.base_commit, t.commit_sha, t.feature_id, f.name AS feature_name, f.state AS feature_state, f.pr_url AS feature_pr_url, t.review_mode, t.push_result,
+  t.base_commit, t.commit_sha, t.feature_id, f.name AS feature_name, f.state AS feature_state, (SELECT p.url FROM pull_requests p WHERE p.feature_id = f.id ORDER BY p.id DESC LIMIT 1) AS feature_pr_url, t.review_mode, t.push_result,
   t.push_detail, t.created_by, t.created_at, t.updated_at,
   (SELECT c.result FROM check_runs c WHERE c.task_id = t.id ORDER BY c.id DESC LIMIT 1) AS last_check
 FROM tasks t
@@ -129,6 +129,7 @@ export class RecordQueries {
 
   features(): Row[] {
     return this.all(`SELECT f.*,
+         (SELECT p.url FROM pull_requests p WHERE p.feature_id = f.id ORDER BY p.id DESC LIMIT 1) AS pr_url,
          (SELECT count(*) FROM tasks t WHERE t.feature_id = f.id) AS task_count,
          (SELECT count(*) FROM tasks t WHERE t.feature_id = f.id AND t.state <> 'closed') AS open_task_count
        FROM features f ORDER BY f.id`,

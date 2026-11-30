@@ -87,9 +87,10 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   task: {
     table: "tasks",
     columns: ["issue_id", "title", "spec", "state", "branch", "commit_sha", "worktree", "base_commit", "feature_id", "kind", "main_snapshot", "repo_id", "replaces"],
-    updatable: ["state", "commit_sha", "review_mode", "push_result", "push_detail", "pr_url", "base_commit", "worktree", "drop_reason", "repo_id"],
+    updatable: ["state", "commit_sha", "review_mode", "push_result", "push_detail", "base_commit", "worktree", "drop_reason", "repo_id"],
     // Before version 18 a task named its repo by path; an update that set only that changes nothing now.
-    retired: ["repo"],
+    // Before version 21 it kept its pull request's address, now a pull_requests row (trustmybot/tmb#405).
+    retired: ["repo", "pr_url"],
     hasUpdatedAt: true,
     searchable: false,
   },
@@ -127,7 +128,9 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   feature: {
     table: "features",
     columns: ["name", "base_branch", "base_commit", "repo_id"],
-    updatable: ["state", "pr_url", "drop_reason", "base_merged_commit", "repo_id"],
+    updatable: ["state", "drop_reason", "base_merged_commit", "repo_id"],
+    // Before version 21 a feature kept its pull request's address, now a pull_requests row (trustmybot/tmb#405).
+    retired: ["pr_url"],
     initial: { state: "open" },
     hasUpdatedAt: true,
     searchable: false,

@@ -196,7 +196,7 @@ export class TruestService {
       if (existing !== null) opened = { ok: true, url: existing };
     }
     if (!opened.ok) throw new HandlerError("refused", `${task.branch} was pushed to origin, but its pull request did not open: ${opened.why}`);
-    store.updateTask(actor, task.id, { state: CLOSED, prUrl: opened.url });
+    store.updateTask(actor, task.id, { state: CLOSED, prUrl: opened.url, prHeadCommit: commit });
 
     // The branch stays, on origin and here, for the pull request; only the worktree goes (a ready task's went already).
     const cleanup = wasReady || task.worktree === null ? { problems: [], dropped: [] } : removeTaskCheckout(dir, task.worktree, null);

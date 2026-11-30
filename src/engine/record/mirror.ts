@@ -130,12 +130,15 @@ export class MirrorRepository {
     return row?.id ?? null;
   }
 
-  /** The feature branch or task that opened the pull request at this address, by the address it kept. */
+  /** The feature branch or task that opened the pull request at this address, by the row tmb made when it opened it (trustmybot/tmb#405). */
   openerOf(url: string): { featureId: string | null; taskId: string | null } {
-    const feature = this.log.db.query("SELECT id FROM features WHERE pr_url = ? ORDER BY id LIMIT 1").get(url) as { id: string } | null;
-    if (feature !== null) return { featureId: feature.id, taskId: null };
-    const task = this.log.db.query("SELECT id FROM tasks WHERE pr_url = ? ORDER BY id LIMIT 1").get(url) as { id: string } | null;
-    return { featureId: null, taskId: task?.id ?? null };
+    const row = this.log.db.query("SELECT feature_id, task_id FROM pull_requests WHERE url = ?").get(url) as { feature_id: string | null; task_id: string | null } | null;
+    return { featureId: row?.feature_id ?? null, taskId: row?.task_id ?? null };
+  }
+
+  /** The pull request row at this address, the one tmb made when it opened it included; null when there is none. */
+  pullRequestAt(url: string): MirroredRow | null {
+    return this.log.db.query(`${withRemoteText("pull_requests")} WHERE pull_requests.url = ?`).get(url) as MirroredRow | null;
   }
 
   /** The rows of a kind mirrored from one remote that are not marked gone, with their address. */
@@ -157,12 +160,14 @@ export class MirrorRepository {
 
   /**
    * Records a change the remote holds on a mirrored row: one the syncer read, or one tmb wrote to
-   * the remote first. A local row, or a note or a decision, never changes this way.
+   * the remote first. A local row, or a note or a decision, never changes this way, except the
+   * pull request row tmb made when it opened one: the syncer's first read of it gives its remote id.
    */
   updateMirrored(actor: Actor, kind: MirrorKind, id: string, data: Record<string, unknown>): void {
     const row = this.rowOf(kind, id);
     if (row === null) throw new Error(`no ${kind} ${id}`);
-    if (row.remote_id === null) throw new Error(`the ${kind} ${id} is local: the syncer never changes it`);
+    const adopted = kind === "pull_request" && typeof data.remote_id === "string";
+    if (row.remote_id === null && !adopted) throw new Error(`the ${kind} ${id} is local: the syncer never changes it`);
     if (kind === "discussion" && row.kind !== "comment") throw new Error(`the ${row.kind} ${id} is local: only a comment follows the remote`);
     this.log.transaction(() => this.log.update(actor, kind, id, this.withRemoteId(actor, data)));
   }

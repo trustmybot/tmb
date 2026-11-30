@@ -196,7 +196,7 @@ flowchart TD
 | Waiver, review mark, setting change | Each Human waiver, each mark sent to the remote and each change to a setting is its own record, as are a feedback report and an import |
 | Doc | **Planned** (trustmybot/tmb#302). One design document: where it lives, in a repo or outside it such as a wiki, what it is for, and its repo |
 | Session | **Planned** (trustmybot/tmb#63, trustmybot/tmb#254). One host session, with its start, its end and its own cost |
-| Pull request | One pull request, its state on the remote, and the feature branch or task that opened it. **Planned** (trustmybot/tmb#405): what it carries |
+| Pull request | One pull request, its state on the remote, and the feature branch or task that opened it. **Planned** (trustmybot/tmb#70): the issues it closes, its review decision and its checks |
 | Milestone | One milestone, open or closed, matched to the remote's |
 
 ### Which work gets a record
@@ -418,7 +418,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 20` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 21` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. Planned (trustmybot/tmb#440): a generator with a freshness test that fails when it drifts.
 
@@ -484,8 +484,8 @@ erDiagram
     issues ||..o{ issue_links : "from"
     issues ||..o{ issue_links : "to"
     pull_requests |o..o{ discussions : "has"
-    features |o..o{ pull_requests : "carried by"
-    tasks |o..o{ pull_requests : "carried by"
+    features |o--o{ pull_requests : "carried by"
+    tasks |o--o{ pull_requests : "carried by"
     sessions |o..o{ sessions : "started"
     sessions ||..o{ runs : "started"
     sessions |o..o{ tasks : "started"
@@ -659,7 +659,7 @@ Planned (trustmybot/tmb#468). **One row per thing a project adds to its team: a 
 
 #### `pull_requests`
 
-One row per pull request, made by the syncer and linked once to the feature branch or task whose pull request it is. Record kind `pull_request`. Planned (trustmybot/tmb#405): `closes`, `review_decision` and `checks` are filled. Planned (trustmybot/tmb#411): its comments.
+One row per pull request, made when tmb opens the pull request, linked to the feature branch or task it opened it for, or made by the syncer for one tmb did not open (trustmybot/tmb#405). A feature branch or task keeps no address of its own: its pull request is the newest row linked to it. The syncer finds tmb's row by `url`, which is unique, and fills in its remote columns; it never makes a second row for it. An upgrade to version 21 made a row, or linked the syncer's, for each address a feature or task kept in its former `pr_url` column. Record kind `pull_request`. Planned (trustmybot/tmb#70): `closes`, `review_decision` and `checks` are filled. Planned (trustmybot/tmb#411): its comments.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -678,7 +678,7 @@ One row per pull request, made by the syncer and linked once to the feature bran
 | `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns) |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
-- **Example.** tmb opens a pull request, and the next poll makes its row, linked to the feature branch, with no author. The Human merges it in the browser: an update made by tmb, from the syncer.
+- **Example.** tmb opens a pull request and makes its row, linked to the feature branch, with no author and no remote id. The next poll finds the row by `url` and fills in its remote id. The Human merges it in the browser: an update made by tmb, from the syncer.
 - **Edge case.** A contributor opens a pull request from their fork. The row has their account as `author`, their fork as `head_remote`, and no task.
 
 #### `features`
@@ -693,7 +693,6 @@ One row per pull request, made by the syncer and linked once to the feature bran
 | `state` | TEXT | NOT NULL | Default `'open'` |  |
 | `repo_id` | TEXT | nullable | FK → `repos.id`. The repo it was cut in; the project folder itself is the row with path `.` |  |
 | `drop_reason` | TEXT | nullable |  |  |
-| `pr_url` | TEXT | nullable |  | Goes, for a `pull_requests` row (trustmybot/tmb#405) |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
 | `updated_at` | TEXT | NOT NULL |  |  |
@@ -722,7 +721,6 @@ One row per pull request, made by the syncer and linked once to the feature bran
 | `push_result` | TEXT | nullable |  |  |
 | `push_detail` | TEXT | nullable |  |  |
 | `drop_reason` | TEXT | nullable |  |  |
-| `pr_url` | TEXT | nullable |  | Goes, for a `pull_requests` row (trustmybot/tmb#405) |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
 | `updated_at` | TEXT | NOT NULL |  |  |

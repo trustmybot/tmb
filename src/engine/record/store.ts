@@ -113,8 +113,8 @@ export class Store {
 
   /** The pull requests tasks and feature branches opened, by their URLs. */
   pullRequestUrls(): string[] {
-    const rows = this.db.query("SELECT pr_url FROM tasks WHERE pr_url IS NOT NULL UNION SELECT pr_url FROM features WHERE pr_url IS NOT NULL").all() as { pr_url: string }[];
-    return rows.map((row) => row.pr_url);
+    const rows = this.db.query("SELECT url FROM pull_requests WHERE feature_id IS NOT NULL OR task_id IS NOT NULL ORDER BY url").all() as { url: string }[];
+    return rows.map((row) => row.url);
   }
 
   // --- the event log --------------------------------------------------------------------

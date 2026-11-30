@@ -88,8 +88,13 @@ export class Folder {
   }
 
   /** Creates the row, or writes only the columns the remote changed; one event either way, or none. */
-  private put(kind: "issue" | "discussion" | "milestone" | "pull_request", item: RemoteItem, next: Record<string, unknown>, firstOnly: Record<string, unknown> = {}): void {
-    const held = this.store.mirror.findMirrored(kind, item.remoteId);
+  private put(
+    kind: "issue" | "discussion" | "milestone" | "pull_request",
+    item: RemoteItem,
+    next: Record<string, unknown>,
+    firstOnly: Record<string, unknown> = {},
+    held: MirroredRow | null = this.store.mirror.findMirrored(kind, item.remoteId),
+  ): void {
     if (held === null) {
       this.store.mirror.createMirrored(syncerActor(item.author), kind, { ...firstOnly, ...next });
       this.count.created += 1;
@@ -148,7 +153,8 @@ export class Folder {
   private pullRequest(pullRequest: RemotePullRequest): void {
     const opener = this.store.mirror.openerOf(pullRequest.url);
     const ours = opener.featureId !== null || opener.taskId !== null;
-    const held = this.store.mirror.findMirrored("pull_request", pullRequest.remoteId);
+    // The row tmb made when it opened the pull request has no remote id yet: it is found by its address (trustmybot/tmb#405).
+    const held = this.store.mirror.findMirrored("pull_request", pullRequest.remoteId) ?? this.store.mirror.pullRequestAt(pullRequest.url);
     // A pull request is linked once to the feature branch or task that opened it, and stays linked.
     const link = held === null || (held.feature_id === null && held.task_id === null) ? { feature_id: opener.featureId, task_id: opener.taskId } : {};
     this.put(
@@ -173,6 +179,7 @@ export class Folder {
         base_branch: pullRequest.baseBranch,
         head_branch: pullRequest.headBranch,
       },
+      held,
     );
   }
 }
