@@ -18,7 +18,7 @@ let root: string;
 let project: string;
 let skillDir: string;
 let fakeTmb: string;
-const savedEnv = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, FAKE_MODE: process.env.FAKE_MODE, FAKE_RELEASE: process.env.FAKE_RELEASE };
+const savedEnv = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, FAKE_MODE: process.env.FAKE_MODE, FAKE_RELEASE: process.env.FAKE_RELEASE, TMB_UNATTENDED: process.env.TMB_UNATTENDED };
 
 function run(command: string, args: string[], cwd: string): string {
   const result = spawnSync(command, args, { cwd, encoding: "utf8", timeout: 20_000 });
@@ -62,9 +62,9 @@ printf '{"cases":[{"name":"case-a","aggregates":{"score":%s}},{"name":"case-b","
 exit 1
 `;
 
-// A fake tmb: records each call's arguments, one call per line.
+// A fake tmb: records each call's arguments, one call per line, after TMB_UNATTENDED when it is set.
 const FAKE_TMB = `#!/usr/bin/env bash
-echo "$*" >> "$(dirname "$0")/tmb-calls.log"
+echo "\${TMB_UNATTENDED+TMB_UNATTENDED=$TMB_UNATTENDED }$*" >> "$(dirname "$0")/tmb-calls.log"
 `;
 
 beforeEach(() => {
@@ -76,6 +76,7 @@ beforeEach(() => {
   write(fakeTmb, FAKE_TMB, 0o755);
   process.env.PATH = `${bin}${path.delimiter}${savedEnv.PATH ?? ""}`;
   delete process.env.FAKE_MODE;
+  delete process.env.TMB_UNATTENDED;
 
   project = path.join(root, "project");
   mkdirSync(project);
@@ -100,7 +101,7 @@ beforeEach(() => {
     "---\nmax_turns: 5\nallowed_tools: [Read, mcp__tmb__issue_list, mcp__tmb__task_list]\n---\n\nList the issues with mcp__tmb__issue_list.\n",
   );
   write(path.join(skillDir, "evals", "case-a", "case.yaml"), 'schema_version: "1.1"\nname: case-a\nexpected_outcome: |\n  Lists: the issues\ncontext:\n  scaffold_script: place-files.sh\n');
-  write(path.join(skillDir, "evals", "case-a", "place-files.sh"), "#!/usr/bin/env bash\nset -eu\ntouch placed-by-case\n", 0o755);
+  write(path.join(skillDir, "evals", "case-a", "place-files.sh"), "#!/usr/bin/env bash\nset -eu\necho \"${TMB_UNATTENDED-unset}\" > placed-by-case\n", 0o755);
   write(path.join(skillDir, "evals", "case-a", "graders", "01-lists.md"), "---\ntype: llm\nfocus: trace\nweight: 1\n---\n\nIt lists the issues\n");
   write(path.join(skillDir, "evals", "case-b", "prompt.md"), "---\nallowed_tools:\n  - Read\n  - mcp__tmb__issue_get\n---\n\nRead an issue.\n");
   write(path.join(skillDir, "evals", "case-b", "case.yaml"), 'schema_version: "1.1"\nname: case-b\nexpected_outcome: |\n  Reads it\n');
@@ -223,8 +224,19 @@ describe("the case scaffold", () => {
     expect(existsSync(path.join(dir, "untracked.txt"))).toBe(false);
     expect(run("git", ["rev-parse", "--abbrev-ref", "HEAD"], dir).trim()).toBe("main");
     expect(run("git", ["status", "--porcelain"], dir).split("\n").filter((line) => line !== "" && !line.endsWith("placed-by-case"))).toEqual([]);
-    expect(calls).toEqual(["--flag init --host claude-code", "--flag onboard --yes --base main --review-mode agile --check bun test --check bun run lint"]);
-    expect(existsSync(path.join(dir, "placed-by-case"))).toBe(true);
+    expect(calls).toEqual(["--flag init --host claude-code", "TMB_UNATTENDED=1 --flag onboard --yes --base main --review-mode agile --check bun test --check bun run lint"]);
+    // The case's own scaffold runs without unattended mode.
+    expect(readFileSync(path.join(dir, "placed-by-case"), "utf8")).toBe("unset\n");
+  });
+
+  test("sets unattended mode on the onboard line alone", async () => {
+    const { runId } = await evaluator.start({ projectDir: project, skillDir });
+    await settled(runId);
+    const caseDir = path.join(plugin(runId, "with-skill"), "evals", "case-a");
+    const script = readFileSync(path.join(caseDir, "tmb-scaffold.sh"), "utf8");
+    const unattended = script.split("\n").filter((line) => line.includes("TMB_UNATTENDED"));
+    expect(unattended).toHaveLength(1);
+    expect(unattended[0]).toMatch(/^TMB_UNATTENDED=1 \S.* 'onboard' /);
   });
 
   test("a case with no scaffold of its own gets tmb's alone", async () => {

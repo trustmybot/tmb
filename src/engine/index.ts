@@ -67,6 +67,7 @@ export {
   reviewerRole,
   type SessionStartTexts,
   UNATTENDED_SECTION,
+  UNATTENDED_VARIABLE,
 } from "./session/start.ts";
 export { OPEN_WORK_HEADING, OPEN_WORK_MAX } from "./session/index.ts";
 export { plannerTurnContext } from "./session/index.ts";

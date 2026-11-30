@@ -3,19 +3,13 @@
 // process itself.
 import { spawnSync } from "node:child_process";
 import { HOST_ADAPTERS, type HookRun, type HostAdapter } from "../../adapters/index.ts";
-import { type FeedbackEnv, feedbackEnv, GH_FEEDBACK_GITHUB, type Program, runningProgram, version, versionLine } from "../../engine/index.ts";
+import { type FeedbackEnv, feedbackEnv, GH_FEEDBACK_GITHUB, type Program, runningProgram, UNATTENDED_VARIABLE, version, versionLine } from "../../engine/index.ts";
 import type { Output } from "./command.ts";
 import { ancestorsOf, HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, isCompiledEntry, isProcessRunning, refreshProject, Updater, type UpdaterOptions, updaterOptions } from "../updates/index.ts";
 import type { DoctorEnv } from "./doctor-env.ts";
 import { mergedPullsByGh } from "./github.ts";
 import { colourOn, Paint } from "./help.ts";
 import { TerminalPrompt } from "./terminal.ts";
-
-/**
- * Whoever starts a run sets this to `1` when no one can answer in it. Only this door reads it;
- * the adapter and the engine get a plain flag.
- */
-const UNATTENDED_VARIABLE = "TMB_UNATTENDED";
 
 /** How long doctor waits for another tmb program's `--version`. */
 const VERSION_TIMEOUT_MS = 5_000;
@@ -101,6 +95,7 @@ export class Runtime {
 
   /** Only `1` turns unattended mode on; unset or any other value leaves the run attended. */
   hookRun(): HookRun {
+    // Only this door reads the variable; the adapter and the engine get a plain flag.
     return { unattended: this.ports.env[UNATTENDED_VARIABLE] === "1" };
   }
 

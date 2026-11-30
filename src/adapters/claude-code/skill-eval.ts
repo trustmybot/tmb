@@ -17,6 +17,7 @@ import {
   type SkillEvalStart,
   type SkillEvalState,
   type SkillEvaluator,
+  UNATTENDED_VARIABLE,
 } from "../../engine/index.ts";
 import { HOST_COMMAND, HOST_ID, pluginToolName, SERVER_KEY, SKILL_EVAL } from "./host.ts";
 import type { McpJsonFile } from "./mcp-json.ts";
@@ -86,7 +87,10 @@ function scaffoldScript(projectDir: string, tmbCommand: readonly string[], setti
     "git add -A",
     "git -c user.name=tmb -c user.email=tmb@localhost commit -q --allow-empty -m 'tmb skill eval scaffold'",
     `${tmb} init --host ${shellQuote(HOST_ID)}`,
-    `${tmb} ${onboard.map(shellQuote).join(" ")}`,
+    // The copy is fresh, with no review mode set, and the mode copies the Human's own choice, so
+    // its onboard is the one Human-only step an unattended run may take with no terminal. The
+    // variable is set on this command alone, never for the case's own scaffold.
+    `${UNATTENDED_VARIABLE}=1 ${tmb} ${onboard.map(shellQuote).join(" ")}`,
   ];
   if (ownScript !== null) lines.push(path.isAbsolute(ownScript) ? `bash ${shellQuote(ownScript)}` : `bash "$here"/${shellQuote(ownScript)}`);
   return `${lines.join("\n")}\n`;
