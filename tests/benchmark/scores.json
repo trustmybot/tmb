@@ -187,7 +187,7 @@
       "repo": "flask",
       "language": "python",
       "commit": "49943b5a94413a530761350f04e896f76e8d620e",
-      "groundTruth": "Python 3.14.3 ast, pyright 1.1.414, type-based resolution's edge precision by Jedi 0.20.1",
+      "groundTruth": "Python 3.14.3 ast, pyright 1.1.414, type-based resolution's edge precision by Jedi 0.20.1, runtime edge recall by the calls of the repo's tests under Python 3.12.13",
       "strategies": {
         "nameBased": {
           "fileRecall": {
@@ -214,6 +214,10 @@
             "n": 455,
             "of": 1207
           },
+          "runtimeEdgeRecall": {
+            "n": 278,
+            "of": 2591
+          },
           "classifiedCallSites": {
             "n": 3961,
             "of": 3961
@@ -224,6 +228,10 @@
             "a function's name called directly": 12,
             "a method on `super()`": 6,
             "a construction by a class's name": 2
+          },
+          "runtimeUnmappedByCause": {
+            "the caller: its file has no node in the graph": 18,
+            "the callee: a generator expression or a comprehension, which is no node": 10
           }
         },
         "typeBased": {
@@ -252,11 +260,19 @@
             "n": 1207,
             "of": 1207
           },
+          "runtimeEdgeRecall": {
+            "n": 743,
+            "of": 2591
+          },
           "classifiedCallSites": {
             "n": 3961,
             "of": 3961
           },
-          "falseNegativesByCause": {}
+          "falseNegativesByCause": {},
+          "runtimeUnmappedByCause": {
+            "the caller: its file has no node in the graph": 18,
+            "the callee: a generator expression or a comprehension, which is no node": 10
+          }
         }
       }
     },
@@ -264,7 +280,7 @@
       "repo": "datasette",
       "language": "python",
       "commit": "b91f2668004b3c115a8672474739a88f08945605",
-      "groundTruth": "Python 3.14.3 ast, pyright 1.1.414, type-based resolution's edge precision by Jedi 0.20.1",
+      "groundTruth": "Python 3.14.3 ast, pyright 1.1.414, type-based resolution's edge precision by Jedi 0.20.1, runtime edge recall by the calls of the repo's tests under Python 3.12.13",
       "strategies": {
         "nameBased": {
           "fileRecall": {
@@ -291,6 +307,10 @@
             "n": 4614,
             "of": 7102
           },
+          "runtimeEdgeRecall": {
+            "n": 3575,
+            "of": 9389
+          },
           "classifiedCallSites": {
             "n": 24078,
             "of": 24078
@@ -301,6 +321,10 @@
             "a method on `super()`": 6,
             "a function's name called directly": 3,
             "a method on the method's first parameter (`self`, `cls`)": 2
+          },
+          "runtimeUnmappedByCause": {
+            "the callee: a generator expression or a comprehension, which is no node": 277,
+            "the caller: its file has no node in the graph": 258
           }
         },
         "typeBased": {
@@ -329,12 +353,20 @@
             "n": 7100,
             "of": 7102
           },
+          "runtimeEdgeRecall": {
+            "n": 6017,
+            "of": 9389
+          },
           "classifiedCallSites": {
             "n": 24078,
             "of": 24078
           },
           "falseNegativesByCause": {
             "a function's name called directly": 2
+          },
+          "runtimeUnmappedByCause": {
+            "the callee: a generator expression or a comprehension, which is no node": 277,
+            "the caller: its file has no node in the graph": 258
           }
         }
       }
@@ -343,7 +375,7 @@
       "repo": "requests",
       "language": "python",
       "commit": "6e83187b8feb273ed4c6cdab5efd8d54901dfab3",
-      "groundTruth": "Python 3.14.3 ast, pyright 1.1.414, type-based resolution's edge precision by Jedi 0.20.1",
+      "groundTruth": "Python 3.14.3 ast, pyright 1.1.414, type-based resolution's edge precision by Jedi 0.20.1, runtime edge recall by the calls of the repo's tests under Python 3.12.13",
       "strategies": {
         "nameBased": {
           "fileRecall": {
@@ -370,6 +402,10 @@
             "n": 509,
             "of": 1043
           },
+          "runtimeEdgeRecall": {
+            "n": 422,
+            "of": 1234
+          },
           "classifiedCallSites": {
             "n": 2672,
             "of": 2672
@@ -379,6 +415,9 @@
             "a method on an expression (a chain, a call's result, an index)": 52,
             "a global variable's name, called": 2,
             "a method on `super()`": 2
+          },
+          "runtimeUnmappedByCause": {
+            "the callee: a generator expression or a comprehension, which is no node": 15
           }
         },
         "typeBased": {
@@ -407,12 +446,19 @@
             "n": 1041,
             "of": 1043
           },
+          "runtimeEdgeRecall": {
+            "n": 938,
+            "of": 1234
+          },
           "classifiedCallSites": {
             "n": 2672,
             "of": 2672
           },
           "falseNegativesByCause": {
             "a global variable's name, called": 2
+          },
+          "runtimeUnmappedByCause": {
+            "the callee: a generator expression or a comprehension, which is no node": 15
           }
         }
       }
@@ -421,7 +467,7 @@
       "repo": "rich",
       "language": "python",
       "commit": "6ac483cbea39cab124dfd3483bba70ffafb71050",
-      "groundTruth": "Python 3.14.3 ast, pyright 1.1.414, type-based resolution's edge precision by Jedi 0.20.1",
+      "groundTruth": "Python 3.14.3 ast, pyright 1.1.414, type-based resolution's edge precision by Jedi 0.20.1, runtime edge recall by the calls of the repo's tests under Python 3.12.13",
       "strategies": {
         "nameBased": {
           "fileRecall": {
@@ -448,6 +494,10 @@
             "n": 4145,
             "of": 5947
           },
+          "runtimeEdgeRecall": {
+            "n": 2027,
+            "of": 4084
+          },
           "classifiedCallSites": {
             "n": 9843,
             "of": 9843
@@ -458,6 +508,11 @@
             "a method on `super()`": 10,
             "a global variable's name, called": 4,
             "a function's name called directly": 2
+          },
+          "runtimeUnmappedByCause": {
+            "the callee: a generator expression or a comprehension, which is no node": 60,
+            "the callee: several nodes of its name start on its line": 2,
+            "the callee: no node starts on its line": 1
           }
         },
         "typeBased": {
@@ -486,6 +541,10 @@
             "n": 5940,
             "of": 5947
           },
+          "runtimeEdgeRecall": {
+            "n": 3327,
+            "of": 4084
+          },
           "classifiedCallSites": {
             "n": 9843,
             "of": 9843
@@ -494,6 +553,11 @@
             "a global variable's name, called": 4,
             "a function's name called directly": 2,
             "a method on an expression (a chain, a call's result, an index)": 1
+          },
+          "runtimeUnmappedByCause": {
+            "the callee: a generator expression or a comprehension, which is no node": 60,
+            "the callee: several nodes of its name start on its line": 2,
+            "the callee: no node starts on its line": 1
           }
         }
       }
@@ -502,7 +566,7 @@
       "repo": "httpx",
       "language": "python",
       "commit": "c894c553dbbc6ecc25843d9ea8159a1e826f01d3",
-      "groundTruth": "Python 3.14.3 ast, pyright 1.1.414, type-based resolution's edge precision by Jedi 0.20.1",
+      "groundTruth": "Python 3.14.3 ast, pyright 1.1.414, type-based resolution's edge precision by Jedi 0.20.1, runtime edge recall by the calls of the repo's tests under Python 3.12.13",
       "strategies": {
         "nameBased": {
           "fileRecall": {
@@ -529,6 +593,10 @@
             "n": 545,
             "of": 2095
           },
+          "runtimeEdgeRecall": {
+            "n": 384,
+            "of": 2318
+          },
           "classifiedCallSites": {
             "n": 4189,
             "of": 4189
@@ -538,6 +606,9 @@
             "a method on an expression (a chain, a call's result, an index)": 48,
             "a method on `super()`": 16,
             "a method on the method's first parameter (`self`, `cls`)": 3
+          },
+          "runtimeUnmappedByCause": {
+            "the callee: a generator expression or a comprehension, which is no node": 12
           }
         },
         "typeBased": {
@@ -566,6 +637,10 @@
             "n": 2092,
             "of": 2095
           },
+          "runtimeEdgeRecall": {
+            "n": 1047,
+            "of": 2318
+          },
           "classifiedCallSites": {
             "n": 4189,
             "of": 4189
@@ -573,6 +648,9 @@
           "falseNegativesByCause": {
             "a method on a name": 2,
             "a method on an expression (a chain, a call's result, an index)": 1
+          },
+          "runtimeUnmappedByCause": {
+            "the callee: a generator expression or a comprehension, which is no node": 12
           }
         }
       }

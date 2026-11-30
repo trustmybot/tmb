@@ -4,9 +4,10 @@ The code graph's scores on public repos, each at a fixed commit and against its 
 
 | Test | Run | What it proves |
 |---|---|---|
-| [run.ts](run.ts) | `bun run test:benchmark` | tmb, hono, flask, datasette, requests, rich and httpx: node recall by label (file and type recall for TypeScript and JavaScript, against the compiler, and for Python, against Python's own parser, every class a type, with the missed types by where the class is written; function recall for every language), edge precision, edge recall against the ground truth (the score of record), resolved call sites (shown only) and classified call sites, per resolution, with the false negatives by cause. `--language <name>` measures one language's repos and keeps the other stored entries. |
+| [run.ts](run.ts) | `bun run test:benchmark` | tmb, hono, flask, datasette, requests, rich and httpx: node recall by label (file and type recall for TypeScript and JavaScript, against the compiler, and for Python, against Python's own parser, every class a type, with the missed types by where the class is written; function recall for every language), edge precision, edge recall against the ground truth (the score of record), runtime edge recall against the calls the repo's own tests make (Python, shown only), resolved call sites (shown only) and classified call sites, per resolution, with the false negatives by cause. `--language <name>` measures one language's repos and keeps the other stored entries. |
 | [score.test.ts](score.test.ts), [ground-truth.test.ts](ground-truth.test.ts), [repos.test.ts](repos.test.ts), [decorators.test.ts](decorators.test.ts) | `bun test` | The benchmark's arithmetic: each score as the code graph's design defines it, every repo at a fixed commit, a decorator's call owned by what encloses the decorated thing, an enforced stored score that falls fails, and a resolution not built has no score rather than a zero; Python's own parser and the TypeScript compiler, as ground truths, on small fixtures. |
 | [python-edges.test.ts](python-edges.test.ts) | `bun test` | Type-based resolution's Python edges, judged by Jedi. |
+| [python-runtime.test.ts](python-runtime.test.ts) | `bun test` | The runtime ground truth on a small fixture, with no network: an explicit call told from an implicit one (a property, an operator, `map(f, ...)`), a generator resumed many times called once, a decorated function mapped to its node, and runtime edge recall's arithmetic. |
 
 ## Stored scores
 
@@ -14,6 +15,14 @@ The code graph's scores on public repos, each at a fixed commit and against its 
 - `--write` alone writes that file, and refuses when a score fell.
 - tmb's own pin is read from its history and moves only in a pull request that runs `--write`.
 - A pull request that raises a score shows the run's output.
+
+## Runtime edge recall
+
+- Each Python repo's edges are also scored against the calls seen while the repo's own tests run. Every call seen at runtime is real, so a call the graph lacks is a true miss.
+- [python_runtime.py](python_runtime.py) records them under Python's own `sys.monitoring` (3.12 or later): an edge from one of the repo's functions to another, each time a function starts. A call written as a call is explicit; a property, an operator, the iteration protocol or a call from a builtin such as `map` is implicit, reported and not scored. A generator is called once, where it is made, however often it resumes.
+- `runtimeEdgeRecall`: of the explicit edges that map to the graph's nodes, by file and first line, the share the graph links from the same node at the same line. A construction is found by an edge to the class or to its `__init__`. Edges that map to no node are counted by cause, not scored. It is shown in [scores.json](scores.json), not yet enforced.
+- `bun tests/benchmark/python_runtime.ts <repo> [--python <path>]` collects one repo: it copies the repo at its pin, installs it editable with its own test dependencies in a virtual environment made with uv, the way its CI or docs say, and runs its tests within a time limit (`--minutes`, 60 by default). Python 3.12 is the default interpreter. It writes `~/.cache/tmb/runtime/<repo>-<commit7>.json`, or into the folder `TMB_RUNTIME_DIR` names.
+- Collecting uses the network, PyPI and github.com; the benchmark does not. A missing runtime file fails the benchmark, naming the command that makes it.
 
 ## Pinned repos and tools
 
