@@ -5,9 +5,9 @@
 // whole declaration, so the names of one declaration share its lines. A name bound inside a
 // function is a local and no node.
 //
-// Calls to such a name link only on proof ("Name-based and type-based resolution"): type-based resolution links a call when the
-// compiler's declaration is a node of the graph, which such a binding now is. Name-based resolution links a call to
-// such a name too when the file's own scope or an import proves it (trustmybot/tmb#332), and links
+// Calls to such a name resolve only on proof ("Name-based and type-based resolution"): type-based resolution resolves a call when the
+// compiler's declaration is a node of the graph, which such a binding now is. Name-based resolution resolves a call to
+// such a name too when the file's own scope or an import proves it (trustmybot/tmb#332), and resolves
 // its import to the node it imports. The fixtures use names of their own; each expectation is read
 // off the page, not off the graph's output.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -163,7 +163,7 @@ describe("TypeScript and JavaScript", () => {
     db.close();
   });
 
-  test("type-based resolution links a call whose declaration is the binding, in its file and through an import, a renamed one included", async () => {
+  test("type-based resolution resolves a call whose declaration is the binding, in its file and through an import, a renamed one included", async () => {
     const db = await bothStrategies();
     const b = edgesOf(db, "b");
     expect(call(b, "src/forge.ts:smith", "ignite")).toMatchObject({ dst: "src/forge.ts:ignite", call_state: "resolved" });
@@ -184,7 +184,7 @@ describe("TypeScript and JavaScript", () => {
     db.close();
   });
 
-  test("name-based resolution links the import of a destructured name to its node", async () => {
+  test("name-based resolution resolves the import of a destructured name to its node", async () => {
     const db = await bothStrategies();
     const a = edgesOf(db, "a");
     expect(imported(a, "src/anvil.ts", "ignite").dst).toBe("src/forge.ts:ignite");
@@ -193,7 +193,7 @@ describe("TypeScript and JavaScript", () => {
     db.close();
   });
 
-  test("name-based resolution links a call of a destructured name the file or an import proves, as type-based resolution does; a local binding stays unresolved", async () => {
+  test("name-based resolution resolves a call of a destructured name the file or an import proves, as type-based resolution does; a local binding stays unresolved", async () => {
     const db = await bothStrategies();
     const a = edgesOf(db, "a");
     for (const [src, name, dst] of [
@@ -246,7 +246,7 @@ describe("Python", () => {
     db.close();
   });
 
-  test("an import of a destructured name links to its node", async () => {
+  test("an import of a destructured name resolves to its node", async () => {
     const db = await built();
     const a = edgesOf(db, "a");
     expect(imported(a, "kiln/pot.py", "amber").dst).toBe("kiln/glaze.py:amber");

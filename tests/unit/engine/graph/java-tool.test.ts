@@ -251,7 +251,7 @@ const outside = { dst: null, call_state: "external" };
 const unresolved = { dst: null, call_state: "unresolved" };
 
 jdkDescribe("type-based resolution for Java", () => {
-  test("a call links to the method javac names: an overload by its arguments' types, an inherited method, a method in another file and package, an interface's method through a value", async () => {
+  test("a call resolves to the method javac names: an overload by its arguments' types, an inherited method, a method in another file and package, an interface's method through a value", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
@@ -269,7 +269,7 @@ jdkDescribe("type-based resolution for Java", () => {
     }
   });
 
-  test("a construction, `this(…)` and `super(…)` link to the class; a record's construction to the record", async () => {
+  test("a construction, `this(…)` and `super(…)` resolve to the class; a record's construction to the record", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
@@ -284,7 +284,7 @@ jdkDescribe("type-based resolution for Java", () => {
     }
   });
 
-  test("a call javac answers with a declaration outside the repo, the JDK's, is outside", async () => {
+  test("a call javac answers with a declaration outside the repo, the JDK's, is external", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");

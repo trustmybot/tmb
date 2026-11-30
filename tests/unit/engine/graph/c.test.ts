@@ -1,6 +1,5 @@
 // C in the code graph (trustmybot/tmb#355), read by its tree-sitter grammar: the nodes the page's
-// "Node labels" gives C, the place and owner of each call ("The three states of a call", "Two ways
-// to make links"), and the links name-based resolution's built-in rules prove ("Edges on proof"). Each expectation is
+// "Node labels" gives C, the place and owner of each call ("The three states of a call site", "Name-based and type-based resolution"), and the edges name-based resolution's built-in rules prove ("Edges on proof"). Each expectation is
 // read off the page and the C standard (ISO/IEC 9899:2011), call by call, not off the graph's output.
 // It also holds which language a `.h` file is read as. The fixtures are small programs of their own.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -277,7 +276,7 @@ describe("calls", () => {
 });
 
 describe("name-based resolution", () => {
-  test("a call by a plain name links to the file's one definition of that name, compiled wherever the call is (C11 6.2.1, 6.2.3)", async () => {
+  test("a call by a plain name resolves to the file's one definition of that name, compiled wherever the call is (C11 6.2.1, 6.2.3)", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
@@ -355,7 +354,7 @@ describe("a function a macro wraps", () => {
         { kind: "function", qualified_name: "sow", start_line: 11, end_line: 13, exported: 1 },
       ]);
       const all = calls(db, "a");
-      // The file defines each once: a call by the plain name links to it (C11 6.2.1).
+      // The file defines each once: a call by the plain name resolves to it (C11 6.2.1).
       const rowsOf = callAt(all, file, at(BED, "rows_of(1)"));
       expect([rowsOf.src, rowsOf.call_state, rowsOf.dst]).toEqual([`${file}:sow`, "resolved", `${file}:rows_of`]);
       const firstPlot = callAt(all, file, at(BED, "first_plot(b)"));
@@ -379,7 +378,7 @@ const SEEDS = lines(
 );
 
 describe("a call in a macro's arguments", () => {
-  test("a call in the arguments of a macro the file defines is unresolved; the same call outside it links", async () => {
+  test("a call in the arguments of a macro the file defines is unresolved; the same call outside it resolves", async () => {
     const db = await built({ "garden/seeds.c": SEEDS });
     try {
       const file = "garden/seeds.c";
@@ -444,7 +443,7 @@ const KILN = lines(
 );
 
 describe("a conditional inside a construct", () => {
-  test("a construct a conditional cuts is read with the conditional's first group (C11 6.10.1); the functions after it are nodes, and a definition in that group is linked only from inside it", async () => {
+  test("a construct a conditional cuts is read with the conditional's first group (C11 6.10.1); the functions after it are nodes, and a definition in that group is resolved only from inside it", async () => {
     const db = await built({ "pottery/kiln.c": KILN });
     try {
       const file = "pottery/kiln.c";

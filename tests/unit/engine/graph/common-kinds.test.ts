@@ -1,4 +1,4 @@
-// The graph's kinds of symbol are one set for every language (CODE_GRAPH.md, "Node labels";
+// The graph's node labels are one set for every language (CODE_GRAPH.md, "Node labels";
 // trustmybot/tmb#314): a file, a type, a function, a method (a constructor and an accessor are
 // methods) and global variables. Each language module maps its own syntax to them, so no stored kind
 // is one language's word, and the lookups answer in these kinds. The fixtures are small programs of
@@ -161,7 +161,7 @@ function kindsOf(db: Database): Map<string, string> {
   return new Map(rows.map((r) => [`${r.path}#${r.qualified_name}`, r.kind]));
 }
 
-describe("the kinds of symbol", () => {
+describe("the node labels", () => {
   test("every stored kind, in every language, is one of the page's kinds", async () => {
     const sha = commit(FILES);
     const db = openGraphDb(project, null);
@@ -248,9 +248,9 @@ describe("the kinds of symbol", () => {
   });
 });
 
-// Name-based resolution keep their rules with the common kinds ("Edges on proof"): a construction links
+// Name-based resolution keep their rules with the common kinds ("Edges on proof"): a construction resolves
 // to the class, a receiver proves its type only when it is written as a class's name, and a call
-// links to a function even when a type of the same name lives in the other declaration space.
+// resolves to a function even when a type of the same name lives in the other declaration space.
 const LINKS: Record<string, string> = {
   "src/till.ts": lines(
     "export class Register {", //                                1
@@ -294,8 +294,8 @@ function one(links: Link[], src: string, name: string): Link {
   return found[0]!;
 }
 
-describe("links and lookups in the common kinds", () => {
-  test("a construction links to its class, an interface's name proves no receiver, and a function shares its name with a type", async () => {
+describe("edges and lookups in the common kinds", () => {
+  test("a construction resolves to its class, an interface's name proves no receiver, and a function shares its name with a type", async () => {
     const sha = commit(LINKS);
     const db = openGraphDb(project, null);
     await buildLayer(db, project, sha, LAYER, { force: true, strategy: "name-based" });

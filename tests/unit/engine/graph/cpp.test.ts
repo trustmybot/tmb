@@ -1,6 +1,6 @@
 // C++ in the code graph (trustmybot/tmb#355), read by its tree-sitter grammar: the nodes the page's
-// "Node labels" gives C++, the place and owner of each call ("The three states of a call", "Two
-// ways to make links"), and the links name-based resolution's built-in rules prove ("Edges on proof"). Each
+// "Node labels" gives C++, the place and owner of each call ("The three states of a call site", "Name-based and type-based
+// resolution"), and the edges name-based resolution's built-in rules prove ("Edges on proof"). Each
 // expectation is read off the page and the C++ standard (ISO/IEC 14882:2020, by its stable names),
 // call by call, not off the graph's output. The fixtures are small programs of their own.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -292,7 +292,7 @@ describe("calls", () => {
 });
 
 describe("name-based resolution", () => {
-  test("in a member function, a name the class declares as one member function links to that member's node ([class.member.lookup])", async () => {
+  test("in a member function, a name the class declares as one member function resolves to that member's node ([class.member.lookup])", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
@@ -314,7 +314,7 @@ describe("name-based resolution", () => {
     }
   });
 
-  test("in a member function, the class's own name and a member class's name are the class: a construction links to it", async () => {
+  test("in a member function, the class's own name and a member class's name are the class: a construction resolves to it", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
@@ -330,7 +330,7 @@ describe("name-based resolution", () => {
     }
   });
 
-  test("outside a class, `f()` with no arguments links when the file declares `f` before it and defines one `f` in the same namespace ([basic.lookup.unqual], [basic.lookup.argdep])", async () => {
+  test("outside a class, `f()` with no arguments resolves when the file declares `f` before it and defines one `f` in the same namespace ([basic.lookup.unqual], [basic.lookup.argdep])", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
@@ -591,7 +591,7 @@ const LADDER = lines(
 );
 
 describe("a conditional inside a construct", () => {
-  test("a member initializer list a conditional cuts is read with the conditional's first group ([cpp.cond]); the members after it are nodes of the class, and their calls link", async () => {
+  test("a member initializer list a conditional cuts is read with the conditional's first group ([cpp.cond]); the members after it are nodes of the class, and their calls resolve", async () => {
     const db = await built({ "orchard/ladder.cc": LADDER });
     try {
       const file = "orchard/ladder.cc";

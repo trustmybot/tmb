@@ -325,14 +325,14 @@ describe("type-based resolution through an installed copy", () => {
     "harvest.py": "from orchard import plant\n\n\ndef gather() -> int:\n    t = plant()\n    return t.pick()\n",
   };
 
-  test("TypeScript: the installed compiler links a call only a type proves, and the layer records tmb's copy", async () => {
+  test("TypeScript: the installed compiler resolves a call only a type proves, and the layer records tmb's copy", async () => {
     const { dir, sha } = repo(SHOP);
     const { links, record } = await build(dir, sha);
     expect(links).toContain("ring -> Cart.total");
     expect(record[typescriptCompiler.name]).toMatchObject({ whose: "tmb", path: toolFolder(machinePlaces().stateDir, TS.library), tool: TS.release.version });
   });
 
-  test("Python: the installed pyright links a call only a type proves, and the layer records tmb's copy", async () => {
+  test("Python: the installed pyright resolves a call only a type proves, and the layer records tmb's copy", async () => {
     const { dir, sha } = repo(ORCHARD);
     const { links, record } = await build(dir, sha);
     expect(links).toContain("gather -> Tree.pick");

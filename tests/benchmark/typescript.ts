@@ -138,10 +138,10 @@ export function causeOf(call: CompilerCall, checker: ts.TypeChecker): string {
 }
 
 /**
- * Whether the compiler declares a call's callee as a node of the graph, by "Kinds of symbol" in
+ * Whether the compiler declares a call's callee as a node of the graph, by "Node labels" in
  * CODE_GRAPH.md, so an edge could reach it: a callable with a body (a function written as a
  * variable's, a field's or a property's value included), a method that has only a declaration
- * (trustmybot/tmb#367), a type, or file-level data, a name a statement of the file declares, each
+ * (trustmybot/tmb#367), a type, or a global variable, a name a statement of the file declares, each
  * name a destructuring binds included, and a `var` no function holds. A local is no node: a
  * parameter, or a variable whose value is no function written there, bound inside a callable, or
  * by a `let` or `const` of a loop or a block, or a catch, at the top of the file. Nor is any other signature with no body, a field (Planned), or a property of an
@@ -160,7 +160,7 @@ export function declaresANode(call: CompilerCall, checker: ts.TypeChecker): bool
 }
 
 /**
- * The TypeScript constructs that are a type, by "Kinds of symbol" and its cases in CODE_GRAPH.md:
+ * The TypeScript constructs that are a type, by "Node labels" and its cases in CODE_GRAPH.md:
  * a named shape that holds members. A union, an intersection or a mapped type an alias names, a
  * `declare module "name"` or `declare global` block, and a class with no name are left out.
  */

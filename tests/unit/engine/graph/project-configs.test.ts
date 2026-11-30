@@ -1,5 +1,4 @@
-// Type-based resolution follows the project's own configs (trustmybot/tmb#324; CODE_GRAPH.md, "Two ways to make
-// links"): a file is resolved under the config that owns it, references included, and a file under
+// Type-based resolution follows the project's own configs (trustmybot/tmb#324; CODE_GRAPH.md, "Name-based and type-based resolution"): a file is resolved under the config that owns it, references included, and a file under
 // no config uses the compiler's defaults. Which config owns a file is the TypeScript compiler's
 // own answer, as its language service finds a file's project:
 // - the nearest folder above the file with a tsconfig.json, else a jsconfig.json, names the first
@@ -73,7 +72,7 @@ const LINKED = { call_state: "resolved", strategy: "type-based" };
 describe("a file is resolved under the config that owns it", () => {
   // Two folders map one alias to two places. The root's config maps it to the shared seeds; the
   // garden's own config, nearer its files, maps it to the garden's seeds. Read under the root's
-  // config alone, the garden's call would reach the shared `sow`: a wrong link.
+  // config alone, the garden's call would reach the shared `sow`: a wrong edge.
   const GARDEN = {
     "tsconfig.json": json({ compilerOptions: { baseUrl: ".", paths: { "@seeds/*": ["./shared/seeds/*"] } }, include: ["shared", "garden/loose"] }),
     "shared/seeds/bean.ts": lines("export function sow(): number {", "  return 1;", "}"),
@@ -150,7 +149,7 @@ describe("a file under no config uses the compiler's defaults", () => {
     db.close();
   });
 
-  test("a file no config takes in does not get a config's alias, and still links what its own imports name", async () => {
+  test("a file no config takes in does not get a config's alias, and still resolves what its own imports name", async () => {
     const { db, call } = await typeBased(SCRIPTED);
     expect(call("scripts/launch.ts:launch", "start")).toMatchObject({ dst: null, call_state: "unresolved", strategy: "type-based" });
     expect(call("scripts/launch.ts:launch", "main")).toMatchObject({ dst: "src/main.ts:main", ...LINKED });

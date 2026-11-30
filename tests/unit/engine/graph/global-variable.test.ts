@@ -5,7 +5,7 @@
 // file: it is a node. A `let` or `const` there is scoped to its block or loop, so it is a local.
 // A `var` inside a function, or inside a `namespace`, is scoped to that function or namespace.
 //
-// Calls to such a name link only on proof ("Name-based and type-based resolution"): both strategies resolve a call whose
+// Calls to such a name resolve only on proof ("Name-based and type-based resolution"): both strategies resolve a call whose
 // declaration is the top-level `var`, from anywhere in the file, and leave a call of a local
 // unresolved. The fixtures use names of their own; each expectation is read off the page, not off the
 // graph's output.
@@ -103,7 +103,7 @@ function rows(db: Database, layer: string): Row[] {
     .all(layer) as Row[];
 }
 
-/** The one call of `name` that `src` makes: where it links and its state. */
+/** The one call of `name` that `src` makes: where it resolves and its state. */
 function callOf(all: Row[], src: string, name: string): { dst: string | null; state: string | null } {
   const found = all.filter((r) => r.src === src && r.name === name);
   if (found.length !== 1) throw new Error(`${found.length} calls of ${name} in ${src}`);

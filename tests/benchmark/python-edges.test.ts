@@ -1,6 +1,6 @@
 // Python's edges judged against a type checker (trustmybot/tmb#399), on a small fixture: the
 // ground truth's edges are pyright's declarations for each call, where pyright gives one, that are a
-// node by "Kinds of symbol"; a call it gives no answer for is counted and not judged; and an edge is
+// node by "Node labels"; a call it gives no answer for is counted and not judged; and an edge is
 // right when it names a declaration pyright gives for that name (CODE_GRAPH.md, Benchmark). Type-based resolution's
 // edges are pyright's, so a second judge that is not pyright, Jedi (trustmybot/tmb#427), judges
 // them by the same rule. Every expectation is written from those rules, by hand.
@@ -28,12 +28,12 @@ const BREW = [
   "def steep(n):", // 7
   "    return n", // 8
   "", // 9
-  "brewer = steep", // 10: file-level data that holds a function
+  "brewer = steep", // 10: a global variable that holds a function
   "", // 11
   "def serve(fn, k: Kettle):", // 12
   "    pot = Kettle()", // 13: a construction resolves to the class
   "    pot.boil()", // 14
-  "    def stir():", // 15: a function inside a function is a function, a node by Kinds of symbol
+  "    def stir():", // 15: a function inside a function is a function, a node by Node labels
   "        return 0", // 16
   "    stir()", // 17
   "    len([])", // 18: a built-in, outside the repo
@@ -108,7 +108,7 @@ const KILN = [
   "        return n", // 5
   "    heat = staticmethod(heat)", // 6: `staticmethod` is outside the repo
   "", // 7
-  "glaze = None", // 8: file-level data
+  "glaze = None", // 8: a global variable
   "", // 9
   "def load():", // 10
   "    global glaze", // 11
@@ -118,7 +118,7 @@ const KILN = [
   "    glaze()", // 15
   "", // 16
   "class Hearth:", // 17
-  "    glaze = lambda: Kiln()", // 18: the class's own `glaze`, a function by Kinds of symbol
+  "    glaze = lambda: Kiln()", // 18: the class's own `glaze`, a function by Node labels
   "    def burn(self):", // 19
   "        return glaze()", // 20: the file's `glaze`, not the class's
   "",
@@ -256,7 +256,7 @@ describe("pyright as Python's ground truth for edges", () => {
     expect(judgeEdge(edge(asked[1]!, "steep", 7, 8), answers, nodes)).toBe("wrong");
     expect(judgeEdge(edge(asked[2]!, "steep", 7, 8), answers, nodes)).toBe("not judged");
     expect(judgeEdge(edge(asked[3]!, "steep", 7, 8), answers, nodes)).toBe("right");
-    // A call through file-level data resolves to the variable, not to the function it holds.
+    // A call through a global variable resolves to the variable, not to the function it holds.
     expect(judgeEdge(edge(asked[4]!, "brewer", 10, 10), answers, nodes)).toBe("right");
     expect(judgeEdge(edge(asked[4]!, "steep", 7, 8), answers, nodes)).toBe("wrong");
   });

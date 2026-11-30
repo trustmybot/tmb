@@ -73,7 +73,7 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-test("every import of a file in the repo is linked: a paths alias, a baseUrl, a workspace package and its subpath", async () => {
+test("every import of a file in the repo is resolved: a paths alias, a baseUrl, a workspace package and its subpath", async () => {
   const stats = await indexProject(project, store, { rebuild: false });
   const view = await openView(project, store);
   try {
@@ -87,7 +87,7 @@ test("every import of a file in the repo is linked: a paths alias, a baseUrl, a 
   } finally {
     view.db.close();
   }
-  // `@/lib/gone` names the repo's own code and links no file; `react` is installed, not a miss.
+  // `@/lib/gone` names the repo's own code and resolves no file; `react` is installed, not a miss.
   expect(stats.unresolvedImports).toBe(1);
 });
 
@@ -109,7 +109,7 @@ test("the nearest config above a file governs it, and an alias it does not defin
   expect(config.resolve("api/src/b.ts", "src/a", files)).toEqual({ file: "api/src/a.ts", local: true });
 });
 
-test("two packages of one name are neither linked", () => {
+test("two packages of one name are neither resolved", () => {
   const config = new ImportConfig(
     new Map([
       ["a/package.json", '{ "name": "dup", "main": "index.ts" }'],

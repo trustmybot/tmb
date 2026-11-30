@@ -1,6 +1,6 @@
 // Java in the code graph (trustmybot/tmb#353), read by its tree-sitter grammar: the nodes the page's
-// "Node labels" gives Java, the place and owner of each call ("The three states of a call", "Two
-// ways to make links"), and the links and states name-based resolution's built-in rules prove ("Edges on proof").
+// "Node labels" gives Java, the place and owner of each call ("The three states of a call site", "Name-based and type-based
+// resolution"), and the edges and states name-based resolution's built-in rules prove ("Edges on proof").
 // Each expectation is read off the page and the Java Language Specification (Java SE 21), call by
 // call, not off the graph's output. The fixtures are small programs of their own.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -373,7 +373,7 @@ describe("calls", () => {
 });
 
 describe("name-based resolution", () => {
-  test("a bare method name links to the one method of that name in the innermost type around it that has a member of that name (JLS 15.12.1)", async () => {
+  test("a bare method name resolves to the one method of that name in the innermost type around it that has a member of that name (JLS 15.12.1)", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
@@ -401,7 +401,7 @@ describe("name-based resolution", () => {
     }
   });
 
-  test("a construction links to its class, `this(…)` to the class itself and `super(…)` to the superclass, when the file declares it in scope", async () => {
+  test("a construction resolves to its class, `this(…)` to the class itself and `super(…)` to the superclass, when the file declares it in scope", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
@@ -459,7 +459,7 @@ describe("name-based resolution", () => {
       expect(state("Base() {")).toEqual(["resolved", "garden/Kit.java:Kit.Base"]);
       expect(state("Pot() {")).toEqual(["resolved", "garden/Kit.java:Pot"]);
       expect(state("Base();")).toEqual(["resolved", "garden/Kit.java:Kit.Base"]);
-      // A public type of java.lang (7.3) is outside.
+      // A public type of java.lang (7.3) is external.
       expect(state("Runnable() {")).toEqual(["external", null]);
       // Through an outer object (15.9.1), a scoped name, a single-type import and a local class: unresolved.
       expect(state("Inner() {")).toEqual(["unresolved", null]);
@@ -471,7 +471,7 @@ describe("name-based resolution", () => {
     }
   });
 
-  test("what the language gives every program is outside: Object's, Enum's and java.lang's, unless the repo declares the name", async () => {
+  test("what the language gives every program is external: Object's, Enum's and java.lang's, unless the repo declares the name", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
@@ -511,7 +511,7 @@ describe("name-based resolution", () => {
       // A method called on a value: its type is the tool's to work out.
       expect(state(bed, BED, "forEach(")).toEqual(unresolved);
       expect(state(bed, BED, "grow()")).toEqual(unresolved);
-      // An enum's and a record's implicit members (8.9.3, 8.10.3) have no declaration to link.
+      // An enum's and a record's implicit members (8.9.3, 8.10.3) have no declaration to resolve to.
       expect(state(bed, BED, "values()")).toEqual(unresolved);
       expect(state(bed, BED, "width()")).toEqual(unresolved);
       // A local class's construction.
@@ -520,7 +520,7 @@ describe("name-based resolution", () => {
       expect(state(shed, SHED, "super()", 0)).toEqual(unresolved);
       expect(state(shed, SHED, "count()")).toEqual(unresolved);
       expect(state(shed, SHED, "toString()")).toEqual(unresolved);
-      // A static import (7.5.3) and a single-type import (7.5.1) name code in another file or outside.
+      // A static import (7.5.3) and a single-type import (7.5.1) name code in another file or external.
       expect(state(shed, SHED, "max(1")).toEqual(unresolved);
       expect(state(shed, SHED, "Rake()")).toEqual(unresolved);
       // A name that is a variable is no type (6.5.2): `Byte` here is a parameter.

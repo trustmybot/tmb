@@ -126,7 +126,7 @@ export function typeFalseNegativesByCause(missed: readonly GroundTruthType[]): C
 export const EDGE_CAUSES = {
   direct: "a function's name called directly",
   construct: "a construction by a class's name",
-  data: "a name of file-level data, called",
+  data: "a global variable's name, called",
   self: "a method on the method's first parameter (`self`, `cls`)",
   parent: "a method on `super()`",
   attribute: "a method on a name",

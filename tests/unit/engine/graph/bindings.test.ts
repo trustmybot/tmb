@@ -1,5 +1,5 @@
 // Four bindings the lookup reads (trustmybot/tmb#287). The first place that has the name decides,
-// and a binding the lookup cannot read stops the link; it is never skipped.
+// and a binding the lookup cannot read stops the edge; it is never skipped.
 // 1. A class's own attribute or field hides a method of the same name further up its parents.
 // 2. A name a Python class body binds holds for the statements directly in that body, and not
 //    inside the functions, lambdas and comprehensions there.
@@ -217,7 +217,7 @@ afterAll(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-/** What the call or instantiation of `name` on `line` of `file` links: `path:qualified_name:start_line`, or null. */
+/** What the call or instantiation of `name` on `line` of `file` resolves to: `path:qualified_name:start_line`, or null. */
 async function linkAt(file: string, line: number, name: string): Promise<Link> {
   const view = await openView(project, store);
   try {
@@ -249,7 +249,7 @@ async function symbolsAt(file: string, kind: string, name: string): Promise<numb
   }
 }
 
-test("1, TypeScript: a parent's field hides the method further up, so a call on the object links nothing", async () => {
+test("1, TypeScript: a parent's field hides the method further up, so a call on the object resolves nothing", async () => {
   expect(await linkAt("hide/sport.ts", 5, "honk")).toBeNull();
   // A field declared with no value hides it too.
   expect(await linkAt("hide/sport.ts", 4, "wave")).toBeNull();
@@ -258,7 +258,7 @@ test("1, TypeScript: a parent's field hides the method further up, so a call on 
   expect(await linkAt("hide/bus.ts", 4, "wave")).toBeNull();
 });
 
-test("1, Python: an attribute of the class or of a parent hides a parent's method; one it does not name still links", async () => {
+test("1, Python: an attribute of the class or of a parent hides a parent's method; one it does not name still resolves", async () => {
   expect(await linkAt("hide/square.py", 10, "area")).toBeNull();
   // An annotation in the class body declares an attribute of each object (PEP 526).
   expect(await linkAt("hide/square.py", 9, "angle")).toBeNull();
@@ -304,7 +304,7 @@ test("4: two classes of one name in one file are two symbols, each with its own 
   expect(await symbolsAt("twice/codec.py", "method", "Codec.encode")).toEqual([5, 9]);
 });
 
-test("4: a name bound around the call links its own class; a name that names both links neither", async () => {
+test("4: a name bound around the call resolves its own class; a name that names both resolves neither", async () => {
   expect(await linkAt("twice/menu.ts", 3, "Entry")).toBe("twice/menu.ts:Entry:2");
   expect(await linkAt("twice/menu.ts", 10, "Entry")).toBe("twice/menu.ts:Entry:6");
   expect(await linkAt("twice/menu.ts", 8, "label")).toBeNull();

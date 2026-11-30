@@ -1,6 +1,6 @@
 // Rust in the code graph (trustmybot/tmb#354), read by its tree-sitter grammar: the nodes the page's
-// "Node labels" gives Rust, the place and owner of each call ("The three states of a call", "Two
-// ways to make links"), and the links and states name-based resolution's built-in rules prove ("Edges on proof").
+// "Node labels" gives Rust, the place and owner of each call ("The three states of a call site", "Name-based and type-based
+// resolution"), and the edges and states name-based resolution's built-in rules prove ("Edges on proof").
 // Each expectation is read off the page and the Rust Reference, call by call, not off the graph's
 // output. The fixtures are small programs of their own.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -423,7 +423,7 @@ describe("calls", () => {
 });
 
 describe("name-based resolution", () => {
-  test("a bare name links to the one function its block or module declares, the innermost scope first (names/scopes.html)", async () => {
+  test("a bare name resolves to the one function its block or module declares, the innermost scope first (names/scopes.html)", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
@@ -449,7 +449,7 @@ describe("name-based resolution", () => {
     }
   });
 
-  test("a tuple struct's or a tuple variant's constructor links to its type (items/structs.html, items/enumerations.html), `Self(…)` too", async () => {
+  test("a tuple struct's or a tuple variant's constructor resolves to its type (items/structs.html, items/enumerations.html), `Self(…)` too", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
@@ -494,7 +494,7 @@ describe("name-based resolution", () => {
       // A name a glob import or an item macro may bring.
       expect(state("src/glob.rs", GLOB, "store()")).toEqual(unresolved);
       expect(state("src/made.rs", MADE, "made();")).toEqual(unresolved);
-      // A name written as a call in a macro's input, with no tool to ask: unresolved, and no link.
+      // A name written as a call in a macro's input, with no tool to ask: unresolved, and no edge.
       expect(state(LIB, GARDEN, "rows());")).toEqual(unresolved);
     } finally {
       db.close();
@@ -551,8 +551,8 @@ describe("Rust's own parser", () => {
     }
   });
 
-  // A call is identified by its position: where the name it calls is written ("Two ways to make
-  // links"). The name of a path is its last segment, `Self` included; a method's is its own name. A
+  // A call is identified by its position: where the name it calls is written ("Name-based and type-based
+  // resolution"). The name of a path is its last segment, `Self` included; a method's is its own name. A
   // callee that is no path, such as a parenthesized value or a field, names nothing.
   test.skipIf(!raFound)("rust-analyzer's parser names each call at the name it calls, as UTF-16 offsets (skipped without rust-analyzer on PATH)", () => {
     const text = 'fn g() { let s = "héllo 🌱"; Self(0); Self::V(1); s.len(); f::<u8>(); r#match(); (s)(); s.0(); crate::m::h(); }\n';

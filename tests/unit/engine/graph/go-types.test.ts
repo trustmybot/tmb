@@ -165,7 +165,7 @@ async function built(links: "type-based" | "name-based" = "type-based"): Promise
 }
 
 describe.skipIf(!HAS_GO)("type-based resolution for Go", () => {
-  test("a call links to the declaration Go's type checker names: in another file, in another package, a method through a value or through an interface", async () => {
+  test("a call resolves to the declaration Go's type checker names: in another file, in another package, a method through a value or through an interface", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
@@ -180,7 +180,7 @@ describe.skipIf(!HAS_GO)("type-based resolution for Go", () => {
     }
   });
 
-  test("a call of an interface's method links to the method, not to the type around it of the same name", async () => {
+  test("a call of an interface's method resolves to the method, not to the type around it of the same name", async () => {
     const { db } = await built();
     try {
       expect(call(calls(db, "b"), "easel/easel.go:Stroke", "Brush")).toMatchObject({ dst: "easel/easel.go:Brush.Brush", call_state: "resolved" });
@@ -189,7 +189,7 @@ describe.skipIf(!HAS_GO)("type-based resolution for Go", () => {
     }
   });
 
-  test("a conversion links to its type; a predeclared name and the standard library are outside", async () => {
+  test("a conversion resolves to its type; a predeclared name and the standard library are external", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
@@ -228,7 +228,7 @@ describe.skipIf(!HAS_GO)("type-based resolution for Go", () => {
     expect(readdirSync(modules).filter((f) => f !== "cache")).toEqual([]);
   });
 
-  test("the same file read by name-based resolution leaves a call in another file unresolved, and links one in a file the build leaves out", async () => {
+  test("the same file read by name-based resolution leaves a call in another file unresolved, and resolves one in a file the build leaves out", async () => {
     const { db } = await built("name-based");
     try {
       const rows = calls(db, "b");

@@ -1,4 +1,4 @@
-// A method call on a receiver links through the receiver's type, read where the language reads it
+// A method call on a receiver resolves through the receiver's type, read where the language reads it
 // (trustmybot/tmb#364): the declaration the receiver's name finds in its own scope, the function,
 // the blocks and functions around it, then the file, and for `this.x` the class `this` is an
 // instance of. Only a plain class name written as the type, or the class a `new` constructs when
@@ -131,7 +131,7 @@ function lineWith(file: string, marker: string): number {
   return at[0]!;
 }
 
-/** What the call of `name` on the line of `file` holding `marker` links: `path:qualified_name`, or null. */
+/** What the call of `name` on the line of `file` holding `marker` resolves to: `path:qualified_name`, or null. */
 async function linkAt(file: string, marker: string, name: string): Promise<Link> {
   const view = await openView(project, store);
   try {
@@ -190,7 +190,7 @@ test("a class written as the type with type arguments is that class; an interfac
   expect(await linkAt("src/wire.ts", "// context", "send")).toBeNull();
 });
 
-test("every link the fixture's calls make agrees with the compiler", async () => {
+test("every resolve the fixture's calls make agrees with the compiler", async () => {
   const lookup = compilerLookup(project, resolveCommit(project, "HEAD")!);
   const view = await openView(project, store);
   try {

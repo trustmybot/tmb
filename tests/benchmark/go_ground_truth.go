@@ -7,7 +7,7 @@
 //	{"version": "go1.27.4", "files": {path: {"functions": ["start-end", ...], "calls": {"start-end" or "": n}}
 //	                                  or {"error": "why go/parser cannot parse it"}}}
 //
-// A function, by the Go spec (https://go.dev/ref/spec) and CODE_GRAPH.md's "Kinds of symbol":
+// A function, by the Go spec (https://go.dev/ref/spec) and CODE_GRAPH.md's "Node labels":
 //   - a FunctionDecl or a MethodDecl, from `func` to its last line;
 //   - a FunctionLit, `func() {}`, an unnamed function;
 //   - a method spec of an interface type that a package-level type declaration names: a method

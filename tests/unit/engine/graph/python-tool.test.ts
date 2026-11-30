@@ -90,7 +90,7 @@ afterEach(() => {
 
 type CallRow = { src: string; dst_name: string; line: number; dst: string | null; dst_start: number | null; call_state: string; strategy: string };
 
-/** Every call of the layer, with where it links. */
+/** Every call of the layer, with where it resolves. */
 function calls(db: Database, layer: string): CallRow[] {
   return db
     .query(
@@ -139,7 +139,7 @@ describe("type-based resolution for Python, pyright", () => {
     db.close();
   });
 
-  test("a call of the standard library is outside, from the stubs tmb carries", async () => {
+  test("a call of the standard library is external, from the stubs tmb carries", async () => {
     const { db, rows } = await typeBased({ "util/paths.py": lines("import os.path", "", "", "def joined(a, b):", "    return os.path.join(a, b)", "", "", "def size(xs):", "    return len(xs)") });
     expect(call(rows, "util/paths.py:joined", "join")).toMatchObject({ dst: null, call_state: "external", strategy: "type-based" });
     expect(call(rows, "util/paths.py:size", "len")).toMatchObject({ dst: null, call_state: "external", strategy: "type-based" });
@@ -152,7 +152,7 @@ describe("type-based resolution for Python, pyright", () => {
     db.close();
   });
 
-  test("an import under a new name links the function it names", async () => {
+  test("an import under a new name resolves the function it names", async () => {
     const { db, rows } = await typeBased({
       "pkg/__init__.py": "",
       "pkg/stamp.py": lines("def press(x):", "    return x"),
@@ -163,8 +163,8 @@ describe("type-based resolution for Python, pyright", () => {
   });
 });
 
-describe("every link of type-based resolution is placed where its name is written", () => {
-  test("a call, a method call and a parent class each keep the position of the name they link", async () => {
+describe("every edge of type-based resolution is placed where its name is written", () => {
+  test("a call, a method call and a parent class each keep the position of the name they call", async () => {
     const text = lines("class Crate:", "    def lid(self):", "        return 1", "", "", "class Box(Crate):", "    pass", "", "", "def pack():", "    return Box().lid()");
     const { db } = await typeBased({ "store/box.py": text });
     const rows = db
@@ -180,7 +180,7 @@ describe("every link of type-based resolution is placed where its name is writte
 });
 
 describe("overload stubs are one function", () => {
-  test("a call pyright resolves to a function's @overload stubs links to the function itself, the one definition that runs", async () => {
+  test("a call pyright resolves to a function's @overload stubs resolves to the function itself, the one definition that runs", async () => {
     const { db, rows } = await typeBased({
       "geo/scale.py": lines(
         "from typing import overload",
@@ -257,7 +257,7 @@ describe("a function or a class inside another is a node, and pyright resolves i
 describe("the environment is the repo's own, in its working tree", () => {
   const USES_INK = { "app/main.py": lines("from inkwell import blot", "", "", "def draw():", "    return blot(1)") };
 
-  test("a call into a package the repo's virtual environment installs is outside", async () => {
+  test("a call into a package the repo's virtual environment installs is external", async () => {
     const { db, rows } = await typeBased(USES_INK, environment(".venv", INKWELL));
     expect(call(rows, "app/main.py:draw", "blot")).toMatchObject({ dst: null, call_state: "external", strategy: "type-based" });
     db.close();
@@ -288,7 +288,7 @@ describe("the environment is the repo's own, in its working tree", () => {
     db.close();
   });
 
-  test("the language's stubs in the repo are read: a function a stub declares links to the function that runs", async () => {
+  test("the language's stubs in the repo are read: a function a stub declares resolves to the function that runs", async () => {
     const { db, rows } = await typeBased({
       "fmt/money.py": lines("def cents(x):", "    return x * 100"),
       "fmt/money.pyi": lines("def cents(x: int) -> int: ..."),
@@ -298,7 +298,7 @@ describe("the environment is the repo's own, in its working tree", () => {
     db.close();
   });
 
-  test("with no package folder, the calls inside the repo are still linked", async () => {
+  test("with no package folder, the calls inside the repo are still resolved", async () => {
     const { db, rows } = await typeBased({ ...USES_INK, "app/local.py": lines("from app.main import draw", "", "", "def run():", "    return draw()") });
     expect(call(rows, "app/local.py:run", "draw")).toMatchObject({ dst: "app/main.py:draw", call_state: "resolved" });
     db.close();
@@ -613,7 +613,7 @@ describe("choosing the environment", () => {
     expect(chooseEnvironment(facts({ tops: [".venv"], tracked: () => false }))).toEqual({ folder: path.join(root, ".venv") });
   });
 
-  test("a Python on the PATH is none only when git tracks its file as found or the file it links to", () => {
+  test("a Python on the PATH is none only when git tracks its file as found or the file it resolves to", () => {
     folder("bin");
     folder("cellar");
     const real = program("python3.12", "exit 0", path.join(root, "cellar"));
@@ -723,7 +723,7 @@ describe("a construction resolves to the class", () => {
 });
 
 describe("a call in unreachable code or under `if TYPE_CHECKING:` is a call like any other", () => {
-  test("pyright's answer there makes the link, as anywhere", async () => {
+  test("pyright's answer there makes the edge, as anywhere", async () => {
     const { db, rows } = await typeBased({
       "gate/check.py": lines(
         "from typing import TYPE_CHECKING",
@@ -746,7 +746,7 @@ describe("a call in unreachable code or under `if TYPE_CHECKING:` is a call like
     });
     // pyright reads `TYPE_CHECKING` as true, so the block is code it checks.
     expect(call(rows, "gate/check.py:guarded", "ping")).toMatchObject({ dst: "gate/check.py:ping", call_state: "resolved", strategy: "type-based" });
-    // After a return: the tool's answer, or unresolved when it gives none; never another link.
+    // After a return: the tool's answer, or unresolved when it gives none; never another edge.
     const unreachable = call(rows, "gate/check.py:after", "ping");
     expect(unreachable.strategy).toBe("type-based");
     expect(["resolved gate/check.py:ping", "unresolved null"]).toContain(`${unreachable.call_state} ${unreachable.dst}`);
@@ -782,7 +782,7 @@ describe("an answer for another call than the one asked is no answer", () => {
 });
 
 describe("the tool's answer stands", () => {
-  test("the declared type, a base class's method, a stub that is a node and an inferred value each link where pyright says", async () => {
+  test("the declared type, a base class's method, a stub that is a node and an inferred value each resolve where pyright says", async () => {
     const { db, rows } = await typeBased({
       "zoo/animals.py": lines(
         "class Animal:",

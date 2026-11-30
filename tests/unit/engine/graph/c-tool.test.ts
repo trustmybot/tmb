@@ -230,7 +230,7 @@ const HARVEST = "orchard/grove.c:harvest";
 const SURVEY = "yard/survey.cc:survey";
 
 describe.skipIf(!HAS_CLANGD)("type-based resolution for C and C++", () => {
-  test("a call links to the definition clangd names, in another file; a call into the system's headers is outside", async () => {
+  test("a call resolves to the definition clangd names, in another file; a call into the system's headers is external", async () => {
     database();
     const { db, rows } = await built();
     try {
@@ -253,7 +253,7 @@ describe.skipIf(!HAS_CLANGD)("type-based resolution for C and C++", () => {
     }
   });
 
-  test("inside a macro, clangd says what is a call: a call the macro keeps as code links, one it makes a string is unresolved", async () => {
+  test("inside a macro, clangd says what is a call: a call the macro keeps as code resolves, one it makes a string is unresolved", async () => {
     database();
     const { db, rows } = await built();
     try {
@@ -284,7 +284,7 @@ describe.skipIf(!HAS_CLANGD)("type-based resolution for C and C++", () => {
     }
   });
 
-  test("C++: a call through a base class links to its pure virtual method, a call on the class to its definition in another file, a construction to the class; the standard library is outside", async () => {
+  test("C++: a call through a base class resolves to its pure virtual method, a call on the class to its definition in another file, a construction to the class; the standard library is external", async () => {
     database();
     const { db, rows } = await built();
     try {

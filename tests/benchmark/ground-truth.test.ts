@@ -222,9 +222,9 @@ const USE: [string, string, string | null][] = [
   ["}", "", null],
 ];
 
-// "Kinds of symbol": only a name the whole file can see is file-level data. A name a `let` or
+// "Node labels": only a name the whole file can see is a global variable. A name a `let` or
 // `const` of a loop or a block, or a catch, binds at the top of a file is a local, which is no
-// node; a `var` there is seen by the whole file, so it is file-level data (trustmybot/tmb#341); a
+// node; a `var` there is seen by the whole file, so it is a global variable (trustmybot/tmb#341); a
 // function written as a value is a node wherever it is bound. Each callee, and whether the compiler's declaration
 // of it is a node of the graph.
 const TOP = [
@@ -289,7 +289,7 @@ describe("the TypeScript compiler as the ground truth for edge recall", () => {
   });
 });
 
-describe("the ground truth's nodes follow the Local row of Kinds of symbol", () => {
+describe("the ground truth's nodes follow the Local row of Node labels", () => {
   test("a name bound by a loop, a block or a catch at the top of a file is a local, and no node", () => {
     const program = compilerProgram(repo, resolveCommit(repo, "HEAD")!);
     const got: Record<string, boolean> = {};
@@ -301,7 +301,7 @@ describe("the ground truth's nodes follow the Local row of Kinds of symbol", () 
   });
 });
 
-// "Kinds of symbol": a type is a named shape that holds members; its cases name a class and an
+// "Node labels": a type is a named shape that holds members; its cases name a class and an
 // interface, and a namespace as a type (Edge case 2). Each line is numbered; the want is written by
 // hand from those rules.
 const TYPES = [
@@ -333,7 +333,7 @@ const TYPES = [
 ].join("\n");
 
 describe("the TypeScript compiler as the ground truth for type recall", () => {
-  test("each type of Kinds of symbol and its cases, by its lines and construct; a shape with no name or no members is none", () => {
+  test("each type of Node labels and its cases, by its lines and construct; a shape with no name or no members is none", () => {
     const rows: [string, TypeConstruct][] = [
       ["1-3", TYPE_CONSTRUCTS.classDeclaration],
       ["2-2", TYPE_CONSTRUCTS.classExpression],

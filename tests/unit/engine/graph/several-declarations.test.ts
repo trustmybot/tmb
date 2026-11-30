@@ -1,5 +1,5 @@
-// A call that can go to more than one declaration (trustmybot/tmb#344, CODE_GRAPH.md "Two ways to
-// make links"): it links to each one that is a node, and is linked when at least one is. This holds
+// A call that can go to more than one declaration (trustmybot/tmb#344, CODE_GRAPH.md "Name-based and type-based
+// resolution"): it resolves to each one that is a node, and is resolved when at least one is. This holds
 // only where the language's rule proves each one:
 // - a member of a union or an intersection type is each member type's own member, so a call of it
 //   can go to each (the compiler gives one symbol per member type);
@@ -8,8 +8,8 @@
 //   namespace) is one name: a call of it goes to the declaration that runs, the class or the function;
 //   when none runs, as a method of an interface declared twice, to each declaration (trustmybot/tmb#373).
 // Several declarations that merely share a name, such as a function declared twice in one scope,
-// stay unlinked: only one of them runs, and which is not proven here.
-// Name-based resolution (name-based resolution) have no type for a value of a union, so they leave those calls unlinked,
+// stay unresolved: only one of them runs, and which is not proven here.
+// Name-based resolution (name-based resolution) have no type for a value of a union, so they leave those calls unresolved,
 // and they take an interface declared twice for two types of one name, so its method too.
 // Each expectation is read off the rule, not off the graph's output.
 import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -153,12 +153,12 @@ function rows(db: Database, layer: string): Row[] {
     .all(layer) as Row[];
 }
 
-/** The one call of `name` that `src` makes: its state, and every node it links, sorted. */
+/** The one call of `name` that `src` makes: its state, and every node it resolves to, sorted. */
 function callOf(all: Row[], src: string, name: string): { state: string | null; links: string[] } {
   const mine = all.filter((r) => r.src === src && r.name === name);
   const positions = new Set(mine.map((r) => r.pos));
   if (positions.size !== 1) throw new Error(`${positions.size} calls of ${name} in ${src}`);
-  // A call is in exactly one state, however many links it has.
+  // A call is in exactly one state, however many resolves it has.
   const states = mine.filter((r) => r.state !== null);
   if (states.length !== 1) throw new Error(`the call of ${name} in ${src} has ${states.length} states`);
   return { state: states[0]!.state, links: mine.flatMap((r) => (r.dst === null ? [] : [r.dst])).sort() };
@@ -172,33 +172,33 @@ async function build(strategy: "name-based" | "type-based") {
 }
 
 describe("type-based resolution: a call that can go to more than one declaration", () => {
-  test("a call on a value of a union of two classes of the repo links to each class's method", async () => {
+  test("a call on a value of a union of two classes of the repo resolves to each class's method", async () => {
     const { db, all } = await build("type-based");
     expect(callOf(all, "src/use.ts:areaOf", "area")).toEqual({ state: "resolved", links: ["src/shapes.ts:Circle.area", "src/shapes.ts:Square.area"] });
     expect(all.filter((r) => r.src === "src/use.ts:areaOf" && r.name === "area").every((r) => r.strategy === "type-based")).toBe(true);
     db.close();
   });
 
-  test("a call on a value of an intersection links to each member type's method", async () => {
+  test("a call on a value of an intersection resolves to each member type's method", async () => {
     const { db, all } = await build("type-based");
     expect(callOf(all, "src/use.ts:both", "area")).toEqual({ state: "resolved", links: ["src/shapes.ts:Circle.area", "src/shapes.ts:Square.area"] });
     db.close();
   });
 
-  test("an overload set is its one definition; on a union it links to each class's", async () => {
+  test("an overload set is its one definition; on a union it resolves to each class's", async () => {
     const { db, all } = await build("type-based");
     expect(callOf(all, "src/use.ts:growCircle", "scale")).toEqual({ state: "resolved", links: ["src/shapes.ts:Circle.scale"] });
     expect(callOf(all, "src/use.ts:grow", "scale")).toEqual({ state: "resolved", links: ["src/shapes.ts:Circle.scale", "src/shapes.ts:Square.scale"] });
     db.close();
   });
 
-  test("a declaration outside the repo is left out; the call links to the node and is linked", async () => {
+  test("a declaration outside the repo is left out; the call resolves to the node", async () => {
     const { db, all } = await build("type-based");
     expect(callOf(all, "src/use.ts:label", "toString")).toEqual({ state: "resolved", links: ["src/shapes.ts:Square.toString"] });
     db.close();
   });
 
-  test("a merged declaration links to the declaration that runs: the class, the function, the class's method", async () => {
+  test("a merged declaration resolves to the declaration that runs: the class, the function, the class's method", async () => {
     const { db, all } = await build("type-based");
     expect(callOf(all, "src/use.ts:make", "Cart")).toEqual({ state: "resolved", links: ["src/cart.ts:Cart"] });
     expect(callOf(all, "src/use.ts:shown", "format")).toEqual({ state: "resolved", links: ["src/cart.ts:format"] });
@@ -207,7 +207,7 @@ describe("type-based resolution: a call that can go to more than one declaration
     db.close();
   });
 
-  test("an interface declared twice is one merged interface: a call of its method links to each declaration of it", async () => {
+  test("an interface declared twice is one merged interface: a call of its method resolves to each declaration of it", async () => {
     const { db, all } = await build("type-based");
     expect(callOf(all, "src/store.ts:fetchOne", "get")).toEqual({ state: "resolved", links: ["src/store.ts:Store.get", "src/store.ts:Store.get"] });
     db.close();
@@ -219,7 +219,7 @@ describe("type-based resolution: a call that can go to more than one declaration
     db.close();
   });
 
-  test("the judge finds every link right, and every call is counted once", async () => {
+  test("the judge finds every edge right, and every call is counted once", async () => {
     const { db, sha } = await build("type-based");
     const texts = commitTexts(project, sha);
     const { edges, calls } = checkLayer(db, compilerProgram(project, sha, texts), texts, "g");
@@ -232,7 +232,7 @@ describe("type-based resolution: a call that can go to more than one declaration
 });
 
 describe("name-based resolution: name-based resolution have no type for a value of a union", () => {
-  test("the calls on a union are not linked, and the twice-declared function is not linked", async () => {
+  test("the calls on a union are unresolved, and the twice-declared function is unresolved", async () => {
     const { db, all } = await build("name-based");
     expect(callOf(all, "src/use.ts:areaOf", "area").links).toEqual([]);
     expect(callOf(all, "src/use.ts:grow", "scale").links).toEqual([]);

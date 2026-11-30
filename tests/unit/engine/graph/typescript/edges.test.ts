@@ -142,7 +142,7 @@ describe("the graph's edges agree with the compiler on a fixture", () => {
     // A name the line does not hold is not judged.
     expect(judge({ ...method, name: "nothing" }, lookup).verdict).toBe("no ground truth");
     // A use that is no call, `renderA` passed as a value, is judged at its position, where its name
-    // is written: `renderB` beside it on the line does not make a link to b.ts right.
+    // is written: `renderB` beside it on the line does not make a resolve to b.ts right.
     const value: GraphEdge = { src: "use.ts", line: 8, pos: use.indexOf("renderA, renderB]"), name: "render", dst: "a.ts", start: 1, end: 3, kind: "calls" };
     expect(judge(value, lookup).verdict).toBe("right");
     expect(judge({ ...value, dst: "b.ts" }, lookup).verdict).toBe("wrong");
@@ -158,8 +158,8 @@ describe("the graph's edges agree with the compiler on a fixture", () => {
 });
 
 // "Name-based and type-based resolution": a call is identified by its position in the file, where the name it
-// calls is written, so two calls of one name on one line each get their own answer. Links right
-// judges a call's link by the compiler's answer for that call alone.
+// calls is written, so two calls of one name on one line each get their own answer. Edges right
+// judges a call's edge by the compiler's answer for that call alone.
 describe("an edge is judged right by its call's position", () => {
   const SAME_LINE: Record<string, string> = {
     "store.ts": "export class Store {\n  get() {\n    return 1;\n  }\n}\n",
@@ -187,7 +187,7 @@ describe("an edge is judged right by its call's position", () => {
     const lookup = compilerLookup(repo.dir, repo.commit);
     expect(judge(toStore(posA), lookup).verdict).toBe("right");
     expect(judge(toCache(posB), lookup).verdict).toBe("right");
-    // The other call's declaration, on the same line, does not make a link right.
+    // The other call's declaration, on the same line, does not make an edge right.
     expect(judge(toCache(posA), lookup).verdict).toBe("wrong");
     expect(judge(toStore(posB), lookup).verdict).toBe("wrong");
   });
@@ -203,9 +203,9 @@ describe("an edge is judged right by its call's position", () => {
 });
 
 // "A function with a declaration and a definition is one node" (trustmybot/tmb#367): a method with
-// only a declaration is a node, and a call through its type links to it. Type-based resolution asks the compiler.
-// Name-based resolution links only on its proof: a class's name written as the type, or the object itself; an
-// interface's name written as the type proves no class, so name-based resolution leaves that call unlinked.
+// only a declaration is a node, and a call through its type resolves to it. Type-based resolution asks the compiler.
+// Name-based resolution resolves only on its proof: a class's name written as the type, or the object itself; an
+// interface's name written as the type proves no class, so name-based resolution leaves that call unresolved.
 describe("a call through a method with only a declaration", () => {
   const BODILESS: Record<string, string> = {
     "vault.ts": [
@@ -307,7 +307,7 @@ describe("a call to a method an alias lists, or a class and an interface of one 
   });
 });
 
-// "The three states of a call" (trustmybot/tmb#426): an import type, `import("m").T` or
+// "The three states of a call site" (trustmybot/tmb#426): an import type, `import("m").T` or
 // `typeof import("m")` written where a type stands, names a module's types and runs nothing (the
 // TypeScript handbook's import types), so it is no call, in a function's body as anywhere. A
 // dynamic `import("m")` written as an expression runs, so it stays a call.
@@ -337,7 +337,7 @@ describe("an import type in a function is no call, and a dynamic import is one",
     ].join("\n"),
   };
   // Written by hand from the rule: dock() makes `parseInt()`, `moor()` and `import("node:path")`;
-  // anchor() makes `moor()`; nothing else in the file runs. `moor()` is linked twice, `parseInt` is
+  // anchor() makes `moor()`; nothing else in the file runs. `moor()` is resolved twice, `parseInt` is
   // the default library's, outside, and the dynamic import, of no installed package, is unresolved.
   // No call holds a module the compiler cannot find, so type-based resolution's answer for each is no answer on an
   // error ("Type-based resolution per language").
@@ -390,7 +390,7 @@ describe("a call through parentheses or with an import type argument resolves as
       "",
     ].join("\n"),
   };
-  // Written by hand: lines 3 to 7 each call `use` or `open` once, and each links into tools.ts.
+  // Written by hand: lines 3 to 7 each call `use` or `open` once, and each resolves into tools.ts.
   const EXPECTED = ["3 use tools.ts:1", "4 open tools.ts:5", "5 use tools.ts:1", "6 use tools.ts:1", "7 open tools.ts:5"];
   let repo: { dir: string; commit: string };
   beforeAll(() => {
@@ -425,7 +425,7 @@ function report(repo: string, r: EdgeReport, c?: CallReport): void {
   }
 }
 
-// The call states of trustmybot/tmb#252: each function's linked, outside and unresolved calls add
+// The call states of trustmybot/tmb#252: each function's resolved, outside and unresolved calls add
 // up to the calls the compiler finds written in it, and no call put outside the repo is one the
 // compiler finds declared in it.
 function expectCallsAccounted(c: CallReport): void {

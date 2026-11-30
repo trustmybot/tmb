@@ -260,7 +260,7 @@ async function built(links: "type-based" | "name-based" = "type-based"): Promise
 const GATHER = "src/orchard.rs:gather";
 
 describe.skipIf(!HAS_RUST_ANALYZER)("type-based resolution for Rust", () => {
-  test("a call links to the definition rust-analyzer names: in another file, in another crate of the package, a method through a value, through a trait object, and a function of a module by its path", async () => {
+  test("a call resolves to the definition rust-analyzer names: in another file, in another crate of the package, a method through a value, through a trait object, and a function of a module by its path", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
@@ -272,7 +272,7 @@ describe.skipIf(!HAS_RUST_ANALYZER)("type-based resolution for Rust", () => {
       expect(call(rows, GATHER, "deep")).toMatchObject({ dst: "src/orchard.rs:inner.deep", call_state: "resolved" });
       expect(call(rows, "src/crates.rs:stack", "slat")).toMatchObject({ dst: "src/crates.rs:slat", call_state: "resolved" });
       // A raw identifier, `r#yield`, is the name `yield` (The Rust Reference, "Identifiers"): both
-      // calls link to the function it names, by its bare name and by its path.
+      // calls resolve to the function it names, by its bare name and by its path.
       const lift = rows.filter((r) => r.src === "src/crates.rs:lift");
       expect(lift).toHaveLength(2);
       const target = db.query("SELECT path || ':' || qualified_name AS dst FROM symbols WHERE layer = 'b' AND path = 'src/crates.rs' AND start_line = 13").get() as { dst: string };
@@ -282,7 +282,7 @@ describe.skipIf(!HAS_RUST_ANALYZER)("type-based resolution for Rust", () => {
     }
   });
 
-  test("a tuple struct's constructor and an enum's variant link to their type; the standard library is outside", async () => {
+  test("a tuple struct's constructor and an enum's variant resolve to their type; the standard library is external", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
@@ -324,7 +324,7 @@ describe.skipIf(!HAS_RUST_ANALYZER)("type-based resolution for Rust", () => {
     expect(fetched).toEqual([]);
   });
 
-  test("the same files read by name-based resolution leave a call through a path unresolved, and link one in a file `cfg` leaves out", async () => {
+  test("the same files read by name-based resolution leave a call through a path unresolved, and resolve one in a file `cfg` leaves out", async () => {
     const { db } = await built("name-based");
     try {
       const rows = calls(db, "b");
@@ -352,7 +352,7 @@ const onLine = (rows: CallRow[], line: number): string[] =>
 // name is a function or a method. A tuple struct or a variant is written the same way in a pattern
 // (`matches!(x, Some(_))`), so the tool's answer does not make it a call.
 describe.skipIf(!HAS_RUST_ANALYZER)("type-based resolution for Rust: a call in a macro's input", () => {
-  test("a function or a method written as a call in a macro's input is a call, linked or outside as the tool answers, in the function the macro is written in", async () => {
+  test("a function or a method written as a call in a macro's input is a call, resolved or external as the tool answers, in the function the macro is written in", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
@@ -402,7 +402,7 @@ describe.skipIf(!HAS_RUST_ANALYZER)("type-based resolution for Rust: a call in a
     }
   });
 
-  // CODE_GRAPH.md, Benchmark: calls accounted for, "linked plus outside plus unresolved equals the
+  // CODE_GRAPH.md, Benchmark: calls accounted for, "resolved plus external plus unresolved equals the
   // calls the compiler finds", counts the calls in a macro's input the tool answers as calls.
   test("the benchmark's reference counts the calls in a macro's input the tool answers as calls, in their functions, and type-based resolution has each one", async () => {
     const { db } = await built();
@@ -442,9 +442,9 @@ describe.skipIf(!HAS_RUST_ANALYZER)("type-based resolution for Rust: a call in a
 
 // CODE_GRAPH.md, "Inside a macro, the tool says what is a call", edge cases 1 and 2: the built-in
 // rules have no tool to ask, so each name in a macro's input followed by a group in parentheses is
-// a call that is unresolved, with no link, in the callable around the macro. A tuple struct or a
+// a call that is unresolved, with no edge, in the callable around the macro. A tuple struct or a
 // variant written so is one more such call. `default` is a name; `named!(tare)` writes no call.
-test("name-based resolution keep each name written as a call in a macro's input as a call that is unresolved, with no link", async () => {
+test("name-based resolution keep each name written as a call in a macro's input as a call that is unresolved, with no edge", async () => {
   const { db } = await built("name-based");
   try {
     const rows = calls(db, "b");

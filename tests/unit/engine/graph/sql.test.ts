@@ -1,8 +1,8 @@
 // SQL by parsing (trustmybot/tmb#339, CODE_GRAPH.md "Data sources"): the tables a statement reads
 // or writes come from an SQL parser, in a .sql file and in a string in code. A data source is one
 // node of the repo, its kind and its name, in no file; whatever a statement names as a table is one
-// by its last name part; a name the code does not state links to the store alone, with no name; a
-// statement of an .sql file the parser cannot read gives no link and is counted.
+// by its last name part; a name the code does not state resolves to the store alone, with no name; a
+// statement of an .sql file the parser cannot read gives no edge and is counted.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,7 +28,7 @@ const FILES: Record<string, string> = {
   ].join("\n"),
   // A view is a table node; its query reads.
   "db/views.sql": "CREATE VIEW heavy_crates AS\n  SELECT id FROM crates WHERE size > 9;\n",
-  // A foreign key is no link.
+  // A foreign key is no edge.
   "db/pallets.sql":
     "CREATE TABLE pallets (\n  id INTEGER PRIMARY KEY,\n  crate_id INTEGER REFERENCES crates (id),\n  FOREIGN KEY (crate_id) REFERENCES crates (id)\n);\n",
   // COPY writes or reads its table; the address is not read.
@@ -44,7 +44,7 @@ const FILES: Record<string, string> = {
   ].join("\n"),
   // An FTS virtual table is a table node.
   "db/search.sql": "CREATE VIRTUAL TABLE crate_text USING fts5(label);\n",
-  // Statements the parser cannot read: no link, and each is counted.
+  // Statements the parser cannot read: no edge, and each is counted.
   "db/legacy.sql": [
     "CREATE TRIGGER IF NOT EXISTS crate_gone AFTER DELETE ON crates",
     "BEGIN",
@@ -58,7 +58,7 @@ const FILES: Record<string, string> = {
   // A table's name is its last part: one node for both.
   "src/archive.py": 'def move_out(cur):\n    cur.execute("INSERT INTO cold.shelves (id) VALUES (?)", (1,))\n',
   "src/shelves.ts": 'declare const db: { query(s: string): unknown };\nexport function countShelves() {\n  return db.query("SELECT count(*) FROM shelves");\n}\n',
-  // A name held in a variable links to the store alone.
+  // A name held in a variable resolves to the store alone.
   "src/purge.ts": "declare const db: { run(s: string): unknown };\nexport function purge(table: string) {\n  return db.run(`DELETE FROM ${table} WHERE stale = 1`);\n}\n",
   "src/peek.py": 'def peek(cur, name):\n    cur.execute(f"select * from {name}")\n',
   // Any letter case; a value joined on is a placeholder.
@@ -90,7 +90,7 @@ const FILES: Record<string, string> = {
   "src/count.py": 'def count_rows(cur, sql, n):\n    cur.execute(f"select count(*) from (select * from ({sql}) limit {n})")\n',
   // A shell script's strings are read the same way.
   "scripts/seed.sh": '#!/bin/bash\nseed() {\n  sqlite3 dock.db "insert into crate_moves (crate_id) values (1)"\n}\n',
-  // Dialects that parse a statement and disagree on its tables give no link.
+  // Dialects that parse a statement and disagree on its tables give no edge.
   "src/vault.ts": 'declare const db: { query(s: string): unknown };\nexport function vaultBoxes() {\n  return db.query("SELECT * FROM `vault.boxes`");\n}\n',
 };
 
@@ -118,7 +118,7 @@ beforeAll(async () => {
   stats = await indexProject(project, store, { rebuild: false });
   const view = await openView(project, store);
   try {
-    // Every link that ends at, or is meant for, something the code reads or writes data in.
+    // every edge that ends at, or is meant for, something the code reads or writes data in.
     const rows = view.db
       .query(
         `SELECT s.qualified_name AS src, e.kind AS kind, e.dst_name AS name, d.kind AS dkind, d.signature AS dsig, d.qualified_name AS dname
@@ -185,13 +185,13 @@ describe("a statement's tables, from the parser", () => {
     expect(nodes.filter((n) => n.startsWith("data_source:") && !n.endsWith(" @ in -"))).toEqual([]);
   });
 
-  test("a table name held in a variable links to the store alone, which has no name", () => {
+  test("a table name held in a variable resolves to the store alone, which has no name", () => {
     expect(linksFrom("purge")).toEqual(["purge writes_data data_source:database:"]);
     expect(linksFrom("peek")).toEqual(["peek reads_data data_source:database:"]);
     expect(nodeNames().filter((n) => n.startsWith("data_source:database:"))).toEqual(["data_source:database:"]);
   });
 
-  test("a foreign key is no link", () => {
+  test("a foreign key is no edge", () => {
     expect(linksFrom("db/pallets.sql")).toEqual([`db/pallets.sql writes_data ${TABLE}pallets`]);
   });
 
@@ -200,7 +200,7 @@ describe("a statement's tables, from the parser", () => {
     expect(nodes.some((n) => n.includes("dock-intake"))).toBe(false);
   });
 
-  test("a trigger is a function node in its file, on its table, and its body's links start at it", () => {
+  test("a trigger is a function node in its file, on its table, and its body's edges start at it", () => {
     expect(triggers).toContain("function:crate_moved @db/triggers.sql in db/triggers.sql");
     expect(linksFrom("crate_moved")).toEqual([
       `crate_moved triggers_on ${TABLE}crates`,
@@ -277,14 +277,14 @@ describe("SQL in a string", () => {
     expect(linksFrom("count_rows")).toEqual(["count_rows reads_data data_source:database:"]);
   });
 
-  test("dialects that parse the statement and name different tables give no link", () => {
+  test("dialects that parse the statement and name different tables give no edge", () => {
     expect(linksFrom("vaultBoxes")).toEqual([]);
     expect(nodeNames().some((n) => n.includes("boxes"))).toBe(false);
   });
 });
 
 describe("what the parser cannot read", () => {
-  test("a statement of an .sql file gives no link and is counted; a string is not", () => {
+  test("a statement of an .sql file gives no edge and is counted; a string is not", () => {
     expect(linksFrom("db/legacy.sql")).toEqual([]);
     expect(nodeNames().some((n) => /crate_gone|crate_notes|ledger_lines/.test(n))).toBe(false);
     expect(stats.notRead.statements).toBe(2);

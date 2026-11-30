@@ -58,7 +58,7 @@ function nodes(db: Database, layer: string, file: string): Node[] {
 
 type CallRow = { name: string; line: number; dst: string | null; dst_start: number | null; state: string };
 
-/** The calls `src` makes, with where each links. */
+/** The calls `src` makes, with where each resolves. */
 function callsOf(db: Database, layer: string, src: string): CallRow[] {
   return db
     .query(
@@ -130,7 +130,7 @@ for (const [title, strategy, layer] of STRATEGIES) {
       db.close();
     });
 
-    test("a call links to the definition that runs: across files, in its file, and on the object itself", async () => {
+    test("a call resolves to the definition that runs: across files, in its file, and on the object itself", async () => {
       const db = await built(FILES, strategy, layer);
       expect(callsOf(db, layer, "paint/easel.py:sketch")).toEqual([{ name: "tint", line: 5, dst: "paint/stencil.py:tint", dst_start: 10, state: "resolved" }]);
       expect(callsOf(db, layer, "paint/stencil.py:Palette.swatch")).toEqual([
@@ -141,8 +141,8 @@ for (const [title, strategy, layer] of STRATEGIES) {
     });
 
     // Stubs with no definition after them, as in a `Protocol`, are one node together: a method
-    // with only a declaration, held by its class. A call the rules prove reaches it links to it.
-    test("stubs with no definition after them are one node together, held by its class, and a call links to it", async () => {
+    // with only a declaration, held by its class. A call the rules prove reaches it resolves to it.
+    test("stubs with no definition after them are one node together, held by its class, and a call resolves to it", async () => {
       const db = await built(
         {
           "loom/__init__.py": "",

@@ -9,12 +9,12 @@
 //                                                "fields": ["start-end", ...]}
 //                                         or {"error": "why javac's parser cannot read it"}}}
 //
-// A function, by the Java Language Specification (Java SE 21) and CODE_GRAPH.md's "Kinds of symbol":
+// A function, by the Java Language Specification (Java SE 21) and CODE_GRAPH.md's "Node labels":
 // a method (JLS 8.4, 9.4), an annotation interface element (9.6.1), a constructor (8.8), a compact
 // constructor (8.10.4), each a MethodTree, wherever it is written; and a lambda expression (15.27).
 // Its lines run from its first modifier or annotation to its last line.
 //
-// A call (CODE_GRAPH.md, "The three states of a call") is a method invocation (15.12), an explicit
+// A call (CODE_GRAPH.md, "The three states of a call site") is a method invocation (15.12), an explicit
 // constructor invocation `this(…)` or `super(…)` (8.8.7.1), which the parser writes as one, and a
 // class instance creation (15.9), each written in the file at the name it calls. An enum constant
 // is no creation written in the file (8.9.1). It belongs to the innermost method, constructor or

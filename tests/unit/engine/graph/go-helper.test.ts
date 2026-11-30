@@ -216,7 +216,7 @@ describe.skipIf(!HAS_GO)("Go's helper is built once", () => {
       expect(note).toContain("tmb-test: the compiler broke");
       expect(note).toContain(NAME_BASED_FALLBACK);
       const rows = calls(db, "b");
-      // Name-based resolution link a name the same file declares, and leave one in another file unresolved.
+      // Name-based resolution resolve a name the same file declares, and leave one in another file unresolved.
       expect(call(rows, "shuttle/shuttle.go:Weave", "thread")).toMatchObject({ dst: "shuttle/shuttle.go:thread", call_state: "resolved", strategy: "name-based" });
       expect(call(rows, "shuttle/shuttle.go:Weave", "knot")).toMatchObject({ dst: null, call_state: "unresolved" });
     } finally {

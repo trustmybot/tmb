@@ -11,13 +11,13 @@ document:
    "functions": {path: ["start-end", …]},           each function in a file of the repo
    "calls": [{"file", "line", "col", "name", "owner", "construction", "targets": [{"file", "start", "end"}]}]}
 
-A function, by CODE_GRAPH.md's "Kinds of symbol" and C11 6.9.1, C++ [dcl.fct.def.general] and
+A function, by CODE_GRAPH.md's "Node labels" and C11 6.9.1, C++ [dcl.fct.def.general] and
 [expr.prim.lambda]: a function, a method, a constructor, a destructor, a conversion and a function
 template that is defined, a deleted or defaulted one included ([dcl.fct.def.delete],
 [dcl.fct.def.default]); a pure virtual method, which is a node though it has no body; and a lambda.
 Its lines are its extent, from its first token, a template's `template` included, to its last.
 
-A call (CODE_GRAPH.md, "The three states of a call") is a call expression whose callee's name is
+A call (CODE_GRAPH.md, "The three states of a call site") is a call expression whose callee's name is
 written where the compiler puts it, and a `new T(…)`, at the name of T. An implicit construction,
 conversion or operator is no call written in the file, nor is a cast, nor a call with neither a
 name nor a declaration, as `(*f)(x)` or one a macro's body makes. `line` and `col` are where the
@@ -196,7 +196,7 @@ def main():
 
         # `bound` is the line a file-level variable's declaration starts on, while the walk is in
         # its value: a lambda that is that value is paired with the declaration, the graph's
-        # function of that name, and starts where it starts (CODE_GRAPH.md, "Kinds of symbol: cases").
+        # function of that name, and starts where it starts (CODE_GRAPH.md, "Node labels: cases").
         def visit(cursor, owner, bound=None):
             for c in cursor.get_children():
                 f = c.location.file

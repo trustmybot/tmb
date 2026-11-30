@@ -33,15 +33,15 @@ server counts them; the names the call may be recorded by, its own and, for a na
 new name binds, the name it imports; and how the callee is written (SHAPES). A call whose callee is
 no name, such as `f()()` or `h[k]()`, is no site: no name is written for it.
 
-A declaration is a name that declares a node of the graph, by "Kinds of symbol" in CODE_GRAPH.md,
+A declaration is a name that declares a node of the graph, by "Node labels" in CODE_GRAPH.md,
 where the name is written: every `def`, `async def` and `class`; every name bound outside every
-function and class (file-level data, each name an unpacking binds included); and a name bound by an
+function and class (a global variable, each name an unpacking binds included); and a name bound by an
 assignment whose value is a `lambda`, a function written as a name's value. Its kind is "class",
 "function" or "data". An `@overload` stub is no node: its line is the line of the `def` that runs,
 the last `def` of its name in its scope, or for stubs no `def` follows, its own, since they are one
 node together. Any other name, a parameter, a local or an import, declares no node.
 
-Each file also gives its classes' fields (trustmybot/tmb#312), by "Kinds of symbol: cases" in
+Each file also gives its classes' fields (trustmybot/tmb#312), by "Node labels: cases" in
 CODE_GRAPH.md:
 
     "fields": ["start-end", ...]
@@ -347,7 +347,7 @@ def measure(tree, places):
                 yield n
 
     def declare_bindings(node, file_level):
-        """The names an assignment, a loop, a `with` or `:=` binds: file-level data at file level,
+        """The names an assignment, a loop, a `with` or `:=` binds: a global variable at file level,
         and anywhere a name whose value is a `lambda`."""
         if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]

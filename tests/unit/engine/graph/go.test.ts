@@ -1,6 +1,6 @@
 // Go in the code graph (trustmybot/tmb#352), read by its tree-sitter grammar: the nodes the page's
-// "Node labels" gives Go, the place and owner of each call ("The three states of a call", "Two
-// ways to make links"), and the links and states name-based resolution's built-in rules prove ("Edges on proof").
+// "Node labels" gives Go, the place and owner of each call ("The three states of a call site", "Name-based and type-based
+// resolution"), and the edges and states name-based resolution's built-in rules prove ("Edges on proof").
 // Each expectation is read off the page and the Go spec (https://go.dev/ref/spec), call by call,
 // not off the graph's output. The fixtures are small programs of their own.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -317,7 +317,7 @@ describe("calls", () => {
 });
 
 describe("name-based resolution", () => {
-  test("a bare call of a function or global variable declared in the same file links to it", async () => {
+  test("a bare call of a function or global variable declared in the same file resolves to it", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
@@ -333,7 +333,7 @@ describe("name-based resolution", () => {
     }
   });
 
-  test("a closure held in a local, a parameter and a type parameter are bound inside the function: never linked, never outside", async () => {
+  test("a closure held in a local, a parameter and a type parameter are bound inside the function: never resolved, never external", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
@@ -346,7 +346,7 @@ describe("name-based resolution", () => {
     }
   });
 
-  test("a predeclared function or type is outside, unless a file of the repo declares the name", async () => {
+  test("a predeclared function or type is external, unless a file of the repo declares the name", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
@@ -360,7 +360,7 @@ describe("name-based resolution", () => {
     }
   });
 
-  test("a name declared in another file is never linked by its name alone, nor a call on a package or a value", async () => {
+  test("a name declared in another file is never resolved by its name alone, nor a call on a package or a value", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");

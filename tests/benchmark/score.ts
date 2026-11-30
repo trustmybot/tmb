@@ -29,7 +29,7 @@ export const ENFORCED: readonly ScoreName[] = SCORE_NAMES.filter((name) => name 
 export type Causes = Record<string, number>;
 
 /**
- * The kinds of symbol a language's measure may not score yet (CODE_GRAPH.md, Benchmark: files and
+ * The node labels a language's measure may not score yet (CODE_GRAPH.md, Benchmark: files and
  * types join language by language). A strategy whose measure does not build a kind has no score for it,
  * never a zero: the score is absent, and read as not scored ({@link scoreOf}).
  */
