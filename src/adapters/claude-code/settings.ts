@@ -2,8 +2,7 @@
 // its hooks and enables its tool server from the project's .mcp.json.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { ignoreInGit } from "../common/git.ts";
-import { deleteFile, isObject, type JsonObject, readJsonObject, writeJsonObject } from "../common/json-file.ts";
+import { deleteFile, ignoreInGit, isObject, type JsonObject, readJsonObject, writeJsonObject } from "../common/index.ts";
 import { ENABLED_SERVERS_KEY, FILES, SERVER_KEY } from "./host.ts";
 
 /** tmb's own tools a worker names its task with, as Claude Code names them; the first call tells tmb the worker's folder. */

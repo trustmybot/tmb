@@ -164,6 +164,112 @@
       }
     },
     {
+      "name": "adapters-folder-through-its-door",
+      "comment": "One door: a file in one adapters folder, at any depth such as claude-code/ or claude-code/migrate-plugin/, imports another adapters folder only through that folder's index.ts. Files in one folder import each other directly, and a subfolder may import its top folder's plain files, such as migrate-plugin/ -> claude-code/host.ts.",
+      "severity": "error",
+      "from": {
+        "path": "^src/adapters/(([^/]+)/?.*)/[^/]+\\.ts$"
+      },
+      "to": {
+        "path": "^src/adapters/[^/]+/",
+        "pathNot": [
+          "^src/adapters/$1/[^/]+\\.ts$",
+          "^src/adapters/$2/[^/]+\\.ts$",
+          "^src/adapters/.+/index\\.ts$"
+        ]
+      }
+    },
+    {
+      "name": "adapters-entry-through-the-doors",
+      "comment": "One door: the adapters' entry, src/adapters/index.ts, imports an adapters folder only through that folder's index.ts.",
+      "severity": "error",
+      "from": {
+        "path": "^src/adapters/index\\.ts$"
+      },
+      "to": {
+        "path": "^src/adapters/[^/]+/",
+        "pathNot": "^src/adapters/[^/]+/index\\.ts$"
+      }
+    },
+    {
+      "name": "adapters-one-way-claude-code",
+      "comment": "One way: index.ts -> claude-code -> common -> host-adapter.ts, registry.ts. claude-code imports nothing above it: not the adapters' entry, src/adapters/index.ts.",
+      "severity": "error",
+      "from": {
+        "path": "^src/adapters/claude-code/"
+      },
+      "to": {
+        "path": "^src/adapters/index\\.ts$"
+      }
+    },
+    {
+      "name": "adapters-one-way-common",
+      "comment": "One way: index.ts -> claude-code -> common -> host-adapter.ts, registry.ts. common imports no folder above it, nor the adapters' entry.",
+      "severity": "error",
+      "from": {
+        "path": "^src/adapters/common/"
+      },
+      "to": {
+        "path": "^src/adapters/(index\\.ts$|claude-code/)"
+      }
+    },
+    {
+      "name": "adapters-one-way-host-adapter-registry",
+      "comment": "One way: index.ts -> claude-code -> common -> host-adapter.ts, registry.ts. host-adapter.ts and registry.ts import no adapters folder, nor the adapters' entry.",
+      "severity": "error",
+      "from": {
+        "path": "^src/adapters/(host-adapter|registry)\\.ts$"
+      },
+      "to": {
+        "path": "^src/adapters/(index\\.ts$|[^/]+/)"
+      }
+    },
+    {
+      "name": "syncer-one-way-sync",
+      "comment": "One way: index.ts -> sync.ts -> reader.ts, writer.ts -> fold.ts, github.ts, transport.ts -> types.ts. sync.ts imports nothing above it: not the syncer's entry, src/syncer/index.ts.",
+      "severity": "error",
+      "from": {
+        "path": "^src/syncer/sync\\.ts$"
+      },
+      "to": {
+        "path": "^src/syncer/index\\.ts$"
+      }
+    },
+    {
+      "name": "syncer-one-way-reader-writer",
+      "comment": "One way: index.ts -> sync.ts -> reader.ts, writer.ts -> fold.ts, github.ts, transport.ts -> types.ts. reader.ts and writer.ts import nothing above them.",
+      "severity": "error",
+      "from": {
+        "path": "^src/syncer/(reader|writer)\\.ts$"
+      },
+      "to": {
+        "path": "^src/syncer/(index|sync)\\.ts$"
+      }
+    },
+    {
+      "name": "syncer-one-way-fold-github-transport",
+      "comment": "One way: index.ts -> sync.ts -> reader.ts, writer.ts -> fold.ts, github.ts, transport.ts -> types.ts. fold.ts, github.ts and transport.ts import nothing above them.",
+      "severity": "error",
+      "from": {
+        "path": "^src/syncer/(fold|github|transport)\\.ts$"
+      },
+      "to": {
+        "path": "^src/syncer/(index|sync|reader|writer)\\.ts$"
+      }
+    },
+    {
+      "name": "syncer-one-way-types",
+      "comment": "One way: index.ts -> sync.ts -> reader.ts, writer.ts -> fold.ts, github.ts, transport.ts -> types.ts. types.ts imports no syncer file.",
+      "severity": "error",
+      "from": {
+        "path": "^src/syncer/types\\.ts$"
+      },
+      "to": {
+        "path": "^src/syncer/",
+        "pathNot": "^src/syncer/types\\.ts$"
+      }
+    },
+    {
       "name": "dashboard-folder-through-its-door",
       "comment": "One door: a file in one dashboard server folder imports another server folder only through that folder's index.ts.",
       "severity": "error",
