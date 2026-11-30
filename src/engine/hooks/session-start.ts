@@ -55,6 +55,9 @@ function oneLine(error: unknown): string {
 // time (trustmybot/tmb#281). What the planner does in such a run is in its role.
 export const UNATTENDED_SECTION = "## Unattended run\n\nNo one can answer in this run.";
 
+/** The environment variable whoever starts a run sets to `1` when no one can answer in it. */
+export const UNATTENDED_VARIABLE = "TMB_UNATTENDED";
+
 /**
  * Open feature branches, and those whose pull request is open, with work on them and no review or
  * waiver at their tip, oldest first within each.

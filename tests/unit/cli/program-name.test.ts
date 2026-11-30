@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { withoutCompileLeftovers } from "../../../scripts/compile-leftovers.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -64,7 +65,9 @@ beforeAll(async () => {
   process.chdir(REPO);
   let built: Awaited<ReturnType<typeof Bun.build>>;
   try {
-    built = await Bun.build({ entrypoints: [path.join(REPO, "src", "cli", "index.ts")], compile: { outfile: program }, plugins: [tailwind], throw: false });
+    built = await withoutCompileLeftovers(REPO, () =>
+      Bun.build({ entrypoints: [path.join(REPO, "src", "cli", "index.ts")], compile: { outfile: program }, plugins: [tailwind], throw: false }),
+    );
   } finally {
     process.chdir(cwd);
   }

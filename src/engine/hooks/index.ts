@@ -15,4 +15,5 @@ export {
   sessionStartContext,
   type SessionStartTexts,
   UNATTENDED_SECTION,
+  UNATTENDED_VARIABLE,
 } from "./session-start.ts";

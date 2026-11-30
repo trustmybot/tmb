@@ -1,6 +1,6 @@
 ---
 name: tmb-onboarding
-description: Sets up a project for tmb: applies the base branch, the checks and the shared folders you recommend, and gets the Human's own answers for the review mode and issue sync. Use when the session start says the project's settings are not set, as after tmb init, before any other work, and when the Human asks to change the base branch, the checks, the shared folders, the review mode or issue sync ("use main instead", "run lint on close", "switch to truest"). Not for the project's areas, which come once the code graph is built: that is the tmb-code-graph-knowledge skill.
+description: Sets up a project for tmb - applies the base branch, the checks and the shared folders you recommend, and gets the Human's own answers for the review mode and issue sync. Use when the session start says the project's settings are not set, as after tmb init, before any other work, and when the Human asks to change the base branch, the checks, the shared folders, the review mode or issue sync ("use main instead", "run lint on close", "switch to truest"). Not for the project's areas, which come once the code graph is built - that is the tmb-code-graph-knowledge skill.
 metadata:
   mcp-server: tmb
 ---
@@ -18,6 +18,8 @@ Wait for: the questions for the Human, tmb's `recommended` values for the settin
 
 ### Step 2: Work out your values
 From Step 1 and from the project's CI and scripts: the branch pull requests merge into, and the commands that test, type-check and lint. In a workspace of several repos, each repo has its own.
+
+Read the repo's lint config too. Where its linter lacks rules for magic numbers and repeated literals, such as ESLint's `no-magic-numbers`, `sonarjs/no-duplicate-string` or Ruff's `PLR2004`, recommend turning them on in that linter: the Human decides, and a task changes the config. tmb adds no lint tool of its own, and a repo with no linter gets no recommendation.
 
 ### Step 3: Apply them
 Call MCP tool: `settings_set`

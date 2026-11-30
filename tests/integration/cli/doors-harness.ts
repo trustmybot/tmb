@@ -61,6 +61,8 @@ export const TOOLS = [
   "graph_miss",
   "feedback_draft",
   "feedback_send",
+  "skill_eval",
+  "skill_eval_report",
 ];
 
 export let scratch: string;
@@ -76,6 +78,9 @@ export function openScratch(): void {
     PATH: pathWithFakeClaude(scratch),
   };
   delete env.CLAUDE_PROJECT_DIR;
+  // A handed-over tmb (one running the checks at a task's close) would hand the call to the installed tmb, not the code under test.
+  delete env.TMB_HANDED_OVER;
+  delete env.TMB_INSTALLED_FILE;
 }
 
 export function removeScratch(): void {

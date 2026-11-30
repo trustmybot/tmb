@@ -19,4 +19,5 @@ The pages below are reference for the Human: why and how tmb made its prompt dec
 - [PROMPT_RESEARCH.md](PROMPT_RESEARCH.md) — The research: each rule with its evidence tier and sources, popular advice without support, and the survey of prompt file types.
 - [DETERMINISTIC_LAYER.md](DETERMINISTIC_LAYER.md) — The deterministic layer: the six layers and what each guarantees, the boundary test, the coverage matrix, how to add a check, and the prompt cache zones.
 - [JUDGMENT_LAYER.md](JUDGMENT_LAYER.md) — Why prompts hold judgment and the recipe over tools, with golden excerpts from tmb's prompts and constructed bad ones.
+- [SKILLS_EVAL.md](SKILLS_EVAL.md) — How a skill made in a tmb project is evaluated: the sources tmb-skill-creator follows, what the `skill_eval` tool does for it, the cases, and the hosts covered.
 - [MCP.md](MCP.md) — Why tools and skills are built as a pair: what each gives, where a need goes, what a tool owes a skill, and how to test the pair.

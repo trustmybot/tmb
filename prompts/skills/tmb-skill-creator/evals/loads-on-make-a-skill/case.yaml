@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: loads-on-make-a-skill
+expected_outcome: |
+  The session loads the tmb-skill-creator skill.

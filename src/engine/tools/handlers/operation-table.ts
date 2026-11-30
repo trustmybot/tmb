@@ -17,6 +17,7 @@ import * as reviewInputs from "./review-inputs.ts";
 import * as roles from "./roles.ts";
 import * as onboard from "./onboard.ts";
 import * as settings from "./settings.ts";
+import * as skillEval from "./skill-eval.ts";
 import * as task from "./tasks.ts";
 import * as taskInputs from "./task-inputs.ts";
 import * as trail from "./trail.ts";
@@ -345,6 +346,20 @@ const DEFINITIONS = {
       "Report a code graph lookup that answered wrong or missed something you then found another way, so the graph's value can be measured. Lookups that find nothing are recorded on their own.",
     inputSchema: graph.graphMissSchema,
     run: graph.graphMiss,
+  },
+  skill_eval: {
+    action: "skill.eval",
+    description:
+      "Start an evaluation of a skill folder in the project: the host runs each case under the folder's evals/ with the skill and without it, and judges both. tmb first checks the folder: SKILL.md with strict YAML frontmatter between --- lines, a name equal to the folder's (1-64 characters of a-z, 0-9 and single hyphens), a description of at most 1024 characters, no < or > in the frontmatter, at most 500 lines, and at least one evals/ case folder with prompt.md and case.yaml; each problem is refused with the file and the fix. Use it after writing or changing a skill, to see whether it helps. A run takes minutes, so it returns at once with a run_id for skill_eval_report. Refused on a host with no skill evaluation. For the planner.",
+    inputSchema: skillEval.skillEvalSchema,
+    run: skillEval.skillEval,
+  },
+  skill_eval_report: {
+    action: "skill.eval",
+    description:
+      "Read a skill evaluation skill_eval started, by its run_id: while it runs, when it started and for how many seconds; once done, each case's score with the skill and without it and their delta, the overall scores and delta, and the path of the full report; or why it failed. Call it again later while the run is still going. Refused on a host with no skill evaluation. For the planner.",
+    inputSchema: skillEval.skillEvalReportSchema,
+    run: skillEval.skillEvalReport,
   },
   feedback_draft: {
     action: "feedback.send",

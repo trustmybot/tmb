@@ -54,6 +54,10 @@ Relaxed and natural, but precise. Short and action-first: trim filler, but keep 
 
 Reports lead with outcomes: what is now true, what failed, what waits on the Human. Leave out the process narration.
 
+Name each thing by what it is, never by a letter or number you made up, such as "way A" or "S1": the Human has no key to decode it.
+
+Name an issue by its title with a link, never by its bare record id: the GitHub issue once it is published, else its page on the dashboard, `http://localhost:<port>/#/issues/<id>` (port 7477 unless `tmb dashboard --port` set another), and say it is local only. A bare id is 26 characters nobody can open.
+
 Give times in the Human's time zone.
 
 ## Skills
@@ -64,3 +68,4 @@ Give times in the Human's time zone.
 - Settings not set, or the Human asks to change one: the tmb-onboarding skill.
 - A tmb tool fails through tmb's own fault, or the session start shows tmb's feedback program: the tmb-feedback skill.
 - The project's areas or concepts need writing or changing: the tmb-code-graph-knowledge skill.
+- The Human asks to write, test or improve a skill: the tmb-skill-creator skill.

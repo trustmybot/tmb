@@ -6,6 +6,7 @@ import { type CheckCommandResult, CHECK_TIMEOUT_MS, overallResult, runChecks } f
 import { gitFailure, runGit } from "../../platform/index.ts";
 import { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile, repoDirOf } from "../../workspace/index.ts";
 import { languageOf } from "../../linguist/index.ts";
+import { laneOf } from "../../graph/index.ts";
 import type { Actor, Store, Task } from "../../record/index.ts";
 import type { OperationContext } from "./common.ts";
 import { workElsewhere } from "./adopt.ts";
@@ -37,14 +38,20 @@ export type TaskCloseResult = {
   next?: string;
   /** Files the task's commit touched outside its declared files, from git; the spec stays as the planner wrote it. */
   outsideSpec: string[];
+  /**
+   * Test files that existed at the task's base and lost or changed a line in its commit, when the
+   * commit also changed code: the hint that a test's expected values were edited to fit the code,
+   * for the reviewer to judge against the spec (trustmybot/tmb#306). Empty otherwise.
+   */
+  testsChanged: string[];
   /** The main folder's uncommitted changes that differ from the task's start, each with how to put it back. */
   mainFolder: MainFolderReport;
-  /** What the close says about the two above, one line each; empty when there is nothing to say. */
+  /** What the close says about the findings above, one line each; empty when there is nothing to say. */
   notes: string[];
 };
 
 /** What a close found beyond its checks; it reports both and refuses neither. */
-export type CloseFindings = Pick<TaskCloseResult, "outsideSpec" | "mainFolder" | "notes">;
+export type CloseFindings = Pick<TaskCloseResult, "outsideSpec" | "testsChanged" | "mainFolder" | "notes">;
 
 function gitIn(worktree: string, args: readonly string[]): string {
   const result = runGit(worktree, args);
@@ -115,19 +122,42 @@ function filesOutsideSpec(task: Task, base: string, head: string, repoDir: strin
 }
 
 /**
+ * The test files, by the code graph's test-path convention, that existed at the base and lost or
+ * changed a line by the head, relative to the project; empty unless the same change also touches a
+ * path that is not a test. Lines only added to tests, new test files and binary files are not counted.
+ */
+function existingTestsChanged(task: Task, base: string, head: string, repoDir: string): string[] {
+  const prefix = projectPrefix(repoDir);
+  // With -z and no renames, each record is "added<TAB>deleted<TAB>path"; a binary file shows "-" for both counts.
+  const records = gitIn(task.worktree!, ["diff", "--numstat", "--no-renames", "-z", base, head]).split("\0").filter((record) => record !== "");
+  const changes = records.map((record) => {
+    const [, deleted = "", ...rest] = record.split("\t");
+    const file = rest.join("\t");
+    return { file: prefix === "" ? file : path.posix.relative(prefix, file), deleted };
+  });
+  const isTest = (file: string) => laneOf(file) === "test";
+  if (!changes.some((change) => !isTest(change.file))) return [];
+  return changes.filter((change) => isTest(change.file) && change.deleted !== "-" && Number(change.deleted) > 0).map((change) => change.file);
+}
+
+/**
  * What a close checks beyond the checks, on the task's own commit before any rebase: the files it
- * touched outside its declared ones, and the main folder against the task's start. Neither refuses:
+ * touched outside its declared ones, the existing tests it changed along with code, and the main folder against the task's start. Neither refuses:
  * a task often has good reason to touch one more file, and a clash with another task is found by
  * git when the work is merged (trustmybot/tmb#98).
  */
 export function closeFindings(task: Task, head: string, projectDir: string): CloseFindings {
   const outsideSpec = task.baseCommit === null ? [] : filesOutsideSpec(task, task.baseCommit, head, projectDir);
+  const testsChanged = task.baseCommit === null ? [] : existingTestsChanged(task, task.baseCommit, head, projectDir);
   const mainFolder = mainFolderReport(projectDir, task.mainSnapshot);
   const notes = [
     ...(outsideSpec.length === 0 ? [] : [`The commit changed files outside the task's declared files, for the planner or the reviewer to check: ${outsideSpec.join(", ")}.`]),
+    ...(testsChanged.length === 0
+      ? []
+      : [`The commit changed code and also changed lines its existing tests already had, for the reviewer to judge against the spec: ${testsChanged.join(", ")}.`]),
     ...mainFolderNotes(mainFolder),
   ];
-  return { outsideSpec, mainFolder, notes };
+  return { outsideSpec, testsChanged, mainFolder, notes };
 }
 
 /** Once the close is recorded: lets go of the main folder's copy. The spec stays as the planner wrote it. */

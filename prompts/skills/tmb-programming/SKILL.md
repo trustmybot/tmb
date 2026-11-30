@@ -1,70 +1,96 @@
 ---
 name: tmb-programming
-description: Writes code a stranger can read, change and trust: general rather than fitted to tests, the least complexity the task needs, placed where the project's layout says, with names, comments and tests that explain it. Use whenever you write or change code for a task, from the first edit to the commit, even a one-line fix, and when a test fails in a way that might be the test's fault. Not for docs-only changes: that is the tmb-docs skill.
+description: Writes and unit-tests the code for one task, before, while and after coding, through to its close. Use when a worker starts a code task from its brief, or the spec says "implement", "fix the bug", "add tests", or a test fails and it is unclear whether the code or the test is wrong. Covers reuse found through the code graph, a failing test first for a bug, a unit test per success criterion, checking callers, and fixing a refused close. Do NOT use for planning or scoping a task (use tmb-planning instead) or a docs-only change (use tmb-docs instead).
 metadata:
   mcp-server: tmb
 ---
 
-# Writing the code
+# Writing and testing the code
 
-Code is read far more often than it is written, by people and agents who never saw the spec. Each step below is here because skipping it makes the next reader's work harder or the change wrong.
+Code is read far more often than it is written, by people and agents who never saw the spec. You own the code and its unit tests: the reviewer judges the whole branch later, but nobody writes the tests for you. A refused close of your own task is yours to fix too.
 
 ## Instructions
 
-### Step 1: Read before you write
-Read the code around the change and follow its naming, layout, error handling, test runner and libraries: a change that looks like its neighbours is one a reader already understands. Look for code that already does part of the work, and reuse it before you write a helper.
+### Phase 1: Before you code
+
+#### Step 1: Read the brief
+Call MCP tool: `task_brief`
+Parameters: id (the `task_id=` line at the head of your prompt)
+Wait for: the intent, the files in scope, the success criteria, the checks and the worktree. Each criterion becomes a unit test in Step 5. A criterion no test could prove: report it before you start.
+
+#### Step 2: Find what already does part of the work
 Call MCP tool: `graph_find`
-Parameters: query (what the change needs, in plain words), task_id (from your brief)
-Wait for: the symbols and files that already do it.
+Parameters: query (what the change needs, in plain words), task_id (from Step 1)
+Wait for: the symbols and files that already do it, and the tests that cover them
+Read the code around the change and follow its naming, layout, error handling, test runner and libraries. Reuse what exists before you write a helper; stop looking once one search finds nothing.
 
-### Step 2: Put it where it belongs
-Put new code where the spec says. When the spec is silent, put it in the folder of the functionality it serves, reached through that folder's entry file, with imports that run one way and never back up; a loose file beside unrelated ones tells the reader nothing about what belongs together.
+#### Step 3: Reproduce a defect first
+For a bug fix, write the unit test that shows the bug, then Run `<the project's test command> <that test file>` in the worktree. It must fail for the reason the brief gives; a test that passes does not show the bug, so fix the test before the code.
 
-### Step 3: Solve the general case
-Write a solution that works for every valid input, not only the ones the tests use. Tests verify correctness; they do not define the solution, so never special-case a test's inputs, hard-code its expected output, or edit a test so it passes (Anthropic, prompting best practices).
+### Phase 2: While you code
 
-### Step 4: Build only what the task needs
-The right amount of complexity is the least the task needs: no extra files, layers, options or flexibility the spec did not ask for (Anthropic). Code is too complex when a reader cannot understand it quickly (Google's code review guide).
+#### Step 4: Write the change by these rules
+Before you commit, check the change against each row; a row it breaks is a change to make now.
 
-### Step 5: Make each module deep
-Give a module a small interface that hides a lot behind it, so a caller learns little to use it (Ousterhout, A Philosophy of Software Design). Use a class only for state or for several implementations of one interface; plain functions otherwise. Split a file once it holds more than one responsibility.
+| Rule | Example |
+|---|---|
+| New code goes where the spec says; when it is silent, in the folder of the functionality it serves, reached through its entry file, with imports one way | A refund rule goes in `billing/`, imported through `billing/index`, never imported back by `billing/` from `orders/` |
+| Solve the general case: never special-case a test's inputs, hard-code its expected output, or edit a test so it passes | A threshold compares against the configured value, not against 50 |
+| Build only what the task needs: no extra files, layers or options the spec did not ask for | One function, not a strategy class with one strategy |
+| A module has a small interface that hides a lot; a class only for state or several implementations | `parseOrder(text)` hides the format's quirks |
+| A name says what a thing is; a comment says why, never what the next line does | `freeShippingThreshold`, not `t` with a comment |
+| Check input where it enters the program, and surface an error that says what failed and what to do | "price must be a number, got 'abc'" at the API edge |
 
-### Step 6: Name it and say why
-A name says what a thing is without its comment. A comment says why the code exists or why it takes this path, never what the next line does (Google's code review guide).
+### Phase 3: After you code, before you close
 
-### Step 7: Fail at the boundary
-Check input where it enters the program, and surface an error with what failed and what to do, rather than swallowing it or passing a bad value inward.
+#### Step 5: Write the unit tests
+One unit test or more for each success criterion, beside the tests Step 2 found. Assert what a caller sees, never private details. Cover the edge cases the change creates: the empty input, the boundary value, the error path.
+When an existing test fails, decide which side is wrong before you touch either: a test asserting behaviour the spec changed is stale, so update it in this task; a test asserting behaviour the spec kept means your code is wrong.
 
-### Step 8: Test the behaviour
-Write tests that fail when the behaviour breaks, not tests that mirror the code (Google's code review guide). When an existing test fails, decide which side is wrong before you touch either: a test that asserts behaviour the spec changed is stale, and a stale test is not a product bug.
+#### Step 6: Run the checks
+Run `<each check command from the brief>` in the worktree, one by one, then Run `<the project's test command> <each test file you touched>`.
+A pass exits 0. Fix every failure before you commit. A failure from the environment, not the code (a sandbox refusal), goes in your report as such; never weaken a test to get past it.
 
-### Step 9: Check the callers
-For each thing you changed, after you commit:
+#### Step 7: Commit and check the callers
+Run `git -C <worktree> add -A` then `git -C <worktree> commit -m "<type emoji> <type>: <what changed>"`.
+Then for each symbol or file you changed:
 Call MCP tool: `graph_symbol`
-Parameters: name (the symbol or file), task_id (from your brief)
-Wait for: its callers, importers and tests as your commit leaves them. Make sure each still works, and search the code for the unresolved references it counts, since it links a reference only on proof.
+Parameters: name (the symbol or file), task_id (from Step 1)
+Wait for: its callers, importers and tests as your commit leaves them
+Each caller must still work and be covered by a test. The graph links a reference only on proof, so search the code for the unresolved references it counts.
+
+#### Step 8: Close the task
+Call MCP tool: `task_close`
+Parameters: id (from Step 1)
+Wait for: the checks to pass and the task to fold into the feature branch
+A refusal is yours: read it (see Troubleshooting), fix, commit and close again. Then report what changed, each criterion with the test that proves it, any file the close names outside the spec and why, and what you did not verify.
 
 ## Examples
 
 Example 1: a threshold rule
-User says: "orders over $50 ship free" (the spec); a test checks an order of $60.
+User says: "Orders over $50 ship free" (the spec); the criterion is "an order over $50 has no shipping cost".
 Actions:
-1. `graph_find` "shipping cost" finds the shipping rule.
-2. Change its threshold logic.
-3. `graph_symbol` on it shows the checkout page and the invoice call it.
-Result: a comparison against the configured threshold that holds for $50.01 and $49.99 too, not a branch for $60; the invoice's own test still passes.
+1. `task_brief`, then `graph_find` "shipping cost" finds the shipping rule and its test file.
+2. Change the threshold logic.
+3. Unit tests beside the existing ones: $50.01 ships free, $50.00 and $49.99 do not.
+4. Run the checks, commit, `graph_symbol` on the rule shows the invoice calls it and its test still passes, `task_close`.
+Result: a comparison against the configured threshold, three tests that pin the boundary, and a report that maps the criterion to them.
 
-Example 2: reusing a library
-User says: "add a CSV export to the orders report" (the spec); the project already depends on a CSV library.
-Actions: `graph_find` "csv" shows the library used in the customers report → the export goes in the orders report's folder, through its entry file.
-Result: one function that calls the library, no new export framework, and a test that opens a value holding a comma as one cell.
+Example 2: a bug fix
+User says: "Exporting an order with a comma in its note splits the row" (the spec).
+Actions: a unit test exporting a note "a, b" fails with two cells → the export quotes the field through the CSV library the project already uses → the test passes → checks, commit, callers, close.
+Result: the failing-first test is the proof of the fix; no new export framework.
 
 ## Troubleshooting
 
+Error: `task_close` is refused on a failing check
+Cause: a test, the typecheck or the lint fails on the committed work.
+Solution: the refusal gives each check's command, exit code and output tail; `task_history` with your task id shows every close attempt. Fix the code or the stale test (Step 5), commit, close again. A second failure for the same cause that the spec makes unavoidable: stop and report it.
+
+Error: `git could not rebase the task onto <branch> at <tip>: …`
+Cause: the feature branch changed the same lines since your task started; the rebase is undone.
+Solution: settle the named files in your worktree, keeping both changes' intent, commit, and close again.
+
 Error: a test fails and the code looks right
 Cause: the test may be stale, or the spec may be wrong.
-Solution: leave both as they are and report which side you think is wrong, with the evidence.
-
-Error: a helper you need nearly exists
-Cause: it covers a narrower case.
-Solution: extend it when its callers still work (Step 9); otherwise report it rather than copy it.
+Solution: when the spec changed that behaviour, update the test in this task. When it did not, leave both and report which side you think is wrong, with the evidence.
