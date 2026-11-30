@@ -278,7 +278,6 @@
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
           "^src/engine/workspace/setting-validation\\.ts$",
-          "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
         ]
       },
@@ -300,28 +299,12 @@
           "^src/engine/tools/handlers/",
           "^src/engine/gates/decide\\.ts$",
           "^src/engine/gates/push-gate\\.ts$",
-          "^src/engine/session/start\\.ts$",
-          "^src/engine/tools/server\\.ts$"
+          "^src/engine/session/start\\.ts$"
         ]
       },
       "to": {
         "path": "^src/engine/tools/handlers/",
         "pathNot": "^src/engine/tools/handlers/index\\.ts$"
-      }
-    },
-    {
-      "name": "engine-exception-tools-server",
-      "comment": "Named exception to the tools/handlers door: tools/server.ts -> tools/handlers/common.ts. Why: the server takes the remote issue writer by its type (RemoteIssueWriter); handlers/index.ts now exports it too, so this pair can go through the door in its own later task. Otherwise this file keeps the door rule.",
-      "severity": "error",
-      "from": {
-        "path": "^src/engine/tools/server\\.ts$"
-      },
-      "to": {
-        "path": "^src/engine/tools/handlers/",
-        "pathNot": [
-          "^src/engine/tools/handlers/index\\.ts$",
-          "^src/engine/tools/handlers/common\\.ts$"
-        ]
       }
     },
     {
@@ -419,7 +402,6 @@
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
           "^src/engine/workspace/setting-validation\\.ts$",
-          "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
         ]
       },
@@ -439,7 +421,6 @@
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
           "^src/engine/workspace/setting-validation\\.ts$",
-          "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
         ]
       },
@@ -459,7 +440,6 @@
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
           "^src/engine/workspace/setting-validation\\.ts$",
-          "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
         ]
       },
@@ -479,7 +459,6 @@
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
           "^src/engine/workspace/setting-validation\\.ts$",
-          "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
         ]
       },
@@ -499,7 +478,6 @@
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
           "^src/engine/workspace/setting-validation\\.ts$",
-          "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
         ]
       },
@@ -590,24 +568,6 @@
           "^src/engine/workspace/",
           "^src/engine/(record|graph|feedback|platform|linguist)/index\\.ts$",
           "^src/engine/gates/permissions\\.ts$"
-        ]
-      }
-    },
-    {
-      "name": "engine-exception-tools-handlers-onboard",
-      "comment": "Named exception to the one-door rule: tools/handlers/onboard.ts -> session/onboard-questions.ts; tools/handlers/onboard.ts -> session/onboard-question-ids.ts; tools/handlers/onboard.ts -> session/onboard-answers.ts. Why: the onboard tool asks and checks the onboarding questions (ONBOARD, onboardQuestionnaire, checkOnboardAnswer and the rest). session/index.ts now exports these names too, so each pair can go through the door in its own later task; otherwise this file keeps both rules.",
-      "severity": "error",
-      "from": {
-        "path": "^src/engine/tools/handlers/onboard\\.ts$"
-      },
-      "to": {
-        "path": "^src/engine/",
-        "pathNot": [
-          "^src/engine/tools/",
-          "^src/engine/(gates|session|team|workspace|record|graph|feedback|platform|linguist)/index\\.ts$",
-          "^src/engine/session/onboard-questions\\.ts$",
-          "^src/engine/session/onboard-question-ids\\.ts$",
-          "^src/engine/session/onboard-answers\\.ts$"
         ]
       }
     },
