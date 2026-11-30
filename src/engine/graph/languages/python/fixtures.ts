@@ -1,0 +1,421 @@
+// The fixture module of Python's way B (README.md, "The fixture module"). pytest fills a test's
+// parameter `app` with the fixture named `app`; no type checker knows that, so a call on `app`
+// gets no answer. This module tells pyright each such parameter's type and lets pyright answer:
+// 1. It finds the fixtures: a def decorated by any decorator whose last dotted name is `fixture`,
+//    named by its `name=` argument, else by the def's name.
+// 2. It finds the consumers, the test functions and the fixtures, and resolves each of their
+//    parameters as pytest looks a fixture up: the same class, the same module, then `conftest.py`
+//    in the same folder and in each folder above.
+// 3. It types each fixture by asking pyright the type definition of the value its last `return` or
+//    `yield` gives, in an in-memory copy of the file, and keeps a type only when it is exactly one
+//    class of the graph that an import can name. A fixture that takes fixtures is typed in a later
+//    round, once those are, up to ROUNDS rounds.
+// 4. It annotates each fixture parameter with its fixture's class, and appends the class's import
+//    at the end of the file, so no line moves. An import pyright cannot resolve types nothing.
+// Each rule is pytest's (docs.pytest.org, "How to use fixtures"), never one repo's. The module only
+// changes what pyright reads, in memory; pyright's answer stands, and nothing on disk changes.
+import path from "node:path";
+
+/**
+ * The kinds of pyright's syntax tree the module reads, as pyright 1.1.414, the version tmb pins,
+ * numbers them (`ParseNodeType`). A test reads them back off a tree pyright parses.
+ */
+export const FIXTURE_NODE = {
+  Argument: 1,
+  Call: 9,
+  Class: 10,
+  Decorator: 16,
+  Function: 31,
+  Lambda: 33,
+  List: 34,
+  MemberAccess: 35,
+  Name: 38,
+  Parameter: 41,
+  Return: 44,
+  StringList: 48,
+  String: 49,
+  Tuple: 52,
+  Yield: 60,
+} as const;
+
+/** A node of pyright's syntax tree, as far as the module reads it. */
+export type ParseNode = { nodeType: number; start: number; length: number; parent?: ParseNode; d: Record<string, any> };
+
+/** A parameter written as a name alone, neither `*args` nor `**kwargs` (pyright's `ParamCategory.Simple`). */
+const SIMPLE_PARAMETER = 0;
+/** An argument written as a value alone, not unpacked (pyright's `ArgCategory.Simple`). */
+const SIMPLE_ARGUMENT = 0;
+
+/** How many rounds of typing: a fixture that takes fixtures is typed in the round after them. */
+export const ROUNDS = 4;
+
+/** The file pytest reads every folder's shared fixtures from. */
+const CONFTEST = "conftest.py";
+
+/** What every edit the module makes in a file's copy is named with, so a reader of the copy sees whose it is. */
+const OVERLAY_MARK = "# tmb fixture overlay";
+
+/** Whether pytest's default discovery reads a file: `test_*.py`, `*_test.py`, and `conftest.py`. */
+export function isTestFile(file: string): boolean {
+  const name = path.posix.basename(file);
+  return name === CONFTEST || (name.endsWith(".py") && (name.startsWith("test_") || name.endsWith("_test.py")));
+}
+
+/** A class of the graph that a fixture gives: its file and its name inside the file, outermost first. */
+export type FixtureType = { file: string; qualified: readonly string[] };
+
+/** What the module asks of pyright. Each offset is in the text pyright reads now, in UTF-16 code units. */
+export interface FixtureTool {
+  /** pyright's syntax tree of a file as the commit holds it. */
+  tree(file: string): ParseNode | undefined;
+  /** Gives pyright these texts of these files, and every other file its own text. */
+  show(texts: ReadonlyMap<string, string>): void;
+  /**
+   * The class pyright names at an offset: its type definition, or its definition. A class only when
+   * the answer is exactly one class that is a node of the graph and no function holds it; else null.
+   */
+  classAt(file: string, offset: number, ask: "type" | "definition"): FixtureType | null;
+}
+
+/** A fixture: where it is, the name pytest knows it by, and the value it returns or yields last. */
+type Fixture = { index: number; file: string; classes: readonly string[]; name: string; value: ParseNode | null };
+
+/** A function whose parameters pytest fills: a test function, or a fixture itself. */
+type Consumer = { file: string; classes: readonly string[]; params: readonly ParseNode[]; fixture: Fixture | null };
+
+/** A node's children, in pyright's tree. */
+function childrenOf(node: ParseNode): ParseNode[] {
+  const out: ParseNode[] = [];
+  for (const value of Object.values(node.d ?? {})) {
+    for (const child of Array.isArray(value) ? value : [value]) if (child !== null && typeof child === "object" && typeof child.nodeType === "number" && child.parent === node) out.push(child);
+  }
+  return out;
+}
+
+/** The last dotted name of a decorator, called or not: `fixture` of `@pytest.fixture(...)`. */
+function lastName(expr: ParseNode): string | null {
+  const callee = expr.nodeType === FIXTURE_NODE.Call ? (expr.d.leftExpr as ParseNode) : expr;
+  if (callee.nodeType === FIXTURE_NODE.Name) return callee.d.value as string;
+  if (callee.nodeType === FIXTURE_NODE.MemberAccess) return callee.d.member.d.value as string;
+  return null;
+}
+
+/** A string literal's value, its parts joined; null for anything else, an f-string included. */
+function stringValue(expr: ParseNode | undefined): string | null {
+  if (expr?.nodeType !== FIXTURE_NODE.StringList) return null;
+  const parts = expr.d.strings as ParseNode[];
+  return parts.every((s) => s.nodeType === FIXTURE_NODE.String) ? parts.map((s) => s.d.value as string).join("") : null;
+}
+
+/** The value of a call's argument by its keyword, else its first positional argument when `positional`. */
+function argument(call: ParseNode, keyword: string, positional: boolean): ParseNode | undefined {
+  const args = call.d.args as ParseNode[];
+  const named = args.find((a) => a.d.name?.d.value === keyword);
+  if (named !== undefined) return named.d.valueExpr as ParseNode;
+  const first = args[0];
+  return positional && first !== undefined && first.d.name === undefined && first.d.argCategory === SIMPLE_ARGUMENT ? (first.d.valueExpr as ParseNode) : undefined;
+}
+
+/** The name pytest knows a def by when a `fixture` decorator marks it: its `name=`, else its own; null when none does. */
+function fixtureName(fn: ParseNode): string | null {
+  for (const decorator of fn.d.decorators as ParseNode[]) {
+    const expr = decorator.d.expr as ParseNode;
+    if (lastName(expr) !== "fixture") continue;
+    const named = expr.nodeType === FIXTURE_NODE.Call ? stringValue(argument(expr, "name", false)) : null;
+    return named ?? (fn.d.name.d.value as string);
+  }
+  return null;
+}
+
+/** The names `@pytest.mark.parametrize` gives, as one string of names split by commas or as a list or tuple of strings. */
+function parametrized(decorators: readonly ParseNode[]): Set<string> {
+  const out = new Set<string>();
+  for (const decorator of decorators) {
+    const expr = decorator.d.expr as ParseNode;
+    if (expr.nodeType !== FIXTURE_NODE.Call || lastName(expr) !== "parametrize") continue;
+    const names = argument(expr, "argnames", true);
+    const one = stringValue(names);
+    if (one !== null) for (const name of one.split(",")) if (name.trim() !== "") out.add(name.trim());
+    if (names?.nodeType === FIXTURE_NODE.List || names?.nodeType === FIXTURE_NODE.Tuple) {
+      for (const item of names.d.items as ParseNode[]) {
+        const name = stringValue(item);
+        if (name !== null) out.add(name);
+      }
+    }
+  }
+  return out;
+}
+
+/** The value a fixture's last `return` or `yield` gives, by place; a function, class or lambda inside it is not its own. */
+function lastValue(fn: ParseNode): ParseNode | null {
+  let last: ParseNode | null = null;
+  const visit = (node: ParseNode): void => {
+    for (const child of childrenOf(node)) {
+      if (child.nodeType === FIXTURE_NODE.Function || child.nodeType === FIXTURE_NODE.Class || child.nodeType === FIXTURE_NODE.Lambda) continue;
+      if ((child.nodeType === FIXTURE_NODE.Return || child.nodeType === FIXTURE_NODE.Yield) && child.d.expr !== undefined) {
+        const value = child.d.expr as ParseNode;
+        if (last === null || value.start > last.start) last = value;
+      }
+      visit(child);
+    }
+  };
+  visit(fn.d.suite as ParseNode);
+  return last;
+}
+
+/**
+ * The parameters pytest fills with a fixture: each written as a name alone, with no default and no
+ * annotation, past `self` or `cls` first in a method, and not a name `parametrize` gives.
+ */
+function fixtureParameters(fn: ParseNode, inClass: boolean, given: ReadonlySet<string>): ParseNode[] {
+  return (fn.d.params as ParseNode[]).filter((p, k) => {
+    const name = p.d.name?.d.value as string | undefined;
+    if (p.d.category !== SIMPLE_PARAMETER || name === undefined) return false;
+    if (p.d.defaultValue !== undefined || p.d.annotation !== undefined || p.d.annotationComment !== undefined) return false;
+    if (k === 0 && inClass && (name === "self" || name === "cls")) return false;
+    return !given.has(name);
+  });
+}
+
+const scopeKey = (file: string, classes: readonly string[]): string => `${file}\0${classes.join(".")}`;
+
+/** The fixtures and consumers of the repo's test files, and pytest's lookup of a parameter. */
+class FixtureIndex {
+  readonly fixtures: Fixture[] = [];
+  readonly consumers: Consumer[] = [];
+  /** Each scope's fixtures by name: a class of a file, or the file itself. */
+  private readonly scopes = new Map<string, Map<string, Fixture>>();
+
+  constructor(files: ReadonlyMap<string, string>, tree: (file: string) => ParseNode | undefined) {
+    for (const file of [...files.keys()].sort()) {
+      if (!isTestFile(file)) continue;
+      const module = tree(file);
+      if (module !== undefined) this.scan(file, module.d.statements as ParseNode[], [], new Set());
+    }
+  }
+
+  private scan(file: string, statements: readonly ParseNode[], classes: readonly string[], classGiven: ReadonlySet<string>): void {
+    for (const statement of statements) {
+      if (statement.nodeType === FIXTURE_NODE.Class) {
+        const inner = [...classes, statement.d.name.d.value as string];
+        this.scan(file, statement.d.suite.d.statements as ParseNode[], inner, new Set([...classGiven, ...parametrized(statement.d.decorators as ParseNode[])]));
+        continue;
+      }
+      if (statement.nodeType !== FIXTURE_NODE.Function) continue;
+      const name = fixtureName(statement);
+      const inClass = classes.length > 0;
+      if (name !== null) {
+        const fixture: Fixture = { index: this.fixtures.length, file, classes, name, value: lastValue(statement) };
+        this.fixtures.push(fixture);
+        // A later def of the name binds it, as Python binds a name in a module or class body.
+        const key = scopeKey(file, classes);
+        const scope = this.scopes.get(key) ?? new Map<string, Fixture>();
+        scope.set(name, fixture);
+        this.scopes.set(key, scope);
+        this.consumers.push({ file, classes, params: fixtureParameters(statement, inClass, parametrized(statement.d.decorators as ParseNode[])), fixture });
+      } else if ((statement.d.name.d.value as string).startsWith("test") && path.posix.basename(file) !== CONFTEST) {
+        const given = new Set([...classGiven, ...parametrized(statement.d.decorators as ParseNode[])]);
+        this.consumers.push({ file, classes, params: fixtureParameters(statement, inClass, given), fixture: null });
+      }
+    }
+  }
+
+  /**
+   * The fixture pytest gives a consumer's parameter of this name: the same class and the classes
+   * around it, the same module, then `conftest.py` in the same folder and in each folder above. A
+   * fixture that asks for its own name gets the next one out, as pytest overrides a fixture.
+   */
+  resolve(consumer: Consumer, name: string): Fixture | null {
+    const found = (file: string, classes: readonly string[]): Fixture | null => {
+      const fixture = this.scopes.get(scopeKey(file, classes))?.get(name);
+      return fixture !== undefined && fixture !== consumer.fixture ? fixture : null;
+    };
+    for (let depth = consumer.classes.length; depth >= 0; depth--) {
+      const fixture = found(consumer.file, consumer.classes.slice(0, depth));
+      if (fixture !== null) return fixture;
+    }
+    let dir = path.posix.dirname(consumer.file);
+    for (;;) {
+      const conftest = dir === "." ? CONFTEST : `${dir}/${CONFTEST}`;
+      const fixture = conftest === consumer.file ? null : found(conftest, []);
+      if (fixture !== null) return fixture;
+      if (dir === ".") return null;
+      dir = path.posix.dirname(dir);
+    }
+  }
+}
+
+/**
+ * One file's copy as pyright reads it: text inserted at offsets of the file as the commit holds it,
+ * and lines appended after its end. No line moves, so a line of the copy is the file's line.
+ */
+export class Overlay {
+  private readonly inserts: { at: number; text: string }[] = [];
+  private readonly tail: string[] = [];
+
+  constructor(readonly original: string) {}
+
+  insert(at: number, text: string): void {
+    this.inserts.push({ at, text });
+  }
+
+  /** Appends a line after the file's end. */
+  append(line: string): void {
+    this.tail.push(line);
+  }
+
+  private body(): string {
+    const ordered = this.inserts.map((e, k) => ({ ...e, k })).sort((a, b) => a.at - b.at || a.k - b.k);
+    let out = "";
+    let from = 0;
+    for (const { at, text } of ordered) {
+      out += this.original.slice(from, at) + text;
+      from = at;
+    }
+    out += this.original.slice(from);
+    return out.length === 0 || out.endsWith("\n") ? out : `${out}\n`;
+  }
+
+  /** The copy's text. */
+  render(): string {
+    return this.body() + this.tail.map((line) => `${line}\n`).join("");
+  }
+
+  /** Where the k-th appended line starts in the copy. */
+  tailStart(k: number): number {
+    return this.body().length + this.tail.slice(0, k).reduce((sum, line) => sum + line.length + 1, 0);
+  }
+
+  /** An offset of the file as the commit holds it, in the copy: text inserted at the offset comes before it. */
+  toOverlay(offset: number): number {
+    return offset + this.inserts.reduce((sum, e) => (e.at <= offset ? sum + e.text.length : sum), 0);
+  }
+}
+
+/** The import name of a repo file: its name, under each folder above it that holds `__init__.py`. */
+export function moduleOf(file: string, files: ReadonlyMap<string, string>): string | null {
+  const parts = [path.posix.basename(file, ".py")];
+  let dir = path.posix.dirname(file);
+  while (dir !== "." && files.has(`${dir}/__init__.py`)) {
+    parts.unshift(path.posix.basename(dir));
+    dir = path.posix.dirname(dir);
+  }
+  if (parts[parts.length - 1] === "__init__") parts.pop();
+  return parts.length === 0 ? null : parts.join(".");
+}
+
+/** An import the copy of a file appends: the class it names and where that name is written in the copy. */
+type Imported = { file: string; key: string; type: FixtureType; line: number; nameAt: number };
+
+/** One round's copies, the places to ask a fixture's type at, and the imports the copies append. */
+type Plan = { overlays: Map<string, Overlay>; asks: Map<number, { file: string; offset: number }>; imports: Imported[] };
+
+/**
+ * The copies for one round: each consumer's parameter whose fixture is typed annotated with its
+ * class, an import of the class appended, unless its import is one of `dropped`; and, when `wrap`,
+ * the value of each fixture not typed yet wrapped as `(_tmb_fx_N := value)`, or asked at itself when
+ * it is a plain name.
+ */
+function plan(index: FixtureIndex, files: ReadonlyMap<string, string>, types: ReadonlyMap<number, FixtureType>, wrap: boolean, dropped: ReadonlySet<string>): Plan {
+  const overlays = new Map<string, Overlay>();
+  const overlayOf = (file: string): Overlay => {
+    const known = overlays.get(file);
+    if (known !== undefined) return known;
+    const made = new Overlay(files.get(file)!);
+    overlays.set(file, made);
+    return made;
+  };
+  const aliases = new Map<string, string>();
+  const imports: Imported[] = [];
+  for (const consumer of index.consumers) {
+    for (const param of consumer.params) {
+      const name = param.d.name as ParseNode;
+      const fixture = index.resolve(consumer, name.d.value as string);
+      const type = fixture === null ? undefined : types.get(fixture.index);
+      if (type === undefined) continue;
+      let annotation: string;
+      if (type.file === consumer.file) {
+        annotation = type.qualified.join(".");
+      } else {
+        const module = moduleOf(type.file, files);
+        if (module === null) continue;
+        const [top, ...rest] = type.qualified;
+        const key = `${consumer.file}\0${module}\0${top}`;
+        if (dropped.has(key)) continue;
+        let alias = aliases.get(key);
+        if (alias === undefined) {
+          const line = imports.filter((i) => i.file === consumer.file).length;
+          alias = `_tmb_t${line}`;
+          aliases.set(key, alias);
+          const head = `from ${module} import `;
+          overlayOf(consumer.file).append(`${head}${top} as ${alias}  ${OVERLAY_MARK}`);
+          imports.push({ file: consumer.file, key, type: { file: type.file, qualified: [top!] }, line, nameAt: head.length });
+        }
+        annotation = [alias, ...rest].join(".");
+      }
+      overlayOf(consumer.file).insert(name.start + name.length, `: "${annotation}"`);
+    }
+  }
+  const asks = new Map<number, { file: string; offset: number; wrapped: boolean }>();
+  if (wrap) {
+    for (const fixture of index.fixtures) {
+      const value = fixture.value;
+      // A tuple is never one class; a walrus inside one would name its first item.
+      if (types.has(fixture.index) || value === null || value.nodeType === FIXTURE_NODE.Tuple) continue;
+      if (value.nodeType === FIXTURE_NODE.Name) {
+        asks.set(fixture.index, { file: fixture.file, offset: value.start, wrapped: false });
+        continue;
+      }
+      const overlay = overlayOf(fixture.file);
+      overlay.insert(value.start, `(_tmb_fx_${fixture.index} := `);
+      overlay.insert(value.start + value.length, ")");
+      asks.set(fixture.index, { file: fixture.file, offset: value.start, wrapped: true });
+    }
+  }
+  const placed = new Map<number, { file: string; offset: number }>();
+  for (const [i, { file, offset, wrapped }] of asks) {
+    const overlay = overlays.get(file);
+    const inCopy = overlay === undefined ? offset : overlay.toOverlay(offset);
+    // The inserted text comes before the offset; the variable starts one past its opening parenthesis.
+    placed.set(i, { file, offset: wrapped ? inCopy - `(_tmb_fx_${i} := `.length + 1 : inCopy });
+  }
+  return { overlays, asks: placed, imports };
+}
+
+const rendered = (overlays: ReadonlyMap<string, Overlay>): Map<string, string> => new Map([...overlays].map(([file, overlay]) => [file, overlay.render()]));
+
+/**
+ * The copies of the repo's test files that give pyright each fixture parameter's type, by file;
+ * pyright is left reading them. A file with no fixture parameter pyright could type has none and is
+ * read as the commit holds it.
+ */
+export function fixtureOverlays(files: ReadonlyMap<string, string>, tool: FixtureTool): ReadonlyMap<string, Overlay> {
+  const index = new FixtureIndex(files, (file) => tool.tree(file));
+  if (index.fixtures.length === 0) return new Map();
+  const types = new Map<number, FixtureType>();
+  for (let round = 0; round < ROUNDS; round++) {
+    const { overlays, asks } = plan(index, files, types, true, new Set());
+    if (asks.size === 0) break;
+    tool.show(rendered(overlays));
+    let typed = 0;
+    for (const [i, at] of asks) {
+      const type = tool.classAt(at.file, at.offset, "type");
+      if (type === null) continue;
+      types.set(i, type);
+      typed++;
+    }
+    if (typed === 0) break;
+  }
+  // The copies with every typed parameter; an import pyright does not resolve to its class types nothing.
+  const dropped = new Set<string>();
+  for (;;) {
+    const { overlays, imports } = plan(index, files, types, false, dropped);
+    tool.show(rendered(overlays));
+    const failed = imports.filter((imported) => {
+      const named = tool.classAt(imported.file, overlays.get(imported.file)!.tailStart(imported.line) + imported.nameAt, "definition");
+      return named === null || named.file !== imported.type.file || named.qualified.join(".") !== imported.type.qualified.join(".");
+    });
+    if (failed.length === 0) return overlays;
+    for (const imported of failed) dropped.add(imported.key);
+  }
+}

@@ -21,3 +21,64 @@ The code graph's rules for the files GitHub Linguist's list and rules call Pytho
   [builtins.ts](builtins.ts) holds the builtins. [builtins.gen.ts](builtins.gen.ts) writes it from the Python on PATH, and names that Python's version. A test fails when the two differ, and is skipped, saying why, without that Python. A base class is no call.
 
 Every function as a node, with its fixtures and a coverage test of its own, comes with trustmybot/tmb#141.
+
+## The fixture module
+
+pytest fills a test's parameter `app` with the fixture named `app`. No type checker knows that, so pyright gives no answer for `app.route()` or `client.get()` in a test, and the call stays unresolved. The fixture module tells pyright each such parameter's type, and pyright answers the calls ([fixtures.ts](fixtures.ts), run by [tool.ts](tool.ts) before it asks any call). It is part of type-based resolution with pyright alone. pyright's answer stands: the module only changes what pyright reads, in memory, and nothing on disk changes.
+
+### What it reads
+
+The repo's test files as pytest's default discovery finds them: `test_*.py`, `*_test.py` and `conftest.py`, each read through pyright's own syntax tree.
+
+### The rules
+
+They are pytest's own ([How to use fixtures](https://docs.pytest.org/en/stable/how-to/fixtures.html), [conftest.py: sharing fixtures across multiple files](https://docs.pytest.org/en/stable/reference/fixtures.html#conftest-py-sharing-fixtures-across-multiple-files)), never one repo's.
+
+1. **Find the fixtures.** A fixture is a def decorated by any decorator whose last dotted name is `fixture`: `@pytest.fixture`, `@pytest.fixture(...)`, `@pytest_asyncio.fixture`. It is named by its `name=` argument, else by the def's name. Of two defs of one name in one module or class body, the later one is the fixture, as Python binds the name.
+2. **Find the consumers and resolve their parameters.**
+   - The consumers are the test functions, a `test*` def in a test file other than `conftest.py`, at its top or in a class, and the fixtures themselves.
+   - A parameter is no fixture when it has a default, is `self` or `cls` first in a method, is already annotated, is `*args` or `**kwargs`, or is a name `@pytest.mark.parametrize` gives the function or a class around it.
+   - A parameter is looked up in pytest's order: the same class and the classes around it, then the same module, then `conftest.py` in the same folder, then in each folder above. A fixture that takes a parameter of its own name gets the fixture of that name one step out, as a fixture overrides another.
+3. **Type each fixture by asking pyright.**
+   - The value of the fixture's last `return` or `yield` is wrapped as `(_tmb_fx_N := value)` in an in-memory copy of its file, and pyright is asked the type definition at `_tmb_fx_N`. A value that is a plain name is asked at the name itself.
+   - The type is kept only when pyright's answer is exactly one class that is a node of the graph (CODE_GRAPH.md, "Node labels"), held by no function, so an import can name it. A type outside the repo gives no edge in the repo and is skipped.
+   - A fixture that takes fixtures is typed in a later round, once its own parameters are typed, up to 4 rounds.
+4. **Annotate and ask again.**
+   - Each fixture parameter gets `: "_tmb_tK"`, and the copy of its file gets `from <module> import <Class> as _tmb_tK  # tmb fixture overlay` appended at its end, so no line moves. A class in the consumer's own file is named as it is, with no import. The module is the file's name under each folder above it that holds `__init__.py`.
+   - pyright opens the copy in memory, and the calls of that file are answered from it. Each call's place is moved to where the copy holds it, and the answer is the call's.
+   - An import pyright does not resolve to the fixture's class types nothing: that import's annotations are dropped.
+
+### Example
+
+```python
+# tests/conftest.py
+import pytest
+from shop.app import App
+
+@pytest.fixture
+def app():
+    return App()
+
+# tests/test_routes.py
+def test_index(app):
+    app.route()
+```
+
+pyright names `App` as the type of `App()`, a class of the repo in `shop/app.py`. The copy of `tests/test_routes.py` pyright reads is:
+
+```python
+def test_index(app: "_tmb_t0"):
+    app.route()
+from shop.app import App as _tmb_t0  # tmb fixture overlay
+```
+
+and `app.route()` resolves to `App.route`. Without the module, it is unresolved.
+
+### Edge cases
+
+- A file with no fixture parameter the module could type is read as the commit holds it, so pyright's answer for each of its calls is the one it gives without the module.
+- A fixture whose value is a string, a path or an object of a package gets no type: its class is no node of the graph. A tuple is never one class, and is not asked.
+- pytest's `python_files` and `python_functions` from the repo's config are not read; its default discovery is used.
+- Fixtures from plugins (`pytest_plugins`, entry points) and pytest's built-in fixtures (`tmp_path`, `monkeypatch`) are not followed.
+- Only the last `return` or `yield` is typed: a fixture that returns different classes on different paths gets the last one. `yield from`, a fixture's own return annotation, `indirect=True` parametrize and `request.param` are not read.
+- The cost is one more round of pyright's questions, for the copied files alone.

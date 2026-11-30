@@ -12,7 +12,9 @@
 // stands"). Two rules of the page read the tool's own answer: a function's `@overload` stubs are
 // one function, the one definition that runs, so a stub matches no node by place, unless no
 // definition follows the stubs and they are one node together; and a construction resolves to the
-// class, which is what pyright names.
+// class, which is what pyright names. Before any call is asked, the fixture module (fixtures.ts)
+// gives pyright, in memory, a copy of each test file whose pytest fixture parameters it can type,
+// and the calls of that file are answered from the copy.
 //
 // tmb uses its pinned pyright, installed on ask into its tools folder (load.ts), loaded only when
 // type-based resolution builds a Python graph, with the developer's own Python environment (CODE_GRAPH.md,
@@ -35,6 +37,7 @@ import { spawnSync } from "node:child_process";
 import { type Dirent, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, type Stats, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fixtureOverlays, type FixtureType, type Overlay } from "./fixtures.ts";
 import { type Exporting, loadPyright, PYRIGHT_DIR, PYRIGHT_HOLDS, TYPESHED_ROOT } from "./load.ts";
 import type { BuiltWith, FoundCopy, LanguageTool, OpenedTool, ToolAnswer, ToolCall, ToolInput, ToolNode, ToolRelease } from "../contract.ts";
 import { npmRelease } from "../npm.ts";
@@ -383,7 +386,7 @@ function answerCalls(
 ): ToolAnswer[] | { unavailable: string } {
   const root = path.resolve(repoDir);
   const tops = topEnvironments(root);
-  const { DefinitionProvider, DefinitionFilter } = part("DefinitionProvider");
+  const { DefinitionProvider, DefinitionFilter, TypeDefinitionProvider } = part("DefinitionProvider");
   const { AnalyzerService } = part("AnalyzerService");
   const { CommandLineOptions } = part("CommandLineOptions");
   const { ConfigOptions } = part("ConfigOptions");
@@ -541,6 +544,59 @@ function answerCalls(
     };
 
     /**
+     * The class pyright names at an offset of a file as it reads it now, for the fixture module: of
+     * its type definition or its definition, exactly one declaration, a class of the repo that is a
+     * node of the graph, held by classes alone up to its file's top, so an import can name it.
+     */
+    const classAt = (file: string, offset: number, ask: "type" | "definition"): FixtureType | null => {
+      const uri = uriOf(file);
+      const parsed = program.getParseResults(uri);
+      if (parsed === undefined) return null;
+      const position = convertOffsetToPosition(offset, parsed.tokenizerOutput.lines);
+      const provider = ask === "type" ? new TypeDefinitionProvider(program, uri, position, CancellationToken.None) : new DefinitionProvider(program, uri, position, DefinitionFilter.All, CancellationToken.None);
+      const decls = ((provider.getDefinitions() as { uri: Uri; range: Range }[] | undefined) ?? []).filter((d) => !d.uri.isEmpty());
+      if (decls.length !== 1 || !inRepo(decls[0]!.uri)) return null;
+      const { uri: declUri, range } = decls[0]!;
+      if (nodesOf(declUri, range).length !== 1) return null;
+      const declParsed = program.getParseResults(declUri)!;
+      const at = convertPositionToOffset(range.start, declParsed.tokenizerOutput.lines);
+      const name = at === undefined ? undefined : (findNodeByOffset(declParsed.parserOutput.parseTree, at) as ParseNode | undefined);
+      const declared = name?.parent;
+      if (name === undefined || declared === undefined || declared.nodeType !== NODE.Class || declared.d.name !== name) return null;
+      const qualified: string[] = [];
+      for (let n: ParseNode | undefined = declared; n !== undefined && n.nodeType !== NODE.Module; n = n.parent) {
+        if (n.nodeType === NODE.Function || n.nodeType === NODE.Lambda) return null;
+        if (n.nodeType === NODE.Class) qualified.unshift(n.d.name.d.value as string);
+      }
+      return { file: rel(declUri), qualified };
+    };
+
+    /** The files pyright reads with another text than the commit's, and that text. */
+    const shownNow = new Map<string, string>();
+    let version = 1;
+    const show = (texts: ReadonlyMap<string, string>): void => {
+      const changed: Uri[] = [];
+      for (const file of new Set([...shownNow.keys(), ...texts.keys()])) {
+        const text = texts.get(file) ?? input.files.get(file)!;
+        if ((shownNow.get(file) ?? input.files.get(file)) === text) continue;
+        version += 1;
+        program.setFileOpened(uriOf(file), version, text);
+        changed.push(uriOf(file));
+        if (texts.has(file)) shownNow.set(file, text);
+        else shownNow.delete(file);
+      }
+      // What pyright inferred from a file read before is read again, the files that import it included.
+      if (changed.length > 0) program.markFilesDirty(changed, true);
+    };
+
+    // The fixture module gives pyright each pytest fixture parameter's type before any call is asked.
+    const overlays: ReadonlyMap<string, Overlay> = fixtureOverlays(input.files, {
+      tree: (file) => program.getParseResults(uriOf(file))?.parserOutput.parseTree as ParseNode | undefined,
+      show,
+      classAt,
+    });
+
+    /**
      * The names a call written at a name may be recorded by: that name, and the name an import
      * under a new name brings in under it (`from m import f as g`; `g()` calls `f`).
      */
@@ -570,8 +626,10 @@ function answerCalls(
       const uri = uriOf(call.path);
       const parsed = program.getParseResults(uri);
       if (parsed === undefined) return UNRESOLVED;
-      const name = findNodeByOffset(parsed.parserOutput.parseTree, call.pos) as ParseNode | undefined;
-      if (name === undefined || name.nodeType !== NODE.Name || name.start !== call.pos) return UNRESOLVED;
+      // In a file the fixture module gives pyright a copy of, the call is where the copy moved it.
+      const pos = overlays.get(call.path)?.toOverlay(call.pos) ?? call.pos;
+      const name = findNodeByOffset(parsed.parserOutput.parseTree, pos) as ParseNode | undefined;
+      if (name === undefined || name.nodeType !== NODE.Name || name.start !== pos) return UNRESOLVED;
       const written = name.d.value as string;
       if (call.name !== written && originalsOf(call.path, parsed.parserOutput.parseTree).get(written) !== call.name) return UNRESOLVED;
       const parent = name.parent;
@@ -582,7 +640,7 @@ function answerCalls(
             ? parent
             : null;
       if (callee === null) return UNRESOLVED;
-      return answerAt(uri, convertOffsetToPosition(call.pos, parsed.tokenizerOutput.lines));
+      return answerAt(uri, convertOffsetToPosition(pos, parsed.tokenizerOutput.lines));
     };
 
     return input.calls.map(answerOf);

@@ -1,0 +1,449 @@
+// The fixture module of Python's way B (src/engine/graph/languages/python/README.md, "The fixture
+// module"): pytest fills a test's parameter with the fixture of its name, and the module tells
+// pyright that parameter's type, in memory, so pyright answers the calls on it. Each expectation is
+// read off pytest's documented rules ("How to use fixtures", "conftest.py: sharing fixtures"): the
+// fixture lookup's order, the parameters that are no fixtures, a fixture that takes a fixture; and
+// pyright's answer stands for every file the module does not touch. A control in each repo, a file
+// pytest does not read, shows what pyright answers alone.
+import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import type { Database } from "bun:sqlite";
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { buildLayer } from "../../../../src/engine/graph/build.ts";
+import { openGraphDb } from "../../../../src/engine/graph/database/db.ts";
+import { FIXTURE_NODE, isTestFile, moduleOf, Overlay } from "../../../../src/engine/graph/languages/python/fixtures.ts";
+import { loadPyright } from "../../../../src/engine/graph/languages/python/load.ts";
+import { machinePlaces, toolFolder } from "../../../../src/engine/graph/tooling/tool-copy.ts";
+import { installPinnedTools } from "../../../lib/pinned-tools.ts";
+import { git } from "../../../lib/git.ts";
+import { restoreEnv, setEnv } from "../../../lib/env.ts";
+
+setDefaultTimeout(30_000);
+
+// Type-based resolution loads pyright from tmb's tools folder; the setup installs tmb's pinned copy there.
+beforeAll(installPinnedTools);
+
+let project: string;
+// The test's own PATH: a stand-in `python3` that names no package folder, then git alone, so
+// pyright runs with no package installed, pytest included: the module reads pytest's decorators as
+// written, never pytest's code.
+let bin: string;
+let gitOnly: string;
+
+beforeEach(() => {
+  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-python-fixtures-")));
+  bin = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-python-fixtures-bin-")));
+  gitOnly = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-python-fixtures-git-")));
+  const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+  symlinkSync(realGit, path.join(gitOnly, "git"));
+  setEnv("PATH", `${bin}${path.delimiter}${gitOnly}`);
+  writeFileSync(path.join(bin, "python3"), `#!/bin/sh\necho '${JSON.stringify({ path: [], prefix: "/fake/prefix" })}'\n`);
+  chmodSync(path.join(bin, "python3"), 0o755);
+  git(project, "init", "-q", "-b", "main");
+});
+
+afterEach(() => {
+  restoreEnv();
+  rmSync(project, { recursive: true, force: true });
+  rmSync(bin, { recursive: true, force: true });
+  rmSync(gitOnly, { recursive: true, force: true });
+});
+
+const lines = (...l: string[]) => `${l.join("\n")}\n`;
+
+function commit(files: Record<string, string>): string {
+  for (const [file, text] of Object.entries({ ".gitignore": ".tmb/\n", ...files })) {
+    mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
+    writeFileSync(path.join(project, file), text);
+  }
+  git(project, "add", "-A");
+  git(project, "commit", "-q", "-m", "first");
+  return git(project, "rev-parse", "HEAD");
+}
+
+type CallRow = { src: string; dst_name: string; line: number; dst: string | null; call_state: string };
+
+function calls(db: Database, layer: string): CallRow[] {
+  return db
+    .query(
+      `SELECT s.path || ':' || s.qualified_name AS src, e.dst_name, e.line, d.path || ':' || d.qualified_name AS dst, e.call_state
+       FROM edges e JOIN symbols s ON s.id = e.src_id LEFT JOIN symbols d ON d.id = e.dst_id
+       WHERE e.layer = ? AND e.call_state IS NOT NULL ORDER BY s.path, e.line, e.dst_name`,
+    )
+    .all(layer) as CallRow[];
+}
+
+/** The one call of `name` that `src` makes. */
+function call(rows: CallRow[], src: string, name: string): CallRow {
+  const found = rows.filter((r) => r.src === src && r.dst_name === name);
+  if (found.length !== 1) throw new Error(`${found.length} calls of ${name} in ${src}: ${JSON.stringify(rows.filter((r) => r.src === src))}`);
+  return found[0]!;
+}
+
+/** The repo's graph built by type-based resolution, and its stats. */
+async function typeBased(files: Record<string, string>) {
+  const sha = commit(files);
+  const db = openGraphDb(project, null);
+  const stats = await buildLayer(db, project, sha, "b", { force: true, strategy: "type-based" });
+  expect(stats.strategyNote).toBeNull();
+  return { db, rows: calls(db, "b") };
+}
+
+/** Classes in the repo's own package, each with a method of its own name, so a call says which class pyright gave. */
+const SHOP = {
+  "shop/__init__.py": "",
+  "shop/app.py": lines(
+    "class Client:",
+    "    def get(self):",
+    "        return 1",
+    "",
+    "",
+    "class App:",
+    "    def route(self):",
+    "        return 1",
+    "",
+    "    def test_client(self):",
+    "        return Client()",
+  ),
+  "shop/kinds.py": lines(...["ClassApp", "ModuleApp", "ConftestApp", "OuterApp", "InnerApp"].flatMap((name) => [`class ${name}:`, `    def which_${name}(self):`, "        return 1", "", ""])),
+};
+
+/** The resolved callee of a call, or its state when it has none. */
+const target = (row: CallRow): string => row.dst ?? row.call_state;
+
+describe("the fixture module, with tmb's pinned pyright", () => {
+  test("a test's parameter filled by a conftest.py fixture gets the fixture's class, and pyright answers the call on it", async () => {
+    const test_x = lines("def test_x(app):", "    app.route()");
+    const { db, rows } = await typeBased({
+      ...SHOP,
+      "tests/conftest.py": lines("import pytest", "from shop.app import App", "", "", "@pytest.fixture", "def app():", "    return App()"),
+      "tests/test_x.py": test_x,
+      // The same test in a file pytest does not read: pyright alone does not know the parameter.
+      "tests/check_x.py": test_x,
+    });
+    expect(call(rows, "tests/test_x.py:test_x", "route")).toMatchObject({ dst: "shop/app.py:App.route", call_state: "resolved" });
+    expect(call(rows, "tests/check_x.py:test_x", "route")).toMatchObject({ dst: null, call_state: "unresolved" });
+    db.close();
+  });
+
+  test("fixtures named by `name=`, by `pytest_asyncio.fixture`, a yielded value and a plain name are typed; a type outside the repo is not", async () => {
+    const { db, rows } = await typeBased({
+      ...SHOP,
+      "tests/conftest.py": lines(
+        "import pytest",
+        "import pytest_asyncio",
+        "from shop.app import App",
+        "",
+        "",
+        '@pytest.fixture(name="web")',
+        "def _web_fixture():",
+        "    return App()",
+        "",
+        "",
+        "@pytest_asyncio.fixture",
+        "async def served():",
+        "    built = App()",
+        "    yield built",
+        "",
+        "",
+        "@pytest.fixture",
+        "def text():",
+        '    return "a"',
+      ),
+      "tests/test_named.py": lines("def test_web(web):", "    web.route()", "", "", "async def test_served(served):", "    served.route()", "", "", "def test_text(text):", "    text.upper()"),
+    });
+    expect(target(call(rows, "tests/test_named.py:test_web", "route"))).toBe("shop/app.py:App.route");
+    expect(target(call(rows, "tests/test_named.py:test_served", "route"))).toBe("shop/app.py:App.route");
+    // `str` is no class of the repo: the parameter stays as it was, and so does pyright's answer.
+    expect(target(call(rows, "tests/test_named.py:test_text", "upper"))).toBe("unresolved");
+    db.close();
+  });
+
+  test("a fixture of a test's class shadows the module's, and the module's shadows conftest.py's", async () => {
+    const { db, rows } = await typeBased({
+      ...SHOP,
+      "tests/conftest.py": lines("import pytest", "from shop.kinds import ConftestApp", "", "", "@pytest.fixture", "def app():", "    return ConftestApp()"),
+      "tests/test_order.py": lines(
+        "import pytest",
+        "from shop.kinds import ClassApp, ModuleApp",
+        "",
+        "",
+        "@pytest.fixture",
+        "def app():",
+        "    return ModuleApp()",
+        "",
+        "",
+        "def test_module(app):",
+        "    app.which_ModuleApp()",
+        "",
+        "",
+        "class TestInClass:",
+        "    @pytest.fixture",
+        "    def app(self):",
+        "        return ClassApp()",
+        "",
+        "    def test_class(self, app):",
+        "        app.which_ClassApp()",
+      ),
+      "tests/test_plain.py": lines("def test_conftest(app):", "    app.which_ConftestApp()"),
+    });
+    expect(target(call(rows, "tests/test_order.py:TestInClass.test_class", "which_ClassApp"))).toBe("shop/kinds.py:ClassApp.which_ClassApp");
+    expect(target(call(rows, "tests/test_order.py:test_module", "which_ModuleApp"))).toBe("shop/kinds.py:ModuleApp.which_ModuleApp");
+    expect(target(call(rows, "tests/test_plain.py:test_conftest", "which_ConftestApp"))).toBe("shop/kinds.py:ConftestApp.which_ConftestApp");
+    db.close();
+  });
+
+  test("the nearest conftest.py shadows one in a folder above, which a test in no nearer folder gets", async () => {
+    const { db, rows } = await typeBased({
+      ...SHOP,
+      "tests/conftest.py": lines("import pytest", "from shop.kinds import OuterApp", "", "", "@pytest.fixture", "def app():", "    return OuterApp()"),
+      "tests/inner/conftest.py": lines("import pytest", "from shop.kinds import InnerApp", "", "", "@pytest.fixture", "def app():", "    return InnerApp()"),
+      "tests/inner/test_inner.py": lines("def test_inner(app):", "    app.which_InnerApp()"),
+      "tests/inner/deeper/test_deeper.py": lines("def test_deeper(app):", "    app.which_InnerApp()"),
+      "tests/test_outer.py": lines("def test_outer(app):", "    app.which_OuterApp()"),
+    });
+    expect(target(call(rows, "tests/inner/test_inner.py:test_inner", "which_InnerApp"))).toBe("shop/kinds.py:InnerApp.which_InnerApp");
+    expect(target(call(rows, "tests/inner/deeper/test_deeper.py:test_deeper", "which_InnerApp"))).toBe("shop/kinds.py:InnerApp.which_InnerApp");
+    expect(target(call(rows, "tests/test_outer.py:test_outer", "which_OuterApp"))).toBe("shop/kinds.py:OuterApp.which_OuterApp");
+    db.close();
+  });
+
+  test("a fixture that takes a fixture is typed in a later round, once the fixture it takes is", async () => {
+    const { db, rows } = await typeBased({
+      ...SHOP,
+      "tests/conftest.py": lines(
+        "import pytest",
+        "from shop.app import App",
+        "",
+        "",
+        "@pytest.fixture",
+        "def app():",
+        "    return App()",
+        "",
+        "",
+        "@pytest.fixture",
+        "def client(app):",
+        "    return app.test_client()",
+      ),
+      "tests/test_client.py": lines("def test_get(client):", "    client.get()"),
+    });
+    // `client`'s own call on `app` is answered from the copy too.
+    expect(target(call(rows, "tests/conftest.py:client", "test_client"))).toBe("shop/app.py:App.test_client");
+    expect(target(call(rows, "tests/test_client.py:test_get", "get"))).toBe("shop/app.py:Client.get");
+    db.close();
+  });
+
+  test("a fixture that asks for its own name gets the one a level out, as pytest overrides a fixture", async () => {
+    const { db, rows } = await typeBased({
+      ...SHOP,
+      "tests/conftest.py": lines("import pytest", "from shop.app import App", "", "", "@pytest.fixture", "def app():", "    return App()"),
+      "tests/test_over.py": lines("import pytest", "", "", "@pytest.fixture", "def app(app):", "    app.route()", "    return app", "", "", "def test_over(app):", "    app.route()"),
+    });
+    expect(target(call(rows, "tests/test_over.py:app", "route"))).toBe("shop/app.py:App.route");
+    expect(target(call(rows, "tests/test_over.py:test_over", "route"))).toBe("shop/app.py:App.route");
+    db.close();
+  });
+
+  test("a parameter with a default, self and cls, an annotated one and a parametrize name are never annotated", async () => {
+    const { db, rows } = await typeBased({
+      ...SHOP,
+      "tests/conftest.py": lines(
+        "import pytest",
+        "from shop.app import App",
+        "",
+        "",
+        "@pytest.fixture",
+        "def app():",
+        "    return App()",
+        "",
+        "",
+        "@pytest.fixture",
+        "def self():",
+        "    return App()",
+        "",
+        "",
+        "@pytest.fixture",
+        "def cls():",
+        "    return App()",
+        "",
+        "",
+        "@pytest.fixture",
+        "def other():",
+        "    return App()",
+      ),
+      "tests/test_not.py": lines(
+        "import pytest",
+        "",
+        "",
+        "def test_default(app=None):",
+        "    app.route()",
+        "",
+        "",
+        "def test_annotated(app: int):",
+        "    app.route()",
+        "",
+        "",
+        '@pytest.mark.parametrize("app, other", [(1, 2)])',
+        "def test_given(app, other):",
+        "    app.route()",
+        "    other.test_client()",
+        "",
+        "",
+        '@pytest.mark.parametrize(["app"], [(1,)])',
+        "class TestGiven:",
+        "    def test_in_class(self, app):",
+        "        app.route()",
+        "",
+        "",
+        "class TestSelf:",
+        "    def route(self):",
+        "        return 1",
+        "",
+        "    def test_self(self):",
+        "        self.route()",
+        "",
+        "    @classmethod",
+        "    def test_cls(cls):",
+        "        cls.route(cls)",
+      ),
+    });
+    for (const src of ["test_default", "test_annotated", "test_given", "TestGiven.test_in_class"]) expect(target(call(rows, `tests/test_not.py:${src}`, "route"))).not.toBe("shop/app.py:App.route");
+    expect(target(call(rows, "tests/test_not.py:test_given", "route"))).toBe("unresolved");
+    expect(target(call(rows, "tests/test_not.py:test_given", "test_client"))).toBe("unresolved");
+    expect(target(call(rows, "tests/test_not.py:TestSelf.test_self", "route"))).toBe("tests/test_not.py:TestSelf.route");
+    expect(target(call(rows, "tests/test_not.py:TestSelf.test_cls", "route"))).toBe("tests/test_not.py:TestSelf.route");
+    db.close();
+  });
+
+  test("an import pyright does not resolve to the fixture's class types nothing: the parameter is left as it was", async () => {
+    // `kit` holds no `__init__.py`, so the class's import name is `app`: the conftest.py beside
+    // `kit` reaches it as `kit.app`, but the import appended to the test's copy names the repo's
+    // top `app.py`, another class. That import does not resolve to the fixture's class, so the
+    // parameter is not annotated, and the call is not given to the other class.
+    const { db, rows } = await typeBased({
+      "app.py": lines("class App:", "    def route(self):", "        return 1"),
+      "lib/kit/app.py": lines("class App:", "    def route(self):", "        return 1"),
+      "lib/conftest.py": lines("import pytest", "from kit.app import App", "", "", "@pytest.fixture", "def app():", "    return App()"),
+      "lib/test_x.py": lines("def test_x(app):", "    app.route()"),
+    });
+    expect(call(rows, "lib/test_x.py:test_x", "route")).toMatchObject({ dst: null, call_state: "unresolved" });
+    db.close();
+  });
+
+  test("no file on disk changes, and a file with no fixture parameter gets pyright's own answer for every call", async () => {
+    const shared = {
+      ...SHOP,
+      "shop/use.py": lines("from shop.app import App", "", "", "def build():", "    return App().route()"),
+      "tests/test_plain.py": lines("from shop.app import App", "from shop.use import build", "", "", "def test_plain():", "    build()", "    App().route()", "    App().test_client().get()", "    missing()"),
+    };
+    const fixtures = {
+      "tests/conftest.py": lines("import pytest", "from shop.app import App", "", "", "@pytest.fixture", "def app():", "    return App()"),
+      "tests/test_x.py": lines("def test_x(app):", "    app.route()"),
+    };
+    const { db, rows } = await typeBased({ ...shared, ...fixtures });
+    const onDisk = snapshot(project);
+    const plainWith = rows.filter((r) => r.src.startsWith("tests/test_plain.py") || r.src.startsWith("shop/"));
+    expect(target(call(rows, "tests/test_x.py:test_x", "route"))).toBe("shop/app.py:App.route");
+    db.close();
+    // The commit's files are as they were, and the working tree is clean.
+    for (const [file, text] of Object.entries({ ...shared, ...fixtures })) expect(onDisk.get(file)).toBe(text);
+    expect(git(project, "status", "--porcelain")).toBe("");
+
+    // The same repo with no fixture: the module overlays nothing, so these are pyright's own answers.
+    rmSync(project, { recursive: true, force: true });
+    mkdirSync(project);
+    git(project, "init", "-q", "-b", "main");
+    const alone = await typeBased(shared);
+    expect(plainWith).toEqual(alone.rows.filter((r) => r.src.startsWith("tests/test_plain.py") || r.src.startsWith("shop/")));
+    alone.db.close();
+  });
+});
+
+/** Every file of a folder, its own `.git` and `.tmb` left out, by its path, with its text. */
+function snapshot(root: string): Map<string, string> {
+  const out = new Map<string, string>();
+  const walk = (rel: string): void => {
+    for (const name of readdirSync(path.join(root, rel))) {
+      if (rel === "" && (name === ".git" || name === ".tmb")) continue;
+      const child = rel === "" ? name : `${rel}/${name}`;
+      if (statSync(path.join(root, child)).isDirectory()) walk(child);
+      else out.set(child, readFileSync(path.join(root, child), "utf8"));
+    }
+  };
+  walk("");
+  return out;
+}
+
+describe("the fixture module's parts", () => {
+  test("pytest's default discovery: test_*.py, *_test.py and conftest.py", () => {
+    expect(["tests/test_a.py", "a_test.py", "deep/conftest.py"].every(isTestFile)).toBe(true);
+    expect(["tests/check_a.py", "test_a.pyi", "tests/testing.py", "tests/conftest.pyi"].some(isTestFile)).toBe(false);
+  });
+
+  test("a file's import name runs up the folders that hold __init__.py", () => {
+    const files = new Map([
+      ["src/shop/__init__.py", ""],
+      ["src/shop/app.py", ""],
+      ["src/shop/web/__init__.py", ""],
+      ["tests/conftest.py", ""],
+    ]);
+    expect(moduleOf("src/shop/app.py", files)).toBe("shop.app");
+    expect(moduleOf("src/shop/web/__init__.py", files)).toBe("shop.web");
+    expect(moduleOf("tests/conftest.py", files)).toBe("conftest");
+  });
+
+  test("a copy moves no line: inserted text comes before its offset, appended lines after the end", () => {
+    const overlay = new Overlay("def t(app):\n    app.route()");
+    overlay.insert(9, ': "_tmb_t0"');
+    overlay.append("from shop.app import App as _tmb_t0  # tmb fixture overlay");
+    const text = overlay.render();
+    expect(text).toBe('def t(app: "_tmb_t0"):\n    app.route()\nfrom shop.app import App as _tmb_t0  # tmb fixture overlay\n');
+    expect(text.split("\n").slice(0, 2).map((l) => l.replace(': "_tmb_t0"', ""))).toEqual(["def t(app):", "    app.route()"]);
+    // `route` on line 2 sits where the copy moved it, and the tail's line starts after the file's end.
+    const route = "def t(app):\n    app.".length;
+    expect(text.slice(overlay.toOverlay(route), overlay.toOverlay(route) + 5)).toBe("route");
+    expect(text.slice(overlay.tailStart(0)).startsWith("from shop.app")).toBe(true);
+  });
+
+  test("the kinds of pyright's syntax tree the module reads are the ones it numbers", () => {
+    const { exporting } = loadPyright(toolFolder(machinePlaces().stateDir, "pyright"));
+    const { Parser, ParseOptions } = exporting("Parser");
+    const { DiagnosticSink } = exporting("DiagnosticSink");
+    const text = lines(
+      "@pytest.mark.parametrize(['a'], ('b', 'c'))",
+      "class C:",
+      "    def f(self, a=1):",
+      "        lambda: 0",
+      "        yield a",
+      "        return f'x'",
+    );
+    const tree = new Parser().parseSourceFile(text, new ParseOptions(), new DiagnosticSink()).parserOutput.parseTree;
+    const found = new Map<number, { d: Record<string, any> }[]>();
+    const walk = (n: { nodeType: number; d?: Record<string, any> }): void => {
+      found.set(n.nodeType, [...(found.get(n.nodeType) ?? []), n as { d: Record<string, any> }]);
+      for (const v of Object.values(n.d ?? {})) for (const c of Array.isArray(v) ? v : [v]) if (c && typeof c === "object" && (c as { parent?: unknown }).parent === n) walk(c as typeof n);
+    };
+    walk(tree);
+    const of = (kind: keyof typeof FIXTURE_NODE) => found.get(FIXTURE_NODE[kind]) ?? [];
+    expect(of("Decorator")).toHaveLength(1);
+    expect(of("Call").map((n) => n.d.leftExpr.d.member.d.value)).toEqual(["parametrize"]);
+    expect(of("MemberAccess")).toHaveLength(2);
+    expect(of("Argument")).toHaveLength(2);
+    expect(of("List")).toHaveLength(1);
+    expect(of("Tuple")).toHaveLength(1);
+    expect(of("StringList")).toHaveLength(4);
+    expect(of("String").map((n) => n.d.value)).toEqual(["a", "b", "c"]);
+    expect(of("Class").map((n) => n.d.name.d.value)).toEqual(["C"]);
+    expect(of("Function").map((n) => n.d.name.d.value)).toEqual(["f"]);
+    expect(of("Parameter").map((n) => [n.d.name.d.value, n.d.defaultValue !== undefined])).toEqual([
+      ["self", false],
+      ["a", true],
+    ]);
+    expect(of("Lambda")).toHaveLength(1);
+    expect(of("Yield").map((n) => n.d.expr.d.value)).toEqual(["a"]);
+    expect(of("Return")).toHaveLength(1);
+    expect(of("Name").map((n) => n.d.value)).toContain("pytest");
+  });
+});
