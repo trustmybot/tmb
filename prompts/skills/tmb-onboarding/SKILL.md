@@ -1,6 +1,6 @@
 ---
 name: tmb-onboarding
-description: Sets up a project for tmb: applies the base branch, the checks and the shared folders you recommend, and gets the Human's own answers for the review mode and issue sync. Use when the session start says the project's settings are not set, as after tmb init, before any other work, and when the Human asks to change the base branch, the checks, the shared folders, the review mode or issue sync ("use main instead", "run lint on close", "switch to truest"). Not for the project's areas, which come once the code graph is built: that is the tmb-code-graph-knowledge skill.
+description: Sets up a project for tmb - applies the base branch, the checks and the shared folders you recommend, and gets the Human's own answers for the review mode and issue sync. Use when the session start says the project's settings are not set, as after tmb init, before any other work, and when the Human asks to change the base branch, the checks, the shared folders, the review mode or issue sync ("use main instead", "run lint on close", "switch to truest"). Not for the project's areas, which come once the code graph is built - that is the tmb-code-graph-knowledge skill.
 metadata:
   mcp-server: tmb
 ---

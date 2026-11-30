@@ -1,6 +1,6 @@
 ---
 name: tmb-truest
-description: Runs a task in truest review mode from task_start to its own pull request: each task gets its own review, its rework after a fail, and its pull request with task_pr. Use whenever the project's or a repo's review mode is truest, or the Human asks for "a PR per task" or "review every task". Not for agile mode, where tasks fold into a feature branch the reviewer reviews as a whole; not for a refused close, which is the tmb-recovery skill.
+description: Runs a task in truest review mode from task_start to its own pull request - each task gets its own review, its rework after a fail, and its pull request with task_pr. Use whenever the project's or a repo's review mode is truest, or the Human asks for "a PR per task" or "review every task". Not for agile mode, where tasks fold into a feature branch the reviewer reviews as a whole; not for a refused close, which is the tmb-recovery skill.
 metadata:
   mcp-server: tmb
 ---
