@@ -10,6 +10,7 @@ import path from "node:path";
 import { pathWithFakeClaude } from "../../lib/fake-host.ts";
 import { asHuman } from "../../lib/as-human.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
+import { runningName } from "../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -80,6 +81,9 @@ beforeAll(() => {
     PATH: pathWithFakeClaude(scratch),
   };
   delete env.CLAUDE_PROJECT_DIR;
+  // A handed-over tmb (one running the checks at a task's close) would hand the call to the installed tmb, not the code under test.
+  delete env.TMB_HANDED_OVER;
+  delete env.TMB_INSTALLED_FILE;
 });
 
 afterAll(() => {
@@ -254,7 +258,7 @@ describe("tool server", () => {
     try {
       const result = await call(client, "issue_list", {});
       expect(result.isError).toBe(true);
-      expect(result.content[0]?.text).toContain("tmb init");
+      expect(result.content[0]?.text).toContain(`${runningName()} init`);
     } finally {
       await client.close();
     }
@@ -310,7 +314,7 @@ describe("command line", () => {
     const project = newGitProject();
     const missing = run(["issue", "list"], project);
     expect(missing.status).toBe(1);
-    expect(missing.stderr).toContain("tmb init");
+    expect(missing.stderr).toContain(`${runningName()} init`);
 
     tmb(["init"], project);
     tmb(["onboard", "--yes"], project);
