@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { HookCommand, SESSION_START_SYNC_WAIT_MS, type SessionStartSync } from "../../../src/cli/commands/hook.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
-import { openProjectStore } from "../../../src/engine/index.ts";
+import { emptySyncRow, openProjectStore } from "../../../src/engine/index.ts";
+import type { SyncOutcome } from "../../../src/syncer/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -61,13 +62,14 @@ async function hook(event: string, sync: SessionStartSync, stdin = JSON.stringif
   return { code, context: out === "" ? "" : (JSON.parse(out).hookSpecificOutput.additionalContext as string) };
 }
 
-/** A poll that ends, or does not, within the wait; `during` runs while the hook waits for it. */
-function poll(ended: boolean, during: () => void = () => undefined): SessionStartSync {
+/** A poll that ends, or does not, within the wait; `during` runs while the hook waits for it; `outcomes` is what it did once ended. */
+function poll(ended: boolean, during: () => void = () => undefined, outcomes: SyncOutcome[] = []): SessionStartSync {
   return async (projectDir, waitMs) => {
     steps.push(`poll ${projectDir} ${waitMs}`);
     during();
     return {
       ended: () => ended,
+      outcomes: () => (ended ? outcomes : null),
       giveUp: () => {
         steps.push("give up");
         return !ended;
@@ -112,4 +114,42 @@ test("the role's hook only reads, and no other event polls", async () => {
   await hook("user-prompt-submit", poll(true), JSON.stringify({ hook_event_name: "UserPromptSubmit", cwd: project }));
   await hook("session-end", poll(true), JSON.stringify({ hook_event_name: "SessionEnd", cwd: project }));
   expect(steps.filter((step) => step !== "answer")).toEqual([]);
+});
+
+const REMOTE = "github.com/trustmybot/tmb";
+const UNREAD = "The remote could not be read";
+
+function syncedAt(at: string): void {
+  const opened = openProjectStore(project, { create: false });
+  if (!opened.ok) throw opened.error;
+  opened.store.mirror.putSyncRow({ ...emptySyncRow(REMOTE, "issues"), syncedAt: at });
+  opened.store.close();
+}
+
+test("a poll that could not reach the remote adds one line naming the reason and the last sync", async () => {
+  syncedAt("2026-11-29T08:00:00.000Z");
+  const noNetwork: SyncOutcome = { repo: ".", remote: REMOTE, ok: false, cannot: "no_network", why: "could not reach api.github.com" };
+  const { code, context } = await hook("session-start", poll(true, () => undefined, [noNetwork]));
+  expect(code).toBe(0);
+  const lines = context.split("\n").filter((line) => line.includes(UNREAD));
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toContain("no_network: could not reach api.github.com");
+  expect(lines[0]).toContain("last synced 2026-11-29T08:00:00.000Z");
+});
+
+test("a remote never synced is said to be never synced", async () => {
+  const noSignIn: SyncOutcome = { repo: ".", remote: REMOTE, ok: false, cannot: "no_sign_in", why: "gh is not signed in" };
+  const { context } = await hook("session-start", poll(true, () => undefined, [noSignIn]));
+  expect(context).toContain(`${UNREAD}, so this brief is from the record as it is: ${REMOTE} (no_sign_in: gh is not signed in; never synced).`);
+});
+
+test("a poll that read, was held, is off or did not end adds no line", async () => {
+  const outcomes: SyncOutcome[][] = [
+    [{ repo: ".", remote: REMOTE, ok: true, changed: true, count: { created: 1, updated: 0, skipped: 0 }, incomplete: [], fullPass: false }],
+    [{ repo: ".", remote: REMOTE, ok: false, cannot: "held", why: "claimed until later", until: "2026-11-30T00:02:00.000Z" }],
+    [{ repo: ".", remote: null, ok: false, cannot: "off", why: "issue sync is off" }],
+  ];
+  for (const done of outcomes) expect((await hook("session-start", poll(true, () => undefined, done))).context).not.toContain(UNREAD);
+  const noNetwork: SyncOutcome = { repo: ".", remote: REMOTE, ok: false, cannot: "no_network", why: "offline" };
+  expect((await hook("session-start", poll(false, () => undefined, [noNetwork]))).context).not.toContain(UNREAD);
 });

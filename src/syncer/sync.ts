@@ -222,6 +222,8 @@ export function syncTrigger(options: SyncOptions = {}): (projectDir: string) => 
 export type BriefSync = {
   /** True once the poll ended, whatever it found. */
   readonly ended: () => boolean;
+  /** What the poll did for each repo once it ended; null while it runs or when it failed to start. */
+  readonly outcomes: () => readonly SyncOutcome[] | null;
   /**
    * Gives up a poll that has not ended: stops its ask of the remote and gives its claim back, so
    * the next trigger polls at once. Returns false, and does nothing, when the poll had ended. Never throws.
@@ -238,8 +240,12 @@ export async function syncBriefly(projectDir: string, waitMs: number, options: S
   const stop = new AbortController();
   const by = options.by ?? `${process.pid}@${os.hostname()}`;
   let ended = false;
+  let outcomes: SyncOutcome[] | null = null;
   const poll = syncProject(projectDir, { askFor: (repoDir) => askThroughGh(repoDir, stop.signal), ...options, by }).then(
-    () => void (ended = true),
+    (done) => {
+      outcomes = done;
+      ended = true;
+    },
     () => void (ended = true),
   );
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -247,6 +253,7 @@ export async function syncBriefly(projectDir: string, waitMs: number, options: S
   clearTimeout(timer);
   return {
     ended: () => ended,
+    outcomes: () => outcomes,
     giveUp: () => {
       if (ended) return false;
       stop.abort();
