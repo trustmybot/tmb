@@ -2,6 +2,11 @@
 // freezes, feedback reports, imports and guard decisions.
 import type { Actor } from "./actor.ts";
 import { type EntryDetail, type EventLog, actorOf } from "./event-log.ts";
+import { repoIdOfNamed, selectWithRepoPath } from "./repos.ts";
+
+// Reads each row with `repo`, the name its repo_id points at, as the column held before version 19.
+const SETTING_CHANGE_SELECT = selectWithRepoPath("setting_changes");
+const IMPORT_SELECT = selectWithRepoPath("imports");
 
 /** One change to a setting: its key, the repo for one repo's own, and the values as JSON text. */
 export type NewSettingChange = { key: string; repo?: string | null; oldValue: string | null; newValue: string | null; how?: string | null; detail?: EntryDetail };
@@ -66,7 +71,7 @@ export class SettingChangeRepository {
     return this.log.create(actor, "setting_change", {
       ...change.detail,
       key: change.key,
-      repo: change.repo ?? null,
+      repo_id: repoIdOfNamed(this.log, actor, change.repo ?? null),
       old_value: change.oldValue,
       new_value: change.newValue,
       how: change.how ?? null,
@@ -82,8 +87,8 @@ export class SettingChangeRepository {
     const value = valued ? " AND new_value IS NOT NULL" : "";
     const row = (
       repo === null
-        ? this.log.db.query(`SELECT * FROM setting_changes WHERE key = ? AND repo IS NULL${value} ORDER BY id DESC LIMIT 1`).get(key)
-        : this.log.db.query(`SELECT * FROM setting_changes WHERE key = ? AND repo = ?${value} ORDER BY id DESC LIMIT 1`).get(key, repo)
+        ? this.log.db.query(`${SETTING_CHANGE_SELECT} WHERE key = ? AND repo_id IS NULL${value} ORDER BY setting_changes.id DESC LIMIT 1`).get(key)
+        : this.log.db.query(`${SETTING_CHANGE_SELECT} WHERE key = ? AND repos.path = ?${value} ORDER BY setting_changes.id DESC LIMIT 1`).get(key, repo)
     ) as SettingChangeRow | null;
     return row ? toSettingChange(row) : null;
   }
@@ -92,8 +97,8 @@ export class SettingChangeRepository {
   listSettingChanges(key?: string): SettingChange[] {
     const rows = (
       key === undefined
-        ? this.log.db.query("SELECT * FROM setting_changes ORDER BY id").all()
-        : this.log.db.query("SELECT * FROM setting_changes WHERE key = ? ORDER BY id").all(key)
+        ? this.log.db.query(`${SETTING_CHANGE_SELECT} ORDER BY setting_changes.id`).all()
+        : this.log.db.query(`${SETTING_CHANGE_SELECT} WHERE key = ? ORDER BY setting_changes.id`).all(key)
     ) as SettingChangeRow[];
     return rows.map(toSettingChange);
   }
@@ -135,12 +140,12 @@ export class AuditRepository {
   }
 
   recordImport(actor: Actor, entry: NewImport): string {
-    return this.log.create(actor, "import", { source: entry.source, repo: entry.repo ?? null, detail: entry.detail });
+    return this.log.create(actor, "import", { source: entry.source, repo_id: repoIdOfNamed(this.log, actor, entry.repo ?? null), detail: entry.detail });
   }
 
   /** Every import from `source`, oldest first. */
   listImports(source: string): ImportEntry[] {
-    const rows = this.log.db.query("SELECT * FROM imports WHERE source = ? ORDER BY id").all(source) as ImportRow[];
+    const rows = this.log.db.query(`${IMPORT_SELECT} WHERE source = ? ORDER BY imports.id`).all(source) as ImportRow[];
     return rows.map((row) => ({
       id: row.id,
       source: row.source,

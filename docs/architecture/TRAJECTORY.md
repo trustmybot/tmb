@@ -412,7 +412,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 16` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 19` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. Planned (trustmybot/tmb#440): a generator with a freshness test that fails when it drifts.
 
@@ -587,7 +587,7 @@ One row per milestone, made by the syncer. Record kind `milestone`.
 
 #### `repos`
 
-**One row per repo tmb works in, so every record that belongs to a repo names it by foreign key and can be joined on it.** A single-repo project has one row. The table is identity only: a repo's policy stays in the settings ([CONFIG.md](CONFIG.md)). Built so far: a repo's row is made the first time the syncer mirrors something into it, or a feature branch or task is cut in it. Planned (trustmybot/tmb#466): a row for every repo at init, and the other tables naming it.
+**One row per repo tmb works in, so every record that belongs to a repo names it by foreign key and can be joined on it.** A single-repo project has one row. The table is identity only: a repo's policy stays in the settings ([CONFIG.md](CONFIG.md)). `tmb init` makes a row for the project folder (`.`) and for every repo of a workspace, keeping a row already there, so a second init adds none; a folder that is no repo gets none. A row is also made the first time the syncer mirrors something into a repo, a feature branch or task is cut in it, or a setting change or an import names it. Features, tasks, setting changes and imports name it by `repo_id` (trustmybot/tmb#466).
 
 - **Example.** "Every task and pull request of this milestone's repo" is one join on `repo_id`.
 - **Edge case.** A repo leaves the workspace. Its row stays, because its tasks still point at it.
@@ -863,7 +863,7 @@ Each of the seven tables also has `id` (PK), `created_by` and `created_at`. Each
 | | `state` | TEXT | NOT NULL | What the remote is told: `success` or `failure` |
 | | `sent_at` | TEXT | nullable | NULL until the remote has it |
 | `setting_changes` | `key` | TEXT | NOT NULL |  |
-| | `repo` | TEXT | nullable | For one repo's own setting. Goes, for `repo_id`, FK → `repos.id` (trustmybot/tmb#466) |
+| | `repo_id` | TEXT | nullable | FK → `repos.id`. The repo of one repo's own setting; NULL for the project's (trustmybot/tmb#466) |
 | | `old_value`, `new_value` | TEXT | nullable | JSON |
 | | `how` | TEXT | nullable | The way the Human chose a review mode: `init`, `onboard` or `planner`. NULL for every other key |
 | `freezes` | `reason` | TEXT | NOT NULL | Only the Human's request writes a freeze |
@@ -874,7 +874,7 @@ Each of the seven tables also has `id` (PK), `created_by` and `created_at`. Each
 | | `url` | TEXT | nullable | Where it landed |
 | | `issue_id` | TEXT | nullable | FK → `issues.id` |
 | `imports` | `source` | TEXT | NOT NULL | What was imported from, such as the plugin |
-| | `repo` | TEXT | nullable | Goes, for `repo_id`, FK → `repos.id` (trustmybot/tmb#466) |
+| | `repo_id` | TEXT | nullable | FK → `repos.id`. The repo the import names; NULL when it names none (trustmybot/tmb#466) |
 | | `detail` | TEXT | NOT NULL | JSON: what was carried and what was left behind |
 | `role_changes` | `role` | TEXT | NOT NULL | The role whose action changed: one tmb ships or one a project added |
 | | `action` | TEXT | NOT NULL | The action, as `task.drop` ([PERMISSIONS.md](PERMISSIONS.md)) |

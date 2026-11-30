@@ -112,7 +112,7 @@ describe("the audit trail goes; each entry moves to its own table (trustmybot/tm
     fresh.store.close();
     expect(shape(dbPath)).toEqual(shape(path.join(dir, "fresh.db")));
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 19 });
       expect(db.query("SELECT name FROM sqlite_master WHERE name = 'audit'").all()).toEqual([]);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
       const all = db.query("SELECT * FROM events ORDER BY id").all();
@@ -145,7 +145,7 @@ describe("the audit trail goes; each entry moves to its own table (trustmybot/tm
     const times = new Map(seeded.entries.map((entry, n) => [entry.id, at(n + 1)]));
     for (const event of moved) {
       const data = JSON.parse(event.data) as { audit_id?: string; repo_id?: string };
-      // Version 18's events set repo_id and move no entry.
+      // Version 18 and 19 events set repo_id and move no entry.
       if (event.record_kind === "repo" || data.repo_id !== undefined) continue;
       if (event.record_kind !== "feature") expect(event.at).toBe(times.get(data.audit_id!)!);
     }

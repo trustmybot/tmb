@@ -36,6 +36,7 @@ import {
   type SearchHit,
 } from "./issues.ts";
 import { MirrorRepository } from "./mirror.ts";
+import { repoIdOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
 import { type CheckRun, type CheckRunEnd, type NewCheckRun, type NewRun, type Run, type RunEnd, type RunFilter, type RunPage, RunRepository } from "./runs.ts";
@@ -138,6 +139,11 @@ export class Store {
   listDiscussions(issueId: string): Discussion[] { return this.issues.listDiscussions(issueId); }
   newestDecision(issueId: string): Discussion | null { return this.issues.newestDecision(issueId); }
   search(query: string, limit?: number): SearchHit[] { return this.issues.search(query, limit); }
+
+  // --- repos ------------------------------------------------------------------------------
+
+  /** The repo row for a repo by its workspace name, or null for the project folder; made when it has none (trustmybot/tmb#466). */
+  registerRepo(actor: Actor, name: string | null): string { return repoIdOfName(this.log, actor, name); }
 
   // --- tasks and feature branches -------------------------------------------------------
 

@@ -123,7 +123,7 @@ describe("a plugin project's records carry over", () => {
       expect(JSON.parse(runs[0]!.cost as string)).toMatchObject({ tokens_in: 1000, tokens_out: 200 });
 
       // The migration is one import from the plugin.
-      const imports = db.query("SELECT source, repo, detail FROM imports").all() as { source: string; repo: string | null; detail: string }[];
+      const imports = db.query("SELECT source, repos.path AS repo, detail FROM imports LEFT JOIN repos ON repos.id = imports.repo_id").all() as { source: string; repo: string | null; detail: string }[];
       expect(imports.map((entry) => [entry.source, entry.repo])).toEqual([["plugin", "app"]]);
       const detail = JSON.parse(imports[0]!.detail) as {
         repo: string;

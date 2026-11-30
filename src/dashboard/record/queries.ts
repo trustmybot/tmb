@@ -147,13 +147,13 @@ export class RecordQueries {
    * waivers, review marks, freezes, feedback reports and imports, newest first, each as what and detail.
    */
   audit(limit: number): Row[] {
-    return this.all(`SELECT id, created_by, created_at, 'setting:' || key || coalesce(' (' || repo || ')', '') AS what,
-              coalesce(new_value, '') || coalesce(' via ' || how, '') AS detail FROM setting_changes
+    return this.all(`SELECT s.id AS id, s.created_by AS created_by, s.created_at AS created_at, 'setting:' || s.key || coalesce(' (' || r.path || ')', '') AS what,
+              coalesce(s.new_value, '') || coalesce(' via ' || s.how, '') AS detail FROM setting_changes s LEFT JOIN repos r ON r.id = s.repo_id
        UNION ALL SELECT id, created_by, created_at, 'waiver', commit_sha || ': ' || reason FROM waivers
        UNION ALL SELECT id, created_by, created_at, 'review_mark', kind || ' ' || state || ' on ' || commit_sha || CASE WHEN sent_at IS NULL THEN ', not sent' ELSE '' END FROM review_marks
        UNION ALL SELECT id, created_by, created_at, 'freeze', reason || CASE WHEN lifted_at IS NULL THEN '' ELSE ', lifted' END FROM freezes
        UNION ALL SELECT id, created_by, created_at, 'feedback', route || coalesce(' ' || url, '') FROM feedback_reports
-       UNION ALL SELECT id, created_by, created_at, 'import', source || coalesce(' ' || repo, '') FROM imports
+       UNION ALL SELECT i.id, i.created_by, i.created_at, 'import', i.source || coalesce(' ' || r.path, '') FROM imports i LEFT JOIN repos r ON r.id = i.repo_id
        ORDER BY id DESC LIMIT ?`,
       limit,
     ).map((r) => shape(r));

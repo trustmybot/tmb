@@ -17,6 +17,16 @@ export function repoIdOfName(log: EventLog, actor: Actor, name: string | null): 
   return repoIdOfPath(log, actor, name ?? PROJECT_FOLDER_PATH);
 }
 
+/** The repo row for a repo a setting change or an import names, null when it names none: no row is made then. */
+export function repoIdOfNamed(log: EventLog, actor: Actor, name: string | null): string | null {
+  return name === null ? null : repoIdOfPath(log, actor, name);
+}
+
+/** The SQL that reads a setting change or an import with `repo`, the path its repo_id points at, NULL when it names none. */
+export function selectWithRepoPath(table: "setting_changes" | "imports"): string {
+  return `SELECT ${table}.*, repos.path AS repo FROM ${table} LEFT JOIN repos ON repos.id = ${table}.repo_id`;
+}
+
 /**
  * The SQL that reads a row of `table` with its repo named as tools name it, `repo`: its workspace
  * name, or NULL for the project folder.

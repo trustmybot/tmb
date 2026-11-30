@@ -141,10 +141,11 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     searchable: false,
     lists: { kind: MARK_KINDS, state: MARK_STATES },
   },
-  setting_change: { table: "setting_changes", columns: ["key", "repo", "old_value", "new_value", "how"], updatable: [], hasUpdatedAt: false, searchable: false },
+  // Before version 19 a setting change and an import named their repo by name; the upgrade's update sets repo_id.
+  setting_change: { table: "setting_changes", columns: ["key", "repo_id", "old_value", "new_value", "how"], updatable: ["repo_id"], retired: ["repo"], hasUpdatedAt: false, searchable: false },
   freeze: { table: "freezes", columns: ["reason", "session_id"], updatable: ["lifted_by", "lifted_at"], hasUpdatedAt: false, searchable: false },
   feedback_report: { table: "feedback_reports", columns: ["route", "url", "issue_id"], updatable: [], hasUpdatedAt: false, searchable: false },
-  import: { table: "imports", columns: ["source", "repo", "detail"], updatable: [], hasUpdatedAt: false, searchable: false },
+  import: { table: "imports", columns: ["source", "repo_id", "detail"], updatable: ["repo_id"], retired: ["repo"], hasUpdatedAt: false, searchable: false },
   role_change: { table: "role_changes", columns: ["role", "action", "change"], updatable: [], hasUpdatedAt: false, searchable: false, lists: { change: ROLE_CHANGE_KINDS } },
   repo: { table: "repos", columns: ["path"], updatable: [], hasUpdatedAt: false, searchable: false },
   milestone: {
