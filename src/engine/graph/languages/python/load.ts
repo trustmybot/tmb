@@ -10,9 +10,9 @@
 //
 // Of typeshed, which pyright ships beside its code, only the standard library's stubs are read:
 // what pyright needs to know the language's built-ins. typeshed's stubs of third-party packages are
-// not: a package call is answered from the package the repo installs, and with no environment it is
-// not known (CODE_GRAPH.md, "Way B for Python reads the environment in the working tree"), never
-// guessed to be outside from a stub of a package that is not there. The stubs are read from the
+// not: a package call is answered from the package the developer's environment installs, and one
+// it does not install is not known (CODE_GRAPH.md, "Way B for Python uses the developer's own
+// Python"), never guessed to be outside from a stub of a package that is not there. The stubs are read from the
 // copy's folder when it loads and served from memory (tool.ts).
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";

@@ -102,7 +102,7 @@ function runnable(file: string): boolean {
 }
 
 /** The first folder of a search path that holds the program. */
-function onPath(program: string, folders: readonly string[]): string | null {
+export function onPath(program: string, folders: readonly string[]): string | null {
   for (const folder of folders) {
     if (folder === "") continue;
     const file = path.join(folder, fileName(program));
