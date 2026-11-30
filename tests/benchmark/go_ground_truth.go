@@ -1,4 +1,4 @@
-// The benchmark's reference for Go's functions and calls (trustmybot/tmb#352): Go's own parser,
+// The benchmark's ground truth for Go's functions and calls (trustmybot/tmb#352): Go's own parser,
 // go/parser, from the standard library, so it runs with any `go` and downloads nothing.
 //
 // It reads {"files": {path: text}} as JSON on stdin and writes, for each file, the functions

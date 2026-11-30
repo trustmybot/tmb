@@ -1,6 +1,6 @@
-// The benchmark's links right on a small fixture (trustmybot/tmb#343): every link is judged, in the
+// The benchmark's edge precision on a small fixture (trustmybot/tmb#343): every edge is judged, in the
 // same file or across files, and a call is matched to the compiler's by its position, the place
-// where the name it calls is written (CODE_GRAPH.md, Benchmark and "Two ways to make links").
+// where the name it calls is written (CODE_GRAPH.md, Benchmark and "Name-based and type-based resolution").
 // Every expectation is written from the rule, by hand.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Database } from "bun:sqlite";
@@ -10,15 +10,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { BASE_LAYER } from "../../src/engine/graph/db.ts";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
-import { compilerProgram } from "./typescript_links.ts";
+import { compilerProgram } from "./typescript_edges.ts";
 import { NAME_BASED } from "../../src/engine/graph/strategies.ts";
 import { withGraph } from "./graph.ts";
-import { linksRight } from "./typescript.ts";
+import { edgePrecision } from "./typescript.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-// One file, so every link is in the same file. Line 4 holds two calls of `rate`: the nested
+// One file, so every edge is in the same file. Line 4 holds two calls of `rate`: the nested
 // function's own, which reaches the `rate` declared on line 4, and `price`'s, which reaches line 1.
 const SAME = [
   "export function rate() { return 1; }", // 1
@@ -47,8 +47,8 @@ afterAll(() => {
 
 type Row = { id: number; pos: number; dst: number; start: number };
 
-/** The links of `rate` on line 4, in the order the calls are written, with the line their target starts on. */
-function rateLinks(db: Database): Row[] {
+/** The edges of `rate` on line 4, in the order the calls are written, with the line their target starts on. */
+function rateEdges(db: Database): Row[] {
   return db
     .query(
       `SELECT e.rowid AS id, e.pos AS pos, e.dst_id AS dst, d.start_line AS start
@@ -58,28 +58,28 @@ function rateLinks(db: Database): Row[] {
     .all(BASE_LAYER) as Row[];
 }
 
-describe("links right judges every link, in the same file too, by position", () => {
-  test("each same-file link that names the compiler's declaration for its call is right", async () => {
+describe("edge precision judges every edge, in the same file too, by position", () => {
+  test("each same-file edge that names the compiler's declaration for its call is right", async () => {
     const program = compilerProgram(repo, commit);
-    const got = await withGraph(repo, commit, { strategy: NAME_BASED }, (db) => linksRight(db, program.lookup));
+    const got = await withGraph(repo, commit, { strategy: NAME_BASED }, (db) => edgePrecision(db, program.lookup));
     // `rate()` in inner, `rate()` in price, and `inner()`: three calls, each to a function of the file.
     expect(got.wrong).toEqual([]);
-    expect({ links: got.links, right: got.right }).toEqual({ links: 3, right: 3 });
+    expect({ edges: got.edges, right: got.right }).toEqual({ edges: 3, right: 3 });
   });
 
-  test("a same-file link to another declaration than the compiler's, for the call at its position, is wrong", async () => {
+  test("a same-file edge to another declaration than the compiler's, for the call at its position, is wrong", async () => {
     const program = compilerProgram(repo, commit);
     const got = await withGraph(repo, commit, { strategy: NAME_BASED }, (db) => {
-      const [nested, outer] = rateLinks(db);
+      const [nested, outer] = rateEdges(db);
       expect([nested?.start, outer?.start]).toEqual([4, 1]);
       // Swap the targets of the two `rate` calls on line 4. Both names are on the line, so only
-      // the position tells which call each link is for.
+      // the position tells which call each edge is for.
       const swap = db.prepare("UPDATE edges SET dst_id = ? WHERE rowid = ?");
       swap.run(outer!.dst, nested!.id);
       swap.run(nested!.dst, outer!.id);
-      return linksRight(db, program.lookup);
+      return edgePrecision(db, program.lookup);
     });
-    expect({ links: got.links, right: got.right }).toEqual({ links: 3, right: 1 });
+    expect({ edges: got.edges, right: got.right }).toEqual({ edges: 3, right: 1 });
     expect(got.wrong).toEqual([expect.stringMatching(/^same\.ts:4 calls `rate` -> same\.ts:1-1;/), expect.stringMatching(/^same\.ts:4 calls `rate` -> same\.ts:4-4;/)]);
   });
 });

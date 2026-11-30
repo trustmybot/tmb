@@ -1,12 +1,12 @@
-// The benchmark's type checker for Python's links (trustmybot/tmb#399): pyright, asked through its
+// The benchmark's type checker for Python's edges (trustmybot/tmb#399): pyright, asked through its
 // own language server for the declarations of the name written at a place, the question an editor
-// asks with "go to definition". It is tmb's pinned copy of pyright, the one way B loads, installed
+// asks with "go to definition". It is tmb's pinned copy of pyright, the one type-based resolution loads, installed
 // into the tools folder by the test setup (tests/lib/pinned-tools.ts) and found by the find order;
-// this file runs that copy's own language server. Nothing of the graph's way B is used, so the
-// reference is pyright's own answer, not tmb's reading of it.
+// this file runs that copy's own language server. Nothing of the graph's type-based resolution is used, so the
+// ground truth is pyright's own answer, not tmb's reading of it.
 //
 // The server reads the repo's files as this file opens them, from the commit, and the project's
-// config from the working tree, which is at the commit. It is set up as way B sets pyright up: it
+// config from the working tree, which is at the commit. It is set up as type-based resolution sets pyright up: it
 // looks for a `src` layout, and it runs no Python, so with no environment named it reads no
 // installed package and a call into one has no answer. A place it gives no declaration for has no
 // answer, and is never guessed.
@@ -18,7 +18,7 @@ import { PYRIGHT_PIN, pyright } from "../../src/engine/graph/languages/python/to
 import { findCopy, machinePlaces } from "../../src/engine/graph/tool-copy.ts";
 import { installPinnedTools } from "../lib/pinned-tools.ts";
 
-/** The version of pyright the reference asks: tmb's pin. */
+/** The version of pyright the ground truth asks: tmb's pin. */
 export const CHECKER_VERSION: string = PYRIGHT_PIN.version;
 /** The language server's entry file, in pyright's package. */
 const SERVER_ENTRY = "langserver.index.js";
@@ -27,10 +27,10 @@ const SERVER_ENTRY = "langserver.index.js";
 async function server(): Promise<string> {
   await installPinnedTools();
   const found = findCopy(pyright.copy, machinePlaces());
-  if ("missing" in found) throw new Error(`the Python reference has no pyright: ${found.missing}`);
-  if (found.version !== CHECKER_VERSION) throw new Error(`the Python reference found pyright ${found.version}, not ${CHECKER_VERSION}`);
+  if ("missing" in found) throw new Error(`the Python ground truth has no pyright: ${found.missing}`);
+  if (found.version !== CHECKER_VERSION) throw new Error(`the Python ground truth found pyright ${found.version}, not ${CHECKER_VERSION}`);
   const entry = path.join(found.path, SERVER_ENTRY);
-  if (!existsSync(entry)) throw new Error(`the Python reference's pyright at ${found.path} has no ${SERVER_ENTRY}`);
+  if (!existsSync(entry)) throw new Error(`the Python ground truth's pyright at ${found.path} has no ${SERVER_ENTRY}`);
   return entry;
 }
 
@@ -42,11 +42,11 @@ export type Declaration = { file: string; start: LspPosition; end: LspPosition; 
 
 /**
  * An interpreter that is not there. pyright runs the configured Python to find its installed
- * packages; this one cannot run, so pyright reads none and runs nothing, as way B runs nothing.
+ * packages; this one cannot run, so pyright reads none and runs nothing, as type-based resolution runs nothing.
  */
 const NO_INTERPRETER = "/nonexistent/tmb-benchmark/python";
 
-/** The settings the server asks for, by section. `autoSearchPaths` looks for a `src` layout, as way B does. */
+/** The settings the server asks for, by section. `autoSearchPaths` looks for a `src` layout, as type-based resolution does. */
 const SETTINGS: Record<string, unknown> = {
   python: { pythonPath: NO_INTERPRETER },
   "python.analysis": { autoSearchPaths: true, diagnosticMode: "openFilesOnly", logLevel: "Error" },
@@ -165,7 +165,7 @@ export async function checkerDeclarations(root: string, files: ReadonlyMap<strin
       rootUri,
       workspaceFolders: [{ uri: rootUri, name: path.basename(rootDir) }],
       // No `declaration` capability: pyright then answers a definition with every declaration
-      // (DefinitionFilter.All), as way B asks it.
+      // (DefinitionFilter.All), as type-based resolution asks it.
       capabilities: { workspace: { configuration: true, workspaceFolders: true }, textDocument: { definition: { linkSupport: false } } },
     });
     client.notify("initialized", {});

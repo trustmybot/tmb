@@ -1,7 +1,7 @@
-"""The benchmark's reference for C and C++ (trustmybot/tmb#355): the compiler's own answer, through
+"""The benchmark's ground truth for C and C++ (trustmybot/tmb#355): the compiler's own answer, through
 libclang, clang's C API, for every translation unit of the repo's compile database.
 
-Usage: python3 -I c_reference.py <libclang library> <folder of the `clang` Python package, or "installed"> <repo root> <compile_commands.json>
+Usage: python3 -I c_ground_truth.py <libclang library> <folder of the `clang` Python package, or "installed"> <repo root> <compile_commands.json>
 
 It parses each file the database compiles, with the database's command for it, and writes one JSON
 document:
@@ -28,10 +28,10 @@ every function.
 A call's targets are the nodes of the repo the compiler binds it to: every definition of the
 declaration it names, across units, by clang's USR, which carries the file for an entity with
 internal linkage; a pure virtual method's own declaration; and, for a construction, the class's
-definition too, as the page's example links `new Cart` to `Cart`, and the class alone when the
+definition too, as the page's example resolves `new Cart` to `Cart`, and the class alone when the
 compiler names no constructor, as a placement `new (p) T(…)` in a template does. A call through a
 file-level variable, as `fp(x)` with `static int (*fp)(int);`, has that variable as its target, its
-definition across units by USR, else its own declaration when that is not `extern`: a call links to a
+definition across units by USR, else its own declaration when that is not `extern`: a call resolves to a
 file-level name whatever it holds. A call with no target in the repo reaches outside it, or a
 function the repo declares and never defines.
 """

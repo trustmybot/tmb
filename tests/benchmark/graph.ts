@@ -1,5 +1,5 @@
 // What both languages' measures share: the graph of a repo at a commit, built the way tmb builds
-// it, and the files of one language the graph reads by the page's rules, which the reference reads
+// it, and the files of one language the graph reads by the page's rules, which the ground truth reads
 // too ("Every function" in CODE_GRAPH.md).
 import type { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -83,7 +83,7 @@ export function graphTypeLines(db: Database, files: Iterable<string>): Map<strin
 }
 
 /** The graph's calls with a state in the given files: how many in each function, `file:start-end`, or else for the file, `file:`, and how many in each state. */
-export function graphCallCounts(db: Database, files: ReadonlySet<string>): { byFunction: Map<string, number>; linked: number; outside: number; notKnown: number } {
+export function graphCallCounts(db: Database, files: ReadonlySet<string>): { byFunction: Map<string, number>; resolved: number; external: number; unresolved: number } {
   const rows = db
     .query(
       `SELECT s.path AS path, s.kind AS kind, s.start_line AS start, s.end_line AS end, e.call_state AS state
@@ -91,14 +91,14 @@ export function graphCallCounts(db: Database, files: ReadonlySet<string>): { byF
     )
     .all(BASE_LAYER) as { path: string; kind: string; start: number; end: number; state: string }[];
   const byFunction = new Map<string, number>();
-  const states = { linked: 0, outside: 0, notKnown: 0 };
+  const states = { resolved: 0, external: 0, unresolved: 0 };
   for (const r of rows) {
     if (!files.has(r.path)) continue;
     const key = `${r.path}:${FUNCTION_KINDS.has(r.kind) ? `${r.start}-${r.end}` : ""}`;
     byFunction.set(key, (byFunction.get(key) ?? 0) + 1);
-    if (r.state === "resolved") states.linked++;
-    else if (r.state === "external") states.outside++;
-    else states.notKnown++;
+    if (r.state === "resolved") states.resolved++;
+    else if (r.state === "external") states.external++;
+    else states.unresolved++;
   }
   return { byFunction, ...states };
 }

@@ -1,15 +1,15 @@
-// The benchmark's references on small fixtures (trustmybot/tmb#244): Python's own parser's
+// The benchmark's ground truths on small fixtures (trustmybot/tmb#244): Python's own parser's
 // functions and the function each call belongs to, by Python's rules; and, for TypeScript, which
 // calls the compiler declares as a node of the graph, and the kind of code each call is, for the
-// misses by cause. Every expectation is written from the rule, by hand.
+// false negatives by cause. Every expectation is written from the rule, by hand.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
-import { compilerProgram } from "./typescript_links.ts";
-import { missedTypes as missedPythonTypes, pythonReference, referenceCounts, TYPE_CAUSES, typeMissesByCause } from "./python.ts";
+import { compilerProgram } from "./typescript_edges.ts";
+import { missedTypes as missedPythonTypes, pythonGroundTruth, groundTruthCounts, TYPE_CAUSES, typeFalseNegativesByCause } from "./python.ts";
 import { CAUSES, causeOf, compilerTypes, declaresANode, missedTypes, TYPE_CONSTRUCTS, type TypeConstruct, typeMissesByConstruct } from "./typescript.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -85,20 +85,20 @@ const STUBS = [
 
 const hasPython = spawnSync("python3", ["-I", "-c", "pass"]).status === 0;
 
-describe("Python's own parser as the reference", () => {
+describe("Python's own parser as the ground truth", () => {
   if (!hasPython) {
-    console.warn("skipped: Python's reference: no python3 on PATH");
-    test.skip("Python's reference (skipped: no python3 on PATH)", () => {});
+    console.warn("skipped: Python's ground truth: no python3 on PATH");
+    test.skip("Python's ground truth (skipped: no python3 on PATH)", () => {});
     return;
   }
 
   test("every def, async def and lambda is a function, its lines starting at its first decorator", () => {
-    const { functions } = referenceCounts(pythonReference(new Map([["cart.py", PYTHON]])));
+    const { functions } = groundTruthCounts(pythonGroundTruth(new Map([["cart.py", PYTHON]])));
     expect(functions.get("cart.py")).toEqual(["14-17", "15-16", "3-4", "6-10", "9-9"]);
   });
 
   test("a call belongs to the function whose body runs it; decorators, defaults and a class body's calls to the code around them", () => {
-    const { calls } = referenceCounts(pythonReference(new Map([["cart.py", PYTHON]])));
+    const { calls } = groundTruthCounts(pythonGroundTruth(new Map([["cart.py", PYTHON]])));
     expect(Object.fromEntries(calls)).toEqual({
       // `wraps(f)` and the call of its result.
       "cart.py:3-4": 2,
@@ -113,26 +113,26 @@ describe("Python's own parser as the reference", () => {
   // Python has no decorator on a parameter; what runs where a method is defined is its decorators
   // and its parameters' defaults, and they belong to the class body around it (trustmybot/tmb#317).
   test("a method's decorator and its parameter's default belong to the class around it, its body's calls to the method", () => {
-    const { functions, calls } = referenceCounts(pythonReference(new Map([["box.py", METHOD]])));
+    const { functions, calls } = groundTruthCounts(pythonGroundTruth(new Map([["box.py", METHOD]])));
     expect(functions.get("box.py")).toEqual(["1-2", "2-2", "4-5", "8-10"]);
-    // The reference counts a class body's calls for the file.
+    // The ground truth counts a class body's calls for the file.
     expect(Object.fromEntries(calls)).toEqual({ "box.py:": 2, "box.py:8-10": 1 });
   });
 
   test("an @overload stub is no function, and its body's calls belong to the code around it; stubs no definition follows are one function", () => {
-    const { functions, calls } = referenceCounts(pythonReference(new Map([["wheel.py", STUBS]])));
+    const { functions, calls } = groundTruthCounts(pythonGroundTruth(new Map([["wheel.py", STUBS]])));
     expect(functions.get("wheel.py")).toEqual(["10-11", "16-17", "19-20", "22-26"]);
     expect(Object.fromEntries(calls)).toEqual({ "wheel.py:": 1, "wheel.py:22-26": 1 });
   });
 
   test("a file Python cannot parse is named, not scored", () => {
-    const { functions, errors } = referenceCounts(pythonReference(new Map([["bad.py", "def (:\n"]])));
+    const { functions, errors } = groundTruthCounts(pythonGroundTruth(new Map([["bad.py", "def (:\n"]])));
     expect(functions.has("bad.py")).toBe(false);
     expect(errors).toEqual([expect.stringContaining("bad.py: SyntaxError")]);
   });
 
   test("files are the files Python parses; types are every class, its lines from its first decorator, with where it is written", () => {
-    const { types, errors } = referenceCounts(pythonReference(new Map([["shapes.py", CLASSES], ["bad.py", "class (:\n"]])));
+    const { types, errors } = groundTruthCounts(pythonGroundTruth(new Map([["shapes.py", CLASSES], ["bad.py", "class (:\n"]])));
     expect([...types.keys()]).toEqual(["shapes.py"]);
     expect(errors).toEqual([expect.stringContaining("bad.py: SyntaxError")]);
     expect(types.get("shapes.py")).toEqual([
@@ -147,18 +147,18 @@ describe("Python's own parser as the reference", () => {
   });
 
   test("the types the graph misses are paired back to their cause one to one and counted by it", () => {
-    const { types } = referenceCounts(pythonReference(new Map([["shapes.py", CLASSES]])));
+    const { types } = groundTruthCounts(pythonGroundTruth(new Map([["shapes.py", CLASSES]])));
     const missed = missedPythonTypes(types, new Map([["shapes.py", ["5-6", "11-12", "17-18", "99-99"]]]));
     expect(missed).toEqual([
       { file: "shapes.py", lines: "5-6", cause: TYPE_CAUSES.class },
       { file: "shapes.py", lines: "11-12", cause: TYPE_CAUSES.function },
       { file: "shapes.py", lines: "17-18", cause: TYPE_CAUSES.function },
     ]);
-    expect(typeMissesByCause(missed)).toEqual({ [TYPE_CAUSES.function]: 2, [TYPE_CAUSES.class]: 1 });
+    expect(typeFalseNegativesByCause(missed)).toEqual({ [TYPE_CAUSES.function]: 2, [TYPE_CAUSES.class]: 1 });
   });
 });
 
-// Every `class` statement is a type for the reference, wherever it is written; the cause says where.
+// Every `class` statement is a type for the ground truth, wherever it is written; the cause says where.
 const CLASSES = [
   "class Plain:", // 1: at file level
   "    pass", // 2
@@ -274,7 +274,7 @@ afterAll(() => {
   rmSync(repo, { recursive: true, force: true });
 });
 
-describe("the TypeScript compiler as the reference for links found", () => {
+describe("the TypeScript compiler as the ground truth for edge recall", () => {
   test("a call counts when the compiler declares its callee as a node, and each is the kind of code its syntax says", () => {
     const program = compilerProgram(repo, resolveCommit(repo, "HEAD")!);
     // The calls made in use(), with the line and the callee's name as the compiler sees them.
@@ -289,7 +289,7 @@ describe("the TypeScript compiler as the reference for links found", () => {
   });
 });
 
-describe("the reference's nodes follow the Local row of Kinds of symbol", () => {
+describe("the ground truth's nodes follow the Local row of Kinds of symbol", () => {
   test("a name bound by a loop, a block or a catch at the top of a file is a local, and no node", () => {
     const program = compilerProgram(repo, resolveCommit(repo, "HEAD")!);
     const got: Record<string, boolean> = {};
@@ -332,7 +332,7 @@ const TYPES = [
   "",
 ].join("\n");
 
-describe("the TypeScript compiler as the reference for types found", () => {
+describe("the TypeScript compiler as the ground truth for type recall", () => {
   test("each type of Kinds of symbol and its cases, by its lines and construct; a shape with no name or no members is none", () => {
     const rows: [string, TypeConstruct][] = [
       ["1-3", TYPE_CONSTRUCTS.classDeclaration],
@@ -361,8 +361,8 @@ describe("the TypeScript compiler as the reference for types found", () => {
   });
 
   test("the types the graph misses are paired back to their construct one to one and counted by it", () => {
-    const reference = new Map([["types.ts", compilerTypes("types.ts", TYPES)]]);
-    const missed = missedTypes(reference, new Map([["types.ts", ["19-21", "9-9", "1-1"]]]));
+    const groundTruth = new Map([["types.ts", compilerTypes("types.ts", TYPES)]]);
+    const missed = missedTypes(groundTruth, new Map([["types.ts", ["19-21", "9-9", "1-1"]]]));
     expect(missed).toEqual([
       { file: "types.ts", lines: "19-21", construct: TYPE_CONSTRUCTS.namespace },
       { file: "types.ts", lines: "9-9", construct: TYPE_CONSTRUCTS.classExpression },

@@ -1,8 +1,8 @@
-// The benchmark's reference for Java's functions and calls (trustmybot/tmb#353): javac's own parser,
+// The benchmark's ground truth for Java's functions and calls (trustmybot/tmb#353): javac's own parser,
 // through the JDK's compiler API (javax.tools and com.sun.source), so it runs with any JDK and
 // downloads nothing. It only parses: it reads no class path, attributes nothing and runs nothing.
 //
-// Usage: java java_reference.java <folder>. It reads every .java file under the folder and writes,
+// Usage: java java_ground_truth.java <folder>. It reads every .java file under the folder and writes,
 // for each, the functions javac's parser finds and how many calls each holds:
 //
 //   {"version": "javac 21.0.1", "files": {path: {"functions": ["start-end", ...], "calls": {"start-end" or "": n},
@@ -64,7 +64,7 @@ import javax.tools.JavaFileObject;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
 
-public final class java_reference {
+public final class java_ground_truth {
   static final String SOURCE = ".java";
 
   public static void main(String[] args) throws Exception {
@@ -175,8 +175,8 @@ public final class java_reference {
       fields.sort(null);
       StringBuilder counts = new StringBuilder();
       for (Map.Entry<String, Integer> e : calls.entrySet()) counts.append(counts.length() == 0 ? "" : ",").append(quote(e.getKey())).append(':').append(e.getValue());
-      List<String> quoted = functions.stream().map(java_reference::quote).toList();
-      List<String> quotedFields = fields.stream().map(java_reference::quote).toList();
+      List<String> quoted = functions.stream().map(java_ground_truth::quote).toList();
+      List<String> quotedFields = fields.stream().map(java_ground_truth::quote).toList();
       files.put(file, "{\"functions\":[" + String.join(",", quoted) + "],\"calls\":{" + counts + "},\"fields\":[" + String.join(",", quotedFields) + "]}");
     }
     StringBuilder out = new StringBuilder("{\"version\":").append(quote("javac " + Runtime.version())).append(",\"files\":{");

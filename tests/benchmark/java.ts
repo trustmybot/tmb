@@ -1,8 +1,8 @@
 // The benchmark's measure of a Java repo (trustmybot/tmb#353): each way's graph against Java's own
-// tools. javac's parser is the reference for the functions and the calls; javac itself, run by the
-// adapter way B carries (languages/java/tool.ts), is the reference for the links. Way B's links are
-// made by that same compiler, so its links right is no proof of way B. javac reads no class path, so
-// the scores do not depend on what the machine has: a call into a library is not known.
+// tools. javac's parser is the ground truth for the functions and the calls; javac itself, run by the
+// adapter type-based resolution carries (languages/java/tool.ts), is the ground truth for the edges. Type-based resolution's edges are
+// made by that same compiler, so its edge precision is no proof of type-based resolution. javac reads no class path, so
+// the scores do not depend on what the machine has: a call into a library is unresolved.
 import type { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -13,36 +13,36 @@ import { BASE_LAYER } from "../../src/engine/graph/db.ts";
 import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { type AdapterCall, type AdapterOutput, runAdapter } from "../../src/engine/graph/languages/java/tool.ts";
 import { graphCallCounts, graphFunctionLines, languageTexts, parsedFiles, withGraph } from "./graph.ts";
-import { callsAccountedFor, functionsFound, type GraphCall, linksFoundByReference, linksFoundByState, type ReferenceCall, type Way, type WayScores } from "./score.ts";
+import { classifiedCallSites, functionRecall, type GraphCall, edgeRecall, resolvedCallSites, type GroundTruthCall, type Way, type WayScores } from "./score.ts";
 import type { Measured } from "./typescript.ts";
 
 const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["java"]);
 
 /**
- * The version of the Java reference, raised when the reference changes what it counts.
- * 2: links are judged against javac.
+ * The version of the Java ground truth, raised when the ground truth changes what it counts.
+ * 2: edges are judged against javac.
  * 3: each file gives its classes' fields (trustmybot/tmb#312).
  */
-export const REFERENCE_VERSION = 3;
+export const GROUND_TRUTH_VERSION = 3;
 
-/** How each way builds the graph, as the program builds it. */
+/** How each resolution builds the graph, as the program builds it. */
 const BUILD: Record<Way, BuildOptions> = {
-  A: { strategy: "name-based" },
-  B: { strategy: "type-based" },
+  nameBased: { strategy: "name-based" },
+  typeBased: { strategy: "type-based" },
 };
 
-/** Way B's links are made by the very tool that judges them. */
-export const SAME_TOOL = "same tool as the reference";
+/** Type-based resolution's edges are made by the very tool that judges them. */
+export const SAME_TOOL = "same tool as the ground truth";
 
-const PROGRAM = path.join(import.meta.dir, "java_reference.java");
+const PROGRAM = path.join(import.meta.dir, "java_ground_truth.java");
 
-/** The answer of java_reference.java for each file. */
+/** The answer of java_ground_truth.java for each file. */
 type FileAnswer = { functions: string[]; calls: Record<string, number>; fields: string[] } | { error: string };
-export type JavaReference = { version: string; files: Record<string, FileAnswer> };
+export type JavaGroundTruth = { version: string; files: Record<string, FileAnswer> };
 
 /** javac's parser's functions, calls and fields for the given files, run with the `java` on PATH; the files are written to a scratch folder for it. */
-export function javaReference(texts: ReadonlyMap<string, string>, java = "java"): JavaReference {
-  const dir = mkdtempSync(path.join(tmpdir(), "tmb-java-reference-"));
+export function javaGroundTruth(texts: ReadonlyMap<string, string>, java = "java"): JavaGroundTruth {
+  const dir = mkdtempSync(path.join(tmpdir(), "tmb-java-ground truth-"));
   try {
     for (const [file, text] of texts) {
       mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
@@ -50,14 +50,14 @@ export function javaReference(texts: ReadonlyMap<string, string>, java = "java")
     }
     const run = spawnSync(java, [PROGRAM, dir], { encoding: "utf8", maxBuffer: 1024 * 1024 * 1024 });
     if (run.error !== undefined || run.status !== 0) throw new Error(`${java} ${PROGRAM} failed: ${run.error?.message ?? run.stderr}`);
-    return JSON.parse(run.stdout) as JavaReference;
+    return JSON.parse(run.stdout) as JavaGroundTruth;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
-/** The reference's functions by file and its calls by function, `file:start-end`, or for the file, `file:`; and the files it cannot parse. */
-export function referenceCounts(ref: JavaReference): { functions: Map<string, string[]>; calls: Map<string, number>; errors: string[] } {
+/** The ground truth's functions by file and its calls by function, `file:start-end`, or for the file, `file:`; and the files it cannot parse. */
+export function groundTruthCounts(ref: JavaGroundTruth): { functions: Map<string, string[]>; calls: Map<string, number>; errors: string[] } {
   const functions = new Map<string, string[]>();
   const calls = new Map<string, number>();
   const errors: string[] = [];
@@ -81,9 +81,9 @@ export const CAUSES: Record<AdapterCall["callee"], string> = {
   super: "`super(…)`, a constructor of the superclass",
 };
 
-/** javac's calls that declare something in the repo: the reference's links. */
-function referenceCalls(out: AdapterOutput, files: ReadonlySet<string>): ReferenceCall[] {
-  const refs: ReferenceCall[] = [];
+/** javac's calls that declare something in the repo: the ground truth's edges. */
+function groundTruthCalls(out: AdapterOutput, files: ReadonlySet<string>): GroundTruthCall[] {
+  const refs: GroundTruthCall[] = [];
   for (const c of out.calls) {
     const repo = c.answer.repo;
     if (!files.has(c.file) || repo === undefined) continue;
@@ -92,7 +92,7 @@ function referenceCalls(out: AdapterOutput, files: ReadonlySet<string>): Referen
   return refs;
 }
 
-/** The graph's linked calls in the given files. */
+/** The graph's resolved calls in the given files. */
 function graphCalls(db: Database, files: ReadonlySet<string>): (GraphCall & { dstName: string })[] {
   const rows = db
     .query(
@@ -119,14 +119,14 @@ function namedNodes(db: Database): Map<string, Place[]> {
 const ownName = (qualified: string): string => qualified.slice(qualified.lastIndexOf(".") + 1);
 
 /**
- * Links right: every link of the graph, judged against javac's answer for the call at the link's
- * position, of its name. Right when javac names a declaration in the repo and the linked node is the
- * one that fits it by place (CODE_GRAPH.md, "Two ways to make links"): of its name, in its file, over
+ * Edge precision: every edge of the graph, judged against javac's answer for the call at the edge's
+ * position, of its name. Right when javac names a declaration in the repo and the target node is the
+ * one that fits it by place (CODE_GRAPH.md, "Name-based and type-based resolution"): of its name, in its file, over
  * its lines, and, when two fit, the one that starts on its first line. Wrong when javac names another
- * declaration, or one outside the repo. A link javac cannot answer for, with no call there or an
+ * declaration, or one outside the repo. An edge javac cannot answer for, with no call there or an
  * answer that rests on an error, is counted and not judged.
  */
-function linksRight(out: AdapterOutput, graph: readonly (GraphCall & { dstName: string })[], nodes: ReadonlyMap<string, Place[]>): { right: number; wrong: string[]; notJudged: number } {
+function edgePrecision(out: AdapterOutput, graph: readonly (GraphCall & { dstName: string })[], nodes: ReadonlyMap<string, Place[]>): { right: number; wrong: string[]; notJudged: number } {
   const byPlace = new Map(out.calls.map((c) => [`${c.file}:${c.pos}:${c.name}`, c]));
   const result = { right: 0, wrong: [] as string[], notJudged: 0 };
   for (const g of graph) {
@@ -148,7 +148,7 @@ function linksRight(out: AdapterOutput, graph: readonly (GraphCall & { dstName: 
 /** How many missed calls of each cause the output shows. */
 const EXAMPLES_PER_CAUSE = 3;
 
-function examples(missed: readonly ReferenceCall[]): string[] {
+function examples(missed: readonly GroundTruthCall[]): string[] {
   const shown = new Map<string, string[]>();
   for (const m of missed) {
     const here = shown.get(m.cause) ?? [];
@@ -159,40 +159,40 @@ function examples(missed: readonly ReferenceCall[]): string[] {
 }
 
 /** Measures one way on the repo at `sha`. */
-export async function measureJava(repoDir: string, sha: string, way: Way): Promise<Measured & { reference: string }> {
+export async function measureJava(repoDir: string, sha: string, way: Way): Promise<Measured & { groundTruth: string }> {
   return withGraph(repoDir, sha, BUILD[way], (db, graphMs) => {
     const t = performance.now();
     const texts = languageTexts(repoDir, sha, LANGUAGES);
-    const ref = javaReference(texts);
-    const { functions, calls, errors } = referenceCounts(ref);
+    const ref = javaGroundTruth(texts);
+    const { functions, calls, errors } = groundTruthCounts(ref);
     const javac = runAdapter({ files: texts });
     const read = new Set([...parsedFiles(db)].filter((f) => texts.has(f)));
     const graph = graphCallCounts(db, read);
-    // A call in a file javac's parser cannot read has no reference to be accounted against.
+    // A call in a file javac's parser cannot read has no ground truth to be classified against.
     const scored = new Set([...read].filter((f) => functions.has(f)));
     const scoredGraph = graphCallCounts(db, scored);
-    const linked = graphCalls(db, read);
-    const links = linksRight(javac, linked, namedNodes(db));
-    const byReference = linksFoundByReference(referenceCalls(javac, read), linked);
-    const states = { repo: 0, outside: 0, notKnown: 0 };
-    for (const c of javac.calls) states[c.answer.repo !== undefined ? "repo" : c.answer.external !== undefined ? "outside" : "notKnown"]++;
+    const edges = graphCalls(db, read);
+    const precision = edgePrecision(javac, edges, namedNodes(db));
+    const byGroundTruth = edgeRecall(groundTruthCalls(javac, read), edges);
+    const states = { repo: 0, external: 0, unresolved: 0 };
+    for (const c of javac.calls) states[c.answer.repo !== undefined ? "repo" : c.answer.external !== undefined ? "external" : "unresolved"]++;
     const scores: WayScores = {
-      functionsFound: functionsFound(functions, graphFunctionLines(db, functions.keys())),
-      linksRight: { n: links.right, of: links.right + links.wrong.length, ...(way === "B" ? { note: SAME_TOOL } : {}) },
-      linksFoundByState: linksFoundByState(graph),
-      linksFoundByReference: { n: byReference.n, of: byReference.of },
-      callsAccountedFor: callsAccountedFor(calls, scoredGraph.byFunction),
-      missesByCause: byReference.misses,
+      functionRecall: functionRecall(functions, graphFunctionLines(db, functions.keys())),
+      edgePrecision: { n: precision.right, of: precision.right + precision.wrong.length, ...(way === "typeBased" ? { note: SAME_TOOL } : {}) },
+      resolvedCallSites: resolvedCallSites(graph),
+      edgeRecall: { n: byGroundTruth.n, of: byGroundTruth.of },
+      classifiedCallSites: classifiedCallSites(calls, scoredGraph.byFunction),
+      falseNegativesByCause: byGroundTruth.misses,
     };
     const detail = [
-      `links right: ${linked.length} links, ${links.right} right, ${links.wrong.length} wrong, ${links.notJudged} javac cannot answer for`,
-      `calls: ${graph.linked + graph.outside + graph.notKnown} with a state, ${graph.linked} linked, ${graph.outside} outside, ${graph.notKnown} not known`,
+      `edge precision: ${edges.length} edges, ${precision.right} right, ${precision.wrong.length} wrong, ${precision.notJudged} javac cannot answer for`,
+      `calls: ${graph.resolved + graph.external + graph.unresolved} with a state, ${graph.resolved} resolved, ${graph.external} external, ${graph.unresolved} unresolved`,
       `files: ${texts.size} Java files read by the page's rules, ${read.size} parsed by the graph, ${errors.length} javac's parser cannot read`,
-      `javac: ${javac.java}, no class path, ${javac.errors} errors${javac.firstErrors.length > 0 ? `, first: ${javac.firstErrors[0]}` : ""}; its calls: ${states.repo} in the repo, ${states.outside} outside, ${states.notKnown} no answer`,
+      `javac: ${javac.java}, no class path, ${javac.errors} errors${javac.firstErrors.length > 0 ? `, first: ${javac.firstErrors[0]}` : ""}; its calls: ${states.repo} in the repo, ${states.external} outside, ${states.unresolved} no answer`,
       ...errors.map((e) => `not read by ${ref.version}: ${e}`),
-      ...links.wrong.map((w) => `wrong link: ${w}`),
-      ...examples(byReference.missed),
+      ...precision.wrong.map((w) => `wrong edge: ${w}`),
+      ...examples(byGroundTruth.missed),
     ];
-    return { scores, ms: { graph: graphMs, reference: Math.round(performance.now() - t) }, detail, reference: `${ref.version} parser and attribution` };
+    return { scores, ms: { graph: graphMs, groundTruth: Math.round(performance.now() - t) }, detail, groundTruth: `${ref.version} parser and attribution` };
   });
 }

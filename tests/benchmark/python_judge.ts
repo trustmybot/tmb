@@ -1,7 +1,7 @@
-// The benchmark's second judge of Python's links (trustmybot/tmb#427): Jedi, which is not pyright.
-// pyright is way B's source and the reference, so it cannot judge way B's links (CODE_GRAPH.md,
+// The benchmark's second judge of Python's edges (trustmybot/tmb#427): Jedi, which is not pyright.
+// pyright is type-based resolution's source and the ground truth, so it cannot judge type-based resolution's edges (CODE_GRAPH.md,
 // Benchmark detail); Jedi judges them. python_judge.py asks Jedi "go to definition" at each place,
-// set up as the reference sets pyright up: no installed package, a `src` layout looked for, and no
+// set up as the ground truth sets pyright up: no installed package, a `src` layout looked for, and no
 // guess. Jedi is installed by the test setup at its pin (tests/lib/pinned-tools.ts).
 //
 // Jedi runs on Python 3.10 or later. It runs with TMB_JUDGE_PYTHON when that names an interpreter,

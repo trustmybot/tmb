@@ -5,27 +5,27 @@ import { surplus } from "../../src/engine/graph/languages/typescript/coverage.ts
 
 /** A share: n of `of`. Kept as counts, so two shares compare exactly. `note` says what a reader must know to read it. */
 export type Ratio = { n: number; of: number; note?: string; fallAccepted?: FallAccepted };
-/** A fall in links found accepted by `--write --accept-fall <issue>`: the issue that caused it and the score it fell from. */
+/** A fall in edge recall accepted by `--write --accept-fall <issue>`: the issue that caused it and the score it fell from. */
 export type FallAccepted = { issue: number; was: { n: number; of: number } };
 /** A score that has no value, and why: never a zero. */
 export type NotScored = { notScored: string };
 export type Score = Ratio | NotScored;
 
 /**
- * The scores: symbols found by kind (files, types and functions), links right, links found two ways
- * (from the call states, and against the reference), and calls accounted for.
+ * The scores: node recall by label (file, type and function recall), edge precision, edge recall two ways
+ * (from the call states, and against the ground truth), and classified call sites.
  */
-export const SCORE_NAMES = ["filesFound", "typesFound", "functionsFound", "linksRight", "linksFoundByState", "linksFoundByReference", "callsAccountedFor"] as const;
+export const SCORE_NAMES = ["fileRecall", "typeRecall", "functionRecall", "edgePrecision", "resolvedCallSites", "edgeRecall", "classifiedCallSites"] as const;
 export type ScoreName = (typeof SCORE_NAMES)[number];
 
 /**
- * The scores that may not fall. Links found is scored against the reference (CODE_GRAPH.md,
- * Benchmark); links found from the call states is shown beside it and never enforced, because
- * some calls not known reach outside the repo.
+ * The scores that may not fall. Edge recall is scored against the ground truth (CODE_GRAPH.md,
+ * Benchmark); resolved call sites is shown beside it and never enforced, because
+ * some unresolved calls reach outside the repo.
  */
-export const ENFORCED: readonly ScoreName[] = SCORE_NAMES.filter((name) => name !== "linksFoundByState");
+export const ENFORCED: readonly ScoreName[] = SCORE_NAMES.filter((name) => name !== "resolvedCallSites");
 
-/** The missing links of the reference, counted by the kind of code that hides them. */
+/** The false negatives against the ground truth, counted by the kind of code that hides them. */
 export type Causes = Record<string, number>;
 
 /**
@@ -33,10 +33,10 @@ export type Causes = Record<string, number>;
  * types join language by language). A way whose measure does not build a kind has no score for it,
  * never a zero: the score is absent, and read as not scored ({@link scoreOf}).
  */
-export const KIND_SCORES = ["filesFound", "typesFound"] as const;
+export const KIND_SCORES = ["fileRecall", "typeRecall"] as const;
 type KindScore = (typeof KIND_SCORES)[number];
 
-export type WayScores = Record<Exclude<ScoreName, KindScore>, Score> & Partial<Record<KindScore, Score>> & { missesByCause: Causes | NotScored };
+export type WayScores = Record<Exclude<ScoreName, KindScore>, Score> & Partial<Record<KindScore, Score>> & { falseNegativesByCause: Causes | NotScored };
 
 /** Why a kind a language's measure does not build has no score. */
 export const KIND_NOT_MEASURED = "not measured for this language";
@@ -46,32 +46,32 @@ export function scoreOf(scores: WayScores, name: ScoreName): Score {
   return scores[name] ?? { notScored: KIND_NOT_MEASURED };
 }
 
-export const WAYS = ["A", "B"] as const;
+export const WAYS = ["nameBased", "typeBased"] as const;
 export type Way = (typeof WAYS)[number];
 
 export type Language = "typescript" | "python" | "go" | "java" | "rust" | "c" | "cpp";
 
-/** One repo's scores: the commit measured, the reference used, and one set per way. */
-export type Entry = { repo: string; language: Language; commit: string; reference: string; ways: Record<Way, WayScores> };
+/** One repo's scores: the commit measured, the ground truth used, and one set per resolution. */
+export type Entry = { repo: string; language: Language; commit: string; groundTruth: string; ways: Record<Way, WayScores> };
 
 /**
- * The version of each language's reference: raised when the reference changes what it counts, so
- * the scores stored before were measured against another reference.
+ * The version of each language's ground truth: raised when the ground truth changes what it counts, so
+ * the scores stored before were measured against another ground truth.
  */
-export type ReferenceVersions = Partial<Record<Language, number>>;
+export type GroundTruthVersions = Partial<Record<Language, number>>;
 
-/** The version of a language's reference that stored scores with no version were measured against. */
-export const FIRST_REFERENCE_VERSION = 1;
+/** The version of a language's ground truth that stored scores with no version were measured against. */
+export const FIRST_GROUND_TRUTH_VERSION = 1;
 
 /**
- * The stored file: the command that alone writes it, each language's reference version, and one
+ * The stored file: the command that alone writes it, each language's ground truth version, and one
  * entry per repo and language.
  */
-export type Stored = { command: string; referenceVersions?: ReferenceVersions; entries: Entry[] };
+export type Stored = { command: string; groundTruthVersions?: GroundTruthVersions; entries: Entry[] };
 
-const versionOf = (s: Stored, language: Language): number => s.referenceVersions?.[language] ?? FIRST_REFERENCE_VERSION;
+const versionOf = (s: Stored, language: Language): number => s.groundTruthVersions?.[language] ?? FIRST_GROUND_TRUTH_VERSION;
 
-/** What a score misses: the reference's items it does not have; for links right, the wrong links. */
+/** What a score misses: the ground truth's items it does not have; for edge precision, the wrong edges. */
 const missesOf = (r: Ratio): number => r.of - r.n;
 
 export const isRatio = (s: Score | Causes | NotScored): s is Ratio => "n" in s && "of" in s && typeof s.n === "number";
@@ -80,7 +80,7 @@ export const isNotScored = (s: Score | Causes | NotScored): s is NotScored => "n
 /** Every score of a way that is not built, with why. */
 export function notBuilt(why: string): WayScores {
   const none = { notScored: why };
-  return { ...(Object.fromEntries(SCORE_NAMES.map((name) => [name, none])) as Record<ScoreName, Score>), missesByCause: none } as WayScores;
+  return { ...(Object.fromEntries(SCORE_NAMES.map((name) => [name, none])) as Record<ScoreName, Score>), falseNegativesByCause: none } as WayScores;
 }
 
 /** One repo's entry, with each way's scores. */
@@ -88,32 +88,32 @@ export function entry(of: Omit<Entry, "ways">, ways: Record<Way, WayScores>): En
   return { ...of, ways };
 }
 
-/** Links found from the call states: linked of linked plus not known. A call outside the repo can never link, so it is left out. */
-export function linksFoundByState(states: { linked: number; outside: number; notKnown: number }): Ratio {
-  return { n: states.linked, of: states.linked + states.notKnown };
+/** Resolved call sites: resolved of resolved plus unresolved. A call outside the repo can never resolve, so it is left out. */
+export function resolvedCallSites(states: { resolved: number; external: number; unresolved: number }): Ratio {
+  return { n: states.resolved, of: states.resolved + states.unresolved };
 }
 
 /**
- * Calls accounted for: of the calls the reference finds in each function (or outside every
+ * Classified call sites: of the calls the ground truth finds in each function (or outside every
  * function, for the file), those the graph holds a state for in the same place, less the calls it
- * puts outside the repo that the reference declares in it.
+ * puts outside the repo that the ground truth declares in it.
  */
-export function callsAccountedFor(reference: ReadonlyMap<string, number>, graph: ReadonlyMap<string, number>, outsideWrong = 0): Ratio {
+export function classifiedCallSites(groundTruth: ReadonlyMap<string, number>, graph: ReadonlyMap<string, number>, externalWrong = 0): Ratio {
   let n = 0;
   let of = 0;
-  for (const [where, calls] of reference) {
+  for (const [where, calls] of groundTruth) {
     of += calls;
     n += Math.min(calls, graph.get(where) ?? 0);
   }
-  return { n: Math.max(0, n - outsideWrong), of };
+  return { n: Math.max(0, n - externalWrong), of };
 }
 
-/** Of the reference's symbols, by file and `start-end` lines, those the graph has, matched one to one; and the ones it misses, by file. */
-function foundByLines(reference: ReadonlyMap<string, readonly string[]>, graph: ReadonlyMap<string, readonly string[]>): Ratio & { missed: Map<string, string[]> } {
+/** Of the ground truth's symbols, by file and `start-end` lines, those the graph has, matched one to one; and the ones it misses, by file. */
+function foundByLines(groundTruth: ReadonlyMap<string, readonly string[]>, graph: ReadonlyMap<string, readonly string[]>): Ratio & { missed: Map<string, string[]> } {
   let n = 0;
   let of = 0;
   const missed = new Map<string, string[]>();
-  for (const [file, want] of reference) {
+  for (const [file, want] of groundTruth) {
     const lost = surplus(want, graph.get(file) ?? []);
     of += want.length;
     n += want.length - lost.length;
@@ -122,39 +122,39 @@ function foundByLines(reference: ReadonlyMap<string, readonly string[]>, graph: 
   return { n, of, missed };
 }
 
-/** Functions found: of the reference's functions, by file and lines, the share the graph has. */
-export function functionsFound(reference: ReadonlyMap<string, readonly string[]>, graph: ReadonlyMap<string, readonly string[]>): Ratio {
-  const { n, of } = foundByLines(reference, graph);
+/** Function recall: of the ground truth's functions, by file and lines, the share the graph has. */
+export function functionRecall(groundTruth: ReadonlyMap<string, readonly string[]>, graph: ReadonlyMap<string, readonly string[]>): Ratio {
+  const { n, of } = foundByLines(groundTruth, graph);
   return { n, of };
 }
 
-/** Types found: of the reference's types, by file and lines, the share the graph has, matched one to one; and the ones it misses, by file. */
-export function typesFound(reference: ReadonlyMap<string, readonly string[]>, graph: ReadonlyMap<string, readonly string[]>): Ratio & { missed: Map<string, string[]> } {
-  return foundByLines(reference, graph);
+/** Type recall: of the ground truth's types, by file and lines, the share the graph has, matched one to one; and the ones it misses, by file. */
+export function typeRecall(groundTruth: ReadonlyMap<string, readonly string[]>, graph: ReadonlyMap<string, readonly string[]>): Ratio & { missed: Map<string, string[]> } {
+  return foundByLines(groundTruth, graph);
 }
 
-/** Files found: of the files the reference reads, by path, the share the graph has a file node for; and the ones it misses. */
-export function filesFound(reference: Iterable<string>, graph: ReadonlySet<string>): Ratio & { missed: string[] } {
-  const want = new Set(reference);
+/** File recall: of the files the ground truth reads, by path, the share the graph has a file node for; and the ones it misses. */
+export function fileRecall(groundTruth: Iterable<string>, graph: ReadonlySet<string>): Ratio & { missed: string[] } {
+  const want = new Set(groundTruth);
   const missed = [...want].filter((file) => !graph.has(file)).sort();
   return { n: want.size - missed.length, of: want.size, missed };
 }
 
 type Span = { start: number; end: number };
 
-/** A call the reference declares in the repo: where it is, the names the graph may record it by, its declarations, and the kind of code it is. */
-export type ReferenceCall = { file: string; line: number; pos: number; names: string[]; decls: { file: string; spans: Span[] }[]; cause: string };
-/** A call the graph links: its line and its position (where the name it calls is written), the name it records, and the declaration it links. */
+/** A call the ground truth declares in the repo: where it is, the names the graph may record it by, its declarations, and the kind of code it is. */
+export type GroundTruthCall = { file: string; line: number; pos: number; names: string[]; decls: { file: string; spans: Span[] }[]; cause: string };
+/** A call the graph resolves: its line and its position (where the name it calls is written), the name it records, and the declaration it resolves to. */
 export type GraphCall = { file: string; line: number; pos: number; name: string; dst: string; start: number; end: number };
 
 /**
- * Links found against the reference: of the calls the reference declares in the repo, the share
- * the graph links to one of those declarations. A call is identified by its position in the file
- * (CODE_GRAPH.md, "Two ways to make links"): a link finds the reference's call at its file and
+ * Edge recall: of the calls the ground truth declares in the repo, the share
+ * the graph resolves to one of those declarations. A call is identified by its position in the file
+ * (CODE_GRAPH.md, "Name-based and type-based resolution"): an edge finds the ground truth's call at its file and
  * position, by one of the names the call may be recorded by, and finds one call at most. The
  * calls not found are counted by cause.
  */
-export function linksFoundByReference(reference: readonly ReferenceCall[], graph: readonly GraphCall[]): Ratio & { misses: Causes; missed: ReferenceCall[] } {
+export function edgeRecall(groundTruth: readonly GroundTruthCall[], graph: readonly GraphCall[]): Ratio & { misses: Causes; missed: GroundTruthCall[] } {
   const place = (file: string, pos: number, name: string) => `${file}:${pos}:${name}`;
   const byPlace = new Map<string, GraphCall[]>();
   for (const g of graph) {
@@ -163,9 +163,9 @@ export function linksFoundByReference(reference: readonly ReferenceCall[], graph
   }
   const used = new Set<GraphCall>();
   const misses: Causes = {};
-  const missed: ReferenceCall[] = [];
+  const missed: GroundTruthCall[] = [];
   let n = 0;
-  for (const call of reference) {
+  for (const call of groundTruth) {
     const overlaps = (g: GraphCall) => call.decls.some((d) => d.file === g.dst && d.spans.some((s) => s.start <= g.end && s.end >= g.start));
     let hit: GraphCall | undefined;
     for (const name of call.names) {
@@ -180,7 +180,7 @@ export function linksFoundByReference(reference: readonly ReferenceCall[], graph
       missed.push(call);
     }
   }
-  return { n, of: reference.length, misses: sortCauses(misses), missed };
+  return { n, of: groundTruth.length, misses: sortCauses(misses), missed };
 }
 
 /** Causes, largest first, so the next fix is chosen by size. */
@@ -205,15 +205,15 @@ function compare(a: Ratio, b: Ratio): number {
 
 const keyOf = (e: Entry) => `${e.repo} ${e.language}`;
 
-/** Each pair of stored and current scores, for the named scores, with whether the language's reference version changed. */
-type Pair = { key: string; way: Way; name: ScoreName; where: string; before: Score; after: Score | undefined; newReference: boolean };
+/** Each pair of stored and current scores, for the named scores, with whether the language's ground truth version changed. */
+type Pair = { key: string; way: Way; name: ScoreName; where: string; before: Score; after: Score | undefined; newGroundTruth: boolean };
 function pairs(stored: Stored, now: Stored, names: readonly ScoreName[]): Pair[] {
   const current = new Map(now.entries.map((e) => [keyOf(e), e]));
   const out: Pair[] = [];
   for (const e of stored.entries) {
     const c = current.get(keyOf(e));
-    const newReference = versionOf(stored, e.language) !== versionOf(now, e.language);
-    for (const way of WAYS) for (const name of names) out.push({ key: keyOf(e), way, name, where: `${keyOf(e)} way ${way} ${name}`, before: scoreOf(e.ways[way], name), after: c === undefined ? undefined : scoreOf(c.ways[way], name), newReference });
+    const newGroundTruth = versionOf(stored, e.language) !== versionOf(now, e.language);
+    for (const way of WAYS) for (const name of names) out.push({ key: keyOf(e), way, name, where: `${keyOf(e)} ${way} ${name}`, before: scoreOf(e.ways[way], name), after: c === undefined ? undefined : scoreOf(c.ways[way], name), newGroundTruth });
   }
   return out;
 }
@@ -224,12 +224,12 @@ type Fall = { text: string; key?: string; way?: Way; name?: ScoreName; before?: 
 function fallsOf(stored: Stored, now: Stored): Fall[] {
   const current = new Set(now.entries.map(keyOf));
   const out: Fall[] = stored.entries.filter((e) => !current.has(keyOf(e))).map((e) => ({ text: `${keyOf(e)}: no longer measured` }));
-  for (const { key, way, name, where, before, after, newReference } of pairs(stored, now, ENFORCED)) {
+  for (const { key, way, name, where, before, after, newGroundTruth } of pairs(stored, now, ENFORCED)) {
     if (!isRatio(before) || before.of === 0 || after === undefined) continue;
     const at = { key, way, name, before };
     if (!isRatio(after) || after.of === 0) out.push({ ...at, text: `${where}: was ${format(before)}, now ${format(after)}` });
-    else if (newReference) {
-      if (missesOf(after) > missesOf(before)) out.push({ ...at, text: `${where}: misses rose from ${missesOf(before)} to ${missesOf(after)} under a new reference (${format(before)} to ${format(after)})` });
+    else if (newGroundTruth) {
+      if (missesOf(after) > missesOf(before)) out.push({ ...at, text: `${where}: misses rose from ${missesOf(before)} to ${missesOf(after)} under a new ground truth (${format(before)} to ${format(after)})` });
     } else if (compare(after, before) < 0) out.push({ ...at, text: `${where}: fell from ${format(before)} to ${format(after)}` });
   }
   return out;
@@ -238,22 +238,22 @@ function fallsOf(stored: Stored, now: Stored): Fall[] {
 /**
  * Every enforced stored score the current run is below: a lower share, a share that is no longer
  * scored, or a repo no longer measured. A stored score with no value cannot fall. When the
- * language's reference version changed, the shares were measured against two references, so a
+ * language's ground truth version changed, the shares were measured against two ground truths, so a
  * score falls only when it misses more than it did; the run is then that language's new baseline.
  */
 export function falls(stored: Stored, now: Stored): string[] {
   return fallsOf(stored, now).map((f) => f.text);
 }
 
-/** The scores whose fall can be accepted: links found, when a fix removed links that were wrong. */
-export const ACCEPTABLE_FALLS: readonly ScoreName[] = ["linksFoundByReference"];
+/** The scores whose fall can be accepted: edge recall, when a fix removed edges that were wrong. */
+export const ACCEPTABLE_FALLS: readonly ScoreName[] = ["edgeRecall"];
 
 const clone = (s: Stored): Stored => JSON.parse(JSON.stringify(s)) as Stored;
 
 /**
  * The current run with each fall accepted for an issue: "the new score is recorded with the issue
- * that removed them, and links right must still be 100%." Refused when a fall is in a score that
- * cannot be accepted, or when links right is below 100% for the fallen score's repo and way.
+ * that removed them, and edge precision must still be 100%." Refused when a fall is in a score that
+ * cannot be accepted, or when edge precision is below 100% for the fallen score's repo and resolution.
  */
 export function acceptFalls(stored: Stored, now: Stored, issue: number): { stored: Stored; accepted: string[] } | { refused: string[] } {
   const out = carryAccepted(stored, now);
@@ -266,9 +266,9 @@ export function acceptFalls(stored: Stored, now: Stored, issue: number): { store
       refused.push(`${f.text}: only a fall in ${ACCEPTABLE_FALLS.join(", ")} can be accepted`);
       continue;
     }
-    const right = e.ways[f.way].linksRight;
+    const right = e.ways[f.way].edgePrecision;
     if (!isRatio(right) || right.of === 0 || right.n !== right.of) {
-      refused.push(`${f.key} way ${f.way} linksRight is ${format(right)}, not 100%, so the fall in ${f.name} is not accepted`);
+      refused.push(`${f.key} ${f.way} edgePrecision is ${format(right)}, not 100%, so the fall in ${f.name} is not accepted`);
       continue;
     }
     const after = scoreOf(e.ways[f.way], f.name);

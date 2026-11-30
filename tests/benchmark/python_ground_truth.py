@@ -1,4 +1,4 @@
-"""The benchmark's reference for Python (trustmybot/tmb#244): Python's own parser, `ast`.
+"""The benchmark's ground truth for Python (trustmybot/tmb#244): Python's own parser, `ast`.
 
 Reads {"files": {path: text}} as JSON on stdin and writes, for each file, the functions `ast`
 finds and how many calls each holds:
@@ -18,10 +18,10 @@ declaration: from the first one's first decorator to the last one's end, holding
 A call is an `ast.Call`. It belongs to the function whose body runs it, by Python's own rule: a
 function's decorators, default values and annotations are evaluated where the function is defined,
 so they belong to the code around it. A call in a class body belongs to the file (""), as a
-TypeScript reference puts a call in a class body outside its methods, and so does a call outside
+TypeScript ground truth puts a call in a class body outside its methods, and so does a call outside
 every function.
 
-For the links (trustmybot/tmb#399), each file also gives the places a type checker is asked about
+For the edges (trustmybot/tmb#399), each file also gives the places a type checker is asked about
 and what is declared where it may answer:
 
     "sites": [[offset, line, character, [name, ...], shape], ...]
@@ -55,7 +55,7 @@ the class defines with a `def`, a method or an accessor, is no field, nor is a n
 a `lambda` directly, a callable. A field's lines are its first assignment statement in the class
 body, else its first on the first parameter.
 
-For files and types found, each file also gives its classes, every `class` statement:
+For file and type recall, each file also gives its classes, every `class` statement:
 
     "classes": [["start-end", place], ...]
 

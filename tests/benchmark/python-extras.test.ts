@@ -1,5 +1,5 @@
-// The calls a second Python tool links where pyright does not (trustmybot/tmb#427), on a small
-// fixture: a call is an extra when the other tool names a node of the graph by the reference's rules
+// The calls a second Python tool resolves where pyright does not (trustmybot/tmb#427), on a small
+// fixture: a call is an extra when the other tool names a node of the graph by the ground truth's rules
 // and pyright gives no answer or answers outside the repo; a call pyright places in the repo is none.
 // Every expectation is written from that rule, by hand.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -10,7 +10,7 @@ import path from "node:path";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
 import { installPinnedTools } from "../lib/pinned-tools.ts";
 import { type ExtraCall, extraCalls, seededSample, withExtras } from "./python-extras.ts";
-import { checkerAnswers, LINK_CAUSES, pythonReference } from "./python.ts";
+import { checkerAnswers, EDGE_CAUSES, pythonGroundTruth } from "./python.ts";
 import { judgeCannotRun, judgeDeclarations } from "./python_judge.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -36,10 +36,10 @@ const FILES = new Map([["ash.py", ASH]]);
 const hasPython = spawnSync("python3", ["-I", "-c", "pass"]).status === 0;
 const judgeMissing = hasPython ? judgeCannotRun() : "no python3 on PATH";
 
-describe("the calls Jedi links where pyright does not", () => {
+describe("the calls Jedi resolves where pyright does not", () => {
   if (judgeMissing !== null) {
-    console.warn(`skipped: Python's extra links: ${judgeMissing}`);
-    test.skip(`Python's extra links (skipped: ${judgeMissing})`, () => {});
+    console.warn(`skipped: Python's extra edges: ${judgeMissing}`);
+    test.skip(`Python's extra edges (skipped: ${judgeMissing})`, () => {});
     return;
   }
 
@@ -57,23 +57,23 @@ describe("the calls Jedi links where pyright does not", () => {
   });
   afterAll(() => rmSync(repo, { recursive: true, force: true }));
 
-  test("an extra is a call the other tool links to a node where pyright gives no answer; a call pyright places is none", async () => {
-    const ref = pythonReference(FILES);
+  test("an extra is a call the other tool resolves to a node where pyright gives no answer; a call pyright places is none", async () => {
+    const ref = pythonGroundTruth(FILES);
     const pyright = await checkerAnswers(repo, commit, FILES, ref, []);
     const jedi = await checkerAnswers(repo, commit, FILES, ref, [], { tool: judgeDeclarations });
     const extras = extraCalls(ref, pyright, jedi, new Set(FILES.keys()));
     expect(extras.map((e) => ({ at: `${e.file}:${e.line} ${e.names[0]}`, cause: e.cause, pyright: e.pyright, to: e.decls }))).toEqual([
-      { at: "ash.py:7 Kettle", cause: LINK_CAUSES.construct, pyright: "no answer", to: [{ file: "ash.py", spans: [{ start: 1, end: 1 }] }] },
+      { at: "ash.py:7 Kettle", cause: EDGE_CAUSES.construct, pyright: "no answer", to: [{ file: "ash.py", spans: [{ start: 1, end: 1 }] }] },
     ]);
     // pyright against itself has no extra.
     expect(extraCalls(ref, pyright, pyright, new Set(FILES.keys()))).toEqual([]);
   });
 });
 
-describe("links found from the call states with the extras", () => {
-  const extra = (pyright: ExtraCall["pyright"]): ExtraCall => ({ file: "a.py", line: 1, pos: 0, names: ["f"], decls: [], cause: LINK_CAUSES.direct, pyright });
+describe("resolved call sites with the extras", () => {
+  const extra = (pyright: ExtraCall["pyright"]): ExtraCall => ({ file: "a.py", line: 1, pos: 0, names: ["f"], decls: [], cause: EDGE_CAUSES.direct, pyright });
 
-  test("a call pyright gave no answer for was not known and is now linked; one it placed outside was outside and is now linked", () => {
+  test("a call pyright gave no answer for was unresolved and is now resolved; one it placed outside was external and is now resolved", () => {
     expect(withExtras({ n: 10, of: 20 }, [])).toEqual({ n: 10, of: 20 });
     expect(withExtras({ n: 10, of: 20 }, [extra("no answer")])).toEqual({ n: 11, of: 20 });
     expect(withExtras({ n: 10, of: 20 }, [extra("outside the repo")])).toEqual({ n: 11, of: 21 });
