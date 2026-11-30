@@ -1,7 +1,6 @@
-import { useApi, type Row } from '../api.ts';
-import { Loading } from '../shared/Loading.tsx';
-import { useHashParam } from '../shared/route.ts';
-import { IssueList } from './issues/IssueList.tsx';
+import { useApi, type Row } from '../../api/index.ts';
+import { Loading, useHashParam } from '../../shared/index.ts';
+import { IssueList } from './IssueList.tsx';
 
 export function IssuesView() {
   const q = useApi<Row[]>('issues');

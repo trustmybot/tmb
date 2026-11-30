@@ -1,5 +1,5 @@
 // The dashboard API's answers: JSON in, JSON out, and each error as a status and a code the page reads.
-import { HandlerError } from "../engine/index.ts";
+import { HandlerError } from "../../engine/index.ts";
 import { MAX_BODY_BYTES } from "./constants.ts";
 
 export type Json = Record<string, unknown>;

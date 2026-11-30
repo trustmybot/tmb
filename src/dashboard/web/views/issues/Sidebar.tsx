@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react';
 import { GitBranchIcon } from '@primer/octicons-react';
-import type { Row } from '../../api.ts';
-import { Badge } from '../../shared/Badge.tsx';
-import { actorText, ENTITY_LINK, hrefFor } from '../../shared/columns.tsx';
+import type { Row } from '../../api/index.ts';
+import { Badge, actorText, ENTITY_LINK, hrefFor } from '../../shared/index.ts';
 import { MirroredFrom } from './remote.tsx';
 
 function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {

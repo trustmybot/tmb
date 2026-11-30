@@ -1,5 +1,5 @@
 import { MilestoneIcon } from '@primer/octicons-react';
-import type { Row } from '../../api.ts';
+import type { Row } from '../../api/index.ts';
 import { FilterMenu } from './FilterMenu.tsx';
 import { milestoneLabel, milestoneOptions } from './milestones.ts';
 

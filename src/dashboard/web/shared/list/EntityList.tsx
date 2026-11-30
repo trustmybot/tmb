@@ -1,8 +1,7 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import { SearchIcon, XIcon, type Icon } from '@primer/octicons-react';
-import type { Row } from '../../api.ts';
-import { Blankslate } from '../../ui/Blankslate.tsx';
-import { Box, BoxHeader } from '../../ui/Box.tsx';
+import type { Row } from '../../api/index.ts';
+import { Blankslate, Box, BoxHeader } from '../../ui/index.ts';
 import { FIELD } from '../classes.ts';
 import { ENTITY_LINK } from '../columns.tsx';
 import { hrefWith } from '../route.ts';

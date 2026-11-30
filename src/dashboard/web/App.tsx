@@ -1,18 +1,9 @@
 import { useEffect, useState } from 'react';
 import { CodeIcon, HomeIcon, IssueOpenedIcon, LogIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
-import { useLiveRefresh } from './api.ts';
-import { DETAIL_PAGE, HELP, helpKey, type HelpKey } from './shared/help-copy.ts';
-import { AppHeader } from './ui/AppHeader.tsx';
-import { HelpToggletip } from './ui/HelpToggletip.tsx';
-import { UnderlineNav, type NavTab } from './ui/UnderlineNav.tsx';
-import { AuditView } from './views/AuditView.tsx';
-import { CodeView } from './views/CodeView.tsx';
-import { IssuesView } from './views/IssuesView.tsx';
-import { IssueView } from './views/IssueView.tsx';
-import { OverviewView } from './views/OverviewView.tsx';
-import { RunsView } from './views/RunsView.tsx';
-import { TasksView } from './views/TasksView.tsx';
-import { TaskView } from './views/tasks/TaskView.tsx';
+import { useLiveRefresh } from './api/index.ts';
+import { DETAIL_PAGE, HELP, helpKey, type HelpKey, HelpToggletip } from './shared/index.ts';
+import { AppHeader, UnderlineNav, type NavTab } from './ui/index.ts';
+import { AuditView, CodeView, IssuesView, IssueView, OverviewView, RunsView, TasksView, TaskView } from './views/index.ts';
 
 export const TABS: readonly NavTab[] = [
   ['overview', 'Overview', HomeIcon],

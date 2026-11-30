@@ -1,8 +1,7 @@
 import { CheckIcon, CommentIcon, IssueClosedIcon, IssueOpenedIcon, TasklistIcon } from '@primer/octicons-react';
-import type { Row } from '../../api.ts';
-import { EntityList, type ListChip, type ListSort, type ListTab } from '../../shared/list/EntityList.tsx';
-import { ListRow } from '../../shared/list/ListRow.tsx';
-import { RelativeTime } from '../../ui/RelativeTime.tsx';
+import type { Row } from '../../api/index.ts';
+import { EntityList, type ListChip, type ListSort, type ListTab, ListRow } from '../../shared/index.ts';
+import { RelativeTime } from '../../ui/index.ts';
 import { MilestoneMenu } from './MilestoneMenu.tsx';
 import { hasMilestone, milestoneLabel } from './milestones.ts';
 import { openedAt } from './remote.tsx';

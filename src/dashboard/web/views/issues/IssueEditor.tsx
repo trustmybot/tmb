@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { useIssueWrite, type IssueDetail, type Row } from '../../api.ts';
-import { FIELD } from '../../shared/classes.ts';
-import { Button } from '../../ui/Button.tsx';
-import { Flash } from '../../ui/Flash.tsx';
+import { useIssueWrite, type IssueDetail, type Row } from '../../api/index.ts';
+import { FIELD } from '../../shared/index.ts';
+import { Button, Flash } from '../../ui/index.ts';
 import { WriteError } from './WriteError.tsx';
 
 export function IssueEditor({ id, detail, onDone }: { id: string; detail: IssueDetail; onDone: () => void }) {

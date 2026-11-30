@@ -1,12 +1,9 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import type { ElementDefinition, LayoutOptions } from 'cytoscape';
 import { FileCodeIcon, FileDirectoryIcon, SearchIcon } from '@primer/octicons-react';
-import { query, useApi } from '../api.ts';
-import { FIELD } from '../shared/classes.ts';
-import { Loading } from '../shared/Loading.tsx';
-import { hrefWith, useHashParam } from '../shared/route.ts';
-import { AREA_TINTS, GraphCanvas, labelSize } from './code/GraphCanvas.tsx';
-import { Subhead } from './RunsView.tsx';
+import { query, useApi } from '../../api/index.ts';
+import { FIELD, Loading, hrefWith, useHashParam, Subhead } from '../../shared/index.ts';
+import { AREA_TINTS, GraphCanvas, labelSize } from './GraphCanvas.tsx';
 
 type Base = { commit: string; baseBranch: string };
 

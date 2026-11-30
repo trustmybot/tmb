@@ -3,7 +3,7 @@
 // and one function with its callers and what it calls. Nothing here draws every function at
 // once, and nothing here writes: the page reads the same graph the agents' lookups read.
 import type { Database } from "bun:sqlite";
-import { areasOf, type CallCounts, type CallState, countsOf, FUNCTION_KINDS, listAreas, NODE_LABELS, type SymbolCard, symbolCard } from "../engine/index.ts";
+import { areasOf, type CallCounts, type CallState, countsOf, FUNCTION_KINDS, listAreas, NODE_LABELS, type SymbolCard, symbolCard } from "../../engine/index.ts";
 
 const KIND_LIST = [...FUNCTION_KINDS];
 const FUNCTION_IN = KIND_LIST.map(() => "?").join(", ");

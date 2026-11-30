@@ -1,7 +1,7 @@
 // Forked from Primer CSS Popover (github.com/primer/css, MIT), rebuilt as a toggletip on Primer overlay tokens without Primer CSS.
 import { QuestionIcon } from '@primer/octicons-react';
 import { useEffect, useId, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
-import { HELP_USES_HEADING, type HelpEntry } from '../shared/help-copy.ts';
+import { HELP_USES_HEADING, type HelpEntry } from './help-copy.ts';
 
 export const HOVER_OPEN_MS = 150;
 export const HOVER_GRACE_MS = 200;

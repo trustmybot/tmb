@@ -1,4 +1,4 @@
-import { buttonClass } from '../ui/Button.tsx';
+import { buttonClass } from '../ui/index.ts';
 
 export const BUTTON = buttonClass('default', 'small');
 export const FIELD =

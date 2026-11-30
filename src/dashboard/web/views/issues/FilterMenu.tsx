@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { CheckIcon, TriangleDownIcon, type Icon } from '@primer/octicons-react';
-import { hrefWith } from '../../shared/route.ts';
-import { buttonClass } from '../../ui/Button.tsx';
+import { hrefWith } from '../../shared/index.ts';
+import { buttonClass } from '../../ui/index.ts';
 
 const MENU_ITEM =
   'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-fg hover:bg-(--control-transparent-bgColor-hover) focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) focus-visible:-outline-offset-2';

@@ -1,10 +1,7 @@
 import type { ReactNode } from 'react';
-import type { TaskDetail } from '../../api.ts';
-import { Badge } from '../../shared/Badge.tsx';
-import { actorText, ENTITY_LINK, hrefFor, Sha } from '../../shared/columns.tsx';
-import { statusText } from '../../shared/taskState.ts';
-import { DescriptionList } from '../../ui/DescriptionList.tsx';
-import { RelativeTime } from '../../ui/RelativeTime.tsx';
+import type { TaskDetail } from '../../api/index.ts';
+import { Badge, actorText, ENTITY_LINK, hrefFor, Sha, statusText } from '../../shared/index.ts';
+import { DescriptionList, RelativeTime } from '../../ui/index.ts';
 
 const DASH = <span className="text-fg-muted">—</span>;
 

@@ -1,10 +1,9 @@
 // Reads of the code graph at the base branch, brought forward first as every graph read is. The page
 // never sees a task's own changes. In a workspace, `repo` names whose graph; the page shows the list
 // of repos first, so it always names one when there are several.
-import { openView, type Store } from "../engine/index.ts";
+import { openView, type Store } from "../../engine/index.ts";
 import { CodeGraphView } from "./code-graph.ts";
-import { fail, failure, type Json, json, param, type RouteRequest } from "./http.ts";
-import type { RequestGuard } from "./request-guard.ts";
+import { fail, failure, type Json, json, param, type RouteRequest, type RequestGuard } from "../http/index.ts";
 
 export class GraphReads {
   private queue: Promise<void> = Promise.resolve();

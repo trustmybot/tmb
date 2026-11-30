@@ -1,4 +1,4 @@
-import { Label, LABEL_COLORS, type LabelVariant } from '../ui/Label.tsx';
+import { Label, LABEL_COLORS, type LabelVariant } from '../ui/index.ts';
 
 export const STATUS_VARIANT: Record<string, LabelVariant> = {
   open: 'accent',
