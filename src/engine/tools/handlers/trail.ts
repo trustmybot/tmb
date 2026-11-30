@@ -4,7 +4,7 @@ import type { Actor, CheckRun, Run, RunState, StoredEvent, Store } from "../../r
 import { RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_STATES } from "../../record/index.ts";
 import type { CheckCommandResult } from "../../gates/index.ts";
 import { type InputSchema, RECORD_ID, validateInput } from "../input.ts";
-import { requireTask } from "./tasks.ts";
+import { requireTask } from "./task-brief.ts";
 
 // --- run_list -----------------------------------------------------------------------------
 

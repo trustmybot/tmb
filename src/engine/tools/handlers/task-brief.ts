@@ -1,0 +1,193 @@
+// A task's brief and the reads around it: its spec, its worktree's place and project folder, and
+// the task_id= line that names it to the gate.
+import { statSync } from "node:fs";
+import path from "node:path";
+import { PROJECT_DIR_NAME } from "../../platform/index.ts";
+import { repoChecks, repoDirOf, repoOfRow } from "../../workspace/index.ts";
+import type { Store, Task } from "../../record/index.ts";
+import { OPEN, TRUEST } from "./common.ts";
+import { HandlerError } from "../errors.ts";
+import { type PushOutcome } from "./fold.ts";
+import { runGit } from "../../platform/index.ts";
+import { type TruestReview, truestReviewOf } from "./truest-coverage.ts";
+
+export const WORKTREES_DIR = "worktrees";
+const SHORT_ID_LENGTH = 8;
+
+/** What a task is to do. Paths are relative to the project, with `.` for the whole project. */
+export type TaskSpec = { intent: string; files: string[]; checks: string[]; criteria: string[] };
+
+export type TaskBrief = {
+  id: string;
+  issueId: string;
+  state: string;
+  title: string;
+  branch: string | null;
+  worktree: string | null;
+  /**
+   * The project folder inside the worktree, where the worker works and the checks run: the
+   * worktree itself unless the project is below its repo's top (trustmybot/tmb#218); null with
+   * no worktree, or where the brief is read only for its checks.
+   */
+  projectFolder: string | null;
+  /** The feature branch the task was cut from and folds into; null for a task started before feature branches. */
+  feature: string | null;
+  /** The repo the task was cut in, by its name in the workspace; null in a single-repo project. */
+  repo: string | null;
+  kind: string | null;
+  baseCommit: string | null;
+  /** The commit the task folded into its feature branch at close; null while it is open. */
+  commitSha: string | null;
+  /** The review mode fixed at close; null while it is open. */
+  reviewMode: string | null;
+  /** How the feature branch's backup push went at close; null while it is open. */
+  push: PushOutcome | null;
+  spec: TaskSpec;
+  /** Every check that runs at close, its repo's first (the project's in a single-repo project), then the task's own. */
+  checks: string[];
+  /** The line a worker's start prompt carries so the gate lets it start. */
+  startLine: string;
+  /** A truest task's review: its reviews, waivers and whether its commit is covered; absent in agile mode. */
+  review?: TruestReview;
+  /** Why the task was dropped; null unless it is. */
+  dropReason: string | null;
+  /** The dropped task this one replaces; null when it replaces none. */
+  replaces: string | null;
+  /** The tasks started to replace this one, oldest first. */
+  replacedBy: string[];
+};
+
+/** The line that names a task to the gate when a worker starts on it. */
+export function taskStartLine(id: string): string {
+  return `task_id=${id}`;
+}
+
+/** The task id in a worker's start prompt, upper case, or null when it names none. */
+export function taskIdInPrompt(prompt: string): string | null {
+  const match = /(?<![0-9A-Za-z_])task_id=([0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25})(?![0-9A-Za-z])/u.exec(prompt);
+  return match ? match[1]!.toUpperCase() : null;
+}
+
+/** The short form of a task id that names its branch and worktree: the id's random end, lower case. */
+export function shortTaskId(id: string): string {
+  return id.slice(-SHORT_ID_LENGTH).toLowerCase();
+}
+
+export function taskWorktreePath(projectDir: string, id: string): string {
+  return path.join(projectDir, PROJECT_DIR_NAME, WORKTREES_DIR, shortTaskId(id));
+}
+
+function isDirectory(dir: string): boolean {
+  return statSync(dir, { throwIfNoEntry: false })?.isDirectory() ?? false;
+}
+
+/** Whether the task is open and its worktree is on disk, so a worker can start on it. */
+export function worktreeReady(task: Task): boolean {
+  return task.state === OPEN && task.worktree !== null && isDirectory(task.worktree);
+}
+
+export function requireTask(store: Store, id: string): Task {
+  const task = store.getTask(id);
+  if (!task) throw new HandlerError("not_found", `no task ${id} in the record`);
+  return task;
+}
+
+function textList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+}
+
+/** The task's spec as task_start stored it; a task recorded another way reads as its text alone, holding no files. */
+export function specOf(task: Task): TaskSpec {
+  let stored: unknown;
+  try {
+    stored = JSON.parse(task.spec);
+  } catch {
+    stored = null;
+  }
+  const fields = typeof stored === "object" && stored !== null ? (stored as Record<string, unknown>) : {};
+  return {
+    intent: typeof fields.intent === "string" ? fields.intent : task.spec,
+    files: textList(fields.files),
+    checks: textList(fields.checks),
+    criteria: textList(fields.criteria),
+  };
+}
+
+/**
+ * A spec path as the overlap check compares it: relative to the project, with forward
+ * slashes and no `.` parts; `.` stands for the whole project. Refuses a path that leaves it.
+ */
+export function normalizeSpecPath(raw: string): string {
+  const text = raw.trim().replace(/\\/g, "/");
+  if (text.startsWith("/") || /^[A-Za-z]:/.test(text)) {
+    throw new HandlerError("invalid_input", `files must be paths inside the project, relative to its root, got ${JSON.stringify(raw)}`);
+  }
+  const parts = text.split("/").filter((part) => part !== "" && part !== ".");
+  if (parts.includes("..")) throw new HandlerError("invalid_input", `files must not leave the project with .., got ${JSON.stringify(raw)}`);
+  return parts.length === 0 ? "." : parts.join("/");
+}
+
+/** Two spec paths overlap when one is the other or a folder holding it. */
+export function pathsOverlap(a: string, b: string): boolean {
+  if (a === "." || b === "." || a === b) return true;
+  return a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+}
+
+/** A file a starting task shares with another open task: information for the planner, never a refusal. */
+export type SharedFile = { task: string; title: string; file: string; theirs: string };
+
+/** The folder of the repo a task was cut in. */
+export function taskDir(store: Store, projectDir: string, task: Task): string {
+  return repoOfRow(store, projectDir, task).dir;
+}
+
+export function featureName(store: Store, task: Task): string | null {
+  return task.featureId === null ? null : (store.getFeature(task.featureId)?.name ?? null);
+}
+
+function pushOf(task: Task): PushOutcome | null {
+  return task.pushResult === null ? null : ({ result: task.pushResult, detail: task.pushDetail ?? "" } as PushOutcome);
+}
+
+export function briefOf(store: Store, task: Task, projectDir: string | null): TaskBrief {
+  const spec = specOf(task);
+  return {
+    id: task.id,
+    issueId: task.issueId,
+    state: task.state,
+    title: task.title,
+    branch: task.branch,
+    worktree: task.worktree,
+    projectFolder: task.worktree === null || projectDir === null ? null : projectInWorktree(task, repoDirOf(projectDir, task.repo)),
+    feature: featureName(store, task),
+    repo: task.repo,
+    kind: task.kind,
+    baseCommit: task.baseCommit,
+    commitSha: task.commitSha,
+    reviewMode: task.reviewMode,
+    push: pushOf(task),
+    spec,
+    checks: [...repoChecks(store, task.repo), ...spec.checks],
+    startLine: taskStartLine(task.id),
+    ...(task.reviewMode === TRUEST ? { review: truestReviewOf(store, task) } : {}),
+    dropReason: task.dropReason,
+    replaces: task.replaces,
+    replacedBy: store.listTasks().filter((other) => other.replaces === task.id).map((other) => other.id),
+  };
+}
+
+/**
+ * Where the project folder sits below its repo's top, as git names it: "" at the top, else a
+ * relative path with forward slashes that ends in a slash. A project may be one package of a
+ * monorepo (trustmybot/tmb#178), and a task's worktree checks out the whole repo.
+ */
+export function projectPrefix(repoDir: string): string {
+  const prefix = runGit(repoDir, ["rev-parse", "--show-prefix"]);
+  return prefix.ok ? prefix.stdout.trim() : "";
+}
+
+/** The project folder inside a task's worktree: the worktree itself unless the project is below its repo's top. */
+export function projectInWorktree(task: Task, repoDir: string): string {
+  const prefix = projectPrefix(repoDir);
+  return prefix === "" ? task.worktree! : path.join(task.worktree!, ...prefix.split("/").filter((part) => part !== ""));
+}

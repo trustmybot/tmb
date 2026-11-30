@@ -13,7 +13,7 @@ import { HandlerError } from "../errors.ts";
 import { featureDir, featureTip, knownBase } from "./features.ts";
 import { hasOrigin, isAncestor, pushFeature } from "./fold.ts";
 import { markRequiredOn, type MarkResult, markReviewed, trySendPendingMarks, waivedLine } from "./marks.ts";
-import { truestCoveredCommits } from "./truest.ts";
+import { truestCoveredCommits } from "./truest-coverage.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
 
 export const VERDICTS = ["pass", "fail"] as const;
