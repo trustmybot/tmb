@@ -55,6 +55,11 @@ SELECT i.id, i.title, i.state, i.milestone, i.created_by, i.created_at, i.update
   (SELECT count(*) FROM discussions d WHERE d.issue_id = i.id) AS discussion_count
 FROM issues i LEFT JOIN remotes r ON r.id = i.remote ORDER BY i.id`;
 
+// A mirrored row's `remote` holds its remotes id (trustmybot/tmb#467); readers show the remote's
+// host/owner/name instead. The joined `remote` comes after `*`, so it replaces the stored id.
+const ISSUE_SQL = "SELECT i.*, r.url AS remote FROM issues i LEFT JOIN remotes r ON r.id = i.remote";
+const DISCUSSION_SQL = "SELECT d.*, r.url AS remote FROM discussions d LEFT JOIN remotes r ON r.id = d.remote";
+
 const TASK_SQL = `
 SELECT t.id, t.issue_id, i.title AS issue_title, t.title, t.spec, t.state, t.kind, t.branch, t.worktree,
   t.base_commit, t.commit_sha, t.feature_id, f.name AS feature_name, f.state AS feature_state, f.pr_url AS feature_pr_url, t.review_mode, t.push_result,
@@ -95,9 +100,9 @@ export class RecordQueries {
   }
 
   issueDetail(id: string): Row | null {
-    const issue = this.db.query("SELECT * FROM issues WHERE id = ?").get(id) as Row | null;
+    const issue = this.db.query(`${ISSUE_SQL} WHERE i.id = ?`).get(id) as Row | null;
     if (!issue) return null;
-    const discussions = this.all("SELECT * FROM discussions WHERE issue_id = ? ORDER BY id", id).map((r) => shape(r));
+    const discussions = this.all(`${DISCUSSION_SQL} WHERE d.issue_id = ? ORDER BY d.id`, id).map((r) => shape(r));
     const decision = [...discussions].reverse().find((d) => d.kind === "decision") ?? null;
     return {
       issue: shape(issue),
