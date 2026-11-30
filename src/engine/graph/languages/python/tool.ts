@@ -21,8 +21,10 @@
 // project's config. The environment is the one the config names, pyright's own `venvPath` and
 // `venv`, else the one folder at the top of the repo that holds `pyvenv.cfg`, else `python` on the
 // PATH (chooseEnvironment). A folder the config names that is not there, or two or more at the top
-// with no config naming one, is none, and the PATH is not tried. Neither is an environment in a
-// folder git tracks: whether one may be used is not settled, so no interpreter there is started.
+// with no config naming one, is none, and the PATH is not tried. Neither is an environment git
+// tracks: a folder environment whose `pyvenv.cfg` git tracks, or a Python on the PATH whose file,
+// or the file it links to, git tracks. Whether one may be used is not settled, so none is started.
+// A Python that merely sits in some repo's folder, as Homebrew's in its own repo, is used.
 // The only Python ever started is the one on the PATH, once, to ask where its packages are, as
 // pyright's own host does (askPackagePaths); a virtual environment's packages are read from its
 // folder. With no environment, way B for Python does not run: the built-in rules' links stand and
@@ -30,7 +32,7 @@
 // environments at the top of the repo, the Python on the PATH when it could decide, and what the
 // environment read installs; a read that finds any changed rebuilds it (trustmybot/tmb#325).
 import { spawnSync } from "node:child_process";
-import { type Dirent, existsSync, readdirSync, realpathSync, type Stats, statSync } from "node:fs";
+import { type Dirent, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, type Stats, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Exporting, loadPyright, PYRIGHT_DIR, PYRIGHT_HOLDS, TYPESHED_ROOT } from "./load.ts";
@@ -125,8 +127,8 @@ export type EnvironmentFacts = {
   tops: readonly string[];
   /** The first `python3`, else `python`, on the PATH, or null. */
   pythonOnPath: () => string | null;
-  /** Whether git tracks a file in a folder. */
-  tracked: (dir: string) => boolean;
+  /** Whether git tracks this file itself. */
+  tracked: (file: string) => boolean;
 };
 
 /** The freshness's start for every case of no environment, which CODE_GRAPH.md's example names. */
@@ -140,10 +142,11 @@ const shown = (root: string, file: string): string => (within(root, file) ? path
  * repo, else the Python on the PATH. A folder the config names that is not there, or several at the
  * top with no config naming one, is none, and the PATH is not looked at: the project chose, or holds
  * several, and a guess could read the wrong packages. An environment in a folder git tracks is not
- * used, and no interpreter there is started, until whether one may be is settled.
+ * used, and no interpreter there is started, until whether one may be is settled: a folder whose
+ * `pyvenv.cfg` git tracks, or a Python on the PATH whose file, as found or as it resolves, git tracks.
  */
 export function chooseEnvironment({ root, configured, tops, pythonOnPath, tracked }: EnvironmentFacts): Environment {
-  const notTracked = (dir: string, what: string): Environment => (tracked(dir) ? { none: `${what} is in a folder git tracks, so it is not used` } : { folder: dir });
+  const notTracked = (dir: string, what: string): Environment => (tracked(path.join(dir, ENVIRONMENT_MARK)) ? { none: `${what} is in a folder git tracks, so it is not used` } : { folder: dir });
   if (configured !== null) {
     const named = `the environment the project's config names (${shown(root, configured)})`;
     if (within(configured, root)) return { none: `${named} holds the repo itself` };
@@ -154,7 +157,7 @@ export function chooseEnvironment({ root, configured, tops, pythonOnPath, tracke
   if (tops.length === 1) return notTracked(path.join(root, tops[0]!), `the virtual environment ${tops[0]}`);
   const program = pythonOnPath();
   if (program === null) return { none: "no virtual environment at the top of the repo, none the config names, and no python3 or python on the PATH" };
-  if (tracked(path.dirname(program))) return { none: `the Python on the PATH (${program}) is in a folder git tracks, so it is not started` };
+  if (interpreterFiles(program).some(tracked)) return { none: `the Python on the PATH (${program}) is a file git tracks, so it is not started` };
   return { interpreter: program };
 }
 
@@ -168,34 +171,64 @@ export function pythonOn(searchPath: string): string | null {
   return null;
 }
 
-/** Whether git tracks a file in a folder; a folder in no repo, or none at all, holds none. */
-export function gitTracks(dir: string): boolean {
-  const listed = spawnSync("git", ["-C", dir, "ls-files", "-z", "--", "."], { encoding: "utf8" });
-  return listed.status === 0 && listed.stdout.length > 0;
+/** An interpreter's file as found, and the file it resolves to when it is a link. */
+function interpreterFiles(program: string): string[] {
+  let resolved = program;
+  try {
+    resolved = realpathSync(program);
+  } catch {
+    // Not there to resolve: the file as found is all there is to judge.
+  }
+  return resolved === program ? [program] : [program, resolved];
 }
+
+/**
+ * Whether git tracks this file itself, asked from its folder, so a file in a repo that tracks
+ * others beside it is not tracked; a file in no repo, or none at all, is not.
+ */
+export function gitTracks(file: string): boolean {
+  const listed = spawnSync("git", ["--literal-pathspecs", "-C", path.dirname(file), "ls-files", "--error-unmatch", "--", path.basename(file)], { encoding: "utf8" });
+  return listed.status === 0;
+}
+
+/** Whether git tracks a virtual environment: its `pyvenv.cfg`. */
+const environmentTracked = (dir: string): boolean => gitTracks(path.join(dir, ENVIRONMENT_MARK));
 
 /** How long the Python on the PATH has to say where its packages are. */
 export const ASK_TIMEOUT_MS = 15_000;
 
 /**
  * What the interpreter is asked, as pyright's own host asks it: its import path, the current folder
- * left out, and its prefix, as JSON. It is run in a folder of no repo, so no code of one is imported.
+ * left out, and its prefix, as JSON. pyright 1.1.414's full-access host runs this question with no
+ * flag, so the user's site-packages and PYTHONPATH count, and `-I` would drop them; `-P` would keep
+ * them but needs Python 3.11. So, like pyright, no flag: the current folder leaves `sys.path` before
+ * `json` is imported (`os` and `sys` are loaded at startup, before the current folder joins), and
+ * the folder is a fresh empty one, made for the question and removed after, so nothing planted in a
+ * shared folder such as /tmp, or in a repo, is ever imported.
  */
 const PATHS_SCRIPT = [
-  "import json, os, os.path, sys",
+  "import os, os.path, sys",
   "normalize = lambda p: os.path.normcase(os.path.normpath(p))",
   "cwd = normalize(os.getcwd())",
-  'json.dump(dict(path=[p for p in sys.path if p != "" and normalize(p) != cwd], prefix=sys.prefix), sys.stdout)',
+  'sys.path[:] = [p for p in sys.path if p != "" and normalize(p) != cwd]',
+  "import json",
+  "json.dump(dict(path=sys.path, prefix=sys.prefix), sys.stdout)",
 ].join("\n");
 
 /** Runs an interpreter with arguments: its output, or why it gave none. */
 export type RunInterpreter = (program: string, args: readonly string[]) => { stdout: string } | { failed: string };
 
-const runInterpreter: RunInterpreter = (program, args) => {
-  const ran = spawnSync(program, args, { cwd: tmpdir(), encoding: "utf8", timeout: ASK_TIMEOUT_MS });
-  if (ran.error !== undefined) return { failed: ran.error.message };
-  if (ran.status !== 0) return { failed: `it exited ${ran.status ?? ran.signal}${ran.stderr.trim() === "" ? "" : `: ${ran.stderr.trim().split("\n").pop()}`}` };
-  return { stdout: ran.stdout };
+/** Runs an interpreter in a fresh empty folder of its own, removed once it ends. */
+export const runInterpreter: RunInterpreter = (program, args) => {
+  const empty = mkdtempSync(path.join(tmpdir(), "tmb-python-ask-"));
+  try {
+    const ran = spawnSync(program, args, { cwd: empty, encoding: "utf8", timeout: ASK_TIMEOUT_MS });
+    if (ran.error !== undefined) return { failed: ran.error.message };
+    if (ran.status !== 0) return { failed: `it exited ${ran.status ?? ran.signal}${ran.stderr.trim() === "" ? "" : `: ${ran.stderr.trim().split("\n").pop()}`}` };
+    return { stdout: ran.stdout };
+  } finally {
+    rmSync(empty, { recursive: true, force: true });
+  }
 };
 
 /**
@@ -594,7 +627,7 @@ export const pyright: LanguageTool = {
   // stale once that changes. Then what the environment read installs, at the places it read.
   builtWith(repoDir: string, places: readonly string[]): BuiltWith {
     const root = path.resolve(repoDir);
-    const tops = topEnvironments(root).map((name) => (gitTracks(path.join(root, name)) ? `${name} (tracked)` : name));
+    const tops = topEnvironments(root).map((name) => (environmentTracked(path.join(root, name)) ? `${name} (tracked)` : name));
     // The PATH decides only with no folder at the top and none the config names: places then are
     // none, or the interpreter it found and the folders it named.
     const pathDecides = tops.length === 0 && (places.length === 0 || places.some(isFile));
@@ -604,7 +637,7 @@ export const pyright: LanguageTool = {
 };
 
 /** What answerCalls reads of the machine beyond the commit and the repo's folder, for choosing and asking the environment. */
-type Machine = { pythonOnPath: () => string | null; tracked: (dir: string) => boolean; askPackagePaths: (program: string) => ReturnType<typeof askPackagePaths> };
+type Machine = { pythonOnPath: () => string | null; tracked: (file: string) => boolean; askPackagePaths: (program: string) => ReturnType<typeof askPackagePaths> };
 
 /** Whether a path is a file on disk. */
 function isFile(file: string): boolean {
@@ -623,7 +656,7 @@ function isFile(file: string): boolean {
 function installedAt(place: string): string {
   if (isFile(place)) return `${place}: interpreter ${realpathSync(place)}`;
   if (isFolder(place) && sitePackagesOf(place).length === 0 && !existsSync(path.join(place, ENVIRONMENT_MARK))) return `${place}: ${readdirSync(place).sort().join(" ")}`;
-  return `${installedIn(place)}${isFolder(place) && gitTracks(place) ? " (tracked)" : ""}`;
+  return `${installedIn(place)}${isFolder(place) && environmentTracked(place) ? " (tracked)" : ""}`;
 }
 
 /**

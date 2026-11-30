@@ -19,7 +19,7 @@ import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
 import { openGraphDb } from "../../../../src/engine/graph/db.ts";
 import { loadPyright } from "../../../../src/engine/graph/languages/python/load.ts";
-import { askPackagePaths, chooseEnvironment, type EnvironmentFacts, NO_ENVIRONMENT, NODE, pythonOn, gitTracks } from "../../../../src/engine/graph/languages/python/tool.ts";
+import { askPackagePaths, chooseEnvironment, type EnvironmentFacts, NO_ENVIRONMENT, NODE, pythonOn, gitTracks, runInterpreter } from "../../../../src/engine/graph/languages/python/tool.ts";
 import { machinePlaces, toolFolder } from "../../../../src/engine/graph/tool-copy.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
 import { git } from "../../../lib/git.ts";
@@ -470,7 +470,7 @@ describe("the developer's own Python", () => {
     db.close();
   });
 
-  test("a Python on the PATH in a folder git tracks is never started", async () => {
+  test("a Python on the PATH whose file git tracks is never started", async () => {
     const tracked = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-python-tracked-")));
     try {
       git(tracked, "init", "-q", "-b", "main");
@@ -487,6 +487,28 @@ describe("the developer's own Python", () => {
       db.close();
     } finally {
       rmSync(tracked, { recursive: true, force: true });
+    }
+  });
+
+  test("a Python on the PATH in a folder of a repo that tracks other files, not it, is used (Homebrew's /opt/homebrew/bin)", async () => {
+    const brew = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-python-brew-")));
+    try {
+      git(brew, "init", "-q", "-b", "main");
+      program("brew", "exit 0", path.join(brew, "bin"));
+      writeFileSync(path.join(brew, ".gitignore"), "/bin/*\n!/bin/brew\n/Cellar/\n");
+      git(brew, "add", "-A");
+      git(brew, "commit", "-q", "-m", "brew");
+      // python3 in bin is a link into Cellar, as Homebrew lays it out: neither is tracked.
+      const real = fakePython([], path.join(brew, "Cellar/python/bin"));
+      symlinkSync(real, path.join(brew, "bin/python3"));
+      rmSync(path.join(bin, "python3"));
+      setEnv("PATH", `${path.join(brew, "bin")}${path.delimiter}${gitOnly}`);
+      const { db, stats } = await wayB(USES_INK);
+      expect(existsSync(path.join(brew, "Cellar/python/bin/asked"))).toBe(true);
+      expect(stats.linksNote).toBeNull();
+      db.close();
+    } finally {
+      rmSync(brew, { recursive: true, force: true });
     }
   });
 
@@ -566,28 +588,51 @@ describe("choosing the environment", () => {
     expect("none" in chooseEnvironment(facts({ pythonOnPath: () => null }))).toBe(true);
   });
 
-  test("an environment or a Python in a folder git tracks is none", () => {
+  test("a folder environment is none only when git tracks its pyvenv.cfg", () => {
     const named = folder("envs/work");
     folder(".venv");
-    expect("none" in chooseEnvironment(facts({ configured: named, tracked: () => true }))).toBe(true);
-    expect("none" in chooseEnvironment(facts({ tops: [".venv"], tracked: () => true }))).toBe(true);
     const asked: string[] = [];
-    const chosen = chooseEnvironment(facts({ tracked: (dir) => (asked.push(dir), true) }));
-    expect("none" in chosen && chosen.none).toContain("/usr/bin/python3");
-    expect(asked).toEqual(["/usr/bin"]);
+    const cfgOf = (dir: string) => (file: string) => (asked.push(file), file === path.join(dir, "pyvenv.cfg"));
+    expect("none" in chooseEnvironment(facts({ configured: named, tracked: cfgOf(named) }))).toBe(true);
+    expect(asked).toEqual([path.join(named, "pyvenv.cfg")]);
+    // A tracked file beside pyvenv.cfg, not it: the environment is used.
+    expect(chooseEnvironment(facts({ configured: named, tracked: (file) => file === path.join(named, "bin/python") }))).toEqual({ folder: named });
+    expect("none" in chooseEnvironment(facts({ tops: [".venv"], tracked: cfgOf(path.join(root, ".venv")) }))).toBe(true);
+    expect(chooseEnvironment(facts({ tops: [".venv"], tracked: () => false }))).toEqual({ folder: path.join(root, ".venv") });
   });
 
-  test("git tracks a folder only when it holds a committed file", () => {
+  test("a Python on the PATH is none only when git tracks its file as found or the file it links to", () => {
+    folder("bin");
+    folder("cellar");
+    const real = program("python3.12", "exit 0", path.join(root, "cellar"));
+    const found = path.join(root, "bin/python3");
+    symlinkSync(real, found);
+    const onPath = () => found;
+    const asked: string[] = [];
+    expect(chooseEnvironment(facts({ pythonOnPath: onPath, tracked: (file) => (asked.push(file), false) }))).toEqual({ interpreter: found });
+    expect(asked).toEqual([found, real]);
+    // A tracked sibling in its folder is not it.
+    expect(chooseEnvironment(facts({ pythonOnPath: onPath, tracked: (file) => file === path.join(root, "bin/brew") }))).toEqual({ interpreter: found });
+    for (const tracked of [found, real]) {
+      const chosen = chooseEnvironment(facts({ pythonOnPath: onPath, tracked: (file) => file === tracked }));
+      expect("none" in chosen && chosen.none).toContain(`the Python on the PATH (${found}) is a file git tracks`);
+    }
+  });
+
+  test("git tracks a file only when that file itself is committed", () => {
     git(root, "init", "-q", "-b", "main");
     folder("kept");
     writeFileSync(path.join(root, "kept/file"), "x");
-    folder("loose");
-    writeFileSync(path.join(root, "loose/file"), "x");
-    git(root, "add", "kept");
+    writeFileSync(path.join(root, "kept/beside"), "x");
+    writeFileSync(path.join(root, "kept/[ab]"), "x");
+    git(root, "add", "kept/file", "kept/[[]ab]");
     git(root, "commit", "-q", "-m", "kept");
-    expect(gitTracks(path.join(root, "kept"))).toBe(true);
-    expect(gitTracks(path.join(root, "loose"))).toBe(false);
-    expect(gitTracks(path.join(root, "nowhere"))).toBe(false);
+    expect(gitTracks(path.join(root, "kept/file"))).toBe(true);
+    expect(gitTracks(path.join(root, "kept/[ab]"))).toBe(true);
+    // In a folder git tracks files of, but not committed itself.
+    expect(gitTracks(path.join(root, "kept/beside"))).toBe(false);
+    expect(gitTracks(path.join(root, "kept/nowhere"))).toBe(false);
+    expect(gitTracks(path.join(tmpdir(), "tmb-no-such-folder/python3"))).toBe(false);
   });
 
   test("python3 is found on the PATH before python, and none on an empty one", () => {
@@ -607,6 +652,43 @@ describe("asking an interpreter where its packages are", () => {
       return { stdout: JSON.stringify({ path: [here, "/not/there/at/all", "relative", ""], prefix: "/pre" }) };
     });
     expect(answer).toEqual({ paths: [here], prefix: "/pre" });
+  });
+
+  test("the interpreter runs in a fresh empty folder of its own, removed after, not in the temp folder", () => {
+    const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-python-where-")));
+    try {
+      const where = path.join(dir, "where");
+      const py = program("python3", `pwd -P > '${where}'\nls -A >> '${where}'\necho '{"path": [], "prefix": "/p"}'`, dir);
+      expect(askPackagePaths(py)).toEqual({ paths: [], prefix: "/p" });
+      const [ranIn, ...held] = readFileSync(where, "utf8").trim().split("\n");
+      expect(ranIn).not.toBe(realpathSync(tmpdir()));
+      expect(path.dirname(ranIn!)).toBe(realpathSync(tmpdir()));
+      expect(held).toEqual([]);
+      expect(existsSync(ranIn!)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test.skipIf(REAL_PYTHON === null)("a json.py in the interpreter's working folder is never imported (skipped when the machine has no Python on its PATH)", () => {
+    const planted = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-python-planted-")));
+    try {
+      const ran = path.join(planted, "ran");
+      writeFileSync(path.join(planted, "json.py"), `open(${JSON.stringify(ran)}, "w").close()\nraise SystemExit(7)\n`);
+      // The question as askPackagePaths asks it, run in the planted folder itself.
+      const inPlanted = askPackagePaths(REAL_PYTHON!, (program, args) => {
+        const out = spawnSync(program, args, { cwd: planted, encoding: "utf8" });
+        return out.status === 0 ? { stdout: out.stdout } : { failed: `it exited ${out.status}: ${out.stderr}` };
+      });
+      expect("paths" in inPlanted && inPlanted.paths).not.toContain(planted);
+      expect(existsSync(ran)).toBe(false);
+      // The default runner, with the temp folder the planted one, as /tmp is on Linux.
+      setEnv("TMPDIR", planted);
+      expect("paths" in askPackagePaths(REAL_PYTHON!, runInterpreter)).toBe(true);
+      expect(existsSync(ran)).toBe(false);
+    } finally {
+      rmSync(planted, { recursive: true, force: true });
+    }
   });
 
   test("an interpreter that fails, or answers what is not its path, did not say", () => {

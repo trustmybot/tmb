@@ -226,6 +226,20 @@ describe("Python: tmb's copy of pyright, and the repo's environment", () => {
     expect(second.toolChanged).toBe(true);
   });
 
+  test("the environment's pyvenv.cfg tracked by git: the layer is stale; another file of it tracked: still fresh", async () => {
+    commit(CODE, environment);
+    const first = await read();
+    await tick();
+    git(project, "add", "-f", `${SITE}/inkwell/__init__.py`);
+    const second = await read();
+    expect(second.builtAt).toBe(first.builtAt);
+    await tick();
+    git(project, "add", "-f", `${ENV}/pyvenv.cfg`);
+    const third = await read();
+    expect(third.builtAt).not.toBe(second.builtAt);
+    expect(third.toolChanged).toBe(true);
+  });
+
   // CODE_GRAPH.md, "Way B for Python uses the developer's own Python", edge case 3: a layer built
   // with no Python environment is rebuilt once one is found, and when the environment found changes.
   // The PATH is the test's own: a folder of stand-in Pythons, then one that holds git alone.
