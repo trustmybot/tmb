@@ -4,7 +4,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { skillFiles } from "../../../../src/adapters/claude-code/index.ts";
-import { CHECKSUM_LINE_PREFIX } from "../../../../src/adapters/claude-code/host.ts";
+import { CHECKSUM_LINE_PREFIX, MARKERS } from "../../../../src/adapters/claude-code/host.ts";
 import { withTmbChecksum } from "../../../../src/adapters/claude-code/role-files.ts";
 import { skillFileText } from "../../../../src/adapters/claude-code/skill-files.ts";
 import { parseSkillFolder, type Skill, skillOf } from "../../../../src/engine/index.ts";
@@ -17,6 +17,11 @@ useTempProject();
 
 const FIXTURE: Skill = { name: "tmb-fixture", description: "For a test: when a test runs, with a colon", prompt: "# Fixture\n\nDo the step.\n" };
 const OTHER: Skill = { name: "tmb-other", description: "Another", prompt: "Other." };
+
+/** The text with its checksum line taken out, as a build before checksums wrote it or a Human who deleted it. */
+function withoutChecksum(text: string): string {
+  return text.split("\n").filter((line) => !line.startsWith(CHECKSUM_LINE_PREFIX)).join("\n");
+}
 
 describe("skill files", () => {
   test("write each skill as SKILL.md in its own folder, with its name, description and procedure, marked as tmb's", () => {
@@ -304,16 +309,34 @@ describe("skill files", () => {
     expect(existsSync(dir)).toBe(false);
   });
 
-  test("a SKILL.md tmb wrote and nobody edited is replaced, or removed once the skill is no longer shipped; one with no checksum line counts as unchanged", () => {
+  test("a SKILL.md tmb wrote and nobody edited is replaced, or removed once the skill is no longer shipped; one under an earlier marker with no checksum line counts as unchanged", () => {
     skillFiles.write(project, [FIXTURE, OTHER]);
     const main = skillFiles.filePath(project, "tmb-fixture");
     expect(readFileSync(main, "utf8").split("\n")[2]).toMatch(/^# checksum: sha256:[0-9a-f]{64}$/);
-    writeFileSync(main, `${readFileSync(main, "utf8").split("\n").filter((line) => !line.startsWith(CHECKSUM_LINE_PREFIX)).join("\n")}Older.\n`);
+    writeFileSync(main, `${withoutChecksum(readFileSync(main, "utf8")).replace(MARKERS.current, MARKERS.earlier[0])}Older.\n`);
     const changed = { ...FIXTURE, prompt: "Changed." };
     expect(skillFiles.write(project, [changed, OTHER]).written).toEqual(["tmb-fixture"]);
     expect(readFileSync(main, "utf8")).toBe(skillFileText(changed));
     expect(skillFiles.write(project, [OTHER]).removed).toEqual([main]);
     expect(existsSync(main)).toBe(false);
+  });
+
+  test("a SKILL.md whose checksum line was deleted along with an edit, or moved down by a line inserted after the marker, is kept as edited", () => {
+    const main = skillFiles.filePath(project, "tmb-fixture");
+    const edits = [
+      (text: string) => `${withoutChecksum(text)}My own step.\n`,
+      (text: string) => text.replace(`${MARKERS.current}\n`, `${MARKERS.current}\n# my own note\n`),
+    ];
+    for (const edit of edits) {
+      skillFiles.write(project, [FIXTURE]);
+      expect(skillFiles.write(project, [FIXTURE]).current).toEqual(["tmb-fixture"]);
+      const edited = edit(readFileSync(main, "utf8"));
+      writeFileSync(main, edited);
+      expect(skillFiles.write(project, [FIXTURE])).toEqual({ written: [], current: [], notOurs: [], edited: ["tmb-fixture"], removed: [], editedGone: [] });
+      expect(readFileSync(main, "utf8")).toBe(edited);
+      expect(skillFiles.conflicts(project, [FIXTURE])).toEqual([{ file: ".claude/skills/tmb-fixture/SKILL.md", shipped: true }]);
+      rmSync(main);
+    }
   });
 
   test("refuse a skill name that is not a plain folder name", () => {

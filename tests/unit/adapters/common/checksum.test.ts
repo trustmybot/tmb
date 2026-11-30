@@ -15,26 +15,33 @@ describe("checksum line", () => {
     const lines = marked.split("\n");
     expect(lines[2]).toBe(`${PREFIX}sha256:${createHash("sha256").update(TEXT).digest("hex")}`);
     expect([...lines.slice(0, 2), ...lines.slice(3)].join("\n")).toBe(TEXT);
-    expect(checksumState(marked, PREFIX, 2)).toBe("matches");
+    expect(checksumState(marked, PREFIX)).toBe("matches");
   });
 
   test("a text changed anywhere, or a changed checksum, no longer matches", () => {
     const marked = withChecksum(TEXT, PREFIX, 2);
-    expect(checksumState(marked.replace("Body.", "Body!"), PREFIX, 2)).toBe("differs");
-    expect(checksumState(`${marked}more\n`, PREFIX, 2)).toBe("differs");
-    expect(checksumState(marked.replace(/sha256:[0-9a-f]+/, "sha256:abc"), PREFIX, 2)).toBe("differs");
+    expect(checksumState(marked.replace("Body.", "Body!"), PREFIX)).toBe("differs");
+    expect(checksumState(`${marked}more\n`, PREFIX)).toBe("differs");
+    expect(checksumState(marked.replace(/sha256:[0-9a-f]+/, "sha256:abc"), PREFIX)).toBe("differs");
   });
 
-  test("a text with no checksum line at that place has none", () => {
-    expect(checksumState(TEXT, PREFIX, 2)).toBe("none");
-    expect(checksumState("", PREFIX, 2)).toBe("none");
-    expect(checksumState(withChecksum(TEXT, PREFIX, 2), PREFIX, 3)).toBe("none");
+  test("a text with no checksum line anywhere has none", () => {
+    expect(checksumState(TEXT, PREFIX)).toBe("none");
+    expect(checksumState("", PREFIX)).toBe("none");
+  });
+
+  test("the checksum line is found at any line: one moved down by an inserted line is read, and the text differs", () => {
+    const marked = withChecksum(TEXT, PREFIX, 2);
+    const lines = marked.split("\n");
+    const inserted = [...lines.slice(0, 2), "an inserted line", ...lines.slice(2)].join("\n");
+    expect(checksumState(inserted, PREFIX)).toBe("differs");
+    expect(checksumState(withChecksum(TEXT, PREFIX, 4), PREFIX)).toBe("matches");
   });
 
   test("the empty text and the line after the last are places too; a place outside the text is refused", () => {
-    expect(checksumState(withChecksum("", PREFIX, 0), PREFIX, 0)).toBe("matches");
+    expect(checksumState(withChecksum("", PREFIX, 0), PREFIX)).toBe("matches");
     const lastLine = TEXT.split("\n").length;
-    expect(checksumState(withChecksum(TEXT, PREFIX, lastLine), PREFIX, lastLine)).toBe("matches");
+    expect(checksumState(withChecksum(TEXT, PREFIX, lastLine), PREFIX)).toBe("matches");
     expect(() => withChecksum(TEXT, PREFIX, lastLine + 1)).toThrow(/checksum line's place/);
     expect(() => withChecksum(TEXT, PREFIX, -1)).toThrow(/checksum line's place/);
   });

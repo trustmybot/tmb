@@ -1,6 +1,7 @@
 // A file tmb writes carries its own checksum on one line, so a later update can tell whether anyone
 // edited it since: the line holds the sha256 of the file's whole text with that one line taken out.
-// A host gives the line's prefix and where the line sits; the hashing is here, once.
+// A host gives the line's prefix and where tmb writes the line; a reader finds it wherever it sits now,
+// so a line the Human inserted above it still leaves the checksum readable. The hashing is here, once.
 import { createHash } from "node:crypto";
 
 const ALGORITHM = "sha256";
@@ -25,11 +26,14 @@ export function withChecksum(text: string, prefix: string, at: number): string {
   return lines.join("\n");
 }
 
-/** Whether line `at` of `text` is a checksum line, and if so whether the rest of the text matches it. */
-export function checksumState(text: string, prefix: string, at: number): ChecksumState {
+/**
+ * Whether `text` carries a checksum line, the first line that starts with `prefix` at any place,
+ * and if so whether the rest of the text, with that one line taken out, matches it.
+ */
+export function checksumState(text: string, prefix: string): ChecksumState {
   const lines = text.split("\n");
-  const line = lines[at];
-  if (line === undefined || !line.startsWith(prefix)) return "none";
+  const at = lines.findIndex((line) => line.startsWith(prefix));
+  if (at === -1) return "none";
   const rest = [...lines.slice(0, at), ...lines.slice(at + 1)].join("\n");
-  return line === checksumLine(rest, prefix) ? "matches" : "differs";
+  return lines[at] === checksumLine(rest, prefix) ? "matches" : "differs";
 }

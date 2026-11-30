@@ -44,11 +44,16 @@ export function withTmbChecksum(text: string): string {
 }
 
 /**
- * Whether a file of tmb's was edited since tmb wrote it: it carries a checksum line its text does not match.
- * A file with no checksum line, from an earlier build, counts as unchanged. Role files and skill files share it.
+ * Whether a file of tmb's was edited since tmb wrote it: it carries a checksum line its text does not match,
+ * or it opens with this build's marker, which tmb always writes with a checksum line, and has none.
+ * A file under an earlier build's marker with no checksum line was written before checksums, and counts as
+ * unchanged, so an update replaces it once. Role files and skill files share it.
  */
 export function isEditedTmbFile(file: string): boolean {
-  return checksumState(normalisedText(file), CHECKSUM_LINE_PREFIX, CHECKSUM_AT) === "differs";
+  const text = normalisedText(file);
+  const state = checksumState(text, CHECKSUM_LINE_PREFIX);
+  if (state === "none") return text.startsWith(`---\n${MARKERS.current}\n`);
+  return state === "differs";
 }
 
 /**

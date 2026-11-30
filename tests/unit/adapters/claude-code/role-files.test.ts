@@ -174,13 +174,41 @@ describe("role files", () => {
     expect(roleFiles.write(project, [FIXTURE]).edited).toEqual(["fixture-worker"]);
   });
 
-  test("a file of tmb's with no checksum line, from an earlier build, counts as unchanged and is replaced", () => {
+  test("a file of tmb's under an earlier build's marker with no checksum line counts as unchanged and is replaced", () => {
     mkdirSync(roleFiles.dir(project), { recursive: true });
     const file = roleFiles.filePath(project, "fixture-worker");
-    writeFileSync(file, `${withoutChecksum(roleFileText(FIXTURE))}An older line.\n`);
-    expect(roleFiles.write(project, [FIXTURE])).toEqual({ written: ["fixture-worker"], current: [], notOurs: [], edited: [], removed: [], editedGone: [] });
-    expect(readFileSync(file, "utf8")).toBe(roleFileText(FIXTURE));
-    expect(roleFiles.gaps(project, [FIXTURE])).toEqual([]);
+    for (const marker of MARKERS.earlier) {
+      writeFileSync(file, `${withoutChecksum(roleFileText(FIXTURE)).replace(MARKERS.current, marker)}An older line.\n`);
+      expect(roleFiles.write(project, [FIXTURE])).toEqual({ written: ["fixture-worker"], current: [], notOurs: [], edited: [], removed: [], editedGone: [] });
+      expect(readFileSync(file, "utf8")).toBe(roleFileText(FIXTURE));
+      expect(roleFiles.gaps(project, [FIXTURE])).toEqual([]);
+    }
+  });
+
+  test("a file under this build's marker whose checksum line was deleted along with an edit is kept as edited and named as a conflict", () => {
+    roleFiles.write(project, [FIXTURE]);
+    const file = roleFiles.filePath(project, "fixture-worker");
+    const edited = `${withoutChecksum(readFileSync(file, "utf8"))}My own line.\n`;
+    writeFileSync(file, edited);
+    expect(roleFiles.write(project, [FIXTURE])).toEqual({ written: [], current: [], notOurs: [], edited: ["fixture-worker"], removed: [], editedGone: [] });
+    expect(readFileSync(file, "utf8")).toBe(edited);
+    expect(roleFiles.conflicts(project, [FIXTURE])).toEqual([{ file: ".claude/agents/fixture-worker.md", shipped: true }]);
+  });
+
+  test("a line inserted right after the marker, which moves the checksum line down, is kept as edited and named as a conflict", () => {
+    roleFiles.write(project, [FIXTURE]);
+    const file = roleFiles.filePath(project, "fixture-worker");
+    const edited = readFileSync(file, "utf8").replace(`${MARKERS.current}\n`, `${MARKERS.current}\n# my own note\n`);
+    writeFileSync(file, edited);
+    expect(roleFiles.write(project, [FIXTURE])).toEqual({ written: [], current: [], notOurs: [], edited: ["fixture-worker"], removed: [], editedGone: [] });
+    expect(readFileSync(file, "utf8")).toBe(edited);
+    expect(roleFiles.conflicts(project, [FIXTURE])).toEqual([{ file: ".claude/agents/fixture-worker.md", shipped: true }]);
+  });
+
+  test("an untouched file tmb wrote is still current", () => {
+    roleFiles.write(project, [FIXTURE]);
+    expect(roleFiles.write(project, [FIXTURE])).toEqual({ written: [], current: ["fixture-worker"], notOurs: [], edited: [], removed: [], editedGone: [] });
+    expect(roleFiles.conflicts(project, [FIXTURE])).toEqual([]);
   });
 
   test("a role this version no longer has keeps its file when the Human edited it, and loses it when not", () => {

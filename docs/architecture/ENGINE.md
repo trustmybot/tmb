@@ -179,7 +179,7 @@ flowchart TD
 
 ### A file tmb wrote, at an update
 
-**Each file tmb writes carries its own checksum, on the line after its marker: the sha256 of the file's whole text without that line. A file whose text matches it is unchanged, and an update replaces it. One whose text does not match is edited, and is the Human's. A file with no checksum line, written by an earlier build, counts as unchanged and is replaced once.** tmb keeps no list of checksums in the project.
+**Each file tmb writes carries its own checksum, on the line after its marker: the sha256 of the file's whole text without that line. tmb reads the checksum line wherever it now sits, so a line inserted above it still counts as an edit. A file whose text matches it is unchanged, and an update replaces it. One whose text does not match is edited, and is the Human's. A file with no checksum line is replaced once only when it carries an earlier build's marker, written before checksums; a file under this build's marker with no checksum line had it deleted, and is kept as edited.** tmb keeps no list of checksums in the project.
 
 | The file | An update, a refresh, or init run again |
 |---|---|
