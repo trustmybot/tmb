@@ -229,12 +229,19 @@ describe("tmb migrate refuses", () => {
     const project = path.join(outer, "app");
     mkdirSync(project);
     t.git(project, "init", "-q", "-b", "main");
-    const refused = t.run(["migrate"], project);
-    expect(refused.status).toBe(1);
-    expect(refused.stderr).toContain(`the nearest tmb record, ${path.join(outer, ".tmb", "trajectory.db")}, belongs to a folder above this repo`);
-    expect(t.tmbJson<{ issues: unknown[] }>(["issue", "list", "--state", "all"], outer).issues).toEqual([]);
-    // Once init has made the repo's own record, the records go there.
-    t.tmb(["init"], project);
-    expect(t.tmb(["migrate"], project)).toContain(`into ${path.join(project, ".tmb", "trajectory.db")}`);
+    // Migrate finds the record above only by the climb, which the test flag turns off.
+    const flag = t.env.TMB_TEST;
+    delete t.env.TMB_TEST;
+    try {
+      const refused = t.run(["migrate"], project);
+      expect(refused.status).toBe(1);
+      expect(refused.stderr).toContain(`the nearest tmb record, ${path.join(outer, ".tmb", "trajectory.db")}, belongs to a folder above this repo`);
+      expect(t.tmbJson<{ issues: unknown[] }>(["issue", "list", "--state", "all"], outer).issues).toEqual([]);
+      // Once init has made the repo's own record, the records go there.
+      t.tmb(["init"], project);
+      expect(t.tmb(["migrate"], project)).toContain(`into ${path.join(project, ".tmb", "trajectory.db")}`);
+    } finally {
+      if (flag !== undefined) t.env.TMB_TEST = flag;
+    }
   });
 });

@@ -18,3 +18,6 @@ if (process.env.TMB_STATE_DIR === undefined) {
   afterAll(() => rmSync(stateDir, { recursive: true, force: true }));
 }
 process.env.TMB_NO_FEEDBACK ??= "1";
+// A test run looks for a project's record only in the folder it names, never in its parents, so a
+// test started inside a real tmb project cannot reach that project's record (trustmybot/tmb#444).
+process.env.TMB_TEST ??= "1";

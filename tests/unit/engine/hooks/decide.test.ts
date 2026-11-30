@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { decide, PROJECT_DIR_NAME, projectDbPath, projectRootOf } from "../../../../src/engine/index.ts";
 import { project, useDecideProject, event, createRecord, guardDecisions } from "./decide-fixtures.ts";
+import { useParentClimb } from "../../../lib/test-flag.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -79,6 +80,9 @@ describe("decide", () => {
 
 
 describe("projectRootOf", () => {
+  // These prove the climb to parent folders, which the test flag turns off.
+  useParentClimb();
+
   test("finds the nearest folder holding a record, from the folder itself or below it", () => {
     createRecord();
     const sub = path.join(project, "a", "b");
