@@ -18,7 +18,7 @@
 // Each expectation is read off the page's rule, not off the graph's output.
 import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Database } from "bun:sqlite";
@@ -226,13 +226,88 @@ describe("Python: tmb's copy of pyright, and the repo's environment", () => {
     expect(second.toolChanged).toBe(true);
   });
 
+  // CODE_GRAPH.md, "Way B for Python uses the developer's own Python", edge case 3: a layer built
+  // with no Python environment is rebuilt once one is found, and when the environment found changes.
+  // The PATH is the test's own: a folder of stand-in Pythons, then one that holds git alone.
+  /** Sets the PATH to these folders of programs, then git alone. */
+  function pathOf(...folders: string[]): void {
+    const gitOnly = path.join(bin, "git-only");
+    mkdirSync(gitOnly, { recursive: true });
+    const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8", env: { ...process.env, PATH: (savedEnv("PATH") ?? process.env.PATH)! } }).stdout.trim();
+    try {
+      symlinkSync(realGit, path.join(gitOnly, "git"));
+    } catch {
+      // Already there from an earlier call.
+    }
+    setEnv("PATH", [...folders, gitOnly].join(path.delimiter));
+  }
+  /** A stand-in python3 in a folder of `bin` that names no package folder. */
+  function python(folder: string): string {
+    const dir = path.join(bin, folder);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, "python3"), `#!/bin/sh\necho '{"path": [], "prefix": "/${folder}"}'\n`);
+    chmodSync(path.join(dir, "python3"), 0o755);
+    return dir;
+  }
+
   test("an environment made where there was none: the layer is stale", async () => {
+    pathOf(path.join(bin, "empty"));
     commit(CODE);
     const first = await read();
     await tick();
     write(environment);
     const second = await read();
     expect(second.builtAt).not.toBe(first.builtAt);
+  });
+
+  test("a layer built with no environment stays fresh while none is found", async () => {
+    pathOf(path.join(bin, "empty"));
+    commit(CODE);
+    const first = await read();
+    await tick();
+    const second = await read();
+    expect(second.builtAt).toBe(first.builtAt);
+  });
+
+  test("a layer built with no environment is stale once a Python is on the PATH", async () => {
+    const later = path.join(bin, "later");
+    pathOf(later);
+    commit(CODE);
+    const first = await read();
+    await tick();
+    python("later");
+    const second = await read();
+    expect(second.builtAt).not.toBe(first.builtAt);
+    expect(second.toolChanged).toBe(true);
+  });
+
+  test("a layer built with the Python on the PATH is stale when another Python is first on the PATH", async () => {
+    pathOf(python("one"));
+    commit(CODE);
+    const first = await read();
+    await tick();
+    pathOf(python("two"));
+    const second = await read();
+    expect(second.builtAt).not.toBe(first.builtAt);
+  });
+
+  test("a layer built with the Python on the PATH stays fresh while it is the same", async () => {
+    pathOf(python("one"));
+    commit(CODE);
+    const first = await read();
+    await tick();
+    const second = await read();
+    expect(second.builtAt).toBe(first.builtAt);
+  });
+
+  test("a layer built with a folder at the top is not stale for a change of the PATH", async () => {
+    pathOf(python("one"));
+    commit(CODE, environment);
+    const first = await read();
+    await tick();
+    pathOf(python("two"));
+    const second = await read();
+    expect(second.builtAt).toBe(first.builtAt);
   });
 });
 

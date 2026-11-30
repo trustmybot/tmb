@@ -433,9 +433,15 @@ export type ReleaseAsset = { url: string; archive: { format: 'gzip' } | { format
 // the repo it could not follow: `note` adds it to the answer's freshness. `readFrom` names the
 // places it read the repo's installed packages from, which LanguageTool.builtWith reads again.
 // A tool that runs as its own program, talked to while it works, answers later: `answer` may return
-// a promise.
+// a promise. A tool that learns only from the commit's settings that it cannot run, such as pyright
+// finding no Python environment the project's config allows, answers `unavailable` with why: it
+// gives no answer, and the built-in rules' links stand.
 export type OpenedTool =
   | {
-      answer(input: ToolInput, note: (text: string) => void, readFrom: (places: readonly string[]) => void): ToolAnswer[] | Promise<ToolAnswer[]>;
+      answer(
+        input: ToolInput,
+        note: (text: string) => void,
+        readFrom: (places: readonly string[]) => void,
+      ): ToolAnswer[] | { unavailable: string } | Promise<ToolAnswer[] | { unavailable: string }>;
     }
   | { unavailable: string };

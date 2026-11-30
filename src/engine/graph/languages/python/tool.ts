@@ -15,20 +15,28 @@
 // class, which is what pyright names.
 //
 // tmb uses its pinned pyright, installed on ask into its tools folder (load.ts), loaded only when
-// way B builds a Python graph, and never runs the user's Python. pyright reads the repo's files from
-// the commit, its copy's standard library stubs from memory, and the repo's own virtual environment
-// from disk, with the project's
-// config (CODE_GRAPH.md, "Way B for Python reads the environment in the working tree"). The
-// environment is the one the project's config names, pyright's own `venvPath` and `venv`, else the
-// one folder at the top of the working tree that is one; two or more with no config naming one
-// are none, and so is a folder the config names that is not there; the answer's freshness says so. With no environment, a call into a package is not
-// known. A layer it built records pyright's version, the environments at the top of the repo and
-// what the environment it read installs; a read that finds any changed rebuilds it (trustmybot/tmb#325).
-import { type Dirent, existsSync, readdirSync, type Stats, statSync } from "node:fs";
+// way B builds a Python graph, with the developer's own Python environment (CODE_GRAPH.md, "Way B
+// for Python uses the developer's own Python"). pyright reads the repo's files from the commit, its
+// copy's standard library stubs from memory, and the environment's packages from disk, with the
+// project's config. The environment is the one the config names, pyright's own `venvPath` and
+// `venv`, else the one folder at the top of the repo that holds `pyvenv.cfg`, else `python` on the
+// PATH (chooseEnvironment). A folder the config names that is not there, or two or more at the top
+// with no config naming one, is none, and the PATH is not tried. Neither is an environment in a
+// folder git tracks: whether one may be used is not settled, so no interpreter there is started.
+// The only Python ever started is the one on the PATH, once, to ask where its packages are, as
+// pyright's own host does (askPackagePaths); a virtual environment's packages are read from its
+// folder. With no environment, way B for Python does not run: the built-in rules' links stand and
+// the freshness says "no Python environment found". A layer records pyright's version, the
+// environments at the top of the repo, the Python on the PATH when it could decide, and what the
+// environment read installs; a read that finds any changed rebuilds it (trustmybot/tmb#325).
+import { spawnSync } from "node:child_process";
+import { type Dirent, existsSync, readdirSync, realpathSync, type Stats, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Exporting, loadPyright, PYRIGHT_DIR, PYRIGHT_HOLDS, TYPESHED_ROOT } from "./load.ts";
 import type { BuiltWith, FoundCopy, LanguageTool, OpenedTool, ToolAnswer, ToolCall, ToolInput, ToolNode, ToolRelease } from "../contract.ts";
 import { npmRelease } from "../npm.ts";
+import { machinePlaces, onPath } from "../../tool-copy.ts";
 
 const NOT_KNOWN: ToolAnswer = { state: "not_known" };
 const OUTSIDE: ToolAnswer = { state: "outside" };
@@ -98,6 +106,114 @@ function topEnvironments(root: string): string[] {
     .filter((e) => e.isDirectory() && existsSync(path.join(root, e.name, ENVIRONMENT_MARK)))
     .map((e) => e.name)
     .sort();
+}
+
+/**
+ * The environment pyright reads (CODE_GRAPH.md, "Which environment"): a virtual environment's
+ * folder, whose packages are read from disk; the Python on the PATH, asked where its packages are;
+ * or none, with why.
+ */
+export type Environment = { folder: string } | { interpreter: string } | { none: string };
+
+/** What the choice of an environment reads, each given so a test can stand in for the machine. */
+export type EnvironmentFacts = {
+  /** The repo's folder, absolute. */
+  root: string;
+  /** The folder the project's config names, absolute, as pyright settles it; null when it names none. */
+  configured: string | null;
+  /** The folders at the top of the repo that hold `pyvenv.cfg`, by name. */
+  tops: readonly string[];
+  /** The first `python3`, else `python`, on the PATH, or null. */
+  pythonOnPath: () => string | null;
+  /** Whether git tracks a file in a folder. */
+  tracked: (dir: string) => boolean;
+};
+
+/** The freshness's start for every case of no environment, which CODE_GRAPH.md's example names. */
+export const NO_ENVIRONMENT = "no Python environment found";
+
+/** A path as a reader of the repo knows it: relative to the repo inside it, else as it is. */
+const shown = (root: string, file: string): string => (within(root, file) ? path.relative(root, file).split(path.sep).join("/") : file);
+
+/**
+ * Which environment, in the page's order: the config's choice, else the one folder at the top of the
+ * repo, else the Python on the PATH. A folder the config names that is not there, or several at the
+ * top with no config naming one, is none, and the PATH is not looked at: the project chose, or holds
+ * several, and a guess could read the wrong packages. An environment in a folder git tracks is not
+ * used, and no interpreter there is started, until whether one may be is settled.
+ */
+export function chooseEnvironment({ root, configured, tops, pythonOnPath, tracked }: EnvironmentFacts): Environment {
+  const notTracked = (dir: string, what: string): Environment => (tracked(dir) ? { none: `${what} is in a folder git tracks, so it is not used` } : { folder: dir });
+  if (configured !== null) {
+    const named = `the environment the project's config names (${shown(root, configured)})`;
+    if (within(configured, root)) return { none: `${named} holds the repo itself` };
+    if (!isFolder(configured)) return { none: `${named} is not there` };
+    return notTracked(configured, named);
+  }
+  if (tops.length > 1) return { none: `${tops.length} virtual environments at the top of the repo (${tops.join(", ")}) and no config naming one` };
+  if (tops.length === 1) return notTracked(path.join(root, tops[0]!), `the virtual environment ${tops[0]}`);
+  const program = pythonOnPath();
+  if (program === null) return { none: "no virtual environment at the top of the repo, none the config names, and no python3 or python on the PATH" };
+  if (tracked(path.dirname(program))) return { none: `the Python on the PATH (${program}) is in a folder git tracks, so it is not started` };
+  return { interpreter: program };
+}
+
+/** The first `python3`, else `python`, on a search path, as pyright's own host looks (it skips `python3` on Windows). */
+export function pythonOn(searchPath: string): string | null {
+  const folders = searchPath.split(path.delimiter);
+  for (const program of process.platform === "win32" ? ["python"] : ["python3", "python"]) {
+    const found = onPath(program, folders);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+/** Whether git tracks a file in a folder; a folder in no repo, or none at all, holds none. */
+export function gitTracks(dir: string): boolean {
+  const listed = spawnSync("git", ["-C", dir, "ls-files", "-z", "--", "."], { encoding: "utf8" });
+  return listed.status === 0 && listed.stdout.length > 0;
+}
+
+/** How long the Python on the PATH has to say where its packages are. */
+export const ASK_TIMEOUT_MS = 15_000;
+
+/**
+ * What the interpreter is asked, as pyright's own host asks it: its import path, the current folder
+ * left out, and its prefix, as JSON. It is run in a folder of no repo, so no code of one is imported.
+ */
+const PATHS_SCRIPT = [
+  "import json, os, os.path, sys",
+  "normalize = lambda p: os.path.normcase(os.path.normpath(p))",
+  "cwd = normalize(os.getcwd())",
+  'json.dump(dict(path=[p for p in sys.path if p != "" and normalize(p) != cwd], prefix=sys.prefix), sys.stdout)',
+].join("\n");
+
+/** Runs an interpreter with arguments: its output, or why it gave none. */
+export type RunInterpreter = (program: string, args: readonly string[]) => { stdout: string } | { failed: string };
+
+const runInterpreter: RunInterpreter = (program, args) => {
+  const ran = spawnSync(program, args, { cwd: tmpdir(), encoding: "utf8", timeout: ASK_TIMEOUT_MS });
+  if (ran.error !== undefined) return { failed: ran.error.message };
+  if (ran.status !== 0) return { failed: `it exited ${ran.status ?? ran.signal}${ran.stderr.trim() === "" ? "" : `: ${ran.stderr.trim().split("\n").pop()}`}` };
+  return { stdout: ran.stdout };
+};
+
+/**
+ * Where an interpreter's packages are: the folders of its import path that are there, and its
+ * prefix; or why it did not say. Starting it to ask this is all that is run of it.
+ */
+export function askPackagePaths(program: string, run: RunInterpreter = runInterpreter): { paths: string[]; prefix: string | null } | { failed: string } {
+  const ran = run(program, ["-c", PATHS_SCRIPT]);
+  if ("failed" in ran) return ran;
+  let said: unknown;
+  try {
+    said = JSON.parse(ran.stdout);
+  } catch {
+    return { failed: "its answer is not JSON" };
+  }
+  const { path: paths, prefix } = (said ?? {}) as { path?: unknown; prefix?: unknown };
+  if (!Array.isArray(paths) || !paths.every((p) => typeof p === "string")) return { failed: "its answer names no import path" };
+  return { paths: paths.map((p) => p.trim()).filter((p) => p !== "" && path.isAbsolute(p) && isFolder(p)), prefix: typeof prefix === "string" ? prefix : null };
 }
 
 /**
@@ -224,19 +340,16 @@ function commitFileSystem(real: Record<string, any>, root: string, commit: Serve
   });
 }
 
-/** pyright's answers for the graph's calls, one per call, in order. */
+/** pyright's answers for the graph's calls, one per call, in order; or, with no Python environment, why it gives none. */
 function answerCalls(
   { part, stdlib: stdlibFiles }: Pyright,
   repoDir: string,
   input: ToolInput,
-  note: (text: string) => void,
   readFrom: (places: readonly string[]) => void,
-): ToolAnswer[] {
+  machine: Machine,
+): ToolAnswer[] | { unavailable: string } {
   const root = path.resolve(repoDir);
-  // Which environment (CODE_GRAPH.md): the one the project's config names, else the one folder at
-  // the top of the repo that is one; two or more with no config naming one are none.
   const tops = topEnvironments(root);
-  const onlyTop = tops.length === 1 ? tops[0]! : null;
   const { DefinitionProvider, DefinitionFilter } = part("DefinitionProvider");
   const { AnalyzerService } = part("AnalyzerService");
   const { CommandLineOptions } = part("CommandLineOptions");
@@ -265,15 +378,19 @@ function answerCalls(
   cacheManager.pauseTracking();
   const services = createServiceProvider(fs, console, tempFile, cacheManager);
   const rootUri = Uri.file(root, services);
-  // The environment when the project's config names none: pyright takes the config's `venv` and
-  // `venvPath` first, and these only where the config gives none. It is a folder of the repo, so
-  // its path is the repo's.
   const configOptions = new ConfigOptions(rootUri);
-  if (onlyTop !== null) configOptions.venv = onlyTop;
+  // pyright asks its host for the interpreter's paths, and its own host runs Python to answer. This
+  // one runs nothing: it gives the paths the Python on the PATH gave askPackagePaths, if that is
+  // the environment, and none otherwise.
+  const answered: { paths: Uri[]; prefix: Uri | undefined } = { paths: [], prefix: undefined };
+  const AnsweredHost = class extends NoAccessHost {
+    getPythonSearchPaths() {
+      return answered;
+    }
+  };
   const service = new AnalyzerService("tmb", services, {
     console,
-    // pyright asks its host to run Python for the interpreter's paths; this host never runs it.
-    hostFactory: () => new NoAccessHost(),
+    hostFactory: () => new AnsweredHost(),
     configOptions,
     skipScanningUserFiles: true,
     shouldRunAnalysis: () => false,
@@ -282,26 +399,35 @@ function answerCalls(
     const options = new CommandLineOptions(root, false);
     // Where the language server looks for a `src` layout, it looks here too.
     options.configSettings.autoSearchPaths = true;
-    if (onlyTop !== null) options.languageServerSettings.venvPath = root;
     service.setOptions(options);
-    // The environment pyright is now set up with is served from disk, before it reads any import.
-    // A folder that holds the repo itself is none: the repo's files are the commit's.
+    // The folder pyright's settings now name, the config's own choice, read as pyright reads it.
     const settled = service.getConfigOptions() as { venvPath?: Uri & { resolvePaths(p: string): Uri }; venv?: string };
-    const set = settled.venvPath !== undefined && settled.venv !== undefined ? settled.venvPath.resolvePaths(settled.venv).getFilePath() : null;
-    // A folder the config names that is not there is no environment, and the freshness says so.
-    const missing = set !== null && !within(set, root) && !isFolder(set);
-    environment = set === null || within(set, root) || missing ? null : set;
-    // The packages are read from the environment, and one the config names is watched for even
-    // while it is not there.
-    if (set !== null && !within(set, root)) readFrom([set]);
-    if (missing) note(`the environment the project's config names (${within(root, set) ? path.relative(root, set).split(path.sep).join("/") : set}) is not there, so none is read: a call into a package is not known`);
-    else if (environment === null && tops.length > 1) note(`${tops.length} virtual environments at the top of the repo (${tops.join(", ")}) and no config naming one, so none is read: a call into a package is not known`);
+    const configured = settled.venvPath !== undefined && settled.venv !== undefined ? settled.venvPath.resolvePaths(settled.venv).getFilePath() : null;
+    // One the config names is watched for even while it is not there or not used.
+    if (configured !== null && !within(configured, root)) readFrom([configured]);
+    const chosen = chooseEnvironment({ root, configured, tops, pythonOnPath: machine.pythonOnPath, tracked: machine.tracked });
+    if ("none" in chosen) return { unavailable: `${NO_ENVIRONMENT}: ${chosen.none}` };
+    if ("interpreter" in chosen) {
+      const asked = machine.askPackagePaths(chosen.interpreter);
+      if ("failed" in asked) return { unavailable: `${NO_ENVIRONMENT}: the Python on the PATH (${chosen.interpreter}) did not say where its packages are (${asked.failed})` };
+      readFrom([chosen.interpreter, ...asked.paths]);
+      answered.paths = asked.paths.map((p) => Uri.file(p, services));
+      answered.prefix = asked.prefix === null ? undefined : Uri.file(asked.prefix, services);
+    } else if (configured === null) {
+      // The one folder at the top: pyright takes it as the config's `venv` and `venvPath` would be.
+      // Where the config gives no `venv`, pyright keeps the one its settings hold now.
+      readFrom([chosen.folder]);
+      settled.venv = path.basename(chosen.folder);
+      options.languageServerSettings.venvPath = root;
+    }
+    // The environment pyright is set up with is served from disk, before it reads any import.
+    environment = "folder" in chosen ? chosen.folder : null;
     // An environment inside the repo is listed in its folder, and its files are not the repo's.
     const envRel = environment !== null && within(root, environment) ? path.relative(root, environment).split(path.sep).join("/") : null;
     if (envRel !== null) commit.addDir(envRel);
-    // pyright looked for the environment as it read its settings, before it was served, and keeps
-    // what it saw; its settings read again, it finds the environment's packages.
-    if (environment !== null) service.setOptions(options);
+    // pyright looked for the environment as it read its settings, before it was served or its
+    // paths were asked, and keeps what it saw; its settings read again, it finds the packages.
+    service.setOptions(options);
     const program = service.backgroundAnalysisProgram.program;
     const uriOf = (file: string): Uri => Uri.file(path.join(root, file), services);
     // Each file is opened, as an editor opens it: pyright keeps an open file's tokens, which each
@@ -447,18 +573,58 @@ export const pyright: LanguageTool = {
   async open(repoDir: string, found: FoundCopy): Promise<OpenedTool> {
     const copy = await pyrightAt(found.path);
     if ("unavailable" in copy) return copy;
+    // The Python on the PATH is asked where its packages are once per open.
+    const asked = new Map<string, ReturnType<typeof askPackagePaths>>();
+    const machine: Machine = {
+      pythonOnPath: () => pythonOn(machinePlaces().searchPath),
+      tracked: gitTracks,
+      askPackagePaths: (program) => {
+        const known = asked.get(program) ?? askPackagePaths(program);
+        asked.set(program, known);
+        return known;
+      },
+    };
     return {
-      answer: (input: ToolInput, note: (text: string) => void, readFrom: (places: readonly string[]) => void) => answerCalls(copy, repoDir, input, note, readFrom),
+      answer: (input: ToolInput, _note: (text: string) => void, readFrom: (places: readonly string[]) => void) => answerCalls(copy, repoDir, input, readFrom, machine),
     };
   },
-  // The find order gives pyright's copy and its version. The installed packages are those
-  // of the environment it read, and which folders at the top of the repo are environments, which
-  // decides the environment when the project's config names none.
+  // The find order gives pyright's copy and its version. What decides the environment besides the
+  // commit: which folders at the top of the repo are environments and whether git tracks each, and,
+  // when no folder decides, the Python on the PATH, so a layer built with none, or with another, is
+  // stale once that changes. Then what the environment read installs, at the places it read.
   builtWith(repoDir: string, places: readonly string[]): BuiltWith {
-    const tops = topEnvironments(path.resolve(repoDir));
-    return { packages: [`environments: ${tops.join(" ")}`, ...places.map(installedIn)].join("\n") };
+    const root = path.resolve(repoDir);
+    const tops = topEnvironments(root).map((name) => (gitTracks(path.join(root, name)) ? `${name} (tracked)` : name));
+    // The PATH decides only with no folder at the top and none the config names: places then are
+    // none, or the interpreter it found and the folders it named.
+    const pathDecides = tops.length === 0 && (places.length === 0 || places.some(isFile));
+    const onPathNow = pathDecides ? [`python on the PATH: ${pythonOn(machinePlaces().searchPath) ?? "none"}`] : [];
+    return { packages: [`environments: ${tops.join(" ")}`, ...onPathNow, ...places.map(installedAt)].join("\n") };
   },
 };
+
+/** What answerCalls reads of the machine beyond the commit and the repo's folder, for choosing and asking the environment. */
+type Machine = { pythonOnPath: () => string | null; tracked: (dir: string) => boolean; askPackagePaths: (program: string) => ReturnType<typeof askPackagePaths> };
+
+/** Whether a path is a file on disk. */
+function isFile(file: string): boolean {
+  try {
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * What one place read says is installed: an interpreter by the program it is, a virtual
+ * environment by its packages and whether git tracks it, a folder of an interpreter's import path
+ * by its entries, and a place that is not there as having none.
+ */
+function installedAt(place: string): string {
+  if (isFile(place)) return `${place}: interpreter ${realpathSync(place)}`;
+  if (isFolder(place) && sitePackagesOf(place).length === 0 && !existsSync(path.join(place, ENVIRONMENT_MARK))) return `${place}: ${readdirSync(place).sort().join(" ")}`;
+  return `${installedIn(place)}${isFolder(place) && gitTracks(place) ? " (tracked)" : ""}`;
+}
 
 /**
  * The folders of a virtual environment that hold its installed packages: `site-packages` under
