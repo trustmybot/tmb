@@ -6,7 +6,7 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Skill } from "../../engine/index.ts";
-import { MarkedFiles, type MarkedFilesResult } from "../common/marked-files.ts";
+import { MarkedFiles, type MarkedFilesResult } from "../common/index.ts";
 import { FILES, MARKERS } from "./host.ts";
 import { isTmbFile } from "./role-files.ts";
 

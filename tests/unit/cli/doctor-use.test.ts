@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
-import { PLUGIN_IMPORT } from "../../../src/adapters/claude-code/migrate-plugin.ts";
+import { PLUGIN_IMPORT } from "../../../src/adapters/claude-code/migrate-plugin/index.ts";
 import { HOST_ADAPTERS, type HostAdapter } from "../../../src/adapters/index.ts";
 import { sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
 import { programCheck } from "../../../src/cli/commands/doctor/program-checks.ts";
