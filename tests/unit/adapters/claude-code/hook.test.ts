@@ -1,67 +1,17 @@
-// Claude Code's PreToolUse, SubagentStop and UserPromptSubmit hooks, translated into tmb events and answered.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+// Claude Code's PreToolUse, PostToolUseFailure and SubagentStop hooks, translated into tmb events and answered.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { AWAITING_REVIEW_HEADING, handleEvent, HOST_NOTE_HEADING, openProjectStore, OUTSIDE_CHANGES_HEADING, projectDbPath, takeOutsideChanges, UNATTENDED_SECTION, writeSetting } from "../../../../src/engine/index.ts";
-import type { GuardDecision } from "../../../../src/engine/record/index.ts";
+import { openProjectStore } from "../../../../src/engine/index.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
-import { START_ON_ANOTHER_MODEL } from "../../../../src/adapters/claude-code/models.ts";
+import { ATTENDED, breakRecord, createRecord, guardDecisions, preToolUse, project, subfolder, useTempProject } from "./hook-fixture.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-let project: string;
-const savedProjectDir = process.env.CLAUDE_PROJECT_DIR;
-const ATTENDED = { unattended: false };
-
-beforeEach(() => {
-  project = mkdtempSync(path.join(tmpdir(), "tmb-hook-"));
-  delete process.env.CLAUDE_PROJECT_DIR;
-});
-
-afterEach(() => {
-  rmSync(project, { recursive: true, force: true });
-  if (savedProjectDir === undefined) delete process.env.CLAUDE_PROJECT_DIR;
-  else process.env.CLAUDE_PROJECT_DIR = savedProjectDir;
-});
-
-function createRecord(): void {
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
-  opened.store.close();
-}
-
-function breakRecord(): void {
-  mkdirSync(path.dirname(projectDbPath(project)), { recursive: true });
-  writeFileSync(projectDbPath(project), "this is not a database, only text long enough to look like a header");
-}
-
-/** A folder inside the project, where a session may have moved with cd. */
-function subfolder(): string {
-  const dir = path.join(project, "src", "deep");
-  mkdirSync(dir, { recursive: true });
-  return dir;
-}
-
-function guardDecisions(): GuardDecision[] {
-  const opened = openProjectStore(project, { create: false });
-  if (!opened.ok) throw opened.error;
-  try {
-    return opened.store.listGuardDecisions();
-  } finally {
-    opened.store.close();
-  }
-}
-
-function preToolUse(toolName: string, toolInput: Record<string, unknown>, extra: Record<string, unknown> = {}): string {
-  return adapter.answerHook(
-    "pre-tool-use",
-    JSON.stringify({ hook_event_name: "PreToolUse", cwd: project, tool_name: toolName, tool_input: toolInput, ...extra }),
-    ATTENDED,
-  );
-}
+useTempProject();
 
 describe("hook pre-tool-use", () => {
   test("translates each guarded tool into its tmb event and action, allowing with no output", () => {
@@ -247,115 +197,5 @@ describe("hook subagent-stop", () => {
     expect(guardDecisions().map((decision) => JSON.parse(decision.event))).toEqual([
       { type: "after-agent-stop", role: "worker", action: "worker" },
     ]);
-  });
-});
-
-describe("Claude Code set up as the reviewer", () => {
-  function setUpAsReviewer(): void {
-    const opened = openProjectStore(project, { create: true });
-    if (!opened.ok) throw opened.error;
-    writeSetting(opened.store, { kind: "human" }, "host_roles", { "claude-code": "reviewer" });
-    opened.store.close();
-  }
-
-  function openReviewerRuns(): number {
-    const opened = openProjectStore(project, { create: false });
-    if (!opened.ok) throw opened.error;
-    try {
-      return opened.store.openRuns("reviewer").length;
-    } finally {
-      opened.store.close();
-    }
-  }
-
-  test("its session start briefs the reviewer and opens its run; its session end closes it", () => {
-    setUpAsReviewer();
-    const started = JSON.parse(adapter.answerHook("session-start", JSON.stringify({ hook_event_name: "SessionStart", cwd: project }), ATTENDED));
-    expect(started.hookSpecificOutput.additionalContext).toContain(AWAITING_REVIEW_HEADING);
-    expect(openReviewerRuns()).toBe(1);
-    expect(adapter.answerHook("session-end", JSON.stringify({ hook_event_name: "SessionEnd", cwd: project, reason: "exit" }), ATTENDED)).toBe("");
-    expect(openReviewerRuns()).toBe(0);
-  });
-
-  test("a session end answers nothing even when the record cannot be read", () => {
-    breakRecord();
-    expect(adapter.answerHook("session-end", JSON.stringify({ cwd: project }), ATTENDED)).toBe("");
-  });
-});
-
-describe("hook session-start", () => {
-  function sessionStartContext(unattended: boolean): string {
-    const input = JSON.stringify({ hook_event_name: "SessionStart", cwd: project });
-    const output = JSON.parse(adapter.answerHook("session-start", input, { unattended }));
-    return output.hookSpecificOutput.additionalContext as string;
-  }
-
-  test("puts the run's unattended flag in the engine's session-start event", () => {
-    createRecord();
-    const texts = { withRole: true, hostNote: START_ON_ANOTHER_MODEL };
-    const attended = handleEvent({ type: "session-start", projectDir: project, unattended: false, texts }).context;
-    expect(sessionStartContext(false)).toBe(attended);
-    expect(sessionStartContext(true)).toBe(handleEvent({ type: "session-start", projectDir: project, unattended: true, texts }).context);
-    expect(sessionStartContext(true)).toStartWith(`${UNATTENDED_SECTION}\n\n`);
-    expect(attended).not.toContain(UNATTENDED_SECTION);
-  });
-
-  test("tells the planner how one Agent start names another model or effort", () => {
-    createRecord();
-    const context = sessionStartContext(false);
-    expect(context).toContain(`${HOST_NOTE_HEADING}\n\n${START_ON_ANOTHER_MODEL}`);
-    expect(START_ON_ANOTHER_MODEL).toContain("`model`");
-    expect(START_ON_ANOTHER_MODEL).toContain("`effort`");
-    expect(START_ON_ANOTHER_MODEL).toContain("Agent tool call");
-  });
-
-  test("names no model on a session start without a record", () => {
-    expect(sessionStartContext(false)).not.toContain(HOST_NOTE_HEADING);
-  });
-});
-
-describe("hook user-prompt-submit", () => {
-  const prompt = (extra: Record<string, unknown> = {}) =>
-    adapter.answerHook("user-prompt-submit", JSON.stringify({ hook_event_name: "UserPromptSubmit", cwd: project, prompt: "go on", ...extra }), ATTENDED);
-
-  function closeAsHuman(title: string): string {
-    const opened = openProjectStore(project, { create: true });
-    if (!opened.ok) throw opened.error;
-    try {
-      const id = opened.store.createIssue({ kind: "agent", role: "planner", host: "claude-code" }, { title });
-      takeOutsideChanges(opened.store);
-      opened.store.updateIssue({ kind: "human" }, id, { state: "closed" });
-      return id;
-    } finally {
-      opened.store.close();
-    }
-  }
-
-  test("prints nothing when nothing changed outside the chat, or with no record", () => {
-    expect(prompt()).toBe("");
-    createRecord();
-    expect(prompt()).toBe("");
-    expect(prompt()).toBe("");
-  });
-
-  test("adds the Human's changes after the prompt once, in Claude Code's form", () => {
-    const id = closeAsHuman("Add a dark mode toggle");
-    const output = JSON.parse(prompt());
-    expect(output.hookSpecificOutput.hookEventName).toBe("UserPromptSubmit");
-    expect(output.hookSpecificOutput.additionalContext).toStartWith(OUTSIDE_CHANGES_HEADING);
-    expect(output.hookSpecificOutput.additionalContext).toContain(`${id} "Add a dark mode toggle": closed, by the Human`);
-    expect(prompt()).toBe("");
-  });
-
-  test("tells no subagent, and leaves the change for the planner", () => {
-    const id = closeAsHuman("Fix the login typo");
-    expect(prompt({ agent_type: "worker" })).toBe("");
-    expect(prompt({ agent_type: "reviewer" })).toBe("");
-    expect(prompt()).toContain(id);
-  });
-
-  test("prints nothing when the record cannot be read", () => {
-    breakRecord();
-    expect(prompt()).toBe("");
   });
 });

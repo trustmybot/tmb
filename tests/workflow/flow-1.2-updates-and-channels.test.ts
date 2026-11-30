@@ -1,6 +1,8 @@
 // Flow 1.2, Updates and channels (docs/flows/FLOWS.md): this file is its scenario test.
 // Each channel's install updates itself from a release repo laid out like trustmybot/tmb-releases,
 // served locally, and never in the middle of a session or a task.
+// This file is long because it is one scenario run end to end; ci.yml's update-scenario job runs
+// it by this path, so it stays one file.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
