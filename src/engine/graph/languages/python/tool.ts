@@ -549,13 +549,15 @@ function answerCalls(
      * its type definition or its definition, exactly one declaration, a class of the repo that is a
      * node of the graph, held by classes alone up to its file's top, so an import can name it.
      */
-    const classAt = (file: string, offset: number, ask: "type" | "definition"): FixtureType | null => {
+    const declarationsAt = (file: string, offset: number, ask: "type" | "definition"): { uri: Uri; range: Range }[] => {
       const uri = uriOf(file);
       const parsed = program.getParseResults(uri);
-      if (parsed === undefined) return null;
+      if (parsed === undefined) return [];
       const position = convertOffsetToPosition(offset, parsed.tokenizerOutput.lines);
       const provider = ask === "type" ? new TypeDefinitionProvider(program, uri, position, CancellationToken.None) : new DefinitionProvider(program, uri, position, DefinitionFilter.All, CancellationToken.None);
-      const decls = ((provider.getDefinitions() as { uri: Uri; range: Range }[] | undefined) ?? []).filter((d) => !d.uri.isEmpty());
+      return ((provider.getDefinitions() as { uri: Uri; range: Range }[] | undefined) ?? []).filter((d) => !d.uri.isEmpty());
+    };
+    const classOf = (decls: readonly { uri: Uri; range: Range }[]): FixtureType | null => {
       if (decls.length !== 1 || !inRepo(decls[0]!.uri)) return null;
       const { uri: declUri, range } = decls[0]!;
       if (nodesOf(declUri, range).length !== 1) return null;
@@ -570,6 +572,13 @@ function answerCalls(
         if (n.nodeType === NODE.Class) qualified.unshift(n.d.name.d.value as string);
       }
       return { file: rel(declUri), qualified };
+    };
+    const classAt = (file: string, offset: number, ask: "type" | "definition"): FixtureType | null => classOf(declarationsAt(file, offset, ask));
+    /** What a class's base names, for the fixture module: a class as classAt names one, "external" when every declaration is outside the repo. */
+    const baseAt = (file: string, offset: number): FixtureType | "external" | null => {
+      const decls = declarationsAt(file, offset, "definition");
+      if (decls.length > 0 && decls.every((d) => !inRepo(d.uri))) return "external";
+      return classOf(decls);
     };
 
     /** The files pyright reads with another text than the commit's, and that text. */
@@ -595,6 +604,7 @@ function answerCalls(
       tree: (file) => program.getParseResults(uriOf(file))?.parserOutput.parseTree as ParseNode | undefined,
       show,
       classAt,
+      baseAt,
     });
 
     /**

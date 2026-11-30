@@ -4,8 +4,10 @@
 // 1. It finds the fixtures: a def decorated by any decorator whose last dotted name is `fixture`,
 //    named by its `name=` argument, else by the def's name.
 // 2. It finds the consumers, the test functions (a `test*` method only in a `Test*` class with no
-//    `__init__`) and the fixtures, and resolves each of their parameters as pytest looks a fixture
-//    up: the same class, the same module, then `conftest.py` in the same folder and in each folder above.
+//    `__init__` or `__new__` in it or a base) and the fixtures, and resolves each of their parameters
+//    as pytest looks a fixture up: the same class and its bases in Python's method resolution order,
+//    each base named by pyright, the same module, then `conftest.py` in the same folder and in each
+//    folder above. A class whose base pyright cannot name gets nothing.
 // 3. It types each fixture by asking pyright the type definition of the value its last `return` or
 //    `yield` gives, in an in-memory copy of the file, and keeps a type only when it is exactly one
 //    class of the graph that an import can name. A fixture that takes fixtures is typed in a later
@@ -23,9 +25,11 @@ import path from "node:path";
 export const FIXTURE_NODE = {
   Argument: 1,
   Assignment: 3,
+  AugmentedAssignment: 5,
   Call: 9,
   Class: 10,
   Decorator: 16,
+  Index: 27,
   Function: 31,
   Lambda: 33,
   List: 34,
@@ -37,6 +41,7 @@ export const FIXTURE_NODE = {
   StringList: 48,
   String: 49,
   Tuple: 52,
+  TypeAnnotation: 54,
   Yield: 60,
 } as const;
 
@@ -77,13 +82,18 @@ export interface FixtureTool {
    * the answer is exactly one class that is a node of the graph and no function holds it; else null.
    */
   classAt(file: string, offset: number, ask: "type" | "definition"): FixtureType | null;
+  /**
+   * What a class's base names, by pyright's definition at an offset of the file as the commit holds
+   * it: a class as `classAt` names one; "external" when every declaration is outside the repo; else null.
+   */
+  baseAt(file: string, offset: number): FixtureType | "external" | null;
 }
 
 /** A fixture: where it is, the name pytest knows it by, and the value it returns or yields last. */
 type Fixture = { index: number; file: string; classes: readonly string[]; name: string; value: ParseNode | null };
 
-/** A function whose parameters pytest fills: a test function, or a fixture itself. */
-type Consumer = { file: string; classes: readonly string[]; params: readonly ParseNode[]; fixture: Fixture | null };
+/** A function whose parameters pytest fills: a test function, or a fixture itself; `chain` holds its lookup's class steps, by key. */
+type Consumer = { file: string; chain: readonly string[]; params: readonly ParseNode[]; fixture: Fixture | null };
 
 /** A node's children, in pyright's tree. */
 function childrenOf(node: ParseNode): ParseNode[] {
@@ -153,31 +163,58 @@ function parametrized(marks: readonly ParseNode[]): Set<string> {
 /** The expressions of a def's or a class's decorators. */
 const decoratorMarks = (node: ParseNode): ParseNode[] => (node.d.decorators as ParseNode[]).map((decorator) => decorator.d.expr as ParseNode);
 
+/** pyright's `OperatorType.AddEqual`, the operator of `+=`. */
+export const ADD_EQUAL = 1;
+
 /**
- * The marks a module's `pytestmark` gives every test in it: the value of its last assignment at the
- * module's top, a mark alone or a list of marks, as pytest reads it ("Marking whole classes or modules").
+ * The marks a module's or a class's `pytestmark` gives every test in it, read from the statements
+ * directly in its body as Python binds the name: `pytestmark = ...` and `pytestmark: list = ...` set
+ * it, a mark alone or a list of marks, and `pytestmark += [...]` extends a list ("Marking whole
+ * classes or modules"). A tuple is no list of marks to pytest, which raises on it, so it gives none.
  */
-function moduleMarks(statements: readonly ParseNode[]): ParseNode[] {
-  let value: ParseNode | null = null;
+function pytestmarks(statements: readonly ParseNode[]): ParseNode[] {
+  let marks: ParseNode[] = [];
+  let isList = false;
+  const named = (target: ParseNode): boolean => {
+    const name = target.nodeType === FIXTURE_NODE.TypeAnnotation ? (target.d.valueExpr as ParseNode) : target;
+    return name.nodeType === FIXTURE_NODE.Name && name.d.value === "pytestmark";
+  };
   for (const statement of statements) {
     if (statement.nodeType !== FIXTURE_NODE.StatementList) continue;
     for (const simple of statement.d.statements as ParseNode[]) {
-      if (simple.nodeType !== FIXTURE_NODE.Assignment) continue;
-      const target = simple.d.leftExpr as ParseNode;
-      if (target.nodeType === FIXTURE_NODE.Name && target.d.value === "pytestmark") value = simple.d.rightExpr as ParseNode;
+      if (simple.nodeType === FIXTURE_NODE.Assignment && named(simple.d.leftExpr as ParseNode)) {
+        const value = simple.d.rightExpr as ParseNode;
+        isList = value.nodeType === FIXTURE_NODE.List;
+        marks = isList ? [...(value.d.items as ParseNode[])] : value.nodeType === FIXTURE_NODE.Tuple ? [] : [value];
+      } else if (simple.nodeType === FIXTURE_NODE.AugmentedAssignment && simple.d.operator === ADD_EQUAL && isList && named(simple.d.leftExpr as ParseNode)) {
+        // A list extended by any sequence stays a list.
+        const value = simple.d.rightExpr as ParseNode;
+        if (value.nodeType === FIXTURE_NODE.List || value.nodeType === FIXTURE_NODE.Tuple) marks.push(...(value.d.items as ParseNode[]));
+      }
     }
   }
-  if (value === null) return [];
-  return value.nodeType === FIXTURE_NODE.List ? (value.d.items as ParseNode[]) : [value];
+  return marks;
 }
 
+/** Whether a class's own body defines `__init__` or `__new__`, either of which keeps pytest from collecting it. */
+const definesConstructor = (cls: ParseNode): boolean =>
+  (cls.d.suite.d.statements as ParseNode[]).some((s) => s.nodeType === FIXTURE_NODE.Function && (s.d.name.d.value === "__init__" || s.d.name.d.value === "__new__"));
+
 /**
- * Whether pytest collects the test methods of a class, by its default `python_classes`: a class
- * named `Test*` with no `__init__` ("Conventions for Python test discovery"), inside a class it collects.
+ * Python's method resolution order (C3 linearization): the merge of the bases' own orders and the
+ * list of the bases, each class by its key; null when no order exists, where Python raises.
  */
-function collectsTests(cls: ParseNode): boolean {
-  if (!(cls.d.name.d.value as string).startsWith("Test")) return false;
-  return !(cls.d.suite.d.statements as ParseNode[]).some((s) => s.nodeType === FIXTURE_NODE.Function && s.d.name.d.value === "__init__");
+export function c3Merge(lists: readonly (readonly string[])[]): string[] | null {
+  const pending = lists.map((list) => [...list]).filter((list) => list.length > 0);
+  const out: string[] = [];
+  while (pending.length > 0) {
+    const head = pending.map((list) => list[0]!).find((candidate) => pending.every((list) => !list.slice(1).includes(candidate)));
+    if (head === undefined) return null;
+    out.push(head);
+    for (const list of pending) if (list[0] === head) list.shift();
+    for (let k = pending.length - 1; k >= 0; k--) if (pending[k]!.length === 0) pending.splice(k, 1);
+  }
+  return out;
 }
 
 /** The value a fixture's last `return` or `yield` gives, by place; a function, class or lambda inside it is not its own. */
@@ -213,71 +250,164 @@ function fixtureParameters(fn: ParseNode, inClass: boolean, given: ReadonlySet<s
 
 const scopeKey = (file: string, classes: readonly string[]): string => `${file}\0${classes.join(".")}`;
 
+/** A class of the repo the module reads: its file, its name inside the file, outermost first, and its node. */
+type ClassInfo = { file: string; classes: readonly string[]; node: ParseNode };
+
+/** A def in a module or class body of a test file, before it is known to be a consumer. */
+type Def = { file: string; classes: readonly string[]; fn: ParseNode; fixture: Fixture | null };
+
 /** The fixtures and consumers of the repo's test files, and pytest's lookup of a parameter. */
 class FixtureIndex {
   readonly fixtures: Fixture[] = [];
   readonly consumers: Consumer[] = [];
   /** Each scope's fixtures by name: a class of a file, or the file itself. */
   private readonly scopes = new Map<string, Map<string, Fixture>>();
+  private readonly classInfo = new Map<string, ClassInfo>();
+  private readonly scanned = new Set<string>();
+  /** Each class's method resolution order by key, itself first; null when it is not known. */
+  private readonly orders = new Map<string, string[] | null>();
+  private readonly defs: Def[] = [];
 
-  constructor(files: ReadonlyMap<string, string>, tree: (file: string) => ParseNode | undefined) {
-    for (const file of [...files.keys()].sort()) {
-      if (!isTestFile(file)) continue;
-      const module = tree(file);
-      if (module === undefined) continue;
-      const statements = module.d.statements as ParseNode[];
-      this.scan(file, statements, [], parametrized(moduleMarks(statements)), true);
-    }
+  constructor(
+    files: ReadonlyMap<string, string>,
+    private readonly tool: FixtureTool,
+  ) {
+    for (const file of [...files.keys()].sort()) if (isTestFile(file)) this.scanFile(file);
+    for (const def of this.defs) this.addConsumer(def);
   }
 
-  /**
-   * Reads one module or class body. `given` holds the names the marks around it parametrize;
-   * `collected` says whether pytest collects the `test*` defs of this body as tests.
-   */
-  private scan(file: string, statements: readonly ParseNode[], classes: readonly string[], given: ReadonlySet<string>, collected: boolean): void {
+  /** Reads a file's classes and fixtures once; a file pytest does not discover gives only its classes' fixture methods, as a base. */
+  private scanFile(file: string): void {
+    if (this.scanned.has(file)) return;
+    this.scanned.add(file);
+    const module = this.tool.tree(file);
+    if (module !== undefined) this.scan(file, module.d.statements as ParseNode[], [], isTestFile(file));
+  }
+
+  private scan(file: string, statements: readonly ParseNode[], classes: readonly string[], testFile: boolean): void {
     for (const statement of statements) {
       if (statement.nodeType === FIXTURE_NODE.Class) {
         const inner = [...classes, statement.d.name.d.value as string];
-        this.scan(file, statement.d.suite.d.statements as ParseNode[], inner, new Set([...given, ...parametrized(decoratorMarks(statement))]), collected && collectsTests(statement));
+        // A later class of the name binds it, as Python binds a name in a module or class body.
+        this.classInfo.set(scopeKey(file, inner), { file, classes: inner, node: statement });
+        this.scan(file, statement.d.suite.d.statements as ParseNode[], inner, testFile);
         continue;
       }
-      if (statement.nodeType !== FIXTURE_NODE.Function) continue;
+      if (statement.nodeType !== FIXTURE_NODE.Function || (!testFile && classes.length === 0)) continue;
       const name = fixtureName(statement);
-      const inClass = classes.length > 0;
+      let fixture: Fixture | null = null;
       if (name !== null) {
-        const fixture: Fixture = { index: this.fixtures.length, file, classes, name, value: lastValue(statement) };
+        fixture = { index: this.fixtures.length, file, classes, name, value: lastValue(statement) };
         this.fixtures.push(fixture);
         // A later def of the name binds it, as Python binds a name in a module or class body.
         const key = scopeKey(file, classes);
         const scope = this.scopes.get(key) ?? new Map<string, Fixture>();
         scope.set(name, fixture);
         this.scopes.set(key, scope);
-        this.consumers.push({ file, classes, params: fixtureParameters(statement, inClass, parametrized(decoratorMarks(statement))), fixture });
-      } else if (collected && (statement.d.name.d.value as string).startsWith("test") && path.posix.basename(file) !== CONFTEST) {
-        const testGiven = new Set([...given, ...parametrized(decoratorMarks(statement))]);
-        this.consumers.push({ file, classes, params: fixtureParameters(statement, inClass, testGiven), fixture: null });
       }
+      if (testFile) this.defs.push({ file, classes, fn: statement, fixture });
     }
   }
 
   /**
-   * The fixture pytest gives a consumer's parameter of this name: the same class and the classes
-   * around it, the same module, then `conftest.py` in the same folder and in each folder above. A
-   * fixture that asks for its own name gets the next one out, as pytest overrides a fixture.
+   * A class's method resolution order, C3's, of the classes of the repo: each base resolved by
+   * pyright's definition at it, a base outside the repo left out. null when a base is no class
+   * pyright names, is unpacked, or has no order itself, or when no order exists.
+   */
+  private order(key: string): string[] | null {
+    if (this.orders.has(key)) return this.orders.get(key)!;
+    // A class that is its own base, through a cycle, has no order.
+    this.orders.set(key, null);
+    const info = this.classInfo.get(key)!;
+    const bases: string[] = [];
+    for (const arg of info.node.d.arguments as ParseNode[]) {
+      if (arg.d.name !== undefined) continue;
+      if (arg.d.argCategory !== SIMPLE_ARGUMENT) return null;
+      let expr = arg.d.valueExpr as ParseNode;
+      while (expr.nodeType === FIXTURE_NODE.Index) expr = expr.d.leftExpr as ParseNode;
+      const at = expr.nodeType === FIXTURE_NODE.Name ? expr.start : expr.nodeType === FIXTURE_NODE.MemberAccess ? (expr.d.member as ParseNode).start : null;
+      if (at === null) return null;
+      const base = this.tool.baseAt(info.file, at);
+      if (base === "external") continue;
+      if (base === null) return null;
+      this.scanFile(base.file);
+      const baseKey = scopeKey(base.file, base.qualified);
+      if (!this.classInfo.has(baseKey)) return null;
+      bases.push(baseKey);
+    }
+    const baseOrders: string[][] = [];
+    for (const base of bases) {
+      const known = this.order(base);
+      if (known === null) return null;
+      baseOrders.push(known);
+    }
+    const merged = c3Merge([...baseOrders, bases]);
+    const out = merged === null ? null : [key, ...merged];
+    this.orders.set(key, out);
+    return out;
+  }
+
+  /**
+   * Whether pytest collects a class, by its default `python_classes` ("Conventions for Python test
+   * discovery"): a class named `Test*` in a test file other than `conftest.py`, inside classes it
+   * collects alone, with no `__init__` or `__new__` in it or any class of its order. A class with no
+   * known order is taken as not collected.
+   */
+  private collects(file: string, classes: readonly string[]): boolean {
+    if (path.posix.basename(file) === CONFTEST || !isTestFile(file)) return false;
+    for (let depth = 1; depth <= classes.length; depth++) {
+      if (!classes[depth - 1]!.startsWith("Test")) return false;
+      const order = this.order(scopeKey(file, classes.slice(0, depth)));
+      if (order === null || order.some((key) => definesConstructor(this.classInfo.get(key)!.node))) return false;
+    }
+    return true;
+  }
+
+  /**
+   * A def as pytest sees it: a fixture at a module's top or in a class pytest collects, or a test;
+   * its class steps of the lookup are each class around it, innermost first, as its order runs.
+   */
+  private addConsumer({ file, classes, fn, fixture }: Def): void {
+    const inClass = classes.length > 0;
+    if (fixture === null && (!(fn.d.name.d.value as string).startsWith("test") || path.posix.basename(file) === CONFTEST)) return;
+    if (inClass && !this.collects(file, classes)) return;
+    const chain: string[] = [];
+    const given = new Set(parametrized(decoratorMarks(fn)));
+    for (let depth = classes.length; depth >= 1; depth--) {
+      const order = this.order(scopeKey(file, classes.slice(0, depth)))!;
+      chain.push(...order);
+      // A class's marks apply to its subclasses too, since pytest 7.2.
+      if (fixture === null) for (const key of order) for (const name of this.classMarks(key)) given.add(name);
+    }
+    if (fixture === null) for (const name of parametrized(pytestmarks(this.tool.tree(file)!.d.statements as ParseNode[]))) given.add(name);
+    this.consumers.push({ file, chain, params: fixtureParameters(fn, inClass, given), fixture });
+  }
+
+  /** The names a class's decorators and its own `pytestmark` parametrize. */
+  private classMarks(key: string): Set<string> {
+    const { node } = this.classInfo.get(key)!;
+    return parametrized([...decoratorMarks(node), ...pytestmarks(node.d.suite.d.statements as ParseNode[])]);
+  }
+
+  /**
+   * The fixture pytest gives a consumer's parameter of this name: the class steps, each class around
+   * it and then its bases in its method resolution order, the same module, then `conftest.py` in the
+   * same folder and in each folder above. A fixture that asks for its own name gets the next one
+   * out, as pytest overrides a fixture.
    */
   resolve(consumer: Consumer, name: string): Fixture | null {
-    const found = (file: string, classes: readonly string[]): Fixture | null => {
-      const fixture = this.scopes.get(scopeKey(file, classes))?.get(name);
+    const found = (key: string): Fixture | null => {
+      const fixture = this.scopes.get(key)?.get(name);
       return fixture !== undefined && fixture !== consumer.fixture ? fixture : null;
     };
-    for (let depth = consumer.classes.length; depth >= 0; depth--) {
-      const fixture = found(consumer.file, consumer.classes.slice(0, depth));
+    for (const key of [...consumer.chain, scopeKey(consumer.file, [])]) {
+      const fixture = found(key);
       if (fixture !== null) return fixture;
     }
     let dir = path.posix.dirname(consumer.file);
     for (;;) {
       const conftest = dir === "." ? CONFTEST : `${dir}/${CONFTEST}`;
-      const fixture = conftest === consumer.file ? null : found(conftest, []);
+      const fixture = conftest === consumer.file ? null : found(scopeKey(conftest, []));
       if (fixture !== null) return fixture;
       if (dir === ".") return null;
       dir = path.posix.dirname(dir);
@@ -430,7 +560,7 @@ const rendered = (overlays: ReadonlyMap<string, Overlay>): Map<string, string> =
  * read as the commit holds it.
  */
 export function fixtureOverlays(files: ReadonlyMap<string, string>, tool: FixtureTool): ReadonlyMap<string, Overlay> {
-  const index = new FixtureIndex(files, (file) => tool.tree(file));
+  const index = new FixtureIndex(files, tool);
   if (index.fixtures.length === 0) return new Map();
   const types = new Map<number, FixtureType>();
   for (let round = 0; round < ROUNDS; round++) {

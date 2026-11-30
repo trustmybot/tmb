@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
 import { openGraphDb } from "../../../../src/engine/graph/database/db.ts";
-import { FIXTURE_NODE, isTestFile, moduleOf, Overlay } from "../../../../src/engine/graph/languages/python/fixtures.ts";
+import { ADD_EQUAL, c3Merge, FIXTURE_NODE, isTestFile, moduleOf, Overlay } from "../../../../src/engine/graph/languages/python/fixtures.ts";
 import { loadPyright } from "../../../../src/engine/graph/languages/python/load.ts";
 import { machinePlaces, toolFolder } from "../../../../src/engine/graph/tooling/tool-copy.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
@@ -317,7 +317,7 @@ describe("the fixture module, with tmb's pinned pyright", () => {
     db.close();
   });
 
-  test("a `test*` method is a test only in a `Test*` class with no `__init__`, as pytest's default python_classes; a fixture method counts in any class", async () => {
+  test("a `test*` method is a test only in a `Test*` class with no `__init__` or `__new__` in it or a base, as pytest's default python_classes; a fixture method counts only in a class pytest collects", async () => {
     const { db, rows } = await typeBased({
       ...SHOP,
       "tests/conftest.py": lines("import pytest", "from shop.app import App", "", "", "@pytest.fixture", "def app():", "    return App()"),
@@ -357,10 +357,138 @@ describe("the fixture module, with tmb's pinned pyright", () => {
         "    def made(self, app):",
         "        app.route()",
         "        return App()",
+        "",
+        "",
+        "class TestWithNew:",
+        "    def __new__(cls):",
+        "        return super().__new__(cls)",
+        "",
+        "    def test_m(self, app):",
+        "        app.route()",
+        "",
+        "",
+        "class TestInitBase(TestWithInit):",
+        "    def test_m(self, app):",
+        "        app.route()",
+      ),
+      // A base in another file defines `__init__`: its subclass is not collected either.
+      "tests/test_sub.py": lines(
+        "from tests.test_classes import TestWithNew, TestPlain",
+        "",
+        "",
+        "class TestNewBase(TestWithNew):",
+        "    def test_m(self, app):",
+        "        app.route()",
+        "",
+        "",
+        "class TestPlainBase(TestPlain):",
+        "    def test_n(self, app):",
+        "        app.route()",
       ),
     });
-    for (const src of ["NotATest.test_m", "TestWithInit.test_m", "TestWithInit.TestInner.test_m"]) expect(target(call(rows, `tests/test_classes.py:${src}`, "route"))).toBe("unresolved");
-    for (const src of ["TestPlain.test_m", "TestPlain.TestInner.test_m", "Helper.made"]) expect(target(call(rows, `tests/test_classes.py:${src}`, "route"))).toBe("shop/app.py:App.route");
+    // Helper is no class pytest collects, so its fixture method is no fixture, and its parameters are not filled.
+    for (const src of ["NotATest.test_m", "TestWithInit.test_m", "TestWithInit.TestInner.test_m", "Helper.made", "TestWithNew.test_m", "TestInitBase.test_m"]) {
+      expect(target(call(rows, `tests/test_classes.py:${src}`, "route"))).toBe("unresolved");
+    }
+    expect(target(call(rows, "tests/test_sub.py:TestNewBase.test_m", "route"))).toBe("unresolved");
+    expect(target(call(rows, "tests/test_sub.py:TestPlainBase.test_n", "route"))).toBe("shop/app.py:App.route");
+    for (const src of ["TestPlain.test_m", "TestPlain.TestInner.test_m"]) expect(target(call(rows, `tests/test_classes.py:${src}`, "route"))).toBe("shop/app.py:App.route");
+    db.close();
+  });
+
+  test("a test class gets its base classes' fixture methods, in Python's method resolution order, over conftest.py's: in the same file and across files", async () => {
+    const { db, rows } = await typeBased({
+      ...SHOP,
+      "tests/conftest.py": lines("import pytest", "from shop.app import App", "", "", "@pytest.fixture", "def app():", "    return App()"),
+      // The review's probe: pytest gives TestMore the fixture method TestBase defines.
+      "tests/test_inh.py": lines(
+        "import pytest",
+        "from shop.kinds import ClassApp",
+        "",
+        "",
+        "class TestBase:",
+        "    @pytest.fixture",
+        "    def app(self):",
+        "        return ClassApp()",
+        "",
+        "",
+        "class TestMore(TestBase):",
+        "    def test_y(self, app):",
+        "        app.route()",
+        "        app.which_ClassApp()",
+      ),
+      "tests/test_cross.py": lines(
+        "from tests.test_inh import TestBase",
+        "",
+        "",
+        "class TestOther(TestBase):",
+        "    def test_z(self, app):",
+        "        app.route()",
+        "        app.which_ClassApp()",
+        "",
+        "",
+        // A base outside the repo contributes nothing: conftest.py's fixture stands.
+        "class TestExternal(object):",
+        "    def test_e(self, app):",
+        "        app.route()",
+      ),
+      // A base pytest does not collect still gives its fixture methods; the MRO is C3's, not depth-first.
+      "tests/test_mro.py": lines(
+        "import pytest",
+        "from shop.kinds import ClassApp, ModuleApp, OuterApp, InnerApp",
+        "",
+        "",
+        "class Mixin:",
+        "    @pytest.fixture",
+        "    def app(self):",
+        "        return ClassApp()",
+        "",
+        "",
+        "class Other:",
+        "    @pytest.fixture",
+        "    def app(self):",
+        "        return ModuleApp()",
+        "",
+        "",
+        "class TestMixOther(Mixin, Other):",
+        "    def test_m(self, app):",
+        "        app.which_ClassApp()",
+        "",
+        "",
+        "class TestOtherMix(Other, Mixin):",
+        "    def test_m(self, app):",
+        "        app.which_ModuleApp()",
+        "",
+        "",
+        "class Root:",
+        "    @pytest.fixture",
+        "    def app(self):",
+        "        return OuterApp()",
+        "",
+        "",
+        "class Left(Root):",
+        "    pass",
+        "",
+        "",
+        "class Right(Root):",
+        "    @pytest.fixture",
+        "    def app(self):",
+        "        return InnerApp()",
+        "",
+        "",
+        "class TestDiamond(Left, Right):",
+        "    def test_d(self, app):",
+        "        app.which_InnerApp()",
+      ),
+    });
+    for (const src of ["tests/test_inh.py:TestMore.test_y", "tests/test_cross.py:TestOther.test_z"]) {
+      expect(target(call(rows, src, "which_ClassApp"))).toBe("shop/kinds.py:ClassApp.which_ClassApp");
+      expect(target(call(rows, src, "route"))).not.toBe("shop/app.py:App.route");
+    }
+    expect(target(call(rows, "tests/test_cross.py:TestExternal.test_e", "route"))).toBe("shop/app.py:App.route");
+    expect(target(call(rows, "tests/test_mro.py:TestMixOther.test_m", "which_ClassApp"))).toBe("shop/kinds.py:ClassApp.which_ClassApp");
+    expect(target(call(rows, "tests/test_mro.py:TestOtherMix.test_m", "which_ModuleApp"))).toBe("shop/kinds.py:ModuleApp.which_ModuleApp");
+    expect(target(call(rows, "tests/test_mro.py:TestDiamond.test_d", "which_InnerApp"))).toBe("shop/kinds.py:InnerApp.which_InnerApp");
     db.close();
   });
 
@@ -381,6 +509,99 @@ describe("the fixture module, with tmb's pinned pyright", () => {
       expect(target(call(rows, `tests/${file}.py:test_top`, "test_client"))).toBe("shop/app.py:App.test_client");
     }
     for (const src of ["test_top", "TestIn.test_in"]) expect(target(call(rows, `tests/test_none.py:${src}`, "route"))).toBe("shop/app.py:App.route");
+    db.close();
+  });
+
+  test("a name a base class's decorator or class-level `pytestmark` parametrizes is no fixture in a subclass; a class whose base pyright cannot resolve gets no overlay", async () => {
+    const { db, rows } = await typeBased({
+      ...SHOP,
+      "tests/conftest.py": lines("import pytest", "from shop.app import App", "", "", "@pytest.fixture", "def app():", "    return App()"),
+      "tests/test_marks.py": lines(
+        "import pytest",
+        "",
+        "",
+        '@pytest.mark.parametrize("app", [1])',
+        "class TestDecorated:",
+        "    def test_d(self, app):",
+        "        app.route()",
+        "",
+        "",
+        "class TestDecoratedSub(TestDecorated):",
+        "    def test_s(self, app):",
+        "        app.route()",
+        "",
+        "",
+        "class TestMarked:",
+        '    pytestmark = [pytest.mark.parametrize("app", [1])]',
+        "",
+        "    def test_m(self, app):",
+        "        app.route()",
+        "",
+        "",
+        "class TestMarkedSub(TestMarked):",
+        "    def test_s(self, app):",
+        "        app.route()",
+        "",
+        "",
+        "class TestUnknown(Missing):",
+        "    def test_u(self, app):",
+        "        app.route()",
+        "",
+        "",
+        "class TestUnknownSub(TestUnknown):",
+        "    def test_u(self, app):",
+        "        app.route()",
+        "",
+        "",
+        "class TestPlain:",
+        "    def test_p(self, app):",
+        "        app.route()",
+      ),
+    });
+    for (const src of ["TestDecorated.test_d", "TestDecoratedSub.test_s", "TestMarked.test_m", "TestMarkedSub.test_s", "TestUnknown.test_u", "TestUnknownSub.test_u"]) {
+      expect(target(call(rows, `tests/test_marks.py:${src}`, "route"))).toBe("unresolved");
+    }
+    expect(target(call(rows, "tests/test_marks.py:TestPlain.test_p", "route"))).toBe("shop/app.py:App.route");
+    db.close();
+  });
+
+  test("`pytestmark: list = [...]` and `pytestmark += [...]` are read at a module's and a class's top; a tuple is not", async () => {
+    const conftest = lines("import pytest", "from shop.app import App", "", "", "@pytest.fixture", "def app():", "    return App()", "", "", "@pytest.fixture", "def other():", "    return App()");
+    const body = ["", "", "def test_top(app, other):", "    app.route()", "    other.test_client()"];
+    const { db, rows } = await typeBased({
+      ...SHOP,
+      "tests/conftest.py": conftest,
+      "tests/test_annotated.py": lines("import pytest", "", 'pytestmark: list = [pytest.mark.parametrize("app", [1])]', ...body),
+      "tests/test_extended.py": lines("import pytest", "", "pytestmark = [pytest.mark.slow]", 'pytestmark += [pytest.mark.parametrize("app", [1])]', ...body),
+      // pytest raises on a tuple: it gives no names, so `app` stays the fixture.
+      "tests/test_tuple.py": lines("import pytest", "", 'pytestmark = (pytest.mark.parametrize("app", [1]),)', ...body),
+      "tests/test_in_class.py": lines(
+        "import pytest",
+        "",
+        "",
+        "class TestAnnotated:",
+        '    pytestmark: list = [pytest.mark.parametrize("app", [1])]',
+        "",
+        "    def test_a(self, app, other):",
+        "        app.route()",
+        "        other.test_client()",
+        "",
+        "",
+        "class TestExtended:",
+        "    pytestmark = []",
+        '    pytestmark += [pytest.mark.parametrize("app", [1])]',
+        "",
+        "    def test_e(self, app):",
+        "        app.route()",
+      ),
+    });
+    for (const src of ["test_annotated.py:test_top", "test_extended.py:test_top", "test_in_class.py:TestAnnotated.test_a", "test_in_class.py:TestExtended.test_e"]) {
+      expect(target(call(rows, `tests/${src}`, "route"))).toBe("unresolved");
+    }
+    for (const src of ["test_annotated.py:test_top", "test_extended.py:test_top", "test_tuple.py:test_top", "test_in_class.py:TestAnnotated.test_a"]) {
+      expect(target(call(rows, `tests/${src}`, "test_client"))).toBe("shop/app.py:App.test_client");
+    }
+    expect(target(call(rows, "tests/test_tuple.py:test_top", "route"))).toBe("shop/app.py:App.route");
     db.close();
   });
 
@@ -479,6 +700,14 @@ describe("the fixture module's parts", () => {
     expect(text.slice(overlay.tailStart(0)).startsWith("from shop.app")).toBe(true);
   });
 
+  test("a method resolution order is Python's C3 linearization, and none when Python raises", () => {
+    // class Left(Root), class Right(Root), class D(Left, Right): D, Left, Right, Root, never Root before Right.
+    expect(c3Merge([["Left", "Root"], ["Right", "Root"], ["Left", "Right"]])).toEqual(["Left", "Right", "Root"]);
+    // class X(A, B) and class Y(B, A): no order for class Z(X, Y).
+    expect(c3Merge([["X", "A", "B"], ["Y", "B", "A"], ["X", "Y"]])).toBeNull();
+    expect(c3Merge([[]])).toEqual([]);
+  });
+
   test("the kinds of pyright's syntax tree the module reads are the ones it numbers", () => {
     const { exporting } = loadPyright(toolFolder(machinePlaces().stateDir, "pyright"));
     const { Parser, ParseOptions } = exporting("Parser");
@@ -492,14 +721,20 @@ describe("the fixture module's parts", () => {
       "        yield a",
       "        return f'x'",
     );
-    const tree = new Parser().parseSourceFile(text, new ParseOptions(), new DiagnosticSink()).parserOutput.parseTree;
     const found = new Map<number, { d: Record<string, any> }[]>();
     const walk = (n: { nodeType: number; d?: Record<string, any> }): void => {
       found.set(n.nodeType, [...(found.get(n.nodeType) ?? []), n as { d: Record<string, any> }]);
       for (const v of Object.values(n.d ?? {})) for (const c of Array.isArray(v) ? v : [v]) if (c && typeof c === "object" && (c as { parent?: unknown }).parent === n) walk(c as typeof n);
     };
-    walk(tree);
+    const parse = (source: string) => new Parser().parseSourceFile(source, new ParseOptions(), new DiagnosticSink()).parserOutput.parseTree;
     const of = (kind: keyof typeof FIXTURE_NODE) => found.get(FIXTURE_NODE[kind]) ?? [];
+    // The forms of `pytestmark` beyond a plain assignment, and a base written with a subscript.
+    walk(parse(lines("pytestmark: list = []", "pytestmark += []", "class B(G[T]): pass")));
+    expect(of("TypeAnnotation").map((n) => n.d.valueExpr.d.value)).toEqual(["pytestmark"]);
+    expect(of("AugmentedAssignment").map((n) => [n.d.leftExpr.d.value, n.d.operator === ADD_EQUAL])).toEqual([["pytestmark", true]]);
+    expect(of("Index").map((n) => n.d.leftExpr.d.value)).toEqual(["G"]);
+    found.clear();
+    walk(parse(text));
     expect(of("Decorator")).toHaveLength(1);
     expect(of("Call").map((n) => n.d.leftExpr.d.member.d.value)).toEqual(["parametrize"]);
     expect(of("MemberAccess")).toHaveLength(2);
