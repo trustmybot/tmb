@@ -25,6 +25,14 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
+/** Every file under a folder, by its path inside it, sorted. */
+function filesIn(folder: string): string[] {
+  return readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.relative(folder, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"))
+    .sort();
+}
+
 function writeHumanSkill(name: string, text: string): string {
   const file = skillFiles.filePath(project, name);
   mkdirSync(path.dirname(file), { recursive: true });
@@ -296,7 +304,7 @@ describe("adapter setup, doctor and remove with skills", () => {
   test("setup writes tmb's skills and says so, a second setup changes nothing, doctor finds no gap, and remove deletes them", () => {
     const human = writeHumanSkill("helper", "---\nname: helper\ndescription: mine\n---\n\nHelp.\n");
     const first = adapter.setup(project, BINARY);
-    expect(SKILLS.map((skill) => skill.name)).toEqual(["tmb-planning", "tmb-docs", "tmb-truest", "tmb-recovery", "tmb-code-graph-knowledge", "tmb-feedback", "tmb-onboarding", "tmb-programming"]);
+    expect(SKILLS.map((skill) => skill.name)).toEqual(["tmb-planning", "tmb-docs", "tmb-truest", "tmb-recovery", "tmb-code-graph-knowledge", "tmb-feedback", "tmb-onboarding", "tmb-programming", "tmb-skill-creator"]);
     for (const skill of SKILLS) {
       expect(first).toContain(`Wrote the ${skill.name} skill to ${path.join(".claude", "skills", skill.name, "SKILL.md")}.`);
       expect(readFileSync(skillFiles.filePath(project, skill.name), "utf8")).toBe(skillFileText(skill));
@@ -310,7 +318,7 @@ describe("adapter setup, doctor and remove with skills", () => {
     expect(existsSync(human)).toBe(true);
   });
 
-  test("a fresh setup writes each agent file and skill folder from its prompt folder's main file alone, so where the folder sits changes no byte", () => {
+  test("a fresh setup writes each agent file and skill folder from its prompt folder's main file and reference files alone, never its evals/, so where the folder sits changes no byte", () => {
     // The temp project is no git work tree, so the agent files carry no worktree isolation.
     adapter.setup(project, BINARY);
     const agents = readdirSync(path.dirname(roleFiles.filePath(project, "worker"))).sort();
@@ -323,10 +331,13 @@ describe("adapter setup, doctor and remove with skills", () => {
     expect(readdirSync(skillFiles.dir(project)).sort()).toEqual(SKILLS.map((skill) => skill.name).sort());
     for (const skill of SKILLS) {
       const folder = path.join(REPO_ROOT, "prompts", "skills", skill.name);
-      expect(readdirSync(folder)).toEqual(["SKILL.md"]);
-      const fromDisk = skillOf(parseSkillFolder(skill.name, readFileSync(path.join(folder, "SKILL.md"), "utf8")));
-      expect(readdirSync(path.dirname(skillFiles.filePath(project, skill.name)))).toEqual(["SKILL.md"]);
+      const refs = filesIn(folder).filter((file) => file !== "SKILL.md" && !file.startsWith("evals/"));
+      const references = Object.fromEntries(refs.map((ref) => [ref, readFileSync(path.join(folder, ref), "utf8")]));
+      const fromDisk = skillOf(parseSkillFolder(skill.name, readFileSync(path.join(folder, "SKILL.md"), "utf8"), references));
+      const written = path.dirname(skillFiles.filePath(project, skill.name));
+      expect(filesIn(written)).toEqual(["SKILL.md", ...refs].sort());
       expect(readFileSync(skillFiles.filePath(project, skill.name), "utf8")).toBe(skillFileText(fromDisk));
+      for (const ref of refs) expect(readFileSync(path.join(written, ref), "utf8")).toBe(references[ref]!);
     }
   });
 

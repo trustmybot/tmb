@@ -203,7 +203,7 @@ describe("with no evaluator from the host", () => {
       const error = await refusal(run);
       expect(error.code).toBe("refused");
       expect(error.message).toBe(NO_EVALUATOR);
-      expect(error.message).toBe("skill_eval: this host has no skill evaluation yet; only Claude Code is covered so far");
+      expect(error.message).toBe("skill_eval: this host has no skill evaluation yet");
     }
   });
 });

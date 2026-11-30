@@ -68,3 +68,4 @@ Give times in the Human's time zone.
 - Settings not set, or the Human asks to change one: the tmb-onboarding skill.
 - A tmb tool fails through tmb's own fault, or the session start shows tmb's feedback program: the tmb-feedback skill.
 - The project's areas or concepts need writing or changing: the tmb-code-graph-knowledge skill.
+- The Human asks to write, test or improve a skill: the tmb-skill-creator skill.

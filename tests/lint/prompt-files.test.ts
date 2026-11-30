@@ -14,6 +14,8 @@ const ROOT = path.resolve(import.meta.dir, "../..");
 const FOLDERS = ["prompts/roles", "prompts/skills", "prompts/rules"];
 const LOADER = "src/engine/team/prompt-files.ts";
 const MAIN_FILE: Record<string, string> = { "prompts/roles": "ROLE.md", "prompts/skills": "SKILL.md", "prompts/rules": "RULE.md" };
+// A skill's evals/ holds its test cases, which are never loaded or shipped (docs/prompt-engineering/SKILLS_EVAL.md).
+const SKILL_EVALS = /^prompts\/skills\/[^/]+\/evals\//;
 const IMPORTS_PROMPT_FILE = /from\s+["'](?:\.\.\/)+prompts\/(?:roles|skills|rules)\//;
 
 function filesUnder(dir: string): string[] {
@@ -23,8 +25,13 @@ function filesUnder(dir: string): string[] {
 }
 
 describe("prompt files have one loader", () => {
-  test("every file in prompts/roles/, prompts/skills/ and prompts/rules/ is one the loader loads, and it loads no other", () => {
-    expect([...LOADED_FILES].sort()).toEqual(FOLDERS.flatMap(filesUnder).sort());
+  test("every file in prompts/roles/, prompts/skills/ and prompts/rules/ but a skill's evals/ is one the loader loads, and it loads no other", () => {
+    expect([...LOADED_FILES].sort()).toEqual(FOLDERS.flatMap(filesUnder).filter((file) => !SKILL_EVALS.test(file)).sort());
+  });
+
+  test("no file under a skill's evals/ is loaded", () => {
+    expect(FOLDERS.flatMap(filesUnder).some((file) => SKILL_EVALS.test(file))).toBe(true);
+    expect(LOADED_FILES.filter((file) => SKILL_EVALS.test(file))).toEqual([]);
   });
 
   test("each of prompts/roles/, prompts/skills/ and prompts/rules/ holds only folders, and each folder holds its main file", () => {

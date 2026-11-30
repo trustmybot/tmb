@@ -17,7 +17,7 @@ export const SKILL_NAME_MAX = 64;
 const SKILL_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const FENCE = "---";
 
-export const NO_EVALUATOR = "skill_eval: this host has no skill evaluation yet; only Claude Code is covered so far";
+export const NO_EVALUATOR = "skill_eval: this host has no skill evaluation yet";
 
 function evaluatorOf(context: OperationContext): SkillEvaluator {
   if (context.skillEvaluator === undefined) throw new HandlerError("refused", NO_EVALUATOR);
@@ -96,7 +96,7 @@ export function checkSkillFolder(projectDir: string, skillDir: string): string {
   const folder = path.resolve(root, skillDir);
   const relative = path.relative(root, folder);
   if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
-    refuse(skillDir, "the folder is not inside the project", `name a skill folder inside ${root}, such as .claude/skills/<name>`);
+    refuse(skillDir, "the folder is not inside the project", `name a skill folder inside ${root}, such as skills/<name>`);
   }
   if (!existsSync(folder) || !statSync(folder).isDirectory()) refuse(relative, "there is no such folder", "name the skill's folder as a path from the project's root");
   checkSkillFile(folder, relative);
@@ -109,7 +109,7 @@ export function checkSkillFolder(projectDir: string, skillDir: string): string {
 export const skillEvalSchema: InputSchema = {
   type: "object",
   properties: {
-    skill_dir: { type: "string", description: "The skill's folder, as a path from the project's root, such as .claude/skills/my-skill.", pattern: NOT_BLANK },
+    skill_dir: { type: "string", description: "The skill's folder, as a path from the project's root, such as skills/my-skill.", pattern: NOT_BLANK },
     runs: { type: "integer", description: "How many times each case runs with the skill and without it; the host's default when left out.", minimum: 1, maximum: 100 },
     model: { type: "string", description: "The model that judges the runs; the host's default when left out.", pattern: NOT_BLANK },
   },
