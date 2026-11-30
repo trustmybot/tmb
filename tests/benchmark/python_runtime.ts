@@ -26,6 +26,8 @@ export type RuntimeTests = { passed: number; failed: number; errored: number; sk
 export type RuntimeFile = { version: number; repo?: string; commit?: string; python: string; command: string[]; tests: RuntimeTests; faults: number; errors: string[]; edges: RuntimeEdge[] };
 
 export const COLLECTOR = path.join(import.meta.dir, "python_runtime.py");
+/** python_runtime.py's VERSION: a runtime answer an older collector wrote is collected again. */
+export const RUNTIME_VERSION = 2;
 
 /** Where the runtime answers are kept: the folder TMB_RUNTIME_DIR names, else tmb's cache folder. */
 export function runtimeDir(): string {
@@ -45,7 +47,9 @@ export const runtimeCommand = (repo: string): string => `bun tests/benchmark/pyt
 export function readRuntime(repo: string, commit: string): RuntimeFile | { error: string } {
   const file = runtimePath(repo, commit);
   if (!existsSync(file)) return { error: `no runtime calls for ${repo} at ${commit.slice(0, 7)} in ${file}; run \`${runtimeCommand(repo)}\` to collect them, or set TMB_RUNTIME_DIR to the folder that holds them` };
-  return JSON.parse(readFileSync(file, "utf8")) as RuntimeFile;
+  const answer = JSON.parse(readFileSync(file, "utf8")) as RuntimeFile;
+  if (answer.version !== RUNTIME_VERSION) return { error: `the runtime calls for ${repo} in ${file} are from collector version ${answer.version}, not ${RUNTIME_VERSION}; run \`${runtimeCommand(repo)}\` to collect them again` };
+  return answer;
 }
 
 /**

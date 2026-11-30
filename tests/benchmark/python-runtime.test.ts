@@ -9,13 +9,13 @@
 // tests/fixtures/benchmark-runtime.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
 import { withGraph } from "./graph.ts";
 import { graphLinks, RUNTIME_UNMAPPED, type RuntimeNode, runtimeCalls, runtimeEndNode, runtimeNodes, scoreRuntime } from "./python.ts";
-import { COLLECTOR, type RuntimeEdge, type RuntimeFile } from "./python_runtime.ts";
+import { COLLECTOR, RUNTIME_VERSION, readRuntime, type RuntimeEdge, type RuntimeFile } from "./python_runtime.ts";
 import { runtimeEdgeRecall } from "./score.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -122,6 +122,24 @@ describe("the collector", () => {
   test("the plain test script is one test, passed, and the collector made no fault", () => {
     expect(runtime.tests).toEqual({ passed: 1, failed: 0, errored: 0, skipped: 0 });
     expect(runtime.faults).toBe(0);
+    expect(extras.faults).toBe(0);
+  });
+
+  test("the collector writes its version, and an answer of an older version is refused, naming the command that collects it again", () => {
+    expect(runtime.version).toBe(RUNTIME_VERSION);
+    const dir = mkdtempSync(path.join(tmpdir(), "tmb-runtime-dir-"));
+    const before = process.env.TMB_RUNTIME_DIR;
+    process.env.TMB_RUNTIME_DIR = dir;
+    try {
+      writeFileSync(path.join(dir, "shop-0123456.json"), JSON.stringify({ ...runtime, version: RUNTIME_VERSION - 1 }));
+      expect(readRuntime("shop", "0123456789")).toEqual({ error: expect.stringContaining(`collector version ${RUNTIME_VERSION - 1}, not ${RUNTIME_VERSION}; run \`bun tests/benchmark/python_runtime.ts shop\``) });
+      writeFileSync(path.join(dir, "shop-0123456.json"), JSON.stringify(runtime));
+      expect(readRuntime("shop", "0123456789")).toMatchObject({ version: RUNTIME_VERSION });
+    } finally {
+      if (before === undefined) delete process.env.TMB_RUNTIME_DIR;
+      else process.env.TMB_RUNTIME_DIR = before;
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("a call written as a call is explicit: a function, a method, and a decorated method", () => {
