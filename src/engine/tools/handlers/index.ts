@@ -6,6 +6,8 @@ import type { Actor, Store } from "../../record/index.ts";
 import * as feature from "./features.ts";
 import * as feedback from "./feedback.ts";
 import * as graph from "./graph.ts";
+import * as graphAreas from "./graph-areas.ts";
+import * as graphConcepts from "./graph-concepts.ts";
 import type { InputSchema } from "../input.ts";
 import * as op from "./operations.ts";
 import * as review from "./reviews.ts";
@@ -305,34 +307,34 @@ const DEFINITIONS = {
     action: "graph.write",
     description:
       "Record a concept in the code graph: a flow or a rule, anchored to the files and symbols that carry it out, so later sessions find the design behind the code. Anchors must exist in the base branch. A rebuild re-checks each concept and marks one whose code is gone as broken.",
-    inputSchema: graph.graphConceptUpsertSchema,
-    run: graph.graphConceptUpsert,
+    inputSchema: graphConcepts.graphConceptUpsertSchema,
+    run: graphConcepts.graphConceptUpsert,
   },
   graph_concepts: {
     action: "graph.read",
     description: "List the concepts recorded in the code graph, or read one by name, with each one's anchors and whether its code still exists.",
-    inputSchema: graph.graphConceptsSchema,
-    run: graph.graphConcepts,
+    inputSchema: graphConcepts.graphConceptsSchema,
+    run: graphConcepts.graphConcepts,
   },
   graph_area_upsert: {
     action: "graph.write",
     description:
       "Write an area of the project: a logical part such as login, billing or the dashboard, as path patterns of the files it holds and leaves out, with a one-line purpose. Every file and symbol card then names its areas, and graph_find and graph_scope can keep to an area or leave one out. A pattern that matches no file is refused. \"tests\" is built in. For the planner, at onboarding and when the project's parts change.",
-    inputSchema: graph.graphAreaUpsertSchema,
-    run: graph.graphAreaUpsert,
+    inputSchema: graphAreas.graphAreaUpsertSchema,
+    run: graphAreas.graphAreaUpsert,
   },
   graph_area_remove: {
     action: "graph.write",
     description: "Remove an area of the project that no longer fits, by name. \"tests\" is built in and stays. For the planner.",
-    inputSchema: graph.graphAreaRemoveSchema,
-    run: graph.graphAreaRemove,
+    inputSchema: graphAreas.graphAreaRemoveSchema,
+    run: graphAreas.graphAreaRemove,
   },
   graph_areas: {
     action: "graph.read",
     description:
       "List the project's areas, each with its patterns, how many files it holds and whether it still matches (a rebuild marks one whose files are gone as broken, and one whose size moved by more than a quarter for review), and the files in no area with their count.",
-    inputSchema: graph.graphAreasSchema,
-    run: graph.graphAreas,
+    inputSchema: graphAreas.graphAreasSchema,
+    run: graphAreas.graphAreas,
   },
   graph_miss: {
     action: "graph.read",
@@ -387,6 +389,9 @@ export { type FieldSchema, type InputSchema } from "../input.ts";
 export * from "./features.ts";
 export * from "./feedback.ts";
 export * from "./graph.ts";
+export * from "./graph-areas.ts";
+export * from "./graph-concepts.ts";
+export { type GraphAnswer } from "./graph-view.ts";
 export * from "./marks.ts";
 export * from "./onboard.ts";
 export { type PushOutcome, type PushResult } from "./fold.ts";
