@@ -3,7 +3,7 @@
 // A marker file records which entries tmb added, so tmb changes and removes only those.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { deleteFile, isObject, type JsonObject, readJsonObject, writeJsonObject } from "../common/json-file.ts";
+import { deleteFile, isObject, type JsonObject, readJsonObject, writeJsonObject } from "../common/index.ts";
 import { FILES, SYMLINK_DIRECTORIES_KEY, WORKTREE_KEY } from "./host.ts";
 
 const SETTING = `${WORKTREE_KEY}.${SYMLINK_DIRECTORIES_KEY}`;

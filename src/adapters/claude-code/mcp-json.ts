@@ -2,8 +2,7 @@
 // own entry and never touches another server's.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { ignoreInGit } from "../common/git.ts";
-import { deleteFile, isObject, type JsonObject, readJsonObject, writeJsonObject } from "../common/json-file.ts";
+import { deleteFile, ignoreInGit, isObject, type JsonObject, readJsonObject, writeJsonObject } from "../common/index.ts";
 import { FILES, HOST_ID, SERVER_KEY } from "./host.ts";
 
 /** tmb's entry: the tmb command, then its tool server for this host. */
