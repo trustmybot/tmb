@@ -1,4 +1,5 @@
 // The door to the project on disk: its folder, repos and settings. Other engine folders import this folder only through this file.
+export { CONFIG_FILE_HEADER, configFilePath, readProjectSettings } from "./config-file.ts";
 export { detectBaseBranch, detectBaseBranchWithEvidence, FALLBACK_BASE_BRANCH } from "./base-branch.ts";
 export { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile } from "./docs-files.ts";
 export { type Freshness, type GraphView, indexProject, openView, type ViewTarget } from "./fresh.ts";

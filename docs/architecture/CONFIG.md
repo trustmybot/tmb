@@ -5,7 +5,7 @@ tmb's settings: where each one lives, who may set it and what it does. The user'
 ```mermaid
 flowchart LR
     subgraph P["Per project, in the workspace"]
-        S["The seven keys"]
+        S["The ten keys"]
     end
     subgraph M["Per machine, in the home folder"]
         F["The feedback program"]
@@ -20,13 +20,13 @@ flowchart LR
 
 **A setting lives where its owner is: the project, the person's machine, or one run.**
 
-- **Project settings** are the seven [keys](#keys). They belong to the workspace and are the same for every session in it.
+- **Project settings** are the ten [keys](#keys). They belong to the workspace and are the same for every session in it.
 - **Machine settings** belong to the person, not the project ([Kept per machine](#kept-per-machine-not-in-the-record)).
 - **Environment variables** hold for one run ([Environment variables](#environment-variables)).
 
 ## Project settings live in a config file
 
-**Planned (trustmybot/tmb#305). The seven project keys live in one TOML file, `.tmb/config.toml`, in the workspace. tmb reads a setting from that file and never from the record. The record is for trajectory only.**
+**The ten project keys live in one TOML file, `.tmb/config.toml`, in the workspace, beside the record. tmb reads a setting from that file and never from the record. The record is for trajectory only.**
 
 ```mermaid
 flowchart LR
@@ -40,21 +40,26 @@ flowchart LR
 
 The planner reads them with `settings_get`. Hooks only read them.
 
-- **Example 1.** The record cannot be read. tmb still reads the base branch and the checks from the file.
+- **Example 1.** The record cannot be read. tmb still reads the base branch and the checks from the file: `readProjectSettings` takes the project folder alone. Planned: a caller that falls back to it when the record cannot be opened, such as the session start or a hook.
 - **Example 2.** The planner sets `base_branch` to the value already in force. Nothing is written or recorded.
 - **Example 3.** A write names an unknown key, a blank text or a value of the wrong shape. tmb refuses it.
 - **Example 4.** Every write goes through tmb, which also records it as a setting change. That history says who changed what. No reader takes a value from it.
 - **Example 5.** The file is local. git ignores tmb's folder, so the file is never committed.
 - **Example 6.** The file's first line is a comment that says who may edit it: the Human, or an agent with the Human's approval. That line is the whole fence. No guard watches the file.
+- **Example 7.** A project made before the file holds its settings in the record. The first read writes the file once from the newest setting changes, and records nothing, since no value changes. After that no read takes a value from the record.
+- **Example 8.** The file does not parse. tmb refuses to read it, naming the file and the line. It does not fall back to the record.
 - **Edge case.** The Human edits the file by hand. tmb reads the new value. That edit has no history, and no check compares the file with the record.
+
+tmb writes the file whole, through a temp file it renames over the old one: the comment line, then each set key in `SETTING_NAMES` order, an unset key left out. A nested value is written as dotted keys, one line each, such as `repos."apps/web".checks = ["bun test"]`.
 
 ## Keys
 
-**This table lists every key in `src/engine/workspace/settings.ts`.** Planned (trustmybot/tmb#440): a generator with a freshness test.
+**This table lists every key in `SETTING_NAMES`, in `src/engine/workspace/setting-types.ts`.** Planned (trustmybot/tmb#440): a generator with a freshness test.
 
 | Key | Type | Default | Set by | Effect |
 |---|---|---|---|---|
 | `host` | string: a host id | unset until `tmb init`, which stores the host it wired | `tmb init` | The host the project is set up for: Claude Code. |
+| `host_roles` | object: `{"<host id>": "planner" \| "reviewer"}` | unset: a host not in it is the `planner` | `tmb init` and `tmb onboard`, which keep a host's stored role unless `--role` names another | The role each host's main agent takes in the project, by host id. |
 | `base_branch` | string | unset. Onboard offers the branch origin names as its default, else the current branch, else `main` | the planner via `settings_set`; `tmb onboard --base` | The branch pull requests merge into. Not used in a multi-repo workspace, where each repo has its own in `repos`. |
 | `review_mode` | string: `agile` \| `truest` | unset, with no default. tmb recommends `agile` and never picks it | the Human, or the planner on the Human's ask ([who may change it](PERMISSIONS.md)) | `agile`: one review of each feature branch as a whole. `truest`: a review of every task before its pull request. No task starts while it is unset. |
 | `checks` | string[]: shell commands | unset. Onboard offers the commands it finds in the project | the planner via `settings_set`; `tmb onboard --check`, once per command | The commands that must pass before a task closes. The list given replaces the old one; `[]` means none. Each command gets 10 minutes. Not used in a multi-repo workspace. |

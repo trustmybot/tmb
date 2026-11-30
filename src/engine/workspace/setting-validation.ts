@@ -96,14 +96,12 @@ function takesRoleModel(role: string, created: ReadonlySet<string>): boolean {
 }
 
 /**
- * The role models with each stored pair of a role that no longer exists dropped: a pair left from a
+ * The role models with each pair in force (`before`) of a role that no longer exists dropped: a pair left from a
  * deleted role is carried by every merge, and is not the caller's to answer for. A pair that differs
  * from the stored one is the caller's own, so it stays to be refused.
  */
-export function withoutStalePairs(store: Store, models: RoleModels): RoleModels {
-  const stored = store.newestSettingChange("role_models", null, true)?.newValue;
-  if (stored === undefined || stored === null) return models;
-  const before = JSON.parse(stored) as RoleModels;
+export function withoutStalePairs(store: Store, before: RoleModels | null, models: RoleModels): RoleModels {
+  if (before === null) return models;
   const created = new Set(store.listRoles().map((role) => role.name));
   const kept: RoleModels = {};
   for (const [role, pair] of Object.entries(models)) {

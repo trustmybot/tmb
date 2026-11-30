@@ -8,6 +8,7 @@ import path from "node:path";
 import { featureStart, issueCreate, OPERATIONS, settingsSet, taskClose, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
 import { emptySettings } from "../../../../src/engine/tools/handlers/settings.ts";
 import { judgePush, openProjectStore, readSettings, reviewModeOf, settingLines, writeSetting } from "../../../../src/engine/index.ts";
+import { writeConfigFile } from "../../../../src/engine/workspace/config-file.ts";
 import { sessionStartContext } from "../../../../src/engine/hooks/session-start.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
@@ -132,7 +133,8 @@ describe("settings show and keep each repo's mode", () => {
     withStore((store) => {
       const both = { a: { base_branch: "dev", review_mode: "agile" }, b: { base_branch: "main", review_mode: "truest" } };
       writeSetting(store, HUMAN, "repos", both);
-      store.recordSettingChange(HUMAN, { key: "review_mode", oldValue: null, newValue: "null" });
+      // The Human takes the workspace's mode out of the config file by hand.
+      writeConfigFile(store.folder, { ...readSettings(store), review_mode: null });
       expect(readSettings(store).review_mode).toBeNull();
       expect(emptySettings(readSettings(store))).toEqual([]);
       writeSetting(store, HUMAN, "repos", { ...both, a: { base_branch: "dev" } });

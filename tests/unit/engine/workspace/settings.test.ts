@@ -1,11 +1,12 @@
-// The project's settings: stored as audit entries in the record, the newest in force.
+// The project's settings: the config file holds the value in force, and each write is also a setting change in the record.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { issueSyncOf, issueSyncOn, readSettings, SettingError, settingLines, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
+import { configFilePath } from "../../../../src/engine/workspace/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -179,13 +180,17 @@ describe("issue sync", () => {
     expect(issueSyncOn({ ...NO_SETTINGS_FOR_SYNC, issue_sync: "off" })).toBe(false);
   });
 
-  test("a record that says on reads as all, which is what on did; off stays off", () => {
+  test("a record that says on reads as all, which is what on did, and the file takes all", () => {
     store.recordSettingChange(HUMAN, { key: "issue_sync", oldValue: null, newValue: JSON.stringify("on"), how: null });
     expect(readSettings(store).issue_sync).toBe("all");
+    expect(readFileSync(configFilePath(dir), "utf8")).toContain('issue_sync = "all"');
     writeSetting(store, HUMAN, "issue_sync", "open");
     expect(readSettings(store).issue_sync).toBe("open");
-    store.recordSettingChange(HUMAN, { key: "issue_sync", oldValue: null, newValue: JSON.stringify("off"), how: null });
-    expect(readSettings(store).issue_sync).toBe("off");
+  });
+
+  test("a config file that says on reads as all", () => {
+    writeFileSync(configFilePath(dir), 'issue_sync = "on"\n');
+    expect(readSettings(store).issue_sync).toBe("all");
   });
 });
 
@@ -213,16 +218,16 @@ describe("shared folders (trustmybot/tmb#286)", () => {
 describe("graph resolution under its old name", () => {
   const PLANNER: Actor = { kind: "agent", role: "planner", host: "test" };
 
-  test("a record holding graph_links: built-in reads as graph_resolution: name-based, and the next save writes the new names", () => {
+  test("a record holding graph_links: built-in reads as graph_resolution: name-based, and the file takes the new names", () => {
     store.recordSettingChange(HUMAN, { key: "graph_links", oldValue: null, newValue: '"built-in"' });
     expect(readSettings(store).graph_resolution).toBe("name-based");
     expect(settingLines(readSettings(store))).toContain("graph resolution: name-based");
-
-    expect(writeSetting(store, HUMAN, "graph_resolution", readSettings(store).graph_resolution)).toBe(true);
-    const newest = store.listSettingChanges().at(-1)!;
-    expect(newest.key).toBe("graph_resolution");
-    expect(newest.newValue).toBe('"name-based"');
-    expect(readSettings(store).graph_resolution).toBe("name-based");
+    const text = readFileSync(configFilePath(dir), "utf8");
+    expect(text).toContain('graph_resolution = "name-based"');
+    expect(text).not.toContain("graph_links");
+    // The value in force is already the new name, so saving it again writes and records nothing.
+    expect(writeSetting(store, HUMAN, "graph_resolution", "name-based")).toBe(false);
+    expect(store.listSettingChanges()).toHaveLength(1);
   });
 
   test("language-tool reads as type-based, and a graph_resolution set later wins over the old row", () => {
@@ -237,10 +242,10 @@ describe("graph resolution under its old name", () => {
     const repos = readSettings(store).repos!;
     expect(repos).toEqual({ web: { base_branch: "main", graph_resolution: "type-based" }, api: { base_branch: "main" } });
 
-    expect(writeSetting(store, HUMAN, "repos", repos)).toBe(true);
-    const stored = store.listSettingChanges().at(-1)!.newValue!;
-    expect(stored).not.toContain("graph_links");
-    expect(JSON.parse(stored)).toEqual({ api: { base_branch: "main" }, web: { base_branch: "main", graph_resolution: "type-based" } });
+    const text = readFileSync(configFilePath(dir), "utf8");
+    expect(text).not.toContain("graph_links");
+    expect(text).toContain('repos.web.graph_resolution = "type-based"');
+    expect(writeSetting(store, HUMAN, "repos", repos)).toBe(false);
   });
 
   test("the old values and the old key are refused as new input, naming the new ones", () => {
