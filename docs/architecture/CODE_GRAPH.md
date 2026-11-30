@@ -214,7 +214,7 @@ The goal is recall close to 100%. tmb builds two ways to resolve names, side by 
   - **Edge case.** The official tool scores worse than an open source one. The open source one is used.
 - **A setting picks the resolution**, per repo ([CONFIG.md](CONFIG.md)). Every edge records the resolution that made it.
 - **When the tool cannot run, name-based resolution builds the graph.** A carried tool cannot run when it fails to load or stops with an error; a tool tmb does not carry cannot run when the repo is not set up for it. Every edge records name-based resolution. The repo's graph records that the language's tool was asked for and why it did not run, and the answer's freshness says so.
-- **The tool's answer stands, and type-based resolution runs no code of the repo.** How the answer becomes an edge, when a type-based graph is stale, and what each language's tool reads are in [Type-based resolution: from the tool's answer to an edge](#type-based-resolution-from-the-tools-answer-to-an-edge) and [Type-based resolution per language](#type-based-resolution-per-language).
+- **The tool's answer stands, and type-based resolution runs no code of the repo.** A dynamic language is the one exception: a complementary module may add to or correct the tool's answer, on documented rules of the language ([Complementary modules for dynamic languages](#complementary-modules-for-dynamic-languages)). How the answer becomes an edge, when a type-based graph is stale, and what each language's tool reads are in [Type-based resolution: from the tool's answer to an edge](#type-based-resolution-from-the-tools-answer-to-an-edge) and [Type-based resolution per language](#type-based-resolution-per-language).
 - **tmb uses only its pinned TypeScript compiler and its pinned pyright.** It never uses the repo's own copy or one on the machine's PATH, so one tmb gives one answer. Each comes with its standard library files, which it needs to know the language's built-ins. A tool is loaded only when type-based resolution builds a graph, so no other command starts slower for it.
 - **tmb installs nothing while it builds a graph.** It never installs a project's dependencies, and it installs a tool only when asked ([where a language's tool comes from](#where-a-languages-tool-comes-from)), and an index is used only for the commit it was made at.
   - **Example.** `const c = makeCart(); c.total()`. Name-based resolution has no written type for `c`, so no edge. Type-based resolution asks the compiler, which knows `makeCart` returns a `Cart`, and resolves the call to `Cart.total`.
@@ -548,7 +548,7 @@ The per-language cases of [Name-based and type-based resolution](#name-based-and
 - **Type-based resolution runs no code of the repo and downloads nothing.** It runs the language's tool and nothing the repo ships: no build script, macro program, annotation processor or build tool. What the tool cannot know without them is unresolved.
   - **Example.** A Go repo whose modules are not on disk. The calls inside the repo are resolved; a call into a missing module is unresolved.
 - **An answer given on an error is no answer.** When the tool reports an error at a call, such as an argument whose type is missing, the call is unresolved, even if the tool names a target.
-- **The tool's answer stands.** tmb neither adds to it nor corrects it. An edge the tool proves is made, whatever the proof rests on, and a call the tool does not answer is unresolved.
+- **The tool's answer stands.** tmb neither adds to it nor corrects it. An edge the tool proves is made, whatever the proof rests on, and a call the tool does not answer is unresolved. A dynamic language is the one exception, through its complementary modules ([Complementary modules for dynamic languages](#complementary-modules-for-dynamic-languages)).
   - **Example 1.** `cli: Group` is later given a subclass of `Group`. The tool answers with the declared type, so `cli.add()` resolves to `Group.add`. A call through a base class resolves to the base's method the same way.
   - **Example 2.** A call under `if TYPE_CHECKING:` is a call like any other. A call in code the tool finds unreachable gets no answer from it, so it is unresolved.
   - **Edge case 1.** The tool answers for a different call than the one asked, such as the enclosing call when the called thing is a subscript or another call's result. That is no answer for this call, so it is unresolved.
@@ -581,6 +581,20 @@ The per-language cases of [Name-based and type-based resolution](#name-based-and
   - **Edge case 2.** A method reference, `Cart::total`, is a use and no call. A constructor is named as Java names it, `Cart.Cart`.
 - **Type-based resolution for Rust reads the Cargo workspaces the repo declares.** A file in no workspace is not loaded, and its calls are unresolved. No build script and no macro program is run.
   - **Edge case 2.** `Self(x)` in a tuple struct's own code. The tool gives no answer for it, so it is unresolved.
+
+### Complementary modules for dynamic languages
+
+In a dynamic language, the program decides at run time what the source does not state, so a type checker cannot see it. A test framework passes a function its arguments by name, and a decorator swaps a function for another. The calls that depend on it stay unresolved, or resolve to code that does not run. A complementary module closes one such gap, on top of the language's tool. It is the one exception to [the tool's answer stands](#type-based-resolution-per-language).
+
+- **A module may do three things, each on a documented rule of the language or of a framework:** tell the tool a type it cannot infer, add an edge the tool cannot see, or drop an edge of the tool's that the language's own lookup disproves. It never guesses, and like every rule it names no repo ([Name-based and type-based resolution](#name-based-and-type-based-resolution)).
+  - **Example.** pytest passes `def test_index(app)` the fixture named `app`, which returns an `App`. The fixture module tells pyright that `app` is an `App`, and pyright resolves `app.route()` to `App.route`.
+  - **Edge case.** The tool types a fixture's value as a class outside the repo, or as no single class. The module tells the tool nothing, and the call keeps the tool's own answer.
+- **Only a dynamic language has modules.** In a statically typed language the compiler's answer is the program's own, and the tool's answer stands with no exception.
+- **A module runs no code of the repo and changes no file.** It reads the syntax tree and asks the tool; any text it gives the tool lives in the tool's memory only.
+- **The modules, by language:**
+  - **Python, on pyright.**
+    - **Fixture module.** Problem: pytest fills a test's parameters, and a fixture's, with fixtures by name, so no type checker knows a parameter's type and every call on it is unresolved. It finds each fixture by pytest's own lookup: the same class, the same module, then `conftest.py` in the same folder and each folder above. It asks the tool the type of each fixture's value, and tells the tool that type on the parameter. Its rules are in [the Python module's README](../../src/engine/graph/languages/python/README.md).
+    - **Decorator module, with the attribute-lookup rule.** Planned: it needs a node for every nested function (trustmybot/tmb#141). Problem: a decorator runs where the function is defined, and the wrapper it returns runs at each call, yet no call site names either, so neither gets an edge. The attribute-lookup rule drops an edge the tool gives when Python's attribute lookup, along the class's method resolution order, finds a different binding: the tool can follow a wrapper's typing to a method that is not the one that runs.
 
 ### Finding and installing a tool: cases
 
