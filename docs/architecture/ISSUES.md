@@ -36,7 +36,7 @@ flowchart LR
 - **Edge case 1.** The remote has no such field, such as a repo with no issue types. The record still keeps the type and the priority, and a search through tmb still uses them. tmb makes no label to stand in for the field.
 - **Edge case 2.** The remote's field has a value outside tmb's four priorities. The record keeps it as it is and orders it last.
 
-**Planned** (trustmybot/tmb#403): tmb's own board moves its type labels to issue types. Its priority is already the field. **Built:** `tmb feedback` files its report with the issue type Bug, and files it without a type when the repo refuses it, so a report is never lost. The planner's issue_create setting the type is Planned (trustmybot/tmb#409).
+**Planned** (trustmybot/tmb#403): tmb's own board moves its type labels to issue types. Its priority is already the field. **Built:** `tmb feedback` sends its report with the issue type Bug, and files it without a type when the repo refuses it, so a report is never lost. The type lands only when the sender can write to the repo ([bug reports, edge case 1](../flows/1_INSTALL.md#bug-reports)). The planner's issue_create setting the type is Planned (trustmybot/tmb#409).
 
 ## The label groups
 
