@@ -189,22 +189,26 @@ export function edgeRecall(groundTruth: readonly GroundTruthCall[], graph: reado
 /**
  * A call seen while the repo's tests ran, explicit, mapped to the graph: the node of the code that
  * made it, its line, and the nodes it may be recorded to (the function started, and for a
- * construction the class constructed); or why it maps to no node.
+ * construction the class constructed); for a call that spans lines, its first and last; or why it
+ * maps to no node.
  */
-export type RuntimeCall = { caller: number; line: number; callees: readonly number[] } | { unmapped: string };
+export type RuntimeCall = { caller: number; line: number; callees: readonly number[]; lines?: readonly [first: number, last: number] } | { unmapped: string };
 /** A resolved call of the graph: the node that owns it, its line, and the node it resolves to. */
 export type GraphLink = { src: number; line: number; dst: number };
 
 /**
  * Runtime edge recall: of the explicit calls seen at runtime that map to the graph's nodes, each
- * counted once, the share the graph also has, an edge from the same node at the same line to one of
- * the nodes the call may be recorded to. Every call seen at runtime is real, so a miss is a call
- * the graph lacks. The calls that map to no node are not scored, and are counted by cause;
- * `otherLine` counts the misses whose two nodes the graph links at another line.
+ * counted once, the share the graph also has, an edge from the same node to one of the nodes the
+ * call may be recorded to, at the same line or, for a call that spans lines, at any line of its own
+ * span: Python places a method call at its attribute's line, the graph at the call's first line.
+ * Every call seen at runtime is real, so a miss is a call the graph lacks. The calls that map to no
+ * node are not scored, and are counted by cause; `otherLine` counts the misses whose two nodes the
+ * graph links at another line.
  */
 export function runtimeEdgeRecall(calls: readonly RuntimeCall[], graph: readonly GraphLink[]): Ratio & { unmapped: Causes; otherLine: number } {
   const at = new Set(graph.map((g) => `${g.src}:${g.line}:${g.dst}`));
-  const pairs = new Set(graph.map((g) => `${g.src}:${g.dst}`));
+  const pairs = new Map<string, number[]>();
+  for (const g of graph) pairs.set(`${g.src}:${g.dst}`, [...(pairs.get(`${g.src}:${g.dst}`) ?? []), g.line]);
   const unmapped: Causes = {};
   const seen = new Set<string>();
   let n = 0;
@@ -217,7 +221,8 @@ export function runtimeEdgeRecall(calls: readonly RuntimeCall[], graph: readonly
     const key = `${c.caller}:${c.line}:${[...c.callees].sort((a, b) => a - b).join(",")}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    if (c.callees.some((dst) => at.has(`${c.caller}:${c.line}:${dst}`))) n++;
+    const [first, last] = c.lines ?? [c.line, c.line];
+    if (c.callees.some((dst) => at.has(`${c.caller}:${c.line}:${dst}`) || (pairs.get(`${c.caller}:${dst}`) ?? []).some((line) => line >= first && line <= last))) n++;
     else if (c.callees.some((dst) => pairs.has(`${c.caller}:${dst}`))) otherLine++;
   }
   return { n, of: seen.size, unmapped: sortCauses(unmapped), otherLine };

@@ -19,8 +19,8 @@ import { BENCH_REPOS, locate } from "./repos.ts";
 
 /** The end of a runtime edge: a code object's repo-relative file, its co_firstlineno and its co_qualname. */
 export type RuntimeEnd = [file: string, line: number, qualname: string];
-/** One call seen at runtime, as python_runtime.py writes it. */
-export type RuntimeEdge = { caller: RuntimeEnd; callee: RuntimeEnd; line: number; kind: "explicit" | "implicit"; via: string; count: number; class?: [file: string | null, qualname: string] };
+/** One call seen at runtime, as python_runtime.py writes it; `lines`, for a call that spans lines, are its first and last. */
+export type RuntimeEdge = { caller: RuntimeEnd; callee: RuntimeEnd; line: number; kind: "explicit" | "implicit"; via: string; count: number; class?: [file: string | null, qualname: string]; lines?: [first: number, last: number] };
 export type RuntimeTests = { passed: number; failed: number; errored: number; skipped: number };
 /** python_runtime.py's answer for one repo at one commit. */
 export type RuntimeFile = { version: number; repo?: string; commit?: string; python: string; command: string[]; tests: RuntimeTests; faults: number; errors: string[]; edges: RuntimeEdge[] };

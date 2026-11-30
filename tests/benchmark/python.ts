@@ -388,11 +388,21 @@ export function runtimeEndNode(end: RuntimeEnd, role: "caller" | "callee", nodes
 }
 
 /**
- * Each explicit runtime edge mapped to the graph: its caller's node, its line, and the nodes it may
- * be recorded to, the function started and, for a construction, the class constructed, found by
- * its file and its qualified name. Implicit edges are not mapped: they are reported, not scored.
+ * Each explicit runtime edge mapped to the graph: its caller's node, its line (and for a call that
+ * spans lines, its first and last), and the nodes it may be recorded to, the function started and,
+ * for a construction, the class constructed, found by its file and its qualified name, else, when
+ * that file holds no type of the name, by the one type of that qualified name in the repo; several
+ * are no match. Implicit edges are not mapped: they are reported, not scored.
  */
 export function runtimeCalls(edges: readonly RuntimeEdge[], nodes: ReadonlyMap<string, readonly RuntimeNode[]>): RuntimeCall[] {
+  const types = new Map<string, RuntimeNode[]>();
+  for (const list of nodes.values()) for (const n of list) if (n.kind === NODE_LABELS.type) types.set(n.qualified, [...(types.get(n.qualified) ?? []), n]);
+  const constructedClass = ([file, qualname]: [string | null, string]): RuntimeNode | undefined => {
+    const inFile = file === null ? undefined : nodes.get(file)?.find((n) => n.kind === NODE_LABELS.type && n.qualified === qualname);
+    if (inFile !== undefined) return inFile;
+    const named = types.get(qualname) ?? [];
+    return named.length === 1 ? named[0] : undefined;
+  };
   return edges
     .filter((e) => e.kind === "explicit")
     .map((e) => {
@@ -400,20 +410,44 @@ export function runtimeCalls(edges: readonly RuntimeEdge[], nodes: ReadonlyMap<s
       if ("unmapped" in caller) return { unmapped: `the caller: ${caller.unmapped}` };
       const callee = runtimeEndNode(e.callee, "callee", nodes);
       if ("unmapped" in callee) return { unmapped: `the callee: ${callee.unmapped}` };
-      const [classFile, classQualname] = e.class ?? [null, ""];
-      const constructed = classFile === null ? undefined : nodes.get(classFile)?.find((n) => n.kind === NODE_LABELS.type && n.qualified === classQualname);
-      return { caller: caller.id, line: e.line, callees: constructed === undefined ? [callee.id] : [callee.id, constructed.id] };
+      const constructed = e.class === undefined ? undefined : constructedClass(e.class);
+      return { caller: caller.id, line: e.line, callees: constructed === undefined ? [callee.id] : [callee.id, constructed.id], ...(e.lines === undefined ? {} : { lines: e.lines }) };
     });
 }
 
-/** Every resolved call of the graph: the node that owns it, its line, and its target. */
-export function graphLinks(db: Database): GraphLink[] {
-  return db.query("SELECT src_id AS src, line, dst_id AS dst FROM edges WHERE layer = ? AND call_state = 'resolved' AND dst_id IS NOT NULL").all(BASE_LAYER) as GraphLink[];
+/**
+ * Every resolved call of the graph: the node that owns it, its line, and its target. A call owned
+ * by a node that is no file, type, function or method, such as the variable of a module-level or
+ * class-level assignment (`BIG = Box(3)`), counts as owned by the innermost such node around it, as
+ * a runtime caller is a module's top level or a class body.
+ */
+export function graphLinks(db: Database, nodes: ReadonlyMap<string, readonly RuntimeNode[]> = runtimeNodes(db)): GraphLink[] {
+  const rows = db
+    .query(
+      "SELECT e.src_id AS src, e.line, e.dst_id AS dst, s.kind, s.path, s.start_line AS start, s.end_line AS end FROM edges e JOIN symbols s ON s.id = e.src_id WHERE e.layer = ? AND e.call_state = 'resolved' AND e.dst_id IS NOT NULL",
+    )
+    .all(BASE_LAYER) as (GraphLink & { kind: string; path: string; start: number | null; end: number | null })[];
+  const owners: ReadonlySet<string> = new Set([NODE_LABELS.file, NODE_LABELS.type, NODE_LABELS.function, NODE_LABELS.method]);
+  const around = new Map<number, number>();
+  const owner = (r: (typeof rows)[number]): number => {
+    if (owners.has(r.kind)) return r.src;
+    const known = around.get(r.src);
+    if (known !== undefined) return known;
+    const start = r.start ?? 0;
+    const end = r.end ?? start;
+    const inFile = nodes.get(r.path) ?? [];
+    const inner = inFile.filter((n) => n.kind !== NODE_LABELS.file && n.start <= start && n.end >= end).sort((a, b) => a.end - a.start - (b.end - b.start))[0];
+    const id = (inner ?? inFile.find((n) => n.kind === NODE_LABELS.file))?.id ?? r.src;
+    around.set(r.src, id);
+    return id;
+  };
+  return rows.map((r) => ({ src: owner(r), line: r.line, dst: r.dst }));
 }
 
 /** Runtime edge recall of a graph against a runtime answer, with the lines that explain it. */
 export function scoreRuntime(db: Database, runtime: RuntimeFile): { recall: ReturnType<typeof runtimeEdgeRecall>; detail: string[] } {
-  const recall = runtimeEdgeRecall(runtimeCalls(runtime.edges, runtimeNodes(db)), graphLinks(db));
+  const nodes = runtimeNodes(db);
+  const recall = runtimeEdgeRecall(runtimeCalls(runtime.edges, nodes), graphLinks(db, nodes));
   const explicit = runtime.edges.filter((e) => e.kind === "explicit");
   const implicit: Causes = {};
   for (const e of runtime.edges) if (e.kind === "implicit") implicit[e.via] = (implicit[e.via] ?? 0) + 1;
