@@ -1,0 +1,93 @@
+// The tool server over stdio, as a host starts it: it answers initialize, lists and runs every
+// tool, and refuses a role or an input it does not allow, and a project with no readable record.
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { TOOLS, call, callJson, connect, env, newGitProject, openScratch, removeScratch, tmb } from "./doors-harness.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+beforeAll(openScratch);
+afterAll(removeScratch);
+
+describe("tool server", () => {
+  test("answers initialize, lists every tool and runs each one", async () => {
+    const project = newGitProject();
+    tmb(["init"], project);
+    tmb(["onboard", "--yes"], project);
+    const client = await connect(project);
+    try {
+      expect(client.getServerVersion()?.name).toBe("tmb");
+      const { tools } = await client.listTools();
+      expect(tools.map((tool) => tool.name).sort()).toEqual([...TOOLS].sort());
+      for (const tool of tools) {
+        expect(tool.description?.length ?? 0).toBeGreaterThan(40);
+        expect(Object.keys(tool.inputSchema.properties ?? {})).toContain("role");
+      }
+
+      const byWorker = await call(client, "issue_create", { title: "Served issue", role: "worker" });
+      expect(byWorker.isError).toBe(true);
+      expect(byWorker.content[0]?.text).toContain("the worker may not record an issue (issue.create)");
+      const issue = await callJson(client, "issue_create", { title: "Served issue", body: "From the tool server", role: "planner" });
+      expect(issue.createdBy).toEqual({ kind: "agent", role: "planner", host: "test" });
+      expect((await callJson<any>(client, "issue_list", {})).issues.map((summary: { id: string }) => summary.id)).toEqual([issue.id]);
+      const decision = await callJson(client, "discussion_append", { issue_id: issue.id, kind: "decision", body: "Serve over stdio" });
+      expect(decision.createdBy).toEqual({ kind: "agent", role: "planner", host: "test" });
+      expect((await callJson(client, "issue_get", { id: issue.id })).newestDecision.id).toBe(decision.id);
+      expect((await callJson(client, "issue_update", { id: issue.id, milestone: "Level 1" })).changed).toEqual(["milestone"]);
+      expect((await callJson<any[]>(client, "search", { query: "stdio" }))[0].id).toBe(decision.id);
+      expect((await callJson<any[]>(client, "history", { id: issue.id })).map((event) => event.type)).toEqual(["created", "updated"]);
+
+      expect(await callJson(client, "run_list", { state: "ended" })).toEqual({ runs: [], total: 0 });
+      const noTask = await call(client, "task_history", { id: issue.id });
+      expect(noTask.isError).toBe(true);
+      expect(noTask.content[0]?.text).toContain(issue.id);
+      const commit = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start"], { cwd: project, env, timeout: 10_000 });
+      expect(commit.status).toBe(0);
+      const dryRun = await callJson(client, "check_dry_run", { commands: ["true"] });
+      expect(dryRun.passed).toBe(true);
+      expect(dryRun.results.at(-1)).toMatchObject({ command: "true", status: "passed", exitCode: 0 });
+      expect(dryRun.cleanupProblem).toBeUndefined();
+
+      const refused = await call(client, "issue_create", { title: "x", role: "boss" });
+      expect(refused.isError).toBe(true);
+      expect(refused.content[0]?.text).toContain("the boss may not record an issue (issue.create)");
+      const human = await call(client, "issue_list", { role: "human" });
+      expect(human.isError).toBe(true);
+      expect(human.content[0]?.text).toContain("role must be planner, worker, reviewer or a role the project created");
+      const invalid = await call(client, "issue_list", { state: "done" });
+      expect(invalid.isError).toBe(true);
+      expect(invalid.content[0]?.text).toContain("state must be one of open, closed, all");
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("tells the agent to run tmb init when the project has no record", async () => {
+    const project = newGitProject();
+    const client = await connect(project);
+    try {
+      const result = await call(client, "issue_list", {});
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain("tmb init");
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("names the cause when the record cannot be read", async () => {
+    const project = newGitProject();
+    mkdirSync(path.join(project, ".tmb"));
+    writeFileSync(path.join(project, ".tmb", "trajectory.db"), "not a database, just text long enough for a header");
+    const client = await connect(project);
+    try {
+      const result = await call(client, "issue_list", {});
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain("is not a readable SQLite database");
+    } finally {
+      await client.close();
+    }
+  });
+});
