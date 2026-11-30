@@ -1,9 +1,7 @@
 // `tmb update`: look for a newer build on this program's channel now, and apply it when it may.
 import { parseArgs } from "node:util";
-import { unusedBuildsLine } from "../builds.ts";
-import { listed, ParsedCommand } from "../command.ts";
-import type { Runtime } from "../runtime.ts";
-import type { Updater } from "../updater.ts";
+import { unusedBuildsLine, type Updater } from "../updates/index.ts";
+import { listed, ParsedCommand, type Runtime } from "../program/index.ts";
 
 /** Whether the call only reports, or also applies a newer build. */
 type UpdateOptions = { readonly checkOnly: boolean };

@@ -5,10 +5,8 @@ import { parseArgs } from "node:util";
 import { adapterById, DEFAULT_HOST_ID, type HostAdapter } from "../../adapters/index.ts";
 import { pushGateOffLine } from "../../engine/index.ts";
 import { type BriefSync, syncBriefly } from "../../syncer/index.ts";
-import { unusedBuildsLine } from "../builds.ts";
-import { HIDDEN, ParsedCommand } from "../command.ts";
-import type { Runtime } from "../runtime.ts";
-import type { Updater } from "../updater.ts";
+import { unusedBuildsLine, type Updater } from "../updates/index.ts";
+import { HIDDEN, ParsedCommand, type Runtime } from "../program/index.ts";
 import { sessionStartLine } from "./doctor/index.ts";
 
 /** The one event that may tell the Human about the feedback program, or bring the project's host files to this tmb. */

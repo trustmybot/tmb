@@ -6,7 +6,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { HookCommand, SESSION_START_SYNC_WAIT_MS, type SessionStartSync } from "../../../src/cli/commands/hook.ts";
-import { type ProcessPorts, Runtime } from "../../../src/cli/runtime.ts";
+import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import { openProjectStore } from "../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).

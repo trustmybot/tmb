@@ -1,8 +1,6 @@
 // `tmb help`: the short help, read from the command table, or one command's detail.
 import { runningName } from "../../engine/index.ts";
-import { type Command, GROUP_HEADINGS, HIDDEN_HEADING, listed } from "../command.ts";
-import { actionUsage, asksHelp, detailHelpText, type HelpGroup, OTHER_NAMES, type Paint, shortHelpText, unknownCommandText } from "../help.ts";
-import type { Runtime } from "../runtime.ts";
+import { actionUsage, asksHelp, type Command, detailHelpText, GROUP_HEADINGS, type HelpGroup, HIDDEN_HEADING, listed, OTHER_NAMES, type Paint, type Runtime, shortHelpText, unknownCommandText } from "../program/index.ts";
 
 /** The commands the help reads: every one, in the order the help lists them. */
 export interface CommandList {

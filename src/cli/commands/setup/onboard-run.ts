@@ -34,7 +34,7 @@ import {
   workingRepos,
 } from "../../../engine/index.ts";
 import type { HostAdapter } from "../../../adapters/index.ts";
-import type { Ask } from "../../terminal.ts";
+import type { Ask } from "../../program/index.ts";
 import { hostName, noReviewModeLine, notInitialised, reviewModeMissing } from "./lines.ts";
 import { type Answered, DEFAULT_PROGRAM_NAME, FALLBACK_BASE_BRANCH, repoModeFlag, SetupError, validatedFlags } from "./options.ts";
 import { walkQuestions } from "./questions.ts";

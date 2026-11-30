@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { PassThrough } from "node:stream";
 import { walkQuestions } from "../../../src/cli/commands/setup/questions.ts";
-import { type Ask, TerminalPrompt } from "../../../src/cli/terminal.ts";
+import { type Ask, TerminalPrompt } from "../../../src/cli/program/terminal.ts";
 import { NO, type Question, type QuestionOption, YES } from "../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).

@@ -2,8 +2,7 @@
 // project's record.
 import { chooseReviewMode, HandlerError, indexProject, notReadSummary, openProjectStore, projectSubagentRoles, readSettings, type Repo, repoDirOf, type RepoPolicy, type ReviewModeChooser, runningName, SETTING_NAMES, settingLines, type Settings, type SettingValues, writeRepos, writeSetting } from "../../../engine/index.ts";
 import type { HostAdapter } from "../../../adapters/index.ts";
-import { HUMAN } from "../../command.ts";
-import { Paint } from "../../help.ts";
+import { HUMAN, Paint } from "../../program/index.ts";
 import { type SetupFlags, SetupError, type SetupOptions } from "./options.ts";
 
 export const NO_SETTINGS: Settings = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_links: null, repos: null, issue_sync: null, role_models: null };

@@ -3,13 +3,12 @@
   "forbidden": [
     {
       "name": "no-circular",
-      "comment": "No import cycles in src/, dynamic imports included: imports point one way. Named exceptions, cycles not yet broken, each its own later task: (1) tools/handlers: truest.ts <-> tasks.ts, truest.ts <-> reviews.ts, features.ts <-> pull-request-state.ts, and features.ts -> pull-request-state.ts -> reviews.ts -> truest.ts -> features.ts; and (2) cli: builds.ts <-> updater.ts.",
+      "comment": "No import cycles in src/, dynamic imports included: imports point one way. Named exception, a cycle not yet broken, its own later task: tools/handlers: truest.ts <-> tasks.ts, truest.ts <-> reviews.ts, features.ts <-> pull-request-state.ts, and features.ts -> pull-request-state.ts -> reviews.ts -> truest.ts -> features.ts.",
       "severity": "error",
       "from": {
         "path": "^src/",
         "pathNot": [
-          "^src/engine/tools/handlers/(truest|tasks|reviews|features|pull-request-state)\\.ts$",
-          "^src/cli/(builds|updater)\\.ts$"
+          "^src/engine/tools/handlers/(truest|tasks|reviews|features|pull-request-state)\\.ts$"
         ]
       },
       "to": {
@@ -63,6 +62,105 @@
           "^src/$1/",
           "^src/[^/]+/index\\.ts$"
         ]
+      }
+    },
+    {
+      "name": "cli-folder-through-its-door",
+      "comment": "One door: a file in one cli folder imports another cli folder only through that folder's index.ts.",
+      "severity": "error",
+      "from": {
+        "path": "^src/cli/([^/]+)/"
+      },
+      "to": {
+        "path": "^src/cli/[^/]+/",
+        "pathNot": [
+          "^src/cli/$1/",
+          "^src/cli/[^/]+/index\\.ts$"
+        ]
+      }
+    },
+    {
+      "name": "cli-entry-through-the-doors",
+      "comment": "One door: the cli's entry, src/cli/index.ts, imports a cli folder only through that folder's index.ts.",
+      "severity": "error",
+      "from": {
+        "path": "^src/cli/index\\.ts$"
+      },
+      "to": {
+        "path": "^src/cli/[^/]+/",
+        "pathNot": "^src/cli/[^/]+/index\\.ts$"
+      }
+    },
+    {
+      "name": "cli-commands-subfolder-through-its-door",
+      "comment": "One door: a file outside a commands subfolder, such as commands/doctor/ or commands/setup/, imports it only through its index.ts.",
+      "severity": "error",
+      "from": {
+        "path": "^src/cli/",
+        "pathNot": "^src/cli/commands/[^/]+/"
+      },
+      "to": {
+        "path": "^src/cli/commands/[^/]+/",
+        "pathNot": "^src/cli/commands/[^/]+/index\\.ts$"
+      }
+    },
+    {
+      "name": "cli-commands-subfolders-through-their-doors",
+      "comment": "One door: a file in one commands subfolder imports another commands subfolder only through that subfolder's index.ts.",
+      "severity": "error",
+      "from": {
+        "path": "^src/cli/commands/([^/]+)/"
+      },
+      "to": {
+        "path": "^src/cli/commands/[^/]+/",
+        "pathNot": [
+          "^src/cli/commands/$1/",
+          "^src/cli/commands/[^/]+/index\\.ts$"
+        ]
+      }
+    },
+    {
+      "name": "cli-one-way-dispatch",
+      "comment": "One way: dispatch -> commands -> program -> updates. dispatch imports nothing above it: not the cli's entry, src/cli/index.ts.",
+      "severity": "error",
+      "from": {
+        "path": "^src/cli/dispatch/"
+      },
+      "to": {
+        "path": "^src/cli/index\\.ts$"
+      }
+    },
+    {
+      "name": "cli-one-way-commands",
+      "comment": "One way: dispatch -> commands -> program -> updates. commands imports no folder above it, nor the cli's entry.",
+      "severity": "error",
+      "from": {
+        "path": "^src/cli/commands/"
+      },
+      "to": {
+        "path": "^src/cli/(index\\.ts$|dispatch/)"
+      }
+    },
+    {
+      "name": "cli-one-way-program",
+      "comment": "One way: dispatch -> commands -> program -> updates. program imports no folder above it, nor the cli's entry.",
+      "severity": "error",
+      "from": {
+        "path": "^src/cli/program/"
+      },
+      "to": {
+        "path": "^src/cli/(index\\.ts$|(dispatch|commands)/)"
+      }
+    },
+    {
+      "name": "cli-one-way-updates",
+      "comment": "One way: dispatch -> commands -> program -> updates. updates imports no folder above it, nor the cli's entry.",
+      "severity": "error",
+      "from": {
+        "path": "^src/cli/updates/"
+      },
+      "to": {
+        "path": "^src/cli/(index\\.ts$|(dispatch|commands|program)/)"
       }
     },
     {

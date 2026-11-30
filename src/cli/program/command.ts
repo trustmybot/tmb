@@ -1,6 +1,6 @@
 // What every command of the command line is: a name, its help, its argument parsing and its run.
 // The command table lists them; the entry and the help both read that table.
-import type { Actor } from "../engine/index.ts";
+import type { Actor } from "../../engine/index.ts";
 import { asksHelp } from "./help.ts";
 
 /** The short help's groups, most used first. */

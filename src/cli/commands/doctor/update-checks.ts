@@ -1,0 +1,193 @@
+// The machine's checks of updating: the old builds kept on disk, a downloaded update not yet
+// applied, session entries of ended processes, and files an update left half-way
+// (trustmybot/tmb#160). Each reads only; a fix runs only after the Human's yes.
+import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
+import path from "node:path";
+import { formatBytes, keptBuilds, sessionEntries } from "../../updates/index.ts";
+import { finding, readdirSafe } from "./program-checks.ts";
+import type { DoctorEnv, Finding } from "./types.ts";
+
+function readJson<T>(file: string): T | null {
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as T;
+  } catch {
+    return null;
+  }
+}
+
+function sessionsNamed(projects: string[]): string {
+  const unique = [...new Set(projects)];
+  return unique.length === 1 ? `a session in ${unique[0]}` : `${projects.length} sessions, in ${unique.join(", ")}`;
+}
+
+export function oldBuildChecks(env: DoctorEnv): Finding[] {
+  const builds = keptBuilds(env.stateDir, env.isRunning).filter((build) => build.version !== env.version);
+  if (builds.length === 0) return [finding("old builds", { status: "ok", summary: "no old build is kept on disk" })];
+  return builds.map((build) => {
+    const size = formatBytes(build.bytes);
+    if (build.usedBy.length > 0) {
+      return finding("old builds", { status: "ok", summary: `${env.program.name} ${build.version} (${size}) is kept: ${sessionsNamed(build.usedBy.map((entry) => entry.project))} still uses it` });
+    }
+    return finding("old builds", {
+      status: "warn",
+      summary: `${env.program.name} ${build.version} (${size}) is kept on disk and no session uses it`,
+      fix: {
+        say: `delete it with \`${env.program.name} doctor --fix\``,
+        ask: `Delete the old build ${env.program.name} ${build.version} (${size}) at ${build.dir}?`,
+        apply: () => {
+          // Asked again at the moment of deleting: a session may have started on it since.
+          const now = keptBuilds(env.stateDir, env.isRunning).find((kept) => kept.version === build.version);
+          if (now && now.usedBy.length > 0) return `Kept ${build.version}: ${sessionsNamed(now.usedBy.map((entry) => entry.project))} started on it meanwhile.`;
+          rmSync(build.dir, { recursive: true, force: true });
+          return `Deleted the old build ${build.version} (${size}).`;
+        },
+      },
+    });
+  });
+}
+
+type Staged = { version?: unknown; from?: unknown; file?: unknown };
+type LastCheck = { at?: unknown; outcome?: unknown; error?: unknown };
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A build's number on its channel: the N of 0.1.0-dev.N, with the version before it. */
+function buildNumber(version: string): { line: string; n: number } | null {
+  const found = /^(.*-[0-9A-Za-z]+)\.(\d+)$/.exec(version);
+  return found === null ? null : { line: found[1]!, n: Number(found[2]) };
+}
+
+/**
+ * How far the installed build is behind the newer one, in builds when both are numbered on one
+ * line, and in days between the two files' arrival (trustmybot/tmb#257); null when neither is known.
+ */
+export function howFarBehind(installed: string, newer: string, installedFile: string, newerFile: string): string | null {
+  const parts: string[] = [];
+  const from = buildNumber(installed);
+  const to = buildNumber(newer);
+  if (from !== null && to !== null && from.line === to.line && to.n > from.n) parts.push(`${to.n - from.n} build${to.n - from.n === 1 ? "" : "s"}`);
+  try {
+    const days = Math.floor((statSync(newerFile).mtimeMs - statSync(installedFile).mtimeMs) / DAY_MS);
+    if (days >= 1) parts.push(`${days} day${days === 1 ? "" : "s"}`);
+  } catch {
+    // A file that cannot be read gives no days.
+  }
+  return parts.length === 0 ? null : `${parts.join(" and ")} behind`;
+}
+
+export function updateCheck(env: DoctorEnv): Finding[] {
+  const name = env.program.name;
+  if (env.installed === null || env.program.channel === null) {
+    return [finding("update", { status: "ok", summary: env.installed === null ? "runs from source and does not update itself" : `${name} is pinned to ${env.version} and never updates itself` })];
+  }
+  const findings: Finding[] = [];
+  const staged = readJson<Staged>(path.join(env.stateDir, "staged.json"));
+  const file = typeof staged?.file === "string" ? staged.file : null;
+  if (staged && typeof staged.version === "string" && file !== null && existsSync(file) && staged.version !== env.version) {
+    if (staged.from !== env.version) {
+      findings.push(finding("update", {
+        status: "warn",
+        summary: `${name} ${staged.version} is downloaded, but ${typeof staged.from === "string" ? staged.from : "another version"} downloaded it, so it never applies to ${env.version}`,
+        fix: { say: `\`${name} update\` looks again and keeps the right one` },
+      }));
+    } else {
+      const others = sessionEntries(env.stateDir).filter((entry) => entry.pid !== process.pid && env.isRunning(entry.pid));
+      const why = others.length > 0 ? `${sessionsNamed(others.map((entry) => entry.project))} is running` : "no session has ended since it was downloaded";
+      const behind = howFarBehind(env.version, staged.version, env.installed, file);
+      findings.push(finding("update", {
+        status: "warn",
+        summary: `${name} ${staged.version} is downloaded and not applied yet${behind === null ? "" : `; the installed ${env.version} is ${behind}`}: ${why}`,
+        ...(others.length > 0 ? { details: others.map((entry) => `held by process ${entry.pid}, in ${entry.project}${entry.startedAt ? `, started ${entry.startedAt}` : ""}`) } : {}),
+        fix: { say: `\`${name} update\`` },
+      }));
+    }
+  }
+  const last = readJson<LastCheck>(path.join(env.stateDir, "last-check.json"));
+  if (last?.outcome === "failed") {
+    findings.push(finding("update", {
+      status: "warn",
+      summary: `the last look for an update${typeof last.at === "string" ? `, at ${last.at},` : ""} failed: ${typeof last.error === "string" ? last.error : "no reason kept"}`,
+      fix: { say: `\`${name} update\` looks again now` },
+    }));
+  }
+  if (findings.length === 0) findings.push(finding("update", { status: "ok", summary: "no downloaded update is waiting" }));
+  return findings;
+}
+
+export function staleSessionsCheck(env: DoctorEnv): Finding {
+  const stale = sessionEntries(env.stateDir).filter((entry) => !env.isRunning(entry.pid));
+  if (stale.length === 0) return finding("session entries", { status: "ok", summary: "every session entry names a running process" });
+  return finding("session entries", {
+    status: "warn",
+    summary: `${stale.length} session entr${stale.length === 1 ? "y names a process" : "ies name processes"} that ended`,
+    details: stale.map((entry) => `process ${entry.pid}, in ${entry.project}${entry.startedAt ? `, started ${entry.startedAt}` : ""}`),
+    fix: {
+      say: `remove them with \`${env.program.name} doctor --fix\``,
+      ask: `Remove ${stale.length} session entr${stale.length === 1 ? "y" : "ies"} of ended processes?`,
+      apply: () => {
+        const gone = stale.filter((entry) => !env.isRunning(entry.pid));
+        for (const entry of gone) rmSync(entry.file, { force: true });
+        return `Removed ${gone.length} session entr${gone.length === 1 ? "y" : "ies"}.`;
+      },
+    },
+  });
+}
+
+/** Files an update that stopped half-way left: copies of ended swaps, a lock of an ended process, cut-short downloads and writes. */
+export function updateLeftovers(env: DoctorEnv): string[] {
+  const left: string[] = [];
+  const pidOf = (text: string) => (/^\d+$/.test(text) ? Number(text) : NaN);
+  if (env.installed !== null) {
+    const dir = path.dirname(env.installed);
+    const base = path.basename(env.installed);
+    if (existsSync(`${env.installed}.old`)) left.push(`${env.installed}.old`);
+    for (const entry of readdirSafe(dir)) {
+      if (!entry.startsWith(`${base}.`) || !entry.endsWith(".new")) continue;
+      const pid = pidOf(entry.slice(base.length + 1, -4));
+      if (Number.isInteger(pid) && !env.isRunning(pid)) left.push(path.join(dir, entry));
+    }
+  }
+  const lock = path.join(env.stateDir, "update.lock");
+  if (existsSync(lock)) {
+    let holder = NaN;
+    try {
+      holder = pidOf(readFileSync(lock, "utf8").trim());
+    } catch {
+      // Unreadable: treated as left over.
+    }
+    if (!Number.isInteger(holder) || !env.isRunning(holder)) left.push(lock);
+  }
+  for (const dir of [env.stateDir, path.join(env.stateDir, "sessions"), path.join(env.stateDir, "projects"), path.join(env.stateDir, "staged")]) {
+    for (const entry of readdirSafe(dir)) {
+      const tmp = /\.(\d+)\.tmp$/.exec(entry);
+      if (entry.endsWith(".part") || (tmp && !env.isRunning(Number(tmp[1])))) left.push(path.join(dir, entry));
+    }
+  }
+  return left;
+}
+
+export function leftoversCheck(env: DoctorEnv): Finding {
+  const left = updateLeftovers(env);
+  if (left.length === 0) return finding("update leftovers", { status: "ok", summary: "no update stopped half-way" });
+  return finding("update leftovers", {
+    status: "warn",
+    summary: `an update stopped half-way and left ${left.length} file${left.length === 1 ? "" : "s"}`,
+    details: left,
+    fix: {
+      say: `remove them with \`${env.program.name} doctor --fix\``,
+      ask: `Remove ${left.length} file${left.length === 1 ? "" : "s"} an update left?`,
+      apply: () => {
+        const problems: string[] = [];
+        for (const file of left) {
+          try {
+            rmSync(file, { force: true });
+          } catch (error) {
+            // A Windows program still running cannot be removed: a later start does it.
+            problems.push(`${file}: ${error instanceof Error ? error.message : String(error)}`);
+          }
+        }
+        return problems.length === 0 ? `Removed ${left.length} file${left.length === 1 ? "" : "s"}.` : `Removed ${left.length - problems.length}; kept ${problems.join("; ")}.`;
+      },
+    },
+  });
+}

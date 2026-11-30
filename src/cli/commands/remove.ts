@@ -1,35 +1,12 @@
 // `tmb remove <project-name>`: undo what init added, for one host or for every host and the push gate.
 // `tmb purge <project-name>`: what `tmb remove` does for every host, then delete the project's record for good.
 // Both run inside the project and name its home folder, so neither acts on a project by mistake.
-import { existsSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { adapterById, HOST_ADAPTERS } from "../../adapters/index.ts";
-import { PROJECT_DIR_NAME, projectDbPath, projectRootOf, removePushGates } from "../../engine/index.ts";
-import { listed, ParsedCommand, UsageError } from "../command.ts";
-import type { Runtime } from "../runtime.ts";
-
-/** True for a folder's bare name, as `backend`: not `.`, `..` or a path. */
-export function isFolderName(given: string): boolean {
-  return given !== "" && given !== "." && given !== ".." && !/[\\/]/.test(given);
-}
-
-/** The project `cwd` is in, or null outside any: the nearest folder at or above it holding a record. */
-function projectAt(cwd: string): string | null {
-  const root = projectRootOf(cwd);
-  return existsSync(projectDbPath(root)) ? root : null;
-}
-
-/**
- * The home folder of the project `cwd` is in, when `name` is that folder's name; remove and purge
- * name it, so neither acts on a project the Human did not mean.
- */
-export function projectHome(cwd: string, name: string): { ok: true; dir: string } | { ok: false; reason: string } {
-  const home = projectAt(cwd);
-  if (home === null) return { ok: false, reason: `${path.resolve(cwd)} is in no tmb project: no record (${PROJECT_DIR_NAME}/) is in it or a folder above it. Run it inside the project.` };
-  if (path.basename(home) !== name) return { ok: false, reason: `the project here is ${home}, whose home folder is named ${path.basename(home)}, not ${name}; nothing was done.` };
-  return { ok: true, dir: home };
-}
+import { PROJECT_DIR_NAME, removePushGates } from "../../engine/index.ts";
+import { isFolderName, listed, ParsedCommand, projectAt, projectHome, type Runtime, UsageError } from "../program/index.ts";
 
 /** The project folder's name as parsed: exactly one bare name, else a usage error naming the project found. */
 function folderName(command: string, cwd: string, positionals: readonly string[]): string {

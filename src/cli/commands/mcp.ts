@@ -6,10 +6,8 @@ import { parseArgs } from "node:util";
 import { HOST_ADAPTERS } from "../../adapters/index.ts";
 import { remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
 import { openProjectStore, projectRootOf, recordProgramMove, runningProgram, serveTools, type SubagentRole } from "../../engine/index.ts";
-import { HIDDEN, HUMAN, ParsedCommand } from "../command.ts";
-import type { Runtime } from "../runtime.ts";
-import { runFront } from "../tool-front.ts";
-import { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, type Updater } from "../updater.ts";
+import { HIDDEN, HUMAN, ParsedCommand, type Runtime } from "../program/index.ts";
+import { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, runFront, type Updater } from "../updates/index.ts";
 
 /** Set by a front for the engine it starts in place of an older build's: the version it moved from. */
 const MOVED_FROM_VARIABLE = "TMB_MOVED_FROM";

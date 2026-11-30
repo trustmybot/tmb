@@ -3,9 +3,7 @@ import { parseArgs } from "node:util";
 import { DEFAULT_PORT, startDashboard } from "../../dashboard/index.ts";
 import { projectRootOf } from "../../engine/index.ts";
 import { remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
-import { noArguments } from "../arguments.ts";
-import { listed, ParsedCommand } from "../command.ts";
-import type { Runtime } from "../runtime.ts";
+import { listed, noArguments, ParsedCommand, type Runtime } from "../program/index.ts";
 
 /** The highest port a dashboard may serve on. */
 const MAX_PORT = 65535;

@@ -1,0 +1,151 @@
+// The checks of the work the record holds: the settings, unfinished work, closed tasks'
+// checkouts, the code graph and the remote's sync (trustmybot/tmb#160). Each reads only; a fix
+// runs only after the Human's yes.
+import { Database } from "bun:sqlite";
+import { existsSync } from "node:fs";
+import { BASE_LAYER, baseCommit, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, githubRepoOf, graphDbPath, issueSyncOn, keptCheckouts, MINIFIED, removeTaskCheckout, repoDirOf, reviewModeOf, type Settings, type Store, type Task, tasksToCleanUp, unnamedRepos, workingRepos } from "../../../engine/index.ts";
+import { finding } from "./record-check.ts";
+import type { DoctorEnv, Finding } from "./types.ts";
+import { unnamedFix, unnamedSummary } from "./wiring-checks.ts";
+
+const SETTING_LABELS: Record<string, string> = { base_branch: "base branch", checks: "checks", review_mode: "review mode" };
+
+/** In a workspace whose repos follow different review modes, each repo's (trustmybot/tmb#216); else nothing. */
+function repoModes(settings: Settings): string {
+  if (settings.repos === null) return "";
+  const working = workingRepos(settings.repos);
+  const modes = working.map((repo) => `${repo} ${reviewModeOf(settings, repo)}`);
+  return new Set(working.map((repo) => reviewModeOf(settings, repo))).size > 1 ? `; review mode per repo: ${modes.join(", ")}` : "";
+}
+
+export function settingsCheck(env: DoctorEnv, projectDir: string, settings: Settings): Finding[] {
+  const empty = emptySettings(settings);
+  const onboard = { say: `\`${env.program.name} onboard\`` };
+  const findings: Finding[] = [];
+  const unnamed = unnamedRepos(projectDir, settings.repos);
+  if (unnamed.length > 0) findings.push(finding("settings", { status: "warn", summary: unnamedSummary("the repos are not set", unnamed), details: unnamed, fix: unnamedFix(env) }));
+  const others = empty.filter((name) => name !== "review_mode");
+  if (others.length > 0) findings.push(finding("settings", { status: "warn", summary: `not set yet: ${others.map((name) => SETTING_LABELS[name] ?? name).join(", ")}`, fix: onboard }));
+  if (empty.includes("review_mode")) findings.push(finding("settings", { status: "warn", summary: "the review mode is not chosen, so no task starts", fix: onboard }));
+  if (findings.length === 0) findings.push(finding("settings", { status: "ok", summary: `every setting is set, the review mode included${repoModes(settings)}` }));
+  return findings;
+}
+
+/**
+ * Runs and check runs with a start and no end, and open code tasks no run is on: what may be
+ * stuck. A docs task has no run, as the planner writes it itself (trustmybot/tmb#460).
+ */
+export function unfinishedWork(store: Store): string[] {
+  const withRuns = store.tasksWithRuns();
+  const lines = [
+    ...store.unendedRuns().map((run) => `run ${run.id} (${run.role}${run.taskId === null ? "" : `, task ${run.taskId}`}) started ${run.startedAt} and has no end`),
+    ...store.unendedCheckRuns().map((check) => `check run ${check.id} (task ${check.taskId}) started ${check.startedAt} and has no end`),
+    ...store
+      .listTasks("open")
+      .filter((task) => task.kind !== "docs" && !withRuns.has(task.id))
+      .map((task) => `task ${task.id} "${task.title}" is open and no agent run is on it`),
+  ];
+  return lines;
+}
+
+export function unfinishedCheck(store: Store): Finding {
+  const lines = unfinishedWork(store);
+  if (lines.length === 0) return finding("unfinished work", { status: "ok", summary: "every run has an end, and every open code task has a run" });
+  return finding("unfinished work", {
+    status: "warn",
+    summary: `${lines.length} run${lines.length === 1 ? " or task has" : "s or tasks have"} a start and no end: still running, or stuck`,
+    details: lines,
+    fix: { say: "shown only: the planner decides whether to leave, resume or drop each" },
+  });
+}
+
+export function checkoutChecks(env: DoctorEnv, projectDir: string, store: Store): Finding[] {
+  const byRepo = new Map<string | null, Task[]>();
+  // A migrated task's branch and worktree, and those in a repo tmb does no work in, are not tmb's to remove.
+  for (const task of tasksToCleanUp(store, [...store.listTasks("closed"), ...store.listTasks("dropped")])) byRepo.set(task.repo, [...(byRepo.get(task.repo) ?? []), task]);
+  const findings: Finding[] = [];
+  for (const [repo, tasks] of byRepo) {
+    const repoDir = repoDirOf(projectDir, repo);
+    for (const kept of keptCheckouts(repoDir, tasks)) {
+      const what = [kept.listed ? `the worktree ${kept.worktree}` : null, kept.branch === null ? null : `the branch ${kept.branch}`].filter((part) => part !== null).join(" and ");
+      findings.push(finding("closed tasks", {
+        status: "warn",
+        summary: `task ${kept.task.id} is ${kept.task.state} and ${what} ${kept.listed && kept.branch !== null ? "are" : "is"} still on disk`,
+        fix: {
+          say: `remove ${kept.listed && kept.branch !== null ? "them" : "it"} with \`${env.program.name} doctor --fix\`; tmb keeps a worktree with work nobody committed`,
+          ask: `Remove ${what} of ${kept.task.state} task ${kept.task.id}?`,
+          apply: () => {
+            const cleanup = removeTaskCheckout(repoDir, kept.worktree, kept.branch);
+            const done = cleanup.problems.length === 0 ? `Removed ${what}.` : `Kept: ${cleanup.problems.join("; ")}.`;
+            return [done, ...cleanup.dropped].join(" ");
+          },
+        },
+      }));
+    }
+  }
+  if (findings.length === 0) findings.push(finding("closed tasks", { status: "ok", summary: "no closed or dropped task left a worktree or a branch on disk" }));
+  return findings;
+}
+
+export function graphChecks(env: DoctorEnv, projectDir: string, settings: Settings): Finding[] {
+  // `tmb index` cannot build a graph of a folder that is no repo: init run again names its repos and builds theirs.
+  const unnamed = unnamedRepos(projectDir, settings.repos);
+  if (unnamed.length > 0) return [finding("code graph", { status: "warn", summary: unnamedSummary("no code graph can be built here", unnamed), details: unnamed, fix: unnamedFix(env) })];
+  const index = { say: `\`${env.program.name} index\`` };
+  const repos: { name: string | null; dir: string; base: string | null }[] =
+    settings.repos === null
+      ? [{ name: null, dir: projectDir, base: settings.base_branch ?? detectBaseBranch(projectDir) }]
+      : workingRepos(settings.repos).map((name) => ({ name, dir: repoDirOf(projectDir, name), base: settings.repos![name]!.base_branch ?? null }));
+  return repos.map(({ name, dir, base }) => {
+    const label = name === null ? "the code graph" : `the code graph of ${name}`;
+    if (base === null) return finding("code graph", { status: "ok", summary: `${label}: no base branch to build from` });
+    const file = graphDbPath(projectDir, name);
+    if (!existsSync(file)) return finding("code graph", { status: "warn", summary: `${label} is not indexed yet`, fix: index });
+    const db = new Database(file, { readonly: true });
+    try {
+      const layer = db.query("SELECT commit_sha, extractor, files FROM layers WHERE layer = ?").get(BASE_LAYER) as { commit_sha: string; extractor: number; files: number } | null;
+      if (layer === null) return finding("code graph", { status: "warn", summary: `${label} is not indexed yet`, fix: index });
+      const head = baseCommit(dir, base);
+      const unparsed = (db.query("SELECT path FROM files WHERE layer = ? AND parse_error IS NOT NULL AND parse_error != ? ORDER BY path").all(BASE_LAYER, MINIFIED) as { path: string }[]).map((row) => row.path);
+      const problems: string[] = [];
+      if (head !== null && head !== layer.commit_sha) problems.push(`behind ${base}: indexed at ${layer.commit_sha.slice(0, 12)}, ${base} is at ${head.slice(0, 12)}`);
+      if (layer.extractor < EXTRACTOR_VERSION) problems.push("built by an older indexer");
+      if (unparsed.length > 0) problems.push(`${unparsed.length} file${unparsed.length === 1 ? "" : "s"} not parsed`);
+      if (problems.length === 0) return finding("code graph", { status: "ok", summary: `${label} is current with ${base}: ${layer.files} files` });
+      return finding("code graph", { status: "warn", summary: `${label}: ${problems.join("; ")}`, details: unparsed.slice(0, 20), fix: index });
+    } finally {
+      db.close();
+    }
+  });
+}
+
+/** How a failed poll of the remote is fixed, by the reason it kept; most need nothing but time. */
+function syncFix(error: string): Finding["fix"] {
+  if (error.startsWith("no_client")) return { say: "install GitHub's CLI from https://cli.github.com, then `gh auth login`" };
+  if (error.startsWith("no_sign_in")) return { say: "`gh auth login`" };
+  return { say: "shown only: the next session start, or the planner's next read of the issues, tries again" };
+}
+
+/**
+ * Whether each repo's remote is brought into the record (trustmybot/tmb#70). A poll that cannot
+ * run is never an error: the record is used as it is, and this says why.
+ */
+export function remoteSyncCheck(env: DoctorEnv, projectDir: string, store: Store, settings: Settings): Finding[] {
+  if (!issueSyncOn(settings)) return [finding("remote sync", { status: "ok", summary: "issue sync is off: the remote's changes are not brought in" })];
+  const repos = settings.repos === null ? [{ label: "the project", dir: projectDir }] : workingRepos(settings.repos).map((name) => ({ label: name, dir: repoDirOf(projectDir, name) }));
+  const now = env.now().toISOString();
+  return repos.map(({ label, dir }) => {
+    const repo = githubRepoOf(dir);
+    if (repo === null) return finding("remote sync", { status: "ok", summary: `${label}: origin names no GitHub repository, so the record is all there is` });
+    const remote = `${repo.host}/${repo.owner}/${repo.name}`;
+    const rows = store.mirror.syncRows(remote);
+    const error = rows.find((row) => row.lastError !== null)?.lastError ?? null;
+    const synced = rows.map((row) => row.syncedAt).filter((at): at is string => at !== null).sort().at(-1) ?? null;
+    const wait = rows.map((row) => row.waitUntil).filter((at): at is string => at !== null && at > now).sort().at(-1) ?? null;
+    const last = synced === null ? "never synced" : `last synced ${synced}`;
+    if (error !== null) return finding("remote sync", { status: "warn", summary: `${label}: the last read of ${remote} did not run (${error}); the record is used as it is, ${last}`, fix: syncFix(error) });
+    if (wait !== null) return finding("remote sync", { status: "ok", summary: `${label}: ${remote} asked tmb to wait until ${wait}; ${last}` });
+    if (synced === null) return finding("remote sync", { status: "ok", summary: `${label}: ${remote} is not synced yet; the next session start brings it in` });
+    return finding("remote sync", { status: "ok", summary: `${label}: ${remote} ${last}` });
+  });
+}

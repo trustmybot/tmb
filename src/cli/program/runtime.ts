@@ -2,17 +2,14 @@
 // the program it is. The entry makes one and hands it to each command; no command reads the
 // process itself.
 import { spawnSync } from "node:child_process";
-import { HOST_ADAPTERS, type HookRun, type HostAdapter } from "../adapters/index.ts";
-import { type FeedbackEnv, feedbackEnv, GH_FEEDBACK_GITHUB, type Program, runningProgram, version, versionLine } from "../engine/index.ts";
+import { HOST_ADAPTERS, type HookRun, type HostAdapter } from "../../adapters/index.ts";
+import { type FeedbackEnv, feedbackEnv, GH_FEEDBACK_GITHUB, type Program, runningProgram, version, versionLine } from "../../engine/index.ts";
 import type { Output } from "./command.ts";
-import { isProcessRunning } from "./builds.ts";
-import type { DoctorEnv } from "./commands/doctor/types.ts";
-import { refreshProject } from "./refresh.ts";
+import { ancestorsOf, HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, isCompiledEntry, isProcessRunning, refreshProject, Updater, type UpdaterOptions, updaterOptions } from "../updates/index.ts";
+import type { DoctorEnv } from "./doctor-env.ts";
 import { mergedPullsByGh } from "./github.ts";
 import { colourOn, Paint } from "./help.ts";
-import { ancestorsOf } from "./process-tree.ts";
 import { TerminalPrompt } from "./terminal.ts";
-import { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, isCompiledEntry, Updater, type UpdaterOptions, updaterOptions } from "./updater.ts";
 
 /**
  * Whoever starts a run sets this to `1` when no one can answer in it. Only this door reads it;

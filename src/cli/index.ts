@@ -1,9 +1,8 @@
 #!/usr/bin/env bun
 // tmb's entry: builds the running tmb from this process, and runs the call by the command table.
 import { keepLastError } from "../engine/index.ts";
-import { CommandLine } from "./command-line.ts";
-import { CommandTable } from "./registry.ts";
-import { type ProcessPorts, Runtime } from "./runtime.ts";
+import { CommandLine, CommandTable } from "./dispatch/index.ts";
+import { type ProcessPorts, Runtime } from "./program/index.ts";
 
 /** The command a failure came from, for a report: its name and, when it is a plain word, its action; never its values. */
 function failedCommand(argv: readonly string[]): string {

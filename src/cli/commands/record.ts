@@ -2,7 +2,7 @@
 // operation, the same an agent's tool call runs, and runs it as the Human.
 import { type Actor, HandlerError, type OperationName, OPERATIONS, openProjectStore, projectRootOf, runningName, type Store } from "../../engine/index.ts";
 import { remoteIssueWriter } from "../../syncer/index.ts";
-import { HUMAN, ParsedCommand, type Output } from "../command.ts";
+import { HUMAN, type Output, ParsedCommand } from "../program/index.ts";
 
 /** A parsed record call: the operation, its input, and how its result is printed. */
 export type RecordRequest = {

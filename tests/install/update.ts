@@ -8,7 +8,9 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { programName } from "../../src/engine/platform/program.ts";
-import { CHANNELS, type Channel, Updater, updaterOptions } from "../../src/cli/updater.ts";
+import { CHANNELS, type Channel } from "../../src/cli/updates/release-channel.ts";
+import { Updater } from "../../src/cli/updates/updater.ts";
+import { updaterOptions } from "../../src/cli/updates/updater-options.ts";
 import { buildTmb, cleanup, prepareInstall, updatesItself } from "./update-scenario.ts";
 
 /** A version on the channel older than any release on it. */

@@ -4,11 +4,8 @@
 // only when unattended mode is on for that run, and only where none is set: an agent can turn
 // unattended mode on for its own command, so it never changes a mode the Human chose
 // (trustmybot/tmb#223).
-import { HUMAN_YES, humanOnlyStep, humanYesQuestion, isHumanStep, mayTake, notConfirmedRefusal, noTerminalRefusal, openProjectStore, readSettings, reviewModeOf, unattendedChangeRefusal } from "../engine/index.ts";
-import { optionValue } from "./arguments.ts";
-import { HUMAN } from "./command.ts";
-import { isFolderName, projectHome } from "./commands/remove.ts";
-import type { Runtime } from "./runtime.ts";
+import { HUMAN_YES, humanOnlyStep, humanYesQuestion, isHumanStep, mayTake, notConfirmedRefusal, noTerminalRefusal, openProjectStore, readSettings, reviewModeOf, unattendedChangeRefusal } from "../../engine/index.ts";
+import { HUMAN, isFolderName, optionValue, projectHome, type Runtime } from "../program/index.ts";
 
 /** The one Human-only step an unattended run may take with no terminal. */
 const UNATTENDED_STEP = "tmb onboard --review-mode";
