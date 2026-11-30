@@ -293,6 +293,60 @@
       }
     },
     {
+      "name": "tools-handlers-through-its-door",
+      "comment": "One door: a file outside tools/handlers/ imports it only through handlers/index.ts. Files inside handlers/ import their siblings directly. The files left out of from are pinned by their own engine-exception-* rules.",
+      "severity": "error",
+      "from": {
+        "path": "^src/",
+        "pathNot": [
+          "^src/engine/tools/handlers/",
+          "^src/engine/gates/decide\\.ts$",
+          "^src/engine/gates/push-gate\\.ts$",
+          "^src/engine/session/start\\.ts$",
+          "^src/engine/tools/server\\.ts$",
+          "^src/engine/index\\.ts$"
+        ]
+      },
+      "to": {
+        "path": "^src/engine/tools/handlers/",
+        "pathNot": "^src/engine/tools/handlers/index\\.ts$"
+      }
+    },
+    {
+      "name": "engine-exception-tools-server",
+      "comment": "Named exception to the tools/handlers door: tools/server.ts -> tools/handlers/common.ts. Why: the server takes the remote issue writer by its type (RemoteIssueWriter), which handlers/index.ts leaves out. Each pair gets its own later task; otherwise this file keeps the door rule.",
+      "severity": "error",
+      "from": {
+        "path": "^src/engine/tools/server\\.ts$"
+      },
+      "to": {
+        "path": "^src/engine/tools/handlers/",
+        "pathNot": [
+          "^src/engine/tools/handlers/index\\.ts$",
+          "^src/engine/tools/handlers/common\\.ts$"
+        ]
+      }
+    },
+    {
+      "name": "engine-exception-engine-entry-handlers",
+      "comment": "Named exception to the tools/handlers door: index.ts -> tools/handlers/common.ts; index.ts -> tools/handlers/fold-checkout-cleanup.ts; index.ts -> tools/handlers/marks.ts; index.ts -> tools/handlers/settings.ts; index.ts -> tools/handlers/pull-request-state.ts. Why: the engine's entry re-exports these handler names directly (endReadyLine, OperationContext and the remote issue types, keptCheckouts, removeTaskCheckout, tasksToCleanUp, MARK_CONTEXT, requiredMarkOn, requireMarkHowTo, emptySettings, PullRequestReader, refreshPullRequestStates); a later task gives the engine entry its own door rule. Otherwise this file keeps the door rule.",
+      "severity": "error",
+      "from": {
+        "path": "^src/engine/index\\.ts$"
+      },
+      "to": {
+        "path": "^src/engine/tools/handlers/",
+        "pathNot": [
+          "^src/engine/tools/handlers/index\\.ts$",
+          "^src/engine/tools/handlers/common\\.ts$",
+          "^src/engine/tools/handlers/fold-checkout-cleanup\\.ts$",
+          "^src/engine/tools/handlers/marks\\.ts$",
+          "^src/engine/tools/handlers/settings\\.ts$",
+          "^src/engine/tools/handlers/pull-request-state\\.ts$"
+        ]
+      }
+    },
+    {
       "name": "graph-languages-through-its-door",
       "comment": "One door: a file directly in graph/ imports graph/languages/ only through languages/index.ts. Files inside languages/ import their siblings directly.",
       "severity": "error",
