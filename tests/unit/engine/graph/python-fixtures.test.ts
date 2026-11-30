@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
 import { openGraphDb } from "../../../../src/engine/graph/database/db.ts";
-import { ADD_EQUAL, c3Merge, FIXTURE_NODE, isTestFile, moduleOf, Overlay } from "../../../../src/engine/graph/languages/python/fixtures.ts";
+import { ADD_EQUAL, c3Merge, classBindings, FIXTURE_NODE, isTestFile, moduleOf, Overlay } from "../../../../src/engine/graph/languages/python/fixtures.ts";
 import { loadPyright } from "../../../../src/engine/graph/languages/python/load.ts";
 import { machinePlaces, toolFolder } from "../../../../src/engine/graph/tooling/tool-copy.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
@@ -492,6 +492,77 @@ describe("the fixture module, with tmb's pinned pyright", () => {
     db.close();
   });
 
+  test("a class step takes the name from the first class of its order whose body binds it, as Python's attribute lookup: a subclass's def shadows a base's fixture", async () => {
+    const { db, rows } = await typeBased({
+      ...SHOP,
+      "shop/sub.py": lines("from shop.app import App", "", "", "class SubApp(App):", "    def route(self):", "        return 2"),
+      "tests/conftest.py": lines("import pytest", "from shop.app import App", "", "", "@pytest.fixture", "def app():", "    return App()"),
+      "tests/test_ov.py": lines(
+        "import pytest",
+        "from shop.sub import SubApp",
+        "",
+        "",
+        "class TestBase:",
+        "    @pytest.fixture",
+        "    def app(self):",
+        "        return SubApp()",
+        "",
+        "",
+        // (a) A fixture asking for its own name goes a level out, past the whole class: conftest.py's App.
+        "class TestMore(TestBase):",
+        "    @pytest.fixture",
+        "    def app(self, app):",
+        "        return app",
+        "",
+        "    def test_y(self, app):",
+        "        app.route()",
+        "",
+        "",
+        // (b) A plain method binds the name first, so TestBase's fixture is not registered for TestShadow.
+        "class TestShadow(TestBase):",
+        "    def app(self):",
+        "        return 1",
+        "",
+        "    def test_s(self, app):",
+        "        app.route()",
+        "",
+        "",
+        // Any other binding in the class body shadows the same way, and so does one in a base between.
+        "class TestAssigned(TestBase):",
+        "    app = None",
+        "",
+        "    def test_a(self, app):",
+        "        app.route()",
+        "",
+        "",
+        "class TestDeeper(TestShadow):",
+        "    def test_d(self, app):",
+        "        app.route()",
+        "",
+        "",
+        // A subclass that binds nothing of the name still gets the base's fixture.
+        "class TestPlainMore(TestBase):",
+        "    def test_p(self, app):",
+        "        app.route()",
+        "",
+        "",
+        // The name is bound by the decorator's `name=`, and the def's own name binds nothing pytest asks.
+        "class TestRenamed(TestShadow):",
+        "    @pytest.fixture(name='app')",
+        "    def make_app(self):",
+        "        return SubApp()",
+        "",
+        "    def test_r(self, app):",
+        "        app.route()",
+      ),
+    });
+    for (const src of ["TestMore.test_y", "TestShadow.test_s", "TestAssigned.test_a", "TestDeeper.test_d"]) {
+      expect(target(call(rows, `tests/test_ov.py:${src}`, "route"))).toBe("shop/app.py:App.route");
+    }
+    for (const src of ["TestPlainMore.test_p", "TestRenamed.test_r"]) expect(target(call(rows, `tests/test_ov.py:${src}`, "route"))).toBe("shop/sub.py:SubApp.route");
+    db.close();
+  });
+
   test("a name a module-level `pytestmark` parametrizes, alone or in a list, is no fixture for that module's tests", async () => {
     const conftest = lines("import pytest", "from shop.app import App", "", "", "@pytest.fixture", "def app():", "    return App()", "", "", "@pytest.fixture", "def other():", "    return App()");
     const body = ["", "", "def test_top(app, other):", "    app.route()", "    other.test_client()", "", "", "class TestIn:", "    def test_in(self, app):", "        app.route()"];
@@ -706,6 +777,43 @@ describe("the fixture module's parts", () => {
     // class X(A, B) and class Y(B, A): no order for class Z(X, Y).
     expect(c3Merge([["X", "A", "B"], ["Y", "B", "A"], ["X", "Y"]])).toBeNull();
     expect(c3Merge([[]])).toEqual([]);
+  });
+
+  test("a class body's bindings are Python's binding operations, the last by place, with nested scopes left out", () => {
+    const { exporting } = loadPyright(toolFolder(machinePlaces().stateDir, "pyright"));
+    const { Parser, ParseOptions } = exporting("Parser");
+    const { DiagnosticSink } = exporting("DiagnosticSink");
+    const text = lines(
+      "class C:",
+      "    import os, a.b, c.d as q",
+      "    from x import y, z as w",
+      "    v = vv = 1",
+      "    t, (u, *s) = r",
+      "    an: int = 3",
+      "    bare: int",
+      "    k += 1",
+      "    for i in r: pass",
+      "    with o as m: pass",
+      "    if 1:",
+      "        def g(self):",
+      "            inner = 1",
+      "    try: pass",
+      "    except E as e: pass",
+      "    (h := 2)",
+      "    gone = 1",
+      "    del gone",
+      "    [cc for cc in r]",
+      "    f = lambda lam: lam",
+      "    class N: pass",
+      "    def g(self): pass",
+    );
+    const cls = new Parser().parseSourceFile(text, new ParseOptions(), new DiagnosticSink()).parserOutput.parseTree.d.statements[0];
+    const bound = classBindings(cls);
+    expect([...bound.keys()].sort()).toEqual(["N", "a", "an", "e", "f", "g", "h", "i", "k", "m", "os", "q", "s", "t", "u", "v", "vv", "w", "y"].sort());
+    // The later def of `g` is its binding, as Python binds a name in a class body.
+    expect(bound.get("g")!.start).toBe(text.lastIndexOf("def g"));
+    expect(bound.get("N")!.nodeType).toBe(FIXTURE_NODE.Class);
+    expect(bound.get("h")!.nodeType).toBe(FIXTURE_NODE.AssignmentExpression);
   });
 
   test("the kinds of pyright's syntax tree the module reads are the ones it numbers", () => {
