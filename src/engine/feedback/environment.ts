@@ -1,0 +1,115 @@
+// The feedback program's environment: what it needs from the program that runs it, the real
+// GitHub calls through `gh`, the browser opener and the repo a report goes to.
+import { spawnSync } from "node:child_process";
+import { homedir, platform, release } from "node:os";
+import { type Channel, channelOf, type Program } from "../platform/index.ts";
+import { FEEDBACK_REPO, type FeedbackRepo, fetchBugForm } from "./form.ts";
+import { feedbackStatus, type FeedbackStatus } from "./setting.ts";
+
+/** The GitHub calls a report needs, through the user's own `gh`. */
+export type FeedbackGithub = {
+  /** Whether `gh` is installed and signed in to github.com. */
+  signedIn(): boolean;
+  /** Files the issue and returns its link; throws with GitHub's answer when it cannot. */
+  createIssue(repo: FeedbackRepo, title: string, body: string): string;
+};
+
+/** Everything the feedback program needs from the program that runs it; tests give their own. */
+export type FeedbackEnv = {
+  /** The program's machine-wide state folder, where the setting and the drafts are kept. */
+  stateDir: string;
+  program: Program;
+  version: string;
+  /** What `tmb --version` prints. */
+  versionLine: string;
+  /** The environment, for the two off switches. */
+  env: Record<string, string | undefined>;
+  /** The home folder, which a report names `~`. */
+  home: string;
+  /** Each host with its version, as `<host> 2.1.0`. */
+  hosts: () => string[];
+  /** The OS, its release and its architecture. */
+  os: () => string;
+  github: FeedbackGithub;
+  /** The bug form's text on the repo's default branch. */
+  fetchForm: () => Promise<string>;
+  /** Opens a link in the browser; false when there is none to open it in. */
+  openUrl: (url: string) => boolean;
+  repo: FeedbackRepo;
+  now: () => Date;
+};
+
+export function channelFor(env: Pick<FeedbackEnv, "program" | "version">): Channel {
+  return env.program.channel ?? channelOf(env.version);
+}
+
+export function statusOf(env: FeedbackEnv): FeedbackStatus {
+  return feedbackStatus(env.stateDir, channelFor(env), env.env);
+}
+
+const GH_TIMEOUT_MS = 30_000;
+
+/** The real GitHub calls, through `gh`, which holds the login. */
+export const GH_FEEDBACK_GITHUB: FeedbackGithub = {
+  signedIn() {
+    const result = spawnSync("gh", ["auth", "status", "--hostname", "github.com"], {
+      encoding: "utf8",
+      timeout: GH_TIMEOUT_MS,
+      env: { ...process.env, GH_PROMPT_DISABLED: "1" },
+    });
+    return result.error === undefined && result.status === 0;
+  },
+  createIssue(repo, title, body) {
+    const result = spawnSync(
+      "gh",
+      ["api", "--hostname", "github.com", "--method", "POST", `repos/${repo.owner}/${repo.name}/issues`, "-f", `title=${title}`, "-f", `body=${body}`],
+      { encoding: "utf8", timeout: GH_TIMEOUT_MS, env: { ...process.env, GH_PROMPT_DISABLED: "1" } },
+    );
+    if (result.error) throw result.error;
+    if (result.status !== 0) throw new Error(`${result.stderr ?? ""} ${result.stdout ?? ""}`.replace(/\s+/g, " ").trim() || `gh exited ${result.status}`);
+    const url = (JSON.parse(result.stdout) as { html_url?: unknown }).html_url;
+    if (typeof url !== "string") throw new Error("GitHub's answer named no issue link");
+    return url;
+  },
+};
+
+/** Opens a link with the system's opener; false on a machine with no browser to open it in. */
+export function openInBrowser(url: string, os: string = process.platform, env: NodeJS.ProcessEnv = process.env): boolean {
+  const command =
+    os === "darwin"
+      ? ["open", url]
+      : os === "win32"
+        ? ["rundll32", "url.dll,FileProtocolHandler", url]
+        : env.DISPLAY || env.WAYLAND_DISPLAY
+          ? ["xdg-open", url]
+          : null;
+  if (command === null) return false;
+  const result = spawnSync(command[0]!, command.slice(1), { stdio: "ignore", timeout: 10_000 });
+  return result.error === undefined && result.status === 0;
+}
+
+/** A repo named in TMB_FEEDBACK_REPO as owner/name, to try the routes on a fork; the tmb repo otherwise. */
+export function feedbackRepoFrom(env: Record<string, string | undefined>): FeedbackRepo {
+  const match = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/.exec(env.TMB_FEEDBACK_REPO?.trim() ?? "");
+  return match ? { owner: match[1]!, name: match[2]! } : FEEDBACK_REPO;
+}
+
+/** The feedback environment of the program that runs. */
+export function feedbackEnv(options: { stateDir: string; program: Program; version: string; versionLine: string; hosts?: () => string[] }): FeedbackEnv {
+  const repo = feedbackRepoFrom(process.env);
+  return {
+    stateDir: options.stateDir,
+    program: options.program,
+    version: options.version,
+    versionLine: options.versionLine,
+    env: process.env,
+    home: process.env.HOME || process.env.USERPROFILE || homedir(),
+    hosts: options.hosts ?? (() => []),
+    os: () => `${platform()} ${release()} (${process.arch})`,
+    github: GH_FEEDBACK_GITHUB,
+    fetchForm: () => fetchBugForm(repo),
+    openUrl: (url) => openInBrowser(url),
+    repo,
+    now: () => new Date(),
+  };
+}

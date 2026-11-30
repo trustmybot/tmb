@@ -5,19 +5,22 @@
 // request into the base branch. When the base branch moved since the task was cut, the engine
 // rebases the reviewed commit first: an unchanged patch keeps its review once the checks pass
 // again, a changed one needs a new review, and a conflict reopens the task.
+// TruestService, the one class here, is what makes this file long; the review coverage, the
+// base branch reads and the tool schemas are in the truest-*.ts files beside it.
 import { runningName } from "../../platform/index.ts";
-import { spawnSync } from "node:child_process";
-import { gitFailure, runGit } from "../../platform/index.ts";
+import { runGit } from "../../platform/index.ts";
 import { repoOfRow } from "../../workspace/index.ts";
-import type { Actor, Review, Store, Task } from "../../record/index.ts";
-import { CLOSED, endReadyLine, IN_REVIEW, type LocalMerge, localMergeCommand, OPEN, type OperationContext, READY, TRUEST } from "./common.ts";
+import type { Actor, Store, Task } from "../../record/index.ts";
+import { CLOSED, endReadyLine, IN_REVIEW, localMergeCommand, OPEN, type OperationContext, READY, TRUEST } from "./common.ts";
 import { openRunsOf } from "../../team/index.ts";
 import { HandlerError } from "../errors.ts";
-import { baseBranchTip, noBaseBranch } from "./features.ts";
-import { hasOrigin, isAncestor, pushFeature, rebaseOnto, removeTaskCheckout, undoRebase } from "./fold.ts";
-import { type InputSchema, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
-import { markRequiredOn, type MarkResult, markReviewed, trySendPendingMarks, waivedLine } from "./marks.ts";
-import { type Finding, GH_PULL_REQUESTS, type PullRequests, type ReviewSummary, summaryOf, type Verdict } from "./reviews.ts";
+import { noBaseBranch } from "./feature-branches.ts";
+import { hasOrigin, isAncestor, pushFeature, rebaseOnto, undoRebase } from "./fold.ts";
+import { removeTaskCheckout } from "./fold-checkout-cleanup.ts";
+import { validateInput } from "../input.ts";
+import { markRequiredOn, markReviewed, trySendPendingMarks, waivedLine } from "./marks.ts";
+import { type Finding, summaryOf } from "./review-inputs.ts";
+import { GH_PULL_REQUESTS, type PullRequests } from "./review-pull-requests.ts";
 import {
   type CheckRunOutcome,
   checkCommit,
@@ -27,248 +30,20 @@ import {
   committedHead,
   recordFindings,
   requireHeadAt,
-  requireTask,
   type TaskCloseResult,
-  worktreeReady,
-} from "./tasks.ts";
-
-const ORIGIN = "origin";
-const PATCH_ID_TIMEOUT_MS = 60_000;
-/** A Human waiver of one task's review at a commit; `carriedFrom` names the waiver a rebase carried to it. */
-/** A waiver of a truest task's review; `by` is who waived it: the Human, the planner on the Human's ask, or tmb carrying one over a rebase. */
-export type TaskWaiver = { id: string; task: string; commit: string; reason: string; by: Actor; at: string; carriedFrom: string | null };
-/** A rebase that kept the patch, so the review of `from` holds for `to`. */
-export type ReviewCarry = { id: string; task: string; from: string; to: string; at: string };
-
-export type TruestReview = {
-  /** The diff to review: from the commit the task was cut from to the task's commit. */
-  from: string | null;
-  to: string | null;
-  reviews: ReviewSummary[];
-  waivers: TaskWaiver[];
-  carries: ReviewCarry[];
-  /** Whether a pass or a waiver covers the task's commit, so its pull request may open. */
-  covered: boolean;
-  coveredBy: "review" | "waiver" | null;
-  prUrl: string | null;
-  /** The line a reviewer's start prompt carries for this task. */
-  reviewLine: string;
-};
-
-/** The line that names a truest task to the reviewer. */
-export function taskReviewLine(id: string): string {
-  return `review_task=${id}`;
-}
-
-/**
- * The waiver a carried one came from, through every rebase it was carried over, so the reason and
- * who waived are the original's; a waiver carried by no rebase is its own.
- */
-function firstOf(store: Store, waiver: TaskWaiver | undefined): TaskWaiver | undefined {
-  const all = allTaskWaivers(store);
-  let first = waiver;
-  while (first?.carriedFrom != null) {
-    const from: string = first.carriedFrom;
-    const earlier = all.find((each) => each.id === from);
-    if (earlier === undefined) break;
-    first = earlier;
-  }
-  return first;
-}
-
-function allTaskWaivers(store: Store): TaskWaiver[] {
-  return store
-    .listWaivers()
-    .filter((waiver) => waiver.taskId !== null)
-    .map((waiver) => ({ id: waiver.id, task: waiver.taskId!, commit: waiver.commitSha, reason: waiver.reason, by: waiver.createdBy, at: waiver.createdAt, carriedFrom: waiver.carriedFrom }));
-}
-
-/** The carries over rebases: each review or waiver a rebase carried, from the commit it was on to the rebased one. */
-function carriesOf(taskId: string, reviews: readonly Review[], waivers: readonly TaskWaiver[]): ReviewCarry[] {
-  const reviewCommits = new Map(reviews.map((review) => [review.id, review.commitSha]));
-  const waiverCommits = new Map(waivers.map((waiver) => [waiver.id, waiver.commit]));
-  const carries = new Map<string, ReviewCarry>();
-  for (const review of reviews) {
-    const from = review.carriedFrom === null ? undefined : reviewCommits.get(review.carriedFrom);
-    if (from && review.commitSha !== null) carries.set(`${from} ${review.commitSha}`, { id: review.id, task: taskId, from, to: review.commitSha, at: review.createdAt });
-  }
-  for (const waiver of waivers) {
-    const from = waiver.carriedFrom === null ? undefined : waiverCommits.get(waiver.carriedFrom);
-    const key = `${from} ${waiver.commit}`;
-    if (from && !carries.has(key)) carries.set(key, { id: waiver.id, task: taskId, from, to: waiver.commit, at: waiver.at });
-  }
-  return [...carries.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
-}
-
-type TaskCoverage = { reviews: Review[]; waivers: TaskWaiver[]; carries: ReviewCarry[] };
-
-/** Every task waiver in the record, read once for many tasks. */
-type AuditCoverage = { waivers: TaskWaiver[] };
-
-function auditCoverage(store: Store): AuditCoverage {
-  return { waivers: allTaskWaivers(store) };
-}
-
-function coverageRecords(store: Store, taskId: string, audits: AuditCoverage = auditCoverage(store)): TaskCoverage {
-  const reviews = store.listTaskReviews(taskId);
-  const waivers = audits.waivers.filter((waiver) => waiver.task === taskId);
-  return { reviews, waivers, carries: carriesOf(taskId, reviews, waivers) };
-}
-
-/**
- * What lets one task's `commit` through: a Human waiver on it, the newest review on it being a
- * pass, or a waiver or a review a rebase carried to it. A waiver is the Human's call, so a later
- * fail does not undo it; a fail on a commit undoes a pass or a waiver carried to it.
- */
-function coverageAt(records: TaskCoverage, commit: string): "review" | "waiver" | null {
-  const onCommit = (carried: boolean) => ({
-    waived: records.waivers.some((waiver) => waiver.commit === commit && (waiver.carriedFrom !== null) === carried),
-    newest: records.reviews.filter((review) => review.commitSha === commit && (review.carriedFrom !== null) === carried).at(-1),
-  });
-  const own = onCommit(false);
-  if (own.waived) return "waiver";
-  if (own.newest !== undefined) return own.newest.verdict === "pass" ? "review" : null;
-  const carried = onCommit(true);
-  if (carried.waived) return "waiver";
-  if (carried.newest !== undefined) return carried.newest.verdict === "pass" ? "review" : null;
-  return null;
-}
-
-export function truestReviewOf(store: Store, task: Task): TruestReview {
-  const records = coverageRecords(store, task.id);
-  const coveredBy = task.commitSha === null || task.state === OPEN ? null : coverageAt(records, task.commitSha);
-  return {
-    from: task.baseCommit,
-    to: task.state === OPEN ? null : task.commitSha,
-    reviews: records.reviews.map(summaryOf),
-    waivers: records.waivers,
-    carries: records.carries,
-    covered: coveredBy !== null,
-    coveredBy,
-    prUrl: task.prUrl,
-    reviewLine: taskReviewLine(task.id),
-  };
-}
-
-/** Every commit of a truest task that a pass, a waiver or a carried pass covers: the push gate lets these onto the base branch. */
-export function truestCoveredCommits(store: Store): string[] {
-  const commits = new Set<string>();
-  const audits = auditCoverage(store);
-  for (const task of store.listTasks()) {
-    if (task.reviewMode !== TRUEST) continue;
-    const records = coverageRecords(store, task.id, audits);
-    const candidates = new Set([
-      ...records.reviews.map((review) => review.commitSha).filter((sha): sha is string => sha !== null),
-      ...records.waivers.map((waiver) => waiver.commit),
-      ...records.carries.map((carry) => carry.to),
-    ]);
-    for (const commit of candidates) if (coverageAt(records, commit) !== null) commits.add(commit);
-  }
-  return [...commits];
-}
-
-/**
- * The commit a truest task is cut from: the base branch as origin holds it, fetched first, so
- * the task's pull request carries only the task's own work. The local base branch when there is
- * no origin, or origin does not have it.
- */
-export function truestBase(projectDir: string, baseBranch: string, cutting: string): string {
-  if (baseBranch.startsWith("-")) return baseBranchTip(projectDir, baseBranch, cutting);
-  if (runGit(projectDir, ["remote", "get-url", ORIGIN]).ok) {
-    const remoteRef = `refs/remotes/${ORIGIN}/${baseBranch}`;
-    // A failed fetch, offline say, leaves the copy as it was; the engine works with no network.
-    runGit(projectDir, ["fetch", "--quiet", ORIGIN, `+refs/heads/${baseBranch}:${remoteRef}`], { GIT_TERMINAL_PROMPT: "0" });
-    const remote = runGit(projectDir, ["rev-parse", "--verify", "--quiet", `${remoteRef}^{commit}`]);
-    if (remote.ok) return remote.stdout;
-  }
-  return baseBranchTip(projectDir, baseBranch, cutting);
-}
-
-// --- task_review --------------------------------------------------------------------------
-
-const FINDING_ITEM = { type: "string", pattern: NOT_BLANK } as const;
-
-export const taskReviewSchema: InputSchema = {
-  type: "object",
-  properties: {
-    id: { type: "string", description: "The id of the task you reviewed, from the review_task=<id> line of your prompt.", pattern: RECORD_ID },
-    commit: {
-      type: "string",
-      description: "The commit you reviewed the task at: the one its brief shows. A review counts only for that commit.",
-      pattern: "^[0-9a-fA-F]{7,64}$",
-    },
-    verdict: { type: "string", description: "pass when no finding blocks, fail when one does.", enum: ["pass", "fail"] },
-    blocking: {
-      type: "array",
-      description: "Each blocking finding: file and line and the concrete failure scenario. A fail names at least one; a pass names none.",
-      items: FINDING_ITEM,
-    },
-    notes: { type: "array", description: "Each finding that does not block, or that was already on the base, in the same form.", items: FINDING_ITEM },
-  },
-  required: ["id", "commit", "verdict"],
-  additionalProperties: false,
-};
-
-export type TaskReviewResult = { review: ReviewSummary; task: string; state: string; covered: boolean; next: string; mark: MarkResult };
-/** A waiver as task_waive records it, with what became of its mark on GitHub. */
-export type TaskWaiveResult = TaskWaiver & { mark: MarkResult };
-
-type TaskReviewInput = { id: string; commit: string; verdict: Verdict; blocking?: string[]; notes?: string[] };
-
-// --- task_waive ---------------------------------------------------------------------------
-
-export const taskWaiveSchema: InputSchema = {
-  type: "object",
-  properties: {
-    id: { type: "string", description: "The task's id.", pattern: RECORD_ID },
-    reason: { type: "string", description: "Why the review is waived, kept in the record.", pattern: NOT_BLANK },
-  },
-  required: ["id", "reason"],
-  additionalProperties: false,
-};
-
-// --- task_pr ------------------------------------------------------------------------------
-
-export const taskPrSchema: InputSchema = {
-  type: "object",
-  properties: {
-    id: { type: "string", description: "The task's id.", pattern: RECORD_ID },
-    title: { type: "string", description: "The pull request's title.", pattern: NOT_BLANK },
-    body: { type: "string", description: "The pull request's description; tmb adds how the review went." },
-  },
-  required: ["id", "title"],
-  additionalProperties: false,
-};
-
-export type TaskPrResult = {
-  task: string;
-  /** The pull request's address; null in a repo with no remote, where none opens. */
-  url: string | null;
-  /** Set in a repo with no remote: the task is ready, and the Human merges its branch locally with these commands, in `dir`. */
-  localMerge: LocalMerge | null;
-  base: string;
-  branch: string;
-  commit: string;
-  coveredBy: "review" | "waiver";
-  /** Set when the base branch had moved: the commit the task was rebased onto, with its review carried over. */
-  rebasedOnto: string | null;
-  push: string;
-  /** Whether the base branch's protection requires the mark; null when not known or origin is no GitHub repository. */
-  markRequired: boolean | null;
-  cleanupProblems: string[];
-  /** What the cleanup dropped with the task's worktree: files git ignores, one line. */
-  cleanedUp: string[];
-};
-
-/** The stable patch id of the change from `from` to `to`, which a rebase that only moves the change keeps. */
-function patchId(cwd: string, from: string, to: string): string | null {
-  const diff = runGit(cwd, ["diff", "--binary", "--no-color", from, to]);
-  if (!diff.ok) return null;
-  if (diff.stdout === "") return "";
-  const result = spawnSync("git", ["patch-id", "--stable"], { cwd, input: `${diff.stdout}\n`, encoding: "utf8", timeout: PATCH_ID_TIMEOUT_MS });
-  if (result.error || result.status !== 0) return null;
-  return result.stdout.trim().split(/\s+/)[0] ?? null;
-}
+} from "./task-close.ts";
+import { requireTask, worktreeReady } from "./task-brief.ts";
+import { allTaskWaivers, firstOf, taskReviewLine, truestReviewOf } from "./truest-coverage.ts";
+import { movedBase, ORIGIN, patchId, truestBase } from "./truest-base.ts";
+import {
+  type TaskPrResult,
+  taskPrSchema,
+  type TaskReviewInput,
+  type TaskReviewResult,
+  taskReviewSchema,
+  type TaskWaiveResult,
+  taskWaiveSchema,
+} from "./truest-schemas.ts";
 
 /** Truest mode's task operations for one caller: the close into review, the review, the waiver and the pull request. */
 export class TruestService {
@@ -560,19 +335,6 @@ export class TruestService {
       cleanedUp: cleanup.dropped,
     };
   }
-}
-
-/**
- * The newer base a worker rebased the task onto, so the reviewer's diff holds the task's own work
- * only: where the task's commit leaves the base branch's newest commit, when that is past the
- * commit the task was cut from. Null when the task still leaves the base where it was cut.
- */
-function movedBase(task: Task, head: string, projectDir: string, baseBranch: string | null): string | null {
-  if (baseBranch === null || task.baseCommit === null) return null;
-  const tip = truestBase(projectDir, baseBranch, `task ${task.id}`);
-  const meet = runGit(projectDir, ["merge-base", head, tip]);
-  if (!meet.ok || meet.stdout === task.baseCommit) return null;
-  return isAncestor(projectDir, task.baseCommit, meet.stdout) ? meet.stdout : null;
 }
 
 // The operations as the operation table and task_close call them.

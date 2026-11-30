@@ -10,9 +10,9 @@ import type { Actor, Store } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
 import type { OperationContext } from "./common.ts";
-import { featureDir, featureTip, knownBase, noBaseBranch } from "./features.ts";
+import { featureDir, featureTip, knownBase, noBaseBranch } from "./feature-branches.ts";
 import { type CheckCommandView } from "./trail.ts";
-import { projectPrefix, shortTaskId, WORKTREES_DIR } from "./tasks.ts";
+import { projectPrefix, shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 
 export const checkDryRunSchema: InputSchema = {
   type: "object",

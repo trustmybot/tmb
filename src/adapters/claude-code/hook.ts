@@ -1,7 +1,7 @@
 // Claude Code's hooks in, the engine's events out; the engine's answers back as Claude Code's hook output.
 import { decide, handleEvent, MAIN_AGENT, type ModelUsage, projectRootOf, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import type { HookRun } from "../host-adapter.ts";
-import { isObject, type JsonObject } from "../common/json-file.ts";
+import { isObject, type JsonObject } from "../common/index.ts";
 import { DEFAULT_SUBAGENT, HOST_ID, SESSION_TEXT_BUDGET } from "./host.ts";
 import { START_ON_ANOTHER_MODEL } from "./models.ts";
 import { type HookName, type SettingsFile, TASK_NAMING_TOOLS } from "./settings.ts";

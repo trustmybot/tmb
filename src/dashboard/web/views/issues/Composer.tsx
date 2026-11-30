@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { IssueClosedIcon, IssueReopenedIcon } from '@primer/octicons-react';
-import { useIssueWrite } from '../../api.ts';
-import { Markdown } from '../../Markdown.tsx';
-import { FIELD } from '../../shared/classes.ts';
-import { Button } from '../../ui/Button.tsx';
+import { useIssueWrite } from '../../api/index.ts';
+import { Markdown, Button } from '../../ui/index.ts';
+import { FIELD } from '../../shared/index.ts';
 import { WriteError } from './WriteError.tsx';
 
 type Tab = 'write' | 'preview';

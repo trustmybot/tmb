@@ -17,7 +17,7 @@ import {
 } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { indexProject } from "../../../src/engine/workspace/fresh.ts";
-import { graphAreaUpsert } from "../../../src/engine/tools/handlers/graph.ts";
+import { graphAreaUpsert } from "../../../src/engine/tools/handlers/graph-areas.ts";
 import { git } from "../../lib/git.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).

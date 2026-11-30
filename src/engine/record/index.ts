@@ -67,3 +67,4 @@ export {
   type TaskChanges,
   clip,
 } from "./store.ts";
+export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./program-tie.ts";
