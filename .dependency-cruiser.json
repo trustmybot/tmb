@@ -296,15 +296,25 @@
       }
     },
     {
-      "name": "dashboard-web-one-way-api-ui",
-      "comment": "One way: views -> shared -> api, ui -> theme. api and ui import no folder above them, nor main.tsx or App.tsx; api imports no other web folder, ui only theme.",
+      "name": "dashboard-web-one-way-api",
+      "comment": "One way: views -> shared -> api, ui -> theme. api imports no other web folder, theme included, nor main.tsx or App.tsx.",
       "severity": "error",
       "from": {
-        "path": "^src/dashboard/web/(api|ui)/"
+        "path": "^src/dashboard/web/api/"
       },
       "to": {
-        "path": "^src/dashboard/web/((main|App)\\.tsx$|(views|shared|api|ui)/)",
-        "pathNot": "^src/dashboard/web/$1/"
+        "path": "^src/dashboard/web/((main|App)\\.tsx$|(views|shared|ui|theme)/)"
+      }
+    },
+    {
+      "name": "dashboard-web-one-way-ui",
+      "comment": "One way: views -> shared -> api, ui -> theme. ui imports no other web folder but theme, nor main.tsx or App.tsx.",
+      "severity": "error",
+      "from": {
+        "path": "^src/dashboard/web/ui/"
+      },
+      "to": {
+        "path": "^src/dashboard/web/((main|App)\\.tsx$|(views|shared|api)/)"
       }
     },
     {
