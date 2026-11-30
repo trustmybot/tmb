@@ -1,13 +1,13 @@
 # Code graph: build and refresh
 
-Flow 2.2 in [FLOWS.md](FLOWS.md): how tmb builds the code graph, how a read keeps it fresh, and which layer a read answers from. What the graph holds, how links are proven and its schema are in [CODE_GRAPH.md](../architecture/CODE_GRAPH.md).
+Flow 2.2 in [FLOWS.md](FLOWS.md): how tmb builds the code graph, how a read keeps it fresh, and which layer a read answers from. What the graph holds, how edges are proven and its schema are in [CODE_GRAPH.md](../architecture/CODE_GRAPH.md).
 
 ```mermaid
 flowchart TD
     A["tmb init, a new base branch from onboard, or tmb index"] --> B[Read and parse each repo at its base commit]
     B --> C[Apply the whole graph in one step]
     C --> D["Re-check concepts and areas: broken ones marked"]
-    C --> P["Print the counts: files not parsed, imports not linked, languages not read"]
+    C --> P["Print the counts: files not parsed, unresolved imports, languages not read"]
     E["A read: a lookup by an agent, the command line or the dashboard"] --> F{"Graph behind the base branch, or built by an older indexer?"}
     F -- yes --> G["Bring it forward: reparse only the files whose content changed"]
     F -- no --> H[Answer from the current graph]
@@ -20,7 +20,7 @@ flowchart TD
 
 **tmb calls the scan an index. It reads and parses each repo at its base commit, then applies the whole graph at once.**
 
-- **Example 1.** The Human runs `tmb init` or `tmb index`. The index builds the graph and prints the counts: files not parsed, imports not linked, languages not read.
+- **Example 1.** The Human runs `tmb init` or `tmb index`. The index builds the graph and prints the counts: files not parsed, unresolved imports, languages not read.
 - **Example 2.** `tmb onboard` sets a new base branch. The graph is indexed from it. After the graph is applied, tmb re-checks the concepts and areas and marks the broken ones.
 - **Example 3.** An index fails. Nothing changes: the old graph stays.
 - **Edge case.** Two processes build the same commit. The second keeps the first's graph.

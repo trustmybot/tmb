@@ -117,7 +117,7 @@ The words for tmb's parts. tmb prefers the name a developer already knows. The p
 | [ADAPTERS](ADAPTERS.md) | Host | An agent program, such as Claude Code, that runs the agents. |
 | [ADAPTERS](ADAPTERS.md) | Host adapter | The one part of tmb that knows a host: its file formats, its events and its limits. |
 | [TRAJECTORY](TRAJECTORY.md) | Trajectory | The record of the work. The term is used in agent research for the sequence of an agent's steps. |
-| [CODE_GRAPH](CODE_GRAPH.md) | Code graph | The index of a project's files, its symbols and the links between them. |
+| [CODE_GRAPH](CODE_GRAPH.md) | Code graph | The index of a project's files, its symbols and the edges between them. |
 | [CODE_GRAPH](CODE_GRAPH.md) | Area | One component of a project, such as login or billing, mapped to its files: the design in space. A named group of files, written by the planner. "tests" is built in. |
 | [CODE_GRAPH](CODE_GRAPH.md) | Concept | One flow or rule of the design, mapped to the code that carries it out: the design in time. An ordered list of anchors to functions or files, written by an agent. It may cross areas. |
 | [ISSUES](ISSUES.md) | Issue | One goal of the Human's, with the discussion and decisions that shaped it. |
