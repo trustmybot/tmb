@@ -5,7 +5,7 @@
 // never reaches the base branch by a push either.
 import { runningName } from "../../platform/index.ts";
 import { runGit } from "../../platform/index.ts";
-import { endHostReviewerRun, ensureHostReviewerRun, FINISHED, isReviewerHost, openRunsOf } from "../../team/index.ts";
+import { endHostReviewerRun, ensureHostReviewerRun, FINISHED, isReviewerHost, openRunsOf, verdictRunOf } from "../../team/index.ts";
 import type { Actor, Feature, Store } from "../../record/index.ts";
 import { CLOSED_UNMERGED, endReadyLine, localMergeCommand, OPEN, type OperationContext, PR_OPEN, READY } from "./common.ts";
 import { HandlerError } from "../errors.ts";
@@ -78,15 +78,22 @@ export class FeatureReviewService {
     }
 
     const findings: Finding[] = [...blocking.map((text) => ({ text, blocking: true })), ...notes.map((text) => ({ text, blocking: false }))];
-    // The review names the run that wrote it, and that run its feature branch, since a branch review's start prompt may not name it (trustmybot/tmb#135).
-    const run = openRunsOf(store, actor.host)[0]!;
+    // The review names the run that wrote it: the open run naming this feature branch, else one naming nothing, which then
+    // names the branch, since a branch review's start prompt may not name it (trustmybot/tmb#135, trustmybot/tmb#459).
+    const run = verdictRunOf(store, actor.host, { featureId: feature.id });
+    if (run === undefined) {
+      throw new HandlerError(
+        "refused",
+        `no open reviewer run of this host names the feature branch ${feature.name} or names nothing: each open one reviews another change. Start the reviewer with the ${reviewLine(feature.name)} line in its prompt, so its run names the branch`,
+      );
+    }
     const id = store.transaction(() => {
       const written = store.appendReview(actor, { target: { kind: "branch", ref: feature.name }, verdict: given.verdict, findings, featureId: feature.id, commitSha: tip, runId: run.id });
       if (run.featureId === null && run.taskId === null) store.setRunFeature(actor, run.id, feature.id);
       return written;
     });
     const review = summaryOf(store.listFeatureReviews(feature.id).find((each) => each.id === id)!);
-    if (isReviewerHost(store, actor.host)) endHostReviewerRun(store, actor.host, FINISHED);
+    if (isReviewerHost(store, actor.host)) endHostReviewerRun(store, actor.host, FINISHED, run.id);
     const mark = markReviewed(store, actor, dir, { featureId: feature.id }, tip, given.verdict, blocking.length);
     const covered = given.verdict === "pass";
     const next = covered

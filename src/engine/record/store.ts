@@ -159,6 +159,7 @@ export class Store {
   setRunFeature(actor: Actor, id: string, featureId: string): void { this.runs.setRunFeature(actor, id, featureId); }
   getRun(id: string): Run | null { return this.runs.getRun(id); }
   openRuns(role: Role, taskId?: string): Run[] { return this.runs.openRuns(role, taskId); }
+  runsEndedSince(role: Role, since: string): Run[] { return this.runs.runsEndedSince(role, since); }
   unendedRuns(): Run[] { return this.runs.unendedRuns(); }
   pageRuns(filter: RunFilter): RunPage { return this.runs.pageRuns(filter); }
   listTaskRuns(taskId: string): Run[] { return this.runs.listTaskRuns(taskId); }

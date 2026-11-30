@@ -13,6 +13,17 @@ export function reviewLine(name: string): string {
 }
 
 /**
+ * The feature branch name a reviewer's start prompt names with its reviewLine, or null when it
+ * names none. A name runs to the next space; a trailing full stop is the sentence's, since git
+ * refuses a branch name that ends in one.
+ */
+export function featureNameInPrompt(prompt: string): string | null {
+  const match = /(?<![0-9A-Za-z_])feature=(\S+)/u.exec(prompt);
+  const name = match ? match[1]!.replace(/\.+$/u, "") : "";
+  return name === "" ? null : name;
+}
+
+/**
  * Each closed task's commits on the branch, in the order they landed: along the branch's own line
  * of commits from where it leaves the base branch. A merge of the base branch starts the next
  * group after it, so no group shows the base's changes as the task's.

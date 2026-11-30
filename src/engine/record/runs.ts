@@ -159,6 +159,11 @@ export class RunRepository {
     return rows.map(toRun);
   }
 
+  /** Runs of a role that ended at or after `since`, an ISO time, oldest first. */
+  runsEndedSince(role: Role, since: string): Run[] {
+    return (this.log.db.query("SELECT * FROM runs WHERE role = ? AND ended_at IS NOT NULL AND ended_at >= ? ORDER BY id").all(role, since) as RunRow[]).map(toRun);
+  }
+
   /** Runs of any role that have a start and no end, oldest first: what is stuck, or still running. */
   unendedRuns(): Run[] {
     return (this.log.db.query(`SELECT * FROM runs WHERE ${UNENDED} ORDER BY id`).all() as RunRow[]).map(toRun);

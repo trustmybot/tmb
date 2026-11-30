@@ -271,7 +271,8 @@ stateDiagram-v2
 | Stopped | Any other end, or the host failed to make the agent |
 
 - **Example.** A reviewer gives no verdict. Its run is stopped.
-- **Planned (trustmybot/tmb#459).** A run also ends when its task closes or a new run starts on the task, and a verdict attaches to the run that reviewed that commit.
+- **A run also ends with its task** (trustmybot/tmb#459). Its task's close ends it finished and its drop ends it stopped; a new run on the task stops the earlier one. A stop that names no task and may be the stop of such a run ends no other run.
+- **A reviewer run names its target from the start prompt.** A `feature=` line names the feature branch, a `task_id=` line names the task, and a prompt naming neither, or a name not in the record, names nothing. A verdict attaches to the reviewer's open run that names the branch or task it judges; only when none does, to the oldest run naming nothing.
 - **Edge case 1.** The gate allows a start and the host then fails to make the agent. No agent ran, so no stop would come to end the run. The run is stopped.
 - **A denied start opens no run.** It is recorded as a guard decision with its reason, so "why did the worker never start?" has a record.
 - **The planner's own turns are not a run.** They belong to the session record, which is Planned (trustmybot/tmb#63).
