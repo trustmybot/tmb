@@ -1,0 +1,105 @@
+// The project's wiring checks: the host files and git's push gate, and the program the project
+// is tied to (trustmybot/tmb#160). Each reads only; a fix runs only after the Human's yes.
+import path from "node:path";
+import { sessionEntries } from "../../updates/index.ts";
+import { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, pushGateGaps, type Settings, sharedFoldersOf, type Store, tiedProgram, unnamedRepos, unnamedReposFix } from "../../../engine/index.ts";
+import { finding } from "./record-check.ts";
+import type { DoctorEnv, Finding } from "./types.ts";
+
+/** The command the project's wiring should run: the tied program's when another program is tied, else this one's. */
+export function wiredCommand(env: DoctorEnv, store: Store): readonly string[] {
+  const tie = tiedProgram(store);
+  return tie !== null && tie.program !== env.program.name ? tie.command : env.tmbCommand;
+}
+
+/** A finding's summary for a project folder that is no repo and holds repos the record does not name. */
+export function unnamedSummary(what: string, repos: readonly string[]): string {
+  return `${what}: this folder is not a git repo, and the record names none of the ${repos.length === 1 ? "repo" : `${repos.length} repos`} in it`;
+}
+
+export function unnamedFix(env: DoctorEnv): Finding["fix"] {
+  return { say: unnamedReposFix(env.program.name) };
+}
+
+export function hostFilesChecks(env: DoctorEnv, projectDir: string, state: { store: Store; settings: Settings }): Finding[] {
+  const { settings } = state;
+  const command = wiredCommand(env, state.store);
+  const init = `${env.program.name} init`;
+  const ids = [...new Set([...Object.keys(settings.host_roles ?? {}), ...(settings.host === null ? [] : [settings.host])])];
+  const findings: Finding[] = [];
+  if (ids.length === 0) findings.push(finding("host files", { status: "warn", summary: "no host is set up in this project", fix: { say: `\`${init}\`` } }));
+  for (const id of ids) {
+    const adapter = env.adapters.find((candidate) => candidate.id === id);
+    if (adapter === undefined) {
+      findings.push(finding("host files", { status: "warn", summary: `the record names the host ${id}, which this tmb does not know` }));
+      continue;
+    }
+    if (adapter.wiringGaps === undefined) {
+      findings.push(finding("host files", { status: "ok", summary: `${adapter.name}: this tmb cannot check its files` }));
+      continue;
+    }
+    const gaps = adapter.wiringGaps(projectDir, command, sharedFoldersOf(settings, null));
+    findings.push(
+      gaps.length === 0
+        ? finding("host files", { status: "ok", summary: `${adapter.name}'s files match what this tmb wires` })
+        : finding("host files", { status: "warn", summary: `${adapter.name}'s files differ from what this tmb wires`, details: gaps, fix: { say: `\`${init} --host ${id}\`` } }),
+    );
+  }
+  // A hook that is another tool's takes tmb's one line, with the Human's yes; any other gap is init's to mend (trustmybot/tmb#184).
+  const foreign = foreignHooks(projectDir, settings.repos);
+  const gate = pushGateGaps(projectDir, settings.repos, command).filter((gap) => !foreign.some((hook) => gap.startsWith(`${FOREIGN_GAP} ${hook.file} `)));
+  if (foreign.length > 0) {
+    const program = tiedProgram(state.store)?.program ?? env.program.name;
+    // A hook in another language is left alone: the finding says how to call the gate from it by hand.
+    const shell = foreign.filter((hook) => hook.program === null);
+    findings.push(
+      finding("host files", {
+        status: "warn",
+        summary: "the push gate is off where git's pre-push hook is another tool's",
+        details: foreign.map((hook) => (hook.program === null ? `${hook.dir}: its hook ${hook.file} is not tmb's and does not run the push gate` : handCallLine(hook, program, projectDir))),
+        fix:
+          shell.length === 0
+            ? { say: "calling the push gate from each such hook by hand, as its line says" }
+            : {
+                say: `\`${env.program.name} onboard --add-push-gate\`, which adds tmb's one line to each such shell hook`,
+                ask: `Add tmb's one line to ${shell.map((hook) => hook.file).join(", ")}, so every push there asks tmb first?`,
+                apply: () => shell.map((hook) => addToForeignHook(hook, program, projectDir)).join(" "),
+              },
+      }),
+    );
+  }
+  // A folder of repos the record does not name has no hook of its own to check: the gate is off in each repo (trustmybot/tmb#258).
+  const unnamed = unnamedRepos(projectDir, settings.repos);
+  if (unnamed.length > 0) {
+    findings.push(finding("host files", { status: "warn", summary: unnamedSummary("the push gate is off", unnamed), details: unnamed, fix: unnamedFix(env) }));
+    return findings;
+  }
+  findings.push(
+    gate.length === 0
+      ? finding("host files", { status: "ok", summary: foreign.length === 0 ? "git's pre-push hook runs the push gate" : "every pre-push hook tmb wrote runs the push gate" })
+      : finding("host files", { status: "warn", summary: "git's pre-push hook does not run the push gate everywhere it should", details: gate, fix: { say: `\`${init}\`` } }),
+  );
+  return findings;
+}
+
+export function programTieCheck(env: DoctorEnv, projectDir: string, store: Store): Finding[] {
+  const tie = tiedProgram(store);
+  const findings: Finding[] = [];
+  if (tie === null) {
+    findings.push(finding("program tie", { status: "warn", summary: "the record names no program this project is tied to", fix: { say: `\`${env.program.name} init\`` } }));
+  } else if (tie.program !== env.program.name) {
+    findings.push(finding("program tie", {
+      status: "warn",
+      summary: `this project is tied to ${tie.program} ${tie.version}, not to ${env.program.name}; its hooks and tools run ${tie.program}`,
+      fix: { say: `run \`${tie.program} doctor\` here, or \`${env.program.name} init\` to move the project to ${env.program.name}` },
+    }));
+  } else {
+    findings.push(finding("program tie", { status: "ok", summary: `tied to ${tie.program} ${tie.version}` }));
+  }
+  const root = path.resolve(projectDir);
+  const pinned = sessionEntries(env.stateDir).filter((entry) => path.resolve(entry.project) === root && entry.build !== null && entry.build !== env.version && env.isRunning(entry.pid));
+  for (const entry of pinned) {
+    findings.push(finding("program tie", { status: "ok", summary: `a running session (process ${entry.pid}) keeps this project on ${env.program.name} ${entry.build} until it restarts` }));
+  }
+  return findings;
+}

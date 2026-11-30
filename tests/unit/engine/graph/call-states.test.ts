@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { formatCard } from "../../../../src/cli/commands/graph.ts";
-import { GRAPH_SCHEMA_VERSION, openGraphDb } from "../../../../src/engine/graph/db.ts";
+import { GRAPH_SCHEMA_VERSION, openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { BUILTINS_FILE, builtinsText, pythonBuiltins } from "../../../../src/engine/graph/languages/python/builtins.gen.ts";
 import { BUILTINS_PYTHON_VERSION } from "../../../../src/engine/graph/languages/python/builtins.ts";
@@ -178,7 +178,7 @@ describe("Python", () => {
       "    items.append(1)", // unresolved: no receiver type is guessed
       "    helpers.go()", // not external: the repo has a helpers module
       '    "x".join([])', // unresolved: called on no name
-      "    sorted(items, key=lambda v: abs(v))", // sorted and abs: external; a lambda is no function of its own here, so abs is measure's
+      "    sorted(items, key=lambda v: abs(v))", // sorted and abs: external; abs is the lambda's own call, which adds to measure, the named function around it
       "    str.upper('a')", // external: the builtin str has a callable upper
       "    dict.nothing_such()", // unresolved: the builtin has no such attribute
       "",

@@ -9,7 +9,7 @@ import { featureStart, HandlerError, issueCreate, OPERATIONS, taskClose, taskDro
 import { checkDryRun, type CheckDryRunResult } from "../../../src/engine/tools/handlers/dry-run.ts";
 import { runList, taskHistory, type TrailEntry } from "../../../src/engine/tools/handlers/trail.ts";
 import { openProjectStore, writeSetting } from "../../../src/engine/index.ts";
-import { unfinishedWork } from "../../../src/cli/commands/doctor/project.ts";
+import { unfinishedWork } from "../../../src/cli/commands/doctor/state-checks.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { git } from "../../lib/git.ts";
 

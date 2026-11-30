@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer, isToolNode } from "../../../../src/engine/graph/build.ts";
-import { layerRow, openGraphDb } from "../../../../src/engine/graph/db.ts";
+import { layerRow, openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import { extractFile, NODE_LABELS } from "../../../../src/engine/graph/extract.ts";
 import { answerCalls, type AdapterCall } from "../../../../src/engine/graph/languages/java/tool.ts";
 import type { ToolCall, ToolNode } from "../../../../src/engine/graph/languages/contract.ts";

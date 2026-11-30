@@ -7,7 +7,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { GRAPH_SCHEMA_VERSION, graphDbPath, layerRow, openGraphDb } from "../../../../src/engine/graph/db.ts";
+import { GRAPH_SCHEMA_VERSION, graphDbPath, layerRow, openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 
 let project: string;
 

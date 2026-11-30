@@ -4,7 +4,7 @@
 // file several languages and no module reads it, it is counted as "one of" them, never guessed
 // (CODE_GRAPH.md).
 import { linguist } from '../../linguist/index.ts';
-import { fileLanguages, readingModule } from '../extract.ts';
+import { fileLanguages, readingModule } from './registry.ts';
 
 /** Linguist's type of a language that is code. */
 const CODE_TYPE = 'programming';

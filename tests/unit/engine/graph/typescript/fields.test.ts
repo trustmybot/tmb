@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../../src/engine/graph/build.ts";
-import { openGraphDb } from "../../../../../src/engine/graph/db.ts";
+import { openGraphDb } from "../../../../../src/engine/graph/database/db.ts";
 import { type ExtractedSymbol, extractFile, inSymbolScope } from "../../../../../src/engine/graph/extract.ts";
 import { loadParsers, type Parsers } from "../../../../../src/engine/graph/loader.ts";
 import { compilerFields, compilerFunctions, coveredLanguage, graphFields, graphFunctions, surplus } from "../../../../../src/engine/graph/languages/typescript/coverage.ts";

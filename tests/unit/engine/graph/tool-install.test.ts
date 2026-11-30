@@ -19,14 +19,14 @@ import path from "node:path";
 import { deflateRawSync, gzipSync } from "node:zlib";
 import { runToolsCommand } from "../../../../src/cli/commands/tools.ts";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
-import { openGraphDb } from "../../../../src/engine/graph/db.ts";
+import { openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import { clangdTool, LOWEST_CLANGD } from "../../../../src/engine/graph/languages/c/clangd.ts";
 import type { ToolCopy, ToolRelease } from "../../../../src/engine/graph/languages/contract.ts";
 import { goTypeChecker } from "../../../../src/engine/graph/languages/go/tool.ts";
 import { javacTool } from "../../../../src/engine/graph/languages/java/tool.ts";
 import { LOWEST_COMMIT_DAY, rustAnalyzer } from "../../../../src/engine/graph/languages/rust/tool.ts";
-import { type CopyPlaces, findCopy, TOOL_PATHS_FILE, toolsFolder } from "../../../../src/engine/graph/tool-copy.ts";
-import { installTool, missingTools, type InstallOptions, PLATFORMS } from "../../../../src/engine/graph/tool-install.ts";
+import { type CopyPlaces, findCopy, TOOL_PATHS_FILE, toolsFolder } from "../../../../src/engine/graph/tooling/tool-copy.ts";
+import { installTool, missingTools, type InstallOptions, PLATFORMS } from "../../../../src/engine/graph/tooling/tool-install.ts";
 import { setEnv, restoreEnv } from "../../../lib/env.ts";
 
 setDefaultTimeout(30_000);

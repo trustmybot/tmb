@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
-import { layerRow, openGraphDb } from "../../../../src/engine/graph/db.ts";
+import { layerRow, openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import { readAnswers, runRustAnalyzer, rustAnalyzer } from "../../../../src/engine/graph/languages/rust/tool.ts";
 import { loadParsers } from "../../../../src/engine/graph/loader.ts";
 import { groundTruthCounts, rustGroundTruth } from "../../../benchmark/rust.ts";

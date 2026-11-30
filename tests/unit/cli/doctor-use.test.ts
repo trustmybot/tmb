@@ -12,9 +12,12 @@ import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.t
 import { PLUGIN_IMPORT } from "../../../src/adapters/claude-code/migrate-plugin.ts";
 import { HOST_ADAPTERS, type HostAdapter } from "../../../src/adapters/index.ts";
 import { sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
-import { howFarBehind, programCheck } from "../../../src/cli/commands/doctor/machine.ts";
+import { programCheck } from "../../../src/cli/commands/doctor/program-checks.ts";
+import { howFarBehind } from "../../../src/cli/commands/doctor/update-checks.ts";
 import type { DoctorEnv } from "../../../src/cli/commands/doctor/types.ts";
-import { costCheck, pluginHistoryCheck, repoOfTasksCheck, unwiredWorktreesCheck, workAroundCheck } from "../../../src/cli/commands/doctor/use.ts";
+import { unwiredWorktreesCheck } from "../../../src/cli/commands/doctor/unwired-check.ts";
+import { workAroundCheck } from "../../../src/cli/commands/doctor/use.ts";
+import { costCheck, pluginHistoryCheck, repoOfTasksCheck } from "../../../src/cli/commands/doctor/whole-record-checks.ts";
 import { openProjectStore, readSettings, TMB_EVENT_TYPES, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { giveTasksTheirRepos } from "../../../src/engine/workspace/task-repos.ts";

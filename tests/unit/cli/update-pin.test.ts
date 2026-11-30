@@ -8,11 +8,11 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, wr
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
-import { CommandLine } from "../../../src/cli/command-line.ts";
-import { pinnedVersionLine } from "../../../src/cli/hand-over.ts";
-import type { CommandTable } from "../../../src/cli/registry.ts";
-import { type ProcessPorts, Runtime } from "../../../src/cli/runtime.ts";
-import { Updater } from "../../../src/cli/updater.ts";
+import { CommandLine } from "../../../src/cli/dispatch/command-line.ts";
+import { pinnedVersionLine } from "../../../src/cli/dispatch/hand-over.ts";
+import type { CommandTable } from "../../../src/cli/dispatch/registry.ts";
+import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
+import { Updater } from "../../../src/cli/updates/updater.ts";
 import { type Actor, openProjectStore, projectDbPath, SCHEMA_VERSION, version, versionLine } from "../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).

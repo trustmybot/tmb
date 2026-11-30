@@ -6,24 +6,19 @@ import { createHash } from "node:crypto";
 import { basename, posix } from "node:path";
 import { GITATTRIBUTES, GitAttributes } from "../linguist/index.ts";
 import { HEURISTICS_CONSIDER } from "../linguist/index.ts";
-import { type ExtractedExport, type ExtractedSymbol, type Extraction, extractFile, fileLanguages, languageOf, leftOutRule, moduleOfLanguages, NODE_MODULES_RULE, type SourceLanguage, splitWords, NODE_LABELS, symbolTerms } from "./extract.ts";
-import { BASE_LAYER, dropLayer, layerRow } from "./db.ts";
+import { type ExtractedExport, type ExtractedSymbol, type Extraction, extractFile, fileLanguages, languageOf, leftOutRule, moduleOfLanguages, NODE_LABELS, NODE_MODULES_RULE, type SourceLanguage, splitWords, symbolTerms } from "./extract.ts";
+import { BASE_LAYER, dropLayer, layerRow, NAME_BASED, type ResolutionStrategy, TYPE_BASED } from "./database/index.ts";
 import { commitReader, listTree, readBlobs, type TreeEntry } from "./git-source.ts";
-import type { LanguageTool, ToolAnswer, ToolCall, ToolNode, Whose } from "./languages/contract.ts";
-import { LANGUAGES, languageNamed } from "./languages/registry.ts";
-import { unreadLanguage } from "./languages/unread.ts";
+import { LANGUAGES, type LanguageTool, languageNamed, type ToolAnswer, type ToolCall, type ToolNode, machinePlaces, unreadLanguage, type Whose } from "./languages/index.ts";
 import { loadParsers, type Parsers } from "./loader.ts";
 import { ImportConfig, isImportConfigPath } from "./import-config.ts";
 import { type Candidate, callState, NAME_ONLY_EDGES, type ResolvedTarget, Resolver, shortName } from "./resolve.ts";
 import { fileSummary, isReadme, readmeSummary } from "./summary.ts";
-import { laneOf } from "./test-paths.ts";
-import { recheckAreas } from "./areas.ts";
-import { recheckConcepts } from "./concepts.ts";
-import { NAME_BASED, TYPE_BASED, type ResolutionStrategy } from "./strategies.ts";
-import { type CopySearch, findCopy, machinePlaces } from "./tool-copy.ts";
+import { laneOf, recheckAreas, recheckConcepts } from "./knowledge/index.ts";
+import { type CopySearch, findCopy } from "./tooling/index.ts";
 
 /** Bumped whenever extraction changes what it returns, so cached parses and built layers are redone. */
-export const EXTRACTOR_VERSION = 48;
+export const EXTRACTOR_VERSION = 51;
 /** Files larger than this are kept as files and not parsed. */
 export const MAX_PARSE_BYTES = 1_000_000;
 /** Why a minified bundle has no symbols: by design, so the doctor does not count it as a problem. */
@@ -402,7 +397,7 @@ async function toolEdges(repoDir: string, commit: string, plans: readonly FilePl
         callRows.push(edgeOffset + i);
       });
     }
-    let answered: ToolAnswer[];
+    let answered: ToolAnswer[] | { unavailable: string };
     const places: string[] = [];
     try {
       answered = await opened.answer(
@@ -415,6 +410,11 @@ async function toolEdges(repoDir: string, commit: string, plans: readonly FilePl
       continue;
     } finally {
       builtWith[tool.name] = builtWithEntry(tool, repoDir, places, found);
+    }
+    if ("unavailable" in answered) {
+      // Recorded above with the places it read: once it can run, the layer is stale.
+      notes.push(`${langs.join(", ")}: ${tool.name} cannot run (${answered.unavailable})${NAME_BASED_FALLBACK}`);
+      continue;
     }
     answered.forEach((answer, i) => {
       if (!("nodes" in answer)) answers.set(callRows[i]!, answer);
@@ -512,6 +512,7 @@ function applyLayer(
           line: s.start_line,
           ...(s.reach ? { reach: s.reach } : {}),
           ...(parent ? { within: [parent.start_line, parent.end_line] as [number, number] } : {}),
+          ...(s.parent !== undefined ? { parent: offset + s.parent } : {}),
           ...(s.makesObjects === 1 ? { makesObjects: 1 as const } : {}),
           ...(s.bases ? { bases: s.bases } : {}),
           ...(s.fields ? { fields: s.fields } : {}),

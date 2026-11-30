@@ -1,29 +1,7 @@
 // The command table: every command once, in the order the help lists them. The entry runs a call
 // by the table, and the help reads it.
-import type { Command } from "./command.ts";
-import { ConfigCommand } from "./commands/config.ts";
-import { DashboardCommand } from "./commands/dashboard.ts";
-import { DoctorCommand } from "./commands/doctor/index.ts";
-import { FeatureCommand } from "./commands/feature.ts";
-import { FeedbackCommand } from "./commands/feedback.ts";
-import { GraphCommand } from "./commands/graph.ts";
-import { type CommandList, HelpCommand } from "./commands/help.ts";
-import { HistoryCommand } from "./commands/history.ts";
-import { HookCommand } from "./commands/hook.ts";
-import { IndexCommand } from "./commands/index-code.ts";
-import { InitCommand } from "./commands/init.ts";
-import { IssueCommand } from "./commands/issue.ts";
-import { McpCommand } from "./commands/mcp.ts";
-import { MigrateCommand } from "./commands/migrate.ts";
-import { OnboardCommand } from "./commands/onboard.ts";
-import { PrePushCommand } from "./commands/pre-push.ts";
-import { PurgeCommand, RemoveCommand } from "./commands/remove.ts";
-import { RoleCommand } from "./commands/role.ts";
-import { SearchCommand } from "./commands/search.ts";
-import { TaskCommand } from "./commands/task.ts";
-import { ToolsCommand } from "./commands/tools.ts";
-import { UpdateCommand } from "./commands/update.ts";
-import type { Runtime } from "./runtime.ts";
+import type { Command, Runtime } from "../program/index.ts";
+import { type CommandList, ConfigCommand, DashboardCommand, DoctorCommand, FeatureCommand, FeedbackCommand, GraphCommand, HelpCommand, HistoryCommand, HookCommand, IndexCommand, InitCommand, IssueCommand, McpCommand, MigrateCommand, OnboardCommand, PrePushCommand, PurgeCommand, RemoveCommand, RoleCommand, SearchCommand, TaskCommand, ToolsCommand, UpdateCommand } from "../commands/index.ts";
 
 export class CommandTable implements CommandList {
   readonly commands: readonly Command[];

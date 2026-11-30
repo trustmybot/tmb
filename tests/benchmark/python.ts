@@ -9,7 +9,7 @@ import type { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { NAME_BASED_FALLBACK, type BuildOptions } from "../../src/engine/graph/build.ts";
-import { BASE_LAYER, layerRow } from "../../src/engine/graph/db.ts";
+import { BASE_LAYER, layerRow } from "../../src/engine/graph/database/db.ts";
 import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { listTree, resolveCommit } from "../../src/engine/graph/git-source.ts";
 import { graphCallCounts, graphFileNodes, graphFunctionLines, graphTypeLines, languageTexts, parsedFiles, withGraph } from "./graph.ts";
@@ -35,8 +35,10 @@ const BUILD: Record<Strategy, BuildOptions> = {
  * 4: type-based resolution's edge precision is judged by Jedi, a tool that is not type-based resolution's (trustmybot/tmb#427).
  * 5: each file gives its classes' fields (trustmybot/tmb#312).
  * 6: each file gives its classes, every `class` statement, for file and type recall.
+ * 7: the ground truth runs on Python 3.14, whose parser places a call inside an f-string where it is
+ *    written (PEP 701, Python 3.12), so those calls are judged rather than counted as misplaced.
  */
-export const GROUND_TRUTH_VERSION = 6;
+export const GROUND_TRUTH_VERSION = 7;
 
 const SCRIPT = path.join(import.meta.dir, "python_ground_truth.py");
 
@@ -368,7 +370,7 @@ export async function measurePython(repoDir: string, sha: string, strategy: Stra
     const { functions, types: typeGroundTruth, calls, errors } = groundTruthCounts(ref);
     // File and type recall: the files Python's parser reads, and every class in them.
     const files = fileRecall(functions.keys(), graphFileNodes(db));
-    const types = typeRecall(new Map([...typeGroundTruth].map(([file, list]) => [file, list.map((t) => t.lines)])), graphTypeLines(db, typeGroundTruth.keys()));
+    const types = typeRecall(new Map([...typeGroundTruth].map(([file, list]) => [file, list.map((t) => t.lines)])), graphTypeLines(db, typeGroundTruth.keys(), LANGUAGES));
     const typesMissed = missedTypes(typeGroundTruth, types.missed);
     const read = new Set([...parsedFiles(db)].filter((f) => texts.has(f)));
     const graph = graphCallCounts(db, read);
@@ -405,7 +407,7 @@ export async function measurePython(repoDir: string, sha: string, strategy: Stra
     const scores: StrategyScores = {
       fileRecall: { n: files.n, of: files.of },
       typeRecall: { n: types.n, of: types.of },
-      functionRecall: functionRecall(functions, graphFunctionLines(db, functions.keys())),
+      functionRecall: functionRecall(functions, graphFunctionLines(db, functions.keys(), LANGUAGES)),
       edgePrecision: { n: verdicts.right, of: verdicts.right + verdicts.wrong.length, ...(strategy === "typeBased" ? { note: JUDGED_BY } : {}) },
       resolvedCallSites: resolvedCallSites(graph),
       edgeRecall: { n: byGroundTruth.n, of: byGroundTruth.of },

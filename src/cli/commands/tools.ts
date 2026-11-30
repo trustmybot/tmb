@@ -1,9 +1,7 @@
 // `tmb tools`: list each language's tool and whose copy the code graph would use, or install one.
 import { installTool, type InstallOptions, languageNamed, machinePlaces, missingTools, openProjectStore, runningName, toolLine, type ToolRow, toolRows, workingRepos, workspaceRepos } from "../../engine/index.ts";
-import { parseWithJson } from "../arguments.ts";
-import { indexedLanguages, projectLanguages } from "../code-languages.ts";
-import { listed, type Output, ParsedCommand, UsageError } from "../command.ts";
-import { writeUsageError } from "../usage-error.ts";
+import { listed, type Output, ParsedCommand, parseWithJson, UsageError, writeUsageError } from "../program/index.ts";
+import { indexedLanguages, projectLanguages } from "./code-languages.ts";
 import type { ProjectContext } from "./config.ts";
 import { cannotOpenLine } from "./record.ts";
 

@@ -6,7 +6,7 @@
 import javaWasm from 'tree-sitter-java/tree-sitter-java.wasm' with { type: 'file' };
 import type { Node } from 'web-tree-sitter';
 import { type CallMark, type Collector, type LanguageModule, NODE_LABELS, type NodeLabel } from '../contract.ts';
-import { docOf, memberHint, named, normalizedHash, signatureOf, syntaxTree } from '../kit.ts';
+import { docOf, endLine, memberHint, named, normalizedHash, signatureOf, startLine, syntaxTree } from '../kit.ts';
 import { INHERITED, JAVA_LANG_TYPES } from './builtins.ts';
 import { javacTool } from './tool.ts';
 
@@ -64,8 +64,6 @@ const VARIABLE_HOLDERS: ReadonlySet<string> = new Set([
 /** Nodes whose every identifier child is a variable: a lambda's names with no types, and the bindings of a pattern. */
 const VARIABLE_LISTS: ReadonlySet<string> = new Set(['inferred_parameters', 'record_pattern_component', 'type_pattern']);
 
-const startLine = (n: Node): number => n.startPosition.row + 1;
-const endLine = (n: Node): number => n.endPosition.row + 1;
 
 /** One type declaration of the file, or an anonymous class body (`kind` null), and the type around it. */
 interface TypeDecl {

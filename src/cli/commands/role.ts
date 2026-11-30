@@ -1,7 +1,6 @@
 // `tmb role`: list each role's actions in this project, and grant or revoke one.
 import type { RoleChangeResult, RoleView } from "../../engine/index.ts";
-import { parseWithJson } from "../arguments.ts";
-import { listed, UsageError } from "../command.ts";
+import { listed, parseWithJson, UsageError } from "../program/index.ts";
 import { JSON_NOTE, RecordCommand, type RecordRequest } from "./record.ts";
 
 /** One role's line: its actions, a granted one marked +, a revoked one listed after a -. */

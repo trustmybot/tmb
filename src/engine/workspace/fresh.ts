@@ -4,12 +4,11 @@
 // layer forward reparses only the files whose content changed; anything else is a rebuild of it.
 import type { Database } from "bun:sqlite";
 import { detectBaseBranch } from "./base-branch.ts";
-import { CLOSED, MERGED, OPEN } from "../tools/handlers/common.ts";
-import { HandlerError } from "../tools/errors.ts";
+import { HandlerError } from "../platform/index.ts";
 import { inGitWorkTree, type Repo, repoOfRow, resolveRepo, scanRepos } from "./repos.ts";
-import { resolutionStrategyOf, readSettings } from "./settings.ts";
-import type { Feature, Store } from "../record/index.ts";
-import { BASE_LAYER, baseCommit, buildLayer, type BuildStats, dropLayer, EXTRACTOR_VERSION, featureLayer, TYPE_BASED, layerNotRead, type LayerRow, layerRow, type ResolutionStrategy, openGraphDb, resolveCommit, stillBuiltWith, taskLayer } from "../graph/index.ts";
+import { readSettings, resolutionStrategyOf } from "./settings.ts";
+import { CLOSED, type Feature, MERGED, OPEN, type Store } from "../record/index.ts";
+import { BASE_LAYER, baseCommit, buildLayer, type BuildStats, dropLayer, EXTRACTOR_VERSION, featureLayer, layerNotRead, type LayerRow, layerRow, openGraphDb, type ResolutionStrategy, resolveCommit, stillBuiltWith, taskLayer, TYPE_BASED } from "../graph/index.ts";
 
 /** What a read was answered from, and whether it had to bring the graph forward first. */
 export type Freshness = {

@@ -4,10 +4,9 @@
 // kept build never hands over again.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { projectRootOf } from "../engine/index.ts";
-import type { Command } from "./command.ts";
-import type { Runtime } from "./runtime.ts";
-import { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, type Updater } from "./updater.ts";
+import { projectRootOf } from "../../engine/index.ts";
+import type { Command, Runtime } from "../program/index.ts";
+import { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, type Updater } from "../updates/index.ts";
 
 /** A call the kept build `build` ran, and its exit code. */
 export type HandedOver = { status: number; build: string };

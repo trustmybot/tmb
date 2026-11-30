@@ -8,10 +8,10 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { BASE_LAYER } from "../../src/engine/graph/db.ts";
+import { BASE_LAYER } from "../../src/engine/graph/database/db.ts";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
 import { compilerProgram } from "./typescript_edges.ts";
-import { NAME_BASED } from "../../src/engine/graph/strategies.ts";
+import { NAME_BASED } from "../../src/engine/graph/database/strategies.ts";
 import { withGraph } from "./graph.ts";
 import { edgePrecision } from "./typescript.ts";
 

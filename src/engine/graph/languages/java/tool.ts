@@ -16,7 +16,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import ADAPTER from "./javac_links.java" with { type: "text" };
-import { atLeast, versionNumbers } from "../../tool-copy.ts";
+import { atLeast, versionNumbers } from "../tool-kit.ts";
 import type { BuiltWith, LanguageTool, ToolAnswer, ToolInput } from "../contract.ts";
 
 /** The longest the adapter's output may be. */

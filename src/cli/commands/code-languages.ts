@@ -1,6 +1,6 @@
 // The languages of a project's indexed code, as its code graphs record them.
 import { existsSync } from "node:fs";
-import { baseLanguages, graphDbPath, openGraphDb, openProjectStore, workingRepos, workspaceRepos } from "../engine/index.ts";
+import { baseLanguages, graphDbPath, openGraphDb, openProjectStore, workingRepos, workspaceRepos } from "../../engine/index.ts";
 
 /** The languages of one graph's indexed base branch; null when the graph is not indexed yet. */
 export function indexedLanguages(projectDir: string, repo: string | null): string[] | null {

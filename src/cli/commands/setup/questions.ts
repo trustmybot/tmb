@@ -1,7 +1,7 @@
 // A questionnaire on a terminal: one question at a time, as numbered choices. The recommended or
 // stored answer is 1 and Enter takes it. Nothing here words a question or touches the record.
 import { type Answer, AnswerError, type Answers, checkAnswer, defaultAnswer, foundSentence, optionMark, type Question, unansweredAnswer } from "../../../engine/index.ts";
-import type { Ask } from "../../terminal.ts";
+import type { Ask } from "../../program/index.ts";
 
 /** Checks one answer against its question and returns it as it is stored; throws AnswerError. */
 export type Check = (question: Question, given: unknown) => Answer;

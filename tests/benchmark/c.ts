@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { NAME_BASED_FALLBACK, type BuildOptions } from "../../src/engine/graph/build.ts";
-import { BASE_LAYER, layerRow } from "../../src/engine/graph/db.ts";
+import { BASE_LAYER, layerRow } from "../../src/engine/graph/database/db.ts";
 import { DATABASE_PLACES } from "../../src/engine/graph/languages/c/clangd.ts";
 import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { graphCallCounts, graphFunctionLines, languageTexts, parsedFiles, withGraph } from "./graph.ts";
@@ -228,7 +228,7 @@ export async function measureC(repoDir: string, sha: string, database: string, s
       return n;
     }, {});
     const scores: StrategyScores = {
-      functionRecall: functionRecall(functions, graphFunctionLines(db, functions.keys())),
+      functionRecall: functionRecall(functions, graphFunctionLines(db, functions.keys(), LANGUAGES)),
       edgePrecision: { n: precision.right, of: precision.right + precision.wrong.length, ...(strategy === "typeBased" ? { note: SAME_COMPILER } : {}) },
       resolvedCallSites: resolvedCallSites(graph),
       edgeRecall: { n: byGroundTruth.n, of: byGroundTruth.of },

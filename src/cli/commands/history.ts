@@ -1,7 +1,6 @@
 // `tmb history`: every recorded change to an issue or note.
 import type { StoredEvent } from "../../engine/index.ts";
-import { only, parseWithJson } from "../arguments.ts";
-import { listed } from "../command.ts";
+import { listed, only, parseWithJson } from "../program/index.ts";
 import { JSON_NOTE, RecordCommand, type RecordRequest, who } from "./record.ts";
 
 export class HistoryCommand extends RecordCommand {

@@ -1,7 +1,6 @@
 // `tmb onboard`: set the project's settings.
 import { parseArgs } from "node:util";
-import { noArguments } from "../arguments.ts";
-import { listed } from "../command.ts";
+import { listed, noArguments } from "../program/index.ts";
 import { INIT_OPTIONS, PrepareCommand } from "./prepare.ts";
 import { runOnboard, type SetupFlags } from "./setup.ts";
 

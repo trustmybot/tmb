@@ -1,5 +1,5 @@
 // How a usage error is written: the closest actions on a typo, else the error and where to read more.
-import { runningName } from "../engine/index.ts";
+import { runningName } from "../../engine/index.ts";
 import { type Command, type Output, UnknownActionError } from "./command.ts";
 import { Paint, unknownCommandText, usageErrorText } from "./help.ts";
 

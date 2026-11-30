@@ -5,7 +5,7 @@
 import type { Database } from "bun:sqlite";
 import ts from "typescript5";
 import type { BuildOptions } from "../../src/engine/graph/build.ts";
-import { BASE_LAYER } from "../../src/engine/graph/db.ts";
+import { BASE_LAYER } from "../../src/engine/graph/database/db.ts";
 import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { isBodilessMethod } from "../../src/engine/graph/languages/typescript/compiler.ts";
 import { compilerFunctions, coveredLanguage, scriptKind, valueDeclaration } from "../../src/engine/graph/languages/typescript/coverage.ts";
@@ -309,10 +309,10 @@ export async function measureTypescript(repoDir: string, sha: string, strategy: 
     const t = performance.now();
     const scope = languageTexts(repoDir, sha, LANGUAGES);
     const groundTruth = new Map([...scope].map(([file, text]) => [file, compilerFunctions(file, text)]));
-    const functions = functionRecall(groundTruth, graphFunctionLines(db, scope.keys()));
+    const functions = functionRecall(groundTruth, graphFunctionLines(db, scope.keys(), LANGUAGES));
     const files = fileRecall(scope.keys(), graphFileNodes(db));
     const typeGroundTruth = new Map([...scope].map(([file, text]) => [file, compilerTypes(file, text)]));
-    const types = typeRecall(new Map([...typeGroundTruth].map(([file, list]) => [file, list.map((t) => t.lines)])), graphTypeLines(db, scope.keys()));
+    const types = typeRecall(new Map([...typeGroundTruth].map(([file, list]) => [file, list.map((t) => t.lines)])), graphTypeLines(db, scope.keys(), LANGUAGES));
     const typesMissed = missedTypes(typeGroundTruth, types.missed);
 
     const texts = commitTexts(repoDir, sha);

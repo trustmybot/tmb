@@ -14,7 +14,8 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writ
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { programName } from "../src/engine/platform/program.ts";
-import { channelOf, compareVersions, type Channel, Updater } from "../src/cli/updater.ts";
+import { channelOf, compareVersions, type Channel } from "../src/cli/updates/release-channel.ts";
+import { Updater } from "../src/cli/updates/updater.ts";
 
 const root = path.resolve(import.meta.dir, "..");
 const PACKAGING = path.join(root, "packaging");

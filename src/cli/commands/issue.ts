@@ -1,7 +1,6 @@
 // `tmb issue`: list and show issues. The planner records and changes them, with its tools.
 import type { Discussion, Issue, IssueDetail, IssueList, IssueSummary } from "../../engine/index.ts";
-import { only, parseWithJson } from "../arguments.ts";
-import { listed, UsageError } from "../command.ts";
+import { listed, only, parseWithJson, UsageError } from "../program/index.ts";
 import { JSON_NOTE, RecordCommand, type RecordRequest, who } from "./record.ts";
 
 export class IssueCommand extends RecordCommand {

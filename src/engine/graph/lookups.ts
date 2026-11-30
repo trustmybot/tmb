@@ -3,10 +3,9 @@
 // not be proven is reported as unresolved, never guessed.
 import type { Database } from "bun:sqlite";
 import { STOPWORDS, splitWords } from "./extract.ts";
-import { NODE_LABELS } from "./languages/contract.ts";
+import { NODE_LABELS } from "./languages/index.ts";
 import type { Actor } from "../record/index.ts";
-import { areasOf } from "./areas.ts";
-import { type Concept, conceptsOn } from "./concepts.ts";
+import { areasOf, type Concept, conceptsOn } from "./knowledge/index.ts";
 import type { CallState } from "./resolve.ts";
 
 export const MAP_MAX_NODES = 500;

@@ -1,7 +1,6 @@
 // `tmb graph`: find code by symbol, file or topic in the code graph.
-import { type Area, type CalleeRow, type CallCounts, type Concept, DEFAULT_RESOLUTION_STRATEGY, type GraphAnswer, type Hit, type MapResult, notReadLines, type NotReadNote, type RefRow, repoOf, type ScopeResult, type Store, NODE_LABELS, type SymbolCard, workspaceRepos } from "../../engine/index.ts";
-import { only, parseWithJson, words } from "../arguments.ts";
-import { listed, UsageError } from "../command.ts";
+import { type Area, type CalleeRow, type CallCounts, type Concept, DEFAULT_RESOLUTION_STRATEGY, type GraphAnswer, type Hit, type MapResult, NODE_LABELS, notReadLines, type NotReadNote, type RefRow, repoOf, type ScopeResult, type Store, type SymbolCard, workspaceRepos } from "../../engine/index.ts";
+import { listed, only, parseWithJson, UsageError, words } from "../program/index.ts";
 import { JSON_NOTE, RecordCommand, type RecordRequest } from "./record.ts";
 
 const REPO_OPTION = { repo: { type: "string" } } as const;

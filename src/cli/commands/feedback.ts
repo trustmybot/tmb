@@ -3,9 +3,7 @@
 // terminal a report is only written to a file. The command works whether the program is on or
 // off: off only stops the planner from offering one.
 import { channelFor, draftReport, draftText, type FeedbackEnv, feedbackExplanation, openProjectStore, projectRootOf, recentLastError, routeLine, sendDraft, setFeedback, statusOf, type Store } from "../../engine/index.ts";
-import { type Command, HUMAN, listed } from "../command.ts";
-import { asksHelp } from "../help.ts";
-import type { Runtime } from "../runtime.ts";
+import { asksHelp, type Command, HUMAN, listed, type Runtime } from "../program/index.ts";
 
 export const FEEDBACK_USAGE = `  tmb feedback [<text>]     Draft a bug report about tmb itself, show it whole and ask before
                             sending it to tmb's repo as a public issue; <text> says what you

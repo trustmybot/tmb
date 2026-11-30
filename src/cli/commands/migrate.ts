@@ -4,9 +4,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { findPluginDb, type MigrationResult, migratePluginProject, migratePluginWorkspace } from "../../adapters/index.ts";
 import { openProjectStore, projectDbPath, projectRootOf, repoOf, runGit, runningName, type Store, workspaceRepos } from "../../engine/index.ts";
-import { noArguments } from "../arguments.ts";
-import { listed, ParsedCommand } from "../command.ts";
-import type { Runtime } from "../runtime.ts";
+import { listed, noArguments, ParsedCommand, type Runtime } from "../program/index.ts";
 
 type MigrateOptions = { readonly from: string | undefined; readonly repo: string | undefined; readonly into: string | undefined; readonly json: boolean };
 

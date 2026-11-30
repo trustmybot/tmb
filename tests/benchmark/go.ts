@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type BuildOptions, MAX_PARSE_BYTES } from "../../src/engine/graph/build.ts";
-import { BASE_LAYER } from "../../src/engine/graph/db.ts";
+import { BASE_LAYER } from "../../src/engine/graph/database/db.ts";
 import { languageOf, leftOutRule, NODE_MODULES_RULE, type SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { commitReader, listTree, readBlobs } from "../../src/engine/graph/git-source.ts";
 import { type HelperCall, type HelperOutput, NODE_DECLARATIONS, runHelper } from "../../src/engine/graph/languages/go/tool.ts";
@@ -211,7 +211,7 @@ export async function measureGo(repoDir: string, sha: string, strategy: Strategy
         const byGroundTruth = edgeRecall(groundTruthCalls(checker, read), edges);
         const loaded = new Set(checker.loaded);
         const scores: StrategyScores = {
-          functionRecall: functionRecall(functions, graphFunctionLines(db, functions.keys())),
+          functionRecall: functionRecall(functions, graphFunctionLines(db, functions.keys(), LANGUAGES)),
           edgePrecision: { n: precision.right, of: precision.right + precision.wrong.length, ...(strategy === "typeBased" ? { note: SAME_TOOL } : {}) },
           resolvedCallSites: resolvedCallSites(graph),
           edgeRecall: { n: byGroundTruth.n, of: byGroundTruth.of },

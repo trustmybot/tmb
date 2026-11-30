@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { BuildOptions } from "../../src/engine/graph/build.ts";
-import { BASE_LAYER } from "../../src/engine/graph/db.ts";
+import { BASE_LAYER } from "../../src/engine/graph/database/db.ts";
 import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { type AdapterCall, type AdapterOutput, runAdapter } from "../../src/engine/graph/languages/java/tool.ts";
 import { graphCallCounts, graphFunctionLines, languageTexts, parsedFiles, withGraph } from "./graph.ts";
@@ -177,7 +177,7 @@ export async function measureJava(repoDir: string, sha: string, strategy: Strate
     const states = { repo: 0, external: 0, unresolved: 0 };
     for (const c of javac.calls) states[c.answer.repo !== undefined ? "repo" : c.answer.external !== undefined ? "external" : "unresolved"]++;
     const scores: StrategyScores = {
-      functionRecall: functionRecall(functions, graphFunctionLines(db, functions.keys())),
+      functionRecall: functionRecall(functions, graphFunctionLines(db, functions.keys(), LANGUAGES)),
       edgePrecision: { n: precision.right, of: precision.right + precision.wrong.length, ...(strategy === "typeBased" ? { note: SAME_TOOL } : {}) },
       resolvedCallSites: resolvedCallSites(graph),
       edgeRecall: { n: byGroundTruth.n, of: byGroundTruth.of },

@@ -36,7 +36,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
-import { atLeast, versionNumbers } from "../../tool-copy.ts";
+import { atLeast, versionNumbers } from "../tool-kit.ts";
 import type { BuiltWith, LanguageTool, OpenedTool, ToolAnswer, ToolInput, ToolRelease } from "../contract.ts";
 
 const UNRESOLVED: ToolAnswer = { state: "unresolved" };

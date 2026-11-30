@@ -6,9 +6,9 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import { newId, PROJECT_DIR_NAME } from "../platform/index.ts";
-import { NODE_LABELS, type NodeLabel } from "./languages/contract.ts";
-import { CALL_STATES, type CallState } from "./resolve.ts";
+import { newId, PROJECT_DIR_NAME } from "../../platform/index.ts";
+import { NODE_LABELS, type NodeLabel } from "../languages/index.ts";
+import { CALL_STATES, type CallState } from "../resolve.ts";
 import { NAME_BASED, RESOLUTION_STRATEGIES, type ResolutionStrategy } from "./strategies.ts";
 
 export const GRAPH_FILE_NAME = "graph.db";

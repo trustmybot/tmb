@@ -19,7 +19,7 @@ import type { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import type { BuildOptions } from "../../src/engine/graph/build.ts";
-import { BASE_LAYER } from "../../src/engine/graph/db.ts";
+import { BASE_LAYER } from "../../src/engine/graph/database/db.ts";
 import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { loadParsers } from "../../src/engine/graph/loader.ts";
 import { type Answer, identifierName, MANIFESTS, readAnswers, runRustAnalyzer } from "../../src/engine/graph/languages/rust/tool.ts";
@@ -364,7 +364,7 @@ export async function measureRust(repoDir: string, sha: string, strategy: Strate
       const groundTruth = groundTruthCalls(ref, read, answers);
       const byGroundTruth = edgeRecall(groundTruth.calls, edges);
       const scores: StrategyScores = {
-        functionRecall: functionRecall(functions, graphFunctionLines(db, functions.keys())),
+        functionRecall: functionRecall(functions, graphFunctionLines(db, functions.keys(), LANGUAGES)),
         edgePrecision: { n: precision.right, of: precision.right + precision.wrong.length, ...(strategy === "typeBased" ? { note: SAME_TOOL } : {}) },
         resolvedCallSites: resolvedCallSites(graph),
         edgeRecall: { n: byGroundTruth.n, of: byGroundTruth.of },

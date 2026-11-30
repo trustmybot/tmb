@@ -388,10 +388,10 @@ describe("Jedi as the second judge of Python's edges", () => {
   test("type-based resolution's edge precision is judged by Jedi, not by pyright, which made them", async () => {
     const { scores, detail, groundTruth } = await measurePython(repo, commit, "typeBased");
     expect(isRatio(scores.edgePrecision) && scores.edgePrecision.note).toBe(JUDGED_BY);
-    // Type-based resolution resolves each of the fixture's ground truth edges but `stir()`: a function inside a function
-    // is no node of Python's graph yet (CODE_GRAPH.md, Languages: trustmybot/tmb#141). It resolves
-    // `Tint.parse` in dye.py too, which Jedi does not judge. Jedi answers for every other edge.
-    const typeBasedEdges = FIXTURE_EDGES.length - 1;
+    // Type-based resolution resolves each of the fixture's ground truth edges, `stir()` too: a function inside a function
+    // is a node (CODE_GRAPH.md, Node labels). It resolves `Tint.parse` in dye.py too, which Jedi
+    // does not judge. Jedi answers for every other edge.
+    const typeBasedEdges = FIXTURE_EDGES.length;
     if (isRatio(scores.edgePrecision)) expect(scores.edgePrecision).toMatchObject({ n: typeBasedEdges, of: typeBasedEdges });
     expect(detail.some((d) => d.startsWith(`edge precision, by Jedi ${JEDI.version}: ${typeBasedEdges + 1} edges, ${typeBasedEdges} right, 0 wrong, 0 not judged (Jedi ${JEDI.version} gives no answer), 1 not judged (Jedi ${JEDI.version}'s answer is ${NOT_WRITTEN}), such as dye.py:11 \`parse\``))).toBe(true);
     // The edges right only by another binding of the same variable are shown apart: kiln.py's `heat`.

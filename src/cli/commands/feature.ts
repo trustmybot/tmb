@@ -1,8 +1,7 @@
 // `tmb feature`: list and brief feature branches, and waive a review. The planner starts, updates,
 // opens and drops them, with its tools.
 import { endReadyLine, type FeatureBrief, type FeatureDropResult, type FeaturePrResult, type FeatureSummary, type FeatureUpdateResult, markLine, markRequiredLine, type WaiveResult } from "../../engine/index.ts";
-import { only, parseWithJson } from "../arguments.ts";
-import { listed, UsageError } from "../command.ts";
+import { listed, only, parseWithJson, UsageError } from "../program/index.ts";
 import { JSON_NOTE, RecordCommand, type RecordRequest, reviewLines, who } from "./record.ts";
 
 export class FeatureCommand extends RecordCommand {

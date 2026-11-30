@@ -11,7 +11,7 @@ import { hookCommand } from "../../../src/adapters/claude-code/settings.ts";
 import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
 import { handleEvent, HOST_FILES_HEADING, installPushGate, openProjectStore, plannerRole, recordProgramMove, SUBAGENT_ROLES, tiedProgram, tieProgram, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
-import { refreshProject } from "../../../src/cli/refresh.ts";
+import { refreshProject } from "../../../src/cli/updates/refresh.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);

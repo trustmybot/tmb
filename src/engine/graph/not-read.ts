@@ -3,7 +3,7 @@
 // names those languages instead of reading as "there is nothing".
 import type { Database } from "bun:sqlite";
 import { type NotRead, parseNotRead } from "./build.ts";
-import { unreadLanguageOf } from "./languages/unread.ts";
+import { unreadLanguageOf } from "./languages/index.ts";
 
 /** A file the graph has but whose language it does not read. */
 export type UnreadFile = { path: string; language: string };

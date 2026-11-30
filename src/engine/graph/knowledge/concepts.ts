@@ -2,9 +2,9 @@
 // carry it out. They are the one part of the graph not derived from git, so a rebuild keeps
 // them and re-checks each: one whose code is gone is marked broken, never dropped.
 import type { Database } from "bun:sqlite";
-import { newId } from "../platform/index.ts";
-import type { Actor } from "../record/index.ts";
-import { BASE_LAYER } from "./db.ts";
+import { newId } from "../../platform/index.ts";
+import type { Actor } from "../../record/index.ts";
+import { BASE_LAYER } from "../database/index.ts";
 
 export const CONCEPT_KINDS = ["flow", "rule"] as const;
 export type ConceptKind = (typeof CONCEPT_KINDS)[number];

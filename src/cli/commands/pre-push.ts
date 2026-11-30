@@ -1,8 +1,7 @@
 // `tmb pre-push`: git's pre-push hook. Exit 1 refuses the push, and git shows what tmb wrote on stderr.
 import path from "node:path";
 import { judgePush, NO_RECORD, projectRootOf, pushActorFrom, repoTopOf } from "../../engine/index.ts";
-import { HIDDEN, ParsedCommand } from "../command.ts";
-import type { Runtime } from "../runtime.ts";
+import { HIDDEN, ParsedCommand, type Runtime } from "../program/index.ts";
 
 /** The project's folder the hook names, if it names one, and the remote git pushes to. */
 type PrePushOptions = { readonly project: string | null; readonly remote: string };
