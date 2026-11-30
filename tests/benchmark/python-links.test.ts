@@ -388,10 +388,10 @@ describe("Jedi as the second judge of Python's links", () => {
   test("way B's links right is judged by Jedi, not by pyright, which made them", async () => {
     const { scores, detail, reference } = await measurePython(repo, commit, "B");
     expect(isRatio(scores.linksRight) && scores.linksRight.note).toBe(JUDGED_BY);
-    // Way B links each of the fixture's reference links but `stir()`: a function inside a function
-    // is no node of Python's graph yet (CODE_GRAPH.md, Languages: trustmybot/tmb#141). It links
-    // `Tint.parse` in dye.py too, which Jedi does not judge. Jedi answers for every other link.
-    const wayBLinks = FIXTURE_LINKS.length - 1;
+    // Way B links each of the fixture's reference links, `stir()` too: a function inside a function
+    // is a node (CODE_GRAPH.md, Kinds of symbol). It links `Tint.parse` in dye.py too, which Jedi
+    // does not judge. Jedi answers for every other link.
+    const wayBLinks = FIXTURE_LINKS.length;
     if (isRatio(scores.linksRight)) expect(scores.linksRight).toMatchObject({ n: wayBLinks, of: wayBLinks });
     expect(detail.some((d) => d.startsWith(`links right, by Jedi ${JEDI.version}: ${wayBLinks + 1} links, ${wayBLinks} right, 0 wrong, 0 not judged (Jedi ${JEDI.version} gives no answer), 1 not judged (Jedi ${JEDI.version}'s answer is ${NOT_WRITTEN}), such as dye.py:11 \`parse\``))).toBe(true);
     // The links right only by another binding of the same variable are shown apart: kiln.py's `heat`.
