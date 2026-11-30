@@ -24,6 +24,7 @@ export function listTools(): Tool[] {
   return Object.entries(OPERATIONS).map(([name, operation]) => ({
     name,
     description: operation.description,
+    annotations: { ...operation.annotations },
     inputSchema: {
       ...operation.inputSchema,
       properties: { ...operation.inputSchema.properties, role: ROLE_FIELD },

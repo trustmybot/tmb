@@ -26,7 +26,12 @@ describe("tool server", () => {
       for (const tool of tools) {
         expect(tool.description?.length ?? 0).toBeGreaterThan(40);
         expect(Object.keys(tool.inputSchema.properties ?? {})).toContain("role");
+        expect(typeof tool.annotations?.readOnlyHint).toBe("boolean");
+        expect(typeof tool.annotations?.openWorldHint).toBe("boolean");
       }
+      const served = new Map(tools.map((tool) => [tool.name, tool.annotations]));
+      expect(served.get("task_brief")).toEqual({ readOnlyHint: true, openWorldHint: false });
+      expect(served.get("feature_pr")).toEqual({ readOnlyHint: false, openWorldHint: true });
 
       const byWorker = await call(client, "issue_create", { title: "Served issue", role: "worker" });
       expect(byWorker.isError).toBe(true);

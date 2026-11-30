@@ -4,8 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter, roleFiles, settingsFile } from "../../../../src/adapters/claude-code/index.ts";
-import { roleFileLimits, roleFileText } from "../../../../src/adapters/claude-code/role-files.ts";
-import { type SubagentRole, SUBAGENT_ROLES, withRoleModels } from "../../../../src/engine/index.ts";
+import { roleFileLimits, roleFileText, tmbToolNames, type ToolServerInstall } from "../../../../src/adapters/claude-code/role-files.ts";
+import { type Action, ACTIONS, defaultActions, type SubagentRole, SUBAGENT_ROLES, toolsOutOfReach, withRoleModels } from "../../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -65,10 +65,71 @@ describe("role files", () => {
     expect(plain).not.toContain("effort:");
   });
 
-  test("the deny list holds the host tools of the capabilities the role lacks, and a role that lacks none has no tool list at all", () => {
-    expect(deniedIn(roleFileText(FIXTURE))).toEqual([]);
-    expect(roleFileText(FIXTURE)).not.toContain("disallowedTools");
-    expect(deniedIn(roleFileText(PLAIN))).toEqual(["Edit", "Write", "NotebookEdit", "Bash"]);
+  test("the deny list holds the host tools of the capabilities the role lacks, and a role that lacks nothing has no tool list at all", () => {
+    const hostTools = (text: string) => deniedIn(text).filter((name) => !name.startsWith("mcp__"));
+    expect(hostTools(roleFileText(FIXTURE))).toEqual([]);
+    expect(hostTools(roleFileText(PLAIN))).toEqual(["Edit", "Write", "NotebookEdit", "Bash"]);
+    const holdsAll: SubagentRole = { ...FIXTURE, actions: Object.keys(ACTIONS) as Action[] };
+    expect(roleFileText(holdsAll)).not.toContain("disallowedTools");
+  });
+
+  test("the worker's and the reviewer's agent files deny every tmb tool whose action the role lacks, by the project server's names", () => {
+    adapter.setup(project, BINARY);
+    expect(roleFiles.install(project)).toEqual({ kind: "project" });
+    for (const role of ["worker", "reviewer"]) {
+      const denied = deniedIn(readFileSync(roleFiles.filePath(project, role), "utf8"));
+      const tmbDenied = denied.filter((name) => name.startsWith("mcp__")).sort();
+      expect(tmbDenied).toEqual(toolsOutOfReach(defaultActions(role)).map((tool) => `mcp__tmb__${tool}`).sort());
+    }
+    const worker = deniedIn(readFileSync(roleFiles.filePath(project, "worker"), "utf8"));
+    for (const kept of ["task_brief", "task_close", "code_graph_map", "code_graph_find", "code_graph_symbol", "code_graph_scope", "code_graph_concepts", "code_graph_areas"]) {
+      expect(worker).not.toContain(`mcp__tmb__${kept}`);
+    }
+    expect(worker).toContain("mcp__tmb__feature_pr");
+    expect(worker).toContain("mcp__tmb__review_feature");
+    const reviewer = deniedIn(readFileSync(roleFiles.filePath(project, "reviewer"), "utf8"));
+    for (const kept of ["review_feature", "review_task", "feature_brief", "task_brief", "code_graph_scope"]) expect(reviewer).not.toContain(`mcp__tmb__${kept}`);
+    expect(reviewer).toContain("mcp__tmb__task_close");
+    expect(reviewer).toContain("mcp__tmb__feature_pr");
+  });
+
+  test("a role's own actions decide its tmb tools: a granted action keeps its tool, and an input-dependent tool stays for any action it can need", () => {
+    const worker = SUBAGENT_ROLES[0]!;
+    const plain = deniedIn(roleFileText(worker, { hostWorktree: true, toolServer: { kind: "project" } }));
+    expect(plain).toContain("mcp__tmb__settings_set");
+    expect(plain).toContain("mcp__tmb__settings_answer");
+    expect(plain).toContain("mcp__tmb__task_start");
+    const granted: SubagentRole = { ...worker, actions: [...defaultActions("worker"), "settings.review-mode", "task.start"] };
+    const text = deniedIn(roleFileText(granted, { hostWorktree: true, toolServer: { kind: "project" } }));
+    expect(text).not.toContain("mcp__tmb__settings_set");
+    expect(text).not.toContain("mcp__tmb__settings_answer");
+    expect(text).not.toContain("mcp__tmb__task_start");
+    const revoked: SubagentRole = { ...worker, actions: [...defaultActions("worker")].filter((action) => action !== "task.close") };
+    expect(deniedIn(roleFileText(revoked, { hostWorktree: true, toolServer: { kind: "project" } }))).toContain("mcp__tmb__task_close");
+  });
+
+  test("denied tmb tools are named as the server is installed: the project server, a plugin, or both forms when not known", () => {
+    const reviewer = SUBAGENT_ROLES[1]!;
+    const tmbDenied = (toolServer: ToolServerInstall) => deniedIn(roleFileText(reviewer, { hostWorktree: true, toolServer })).filter((name) => name.startsWith("mcp__"));
+    const out = toolsOutOfReach(defaultActions("reviewer"));
+    expect(tmbDenied({ kind: "project" })).toEqual(out.map((tool) => `mcp__tmb__${tool}`));
+    expect(tmbDenied({ kind: "plugin", plugin: "tmbeval" })).toEqual(out.map((tool) => `mcp__plugin_tmbeval_tmb__${tool}`));
+    expect(tmbDenied({ kind: "unknown" })).toEqual(out.flatMap((tool) => [`mcp__tmb__${tool}`, `mcp__plugin_tmbeval_tmb__${tool}`]));
+    expect(tmbToolNames("task_close", { kind: "plugin", plugin: "other" })).toEqual(["mcp__plugin_other_tmb__task_close"]);
+  });
+
+  test("the writer names the project server's tools once .mcp.json registers tmb's server, and both forms before or when it cannot read the file", () => {
+    expect(roleFiles.install(project)).toEqual({ kind: "unknown" });
+    roleFiles.write(project, [PLAIN]);
+    expect(deniedIn(readFileSync(roleFiles.filePath(project, "plain"), "utf8"))).toContain("mcp__plugin_tmbeval_tmb__task_close");
+    writeFileSync(path.join(project, ".mcp.json"), JSON.stringify({ mcpServers: { tmb: { command: "tmb", args: ["mcp", "--host", "claude-code"] } } }));
+    expect(roleFiles.install(project)).toEqual({ kind: "project" });
+    roleFiles.write(project, [PLAIN]);
+    const denied = deniedIn(readFileSync(roleFiles.filePath(project, "plain"), "utf8"));
+    expect(denied).toContain("mcp__tmb__task_close");
+    expect(denied.some((name) => name.startsWith("mcp__plugin_"))).toBe(false);
+    writeFileSync(path.join(project, ".mcp.json"), "{ not json");
+    expect(roleFiles.install(project)).toEqual({ kind: "unknown" });
   });
 
   test("a second write changes nothing, and a changed role rewrites tmb's own file", () => {
@@ -223,8 +284,9 @@ describe("adapter setup and remove with roles", () => {
     expect(worker).toContain("# You are a worker");
     expect(reviewer).toContain("# You are the reviewer");
 
-    expect(deniedIn(worker)).toEqual([]);
-    expect(deniedIn(reviewer)).toEqual(["Edit", "Write", "NotebookEdit"]);
+    const hostTools = (text: string) => deniedIn(text).filter((name) => !name.startsWith("mcp__"));
+    expect(hostTools(worker)).toEqual([]);
+    expect(hostTools(reviewer)).toEqual(["Edit", "Write", "NotebookEdit"]);
     expect(worker).toMatch(/^isolation: "worktree"$/m);
     expect(reviewer).not.toContain("isolation");
 

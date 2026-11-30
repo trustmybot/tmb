@@ -36,7 +36,7 @@ function snapshot(dir: string, base = dir): Record<string, string> {
 }
 
 describe("tmb init", () => {
-  test("the reviewer's agent file takes away exactly the three editing tools, and the worker's takes away none", () => {
+  test("the reviewer's agent file takes away exactly the three editing tools, and the worker's takes away none; both take away only tmb's tools they may not call, by the project server's names", () => {
     const project = newProject();
     expect(run(["init"], project).status).toBe(0);
     const frontmatter = (role: string) => readFileSync(path.join(project, ".claude", "agents", `${role}.md`), "utf8").split(/^---$/m)[1]!;
@@ -44,8 +44,14 @@ describe("tmb init", () => {
       const line = /^disallowedTools: (.*)$/m.exec(frontmatter(role));
       return line ? (JSON.parse(line[1]!) as string).split(", ") : [];
     };
-    expect(denied("reviewer")).toEqual(["Edit", "Write", "NotebookEdit"]);
-    expect(denied("worker")).toEqual([]);
+    const hostTools = (role: string) => denied(role).filter((name) => !name.startsWith("mcp__"));
+    expect(hostTools("reviewer")).toEqual(["Edit", "Write", "NotebookEdit"]);
+    expect(hostTools("worker")).toEqual([]);
+    expect(denied("worker")).toContain("mcp__tmb__feature_pr");
+    expect(denied("worker")).not.toContain("mcp__tmb__task_close");
+    expect(denied("reviewer")).toContain("mcp__tmb__task_close");
+    expect(denied("reviewer")).not.toContain("mcp__tmb__review_feature");
+    for (const role of ["reviewer", "worker"]) expect(denied(role).some((name) => name.startsWith("mcp__plugin_"))).toBe(false);
     for (const role of ["reviewer", "worker"]) expect(frontmatter(role)).not.toMatch(/^tools:/m);
   });
 

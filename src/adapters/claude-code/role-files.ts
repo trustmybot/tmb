@@ -3,16 +3,17 @@
 // it did not write.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { CAPABILITIES, type Capability, inGitWorkTree, SESSION_MODEL, type SubagentRole } from "../../engine/index.ts";
+import { CAPABILITIES, type Capability, defaultActions, inGitWorkTree, SESSION_MODEL, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
 import { MarkedFiles } from "../common/index.ts";
-import { CACHE_TTLS, FILES, MARKERS, MODELS } from "./host.ts";
+import { CACHE_TTLS, FILES, MARKERS, MODELS, pluginToolName, SERVER_KEY, SKILL_EVAL } from "./host.ts";
+import { McpJsonFile } from "./mcp-json.ts";
 
 const ROLE_FILE_EXTENSION = ".md";
 
 /**
  * Claude Code's own tools for each capability. A role is denied the tools of the capabilities
- * it lacks and keeps every other tool, so a project's own tools and any new tool of the host
- * reach it. Claude Code enforces the denial itself.
+ * it lacks and tmb's tools it may not call, and keeps every other tool, so a project's own tools
+ * and any new tool of the host reach it. Claude Code enforces the denial itself.
  */
 export const CAPABILITY_TOOLS: Readonly<Record<Capability, readonly string[]>> = {
   "read-files": ["Read", "Glob", "Grep"],
@@ -20,9 +21,34 @@ export const CAPABILITY_TOOLS: Readonly<Record<Capability, readonly string[]>> =
   "run-commands": ["Bash"],
 };
 
-/** The agent file's deny list: the host tools of every capability the role lacks. */
-export function roleDeniedTools(role: SubagentRole): string[] {
-  return CAPABILITIES.filter((capability) => !role.capabilities.includes(capability)).flatMap((capability) => CAPABILITY_TOOLS[capability]);
+/**
+ * How tmb's tool server is installed where Claude Code reads the agent file, which sets the names
+ * Claude Code gives tmb's tools: the project's own server from .mcp.json, a plugin's, or not known.
+ */
+export type ToolServerInstall = { readonly kind: "project" } | { readonly kind: "plugin"; readonly plugin: string } | { readonly kind: "unknown" };
+
+/**
+ * One tmb tool as Claude Code names it for the install. Not known, both forms: the project
+ * server's, and the plugin form of the one plugin tmb is served by, skill_eval's.
+ */
+export function tmbToolNames(tool: string, install: ToolServerInstall): string[] {
+  const project = `${SKILL_EVAL.projectToolPrefix}${tool}`;
+  if (install.kind === "project") return [project];
+  if (install.kind === "plugin") return [pluginToolName(install.plugin, SERVER_KEY, tool)];
+  return [project, pluginToolName(SKILL_EVAL.pluginName, SERVER_KEY, tool)];
+}
+
+/**
+ * The agent file's deny list: the host tools of every capability the role lacks, then tmb's tools
+ * the role may never call, by the actions it holds (its defaults when the role carries none), so
+ * Claude Code leaves them out of the subagent's tool list. tmb's call-time gate still decides
+ * every call, a tool whose action depends on its input included.
+ */
+export function roleDeniedTools(role: SubagentRole, install: ToolServerInstall = { kind: "unknown" }): string[] {
+  const hostTools = CAPABILITIES.filter((capability) => !role.capabilities.includes(capability)).flatMap((capability) => CAPABILITY_TOOLS[capability]);
+  const actions = new Set(role.actions ?? defaultActions(role.name));
+  const tmbTools = toolsOutOfReach(actions).flatMap((tool) => tmbToolNames(tool, install));
+  return [...hostTools, ...tmbTools];
 }
 
 /** Whether tmb wrote the file: its frontmatter opens with tmb's marker. Role files and skill files share it. */
@@ -35,7 +61,11 @@ export function isTmbFile(file: string): boolean {
  * Where Claude Code can make a subagent's worktree: it cuts one only from a git work tree, so a
  * workspace folder that holds repos and is none gets no worktree from it (trustmybot/tmb#463).
  */
-export type RoleFileOptions = { readonly hostWorktree: boolean };
+export type RoleFileOptions = {
+  readonly hostWorktree: boolean;
+  /** How tmb's tool server is installed, for the names of the tmb tools denied; absent, not known. */
+  readonly toolServer?: ToolServerInstall;
+};
 
 /**
  * What of the role the agent file leaves out because Claude Code does not take it, one line each.
@@ -56,7 +86,7 @@ export function roleFileLimits(role: SubagentRole): string[] {
  */
 export function roleFileText(role: SubagentRole, options: RoleFileOptions = { hostWorktree: true }): string {
   const lines = ["---", MARKERS.current, `name: ${JSON.stringify(role.name)}`, `description: ${JSON.stringify(role.description)}`];
-  const denied = roleDeniedTools(role);
+  const denied = roleDeniedTools(role, options.toolServer);
   if (denied.length > 0) lines.push(`disallowedTools: ${JSON.stringify(denied.join(", "))}`);
   // Claude Code makes the worktree the role's working folder and keeps its edits there; tmb adopts it as the task's.
   // Where it cannot make one, the start would fail, so the role starts without and works in the worktree tmb cut.
@@ -73,7 +103,7 @@ export function roleFileText(role: SubagentRole, options: RoleFileOptions = { ho
 
 /** tmb's agent files in the project's .claude/agents. */
 export class RoleFiles extends MarkedFiles<SubagentRole> {
-  constructor() {
+  constructor(private readonly toolServer: McpJsonFile = new McpJsonFile()) {
     super("role");
   }
 
@@ -85,9 +115,21 @@ export class RoleFiles extends MarkedFiles<SubagentRole> {
     return path.join(this.dir(projectDir), `${roleName}${ROLE_FILE_EXTENSION}`);
   }
 
-  /** Whether Claude Code can make a role's worktree in the project, as its agent files are written for. */
+  /** Whether Claude Code can make a role's worktree in the project, and how tmb's server is installed there, as its agent files are written for. */
   options(projectDir: string): RoleFileOptions {
-    return { hostWorktree: inGitWorkTree(projectDir) };
+    return { hostWorktree: inGitWorkTree(projectDir), toolServer: this.install(projectDir) };
+  }
+
+  /**
+   * The project server when the project's .mcp.json registers tmb's; otherwise not known, as before
+   * init registers it, or when the file cannot be read, so both forms are denied.
+   */
+  install(projectDir: string): ToolServerInstall {
+    try {
+      return this.toolServer.entry(projectDir) === null ? { kind: "unknown" } : { kind: "project" };
+    } catch {
+      return { kind: "unknown" };
+    }
   }
 
   /** Writes the roles as setup does, then says what of each role Claude Code could not take. */
