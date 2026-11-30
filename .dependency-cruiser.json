@@ -560,7 +560,7 @@
     },
     {
       "name": "engine-exception-tools-handlers-onboard",
-      "comment": "Named exception to the one-door rule: tools/handlers/onboard.ts -> session/onboard-questions.ts. Why: the onboard tool asks and checks the onboarding questions (ONBOARD, onboardQuestionnaire, checkOnboardAnswer and the rest). The target imports upward, so its folder's index.ts leaves it out. Each pair gets its own later task; otherwise this file keeps both rules.",
+      "comment": "Named exception to the one-door rule: tools/handlers/onboard.ts -> session/onboard-questions.ts; tools/handlers/onboard.ts -> session/onboard-question-ids.ts; tools/handlers/onboard.ts -> session/onboard-answers.ts. Why: the onboard tool asks and checks the onboarding questions (ONBOARD, onboardQuestionnaire, checkOnboardAnswer and the rest). The target imports upward, so its folder's index.ts leaves it out. Each pair gets its own later task; otherwise this file keeps both rules.",
       "severity": "error",
       "from": {
         "path": "^src/engine/tools/handlers/onboard\\.ts$"
@@ -570,7 +570,9 @@
         "pathNot": [
           "^src/engine/tools/",
           "^src/engine/(gates|session|team|workspace|record|graph|feedback|platform|linguist)/index\\.ts$",
-          "^src/engine/session/onboard-questions\\.ts$"
+          "^src/engine/session/onboard-questions\\.ts$",
+          "^src/engine/session/onboard-question-ids\\.ts$",
+          "^src/engine/session/onboard-answers\\.ts$"
         ]
       }
     },

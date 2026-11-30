@@ -83,6 +83,8 @@ export { hostRole, issueSyncOf, issueSyncOn, readSettings, reviewModeOf, sharedF
 export { detectBaseBranchWithEvidence } from "./workspace/base-branch.ts";
 export * from "./session/questionnaire.ts";
 export * from "./session/onboard-questions.ts";
+export * from "./session/onboard-question-ids.ts";
+export * from "./session/onboard-answers.ts";
 export { feedbackExplanation } from "./feedback/first-run.ts";
 export { channelFor, draftReport, draftText, GH_FEEDBACK_GITHUB, keepLastError, recentLastError, routeLine, sendDraft, setFeedback, statusOf } from "./feedback/index.ts";
 export { runGit } from "./platform/git.ts";
