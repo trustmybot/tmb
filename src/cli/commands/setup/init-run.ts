@@ -274,10 +274,10 @@ export class InitRun extends SetupRun {
     if (offers.length === 0) return;
     const named = offers.map((offer) => `${offer.tool} (for ${offer.languages.join(", ")})`);
     if (installsOff(places.stateDir)) {
-      out(`The code graph misses ${listed(named)}, and installs are off on this machine: the built-in rules make those languages' links.`);
+      out(`The code graph misses ${listed(named)}, and installs are off on this machine: those languages are resolved name-based.`);
       return;
     }
     const command = this.code(`${this.programName()} tools install`);
-    out(`The code graph misses ${listed(named)}: the built-in rules make those languages' links until ${command} installs ${offers.length === 1 ? "it" : "them"}.`);
+    out(`The code graph misses ${listed(named)}: those languages are resolved name-based until ${command} installs ${offers.length === 1 ? "it" : "them"}.`);
   }
 }

@@ -76,7 +76,7 @@ function call(rows: CallRow[], src: string, name: string, line?: number): CallRo
 }
 
 /** The repo's graph built by type-based resolution, and its stats. */
-async function wayB(files: Record<string, string>, untracked: Record<string, string> = {}) {
+async function typeBased(files: Record<string, string>, untracked: Record<string, string> = {}) {
   const sha = commit(files, untracked);
   const db = openGraphDb(project, null);
   const stats = await buildLayer(db, project, sha, "b", { force: true, strategy: "type-based" });
@@ -95,8 +95,8 @@ function environment(dir: string, pkg: Record<string, string>): Record<string, s
 const INKWELL = { "inkwell/__init__.py": lines("def blot(n):", "    return n") };
 
 describe("type-based resolution for Python, pyright", () => {
-  test("links a call across files, a method on a value whose class only a return type says, and records the way", async () => {
-    const { db, rows, stats } = await wayB({
+  test("resolves a call across files, a method on a value whose class only a return type says, and records the strategy", async () => {
+    const { db, rows, stats } = await typeBased({
       "shop/basket.py": lines("class Basket:", "    def weigh(self):", "        return 2", "", "", "def fill() -> Basket:", "    return Basket()"),
       "shop/till.py": lines("from shop.basket import fill", "", "", "def ring():", "    return fill().weigh()"),
     });
@@ -107,20 +107,20 @@ describe("type-based resolution for Python, pyright", () => {
   });
 
   test("a call of the standard library is outside, from the stubs tmb carries", async () => {
-    const { db, rows } = await wayB({ "util/paths.py": lines("import os.path", "", "", "def joined(a, b):", "    return os.path.join(a, b)", "", "", "def size(xs):", "    return len(xs)") });
+    const { db, rows } = await typeBased({ "util/paths.py": lines("import os.path", "", "", "def joined(a, b):", "    return os.path.join(a, b)", "", "", "def size(xs):", "    return len(xs)") });
     expect(call(rows, "util/paths.py:joined", "join")).toMatchObject({ dst: null, call_state: "external", strategy: "type-based" });
     expect(call(rows, "util/paths.py:size", "len")).toMatchObject({ dst: null, call_state: "external", strategy: "type-based" });
     db.close();
   });
 
   test("a call of a parameter is unresolved: the declaration is no node", async () => {
-    const { db, rows } = await wayB({ "util/apply.py": lines("def apply(fn):", "    return fn()") });
+    const { db, rows } = await typeBased({ "util/apply.py": lines("def apply(fn):", "    return fn()") });
     expect(call(rows, "util/apply.py:apply", "fn")).toMatchObject({ dst: null, call_state: "unresolved", strategy: "type-based" });
     db.close();
   });
 
   test("an import under a new name links the function it names", async () => {
-    const { db, rows } = await wayB({
+    const { db, rows } = await typeBased({
       "pkg/__init__.py": "",
       "pkg/stamp.py": lines("def press(x):", "    return x"),
       "pkg/use.py": lines("from pkg.stamp import press as squash", "", "", "def go():", "    return squash(1)"),
@@ -133,7 +133,7 @@ describe("type-based resolution for Python, pyright", () => {
 describe("every link of type-based resolution is placed where its name is written", () => {
   test("a call, a method call and a parent class each keep the position of the name they link", async () => {
     const text = lines("class Crate:", "    def lid(self):", "        return 1", "", "", "class Box(Crate):", "    pass", "", "", "def pack():", "    return Box().lid()");
-    const { db } = await wayB({ "store/box.py": text });
+    const { db } = await typeBased({ "store/box.py": text });
     const rows = db
       .query(`SELECT e.dst_name AS name, e.pos AS pos, e.call_state AS state FROM edges e JOIN symbols s ON s.id = e.src_id WHERE e.layer = 'b' AND s.path = 'store/box.py' AND e.kind IN ('calls', 'instantiates') ORDER BY e.pos`)
       .all() as { name: string; pos: number | null; state: string | null }[];
@@ -148,7 +148,7 @@ describe("every link of type-based resolution is placed where its name is writte
 
 describe("overload stubs are one function", () => {
   test("a call pyright resolves to a function's @overload stubs links to the function itself, the one definition that runs", async () => {
-    const { db, rows } = await wayB({
+    const { db, rows } = await typeBased({
       "geo/scale.py": lines(
         "from typing import overload",
         "",
@@ -180,7 +180,7 @@ describe("overload stubs are one function", () => {
 
 describe("a function or a class inside another has no node yet", () => {
   test("a call of a nested function, of a nested class or of its method is unresolved, even one of the name of the function around it", async () => {
-    const { db, rows } = await wayB({
+    const { db, rows } = await typeBased({
       "deep/nest.py": lines(
         "def outer():",
         "    def helper():",
@@ -213,37 +213,37 @@ describe("the environment is the repo's own, in its working tree", () => {
   const USES_INK = { "app/main.py": lines("from inkwell import blot", "", "", "def draw():", "    return blot(1)") };
 
   test("a call into a package the repo's virtual environment installs is outside", async () => {
-    const { db, rows } = await wayB(USES_INK, environment(".venv", INKWELL));
+    const { db, rows } = await typeBased(USES_INK, environment(".venv", INKWELL));
     expect(call(rows, "app/main.py:draw", "blot")).toMatchObject({ dst: null, call_state: "external", strategy: "type-based" });
     db.close();
   });
 
   test("whatever the environment's folder is named", async () => {
-    const { db, rows } = await wayB(USES_INK, environment("env", INKWELL));
+    const { db, rows } = await typeBased(USES_INK, environment("env", INKWELL));
     expect(call(rows, "app/main.py:draw", "blot")).toMatchObject({ call_state: "external" });
     db.close();
   });
 
   test("with no environment, a call into a package is unresolved, never guessed to be outside", async () => {
-    const { db, rows } = await wayB(USES_INK);
+    const { db, rows } = await typeBased(USES_INK);
     expect(call(rows, "app/main.py:draw", "blot")).toMatchObject({ dst: null, call_state: "unresolved", strategy: "type-based" });
     db.close();
   });
 
   test("with no environment, a package whose stubs pyright ships is unresolved either", async () => {
-    const { db, rows } = await wayB({ "app/conf.py": lines("import yaml", "", "", "def load(text):", "    return yaml.safe_load(text)") });
+    const { db, rows } = await typeBased({ "app/conf.py": lines("import yaml", "", "", "def load(text):", "    return yaml.safe_load(text)") });
     expect(call(rows, "app/conf.py:load", "safe_load")).toMatchObject({ dst: null, call_state: "unresolved" });
     db.close();
   });
 
   test("two environments are no one environment: a call into a package is unresolved", async () => {
-    const { db, rows } = await wayB(USES_INK, { ...environment(".venv", INKWELL), ...environment("venv", INKWELL) });
+    const { db, rows } = await typeBased(USES_INK, { ...environment(".venv", INKWELL), ...environment("venv", INKWELL) });
     expect(call(rows, "app/main.py:draw", "blot")).toMatchObject({ dst: null, call_state: "unresolved" });
     db.close();
   });
 
   test("the language's stubs in the repo are read: a function a stub declares links to the function that runs", async () => {
-    const { db, rows } = await wayB({
+    const { db, rows } = await typeBased({
       "fmt/money.py": lines("def cents(x):", "    return x * 100"),
       "fmt/money.pyi": lines("def cents(x: int) -> int: ..."),
       "fmt/use.py": lines("from fmt.money import cents", "", "", "def price():", "    return cents(2)"),
@@ -253,13 +253,13 @@ describe("the environment is the repo's own, in its working tree", () => {
   });
 
   test("with no environment, the calls inside the repo are still linked", async () => {
-    const { db, rows } = await wayB({ ...USES_INK, "app/local.py": lines("from app.main import draw", "", "", "def run():", "    return draw()") });
+    const { db, rows } = await typeBased({ ...USES_INK, "app/local.py": lines("from app.main import draw", "", "", "def run():", "    return draw()") });
     expect(call(rows, "app/local.py:run", "draw")).toMatchObject({ dst: "app/main.py:draw", call_state: "resolved" });
     db.close();
   });
 
   test("the src layout the project config names is where its package's imports are found", async () => {
-    const { db, rows } = await wayB({
+    const { db, rows } = await typeBased({
       "pyproject.toml": lines("[project]", 'name = "ledger"', "", "[tool.setuptools.packages.find]", 'where = ["src"]'),
       "src/ledger/__init__.py": "",
       "src/ledger/books.py": lines("def post(entry):", "    return entry"),
@@ -313,7 +313,7 @@ describe("which environment", () => {
   const note = (db: Database): string | null => (db.query("SELECT strategy_note AS note FROM layers WHERE layer = 'b'").get() as { note: string | null }).note;
 
   test("the config names one of two environments in pyproject.toml: that one is read, from disk", async () => {
-    const { db, rows, stats } = await wayB(
+    const { db, rows, stats } = await typeBased(
       { ...IGNORED, ...USES_QUILL, "pyproject.toml": lines("[project]", 'name = "desk"', "", "[tool.pyright]", 'venvPath = "."', 'venv = "py"') },
       { ...environment(".venv", NOTHING), ...environment("py", QUILL) },
     );
@@ -324,7 +324,7 @@ describe("which environment", () => {
   });
 
   test("the config's choice wins over the one folder at the top: pyrightconfig.json names one in a folder below", async () => {
-    const { db, rows, stats } = await wayB(
+    const { db, rows, stats } = await typeBased(
       { ...IGNORED, ...USES_QUILL, "pyrightconfig.json": JSON.stringify({ venvPath: "envs", venv: "work" }) },
       { ...environment(".venv", NOTHING), ...environment("envs/work", QUILL) },
     );
@@ -334,7 +334,7 @@ describe("which environment", () => {
   });
 
   test("two environments and no config naming one: none is read, and the freshness names them", async () => {
-    const { db, rows, stats } = await wayB({ ...IGNORED, ...USES_QUILL }, { ...environment("alpha", QUILL), ...environment("beta", QUILL) });
+    const { db, rows, stats } = await typeBased({ ...IGNORED, ...USES_QUILL }, { ...environment("alpha", QUILL), ...environment("beta", QUILL) });
     expect(call(rows, "desk/write.py:letter", "scratch")).toMatchObject({ dst: null, call_state: "unresolved", strategy: "type-based" });
     expect(stats.strategyNote).not.toBeNull();
     expect(stats.strategyNote).toContain("alpha");
@@ -344,7 +344,7 @@ describe("which environment", () => {
   });
 
   test("two environments and a config that names none: none is read, and the freshness says so", async () => {
-    const { db, rows, stats } = await wayB(
+    const { db, rows, stats } = await typeBased(
       { ...IGNORED, ...USES_QUILL, "pyproject.toml": lines("[tool.pyright]", 'include = ["desk"]') },
       { ...environment("alpha", QUILL), ...environment("beta", QUILL) },
     );
@@ -355,7 +355,7 @@ describe("which environment", () => {
   });
 
   test("the config names an environment folder that is not there: none is read, and the freshness names the folder", async () => {
-    const { db, rows, stats } = await wayB(
+    const { db, rows, stats } = await typeBased(
       { ...IGNORED, ...USES_QUILL, "pyrightconfig.json": JSON.stringify({ venvPath: "envs", venv: "gone" }) },
       environment("tools-env", QUILL),
     );
@@ -367,14 +367,14 @@ describe("which environment", () => {
   });
 
   test("one environment and no config: that one is read, and the freshness says nothing", async () => {
-    const { db, rows, stats } = await wayB({ ...IGNORED, ...USES_QUILL }, environment("tools-env", QUILL));
+    const { db, rows, stats } = await typeBased({ ...IGNORED, ...USES_QUILL }, environment("tools-env", QUILL));
     expect(call(rows, "desk/write.py:letter", "scratch")).toMatchObject({ dst: null, call_state: "external", strategy: "type-based" });
     expect(stats.strategyNote).toBeNull();
     db.close();
   });
 
   test("one environment and a config that names none: that one is read", async () => {
-    const { db, rows, stats } = await wayB({ ...IGNORED, ...USES_QUILL, "pyproject.toml": lines("[tool.pyright]", 'include = ["desk"]') }, environment("tools-env", QUILL));
+    const { db, rows, stats } = await typeBased({ ...IGNORED, ...USES_QUILL, "pyproject.toml": lines("[tool.pyright]", 'include = ["desk"]') }, environment("tools-env", QUILL));
     expect(call(rows, "desk/write.py:letter", "scratch")).toMatchObject({ dst: null, call_state: "external" });
     expect(stats.strategyNote).toBeNull();
     db.close();
@@ -383,7 +383,7 @@ describe("which environment", () => {
 
 describe("a construction resolves to the class", () => {
   test("a class called resolves to the class, not its __init__ or __new__", async () => {
-    const { db, rows } = await wayB({
+    const { db, rows } = await typeBased({
       "bank/ledger.py": lines("class Ledger:", "    def __init__(self):", "        self.rows = []", "", "", "class Vault:", "    def __new__(cls):", "        return super().__new__(cls)"),
       "bank/use.py": lines("from bank.ledger import Ledger, Vault", "", "", "def open_books():", "    Vault()", "    return Ledger()"),
     });
@@ -395,7 +395,7 @@ describe("a construction resolves to the class", () => {
 
 describe("a call in unreachable code or under `if TYPE_CHECKING:` is a call like any other", () => {
   test("pyright's answer there makes the link, as anywhere", async () => {
-    const { db, rows } = await wayB({
+    const { db, rows } = await typeBased({
       "gate/check.py": lines(
         "from typing import TYPE_CHECKING",
         "",
@@ -427,7 +427,7 @@ describe("a call in unreachable code or under `if TYPE_CHECKING:` is a call like
 
 describe("an answer for another call than the one asked is no answer", () => {
   test("a call whose callee is a call's result or a subscript is unresolved; the inner call is answered", async () => {
-    const { db, rows } = await wayB({
+    const { db, rows } = await typeBased({
       "relay/hops.py": lines(
         "def ping():",
         "    return 1",
@@ -454,7 +454,7 @@ describe("an answer for another call than the one asked is no answer", () => {
 
 describe("the tool's answer stands", () => {
   test("the declared type, a base class's method, a stub that is a node and an inferred value each link where pyright says", async () => {
-    const { db, rows } = await wayB({
+    const { db, rows } = await typeBased({
       "zoo/animals.py": lines(
         "class Animal:",
         "    def speak(self):",

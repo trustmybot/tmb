@@ -1,6 +1,6 @@
-// Every cross-file link the code graph makes for a call or a construction in TypeScript and
+// Every cross-file edge the code graph makes for a call or a construction in TypeScript and
 // JavaScript agrees with the TypeScript compiler (trustmybot/tmb#242), on a fixture, on tmb's own
-// repo and on hono pinned. A link the graph did not make is no failure; one that disagrees is.
+// repo and on hono pinned. An edge the graph did not make is no failure; one that disagrees is.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -49,16 +49,16 @@ const FIXTURE: Record<string, string> = {
 
 /** A git repo in a scratch folder holding `files` in one commit, and that commit. */
 function makeRepo(files: Record<string, string>): { dir: string; commit: string } {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-graph-links-")));
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-graph-edges-")));
   gitRepo(dir, files);
   return { dir, commit: resolveCommit(dir, "HEAD")! };
 }
 
-/** The cross-file links of the repo's graph, built the way asked. */
-async function linksOf(dir: string, commit: string, way: ResolutionStrategy): Promise<GraphLink[]> {
+/** The cross-file edges of the repo's graph, built by the strategy asked. */
+async function edgesOf(dir: string, commit: string, strategy: ResolutionStrategy): Promise<GraphLink[]> {
   const db = openGraphDb(path.join(dir, "scratch"));
   try {
-    await buildLayer(db, dir, commit, "base", { force: true, strategy: way });
+    await buildLayer(db, dir, commit, "base", { force: true, strategy });
     return graphLinks(db);
   } finally {
     db.close();
@@ -67,33 +67,33 @@ async function linksOf(dir: string, commit: string, way: ResolutionStrategy): Pr
 
 let fixture: string;
 let commit: string;
-let links: GraphLink[];
+let edges: GraphLink[];
 
 beforeAll(async () => {
   ({ dir: fixture, commit } = makeRepo(FIXTURE));
-  links = await linksOf(fixture, commit, NAME_BASED);
+  edges = await edgesOf(fixture, commit, NAME_BASED);
 });
 
 afterAll(() => {
   rmSync(fixture, { recursive: true, force: true });
 });
 
-const at = (line: number, name: string) => links.filter((l) => l.src === "use.ts" && l.line === line && l.name === name).map((l) => `${l.dst}:${l.start}`);
+const at = (line: number, name: string) => edges.filter((l) => l.src === "use.ts" && l.line === line && l.name === name).map((l) => `${l.dst}:${l.start}`);
 
-describe("the graph's links agree with the compiler on a fixture", () => {
-  test("two imports of one name under two aliases each link their own file", () => {
+describe("the graph's edges agree with the compiler on a fixture", () => {
+  test("two imports of one name under two aliases each resolve to their own file", () => {
     expect(at(5, "render")).toEqual(["a.ts:1"]);
     expect(at(6, "render")).toEqual(["b.ts:1"]);
     expect(at(8, "render").sort()).toEqual(["a.ts:1", "b.ts:1"]);
   });
 
-  test("a function passed as a value is linked where its name is written", () => {
+  test("a function passed as a value is resolved where its name is written", () => {
     const use = FIXTURE["use.ts"]!;
-    const values = links.filter((l) => l.src === "use.ts" && l.line === 8 && l.name === "render").map((l) => `${l.pos} ${l.dst}`);
+    const values = edges.filter((l) => l.src === "use.ts" && l.line === 8 && l.name === "render").map((l) => `${l.pos} ${l.dst}`);
     expect(values.sort()).toEqual([`${use.indexOf("renderA, renderB]")} a.ts`, `${use.indexOf("renderB]")} b.ts`].sort());
   });
 
-  test("an imported name links the function, never a class's method of that name", () => {
+  test("an imported name resolves to the function, never a class's method of that name", () => {
     expect(at(7, "make")).toEqual(["factory.ts:4"]);
   });
 
@@ -114,7 +114,7 @@ describe("the graph's links agree with the compiler on a fixture", () => {
     ]);
   });
 
-  test("every link is right, and one through `export *` counts as a re-export", async () => {
+  test("every edge is right, and one through `export *` counts as a re-export", async () => {
     const report = await checkLinks(fixture);
     expect(report.wrong).toEqual([]);
     expect(report.right).toBe(report.links);
@@ -122,15 +122,15 @@ describe("the graph's links agree with the compiler on a fixture", () => {
     expect(report.reexports.right).toBe(1);
   });
 
-  test("a link in the same file is judged too", () => {
-    const local = links.filter((l) => l.src === "local.ts" && l.dst === "local.ts");
+  test("an edge in the same file is judged too", () => {
+    const local = edges.filter((l) => l.src === "local.ts" && l.dst === "local.ts");
     expect(local.map((l) => `${l.name} ${l.line}`)).toEqual(["inner 5"]);
     const lookup = compilerLookup(fixture, commit);
     expect(judge(local[0]!, lookup).verdict).toBe("right");
     expect(judge({ ...local[0]!, start: 4, end: 6 }, lookup).verdict).toBe("wrong");
   });
 
-  test("a link to another file or another declaration than the compiler's is wrong", () => {
+  test("an edge to another file or another declaration than the compiler's is wrong", () => {
     const lookup = compilerLookup(fixture, commit);
     const use = FIXTURE["use.ts"]!;
     const call = (dst: string, start: number, end: number): GraphLink => ({ src: "use.ts", line: 5, pos: use.indexOf("renderA();"), name: "render", dst, start, end, kind: "calls" });
@@ -150,7 +150,7 @@ describe("the graph's links agree with the compiler on a fixture", () => {
     expect(judge({ ...value, pos: null, dst: "b.ts" }, lookup).verdict).toBe("right");
   });
 
-  test("a link into the repo where the compiler names only a declaration outside the repo is wrong", () => {
+  test("an edge into the repo where the compiler names only an external declaration is wrong", () => {
     const lookup = compilerLookup(fixture, commit);
     const outside: GraphLink = { src: "outside.ts", line: 1, pos: FIXTURE["outside.ts"]!.indexOf("parseInt"), name: "parseInt", dst: "a.ts", start: 1, end: 3, kind: "calls" };
     expect(judge(outside, lookup).verdict).toBe("wrong");
@@ -160,7 +160,7 @@ describe("the graph's links agree with the compiler on a fixture", () => {
 // "Name-based and type-based resolution": a call is identified by its position in the file, where the name it
 // calls is written, so two calls of one name on one line each get their own answer. Links right
 // judges a call's link by the compiler's answer for that call alone.
-describe("links right judges a call by its position", () => {
+describe("an edge is judged right by its call's position", () => {
   const SAME_LINE: Record<string, string> = {
     "store.ts": "export class Store {\n  get() {\n    return 1;\n  }\n}\n",
     "cache.ts": "export class Cache {\n  get() {\n    return 2;\n  }\n}\n",
@@ -192,8 +192,8 @@ describe("links right judges a call by its position", () => {
     expect(judge(toStore(posB), lookup).verdict).toBe("wrong");
   });
 
-  test("the graph records each call where its name is written, and each link is judged right", async () => {
-    const made = (await linksOf(repo.dir, repo.commit, TYPE_BASED)).filter((l) => l.src === "use.ts" && l.name === "get");
+  test("the graph records each call where its name is written, and each edge is judged right", async () => {
+    const made = (await edgesOf(repo.dir, repo.commit, TYPE_BASED)).filter((l) => l.src === "use.ts" && l.name === "get");
     expect(made.map((l) => `${l.pos} ${l.dst}`).sort()).toEqual([`${posA} store.ts`, `${posB} cache.ts`].sort());
     const lookup = compilerLookup(repo.dir, repo.commit);
     for (const l of made) expect(judge(l, lookup).verdict).toBe("right");
@@ -240,8 +240,8 @@ describe("a call through a method with only a declaration", () => {
   });
   const named = (all: GraphLink[], src: string, name: string) => all.filter((l) => l.src === src && l.name === name && l.kind === "calls").map((l) => `${l.line} ${l.dst}:${l.start}-${l.end}`);
 
-  test("type-based resolution links each call to the method's declaration, an interface's overloads as one node", async () => {
-    const made = await linksOf(repo.dir, repo.commit, TYPE_BASED);
+  test("type-based resolution resolves each call to the method's declaration, an interface's overloads as one node", async () => {
+    const made = await edgesOf(repo.dir, repo.commit, TYPE_BASED);
     expect(named(made, "drive.ts", "read")).toEqual(["4 vault.ts:2-3"]);
     expect(named(made, "drive.ts", "spin")).toEqual(["5 vault.ts:6-6"]);
     expect(named(made, "vault.ts", "spin")).toEqual(["8 vault.ts:6-6"]);
@@ -249,8 +249,8 @@ describe("a call through a method with only a declaration", () => {
     for (const l of made) expect(judge(l, lookup).verdict).toBe("right");
   });
 
-  test("name-based resolution links a call on a class's object, and none through an interface", async () => {
-    const made = await linksOf(repo.dir, repo.commit, NAME_BASED);
+  test("name-based resolution resolves a call on a class's object, and none through an interface", async () => {
+    const made = await edgesOf(repo.dir, repo.commit, NAME_BASED);
     expect(named(made, "drive.ts", "read")).toEqual([]);
     expect(named(made, "drive.ts", "spin")).toEqual(["5 vault.ts:6-6"]);
     expect(named(made, "vault.ts", "spin")).toEqual(["8 vault.ts:6-6"]);
@@ -292,16 +292,16 @@ describe("a call to a method an alias lists, or a class and an interface of one 
   });
   const named = (all: GraphLink[], name: string) => all.filter((l) => l.src === "shop.ts" && l.name === name && l.kind === "calls").map((l) => `${l.line} ${l.dst}:${l.start}-${l.end}`);
 
-  test("type-based resolution links the alias's method, and the class's definition of the merged one", async () => {
-    const made = await linksOf(repo.dir, repo.commit, TYPE_BASED);
+  test("type-based resolution resolves the alias's method, and the class's definition of the merged one", async () => {
+    const made = await edgesOf(repo.dir, repo.commit, TYPE_BASED);
     expect(named(made, "open")).toEqual(["4 till.ts:2-2"]);
     expect(named(made, "tick")).toEqual(["5 till.ts:8-8"]);
     const lookup = compilerLookup(repo.dir, repo.commit);
     for (const l of made) expect(judge(l, lookup).verdict).toBe("right");
   });
 
-  test("name-based resolution links the class's method and nothing through an alias", async () => {
-    const made = await linksOf(repo.dir, repo.commit, NAME_BASED);
+  test("name-based resolution resolves the class's method and nothing through an alias", async () => {
+    const made = await edgesOf(repo.dir, repo.commit, NAME_BASED);
     expect(named(made, "open")).toEqual([]);
     expect(named(made, "tick")).toEqual(["5 till.ts:8-8"]);
   });
@@ -356,11 +356,11 @@ describe("an import type in a function is no call, and a dynamic import is one",
     expect(Object.fromEntries(compilerCalls("port.ts", PORT["port.ts"]!))).toEqual(CALLS);
   });
 
-  for (const way of [NAME_BASED, TYPE_BASED]) {
-    test(`the graph built by ${way} counts the same calls, each in one state`, async () => {
-      const db = openGraphDb(path.join(repo.dir, `scratch-${way}`));
+  for (const strategy of [NAME_BASED, TYPE_BASED]) {
+    test(`the graph built by ${strategy} counts the same calls, each in one state`, async () => {
+      const db = openGraphDb(path.join(repo.dir, `scratch-${strategy}`));
       try {
-        await buildLayer(db, repo.dir, repo.commit, "base", { force: true, strategy: way });
+        await buildLayer(db, repo.dir, repo.commit, "base", { force: true, strategy });
         const texts = commitTexts(repo.dir, repo.commit);
         const { calls } = checkLayer(db, compilerProgram(repo.dir, repo.commit, texts), texts);
         expectCallsAccounted(calls);
@@ -373,9 +373,9 @@ describe("an import type in a function is no call, and a dynamic import is one",
 });
 
 // A name in parentheses is that name (trustmybot/tmb#331), and `use<import("m").T>(a)` is a call
-// of `use` though tree-sitter misreads it as comparisons (trustmybot/tmb#429): each links as its
-// plain form does, in both ways, where its name is written.
-describe("a call through parentheses or with an import type argument links as its plain form", () => {
+// of `use` though tree-sitter misreads it as comparisons (trustmybot/tmb#429): each resolves as its
+// plain form does, by both strategies, where its name is written.
+describe("a call through parentheses or with an import type argument resolves as its plain form", () => {
   const WRAPPED: Record<string, string> = {
     "tools.ts": "export function use<T>(a: T) {\n  return a;\n}\nexport class Box {\n  open() {\n    return 1;\n  }\n}\n",
     "main.ts": [
@@ -400,9 +400,9 @@ describe("a call through parentheses or with an import type argument links as it
     rmSync(repo.dir, { recursive: true, force: true });
   });
 
-  for (const way of [NAME_BASED, TYPE_BASED]) {
-    test(`the graph built by ${way} links each where its name is written, as the compiler does`, async () => {
-      const made = (await linksOf(repo.dir, repo.commit, way)).filter((l) => l.src === "main.ts" && l.kind === "calls");
+  for (const strategy of [NAME_BASED, TYPE_BASED]) {
+    test(`the graph built by ${strategy} resolves each where its name is written, as the compiler does`, async () => {
+      const made = (await edgesOf(repo.dir, repo.commit, strategy)).filter((l) => l.src === "main.ts" && l.kind === "calls");
       expect(made.map((l) => `${l.line} ${l.name} ${l.dst}:${l.start}`).sort()).toEqual(EXPECTED);
       const lookup = compilerLookup(repo.dir, repo.commit);
       for (const l of made) expect(judge(l, lookup).verdict).toBe("right");
@@ -435,9 +435,9 @@ function expectCallsAccounted(c: CallReport): void {
   expect(c.linked + c.outside + c.notKnown).toBe(c.accounted);
 }
 
-describe("the link check on tmb's own repo", () => {
+describe("the edge check on tmb's own repo", () => {
   test(
-    "every cross-file call and construction link the graph makes in TypeScript and JavaScript is the compiler's",
+    "every cross-file call and construction edge the graph makes in TypeScript and JavaScript is the compiler's",
     async () => {
       const { links: r, calls } = await checkRepo(REPO);
       report("tmb", r, calls);
@@ -453,9 +453,9 @@ describe("the link check on tmb's own repo", () => {
 // The same check on the pinned public repo of trustmybot/tmb#247. CI fetches it before
 // `bun test`; locally the test runs when the cache folder or TMB_PINNED_HONO holds it, and is
 // skipped, saying why, when not.
-describe("the link check on hono, pinned", () => {
+describe("the edge check on hono, pinned", () => {
   const pinned = pinnedHono();
-  const name = "every cross-file call and construction link the graph makes in hono at 75ff8e3 is the compiler's";
+  const name = "every cross-file call and construction edge the graph makes in hono at 75ff8e3 is the compiler's";
   if ("skip" in pinned) {
     console.warn(`skipped: ${name}: ${pinned.skip}`);
     test.skip(`${name} (skipped: ${pinned.skip})`, () => {});

@@ -132,7 +132,7 @@ describe("a small project", () => {
     if (!opened.ok) throw opened.error;
     store = opened.store;
     writeSetting(store, HUMAN, "base_branch", "main");
-    // These test the built-in rules, so the repo names them; the default is the language's tool (trustmybot/tmb#337).
+    // These test name-based resolution, so the repo names them; the default is type-based resolution (trustmybot/tmb#337).
     writeSetting(store, HUMAN, "graph_resolution", "name-based");
     const view = await openView(project, store);
     db = view.db;
@@ -163,13 +163,13 @@ describe("a small project", () => {
     );
   });
 
-  test("the top folder shows its own folders and files only, with function counts and proven links", () => {
+  test("the top folder shows its own folders and files only, with function counts and proven edges", () => {
     const top = new CodeGraphView(db, layer).tree(".")!;
     expect(top.children.map((c) => `${c.kind}:${c.path}:${c.functions}`)).toEqual(["dir:src:8", "dir:test:1", "file:README.md:0"]);
-    expect(top.links).toContainEqual({ from: "test", to: "src", calls: 1, imports: 1 });
+    expect(top.edges).toContainEqual({ from: "test", to: "src", calls: 1, imports: 1 });
     const src = new CodeGraphView(db, layer).tree("src")!;
     expect(src.children.map((c) => c.path)).toEqual(["src/shop", "src/huge.ts", "src/main.ts"]);
-    expect(src.links.find((l) => l.from === "src/main.ts" && l.to === "src/shop")).toMatchObject({ imports: 1 });
+    expect(src.edges.find((l) => l.from === "src/main.ts" && l.to === "src/shop")).toMatchObject({ imports: 1 });
   });
 
   test("a file the graph could not parse is drawn, marked so", () => {
@@ -190,7 +190,7 @@ describe("a small project", () => {
     expect(by("callback of `map`").unnamed).toBe(true);
     expect(by("makeCart").parent).toBeNull();
     // makeCart calls seed, in this file: a link on the file's page.
-    expect(cart.links).toContainEqual({ from: by("makeCart").id, to: by("seed").id, count: 1 });
+    expect(cart.edges).toContainEqual({ from: by("makeCart").id, to: by("seed").id, count: 1 });
   });
 
   test("one function's view shows the same callers and callees as the agents' lookup", () => {
@@ -229,13 +229,13 @@ describe("a small project", () => {
     expect(view.card.callsNote).toContain("Unresolved calls: 2 of 3.");
   });
 
-  test("a call outside the repo is not counted as not resolved (trustmybot/tmb#477)", () => {
+  test("an external call is not counted as unresolved (trustmybot/tmb#477)", () => {
     const pricing = new CodeGraphView(db, layer).file("src/shop/pricing.ts")!;
     const rounded = pricing.symbols.find((s) => s.qualifiedName === "rounded")!;
     expect(rounded.calls).toEqual({ resolved: 0, external: 2, unresolved: 0 });
     expect(rounded.unresolved).toBe(0);
     expect(new CodeGraphView(db, layer).functionView(rounded.id)!.unresolved).toBe(0);
-    // Calls not known still count.
+    // Unresolved calls still count.
     const total = new CodeGraphView(db, layer).file("src/shop/cart.ts")!.symbols.find((s) => s.qualifiedName === "Cart.total")!;
     expect(total.unresolved).toBe(2);
   });

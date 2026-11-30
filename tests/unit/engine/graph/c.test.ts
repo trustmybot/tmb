@@ -195,7 +195,7 @@ describe("a .h file's language", () => {
 });
 
 describe("nodes", () => {
-  test("each function definition, type with a body and file-level variable is a node; a prototype, an extern declaration, a field and an enumerator are none", async () => {
+  test("each function definition, type with a body and global variable is a node; a prototype, an extern declaration, a field and an enumerator are none", async () => {
     const db = await built();
     try {
       const file = "pantry/shelf.c";
@@ -344,7 +344,7 @@ const BED = lines(
 );
 
 describe("a function a macro wraps", () => {
-  test("a body at file level after a macro's parentheses is the body of the function they declare (6.9.1): the function is a node, and its calls are its own", async () => {
+  test("a body at the top level after a macro's parentheses is the body of the function they declare (6.9.1): the function is a node, and its calls are its own", async () => {
     const db = await built({ "garden/bed.c": BED });
     try {
       const file = "garden/bed.c";

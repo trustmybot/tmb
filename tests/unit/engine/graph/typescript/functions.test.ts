@@ -207,10 +207,10 @@ export class Store {
 }
 `;
 
-// A function written as the value of a class field or of a file-level name is one node whose
+// A function written as the value of a class field or of a global variable is one node whose
 // lines are the whole declaration (trustmybot/tmb#321): it starts at the field's first decorator,
-// else its first modifier or its name, and a file-level name at its `export` or its keyword.
-// Nested names are left alone: only file-level ones are nodes of their own.
+// else its first modifier or its name, and a global variable at its `export` or its keyword.
+// Nested names are left alone: only top-level ones are nodes of their own.
 const VALUES = `function bound(): any { return () => {}; }
 declare function save(): void;
 class Form {
@@ -484,7 +484,7 @@ describe("every function is a node", () => {
     expect(lines("method", "Plain.run")).toEqual([[22, 23]]);
   });
 
-  test("a function that is a field's or a file-level name's value starts where that declaration starts", () => {
+  test("a function that is a field's or a global variable's value starts where that declaration starts", () => {
     const ts = symbols("src/values.ts", VALUES);
     const at = (name: string) => {
       const s = fn(ts, name);

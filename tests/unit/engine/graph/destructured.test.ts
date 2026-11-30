@@ -1,4 +1,4 @@
-// A name a destructuring binds at file level is a global variable (CODE_GRAPH.md, "Node labels";
+// A name a destructuring binds at the top level is a global variable (CODE_GRAPH.md, "Node labels";
 // trustmybot/tmb#322), in every language that destructures: TypeScript and JavaScript's object and
 // array patterns, with a new name, a rest and a nested pattern; Python's target lists, `a, b = …`,
 // `(a, b) = …` and `[a, *b] = …`, nested too. Each name is its own node, and its lines are its
@@ -72,7 +72,7 @@ function imported(rows: EdgeRow[], file: string, name: string): EdgeRow {
   return found[0]!;
 }
 
-// Object, renamed, rest, array and nested patterns at file level; the same shapes inside a function.
+// Object, renamed, rest, array and nested patterns at the top level; the same shapes inside a function.
 const TS_FILES = {
   "src/forge.ts": lines(
     "export function supply() {", //                                         1
@@ -132,7 +132,7 @@ const PY_FILES = {
 const data = (name: string, start: number, end: number): Node => ({ kind: "global_variable", qualified_name: name, start_line: start, end_line: end });
 
 describe("TypeScript and JavaScript", () => {
-  async function bothWays() {
+  async function bothStrategies() {
     const sha = commit(TS_FILES);
     const db = openGraphDb(project, null);
     await buildLayer(db, project, sha, "a", { force: true, strategy: "name-based" });
@@ -140,15 +140,15 @@ describe("TypeScript and JavaScript", () => {
     return db;
   }
 
-  test("each name a file-level destructuring binds is a data node spanning the whole declaration", async () => {
-    const db = await bothWays();
+  test("each name a top-level destructuring binds is a data node spanning the whole declaration", async () => {
+    const db = await bothStrategies();
     const data_ = nodesOf(db, "a", "src/forge.ts").filter((n) => n.kind === "global_variable");
     expect(data_).toEqual([data("douse", 7, 11), data("ignite", 7, 11), data("spare", 7, 11), data("lefty", 12, 12), data("righty", 12, 12), data("spark", 13, 15)]);
     db.close();
   });
 
   test("a key that is renamed or holds a nested pattern binds nothing, and a destructuring inside a function makes no node", async () => {
-    const db = await bothWays();
+    const db = await bothStrategies();
     // The object `supply` returns holds functions named `ignite` and `quench`: those are its own nodes.
     const names = nodesOf(db, "a", "src/forge.ts")
       .filter((n) => n.kind === "global_variable")
@@ -157,14 +157,14 @@ describe("TypeScript and JavaScript", () => {
     db.close();
   });
 
-  test("both ways make the same nodes", async () => {
-    const db = await bothWays();
+  test("both strategies make the same nodes", async () => {
+    const db = await bothStrategies();
     for (const file of Object.keys(TS_FILES)) expect(nodesOf(db, "b", file)).toEqual(nodesOf(db, "a", file));
     db.close();
   });
 
   test("type-based resolution links a call whose declaration is the binding, in its file and through an import, a renamed one included", async () => {
-    const db = await bothWays();
+    const db = await bothStrategies();
     const b = edgesOf(db, "b");
     expect(call(b, "src/forge.ts:smith", "ignite")).toMatchObject({ dst: "src/forge.ts:ignite", call_state: "resolved" });
     expect(call(b, "src/forge.ts:smith", "douse")).toMatchObject({ dst: "src/forge.ts:douse", call_state: "resolved" });
@@ -177,7 +177,7 @@ describe("TypeScript and JavaScript", () => {
   });
 
   test("type-based resolution leaves a call of a local binding unresolved: its declaration is no node", async () => {
-    const db = await bothWays();
+    const db = await bothStrategies();
     const b = edgesOf(db, "b");
     expect(call(b, "src/forge.ts:smith", "ownIgnite")).toMatchObject({ dst: null, call_state: "unresolved" });
     expect(call(b, "src/forge.ts:smith", "ownLefty")).toMatchObject({ dst: null, call_state: "unresolved" });
@@ -185,7 +185,7 @@ describe("TypeScript and JavaScript", () => {
   });
 
   test("name-based resolution links the import of a destructured name to its node", async () => {
-    const db = await bothWays();
+    const db = await bothStrategies();
     const a = edgesOf(db, "a");
     expect(imported(a, "src/anvil.ts", "ignite").dst).toBe("src/forge.ts:ignite");
     expect(imported(a, "src/anvil.ts", "douse").dst).toBe("src/forge.ts:douse");
@@ -194,7 +194,7 @@ describe("TypeScript and JavaScript", () => {
   });
 
   test("name-based resolution links a call of a destructured name the file or an import proves, as type-based resolution does; a local binding stays unresolved", async () => {
-    const db = await bothWays();
+    const db = await bothStrategies();
     const a = edgesOf(db, "a");
     for (const [src, name, dst] of [
       ["src/forge.ts:smith", "ignite", "src/forge.ts:ignite"],

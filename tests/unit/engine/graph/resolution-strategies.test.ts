@@ -1,11 +1,11 @@
-// Two ways to make links (trustmybot/tmb#311). The language's tool (type-based resolution) is the default
-// (trustmybot/tmb#337); a repo whose `graph_resolution` setting is `language-tool`, set or by default,
-// has its TypeScript and JavaScript calls linked by the TypeScript compiler, which is asked and
+// Two resolution strategies (trustmybot/tmb#311). Type-based resolution is the default
+// (trustmybot/tmb#337); a repo whose `graph_resolution` setting is `type-based`, set or by default,
+// has its TypeScript and JavaScript calls resolved by the TypeScript compiler, which is asked and
 // never imitated:
-// - linked, to each node of the graph among the callee's declarations the language proves it can go to;
+// - resolved, to each node of the graph among the callee's declarations the language proves it can go to;
 // - external, when every declaration is outside the repo (the compiler's lib, an installed package);
 // - unresolved, when there is no answer or the declaration is no node, such as a parameter.
-// Both ways make the same nodes; each link records the way that made it. A repo whose compiler
+// Both strategies make the same nodes; each edge records the strategy that made it. A repo whose compiler
 // cannot run is built by name-based resolution, and the layer says why. The fixtures are small
 // programs of their own; each expectation is read off the rule, not off the graph's output.
 import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -52,7 +52,7 @@ function commit(files: Record<string, string>, untracked: Record<string, string>
 }
 
 beforeEach(() => {
-  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-link-ways-")));
+  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-resolution-strategies-")));
   git(project, "init", "-q", "-b", "main");
 });
 
@@ -114,7 +114,7 @@ const PADDER = {
   "node_modules/padder/index.d.ts": "export declare function pad(s: string): string;\n",
 };
 
-async function bothWays(files: Record<string, string>, untracked: Record<string, string> = {}) {
+async function bothStrategies(files: Record<string, string>, untracked: Record<string, string> = {}) {
   const sha = commit(files, untracked);
   const db = openGraphDb(project, null);
   await buildLayer(db, project, sha, "a", { force: true });
@@ -123,8 +123,8 @@ async function bothWays(files: Record<string, string>, untracked: Record<string,
 }
 
 describe("type-based resolution, the TypeScript compiler", () => {
-  test("links a call on a value whose class only its type says; name-based resolution do not", async () => {
-    const { db, a, b } = await bothWays(CART, PADDER);
+  test("resolves a call on a value whose class only its type says; name-based resolution does not", async () => {
+    const { db, a, b } = await bothStrategies(CART, PADDER);
     expect(call(b, "src/use.ts:checkout", "total")).toMatchObject({ dst: "src/cart.ts:Cart.total", resolution: "exact", call_state: "resolved", strategy: "type-based" });
     expect(call(a, "src/use.ts:checkout", "total").dst).not.toBe("src/cart.ts:Cart.total");
     expect(call(b, "src/use.ts:checkout", "makeCart")).toMatchObject({ dst: "src/cart.ts:makeCart", call_state: "resolved", strategy: "type-based" });
@@ -132,29 +132,29 @@ describe("type-based resolution, the TypeScript compiler", () => {
     db.close();
   });
 
-  test("a call of the compiler's lib or of an installed package is outside", async () => {
-    const { db, b } = await bothWays(CART, PADDER);
+  test("a call of the compiler's lib or of an installed package is external", async () => {
+    const { db, b } = await bothStrategies(CART, PADDER);
     expect(call(b, "src/use.ts:decode", "parse")).toMatchObject({ dst: null, call_state: "external", strategy: "type-based" });
     expect(call(b, "src/use.ts:padded", "pad")).toMatchObject({ dst: null, call_state: "external", strategy: "type-based" });
     db.close();
   });
 
   test("a call of a parameter is unresolved: the declaration is no node", async () => {
-    const { db, b } = await bothWays(CART, PADDER);
+    const { db, b } = await bothStrategies(CART, PADDER);
     expect(call(b, "src/use.ts:apply", "f")).toMatchObject({ dst: null, call_state: "unresolved", strategy: "type-based" });
     db.close();
   });
 
   test("a call the compiler cannot answer is unresolved, never a guess", async () => {
-    const { db, b } = await bothWays({
+    const { db, b } = await bothStrategies({
       "src/loose.js": ["export function run(thing) {", "  return thing.spin();", "}", "export function spin() {", "  return 1;", "}", ""].join("\n"),
     });
     expect(call(b, "src/loose.js:run", "spin")).toMatchObject({ dst: null, call_state: "unresolved", strategy: "type-based" });
     db.close();
   });
 
-  test("a function holding a function of its own name links to itself, the one that starts where its declaration does", async () => {
-    const { db, b } = await bothWays({
+  test("a function holding a function of its own name resolves to itself, the one that starts where its declaration does", async () => {
+    const { db, b } = await bothStrategies({
       "src/wrap.ts": ["export const wrap = (n: number) => {", "  return function wrap() {", "    return n;", "  };", "};", ""].join("\n"),
       "src/main.ts": ['import { wrap } from "./wrap";', "export function main() {", "  return wrap(1);", "}", ""].join("\n"),
     });
@@ -223,7 +223,7 @@ describe("type-based resolution, the TypeScript compiler", () => {
   // "Node labels": a name a `const` of a loop or a block, or a catch, binds at the top of a file is a local,
   // which is no node, though a function of that name is written on its lines.
   test("a call of a name a loop, a block or a catch binds at the top of a file is unresolved: the declaration is a local", async () => {
-    const { db, b } = await bothWays({
+    const { db, b } = await bothStrategies({
       "src/top.ts": [
         "for (const run of [function run() { return 1; }]) run();",
         "{ const go = [function go() { return 2; }][0]!; go(); }",
@@ -235,8 +235,8 @@ describe("type-based resolution, the TypeScript compiler", () => {
     db.close();
   });
 
-  test("two calls of one name on one line, on values of two classes, each link to their own class's method", async () => {
-    const { db, b } = await bothWays(APPLIANCES);
+  test("two calls of one name on one line, on values of two classes, each resolve to their own class's method", async () => {
+    const { db, b } = await bothStrategies(APPLIANCES);
     const calls = b.filter((r) => r.src === "src/morning.ts:wake" && r.dst_name === "switchOn");
     expect(calls.map((r) => ({ dst: r.dst, call_state: r.call_state, strategy: r.strategy })).sort(byDst)).toEqual([
       { dst: "src/appliances.ts:Kettle.switchOn", call_state: "resolved", strategy: "type-based" },
@@ -245,8 +245,8 @@ describe("type-based resolution, the TypeScript compiler", () => {
     db.close();
   });
 
-  test("two calls of one name that start at one place, a call on a call's result, each link to their own declaration", async () => {
-    const { db, b } = await bothWays(APPLIANCES);
+  test("two calls of one name that start at one place, a call on a call's result, each resolve to their own declaration", async () => {
+    const { db, b } = await bothStrategies(APPLIANCES);
     const calls = b.filter((r) => r.src === "src/morning.ts:enter" && r.dst_name === "open");
     expect(calls.map((r) => ({ dst: r.dst, call_state: r.call_state })).sort(byDst)).toEqual([
       { dst: "src/appliances.ts:Door.open", call_state: "resolved" },
@@ -258,7 +258,7 @@ describe("type-based resolution, the TypeScript compiler", () => {
   test("a call whose operators the parsers group otherwise is still found by where its name is written", async () => {
     // `await f<T>()` and `a && b!.f()`: the language binds the call tighter than the operator around
     // it, and the built-in parser does not, so the two parsers start the call at other places.
-    const { db, b } = await bothWays(APPLIANCES);
+    const { db, b } = await bothStrategies(APPLIANCES);
     const calls = b.filter((r) => r.src === "src/morning.ts:brew").map((r) => ({ name: r.dst_name, dst: r.dst, call_state: r.call_state }));
     expect(calls.sort((x, y) => x.name.localeCompare(y.name))).toEqual([
       { name: "pour", dst: "src/appliances.ts:pour", call_state: "resolved" },
@@ -268,7 +268,7 @@ describe("type-based resolution, the TypeScript compiler", () => {
   });
 
   test("each call records its position, the offset where the name it calls is written; a reference that is no call records none", async () => {
-    const { db } = await bothWays(APPLIANCES);
+    const { db } = await bothStrategies(APPLIANCES);
     const text = APPLIANCES["src/morning.ts"];
     const wake = text.indexOf("function wake");
     const first = text.indexOf("switchOn", wake);
@@ -288,14 +288,14 @@ describe("type-based resolution, the TypeScript compiler", () => {
     db.close();
   });
 
-  test("both ways make the same nodes", async () => {
-    const { db } = await bothWays(CART, PADDER);
+  test("both strategies make the same nodes", async () => {
+    const { db } = await bothStrategies(CART, PADDER);
     expect(nodes(db, "b")).toEqual(nodes(db, "a"));
     db.close();
   });
 
-  test("each link records its way; references that are no call keep name-based resolution' links", async () => {
-    const { db, a, b } = await bothWays(CART, PADDER);
+  test("each edge records its strategy; references that are no call keep name-based resolution's edges", async () => {
+    const { db, a, b } = await bothStrategies(CART, PADDER);
     expect(new Set(a.map((r) => r.strategy))).toEqual(new Set(["name-based"]));
     for (const r of b) expect(r.strategy).toBe(r.call_state === null ? "name-based" : "type-based");
     expect(b.filter((r) => r.call_state === null)).toEqual(a.filter((r) => r.call_state === null));
@@ -303,7 +303,7 @@ describe("type-based resolution, the TypeScript compiler", () => {
   });
 
   test("a language with no tool is built by name-based resolution, and the layer says so", async () => {
-    const { db, a, b, stats } = await bothWays({ ...CART, "tools/run.sh": "go() {\n  wc -l\n}\nstart() {\n  go\n}\n" });
+    const { db, a, b, stats } = await bothStrategies({ ...CART, "tools/run.sh": "go() {\n  wc -l\n}\nstart() {\n  go\n}\n" });
     const sh = (rows: EdgeRow[]) => rows.filter((r) => r.src.startsWith("tools/"));
     expect(sh(b)).toEqual(sh(a));
     expect(stats.strategy).toBe("type-based");
@@ -333,7 +333,7 @@ describe("the setting", () => {
     expect(() => validateSetting("repos", { web: { base_branch: "main", graph_resolution: "A" } })).toThrow("graph resolution must be");
   });
 
-  // The default itself, with nothing set, is in "the default way" below (trustmybot/tmb#337).
+  // The default itself, with nothing set, is in "the default strategy" below (trustmybot/tmb#337).
   test("a repo's own graph_resolution wins over the workspace's, which wins over the default", () => {
     const none = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null } as const;
     expect(resolutionStrategyOf({ ...none, graph_resolution: "type-based" }, "web")).toBe("type-based");
@@ -359,7 +359,7 @@ describe("the compiler tmb uses", () => {
     return view;
   }
 
-  // A repo with a call name-based resolution cannot link: a method on a value a function returns.
+  // A repo with a call name-based resolution cannot resolve: a method on a value a function returns.
   const SHOP = {
     "lib/basket.ts": ["export class Basket {", "  weigh(): number {", "    return 2;", "  }", "}", "export function fill(): Basket {", "  return new Basket();", "}", ""].join("\n"),
     "lib/till.ts": [
@@ -394,14 +394,14 @@ describe("the compiler tmb uses", () => {
     view.db.close();
   });
 
-  test("name-based resolution cannot link that call", async () => {
+  test("name-based resolution cannot resolve that call", async () => {
     commit(SHOP);
     const view = await indexed("name-based");
     expect(call(edges(view.db, view.layer), "lib/till.ts:ring", "weigh").dst).not.toBe("lib/basket.ts:Basket.weigh");
     view.db.close();
   });
 
-  test("without the repo's installed packages, a package call is unresolved, never guessed to be outside", async () => {
+  test("without the repo's installed packages, a package call is unresolved, never guessed to be external", async () => {
     commit(SHOP);
     const view = await indexed("type-based");
     const rows = edges(view.db, view.layer);
@@ -410,7 +410,7 @@ describe("the compiler tmb uses", () => {
     view.db.close();
   });
 
-  test("the repo's installed packages are read from its working tree: a package call is outside", async () => {
+  test("the repo's installed packages are read from its working tree: a package call is external", async () => {
     commit(SHOP, {
       "node_modules/rounding/package.json": JSON.stringify({ name: "rounding", version: "1.0.0", types: "index.d.ts" }),
       "node_modules/rounding/index.d.ts": "export declare function round(n: number): number;\n",
@@ -435,7 +435,7 @@ describe("the compiler tmb uses", () => {
     view.db.close();
   });
 
-  test("a repo that installs the very compiler tmb pins reads its declarations as any installed package: its calls are outside", async () => {
+  test("a repo that installs the very compiler tmb pins reads its declarations as any installed package: its calls are external", async () => {
     // The file is under no config, so the compiler's defaults hold: a default import of the
     // compiler's `export =` needs esModuleInterop, which they do not set, so the import is a namespace.
     commit({ "lib/parse.ts": ['import * as ts from "typescript";', "export function parse(text: string) {", '  return ts.createSourceFile("a.ts", text, ts.ScriptTarget.Latest);', "}", ""].join("\n") });
@@ -447,7 +447,7 @@ describe("the compiler tmb uses", () => {
     view.db.close();
   });
 
-  test("changing the setting rebuilds the layer the new way", async () => {
+  test("changing the setting rebuilds the layer with the new strategy", async () => {
     commit(CART, PADDER);
     const first = await indexed("name-based");
     expect(first.freshness.resolution).toEqual({ strategy: "name-based", note: null });
@@ -460,12 +460,12 @@ describe("the compiler tmb uses", () => {
   });
 });
 
-// The language's tool is the default (CODE_GRAPH.md, "Name-based and type-based resolution"; CONFIG.md,
-// graph_resolution): with nothing set, a language that has a tool has its calls linked by it, and a
+// Type-based resolution is the default (CODE_GRAPH.md, "Name-based and type-based resolution"; CONFIG.md,
+// graph_resolution): with nothing set, a language that has a tool has its calls resolved type-based, and a
 // language with none is built by name-based resolution, which the layer's note says. A workspace or a
-// repo that sets built-in keeps it, and the repo's own setting wins. A layer built by the built-in
-// rules before this default is rebuilt by the tool, as any change of way is.
-describe("the default way", () => {
+// repo that sets name-based keeps it, and the repo's own setting wins. A layer built by name-based
+// resolution before this default is rebuilt type-based, as any change of strategy is.
+describe("the default strategy", () => {
   const NONE = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null } as const;
 
   function opened(dir: string): Store {
@@ -475,13 +475,13 @@ describe("the default way", () => {
     return result.store;
   }
 
-  test("with nothing set, the way is the language's tool, for the project folder and for a repo", () => {
+  test("with nothing set, the strategy is type-based resolution, for the project folder and for a repo", () => {
     expect(resolutionStrategyOf(NONE, null)).toBe("type-based");
     expect(resolutionStrategyOf(NONE, "web")).toBe("type-based");
     expect(resolutionStrategyOf({ ...NONE, repos: { web: { base_branch: "main" } } }, "web")).toBe("type-based");
   });
 
-  test("built-in set for the workspace or for one repo is kept, and the repo's own wins", () => {
+  test("name-based set for the workspace or for one repo is kept, and the repo's own wins", () => {
     expect(resolutionStrategyOf({ ...NONE, graph_resolution: "name-based" }, null)).toBe("name-based");
     expect(resolutionStrategyOf({ ...NONE, graph_resolution: "name-based" }, "web")).toBe("name-based");
     expect(resolutionStrategyOf({ ...NONE, repos: { web: { base_branch: "main", graph_resolution: "name-based" } }, issue_sync: null }, "web")).toBe("name-based");
@@ -489,7 +489,7 @@ describe("the default way", () => {
     expect(resolutionStrategyOf({ ...NONE, graph_resolution: "type-based", repos: { web: { base_branch: "main", graph_resolution: "name-based" } }, issue_sync: null }, "web")).toBe("name-based");
   });
 
-  test("a repo indexed with nothing set has its calls linked by the language's tool", async () => {
+  test("a repo indexed with nothing set has its calls resolved type-based", async () => {
     commit(CART, PADDER);
     const s = opened(project);
     writeSetting(s, HUMAN, "base_branch", "main");
@@ -501,7 +501,7 @@ describe("the default way", () => {
     view.db.close();
   });
 
-  test("a workspace that sets built-in is built by name-based resolution", async () => {
+  test("a workspace that sets name-based is built by name-based resolution", async () => {
     commit(CART, PADDER);
     const s = opened(project);
     writeSetting(s, HUMAN, "base_branch", "main");
@@ -512,8 +512,8 @@ describe("the default way", () => {
     view.db.close();
   });
 
-  test("a repo that sets built-in is built by name-based resolution, while the workspace names none", async () => {
-    // A workspace of one repo, web, whose own policy sets built-in.
+  test("a repo that sets name-based is built by name-based resolution, while the workspace names none", async () => {
+    // A workspace of one repo, web, whose own policy sets name-based.
     const web = path.join(project, "web");
     mkdirSync(web, { recursive: true });
     git(web, "init", "-q", "-b", "main");
@@ -531,7 +531,7 @@ describe("the default way", () => {
     view.db.close();
   });
 
-  test("in one repo, TypeScript is linked by its tool and bash, which has none, by name-based resolution; the note says so", async () => {
+  test("in one repo, TypeScript is resolved type-based and bash, which has none, by name-based resolution; the note says so", async () => {
     commit({
       ...CART,
       "scripts/deploy.sh": ["#!/bin/bash", "greet() {", "  echo hi", "}", "deploy() {", "  greet", "}", 'deploy "$@"', ""].join("\n"),
@@ -550,7 +550,7 @@ describe("the default way", () => {
     view.db.close();
   });
 
-  test("a graph built by name-based resolution before this default is rebuilt by the language's tool", async () => {
+  test("a graph built by name-based resolution before this default is rebuilt type-based", async () => {
     const sha = commit(CART, PADDER);
     // The layer as an older tmb left it: built by name-based resolution, the default then, at this very commit.
     const db = openGraphDb(project, null);
@@ -564,7 +564,7 @@ describe("the default way", () => {
     view.db.close();
   });
 
-  test("a graph that predates the way of each layer records it as built by name-based resolution, and is rebuilt", () => {
+  test("a graph that predates the strategy of each layer records it as built by name-based resolution, and is rebuilt", () => {
     const file = graphDbPath(project, null);
     mkdirSync(path.dirname(file), { recursive: true });
     const old = new Database(file, { create: true });
@@ -610,7 +610,7 @@ describe("the graph's store", () => {
     db.close();
   });
 
-  test("a schema-6 graph gains the way of each link and of each layer", () => {
+  test("a schema-6 graph gains the strategy of each edge and of each layer", () => {
     const file = graphDbPath(project, null);
     mkdirSync(path.dirname(file), { recursive: true });
     const old = new Database(file, { create: true });

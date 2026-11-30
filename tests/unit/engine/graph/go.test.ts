@@ -188,7 +188,7 @@ async function built(files: Record<string, string> = FILES): Promise<Database> {
 }
 
 describe("nodes", () => {
-  test("each function, method, type, interface method and file-level name is a node, held by its container", async () => {
+  test("each function, method, type, interface method and global variable is a node, held by its container", async () => {
     const db = await built();
     try {
       const rows = symbols(db, "a").filter((r) => r.path === "pantry/pantry.go");
@@ -204,9 +204,9 @@ describe("nodes", () => {
           { kind: "method", qualified_name: "Labeler.Width", start_line: 13, end_line: 13, parent: "Labeler" },
           // An alias declaration is a type declaration too.
           { kind: "type", qualified_name: "Count", start_line: 15, end_line: 15, parent: file },
-          // A function written as the value of a file-level name is one callable node, from where the declaration starts.
+          // A function written as the value of a global variable is one callable node, from where the declaration starts.
           { kind: "function", qualified_name: "opener", start_line: 18, end_line: 18, parent: file },
-          // Each name a file-level declaration binds is a global variable.
+          // Each name a top-level declaration binds is a global variable.
           { kind: "global_variable", qualified_name: "top", start_line: 20, end_line: 20, parent: file },
           { kind: "global_variable", qualified_name: "bottom", start_line: 20, end_line: 20, parent: file },
           { kind: "global_variable", qualified_name: "depth", start_line: 22, end_line: 22, parent: file },
@@ -248,7 +248,7 @@ describe("nodes", () => {
   });
 });
 
-// A function written as a file-level name's one value is the whole declaration: it starts at
+// A function written as a global variable's one value is the whole declaration: it starts at
 // `var`, or at its name in a `var ( … )` group, not at the `func` on a later line (CODE_GRAPH.md,
 // "Node labels: cases", trustmybot/tmb#321).
 const SHAKER = lines(
@@ -265,7 +265,7 @@ const SHAKER = lines(
   ")", //                                                   11
 );
 
-describe("a function as a file-level name's value", () => {
+describe("a function as a global variable's value", () => {
   test("starts where its declaration starts, though the function is on a later line", async () => {
     const db = await built({ "pantry/shaker.go": SHAKER });
     try {
@@ -298,7 +298,7 @@ describe("calls", () => {
     }
   });
 
-  test("a call belongs to the nearest callable; in a file-level name's value, to that name, or to the file when one value binds several", async () => {
+  test("a call belongs to the nearest callable; in a global variable's value, to that name, or to the file when one value binds several", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
@@ -317,7 +317,7 @@ describe("calls", () => {
 });
 
 describe("name-based resolution", () => {
-  test("a bare call of a function or file-level name declared in the same file links to it", async () => {
+  test("a bare call of a function or global variable declared in the same file links to it", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");

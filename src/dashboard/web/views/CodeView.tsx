@@ -18,7 +18,7 @@ export type TreeData = Base & {
   path: string;
   functions: number;
   children: TreeChild[];
-  links: { from: string; to: string; calls: number; imports: number }[];
+  edges: { from: string; to: string; calls: number; imports: number }[];
   areas: TreeArea[];
 };
 
@@ -36,7 +36,7 @@ export type FileSymbol = {
   callsOut: number;
   calls: CallCounts;
 };
-/** The calls written in a function by state: linked to the repo's code, outside the repo, not known. */
+/** The calls written in a function by state: resolved to the repo's code, external, unresolved. */
 export type CallCounts = { resolved: number; external: number; unresolved: number };
 export type FileData = Base & {
   path: string;
@@ -46,7 +46,7 @@ export type FileData = Base & {
   areas: string[];
   functions: number;
   symbols: FileSymbol[];
-  links: { from: number; to: number; count: number }[];
+  edges: { from: number; to: number; count: number }[];
 };
 
 /** One caller or callee, listed once with its lines: the first few, and a count of the rest. */
@@ -72,7 +72,7 @@ type Hit = { id: number; name: string; qualifiedName: string; kind: string; path
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const lines = (start: number | null, end: number | null) => (start === null ? '' : end === null || end === start ? `line ${start}` : `lines ${start}–${end}`);
-const callsText = (c: CallCounts) => `${plural(c.resolved + c.external + c.unresolved, 'call')} written: ${c.resolved} linked, ${c.external} outside the repo, ${c.unresolved} not known`;
+const callsText = (c: CallCounts) => `${plural(c.resolved + c.external + c.unresolved, 'call')} written: ${c.resolved} resolved, ${c.external} external, ${c.unresolved} unresolved`;
 const hasCalls = (c: CallCounts) => c.resolved + c.external + c.unresolved > 0;
 const width = (n: number) => Math.min(1 + Math.log2(n + 1), 6);
 
@@ -177,7 +177,7 @@ function FolderLevel({ data }: { data: TreeData }) {
           notParsed: c.kind === 'file' && c.notParsed !== null,
         },
       })),
-      ...data.links.map((l) => ({ data: { id: `${l.from}→${l.to}`, source: l.from, target: l.to, kind: l.calls > 0 ? 'calls' : 'imports', width: width(l.calls + l.imports) } })),
+      ...data.edges.map((l) => ({ data: { id: `${l.from}→${l.to}`, source: l.from, target: l.to, kind: l.calls > 0 ? 'calls' : 'imports', width: width(l.calls + l.imports) } })),
     ],
     [data],
   );
@@ -342,7 +342,7 @@ function FileLevel({ data }: { data: FileData }) {
         },
         ...(at.has(s.id) ? { position: at.get(s.id)! } : {}),
       })),
-      ...data.links.map((l) => ({ data: { id: `${l.from}→${l.to}`, source: String(l.from), target: String(l.to), kind: 'calls', width: width(l.count) } })),
+      ...data.edges.map((l) => ({ data: { id: `${l.from}→${l.to}`, source: String(l.from), target: String(l.to), kind: 'calls', width: width(l.count) } })),
     ];
   }, [data]);
   const chosen = data.symbols.find((s) => s.id === selected) ?? null;

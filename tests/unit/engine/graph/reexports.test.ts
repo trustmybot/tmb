@@ -100,7 +100,7 @@ beforeAll(async () => {
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
-  // These test name-based resolution, so the repo names them; the default is the language's tool (trustmybot/tmb#337).
+  // These test name-based resolution, so the repo names them; the default is type-based resolution (trustmybot/tmb#337).
   writeSetting(store, HUMAN, "graph_resolution", "name-based");
   await indexProject(project, store, { rebuild: false });
 });

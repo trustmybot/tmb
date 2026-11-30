@@ -1,5 +1,5 @@
-// A type-based graph is stale when the tool or the installed packages change (CODE_GRAPH.md, "Two ways
-// to make links"; trustmybot/tmb#325). A layer built by the language's tool records what it was
+// A type-based graph is stale when the tool or the installed packages change (CODE_GRAPH.md, "Name-based
+// and type-based resolution"; trustmybot/tmb#325). A layer built type-based records what it was
 // built with: the tool, as it reports its own version, and the repo's installed packages it read.
 // A read that finds either changed rebuilds the layer, as it does a layer an older reader built
 // ("The graph keeps itself fresh"), and the answer's freshness says so; a read that finds both
@@ -62,8 +62,8 @@ function commit(files: Record<string, string>, untracked: Record<string, string>
 }
 
 beforeEach(() => {
-  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-wayb-stale-")));
-  bin = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-wayb-bin-")));
+  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-type-based-stale-")));
+  bin = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-type-based-bin-")));
   git(project, "init", "-q", "-b", "main");
 });
 
@@ -75,20 +75,20 @@ afterEach(() => {
   rmSync(bin, { recursive: true, force: true });
 });
 
-/** The project's record, with its base branch and the way set. */
-function opened(way: "name-based" | "type-based" = "type-based"): Store {
+/** The project's record, with its base branch and the strategy set. */
+function opened(strategy: "name-based" | "type-based" = "type-based"): Store {
   if (store !== undefined) return store;
   const result = openProjectStore(project, { create: true });
   if (!result.ok) throw result.error;
   store = result.store;
   writeSetting(store, HUMAN, "base_branch", "main");
-  writeSetting(store, HUMAN, "graph_resolution", way);
+  writeSetting(store, HUMAN, "graph_resolution", strategy);
   return store;
 }
 
 /** A read of the graph: when the layer it held was rebuilt, and what the freshness says. */
-async function read(way: "name-based" | "type-based" = "type-based"): Promise<{ builtAt: string; toolChanged: boolean; builtWith: Record<string, { tool: string }> }> {
-  const view: GraphView = await openView(project, opened(way));
+async function read(strategy: "name-based" | "type-based" = "type-based"): Promise<{ builtAt: string; toolChanged: boolean; builtWith: Record<string, { tool: string }> }> {
+  const view: GraphView = await openView(project, opened(strategy));
   try {
     const row = layerRow(view.db, BASE_LAYER)!;
     const withText = (row as { built_with?: string | null }).built_with ?? null;
@@ -243,7 +243,7 @@ describe.skipIf(!HAS_GO)("Go: the user's go, and the module cache", () => {
   let modules: string;
 
   beforeEach(() => {
-    modules = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-wayb-gomods-")));
+    modules = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-type-based-gomods-")));
     setEnv("GOMODCACHE", modules);
   });
   afterEach(() => rmSync(modules, { recursive: true, force: true }));
@@ -382,7 +382,7 @@ describe("Rust: the user's rust-analyzer, and Cargo's registry", () => {
   let cargoHome: string;
 
   beforeEach(() => {
-    cargoHome = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-wayb-cargo-")));
+    cargoHome = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-type-based-cargo-")));
     setEnv("CARGO_HOME", cargoHome);
   });
   afterEach(() => rmSync(cargoHome, { recursive: true, force: true }));
@@ -448,7 +448,7 @@ describe.skipIf(!HAS_CLANGD)("C and C++: the user's clangd, the compile database
   let outside: string;
 
   beforeEach(() => {
-    outside = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-wayb-include-")));
+    outside = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-type-based-include-")));
     writeFileSync(path.join(outside, "far.h"), "int far_away(void);\n");
   });
   afterEach(() => rmSync(outside, { recursive: true, force: true }));

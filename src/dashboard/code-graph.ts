@@ -7,9 +7,9 @@ import { areasOf, type CallCounts, type CallState, countsOf, FUNCTION_KINDS, lis
 
 const KIND_LIST = [...FUNCTION_KINDS];
 const FUNCTION_IN = KIND_LIST.map(() => "?").join(", ");
-/** The links drawn between folders and files: proven calls and proven imports. */
+/** The edges drawn between folders and files: proven calls and proven imports. */
 const CALL_KINDS = ["calls", "instantiates", "runs", "sources"];
-const LINK_KINDS = [...CALL_KINDS, "imports"];
+const EDGE_KINDS = [...CALL_KINDS, "imports"];
 export const SEARCH_MAX = 30;
 
 /**
@@ -20,12 +20,12 @@ export type TreeChild =
   | { kind: "dir"; path: string; name: string; files: number; functions: number; area: string | null }
   | { kind: "file"; path: string; name: string; lang: string | null; lane: string; functions: number; notParsed: string | null; area: string | null };
 
-/** Proven links between two children of the folder: calls and imports, counted. */
-export type TreeLink = { from: string; to: string; calls: number; imports: number };
+/** Proven edges between two children of the folder: calls and imports, counted. */
+export type TreeEdge = { from: string; to: string; calls: number; imports: number };
 
 export type TreeArea = { name: string; purpose: string; parent: string | null; status: string };
 
-export type TreeResult = { path: string; functions: number; children: TreeChild[]; links: TreeLink[]; areas: TreeArea[] };
+export type TreeResult = { path: string; functions: number; children: TreeChild[]; edges: TreeEdge[]; areas: TreeArea[] };
 
 export type FileSymbol = {
   id: number;
@@ -38,7 +38,7 @@ export type FileSymbol = {
   startLine: number | null;
   endLine: number | null;
   signature: string;
-  /** Calls made inside it that could not be proven to mean one definition; a call outside the repo is not one (trustmybot/tmb#477). */
+  /** Calls made inside it that could not be proven to mean one definition; an external call is not one (trustmybot/tmb#477). */
   unresolved: number;
   /** Proven calls made inside it to definitions in other files. */
   callsOut: number;
@@ -56,7 +56,7 @@ export type FileResult = {
   functions: number;
   symbols: FileSymbol[];
   /** Proven calls between the symbols of this file. */
-  links: { from: number; to: number; count: number }[];
+  edges: { from: number; to: number; count: number }[];
 };
 
 /** One caller or callee, listed once with its lines (the first few, and a count of the rest), and the id to open it by. */
@@ -68,13 +68,13 @@ export type FunctionResult = {
   unnamed: boolean;
   parent: number | null;
   card: SymbolCard;
-  /** The card's callers, each with the id to open it by; a file-level caller has no id. */
+  /** The card's callers, each with the id to open it by; a caller at the top level of a file has no id. */
   callers: NodeRef[];
   /** The card's proven callees, each with its id. */
   callees: NodeRef[];
   /** How many distinct callers and callees the card left out past its cap. */
   more: { callers: number; callees: number };
-  /** References made inside it that could not be proven; a call outside the repo is not one (trustmybot/tmb#477). */
+  /** References made inside it that could not be proven; an external call is not one (trustmybot/tmb#477). */
   unresolved: number;
 };
 
@@ -134,7 +134,7 @@ export class CodeGraphView {
     return module ? null : (file.parse_error ?? "not parsed");
   }
 
-  /** One folder: its subfolders and files, how many functions each holds, and the proven links between them. */
+  /** One folder: its subfolders and files, how many functions each holds, and the proven edges between them. */
   tree(dir: string): TreeResult | null {
     const { db, layer } = this;
     const path = dir === "" ? "." : dir.replace(/^\.\//, "").replace(/\/+$/, "");
@@ -190,22 +190,22 @@ export class CodeGraphView {
       .query(
         `SELECT s.path AS src, d.path AS dst, e.kind, count(*) AS n FROM edges e
            JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id
-          WHERE e.layer = ? AND e.dst_id IS NOT NULL AND e.kind IN (${LINK_KINDS.map(() => "?").join(", ")}) AND s.path <> d.path
+          WHERE e.layer = ? AND e.dst_id IS NOT NULL AND e.kind IN (${EDGE_KINDS.map(() => "?").join(", ")}) AND s.path <> d.path
           GROUP BY s.path, d.path, e.kind`,
       )
-      .all(layer, ...LINK_KINDS) as { src: string; dst: string; kind: string; n: number }[];
-    const links = new Map<string, TreeLink>();
+      .all(layer, ...EDGE_KINDS) as { src: string; dst: string; kind: string; n: number }[];
+    const drawn = new Map<string, TreeEdge>();
     for (const e of edges) {
       const from = childOf(path, e.src);
       const to = childOf(path, e.dst);
       if (from === null || to === null || from === to) continue;
       const key = `${from}\0${to}`;
-      const link = links.get(key) ?? { from, to, calls: 0, imports: 0 };
-      if (e.kind === "imports") link.imports += e.n;
-      else link.calls += e.n;
-      links.set(key, link);
+      const edge = drawn.get(key) ?? { from, to, calls: 0, imports: 0 };
+      if (e.kind === "imports") edge.imports += e.n;
+      else edge.calls += e.n;
+      drawn.set(key, edge);
     }
-    return { path, functions: total, children, links: [...links.values()], areas };
+    return { path, functions: total, children, edges: [...drawn.values()], areas };
   }
 
   /** One file: its types and functions, each inside its container, with the proven calls between them. */
@@ -271,7 +271,7 @@ export class CodeGraphView {
       areas: areasOf(db, [path]).get(path) ?? [],
       functions: symbols.filter((s) => FUNCTION_KINDS.has(s.kind)).length,
       symbols,
-      links: internal.filter((l) => drawn.has(l.src) && drawn.has(l.dst) && l.src !== l.dst).map((l) => ({ from: l.src, to: l.dst, count: l.n })),
+      edges: internal.filter((l) => drawn.has(l.src) && drawn.has(l.dst) && l.src !== l.dst).map((l) => ({ from: l.src, to: l.dst, count: l.n })),
     };
   }
 

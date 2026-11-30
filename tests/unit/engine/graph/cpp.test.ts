@@ -495,7 +495,7 @@ describe("a new pointer", () => {
   });
 });
 
-// A lambda bound to a file-level name is the function of that name, as in every language: the
+// A lambda bound to a global variable is the function of that name, as in every language: the
 // variable `Steep` holds the closure and nothing else, so its lines are the function's. A lambda
 // elsewhere stays an unnamed function.
 const KETTLE = lines(
@@ -510,8 +510,8 @@ const KETTLE = lines(
   "}", //                                                      9
 );
 
-describe("a lambda bound to a file-level name", () => {
-  test("`auto f = [] {…}` at file level is the function `f`, its calls are `f`'s; a lambda in a function stays unnamed", async () => {
+describe("a lambda bound to a global variable", () => {
+  test("`auto f = [] {…}` at the top level is the function `f`, its calls are `f`'s; a lambda in a function stays unnamed", async () => {
     const db = await built({ "tea/kettle.cc": KETTLE });
     try {
       const rows = symbols(db, "a").filter((r) => r.path === "tea/kettle.cc");
@@ -544,7 +544,7 @@ const SPOON = lines(
   "    };", //                                                 7
 );
 
-describe("a lambda bound to a file-level name on another line", () => {
+describe("a lambda bound to a global variable on another line", () => {
   test("the function `f` of `auto f =` with its lambda on the next line starts at the declaration", async () => {
     const db = await built({ "tea/spoon.cc": SPOON });
     try {

@@ -1,13 +1,13 @@
-// The language's scope rule decides what is a global variable (CODE_GRAPH.md, "Kinds of symbol:
+// The language's scope rule decides what is a global variable (CODE_GRAPH.md, "Node labels:
 // cases"; trustmybot/tmb#341): a name the whole file can see is a node, wherever it is written.
 // In TypeScript and JavaScript a `var` is scoped to the function around it, or to the file when no
-// function holds it, so a `var` written in a file-level block or loop head is seen by the whole
+// function holds it, so a `var` written in a top-level block or loop head is seen by the whole
 // file: it is a node. A `let` or `const` there is scoped to its block or loop, so it is a local.
 // A `var` inside a function, or inside a `namespace`, is scoped to that function or namespace.
 //
-// Calls to such a name link only on proof ("Name-based and type-based resolution"): both ways link a call whose
-// declaration is the file-level `var`, from anywhere in the file, and leave a call of a local not
-// known. The fixtures use names of their own; each expectation is read off the page, not off the
+// Calls to such a name link only on proof ("Name-based and type-based resolution"): both strategies resolve a call whose
+// declaration is the top-level `var`, from anywhere in the file, and leave a call of a local
+// unresolved. The fixtures use names of their own; each expectation is read off the page, not off the
 // graph's output.
 import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Database } from "bun:sqlite";
@@ -122,7 +122,7 @@ const FILE = "src/lamp.ts:src/lamp.ts";
 const LINKED = (name: string) => ({ dst: `src/lamp.ts:${name}`, state: "resolved" });
 const UNRESOLVED = { dst: null, state: "unresolved" };
 
-describe("a `var` in a file-level block or loop is seen by the whole file", () => {
+describe("a `var` in a top-level block or loop is seen by the whole file", () => {
   test("it is a node: a function when its value is one written there, else global variables", async () => {
     const { db } = await built();
     const names = nodesOf(db, "a").map((n) => [n.kind, n.qualified_name]);
@@ -144,14 +144,14 @@ describe("a `var` in a file-level block or loop is seen by the whole file", () =
     db.close();
   });
 
-  test("both ways make the same nodes", async () => {
+  test("both strategies make the same nodes", async () => {
     const { db } = await built();
     expect(nodesOf(db, "b")).toEqual(nodesOf(db, "a"));
     db.close();
   });
 
-  for (const [layer, way] of [["a", "name-based resolution"], ["b", "type-based resolution"]] as const) {
-    test(`${way} links a call of it from anywhere in the file, and leaves a call of a local unresolved`, async () => {
+  for (const [layer, strategy] of [["a", "name-based resolution"], ["b", "type-based resolution"]] as const) {
+    test(`${strategy} resolves a call of it from anywhere in the file, and leaves a call of a local unresolved`, async () => {
       const { db } = await built();
       const all = rows(db, layer);
       for (const name of ["glow", "wick", "flick", "spark"]) expect(callOf(all, "src/lamp.ts:shine", name)).toEqual(LINKED(name));
@@ -163,7 +163,7 @@ describe("a `var` in a file-level block or loop is seen by the whole file", () =
     });
   }
 
-  test("the compiler judges every link right", async () => {
+  test("the compiler judges every edge right", async () => {
     const { db, sha } = await built();
     const texts = commitTexts(project, sha);
     const { links, calls } = checkLayer(db, compilerProgram(project, sha, texts), texts, "a");
@@ -258,7 +258,7 @@ describe("a name a module-level Python `for` or `with` binds is seen by the whol
     db.close();
   });
 
-  test("a call of such a name links to its node from anywhere in the module; a call of a local stays unresolved", async () => {
+  test("a call of such a name resolves to its node from anywhere in the module; a call of a local stays unresolved", async () => {
     const db = await builtPy();
     const all = rows(db, "a");
     const linked = (name: string) => ({ dst: `kiln/wick.py:${name}`, state: "resolved" });

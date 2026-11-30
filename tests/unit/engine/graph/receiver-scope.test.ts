@@ -72,7 +72,7 @@ const FIXTURE: Record<string, string> = {
     "  open(): number { return this.drawer.post(); } // stool",
     "}",
     "const shared = new Ledger();",
-    "export function fileLevel(): number { return shared.post(); }",
+    "export function topLevel(): number { return shared.post(); }",
     "export function paramOverFile(shared: Journal): number { return shared.post(); }",
   ),
   // A class named as the type with type arguments is still that class; the written name is
@@ -113,7 +113,7 @@ beforeAll(async () => {
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
-  // These test name-based resolution, so the repo names them; the default is the language's tool (trustmybot/tmb#337).
+  // These test name-based resolution, so the repo names them; the default is type-based resolution (trustmybot/tmb#337).
   writeSetting(store, HUMAN, "graph_resolution", "name-based");
   await indexProject(project, store, { rebuild: false });
 });
@@ -165,7 +165,7 @@ test("a receiver's type is read in its own function, the innermost binding first
   expect(await linkAt("src/books.ts", "function second(", "post")).toBe("src/books.ts:Journal.post");
   expect(await linkAt("src/books.ts", "// inner", "post")).toBe("src/books.ts:Journal.post");
   expect(await linkAt("src/books.ts", "// outer", "post")).toBe("src/books.ts:Ledger.post");
-  expect(await linkAt("src/books.ts", "function fileLevel(", "post")).toBe("src/books.ts:Ledger.post");
+  expect(await linkAt("src/books.ts", "function topLevel(", "post")).toBe("src/books.ts:Ledger.post");
   expect(await linkAt("src/books.ts", "function paramOverFile(", "post")).toBe("src/books.ts:Journal.post");
 });
 

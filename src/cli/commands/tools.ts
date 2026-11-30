@@ -95,7 +95,7 @@ export class ToolsCommand extends ParsedCommand<ToolsOptions> {
       if (language === null) throw new UsageError(`${named} is not a language tmb reads`);
       const tool = language.tool;
       if (tool === undefined) {
-        output.out(`${named} has no language tool: the built-in rules make its links, and there is nothing to install`);
+        output.out(`${named} has no language tool: it is resolved name-based, and there is nothing to install`);
         return 0;
       }
       if ("program" in tool.copy && !tool.copy.tmbInstalls) {

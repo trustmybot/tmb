@@ -1,5 +1,5 @@
-// Every call written in a function is in one of three states (trustmybot/tmb#252): linked to a
-// definition of the repo; outside the repo, when the language's own lookup proves its name a
+// Every call written in a function is in one of three states (trustmybot/tmb#252): resolved to a
+// definition of the repo; external, when the language's own lookup proves its name a
 // built-in or an import from a package; or unresolved. The three counts add up to the calls
 // written there, and a call in an unnamed function is that function's own and adds to the named
 // function around it. The fixtures are small programs of their own; each count below is read off
@@ -38,7 +38,7 @@ async function build(files: Record<string, string>): Promise<{ db: Database; lay
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
-  // These test name-based resolution, so the repo names them; the default is the language's tool (trustmybot/tmb#337).
+  // These test name-based resolution, so the repo names them; the default is type-based resolution (trustmybot/tmb#337).
   writeSetting(store, HUMAN, "graph_resolution", "name-based");
   await indexProject(project, store, { rebuild: false });
   const view = await openView(project, store);
@@ -82,16 +82,16 @@ describe("TypeScript", () => {
       'import { tally } from "some-counter";',
       'import { gone } from "./nowhere.ts";',
       "export function measure(items: number[]) {",
-      "  surface(2, 3);", // linked
-      "  new Crate();", // linked
-      "  Math.max(1, 2);", // outside: Math is a global and declares max
-      '  parseFloat("4");', // outside: a global
-      '  nodePath.join("a", "b");', // outside: called on an import of a package
-      '  paint("x");', // outside: a default import of a package
-      "  tally(items);", // outside: a named import of a package
+      "  surface(2, 3);", // resolved
+      "  new Crate();", // resolved
+      "  Math.max(1, 2);", // external: Math is a global and declares max
+      '  parseFloat("4");', // external: a global
+      '  nodePath.join("a", "b");', // external: called on an import of a package
+      '  paint("x");', // external: a default import of a package
+      "  tally(items);", // external: a named import of a package
       "  gone();", // unresolved: a relative import names the repo's own code
       "  items.map((n) => Math.abs(n));", // items.map: unresolved, no receiver type is guessed; Math.abs is the arrow's own
-      "  maker()();", // maker(): linked; the call of its result: unresolved
+      "  maker()();", // maker(): resolved; the call of its result: unresolved
       "  queueMicrotask(() => {});", // unresolved: a script of the repo declares that name at its top
       "}",
       "export function shadowed(parseFloat: (s: string) => number) {",
@@ -99,7 +99,7 @@ describe("TypeScript", () => {
       "}",
       "const Reflect = { own() { return 0; } };",
       "export function fileShadow() {",
-      "  return Reflect.own();", // not outside: the file declares Reflect
+      "  return Reflect.own();", // not external: the file declares Reflect
       "}",
       "export function notAMember() {",
       "  return Math.nothingSuch();", // unresolved: the global declares no such member
@@ -112,7 +112,7 @@ describe("TypeScript", () => {
     const { db, layer, close } = await build(FILES);
     try {
       const measure = card(db, layer, "measure", "src/use.ts");
-      // 12 calls written in measure and 1 in its arrow: 3 linked, 6 outside, 4 unresolved.
+      // 12 calls written in measure and 1 in its arrow: 3 resolved, 6 external, 4 unresolved.
       expect(measure.calls).toEqual(counts(3, 6, 4));
       expect(measure.callsNote).toBe("Unresolved calls: 4 of 13. The graph could not prove where they go; search its body by text for them.");
       expect(card(db, layer, "shadowed", "src/use.ts").calls).toEqual(counts(0, 0, 1));
@@ -137,9 +137,9 @@ describe("TypeScript", () => {
       expect(callee("gone")).toMatchObject({ state: "unresolved", target: null });
       const text = formatCard(measure);
       expect(text).toMatch(/^ {4}surface {2}src\/shapes\.ts {2}at /m);
-      expect(text).toMatch(/^ {4}parseFloat {2}outside the repo {2}at /m);
-      expect(text).toMatch(/^ {4}gone {2}not known {2}at /m);
-      expect(text).not.toContain("unresolved");
+      expect(text).toMatch(/^ {4}parseFloat {2}external {2}at /m);
+      expect(text).toMatch(/^ {4}gone {2}unresolved {2}at /m);
+      expect(text).toContain("calls written: 13 (3 resolved, 6 external, 4 unresolved)");
     } finally {
       close();
     }
@@ -170,37 +170,37 @@ describe("Python", () => {
       "import helpers",
       "",
       "def measure(items):",
-      "    surface(2, 3)", // linked
-      "    len(items)", // outside: a builtin
-      "    os.getcwd()", // outside: called on an import of a package
-      "    j.dumps({})", // outside: an import bound under another name
-      "    OrderedDict()", // outside: a name imported from a package
+      "    surface(2, 3)", // resolved
+      "    len(items)", // external: a builtin
+      "    os.getcwd()", // external: called on an import of a package
+      "    j.dumps({})", // external: an import bound under another name
+      "    OrderedDict()", // external: a name imported from a package
       "    items.append(1)", // unresolved: no receiver type is guessed
-      "    helpers.go()", // not outside: the repo has a helpers module
+      "    helpers.go()", // not external: the repo has a helpers module
       '    "x".join([])', // unresolved: called on no name
-      "    sorted(items, key=lambda v: abs(v))", // sorted and abs: outside; a lambda is no function of its own here, so abs is measure's
-      "    str.upper('a')", // outside: the builtin str has a callable upper
+      "    sorted(items, key=lambda v: abs(v))", // sorted and abs: external; a lambda is no function of its own here, so abs is measure's
+      "    str.upper('a')", // external: the builtin str has a callable upper
       "    dict.nothing_such()", // unresolved: the builtin has no such attribute
       "",
       "def own_open(path):",
       "    def open(p):",
       "        return p",
-      "    return open(path)", // resolved or unresolved, never outside: the function binds open
+      "    return open(path)", // resolved or unresolved, never external: the function binds open
       "",
       "class Shelf:",
       "    len = 3",
-      "    size = len([1])", // not outside: the class body binds len before the builtins
+      "    size = len([1])", // not external: the class body binds len before the builtins
       "",
     ].join("\n"),
-    "pkg/starred.py": ["from os.path import *", "", "def uses():", "    return len([])", ""].join("\n"), // not outside: the star may bind len
+    "pkg/starred.py": ["from os.path import *", "", "def uses():", "    return len([])", ""].join("\n"), // not external: the star may bind len
   };
 
   test("each call is resolved, external or unresolved, and the three add up to the calls written", async () => {
     const { db, layer, close } = await build(FILES);
     try {
       const measure = card(db, layer, "measure", "pkg/use.py").calls;
-      // 12 calls: surface linked; len, os.getcwd, j.dumps, OrderedDict, sorted, abs, str.upper
-      // outside; items.append, "x".join, dict.nothing_such unresolved; helpers.go resolved or unresolved.
+      // 12 calls: surface resolved; len, os.getcwd, j.dumps, OrderedDict, sorted, abs, str.upper
+      // external; items.append, "x".join, dict.nothing_such unresolved; helpers.go resolved or unresolved.
       expect(measure.external).toBe(7);
       expect(measure.resolved + measure.external + measure.unresolved).toBe(12);
       expect(measure.unresolved).toBeGreaterThanOrEqual(3);

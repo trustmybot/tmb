@@ -102,7 +102,7 @@ export const settingsSetSchema: InputSchema = {
     graph_resolution: {
       type: "string",
       description:
-        "How the code graph resolves its links: type-based, by the language's own compiler or indexer (the default; tmb carries the TypeScript compiler), or name-based, by tmb's own rules. A language with no compiler or indexer is resolved name-based, and the graph's answer says so. In a workspace, the workspace's; a repo's own in repos.",
+        "How the code graph resolves its edges: type-based, by the language's own compiler or indexer (the default; tmb carries the TypeScript compiler), or name-based, by tmb's own rules. A language with no compiler or indexer is resolved name-based, and the graph's answer says so. In a workspace, the workspace's; a repo's own in repos.",
       enum: RESOLUTION_STRATEGIES,
     },
     issue_sync: {
@@ -141,7 +141,7 @@ export const settingsSetSchema: InputSchema = {
               `${WORKSPACE_REVIEW_MODE} takes the repo's own mode away, so it follows the workspace's review_mode. Left out, the repo keeps the mode it has.`,
             enum: [...AVAILABLE_REVIEW_MODES, WORKSPACE_REVIEW_MODE],
           },
-          graph_resolution: { type: "string", description: "How the repo's code graph resolves its links; left out, it follows the workspace's graph_resolution.", enum: RESOLUTION_STRATEGIES },
+          graph_resolution: { type: "string", description: "How the repo's code graph resolves its edges; left out, it follows the workspace's graph_resolution.", enum: RESOLUTION_STRATEGIES },
           exempt: { type: "boolean" },
         },
         required: [],

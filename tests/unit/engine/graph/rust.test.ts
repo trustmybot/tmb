@@ -431,7 +431,7 @@ describe("name-based resolution", () => {
         const r = callAt(rows, LIB, at(GARDEN, needle, nth));
         return [r.call_state, r.dst, r.dst_line];
       };
-      // A file-level function, from a constant's value, an associated constant's, a method and a closure.
+      // A top-level function, from a constant's value, an associated constant's, a method and a closure.
       expect(link("rows()", 0)).toEqual(["resolved", `${LIB}:rows`, 10]);
       expect(link("rows()", 2)).toEqual(["resolved", `${LIB}:rows`, 10]);
       expect(link("rows()", 3)).toEqual(["resolved", `${LIB}:rows`, 10]);
