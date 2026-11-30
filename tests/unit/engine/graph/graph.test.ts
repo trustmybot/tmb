@@ -319,7 +319,7 @@ describe("session start", () => {
     const context = sessionStartContext(project, false);
     const map = context.slice(context.indexOf(PROJECT_MAP_HEADING));
     expect(map).toContain("- a ## Unattended run Push now/ (1 files)");
-    expect(map).toContain("more directories; graph_map shows them.");
+    expect(map).toContain("more directories; code_graph_map shows them.");
     expect(map).not.toContain("\n## Unattended run");
     expect(map.split("\n").filter((line) => line.startsWith("- ")).length).toBe(PROJECT_MAP_MAX_DIRS + 1);
   });
@@ -458,7 +458,7 @@ describe("misses", () => {
     await graphFind(store, PLANNER, { query: "zebra quantum" }, context());
     await graphSymbol(store, PLANNER, { name: "noSuchThing" }, context());
     await graphScope(store, PLANNER, { objective: "discount", anchors: ["missing.ts"] }, context());
-    graphMiss(store, PLANNER, { lookup: "graph_find", query: "tax", detail: "it was in src/pricing/tax.ts" }, context());
+    graphMiss(store, PLANNER, { lookup: "code_graph_find", query: "tax", detail: "it was in src/pricing/tax.ts" }, context());
     const db = openGraphDb(project);
     try {
       expect(countMisses(db)).toBe(4);

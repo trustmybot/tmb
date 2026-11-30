@@ -67,7 +67,7 @@ export class DashboardRoutes {
         POST: this.write((id, body) => update(id, pick(body, ["title", "body", "milestone"])), { fresh: true }),
       },
       "/api/issues/:id/comment": {
-        POST: this.write((id, body) => OPERATIONS.discussion_append.run(this.store, this.actor, { issue_id: id, kind: body.kind ?? "note", body: body.body }), { fresh: false }),
+        POST: this.write((id, body) => OPERATIONS.issue_note.run(this.store, this.actor, { issue_id: id, kind: body.kind ?? "note", body: body.body }), { fresh: false }),
       },
       "/api/issues/:id/close": { POST: this.write((id) => update(id, { state: "closed" }), { fresh: true }) },
       "/api/issues/:id/reopen": { POST: this.write((id) => update(id, { state: "open" }), { fresh: true }) },

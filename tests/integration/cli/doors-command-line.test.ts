@@ -20,7 +20,7 @@ describe("command line", () => {
     let id: string;
     try {
       id = (await callJson(client, "issue_create", { title: "Command line issue", body: "Written by the planner", milestone: "Level 1" })).id;
-      await callJson(client, "discussion_append", { issue_id: id, kind: "decision", body: "Pick the plain way" });
+      await callJson(client, "issue_note", { issue_id: id, kind: "decision", body: "Pick the plain way" });
     } finally {
       await client.close();
     }
@@ -73,7 +73,7 @@ describe("one record, two doors", () => {
       created = await callJson(client, "issue_create", { title: "Written by an agent" });
       const detail = await callJson(client, "issue_get", { id: created.id });
       expect(detail.issue).toMatchObject({ title: "Written by an agent", createdBy: { kind: "agent", role: "planner" } });
-      agentNote = await callJson(client, "discussion_append", { issue_id: created.id, kind: "note", body: "Written by an agent", role: "planner" });
+      agentNote = await callJson(client, "issue_note", { issue_id: created.id, kind: "note", body: "Written by an agent", role: "planner" });
     } finally {
       await client.close();
     }

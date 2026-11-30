@@ -6,7 +6,7 @@ import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
 import { type GraphAnswer, REPO, withView } from "./graph-view.ts";
 
-// --- graph_concept_upsert -----------------------------------------------------------------
+// --- code_graph_concept_set -----------------------------------------------------------------
 
 export const graphConceptUpsertSchema: InputSchema = {
   type: "object",
@@ -28,7 +28,7 @@ export const graphConceptUpsertSchema: InputSchema = {
 
 export async function graphConceptUpsert(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<GraphAnswer<{ concept: Concept }>> {
   const { name, kind, body, anchors, repo } = validateInput<{ name: string; kind: ConceptKind; body: string; anchors: string[]; repo?: string }>(
-    "graph_concept_upsert",
+    "code_graph_concept_set",
     graphConceptUpsertSchema,
     input,
   );
@@ -41,7 +41,7 @@ export async function graphConceptUpsert(store: Store, actor: Actor, input: unkn
   }, true);
 }
 
-// --- graph_concepts -----------------------------------------------------------------------
+// --- code_graph_concepts -----------------------------------------------------------------------
 
 export const graphConceptsSchema: InputSchema = {
   type: "object",
@@ -55,7 +55,7 @@ export const graphConceptsSchema: InputSchema = {
 };
 
 export async function graphConcepts(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<GraphAnswer<{ concepts: Concept[] }>> {
-  const { name, query, repo } = validateInput<{ name?: string; query?: string; repo?: string }>("graph_concepts", graphConceptsSchema, input);
+  const { name, query, repo } = validateInput<{ name?: string; query?: string; repo?: string }>("code_graph_concepts", graphConceptsSchema, input);
   return withView(store, actor, context, { repo }, (view) => {
     if (name === undefined) return { concepts: listConcepts(view.db, query) };
     const concept = getConcept(view.db, name);

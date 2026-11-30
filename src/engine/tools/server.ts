@@ -57,12 +57,12 @@ export type RolesListener = (projectDir: string, roles: readonly SubagentRole[])
 export type RecordReadListener = (projectDir: string) => Promise<void> | void;
 
 /** The tools that read the record's issues, which a poll of the remote may refresh first. */
-const RECORD_READ_TOOLS: readonly string[] = ["issue_list", "issue_get", "search"];
+const RECORD_READ_TOOLS: readonly string[] = ["issue_list", "issue_get", "issue_search"];
 /** The longest a read of the record waits for a poll of the remote. */
 export const RECORD_READ_WAIT_MS = 1_500;
 
 /** The reads whose answer says so when a poll of the remote is still running after the wait. */
-const LIST_READ_TOOLS: readonly string[] = ["issue_list", "search"];
+const LIST_READ_TOOLS: readonly string[] = ["issue_list", "issue_search"];
 /** Said after a list or search answered while a poll of the remote, above all a first import, still runs. */
 export const SYNC_RUNNING_NOTE = "A sync with the remote is still running, so issues from it may be missing here; ask again shortly.";
 
@@ -84,9 +84,9 @@ export async function briefly(work: Promise<void> | void): Promise<boolean> {
 }
 
 /** The tools whose change to the project's roles reaches the host's agent files. */
-const ROLE_TOOLS: readonly string[] = ["role_create", "role_delete"];
+const ROLE_TOOLS: readonly string[] = ["team_role_create", "team_role_delete"];
 /** The tools that may change a role's model, which reaches the host's agent files too. */
-const ROLE_MODEL_TOOLS: readonly string[] = ["settings_set", "onboard_answer"];
+const ROLE_MODEL_TOOLS: readonly string[] = ["settings_set", "settings_answer"];
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);

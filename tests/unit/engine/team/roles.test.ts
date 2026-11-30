@@ -107,7 +107,7 @@ describe("each role's own model", () => {
     }
   });
 
-  test("role_delete takes the deleted role's pair out of the setting, and leaves the others", () => {
+  test("team_role_delete takes the deleted role's pair out of the setting, and leaves the others", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "tmb-role-models-"));
     const opened = openStore(path.join(dir, "tmb.db"), { create: true });
     if (!opened.ok) throw opened.error;

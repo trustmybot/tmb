@@ -23,7 +23,7 @@ Wait for: the task waits in review at its commit; nothing is folded or pushed.
 
 ### Step 3: Start the reviewer
 Start the reviewer with the brief's `review_task=<id>` line at the head of its prompt.
-Wait for: its verdict, recorded with `task_review` at the task's commit.
+Wait for: its verdict, recorded with `review_task` at the task's commit.
 
 ### Step 4: On a fail
 The task reopens in the same worktree. Start a worker on it again with the blocking findings in its prompt; it closes again, and you go back to Step 3.
@@ -38,7 +38,7 @@ Wait for: the pull request's link, which you give the Human. The Human merges it
 
 Example 1: a one-line fix
 User says: "fix the typo in the signup email, PR per task as usual"
-Actions: `task_start` → worker → `task_close` → reviewer → `task_review` pass → `task_pr`.
+Actions: `task_start` → worker → `task_close` → reviewer → `review_task` pass → `task_pr`.
 Result: one pull request holding only that fix.
 
 Example 2: a fail, then rework

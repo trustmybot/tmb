@@ -33,7 +33,7 @@ ${JSON_NOTE}`;
       case "list": {
         const { values, positionals } = parseWithJson(rest, {});
         if (positionals.length > 0) throw new UsageError("role list takes no arguments");
-        return { operation: "role_list", input: {}, json: values.json === true, format: (views: RoleView[]) => views.map(roleLine).join("\n") };
+        return { operation: "team_roles", input: {}, json: values.json === true, format: (views: RoleView[]) => views.map(roleLine).join("\n") };
       }
       case "grant":
       case "revoke": {
@@ -44,7 +44,7 @@ ${JSON_NOTE}`;
           result.changed
             ? `${action === "grant" ? "Granted" : "Revoked"} ${name} ${action === "grant" ? "to" : "from"} ${role}.\n${roleLine(result.role)}`
             : `${role} ${action === "grant" ? "already holds" : "does not hold"} ${name}; nothing was recorded.\n${roleLine(result.role)}`;
-        return { operation: "role_change", input: { for_role: role, action: name, change: action }, json: values.json === true, format };
+        return { operation: "team_role_change", input: { for_role: role, action: name, change: action }, json: values.json === true, format };
       }
       default:
         throw this.actionError(action);

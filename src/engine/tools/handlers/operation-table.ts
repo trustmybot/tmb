@@ -66,21 +66,21 @@ const DEFINITIONS = {
     inputSchema: op.issueUpdateSchema,
     run: op.issueUpdate,
   },
-  discussion_append: {
+  issue_note: {
     action: "issue.note",
     description:
       "Add a note or a decision to an issue in the project's tmb record. Record a decision whenever the Human and you settle how something will be done; the newest decision replaces the one in force. Use a note for anything else worth keeping.",
     inputSchema: op.discussionAppendSchema,
     run: op.discussionAppend,
   },
-  search: {
+  issue_search: {
     action: "record.read",
     description:
       "Search the issues, notes and decisions in the project's tmb record by words, and get ranked snippets. Use it to find earlier work or a past decision before asking the Human again.",
     inputSchema: op.searchSchema,
     run: op.search,
   },
-  history: {
+  issue_history: {
     action: "record.read",
     description:
       "Show every recorded change to one issue or discussion entry in the project's tmb record, oldest first, with who made each. Use it to see how an issue reached its current state.",
@@ -122,7 +122,7 @@ const DEFINITIONS = {
     inputSchema: reviewInputs.featureBriefSchema,
     run: review.featureBrief,
   },
-  review_record: {
+  review_feature: {
     action: "review.record",
     description:
       "Record your verdict on a feature branch at the commit you reviewed, its tip: pass when no finding blocks, fail with each blocking finding. A review counts only for that commit, so a branch that moves needs a new one. For the reviewer.",
@@ -165,7 +165,7 @@ const DEFINITIONS = {
     inputSchema: taskInputs.taskCloseSchema,
     run: task.taskClose,
   },
-  task_review: {
+  review_task: {
     action: "review.record",
     description:
       "Record your verdict on a truest task at the commit you reviewed, the one its brief shows: pass when no finding blocks, fail with each blocking finding. A fail reopens the task for its worker. A review counts only for that commit. For the reviewer.",
@@ -201,7 +201,7 @@ const DEFINITIONS = {
     inputSchema: taskInputs.taskListSchema,
     run: task.taskList,
   },
-  run_list: {
+  trajectory_runs: {
     action: "record.read",
     description:
       "List the agent runs tmb recorded, newest first: each run's role, task, models, start and end, and how it ended, finished or stopped. Filter by state, by task or by role. Use it to see what is running, or what never ended after a session start or tmb doctor named unfinished work, before you leave, resume or drop it. One call returns one page; when more remain, the answer says which offset reads the next.",
@@ -236,112 +236,112 @@ const DEFINITIONS = {
     inputSchema: settings.settingsSetSchema,
     run: settings.settingsSet,
   },
-  onboard_questions: {
+  settings_questions: {
     action: "record.read",
     description:
       "Read every question onboarding has for the Human as one document, laid out for your host's question UI: the review mode and issue sync, each with its options, the recommended one first, and the stored answer first once there is one. " +
-      "It also gives tmb's values for the empty settings that have no question. Use it when a session starts with the review mode not set, and when the Human asks to change one of these answers; then onboard_answer.",
+      "It also gives tmb's values for the empty settings that have no question. Use it when a session starts with the review mode not set, and when the Human asks to change one of these answers; then settings_answer.",
     inputSchema: onboard.onboardQuestionsSchema,
     run: onboard.onboardQuestions,
   },
-  onboard_answer: {
+  settings_answer: {
     action: () => onboard.ONBOARD_ANSWER_ACTIONS,
     description:
-      "Store the Human's answers to onboard_questions' questions, all in one call: every answer is checked first, and when one is not an answer its question takes, nothing is stored. Only answers the Human gave; never your own. For the planner.",
+      "Store the Human's answers to settings_questions' questions, all in one call: every answer is checked first, and when one is not an answer its question takes, nothing is stored. Only answers the Human gave; never your own. For the planner.",
     inputSchema: onboard.onboardAnswerSchema,
     run: onboard.onboardAnswer,
   },
-  role_list: {
+  team_roles: {
     action: "record.read",
     description:
-      "List each role's actions in this project: tmb's defaults for the Human, planner, worker and reviewer, with what the project granted or revoked, and every role the project created with what it is for. Use it when the Human asks who may do what, and before role_create or role_change.",
+      "List each role's actions in this project: tmb's defaults for the Human, planner, worker and reviewer, with what the project granted or revoked, and every role the project created with what it is for. Use it when the Human asks who may do what, and before team_role_create or team_role_change.",
     inputSchema: roles.roleListSchema,
     run: roles.roleList,
   },
-  role_change: {
+  team_role_change: {
     action: "permissions.manage",
     description:
       "Grant or revoke one action for one role, as worker or a role the project created; the record names you. Use it when the Human asks for the change, or to give a role you created an action it turns out to need. Refused for the Human's own actions, for removing tmb, for your own role, and for an action your role does not hold: the Human grants those from the command line.",
     inputSchema: roles.roleChangeSchema,
     run: roles.roleChange,
   },
-  role_create: {
-    action: "role.create",
+  team_role_create: {
+    action: "team.role_create",
     description:
-      "Create a role for an agent the project needs, such as a designer for a logo: its name, what it is for, its prompt, and the actions it may take beyond reading the record and the code graph. tmb records it and writes its agent file into the host, so you can start that agent by its name; its tool calls pass its name as their role. Refused for a name tmb keeps, a role that exists, and an action you may not grant (see role_change). The record names you.",
+      "Create a role for an agent the project needs, such as a designer for a logo: its name, what it is for, its prompt, and the actions it may take beyond reading the record and the code graph. tmb records it and writes its agent file into the host, so you can start that agent by its name; its tool calls pass its name as their role. Refused for a name tmb keeps, a role that exists, and an action you may not grant (see team_role_change). The record names you.",
     inputSchema: roles.roleCreateSchema,
     run: roles.roleCreate,
   },
-  role_delete: {
-    action: "role.delete",
+  team_role_delete: {
+    action: "team.role_delete",
     description:
       "Delete a role the project created when its work is over or it was a mistake: tmb revokes its actions, marks it deleted in the record and removes its agent file from the host. The roles tmb ships are never deleted.",
     inputSchema: roles.roleDeleteSchema,
     run: roles.roleDelete,
   },
-  graph_map: {
-    action: "graph.read",
+  code_graph_map: {
+    action: "code_graph.read",
     description:
       "Show what the project looks like from tmb's code graph: its directories and files, each with a short summary from its README or header, and how many symbols each file defines. Use it at the start of planning instead of listing and opening files.",
     inputSchema: graph.graphMapSchema,
     run: graph.graphMap,
   },
-  graph_find: {
-    action: "graph.read",
+  code_graph_find: {
+    action: "code_graph.read",
     description:
       "Find where something lives in the code: a symbol by name, a file by path, or words matched against symbol names, docs, file and directory summaries. Returns ranked hits with paths and lines. Cheaper than reading files to search them.",
     inputSchema: graph.graphFindSchema,
     run: graph.graphFind,
   },
-  graph_symbol: {
-    action: "graph.read",
+  code_graph_symbol: {
+    action: "code_graph.read",
     description:
       "Look up a symbol, or a file by its path, in the code graph: where it is defined, what calls or imports it, what it calls, and which tests cover it. References are resolved only on proof; the rest are listed as unresolved. Its calls are counted by state: resolved to the repo's code, external (built-ins and packages), and unresolved. Use it before changing something, to see what the change may break.",
     inputSchema: graph.graphSymbolSchema,
     run: graph.graphSymbol,
   },
-  graph_scope: {
-    action: "graph.read",
+  code_graph_scope: {
+    action: "code_graph.read",
     description:
       "Draft a task's scope from the code graph: from an objective and any anchors (symbols or files), the files in scope with why each is there (search, anchor, caller, import), the tests that cover them, the concepts anchored there, and a draft list of files for task_start. With no task_id or feature, it reads the repo's feature branch when exactly one is open, since the task is cut from there; the answer's freshness says which. For the planner, before task_start, instead of reading files.",
     inputSchema: graph.graphScopeSchema,
     run: graph.graphScope,
   },
-  graph_concept_upsert: {
-    action: "graph.write",
+  code_graph_concept_set: {
+    action: "code_graph.write",
     description:
       "Record a concept in the code graph: a flow or a rule, anchored to the files and symbols that carry it out, so later sessions find the design behind the code. Anchors must exist in the base branch. A rebuild re-checks each concept and marks one whose code is gone as broken.",
     inputSchema: graphConcepts.graphConceptUpsertSchema,
     run: graphConcepts.graphConceptUpsert,
   },
-  graph_concepts: {
-    action: "graph.read",
+  code_graph_concepts: {
+    action: "code_graph.read",
     description: "List the concepts recorded in the code graph, or read one by name, with each one's anchors and whether its code still exists.",
     inputSchema: graphConcepts.graphConceptsSchema,
     run: graphConcepts.graphConcepts,
   },
-  graph_area_upsert: {
-    action: "graph.write",
+  code_graph_area_set: {
+    action: "code_graph.write",
     description:
-      "Write an area of the project: a logical part such as login, billing or the dashboard, as path patterns of the files it holds and leaves out, with a one-line purpose. Every file and symbol card then names its areas, and graph_find and graph_scope can keep to an area or leave one out. A pattern that matches no file is refused. \"tests\" is built in. For the planner, at onboarding and when the project's parts change.",
+      "Write an area of the project: a logical part such as login, billing or the dashboard, as path patterns of the files it holds and leaves out, with a one-line purpose. Every file and symbol card then names its areas, and code_graph_find and code_graph_scope can keep to an area or leave one out. A pattern that matches no file is refused. \"tests\" is built in. For the planner, at onboarding and when the project's parts change.",
     inputSchema: graphAreas.graphAreaUpsertSchema,
     run: graphAreas.graphAreaUpsert,
   },
-  graph_area_remove: {
-    action: "graph.write",
+  code_graph_area_remove: {
+    action: "code_graph.write",
     description: "Remove an area of the project that no longer fits, by name. \"tests\" is built in and stays. For the planner.",
     inputSchema: graphAreas.graphAreaRemoveSchema,
     run: graphAreas.graphAreaRemove,
   },
-  graph_areas: {
-    action: "graph.read",
+  code_graph_areas: {
+    action: "code_graph.read",
     description:
       "List the project's areas, each with its patterns, how many files it holds and whether it still matches (a rebuild marks one whose files are gone as broken, and one whose size moved by more than a quarter for review), and the files in no area with their count.",
     inputSchema: graphAreas.graphAreasSchema,
     run: graphAreas.graphAreas,
   },
-  graph_miss: {
-    action: "graph.read",
+  code_graph_miss: {
+    action: "code_graph.read",
     description:
       "Report a code graph lookup that answered wrong or missed something you then found another way, so the graph's value can be measured. Lookups that find nothing are recorded on their own.",
     inputSchema: graph.graphMissSchema,

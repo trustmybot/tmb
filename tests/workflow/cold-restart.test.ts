@@ -21,7 +21,7 @@ describe("a cold restart: a new session resumes from the record", () => {
     let task: any;
     try {
       issue = await callJson(first, "issue_create", { title: "Add dark mode" });
-      await callJson(first, "discussion_append", { issue_id: issue.id, kind: "decision", body: "A toggle in the header" });
+      await callJson(first, "issue_note", { issue_id: issue.id, kind: "decision", body: "A toggle in the header" });
       closedIssue = await callJson(first, "issue_create", { title: "Old finished work" });
       await callJson(first, "issue_update", { id: closedIssue.id, state: "closed" });
       await callJson(first, "feature_start", { name: "feat/dark-mode" });

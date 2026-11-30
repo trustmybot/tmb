@@ -32,7 +32,11 @@ describe("the docs task's file types", () => {
 
   test("the reference lists exactly the engine's types", () => {
     const reference = readFileSync(path.join(REPO_ROOT, "docs", "reference", "README.md"), "utf8");
-    const section = reference.slice(reference.indexOf("### What a docs task may change"), reference.indexOf("## Move a plugin project"));
+    const start = reference.indexOf("### What a docs task may change");
+    expect(start).toBeGreaterThanOrEqual(0);
+    // The section ends at the next heading of level 2.
+    const end = reference.indexOf("\n## ", start);
+    const section = reference.slice(start, end === -1 ? undefined : end);
     const rows = section.split("\n").filter((line) => line.startsWith("| ") && !line.startsWith("| Kind"));
     const listed = rows.flatMap((row) => [...row.split("|")[2]!.matchAll(/`([^`]+)`/g)].map((match) => match[1]!));
     expect(listed.toSorted()).toEqual([...DOCS_EXTENSIONS, ...DOCS_FILENAMES].toSorted());
