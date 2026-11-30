@@ -55,16 +55,32 @@ export function languageTexts(repoDir: string, sha: string, languages: ReadonlyS
   return out;
 }
 
-/** The graph's functions in the given files, as `start-end` lines, by file. */
-export function graphFunctionLines(db: Database, files: Iterable<string>): Map<string, string[]> {
+/**
+ * The base layer's symbols of the given kinds in the given files that are in one of `languages`,
+ * as `start-end` lines, by file. A symbol's language is its own when it records one, as a node of
+ * another language found inside a string does, and its file's otherwise; a node of another
+ * language is left out of the score (CODE_GRAPH.md, Benchmark).
+ */
+function graphLinesOfKinds(db: Database, files: Iterable<string>, languages: ReadonlySet<SourceLanguage>, kinds: readonly string[]): Map<string, string[]> {
   const wanted = new Set(files);
   const out = new Map<string, string[]>();
-  const kinds = [...FUNCTION_KINDS];
   const rows = db
-    .query(`SELECT path, start_line AS start, end_line AS end FROM symbols WHERE layer = ? AND kind IN (${kinds.map(() => "?").join(", ")})`)
-    .all(BASE_LAYER, ...kinds) as { path: string; start: number; end: number }[];
-  for (const r of rows) if (wanted.has(r.path)) out.set(r.path, [...(out.get(r.path) ?? []), `${r.start}-${r.end}`]);
+    .query(
+      `SELECT s.path AS path, s.start_line AS start, s.end_line AS end, CASE WHEN s.lang <> '' THEN s.lang ELSE f.lang END AS lang
+         FROM symbols s LEFT JOIN files f ON f.layer = s.layer AND f.path = s.path
+        WHERE s.layer = ? AND s.kind IN (${kinds.map(() => "?").join(", ")})`,
+    )
+    .all(BASE_LAYER, ...kinds) as { path: string; start: number; end: number; lang: string | null }[];
+  for (const r of rows) {
+    if (!wanted.has(r.path) || r.lang === null || !languages.has(r.lang as SourceLanguage)) continue;
+    out.set(r.path, [...(out.get(r.path) ?? []), `${r.start}-${r.end}`]);
+  }
   return out;
+}
+
+/** The graph's functions in the given files that are in one of `languages`, as `start-end` lines, by file. */
+export function graphFunctionLines(db: Database, files: Iterable<string>, languages: ReadonlySet<SourceLanguage>): Map<string, string[]> {
+  return graphLinesOfKinds(db, files, languages, [...FUNCTION_KINDS]);
 }
 
 /** The files the graph has a file node for, at the base layer. */
@@ -73,13 +89,9 @@ export function graphFileNodes(db: Database): Set<string> {
   return new Set(rows.map((r) => r.path));
 }
 
-/** The graph's types in the given files, as `start-end` lines, by file. */
-export function graphTypeLines(db: Database, files: Iterable<string>): Map<string, string[]> {
-  const wanted = new Set(files);
-  const out = new Map<string, string[]>();
-  const rows = db.query("SELECT path, start_line AS start, end_line AS end FROM symbols WHERE layer = ? AND kind = ?").all(BASE_LAYER, SYMBOL_KINDS.type) as { path: string; start: number; end: number }[];
-  for (const r of rows) if (wanted.has(r.path)) out.set(r.path, [...(out.get(r.path) ?? []), `${r.start}-${r.end}`]);
-  return out;
+/** The graph's types in the given files that are in one of `languages`, as `start-end` lines, by file. */
+export function graphTypeLines(db: Database, files: Iterable<string>, languages: ReadonlySet<SourceLanguage>): Map<string, string[]> {
+  return graphLinesOfKinds(db, files, languages, [SYMBOL_KINDS.type]);
 }
 
 /** The graph's calls with a state in the given files: how many in each function, `file:start-end`, or else for the file, `file:`, and how many in each state. */

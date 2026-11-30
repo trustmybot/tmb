@@ -178,7 +178,7 @@ describe("Python", () => {
       "    items.append(1)", // not known: no receiver type is guessed
       "    helpers.go()", // not outside: the repo has a helpers module
       '    "x".join([])', // not known: called on no name
-      "    sorted(items, key=lambda v: abs(v))", // sorted and abs: outside; a lambda is no function of its own here, so abs is measure's
+      "    sorted(items, key=lambda v: abs(v))", // sorted and abs: outside; abs is the lambda's own call, which adds to measure, the named function around it
       "    str.upper('a')", // outside: the builtin str has a callable upper
       "    dict.nothing_such()", // not known: the builtin has no such attribute
       "",
