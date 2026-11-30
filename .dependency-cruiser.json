@@ -175,6 +175,7 @@
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
           "^src/engine/workspace/settings\\.ts$",
+          "^src/engine/workspace/setting-validation\\.ts$",
           "^src/engine/session/onboard-questions\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
@@ -250,6 +251,7 @@
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
           "^src/engine/workspace/settings\\.ts$",
+          "^src/engine/workspace/setting-validation\\.ts$",
           "^src/engine/session/onboard-questions\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
@@ -271,6 +273,7 @@
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
           "^src/engine/workspace/settings\\.ts$",
+          "^src/engine/workspace/setting-validation\\.ts$",
           "^src/engine/session/onboard-questions\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
@@ -292,6 +295,7 @@
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
           "^src/engine/workspace/settings\\.ts$",
+          "^src/engine/workspace/setting-validation\\.ts$",
           "^src/engine/session/onboard-questions\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
@@ -313,6 +317,7 @@
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
           "^src/engine/workspace/settings\\.ts$",
+          "^src/engine/workspace/setting-validation\\.ts$",
           "^src/engine/session/onboard-questions\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
@@ -334,6 +339,7 @@
           "^src/engine/gates/push-gate\\.ts$",
           "^src/engine/session/start\\.ts$",
           "^src/engine/workspace/settings\\.ts$",
+          "^src/engine/workspace/setting-validation\\.ts$",
           "^src/engine/session/onboard-questions\\.ts$",
           "^src/engine/tools/handlers/onboard\\.ts$",
           "^src/engine/tools/handlers/roles\\.ts$"
@@ -417,10 +423,10 @@
     },
     {
       "name": "engine-exception-workspace-settings",
-      "comment": "Named exception to the one-door and one-way rules: workspace/settings.ts -> gates/permissions.ts. Why: settings validates role names with permissions (HUMAN_ROLE, isRoleName, isShippedRole). Each pair gets its own later task; otherwise this file keeps both rules.",
+      "comment": "Named exception to the one-door and one-way rules: workspace/settings.ts and workspace/setting-validation.ts -> gates/permissions.ts. Why: settings validates role names with permissions (HUMAN_ROLE, isRoleName, isShippedRole). Each pair gets its own later task; otherwise this file keeps both rules.",
       "severity": "error",
       "from": {
-        "path": "^src/engine/workspace/settings\\.ts$"
+        "path": "^src/engine/workspace/(settings|setting-validation)\\.ts$"
       },
       "to": {
         "path": "^src/engine/",

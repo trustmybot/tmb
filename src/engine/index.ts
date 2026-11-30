@@ -75,42 +75,11 @@ export { openProjectStore, projectDbPath, projectHasOpenTask, projectRootOf } fr
 export { detectBaseBranch, FALLBACK_BASE_BRANCH } from "./workspace/base-branch.ts";
 export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./record/program-tie.ts";
 export { detectChecks } from "./gates/check-detection.ts";
-export {
-  AVAILABLE_REVIEW_MODES,
-  chooseReviewMode,
-  DEFAULT_HOST_ROLE,
-  HOST_ROLES,
-  type HostRole,
-  hostRole,
-  type HostRoles,
-  ISSUE_SYNC_COSTS,
-  ISSUE_SYNC_MODES,
-  DEFAULT_ISSUE_SYNC,
-  type IssueSync,
-  issueSyncOf,
-  issueSyncOn,
-  validateHostRole,
-  readSettings,
-  RECOMMENDED_REVIEW_MODE,
-  REVIEW_MODE_COSTS,
-  REVIEW_MODES,
-  type ReviewMode,
-  type ReviewModeChooser,
-  reviewModeChosenVia,
-  reviewModeOf,
-  type RoleModel,
-  type RoleModels,
-  roleModelText,
-  SETTING_NAMES,
-  SettingError,
-  type SettingName,
-  settingLines,
-  type Settings,
-  type SettingValues,
-  sharedFoldersOf,
-  validateSetting,
-  writeSetting,
-} from "./workspace/settings.ts";
+export { chooseReviewMode, RECOMMENDED_REVIEW_MODE, REVIEW_MODE_COSTS, reviewModeChosenVia } from "./workspace/review-mode-choice.ts";
+export { roleModelText, settingLines } from "./workspace/setting-lines.ts";
+export { AVAILABLE_REVIEW_MODES, DEFAULT_HOST_ROLE, HOST_ROLES, type HostRole, type HostRoles, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, DEFAULT_ISSUE_SYNC, type IssueSync, REVIEW_MODES, type ReviewMode, type ReviewModeChooser, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./workspace/setting-types.ts";
+export { validateHostRole, SettingError, validateSetting } from "./workspace/setting-validation.ts";
+export { hostRole, issueSyncOf, issueSyncOn, readSettings, reviewModeOf, sharedFoldersOf, writeSetting } from "./workspace/settings.ts";
 export { detectBaseBranchWithEvidence } from "./workspace/base-branch.ts";
 export * from "./session/questionnaire.ts";
 export * from "./session/onboard-questions.ts";
@@ -135,7 +104,10 @@ export { type PullRequestReader, refreshPullRequestStates } from "./tools/handle
 export { pushActorFrom } from "./gates/push-actor.ts";
 export { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, NO_RECORD, otherProjectInRepo, pushGateOffLine, repoTopOf } from "./gates/push-gate.ts";
 export { inGitWorkTree, isManaged, type Repo, repoDirOf, repoOf, repoOfRow, type Scan, scanRepos, scanWorkspace, unnamedRepos, unnamedReposFix, workingRepos, workspaceRepos } from "./workspace/repos.ts";
-export { type RepoPolicies, type RepoPolicy, repoPolicyLine, validateRepoName, WORKSPACE_REVIEW_MODE, writeRepos } from "./workspace/settings.ts";
+export { type RepoPolicies, type RepoPolicy } from "./workspace/setting-types.ts";
+export { repoPolicyLine } from "./workspace/setting-lines.ts";
+export { validateRepoName } from "./workspace/setting-validation.ts";
+export { WORKSPACE_REVIEW_MODE, writeRepos } from "./workspace/review-mode-choice.ts";
 export { type Actor, type ClaimRefusal, type Discussion, emptySyncRow, type Issue, type IssueSummary, type MirrorKind, type MirroredRow, type ModelUsage, type Role, SCHEMA_VERSION, type SearchHit, SHAPE_WRITER_KEY, Store, type StoredEvent, type SyncRow, type Task } from "./record/index.ts";
 export { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "./workspace/task-repos.ts";
 export { briefly, RECORD_READ_WAIT_MS, type RecordReadListener, SYNC_RUNNING_NOTE, type RolesListener, serveTools, type SharedFoldersListener } from "./tools/server.ts";
