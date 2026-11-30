@@ -192,7 +192,7 @@ describe("skill files", () => {
     writeFileSync(outside, "Keep.\n");
     const file = skillFiles.filePath(project, "tmb-fixture");
     skillFiles.write(project, [FIXTURE]);
-    writeFileSync(file, readFileSync(file, "utf8").replace("---\n# Written by tmb init and deleted by tmb remove; tmb init replaces any edit.\n", (head) => `${head}# tmb wrote these files beside this one: ["../../../keep.md"]\n`));
+    writeFileSync(file, readFileSync(file, "utf8").replace("---\n# Written by tmb init and deleted by tmb remove; tmb init keeps your edits.\n", (head) => `${head}# tmb wrote these files beside this one: ["../../../keep.md"]\n`));
     expect(readFileSync(file, "utf8")).toContain("../../../keep.md");
 
     skillFiles.remove(project);
@@ -207,7 +207,7 @@ describe("skill files", () => {
       .split("\n")
       .filter((line) => !line.startsWith(CHECKSUM_LINE_PREFIX))
       .join("\n");
-    const listed = text.replace("---\n# Written by tmb init and deleted by tmb remove; tmb init replaces any edit.\n", (head) => `${head}# tmb wrote these files beside this one: ${JSON.stringify(refs)}\n`);
+    const listed = text.replace("---\n# Written by tmb init and deleted by tmb remove; tmb init keeps your edits.\n", (head) => `${head}# tmb wrote these files beside this one: ${JSON.stringify(refs)}\n`);
     writeFileSync(file, withTmbChecksum(listed));
     expect(readFileSync(file, "utf8")).toContain(JSON.stringify(refs));
   }

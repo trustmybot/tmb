@@ -8,7 +8,8 @@ import path from "node:path";
 import { adapter as claudeCode, roleFiles, settingsFile } from "../../../src/adapters/claude-code/index.ts";
 import { roleFileText } from "../../../src/adapters/claude-code/role-files.ts";
 import { hookCommand } from "../../../src/adapters/claude-code/settings.ts";
-import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
+import { conflictLogLine, HOST_ADAPTERS } from "../../../src/adapters/index.ts";
+import { conflictLogPath } from "../../../src/adapters/common/index.ts";
 import { handleEvent, HOST_FILES_HEADING, installPushGate, openProjectStore, plannerRole, recordProgramMove, SUBAGENT_ROLES, tiedProgram, tieProgram, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { refreshProject } from "../../../src/cli/updates/refresh.ts";
@@ -156,6 +157,27 @@ describe("refreshing a project's host files after an update", () => {
     const worker = path.join(".claude", "agents", `${SUBAGENT_ROLES[0]!.name}.md`);
     expect(wiredFiles(old)[`.claude/agents/${SUBAGENT_ROLES[0]!.name}.md`]).toBe(wiredFiles(fresh)[`.claude/agents/${SUBAGENT_ROLES[0]!.name}.md`]);
     expect(refreshes(old)[0]!.changed.join("\n")).toContain(worker);
+  });
+
+  test("the refresh writes the conflict log for an edited file, counts it as no change, and never fails for it (trustmybot/tmb#461)", () => {
+    const old = newProject("old");
+    wire(old, A);
+    const reviewerName = SUBAGENT_ROLES[1]!.name;
+    const reviewer = roleFiles.filePath(old, reviewerName);
+    writeFileSync(reviewer, `${readFileSync(reviewer, "utf8")}My own line.\n`);
+
+    const line = refresh(old)!;
+    // The kept file is the only thing that differs from B's wiring, so nothing counts as changed.
+    expect(line).toContain(`tmb refreshed this project's host files from tmb ${A} to ${B}: nothing in them needed to change.`);
+    expect(refreshes(old)[0]!.changed).toEqual([]);
+    expect(readFileSync(conflictLogPath(old), "utf8")).toStartWith(`.claude/agents/${reviewerName}.md: this version still ships it; `);
+    expect(conflictLogLine(old)).toContain(`.claude/agents/${reviewerName}.md`);
+
+    // Settled by deleting the file: the next refresh writes tmb's back and deletes the log.
+    rmSync(reviewer);
+    refresh(old, "1.2.0");
+    expect(existsSync(conflictLogPath(old))).toBe(false);
+    expect(conflictLogLine(old)).toBeNull();
   });
 
   test("a second session start with B changes nothing and records nothing", () => {

@@ -2,7 +2,7 @@
 // or formats. Its names, paths and caps are in host.ts.
 import { type ModelAdvice, type ModelUsage, projectSubagentRoles, type SkillEvaluator, SKILLS, type SubagentRole, TMB_EVENT_TYPES } from "../../engine/index.ts";
 import { detectProgram, keptRecordLine, listed, setUpRecord, shown } from "../common/index.ts";
-import type { AskHuman, HookRun, HostAdapter, HostDetection, HostLimits, SessionTextLimit } from "../host-adapter.ts";
+import type { AskHuman, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, SessionTextLimit } from "../host-adapter.ts";
 import { askUserQuestion, inSession } from "./ask-user-question.ts";
 import { HookTranslator } from "./hook.ts";
 import { HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, RECONNECT_TOOL_SERVER, SESSION_TEXT_BUDGET } from "./host.ts";
@@ -102,6 +102,11 @@ export class ClaudeCodeAdapter implements HostAdapter {
 
     lines.push(...roleFiles.setUp(projectDir, roles), ...skillFiles.setUp(projectDir, SKILLS));
     return lines;
+  }
+
+  conflicts(projectDir: string): HostFileConflict[] {
+    const { roleFiles, skillFiles } = this.parts;
+    return [...roleFiles.conflicts(projectDir, projectSubagentRoles(projectDir)), ...skillFiles.conflicts(projectDir, SKILLS)];
   }
 
   writeRoles(projectDir: string, roles: readonly SubagentRole[]): string[] {

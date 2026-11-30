@@ -105,7 +105,7 @@ export { ACTIONS, type Action, DEFAULT_ROLES, defaultActions, effectiveActions, 
 export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal, unattendedChangeRefusal } from "./gates/index.ts";
 export { createIdFactory } from "./platform/index.ts";
 export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, programName, programOf, programStateDir, runningName, runningProgram } from "./platform/index.ts";
-export { PROJECT_DIR_NAME } from "./platform/index.ts";
+export { INIT_CONFLICTS_LOG_NAME, PROJECT_DIR_NAME } from "./platform/index.ts";
 export { type PullRequestReader, refreshPullRequestStates } from "./tools/handlers/index.ts";
 export { pushActorFrom } from "./gates/index.ts";
 export { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, pushGateOffLine } from "./gates/index.ts";

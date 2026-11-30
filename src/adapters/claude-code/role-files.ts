@@ -32,10 +32,10 @@ function normalisedText(file: string): string {
   return readFileSync(file, "utf8").replace(/\r\n/g, "\n");
 }
 
-/** Whether tmb wrote the file: its frontmatter opens with tmb's marker, with or without a checksum after it. Role files and skill files share it. */
+/** Whether tmb wrote the file: its frontmatter opens with tmb's marker or an earlier one, with or without a checksum after it. Role files and skill files share it. */
 export function isTmbFile(file: string): boolean {
   const text = normalisedText(file);
-  return [MARKERS.current, MARKERS.earlier].some((marker) => text.startsWith(`---\n${marker}\n`));
+  return [MARKERS.current, ...MARKERS.earlier].some((marker) => text.startsWith(`---\n${marker}\n`));
 }
 
 /** A file's text as tmb writes it, `---` and the marker first: its checksum line inserted right after the marker. */

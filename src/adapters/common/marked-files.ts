@@ -4,6 +4,7 @@
 // A host gives where each file goes, its text and how it knows its own; the rest is here, once.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import type { HostFileConflict } from "../host-adapter.ts";
 import { deleteFile } from "./json-file.ts";
 import { shown } from "./record.ts";
 
@@ -95,6 +96,15 @@ export abstract class MarkedFiles<Item extends { readonly name: string }> {
       else gaps.push(`${relative} is tmb's ${this.kind} file for a ${this.kind} this version no longer has`);
     }
     return gaps;
+  }
+
+  /** Each file of tmb's edited since tmb wrote it, kept as the Human's, and whether this version still ships its item. Never writes. */
+  conflicts(projectDir: string, items: readonly Item[]): HostFileConflict[] {
+    const wanted = this.wanted(projectDir, items);
+    return this.ownedFiles(projectDir, (file) => this.isOurs(file) && this.isEdited(file)).map((file) => ({
+      file: shown(projectDir, file).split(path.sep).join("/"),
+      shipped: wanted.has(file),
+    }));
   }
 
   /** Writes the items and says what changed, one line each, for tmb init. */

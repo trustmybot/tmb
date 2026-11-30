@@ -185,14 +185,20 @@ flowchart TD
 |---|---|
 | Not written by tmb | Never touched |
 | tmb's, unchanged | Replaced by this version's |
-| tmb's, edited since | Kept. Init and the health check say so, and that deleting it and running init brings tmb's back. Planned (trustmybot/tmb#461): the session start says so too |
+| tmb's, edited since | Kept, and named in the conflict log. Init and the health check say so, and that deleting it and running init brings tmb's back; init then exits 1, and the session start names it |
 | tmb's, unchanged, for something this version no longer ships | Removed |
-| The same, edited | Kept, and named by init and the health check |
+| The same, edited | Kept, named in the conflict log, and named by init and the health check |
 | An agent or a skill the Human approved (Planned, trustmybot/tmb#437) | Never removed. It is in the record, and is written again from it when missing |
 | Missing | Written |
 
-- **Example.** The Human tunes the worker's prompt in its role file. The next update leaves the file, and the health check says it differs from this version's.
+**The conflict log.** After writing tmb's files, `tmb init` and the session-start refresh both rewrite `.tmb/init-conflicts.log`, one line per edited file kept. A line gives the file's path from the project folder, whether this version still ships it, and the two ways to settle it. To take tmb's version back, delete the file and run `tmb init` again. To keep it as yours, delete tmb's marker line; tmb then never touches the file again. A run with no edited file deletes the log. The record keeps nothing of it: the file on disk is the truth.
+
+- **Init.** It writes everything else, then exits 1 while the log names any file. Its last line names the log and says the planner reads it and asks the Human.
+- **The session start.** The refresh never fails for an edited file and does not count it as a change. While the log names any file, the session start adds one line naming them and the log, or, from five files on, how many. The planner reads it and asks the Human.
+
+- **Example.** The Human tunes the worker's prompt in its role file. The next update leaves the file and logs it, the session start names it, and the health check says it differs from this version's.
 - **Edge case 1.** A settings file holds the Human's entries and tmb's. tmb changes only its own entries.
+- **Edge case 2.** A file under an earlier marker, written before init kept edits or by `tmb setup`, still counts as tmb's.
 
 The skill files tmb ships follow the same table; a skill whose SKILL.md is kept as edited keeps its reference files as they are. Planned (trustmybot/tmb#437, trustmybot/tmb#112): the agent and cheatcode files the Human approves one by one ([4_EXTENDING.md](../flows/4_EXTENDING.md)).
 

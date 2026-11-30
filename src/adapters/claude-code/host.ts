@@ -39,11 +39,15 @@ export const SYMLINK_DIRECTORIES_KEY = "symlinkDirectories";
 
 /**
  * A YAML comment as the frontmatter's first line: Claude Code ignores it, and it tells tmb the file
- * is its own. `earlier` is the marker builds before tmb init wrote, still recognised and replaced or removed.
+ * is its own. `earlier` are the markers earlier builds wrote, newest first, still recognised as tmb's. A file
+ * whose marker line the Human deleted is no longer tmb's, and tmb never touches it again.
  */
 export const MARKERS = {
-  current: "# Written by tmb init and deleted by tmb remove; tmb init replaces any edit.",
-  earlier: "# Written by tmb setup and deleted by tmb remove; tmb setup replaces any edit.",
+  current: "# Written by tmb init and deleted by tmb remove; tmb init keeps your edits.",
+  earlier: [
+    "# Written by tmb init and deleted by tmb remove; tmb init replaces any edit.",
+    "# Written by tmb setup and deleted by tmb remove; tmb setup replaces any edit.",
+  ],
 } as const;
 
 /**

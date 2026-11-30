@@ -5,6 +5,9 @@ import type { FeedbackEnv, ModelAdvice, ModelUsage, QuestionUi, SkillEvaluator, 
 /** Whether the host is installed on this machine, and its version when it says. */
 export type HostDetection = { readonly installed: boolean; readonly version?: string };
 
+/** A file of tmb's the Human edited since tmb wrote it: its path from the project folder, and whether this version still ships it. */
+export type HostFileConflict = { readonly file: string; readonly shipped: boolean };
+
 /** What the host can do, so the engine can fall back or refuse where it cannot. */
 export type HostLimits = {
   /** The host asks before a tool call and obeys a deny. */
@@ -75,6 +78,11 @@ export interface HostAdapter {
    * role no longer listed, as setup does; returns what changed, one line each.
    */
   writeRoles?(projectDir: string, roles: readonly SubagentRole[]): string[];
+  /**
+   * The files of tmb's the Human edited since tmb wrote them, which `setup` keeps as theirs, for the
+   * caller's conflict log; none when there are none. Absent when the host writes no file it keeps. Reads only.
+   */
+  conflicts?(projectDir: string): HostFileConflict[];
   /** The host's question UI; absent when it has none, and a questionnaire then goes out as tmb words it. */
   readonly askHuman?: AskHuman;
   /**
