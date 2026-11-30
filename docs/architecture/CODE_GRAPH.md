@@ -509,7 +509,7 @@ flowchart LR
   - **Edge case 3.** The tool could not run when the layer was built. That is recorded too, so the layer is rebuilt once the tool can run.
 - **tmb installs nothing while it builds a graph.** It never installs a project's dependencies, and it installs a tool only when asked ([where a language's tool comes from](#where-a-languages-tool-comes-from)), and an index is used only for the commit it was made at.
   - **Example 1.** `const c = makeCart(); c.total()`. Way A has no written type for `c`, so no link. Way B asks the compiler, which knows `makeCart` returns a `Cart`, and links to `Cart.total`.
-  - **Example 2.** A Python repo with no virtual environment. Way B still links the calls inside the repo. A call into a package is not known.
+  - **Example 2.** A Python repo with no virtual environment, on a machine with `python` on the PATH. Way B links the calls inside the repo. A call into a package that Python does not have installed is not known.
   - **Edge case 4.** A call decided only at run time, such as a method picked by a string. Neither way links it. It is counted as not known.
 
 ### Way B per language
@@ -521,7 +521,7 @@ The per-language cases of [Two ways to make links](#two-ways-to-make-links).
 | Language | Tool | Whose copy | Needs from the user |
 |---|---|---|---|
 | TypeScript, JavaScript | The TypeScript compiler | tmb's pinned copy, installed on ask | Nothing |
-| Python | pyright | tmb's pinned copy, installed on ask | Nothing |
+| Python | pyright | tmb's pinned copy, installed on ask | A Python environment |
 | Go | go/types, Go's own type checker | tmb carries a small helper | The `go` command |
 | Java | javac | The user's JDK, with a small adapter tmb carries | A JDK |
 | Rust | rust-analyzer | The user's | rust-analyzer and the Rust toolchain |
@@ -551,8 +551,9 @@ The per-language cases of [Two ways to make links](#two-ways-to-make-links).
   - **Edge case 2.** A word the parser treats as a keyword and the language does not, such as `default` in Rust, is a name: `default()` in a macro's input is a call. The language's own keyword list decides.
   - **Edge case 3.** C and C++: the parser already reads a macro's arguments as code, so calls there are found without this rule.
 - **Overload stubs are one function.** The stubs are no nodes; the one definition that runs is the node, in either way. Stubs with no definition after them, as in a Python `Protocol`, are one node together: a method with only a declaration. A call that the tool resolves to a function's `@overload` stubs links to the function itself.
-- **Way B for Python reads the environment in the working tree.** It uses the repo's own virtual environment and its project config, which names a `src` layout. It never runs the user's Python. With no environment, a package call is not known: tmb carries the tool's stubs for the standard library only.
-  - **Which environment.** The one the project's config names, else the one folder at the top of the repo that holds `pyvenv.cfg`. Two or more with no config naming one count as none, and the answer's freshness says so. The config's choice is read the way the tool reads it, also when it names a folder outside the repo; a folder that is not there counts as no environment, and freshness says so.
+- **Way B for Python uses the developer's own Python.** A developer who works on Python code has a Python environment, so pyright runs with it, together with the project config, which may name a `src` layout. tmb never stands in for a missing Python. With none found, way B for Python does not run: the built-in rules' links stand, and the answer's freshness says "no Python environment found".
+  - **Which environment.** The one the project's config names, else the one folder at the top of the repo that holds `pyvenv.cfg`, else `python` on the PATH. Two or more folders with no config naming one count as none, and the answer's freshness says so. The config's choice is read the way the tool reads it, also when it names a folder outside the repo; a folder that is not there counts as no environment, and freshness says so.
+  - **Example.** A laptop with no Python at all opens a Python repo. The graph is built by the built-in rules, and freshness says "no Python environment found".
 - **Way B for Go reads the packages already on the machine.** Go's module cache is its installed packages. The helper runs the user's `go` with downloads off and with the user's own Go settings.
   - **Example.** A call into a module in the cache is outside. A call into a module that is not there is not known.
   - **Edge case 1.** A file that needs a C compiler to be read (cgo) is left out of the tool's run. Its functions are nodes, and its calls are not known.
