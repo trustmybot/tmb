@@ -202,6 +202,8 @@ A prompt is done when its cases pass, not when it reads well. Each skill has `te
 
 Draft the messages in a user's plain words, with no tmb terms they would not know. The Human approves the wording, and a message is never changed to make a case pass. Run them by hand with `bun run test:prompts <skill>`; `--baseline` runs the function case with the skill removed, so you see whether the skill helped. They run before `dev` becomes an rc, never on a pull request.
 
+A skill made in a tmb project, by a user or for one, keeps its cases in its own `evals/` folder instead and runs them with the planner's `skill_eval` tool, with the skill and without it, in a fresh copy of the project with tmb set up. The tmb-skill-creator skill covers the steps; [SKILLS_EVAL.md](SKILLS_EVAL.md) the background.
+
 ### 9. Check and ship
 
 1. Run `bun test tests/lint` and `bun run lint:links`.

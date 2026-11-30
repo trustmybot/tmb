@@ -7,7 +7,7 @@ import { runningName } from "../platform/index.ts";
 import type { QuestionUi } from "../session/index.ts";
 import type { ModelAdvice } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
-import { HandlerError, isOperationName, OPERATIONS, type RemoteIssueWriter } from "./handlers/index.ts";
+import { HandlerError, isOperationName, OPERATIONS, type RemoteIssueWriter, type SkillEvaluator } from "./handlers/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { HUMAN_ROLE, isRoleName } from "../gates/index.ts";
 import { type SubagentRole, subagentRolesOf } from "../team/index.ts";
@@ -112,6 +112,8 @@ export class ToolSession {
     private readonly questionUi?: QuestionUi,
     /** The host's advice on the models its subagents run on: the command line hands it the adapter's. */
     private readonly modelAdvice?: ModelAdvice,
+    /** The host's way to evaluate a skill: the command line hands it the adapter's. */
+    private readonly skillEvaluator?: SkillEvaluator,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -148,6 +150,7 @@ export class ToolSession {
         remoteIssues: this.remoteIssues,
         questionUi: this.questionUi,
         modelAdvice: this.modelAdvice,
+        skillEvaluator: this.skillEvaluator,
       });
       if (name === "settings_set" && (result as { changed: string[] }).changed.includes("shared_folders")) {
         try {
@@ -200,6 +203,7 @@ export async function serveTools(options: {
   remoteIssues?: RemoteIssueWriter;
   questionUi?: QuestionUi;
   modelAdvice?: ModelAdvice;
+  skillEvaluator?: SkillEvaluator;
 }): Promise<void> {
   const session = new ToolSession(
     options.projectDir,
@@ -212,6 +216,7 @@ export async function serveTools(options: {
     options.remoteIssues,
     options.questionUi,
     options.modelAdvice,
+    options.skillEvaluator,
   );
   const server = new Server({ name: SERVER_NAME, version: options.version }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listTools() }));

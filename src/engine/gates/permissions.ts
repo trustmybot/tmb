@@ -35,6 +35,7 @@ export const ACTIONS = {
   "checks.dry-run": "run the checks on a branch tip in a throwaway worktree, without closing a task",
   "graph.write": "record concepts and areas in the code graph",
   "feedback.send": "draft and send feedback to tmb",
+  "skill.eval": "evaluate a skill and read its evaluation",
   "record.read": "read the record",
   "graph.read": "read the code graph",
 } as const;
@@ -93,7 +94,8 @@ export const DEFAULT_ROLES: Readonly<Record<RoleName, readonly Action[]>> = {
   [HUMAN_ROLE]: [...FIXED_HUMAN_ACTIONS, ...SHARED_WITH_PLANNER],
   // The planner closes any task, as a recovery: the close records its reason as a note on the task's issue.
   // It dry-runs the checks before it starts a task, so a check that cannot pass is caught first.
-  planner: [...SHARED_WITH_PLANNER, ...PLANNER_AND_AGENTS, "checks.dry-run"],
+  // It evaluates the skills it writes; the evaluation runs on the host, not under the Human's hand.
+  planner: [...SHARED_WITH_PLANNER, ...PLANNER_AND_AGENTS, "checks.dry-run", "skill.eval"],
   worker: ["task.close"],
   reviewer: ["review.record"],
 };

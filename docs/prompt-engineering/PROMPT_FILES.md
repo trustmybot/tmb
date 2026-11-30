@@ -28,7 +28,7 @@ flowchart TD
 | `prompts/skills/` | Its description always; its body only when the role meets the situation the description names | The role the description names | One situational procedure |
 | `prompts/rules/` | When any role's session or subagent starts | Every role | A short standing instruction that every role needs and that is no procedure |
 
-Every prompt in the three folders is a folder named for it, holding its main file and any reference files beside it: `prompts/roles/<name>/ROLE.md`, `prompts/skills/<name>/SKILL.md`, `prompts/rules/<name>/RULE.md`. A folder holds only its main file until a reference file is needed.
+Every prompt in the three folders is a folder named for it, holding its main file and any reference files beside it: `prompts/roles/<name>/ROLE.md`, `prompts/skills/<name>/SKILL.md`, `prompts/rules/<name>/RULE.md`. A folder holds only its main file until a reference file is needed. A skill's folder may also hold `evals/`, its test cases ([SKILLS_EVAL.md](SKILLS_EVAL.md#the-cases)), which are never loaded or shipped.
 
 - **Example 1.** "Record a stated goal as an issue right away" applies to every goal the planner hears. It loads with the planner: `prompts/roles/planner/ROLE.md`.
 - **Example 2.** "What to do when a close is refused on a conflict" applies only after a refused close. It loads then: the recovery skill.

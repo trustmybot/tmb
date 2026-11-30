@@ -2,6 +2,7 @@
 // command that writes an issue: one record, two doors. Run as separate processes.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { callJson, connect, newGitProject, openScratch, removeScratch, run, tmb, tmbJson } from "./doors-harness.ts";
+import { runningName } from "../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -44,7 +45,7 @@ describe("command line", () => {
     const project = newGitProject();
     const missing = run(["issue", "list"], project);
     expect(missing.status).toBe(1);
-    expect(missing.stderr).toContain("tmb init");
+    expect(missing.stderr).toContain(`${runningName()} init`);
 
     tmb(["init"], project);
     tmb(["onboard", "--yes"], project);
