@@ -57,7 +57,7 @@ flowchart LR
 |---|---|---|---|
 | Spec | planner | judgment | The spec names the general rule the change implements, and the one place each of the rule's values lives: a setting, a named constant or a data file |
 | Checks at close | the repo's checks, run by the engine | deterministic | The repo's own lint catches magic numbers and repeated literals, where the planner recommended turning those rules on at onboarding ([2_ONBOARD.md](2_ONBOARD.md#the-repos-checks)). The close reports a commit that changes code and also changes lines its existing tests already had |
-| Review | reviewer | judgment | The diff, judged against the spec's rule: a value hardcoded where the rule says it lives elsewhere, or a branch that only a test reaches, is a blocking finding. The reviewer also reads the close's report |
+| Review | reviewer | judgment | The diff, judged against the spec's rule: a value hardcoded where the rule says it lives elsewhere, or a branch that only a test reaches, is a blocking finding. The reviewer also lists, with git, the existing test lines each task's commit changed alongside code, the same evidence the close reports |
 
 - **Example 1.** The spec says "free shipping starts at the threshold in the shipping settings". The worker writes `if (total > 50)`. The repo's lint flags the magic number, and the close is refused.
 - **Example 2.** A worker changes the price code and also edits `expect(price).toBe(90)` to `toBe(95)` in an existing test. The close passes its checks but reports the test change. The reviewer judges whether the spec asked for the new value.

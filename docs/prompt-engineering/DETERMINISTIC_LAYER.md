@@ -132,7 +132,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | A fail reopens a truest task; in agile mode the planner starts fix tasks | 1 (truest); 6 only (agile) |
 | Cannot edit code (read-only review) | 3 (Claude Code) |
 | Diff-level judgment: whether a behaviour change the probes show is a bug | 6 only |
-| Special-casing judged against the spec's rule, with the close's report on changed test lines as input | Planned (trustmybot/tmb#306): 6 only, fed by layer 1's report |
+| Special-casing judged against the spec's rule, including existing test lines changed alongside code, which the reviewer lists with git | Planned (trustmybot/tmb#306): 6 only; layer 1's close report carries the same evidence to the planner |
 
 ### Consultants
 

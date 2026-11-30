@@ -19,6 +19,8 @@ Wait for: the questions for the Human, tmb's `recommended` values for the settin
 ### Step 2: Work out your values
 From Step 1 and from the project's CI and scripts: the branch pull requests merge into, and the commands that test, type-check and lint. In a workspace of several repos, each repo has its own.
 
+Read the repo's lint config too. Where its linter lacks rules for magic numbers and repeated literals, such as ESLint's `no-magic-numbers`, `sonarjs/no-duplicate-string` or Ruff's `PLR2004`, recommend turning them on in that linter: the Human decides, and a task changes the config. tmb adds no lint tool of its own, and a repo with no linter gets no recommendation.
+
 ### Step 3: Apply them
 Call MCP tool: `settings_set`
 Parameters: base_branch, checks, shared_folders (from Step 2); `repos` for each repo in a workspace
