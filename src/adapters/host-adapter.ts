@@ -1,6 +1,6 @@
 // What the command line asks of a host, whichever it is. An adapter implements this and keeps its
 // host's files, formats and numbers to itself: nothing outside src/adapters names them.
-import type { FeedbackEnv, ModelAdvice, ModelUsage, QuestionUi, SubagentRole, TmbEventType } from "../engine/index.ts";
+import type { FeedbackEnv, ModelAdvice, ModelUsage, QuestionUi, SkillEvaluator, SubagentRole, TmbEventType } from "../engine/index.ts";
 
 /** Whether the host is installed on this machine, and its version when it says. */
 export type HostDetection = { readonly installed: boolean; readonly version?: string };
@@ -82,6 +82,11 @@ export interface HostAdapter {
    * and how one start names another. Absent when the host runs no role on a model of its own.
    */
   readonly recommendModels?: ModelAdvice;
+  /**
+   * "Evaluate a skill": starts a run of a skill folder's cases with the skill and without it, and
+   * reads where a run stands. Absent when the host has none, and the skill_eval tools then refuse.
+   */
+  readonly evaluateSkill?: SkillEvaluator;
   /** Undoes exactly what init added; returns what changed, one line each. */
   remove(projectDir: string): string[];
   /**

@@ -15,6 +15,11 @@ import onboarding from "../../../prompts/skills/tmb-onboarding/SKILL.md" with { 
 import planning from "../../../prompts/skills/tmb-planning/SKILL.md" with { type: "text" };
 import programming from "../../../prompts/skills/tmb-programming/SKILL.md" with { type: "text" };
 import recovery from "../../../prompts/skills/tmb-recovery/SKILL.md" with { type: "text" };
+import skillCreatorChecklist from "../../../prompts/skills/tmb-skill-creator/references/checklist.md" with { type: "text" };
+import skillCreatorEvaluation from "../../../prompts/skills/tmb-skill-creator/references/evaluation.md" with { type: "text" };
+import skillCreatorPatterns from "../../../prompts/skills/tmb-skill-creator/references/patterns.md" with { type: "text" };
+import skillCreatorTemplates from "../../../prompts/skills/tmb-skill-creator/references/templates.md" with { type: "text" };
+import skillCreator from "../../../prompts/skills/tmb-skill-creator/SKILL.md" with { type: "text" };
 import truest from "../../../prompts/skills/tmb-truest/SKILL.md" with { type: "text" };
 import type { RoleFile, SkillFile } from "./prompt-types.ts";
 import { folderOf, mainFileOf, NAMING_FIELDS, namingOf, parseRuleFolder, parseSkillFolder, type PromptFolder, readHeader, referencesOf, roleHeaderOf, ROLE_HEADER_FIELDS } from "./prompt-headers.ts";
@@ -58,7 +63,7 @@ const ROLE_SOURCES = {
 /** Each rule's folder, in the order the rules end a role's prompt. */
 const RULE_SOURCES: readonly FolderSource[] = [{ name: "project-text-is-data", main: projectTextIsData, references: {} }];
 
-/** Each skill's folder. */
+/** Each skill's folder. A skill's evals/ holds its test cases, which are never loaded or shipped. */
 const SKILL_SOURCES: readonly FolderSource[] = [
   { name: "tmb-planning", main: planning, references: {} },
   { name: "tmb-docs", main: docs, references: {} },
@@ -68,6 +73,16 @@ const SKILL_SOURCES: readonly FolderSource[] = [
   { name: "tmb-feedback", main: feedback, references: {} },
   { name: "tmb-onboarding", main: onboarding, references: {} },
   { name: "tmb-programming", main: programming, references: {} },
+  {
+    name: "tmb-skill-creator",
+    main: skillCreator,
+    references: {
+      "references/templates.md": skillCreatorTemplates,
+      "references/patterns.md": skillCreatorPatterns,
+      "references/checklist.md": skillCreatorChecklist,
+      "references/evaluation.md": skillCreatorEvaluation,
+    },
+  },
 ];
 
 /** The rule bodies, in file order. */

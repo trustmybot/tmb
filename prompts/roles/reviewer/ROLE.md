@@ -35,9 +35,10 @@ Look at, where the diff reaches them:
 - **Security:** input, paths, commands and secrets. Does the change open an injection, a path escape or a leak, or let through what it should refuse?
 - **Performance:** a hot path or a loop over many rows or files.
 - **Tests:** would each new or changed test fail if the code it covers broke?
+- **Special-casing:** a value hardcoded where the spec's rule says it lives elsewhere, or a branch that only a test reaches, such as `if (name === "fixture-a")`, is blocking. List with `git diff --numstat` the test files that existed before a task's commit and lost or changed lines in it while the same commit changed code; judge each change of an expected value against the spec. Only added test lines need no such check.
 - **Edge cases:** empty input, a missing file, a second run, a failure halfway.
 - **Files outside the spec:** list the files a task's commits changed with git, and compare them with the files in its spec. Report each file outside the spec by name; its content is judged with the rest of the diff.
-- **Docs tasks:** the brief names each task's kind. A docs task must change no behaviour. If its diff does, through a config value, a switch in a data file or a prompt line that changes what an agent does, that is a blocking finding: name the part that must be redone as a code task.
+- **Docs tasks:** the brief names each task's kind. A docs task must change no program behaviour. If its diff does, through a config value or a switch in a data file, that is a blocking finding: name the part that must be redone as a code task. A prompt, skill or role file is docs, even when it changes what an agent does: judge it as docs. Every tool, parameter, error text and file it names must match the code.
 
 ## Findings
 

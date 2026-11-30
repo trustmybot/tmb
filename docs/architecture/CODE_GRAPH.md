@@ -361,7 +361,7 @@ The graph is measured against each language's own tool, on tmb's own repo and on
 | Measure | Target | How it is held |
 |---|---|---|
 | Precision and recall of nodes | 100% of each node label: files, types and functions | A test per node label: the language's ground truth lists every file, type and function, and the graph must match each list one to one. What counts as a file and a type is [Node labels](#node-labels) and its cases. A node of another language found inside a string, such as SQL in a TypeScript string, is not counted: the ground truth does not read it. Planned: files and types; functions are scored today |
-| Recall of edges | The target: 100% | Scored per edge type, per resolution and per language when the benchmark is run, against the compiler's ground truth and, Planned, the calls seen when the repo's tests run. The score may not fall. Planned ([Planned](#planned)): a runner that fails a fall; today it is checked by hand |
+| Recall of edges | The target: 100% | Scored per edge type, per resolution and per language when the benchmark is run, against the compiler's ground truth and, for Python, the calls seen when the repo's tests run (shown, not yet enforced). The score may not fall. Planned ([Planned](#planned)): a runner that fails a fall; today it is checked by hand |
 | Precision of edges | Floor: 95% of all edges. Must edges: 100% | Scored per edge type, and for must edges, may edges and all edges. A test on every pull request, in the same file or across files. TypeScript and JavaScript are checked on tmb's own repo and a pinned public repo; Python on a small repo kept in the tests. Today every edge is a must edge, so the test holds 100% |
 | Resolved, external and unresolved call sites | The three counts add up to every call site | A test: in every function, the three counts add up to the call sites the compiler finds, and no call site counted as external is one the compiler declares in the repo |
 
@@ -748,7 +748,7 @@ The repos, the scoring rules and the judging rules of the [Benchmark](#benchmark
 | Language | Repos | Ground truth for nodes (files, types, functions) | Ground truth for edges |
 |---|---|---|---|
 | TypeScript and JavaScript | tmb, hono | The TypeScript compiler | The TypeScript compiler |
-| Python | flask, datasette | Python's own parser | tmb's pinned pyright: where it says each call points. A call it cannot answer, such as one into an installed package, is counted and not judged |
+| Python | flask, datasette, requests, rich, httpx | Python's own parser | tmb's pinned pyright: where it says each call points. A call it cannot answer, such as one into an installed package, is counted and not judged |
 | Go | gin | Go's own parser | Go's type checker |
 | Java | jsoup | javac | javac |
 | Rust | ripgrep | rust-analyzer | rust-analyzer |
@@ -757,7 +757,7 @@ The repos, the scoring rules and the judging rules of the [Benchmark](#benchmark
 - **The scores are kept in a file in the repo**, one set per resolution, per language and per repo. Precision is a test on every pull request: for TypeScript and JavaScript on tmb and hono, for Python on a small repo kept in the tests. Planned ([Planned](#planned)): a runner checks every other score and fails when one falls; today they are checked only when the benchmark is run by hand.
 - **Every repo is at a fixed commit, tmb's own included.** New code in tmb would otherwise move the scores with no change to the graph. A pin moves only in a pull request that runs the benchmark again.
 - **Recall is scored against the ground truth**: of the in-repo edges the ground truth gives, the share the graph has. Unresolved calls are not the measure, because some of them reach outside the repo.
-- **Recall gets a second ground truth: the calls seen when the repo's own tests run.** Every call seen at runtime is real, so recall against it is trusted, and it catches calls the compiler misses. The compiler stays the ground truth for precision: an edge the tests never run is not wrong, since tests do not run every path. Call-graph research measures recall this way ([References](#references)). Planned ([Planned](#planned)).
+- **Recall gets a second ground truth: the calls seen when the repo's own tests run.** Every call seen at runtime is real, so recall against it is trusted, and it catches calls the compiler misses. The compiler stays the ground truth for precision: an edge the tests never run is not wrong, since tests do not run every path. Call-graph research measures recall this way ([References](#references)). Built for Python and shown in the scores, not yet enforced; how the calls are collected and matched is in [the benchmark README](../../tests/benchmark/README.md#runtime-edge-recall). The other languages have no collector.
   - **Example.** The tests run `handlers[name](req)` and record a call to `getUser`. The compiler cannot say where `handlers[name]` points, so only the runtime ground truth counts the edge the graph missed.
 - **The ground truth counts what the graph counts.** A call through a global variable that holds a function resolves to the variable, so the ground truth counts the variable as its target. Where the page says a thing is no node, such as an overload stub, the ground truth leaves it out too.
 - **A ground truth that grows may raise name-based resolution's false negatives.** When the ground truth starts to count edges name-based resolution cannot prove, its false negatives rise with no edge lost. The new score is recorded with the issue, as an accepted fall is.
@@ -1200,7 +1200,6 @@ The research and tools the edge labels and the [Benchmark](#benchmark) rest on.
 | Piece | Tracked in |
 |---|---|
 | May edges, each labelled with its candidate count, scored apart from must edges ([Edges on proof](#edges-on-proof)) | A local issue, not on GitHub yet |
-| Recall against the calls seen when each benchmark repo's tests run ([Benchmark detail](#benchmark-detail)) | A local issue, not on GitHub yet |
 | Precision and recall of import edges ([Benchmark](#benchmark)) | A local issue, not on GitHub yet |
 | A type's fields are nodes, with read and write edges | trustmybot/tmb#312 |
 | A bucket and a collection are data sources ([Data sources](#data-sources)) | trustmybot/tmb#398 |

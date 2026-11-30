@@ -26,8 +26,26 @@ describe("tmb's own skills", () => {
       expect(skill.description).toBe(file.description);
       expect(skill.prompt).toBe(file.body);
       expect([skill.license, skill.compatibility, skill.metadata, skill.allowedTools]).toEqual([file.license, file.compatibility, file.metadata, file.allowedTools]);
-      expect(skill.references).toEqual([]);
     }
+  });
+
+  test("each skill carries every file in its folder but SKILL.md and its evals/ as a reference, by its path and text", () => {
+    for (const skill of SKILLS) {
+      const folder = path.join(SKILLS_DIR, skill.name);
+      const onDisk = readdirSync(folder, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => path.relative(folder, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"))
+        .filter((ref) => ref !== "SKILL.md" && !ref.startsWith("evals/"))
+        .sort();
+      expect((skill.references ?? []).map((ref) => ref.path).sort()).toEqual(onDisk);
+      for (const ref of skill.references ?? []) expect(ref.text).toBe(readFileSync(path.join(folder, ref.path), "utf8"));
+    }
+    expect(SKILLS.find((skill) => skill.name === "tmb-skill-creator")?.references?.map((ref) => ref.path)).toEqual([
+      "references/checklist.md",
+      "references/evaluation.md",
+      "references/patterns.md",
+      "references/templates.md",
+    ]);
   });
 
   test("names are unique", () => {

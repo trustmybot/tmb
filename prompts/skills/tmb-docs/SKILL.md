@@ -1,35 +1,40 @@
 ---
 name: tmb-docs
-description: Writes a docs change yourself in its task's worktree and closes it, keeping one fact in one place, links instead of copies, and docs in step with the code. Use when the work changes only the project's docs or prompts and no behaviour, such as a README, a guide, a design doc or a changelog, when the Human says "document", "update the README" or "write up", and when a code change leaves a doc that describes it out of date. Use it with the tmb-planning skill, which writes the task's spec. Not for a refused close: that is the tmb-recovery skill.
+description: Writes a docs-only change in its task's worktree and closes the task. Use when the user says "document this", "update the README", "write up the design" or "fix the docs", or when a code change leaves a doc out of date. Covers one fact in one place, links instead of copies, and docs kept in step with the code. Do NOT use for a change to behaviour (use tmb-planning instead) or a refused close (use tmb-recovery instead).
 metadata:
   mcp-server: tmb
 ---
 
 # Writing a docs change
 
-A docs task changes only docs or prompts and no behaviour, and you write it yourself; anything else goes to a worker.
+A docs task changes only docs or prompts and no program behaviour, and you write it yourself; anything else goes to a worker. tmb-planning scopes the task and starts it; this skill writes it and closes it.
 
 ## Instructions
 
-### Step 1: Pick the task's kind
+### Step 1: Confirm it is a docs task
+Decide from what the change touches, before tmb-planning starts the task:
 
 | The change | Kind |
 |---|---|
 | A README, a guide, a design doc, a changelog or a diagram, alone | `docs` |
+| A prompt, skill or role file: words an agent reads | `docs`: you write it; the code around it (a loader, tests) is a `code` task |
 | A doc and the code it describes | `code`: name the doc in the worker's files and give it a criterion, so the two land in one commit |
-| A config value, a switch in a data file, or a prompt line that changes what a program or an agent does | `code`: it changes behaviour, whatever the file's type |
+| A config value or a switch in a data file that changes what a program does | `code`: it changes behaviour, whatever the file's type |
 
-### Step 2: Start it
-Write the spec with the tmb-planning skill.
-Call MCP tool: `task_start`
-Parameters: the spec's fields, kind `docs`
-Wait for: the task's worktree. Work there, never in the main folder: the main folder may hold the Human's own changes.
+### Step 2: Read the task's brief
+Call MCP tool: `task_brief`
+Parameters: id (the docs task tmb-planning started)
+Wait for: its intent, files, criteria and worktree. Work in that worktree, never in the main folder: the main folder may hold the Human's own changes.
 
 ### Step 3: Find every place the fact lives
 Read the code and the docs the change touches, then find each page that already states the fact.
 Call MCP tool: `graph_find`
 Parameters: query (the fact's key terms)
-Wait for: the pages and symbols that hold them. A page you know states it and the graph misses: Call MCP tool: `graph_miss`, Parameters: lookup, query, detail; then search the docs folder.
+Wait for: the pages and symbols that hold them
+A page you know states the fact and the graph misses:
+Call MCP tool: `graph_miss`
+Parameters: lookup `graph_find`, query, detail (the page it missed)
+Wait for: the miss recorded; then search the docs folder for the fact.
 
 ### Step 4: Write it by these rules
 
@@ -42,38 +47,35 @@ Wait for: the pages and symbols that hold them. A page you know states it and th
 | A rule comes with an example and the edge case where it bends | A reader copies the example and meets the edge case first | "Dates are in UTC. Example: 2026-03-01T09:00Z. Edge case: a date with no time is midnight UTC." |
 | Delete before you add | A stale paragraph patched with a caveat still misleads | A section on a dropped feature is removed, not marked "deprecated" |
 
-### Step 5: Close it
-Commit in the worktree.
+### Step 5: Commit in the worktree
+Run `git -C <worktree> add -A` then `git -C <worktree> commit -m "📝 docs: <what changed>"`, with the worktree from Step 2.
+A pass prints the new commit; "nothing to commit" means no file changed: check you edited the worktree, not the main folder.
+
+### Step 6: Close it
 Call MCP tool: `task_close`
 Parameters: id (from Step 2)
-Wait for: the task folds into the feature branch, and the reviewer sees it with the rest.
+Wait for: the checks pass and the task folds into the feature branch, where the reviewer sees it with the rest. A refusal: tmb-recovery.
 
 ## Examples
 
 Example 1: a new option
-User says: "document the new --preview option of import"
+User says: "Document the new --preview option of import."
 Actions:
-1. `task_start` kind `docs`.
+1. tmb-planning starts a `docs` task; `task_brief` gives its worktree.
 2. `graph_find` "import options" finds the options table in the README and a word-for-word copy in `docs/guide/importing.md`.
-3. Edit, commit, `task_close`.
-Result:
-
-```text
-README.md: add --preview to the import command's options table, with one example run and its output.
-docs/guide/importing.md: replace the copied table with a link to the README's, and add a step that runs --preview before the real import.
-Edge case: --preview on an empty file prints "nothing to import"; the README shows it.
-```
+3. Add --preview to the README's table, replace the guide's copy with a link, commit, `task_close`.
+Result: the README's table gains --preview with one example run; the guide links to that table instead of copying it.
 
 Example 2: a doc left behind by code
-User says: "the guide still names the old config option"
-Actions: `task_start` kind `docs` on the same feature branch → fix the reference page and its links → `task_close`.
+User says: "The guide still names the old config option."
+Actions: a `docs` task on the same feature branch → fix the reference page and its links → commit → `task_close`.
 Result: the docs and the code land in one pull request.
 
 ## Troubleshooting
 
-Error: `task_close` refused on a file that is not a docs type
+Error: `task_close` is refused on a file that is not a docs type
 Cause: part of the change is code.
-Solution: move that part to a `code` task for a worker.
+Solution: follow tmb-recovery: that part moves to a `code` task for a worker.
 
 Error: the doc and the code disagree, and nothing says which is meant
 Cause: the doc may be the design and the code the mistake.

@@ -1,0 +1,274 @@
+// The Python benchmark's runtime ground truth (CODE_GRAPH.md, Benchmark detail: "Recall gets a
+// second ground truth: the calls seen when the repo's own tests run"), on a small fixture package
+// and its plain test script, with no network: the collector tells an explicit call from an implicit
+// one and counts a generator's call once however often it resumes, a decorated function maps to
+// its node, and runtime edge recall counts as the page defines it. A second script, run_extras.py,
+// covers what the benchmark once counted as misses of its own: a class whose `__module__` a package
+// rewrites, a call in a module-level assignment, a with statement's exit, and a method call that
+// spans lines. Every expectation is written from the rule, by hand, against the line numbers of
+// tests/fixtures/benchmark-runtime.
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { resolveCommit } from "../../src/engine/graph/git-source.ts";
+import { withGraph } from "./graph.ts";
+import { graphLinks, RUNTIME_UNMAPPED, type RuntimeNode, runtimeCalls, runtimeEndNode, runtimeNodes, scoreRuntime } from "./python.ts";
+import { COLLECTOR, RUNTIME_VERSION, readRuntime, type RuntimeEdge, type RuntimeFile } from "./python_runtime.ts";
+import { runtimeEdgeRecall } from "./score.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const FIXTURE = path.join(import.meta.dir, "..", "fixtures", "benchmark-runtime");
+const CART = "shop/cart.py";
+const SCRIPT = "run_tests.py";
+const MONEY = "extras/money.py";
+const EXTRAS = "run_extras.py";
+
+/** The collector needs sys.monitoring, Python 3.12 or later: TMB_RUNTIME_PYTHON names it, else python3 on the path. */
+const PYTHON = process.env.TMB_RUNTIME_PYTHON?.trim() || "python3";
+const version = spawnSync(PYTHON, ["-c", "import sys; print(sys.version_info >= (3, 12))"], { encoding: "utf8" });
+const pythonMissing = version.status !== 0 ? `no ${PYTHON} to run the collector` : version.stdout.trim() !== "True" ? `${PYTHON} is older than 3.12, which has no sys.monitoring` : null;
+
+let repo = "";
+let sha = "";
+let runtime: RuntimeFile;
+let extras: RuntimeFile;
+
+/** Runs the collector on one of the fixture's scripts. */
+function collect(script: string): RuntimeFile {
+  const out = path.join(repo, "..", `${path.basename(repo)}-${path.basename(script, ".py")}.json`);
+  const r = spawnSync(PYTHON, ["-B", COLLECTOR, repo, out, script], { cwd: repo, encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`the collector failed: ${r.stderr}`);
+  const answer = JSON.parse(readFileSync(out, "utf8")) as RuntimeFile;
+  rmSync(out, { force: true });
+  return answer;
+}
+
+beforeAll(() => {
+  repo = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-benchmark-runtime-")));
+  cpSync(FIXTURE, repo, { recursive: true });
+  for (const args of [["init", "-q"], ["add", "."], ["commit", "-q", "-m", "fixture"]]) {
+    const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo, encoding: "utf8" });
+    if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+  }
+  sha = resolveCommit(repo, "HEAD")!;
+  if (pythonMissing !== null) return;
+  runtime = collect(SCRIPT);
+  extras = collect(EXTRAS);
+});
+afterAll(() => rmSync(repo, { recursive: true, force: true }));
+
+/** The edges from one function to another, by their qualified names. */
+const between = (caller: string, callee: string, answer = runtime): RuntimeEdge[] => answer.edges.filter((e) => e.caller[2] === caller && e.callee[2] === callee);
+
+describe("runtime edge recall's arithmetic", () => {
+  test("of the explicit calls that map to nodes, the share the graph links from the same node at the same line", () => {
+    const calls = [
+      { caller: 1, line: 3, callees: [10] },
+      { caller: 1, line: 4, callees: [11] },
+      { caller: 2, line: 8, callees: [12] },
+      { unmapped: "the callee: a generator expression or a comprehension, which is no node" },
+    ];
+    const graph = [
+      { src: 1, line: 3, dst: 10 },
+      { src: 2, line: 8, dst: 99 },
+    ];
+    expect(runtimeEdgeRecall(calls, graph)).toEqual({ n: 1, of: 3, unmapped: { "the callee: a generator expression or a comprehension, which is no node": 1 }, otherLine: 0 });
+  });
+
+  test("a call the graph links at another line is a miss, and counted apart", () => {
+    expect(runtimeEdgeRecall([{ caller: 1, line: 3, callees: [10] }], [{ src: 1, line: 5, dst: 10 }])).toEqual({ n: 0, of: 1, unmapped: {}, otherLine: 1 });
+  });
+
+  test("two runtime edges that map to the same call count once", () => {
+    const twice = [
+      { caller: 1, line: 3, callees: [10] },
+      { caller: 1, line: 3, callees: [10] },
+    ];
+    expect(runtimeEdgeRecall(twice, [{ src: 1, line: 3, dst: 10 }])).toMatchObject({ n: 1, of: 1 });
+  });
+
+  test("a construction is found by an edge to the class or to its `__init__`", () => {
+    const construct = [{ caller: 1, line: 3, callees: [20, 21] }];
+    expect(runtimeEdgeRecall(construct, [{ src: 1, line: 3, dst: 21 }])).toMatchObject({ n: 1, of: 1 });
+    expect(runtimeEdgeRecall(construct, [{ src: 1, line: 3, dst: 20 }])).toMatchObject({ n: 1, of: 1 });
+  });
+
+  test("a call that spans lines is found by an edge from the same node to the same callee within its own lines, and no further", () => {
+    const call = [{ caller: 1, line: 9, callees: [10], lines: [5, 9] as const }];
+    expect(runtimeEdgeRecall(call, [{ src: 1, line: 5, dst: 10 }])).toMatchObject({ n: 1, of: 1 });
+    expect(runtimeEdgeRecall(call, [{ src: 1, line: 7, dst: 10 }])).toMatchObject({ n: 1, of: 1 });
+    expect(runtimeEdgeRecall(call, [{ src: 1, line: 4, dst: 10 }])).toEqual({ n: 0, of: 1, unmapped: {}, otherLine: 1 });
+    expect(runtimeEdgeRecall(call, [{ src: 1, line: 10, dst: 10 }])).toMatchObject({ n: 0, of: 1, otherLine: 1 });
+    expect(runtimeEdgeRecall(call, [{ src: 2, line: 5, dst: 10 }])).toMatchObject({ n: 0, of: 1 });
+    expect(runtimeEdgeRecall(call, [{ src: 1, line: 5, dst: 11 }])).toMatchObject({ n: 0, of: 1 });
+  });
+
+  test("no calls is a share of nothing", () => {
+    expect(runtimeEdgeRecall([], [])).toEqual({ n: 0, of: 0, unmapped: {}, otherLine: 0 });
+  });
+});
+
+describe("the collector", () => {
+  if (pythonMissing !== null) {
+    console.warn(`skipped: the runtime collector: ${pythonMissing}`);
+    test.skip(`the runtime collector (skipped: ${pythonMissing})`, () => {});
+    return;
+  }
+
+  test("the plain test script is one test, passed, and the collector made no fault", () => {
+    expect(runtime.tests).toEqual({ passed: 1, failed: 0, errored: 0, skipped: 0 });
+    expect(runtime.faults).toBe(0);
+    expect(extras.faults).toBe(0);
+  });
+
+  test("the collector writes its version, and an answer of an older version is refused, naming the command that collects it again", () => {
+    expect(runtime.version).toBe(RUNTIME_VERSION);
+    const dir = mkdtempSync(path.join(tmpdir(), "tmb-runtime-dir-"));
+    const before = process.env.TMB_RUNTIME_DIR;
+    process.env.TMB_RUNTIME_DIR = dir;
+    try {
+      writeFileSync(path.join(dir, "shop-0123456.json"), JSON.stringify({ ...runtime, version: RUNTIME_VERSION - 1 }));
+      expect(readRuntime("shop", "0123456789")).toEqual({ error: expect.stringContaining(`collector version ${RUNTIME_VERSION - 1}, not ${RUNTIME_VERSION}; run \`bun tests/benchmark/python_runtime.ts shop\``) });
+      writeFileSync(path.join(dir, "shop-0123456.json"), JSON.stringify(runtime));
+      expect(readRuntime("shop", "0123456789")).toMatchObject({ version: RUNTIME_VERSION });
+    } finally {
+      if (before === undefined) delete process.env.TMB_RUNTIME_DIR;
+      else process.env.TMB_RUNTIME_DIR = before;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a call written as a call is explicit: a function, a method, and a decorated method", () => {
+    expect(between("checkout", "price")).toEqual([{ caller: [CART, 30, "checkout"], callee: [CART, 5, "price"], line: 35, kind: "explicit", via: "call", count: 5 }]);
+    // co_firstlineno of a decorated function is its first decorator's line, 17, not the `def`'s, 18.
+    expect(between("checkout", "Cart.count")).toEqual([{ caller: [CART, 30, "checkout"], callee: [CART, 17, "Cart.count"], line: 32, kind: "explicit", via: "call", count: 1 }]);
+    expect(between("<module>", "test_checkout")).toMatchObject([{ kind: "explicit", line: 9 }]);
+  });
+
+  test("a construction is explicit, to `__init__`, naming the class constructed", () => {
+    expect(between("Cart.__add__", "Cart.__init__")).toEqual([{ caller: [CART, 21, "Cart.__add__"], callee: [CART, 10, "Cart.__init__"], line: 22, kind: "explicit", via: "construct", count: 1, class: [CART, "Cart"] }]);
+  });
+
+  test("a property, an operator and a call from a builtin are implicit", () => {
+    expect(between("checkout", "Cart.total")).toMatchObject([{ kind: "implicit", via: "LOAD_ATTR", line: 31 }]);
+    expect(between("checkout", "Cart.__add__")).toMatchObject([{ kind: "implicit", via: "BINARY_OP", line: 36 }]);
+    // `sum(map(price, ...))`: map calls price, though the caller's instruction is a call, of sum.
+    expect(between("Cart.total", "price")).toMatchObject([{ kind: "implicit", via: "a call of another callable", line: 15, count: 2 }]);
+  });
+
+  test("a generator resumed five times is called once, where it is made, and never again", () => {
+    expect(runtime.edges.filter((e) => e.callee[2] === "numbers")).toEqual([{ caller: [CART, 30, "checkout"], callee: [CART, 25, "numbers"], line: 34, kind: "explicit", via: "call", count: 1 }]);
+  });
+
+  test("a with statement's own exit call is implicit, via with, while an `__exit__` call written in the source stays explicit", () => {
+    expect(between("guarded", "Guard.__exit__", extras)).toEqual([
+      { caller: [MONEY, 53, "guarded"], callee: [MONEY, 22, "Guard.__exit__"], line: 54, kind: "implicit", via: "with", count: 1 },
+      { caller: [MONEY, 53, "guarded"], callee: [MONEY, 22, "Guard.__exit__"], line: 56, kind: "explicit", via: "call", count: 1 },
+    ]);
+    // `__enter__` is implicit too: BEFORE_WITH under Python 3.12, a call after LOAD_SPECIAL under 3.14.
+    expect(between("guarded", "Guard.__enter__", extras)).toMatchObject([{ kind: "implicit", line: 54 }]);
+  });
+
+  test("a constructed class is named by the file its own functions are in, though its package rewrote its `__module__`", () => {
+    expect(between("guarded", "Money.__init__", extras)).toEqual([{ caller: [MONEY, 53, "guarded"], callee: [MONEY, 2, "Money.__init__"], line: 57, kind: "explicit", via: "construct", count: 1, class: [MONEY, "Money"] }]);
+  });
+
+  test("a method call that spans lines is at its attribute's line, with the call's own first and last lines", () => {
+    expect(between("Rows.top", "Rows.first", extras)).toEqual([{ caller: [MONEY, 33, "Rows.top"], callee: [MONEY, 30, "Rows.first"], line: 36, kind: "explicit", via: "call", count: 1, lines: [35, 36] }]);
+    // `(\n query(...)\n).first()`: the call starts at the opening parenthesis.
+    expect(between("lookup", "Rows.first", extras)).toMatchObject([{ line: 49, lines: [45, 49] }]);
+    expect(between("lookup", "query", extras)).toMatchObject([{ line: 46, lines: [46, 48] }]);
+    // A call on one line has no `lines`.
+    expect(between("lookup", "Rows.top", extras)).toEqual([{ caller: [MONEY, 44, "lookup"], callee: [MONEY, 33, "Rows.top"], line: 50, kind: "explicit", via: "call", count: 1 }]);
+  });
+
+  test("a call outside the repo, such as `len` or `list`, is no edge", () => {
+    for (const e of runtime.edges) for (const end of [e.caller, e.callee]) expect([CART, SCRIPT]).toContain(end[0]);
+  });
+});
+
+describe("runtime edges mapped to the graph", () => {
+  if (pythonMissing !== null) {
+    test.skip(`runtime edges mapped to the graph (skipped: ${pythonMissing})`, () => {});
+    return;
+  }
+
+  test("a decorated function maps to its node, which starts at its decorator as co_firstlineno does", async () => {
+    const got = await withGraph(repo, sha, {}, (db) => {
+      const nodes = runtimeNodes(db);
+      return { count: runtimeEndNode([CART, 17, "Cart.count"], "callee", nodes), byDef: runtimeEndNode([CART, 18, "Cart.count"], "callee", nodes), logged: runtimeEndNode([CART, 1, "logged"], "callee", nodes) };
+    });
+    expect(got.count).toMatchObject({ path: CART, name: "count", start: 17 });
+    expect(got.byDef).toEqual({ unmapped: RUNTIME_UNMAPPED.none });
+    expect(got.logged).toMatchObject({ name: "logged", start: 1 });
+  });
+
+  test("a module's top level and a class body are callers, mapped to the file and the type; a module is no callee", async () => {
+    const got = await withGraph(repo, sha, {}, (db) => {
+      const nodes = runtimeNodes(db);
+      return {
+        module: runtimeEndNode([SCRIPT, 1, "<module>"], "caller", nodes),
+        body: runtimeEndNode([CART, 9, "Cart"], "caller", nodes),
+        calleeModule: runtimeEndNode([SCRIPT, 1, "<module>"], "callee", nodes),
+        genexpr: runtimeEndNode([CART, 15, "Cart.total.<locals>.<genexpr>"], "callee", nodes),
+        other: runtimeEndNode(["elsewhere.py", 1, "f"], "callee", nodes),
+      };
+    });
+    expect(got.module).toMatchObject({ path: SCRIPT, kind: "file" });
+    expect(got.body).toMatchObject({ path: CART, kind: "type", name: "Cart" });
+    expect(got.calleeModule).toEqual({ unmapped: RUNTIME_UNMAPPED.module });
+    expect(got.genexpr).toEqual({ unmapped: RUNTIME_UNMAPPED.anonymous });
+    expect(got.other).toEqual({ unmapped: RUNTIME_UNMAPPED.file });
+  });
+
+  test("every explicit edge of the fixture maps, and the graph's recall against them is counted", async () => {
+    const got = await withGraph(repo, sha, {}, (db) => ({ calls: runtimeCalls(runtime.edges, runtimeNodes(db)), score: scoreRuntime(db, runtime) }));
+    const explicit = runtime.edges.filter((e) => e.kind === "explicit");
+    expect(got.calls).toHaveLength(explicit.length);
+    expect(got.calls.filter((c) => "unmapped" in c)).toEqual([]);
+    expect(got.score.recall.of).toBe(explicit.length);
+    // Of the 8, name-based resolution misses two: `cart.count()` on a parameter whose type is not
+    // written, and `@logged`, which runs as a call but which the graph counts as a use (CODE_GRAPH.md,
+    // "What a call is"). Both constructions are found by the graph's edge to the class.
+    expect(got.score.recall).toEqual({ n: 6, of: 8, unmapped: {}, otherLine: 0 });
+    expect(got.score.detail[0]).toContain(`${explicit.length} explicit edges, ${runtime.edges.length - explicit.length} implicit (not scored)`);
+  });
+
+  test("a call in a module-level assignment, which the graph owns by the variable, is owned by the file around it", async () => {
+    const got = await withGraph(repo, sha, {}, (db) => {
+      const nodes = runtimeNodes(db);
+      const file = nodes.get(MONEY)!.find((n) => n.kind === "file")!;
+      const box = nodes.get(MONEY)!.find((n) => n.kind === "type" && n.qualified === "Box")!;
+      return { file: file.id, links: graphLinks(db, nodes).filter((g) => g.dst === box.id) };
+    });
+    // `BIG: Box = Box(3)` at line 11, and `SMALL: Box = Box(1)` in the class body of Shelf at 15.
+    expect(got.links.find((g) => g.line === 11)).toMatchObject({ src: got.file });
+    expect(got.links.find((g) => g.line === 15)?.src).not.toBe(got.file);
+  });
+
+  test("a construction whose class names a file that holds no type of its name maps to the one type of that name in the repo; several are no match", () => {
+    const node = (id: number, path: string, kind: string, qualified: string, start: number): RuntimeNode => ({ id, path, kind, name: qualified.slice(qualified.lastIndexOf(".") + 1), qualified, start, end: start + 2, unnamed: false });
+    const nodes = new Map([
+      ["pkg/__init__.py", [node(1, "pkg/__init__.py", "file", "pkg/__init__.py", 1)]],
+      ["pkg/money.py", [node(2, "pkg/money.py", "file", "pkg/money.py", 1), node(3, "pkg/money.py", "type", "Money", 1), node(4, "pkg/money.py", "method", "Money.__init__", 2), node(5, "pkg/money.py", "function", "pay", 10)]],
+    ]);
+    const edge: RuntimeEdge = { caller: ["pkg/money.py", 10, "pay"], callee: ["pkg/money.py", 2, "Money.__init__"], line: 11, kind: "explicit", via: "construct", count: 1, class: ["pkg/__init__.py", "Money"] };
+    expect(runtimeCalls([edge], nodes)).toEqual([{ caller: 5, line: 11, callees: [4, 3] }]);
+    expect(runtimeCalls([{ ...edge, class: [null, "Money"] }], nodes)).toEqual([{ caller: 5, line: 11, callees: [4, 3] }]);
+    nodes.set("pkg/other.py", [node(6, "pkg/other.py", "file", "pkg/other.py", 1), node(7, "pkg/other.py", "type", "Money", 1)]);
+    expect(runtimeCalls([edge], nodes)).toEqual([{ caller: 5, line: 11, callees: [4] }]);
+  });
+
+  test("of the second script's calls, a module-level assignment, a construction of a class whose `__module__` was rewritten and a method call that spans lines are recalled", async () => {
+    const got = await withGraph(repo, sha, {}, (db) => scoreRuntime(db, extras));
+    // Of the 13, name-based resolution misses three, calls on a value whose type is not written:
+    // `(query(...)).first()`, `Rows([top]).top()` and `guard.__exit__(...)`.
+    expect(got.recall).toEqual({ n: 10, of: 13, unmapped: {}, otherLine: 0 });
+    // The exit is implicit, via with, under any Python; `__enter__` is too under 3.14 alone.
+    expect(got.detail.filter((line) => line.startsWith("runtime implicit edges, by with: "))).toHaveLength(1);
+  });
+});

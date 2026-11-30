@@ -117,3 +117,43 @@ export const MODEL_OFFERS: readonly ModelOffer[] = [
 
 /** The roles onboarding offers the pairs for. */
 export const MODEL_OFFER_ROLES: readonly string[] = ["worker", "reviewer"];
+
+/**
+ * `claude plugin eval` as skill_eval runs it (trustmybot/tmb#614): two throwaway plugins of one
+ * name, with the skill and without it, each declaring tmb's server, since the eval ignores the
+ * project's .mcp.json. Their runs live in tmb's state under the project, never in the skill folder.
+ */
+export const SKILL_EVAL = {
+  /** The throwaway plugins' one name, so a tool is named the same in both arms. */
+  pluginName: "tmbeval",
+  /** Where the runs live, one folder each, from the project's root. */
+  runsDir: path.join(PROJECT_DIR_NAME, "skill-evals"),
+  /** The arms, as folder and file names in a run's folder. */
+  withSkill: "with-skill",
+  withoutSkill: "without-skill",
+  /** A run's own record: when it started and what it ran. */
+  runFile: "run.json",
+  /** The plugins' folder in a run's folder, one plugin per arm. */
+  pluginsDir: "plugins",
+  pluginManifest: path.join(".claude-plugin", "plugin.json"),
+  pluginSkillsDir: "skills",
+  evalsDir: "evals",
+  /** The eval's own folders under evals/ that hold no case. */
+  notCases: ["results", "mocks", "node_modules", "files"],
+  casePrompt: "prompt.md",
+  caseFile: "case.yaml",
+  caseVersion: "1.1",
+  /** The scaffold tmb writes into every copied case. */
+  scaffoldScript: "tmb-scaffold.sh",
+  /** The prefix a case names tmb's tools by, as a session in the project sees them. */
+  projectToolPrefix: `mcp__${SERVER_KEY}__`,
+  /** The HTML report's name in an arm's output folder. */
+  reportFile: "report.html",
+  subcommand: ["plugin", "eval"],
+  fixedFlags: ["--ablation", "none", "--mocks", "off", "--scaffold", "--no-publish", "--trust-plugin"],
+} as const;
+
+/** A tool of the server `server` as Claude Code names it when the plugin `plugin` declares the server. */
+export function pluginToolName(plugin: string, server: string, tool: string): string {
+  return `mcp__plugin_${plugin}_${server}__${tool}`;
+}

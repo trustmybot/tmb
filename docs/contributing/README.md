@@ -45,6 +45,15 @@ flowchart LR
 - **Example 2.** `main` holds releases only.
 - **Edge case.** A release is a tag, not a branch. Release tags start with `v` ([RELEASE.md](RELEASE.md)).
 
+## Code structure
+
+**The folder tree explains the system: one folder per job, one door into each, and imports that point one way.**
+
+- **Example 1.** A folder is named for what it does, such as `src/cli/commands/`, and holds an `index.ts`, its door. Code outside the folder imports only that door, the way Python imports a package's `__init__.py`.
+- **Example 2.** Imports point one way, with no cycles. `.dependency-cruiser.json` holds the rules, and CI fails a pull request that breaks one.
+- **Example 3.** A file over 300 lines is split by job, each part in its own file in the same folder. Review holds this; no check does yet.
+- **Edge case.** A class only where state and behaviour belong together, or where one contract has several implementations. Everything else is a function.
+
 ## Commits and pull requests
 
 **Commit subjects follow Conventional Commits with a type emoji in front, and pull requests are squash-merged.**

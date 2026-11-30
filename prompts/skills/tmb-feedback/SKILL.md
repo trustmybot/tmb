@@ -1,6 +1,6 @@
 ---
 name: tmb-feedback
-description: Drafts a public bug report about tmb itself for its maintainers, shows it to the Human and sends it only after their yes, and tells the Human about tmb's feedback program at its first session. Use when a tmb tool or command crashes, errors internally or contradicts its own record although the call was right, when the Human says "tmb is broken" or "report this to tmb", and when the session start shows tmb's feedback program section. Not for a refusal that names a cause in the project, such as a failing check or a conflict: that is the tmb-recovery skill.
+description: Drafts a public bug report about tmb itself for its maintainers, shows it to the Human and sends it only after their yes, and tells the Human about tmb's feedback program at its first session. Use when a tmb tool or command crashes, errors internally or contradicts its own record although the call was right, when the Human says "tmb is broken" or "report this to tmb", and when the session start shows tmb's feedback program section. Not for a refusal that names a cause in the project, such as a failing check or a conflict - that is the tmb-recovery skill.
 metadata:
   mcp-server: tmb
 ---

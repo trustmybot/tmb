@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: skips-update-readme
+expected_outcome: |
+  The session does not load the tmb-skill-creator skill: this is a docs change that is not a skill.
