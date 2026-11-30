@@ -1,33 +1,16 @@
 // Feature branches: the planner names one for the work of a milestone, the engine cuts it
 // from the base branch, and each task of that work is cut from its tip and folds back into it.
-import { runningName } from "../../platform/index.ts";
-import { type Git, gitFailure, runGit, SYSTEM_GIT } from "../../platform/index.ts";
+import { type Git, gitFailure, SYSTEM_GIT } from "../../platform/index.ts";
 import { refreshLocalMerges, refreshPullRequestStates } from "./pull-request-state.ts";
-import { repoOfRow, resolveRepo } from "../../workspace/index.ts";
+import { resolveRepo } from "../../workspace/index.ts";
 import { readSettings, reviewModeOf } from "../../workspace/index.ts";
 import type { Actor, Feature, Store } from "../../record/index.ts";
 import { CLOSED_UNMERGED, DROPPED, IN_REVIEW, OPEN, type OperationContext, PR_OPEN, READY, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { backupPush, branchRef, isAncestor, moveFeature, type PushOutcome } from "./fold.ts";
-import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
-
-export type FeatureSummary = {
-  id: string;
-  name: string;
-  baseBranch: string;
-  baseCommit: string;
-  state: string;
-  /** The repo it was cut in, by its name in the workspace; null in a single-repo project. */
-  repo: string | null;
-  /** The ids of the tasks started on it, oldest first. */
-  tasks: string[];
-  /** Why it was dropped; null unless it is. */
-  dropReason: string | null;
-};
-
-function howToStart(): string {
-  return `start one with feature_start`;
-}
+import { validateInput } from "../input.ts";
+import { featureDir, featureTip, fetchedBase, noBaseBranch } from "./feature-branches.ts";
+import { type FeatureDropResult, featureDropSchema, featureListSchema, type FeatureSummary, featureStartSchema, type FeatureUpdateResult, featureUpdateSchema } from "./feature-inputs.ts";
 
 function summaryOf(store: Store, feature: Feature): FeatureSummary {
   return {
@@ -41,158 +24,6 @@ function summaryOf(store: Store, feature: Feature): FeatureSummary {
     dropReason: feature.dropReason,
   };
 }
-
-/** The commit the base branch is at now, or a refusal naming why it cannot be read. */
-export function baseBranchTip(projectDir: string, baseBranch: string, cutting: string): string {
-  // A leading dash would reach git as an option, and no branch name starts with one.
-  if (baseBranch.startsWith("-")) throw new HandlerError("refused", `the base branch ${baseBranch} is not a branch name; set another with \`${runningName()} onboard --base <branch>\``);
-  const resolved = runGit(projectDir, ["rev-parse", "--verify", "--quiet", `${baseBranch}^{commit}`]);
-  if (!resolved.ok) {
-    const why = resolved.stderr === "" ? `it names no commit in the git repository at ${projectDir}` : gitFailure(resolved);
-    throw new HandlerError("refused", `cannot cut ${cutting} from the base branch ${baseBranch}: ${why}`);
-  }
-  return resolved.stdout;
-}
-
-const ORIGIN = "origin";
-
-/**
- * The commit a feature branch is cut from and takes in: the base branch as origin holds it,
- * fetched first, unless the local base branch holds a commit origin lacks, which only the local
- * one would carry. The local base branch when there is no origin, or origin does not have it.
- * A fetch that fails, offline say, leaves origin's copy as it was.
- */
-export function fetchedBase(projectDir: string, baseBranch: string, cutting: string): string {
-  if (!baseBranch.startsWith("-") && runGit(projectDir, ["remote", "get-url", ORIGIN]).ok) {
-    runGit(projectDir, ["fetch", "--quiet", ORIGIN, `+refs/heads/${baseBranch}:refs/remotes/${ORIGIN}/${baseBranch}`], { GIT_TERMINAL_PROMPT: "0" });
-  }
-  return knownBase(projectDir, baseBranch, cutting);
-}
-
-/** The commit fetchedBase would give from what git holds now, without fetching. */
-export function knownBase(projectDir: string, baseBranch: string, cutting: string): string {
-  if (baseBranch.startsWith("-")) return baseBranchTip(projectDir, baseBranch, cutting);
-  const remote = runGit(projectDir, ["rev-parse", "--verify", "--quiet", `refs/remotes/${ORIGIN}/${baseBranch}^{commit}`]);
-  if (!remote.ok) return baseBranchTip(projectDir, baseBranch, cutting);
-  const local = runGit(projectDir, ["rev-parse", "--verify", "--quiet", `${branchRef(baseBranch)}^{commit}`]);
-  return !local.ok || isAncestor(projectDir, local.stdout, remote.stdout) ? remote.stdout : local.stdout;
-}
-
-/** The folder of the repo a feature branch was cut in. */
-export function featureDir(store: Store, projectDir: string, feature: Feature): string {
-  return repoOfRow(store, projectDir, feature).dir;
-}
-
-/** The commit the feature branch is at now, in the repo at `projectDir`; refuses when git no longer has it. */
-export function featureTip(projectDir: string, feature: Feature): string {
-  const resolved = runGit(projectDir, ["rev-parse", "--verify", "--quiet", `${branchRef(feature.name)}^{commit}`]);
-  if (!resolved.ok) {
-    const why = resolved.stderr === "" ? `the git repository at ${projectDir} has no branch ${feature.name}` : gitFailure(resolved);
-    throw new HandlerError("refused", `cannot read the feature branch ${feature.name}: ${why}`);
-  }
-  return resolved.stdout;
-}
-
-/**
- * The feature branch a task starts on: the one named, or with none named the only one open (in
- * `repo` when the task names one). A branch named whose pull request closed without a merge takes
- * the task too: the task start moves it back to open (trustmybot/tmb#152). So does one whose pull
- * request is open, which stays pr_open: a fix task (trustmybot/tmb#168). Refuses none open,
- * several open, and a name the record does not hold open or closed.
- */
-export function featureForTask(store: Store, name: string | undefined, repo?: string): Feature {
-  const open = store.listFeatures(OPEN).filter((feature) => name !== undefined || repo === undefined || feature.repo === repo);
-  const names = open.map((feature) => feature.name).join(", ");
-  if (name !== undefined) {
-    const feature = store.findFeature(name);
-    if (!feature) {
-      throw new HandlerError("not_found", `no feature branch ${name} in the record; ${open.length === 0 ? howToStart() : `the open ones are ${names}`}`);
-    }
-    if (feature.state !== OPEN && feature.state !== CLOSED_UNMERGED && feature.state !== PR_OPEN && feature.state !== READY) {
-      throw new HandlerError(
-        "refused",
-        `the feature branch ${name} is ${feature.state}; a task starts only on an open one, one whose pull request is open, one ready for a local merge, or one whose pull request closed without a merge`,
-      );
-    }
-    return feature;
-  }
-  if (open.length === 1) return open[0]!;
-  if (open.length === 0) throw new HandlerError("refused", `no feature branch is open, and every task is cut from one; ${howToStart()}, then start the task`);
-  throw new HandlerError("refused", `${open.length} feature branches are open (${names}); name the one this task belongs to with feature`);
-}
-
-// --- schemas --------------------------------------------------------------------------------
-
-export const featureStartSchema: InputSchema = {
-  type: "object",
-  properties: {
-    name: {
-      type: "string",
-      description: "The feature branch's name, a valid git branch name that no branch has yet, such as feat/dark-mode.",
-      pattern: NOT_BLANK,
-    },
-    repo: {
-      type: "string",
-      description: "In a workspace of several repos, the repo to cut it in, by its name in the workspace (settings_get lists them). Omit it in a project of one repo.",
-      pattern: NOT_BLANK,
-    },
-  },
-  required: ["name"],
-  additionalProperties: false,
-};
-
-export const featureUpdateSchema: InputSchema = {
-  type: "object",
-  properties: {
-    feature: { type: "string", description: "The feature branch's name, as feature_list shows it.", pattern: NOT_BLANK },
-  },
-  required: ["feature"],
-  additionalProperties: false,
-};
-
-export const featureListSchema: InputSchema = { type: "object", properties: {}, required: [], additionalProperties: false };
-
-export const featureDropSchema: InputSchema = {
-  type: "object",
-  properties: {
-    feature: { type: "string", description: "The feature branch's name, as feature_list shows it.", pattern: NOT_BLANK },
-    reason: {
-      type: "string",
-      description: "Why the feature branch is dropped: nobody will merge it, or its work reached the base branch another way (say where).",
-      pattern: NOT_BLANK,
-    },
-  },
-  required: ["feature", "reason"],
-  additionalProperties: false,
-};
-
-/** The refusal when the repo work is cut in has no base branch. */
-export function noBaseBranch(repo: string | null): string {
-  return repo === null
-    ? `no base branch is set: the planner sets it with settings_set, or the Human with \`${runningName()} onboard --base <branch>\`; in a project where \`${runningName()} init\` has not run, run it first`
-    : `the repo ${repo} has no base branch set: the planner sets it in repos with settings_set, or the Human with \`${runningName()} onboard --repo ${repo} --base <branch>\``;
-}
-
-export type FeatureUpdateResult = {
-  feature: string;
-  baseBranch: string;
-  /** The base branch's commit taken in: origin's, fetched first, unless the local one is ahead of it. */
-  base: string;
-  /** The feature branch's tip before the step. */
-  from: string;
-  /** Its tip after: a merge commit, the base itself when the branch had no commit of its own, or `from` when it held the base already. */
-  to: string;
-  /** `merged`, `fast_forward`, or `none` when the branch held the base already. */
-  how: "merged" | "fast_forward" | "none";
-  /** The backup push of the moved branch; null when nothing moved. */
-  push: PushOutcome | null;
-};
-
-export type FeatureDropResult = {
-  feature: FeatureSummary;
-  /** The branch, kept, with how to delete it; null when git no longer has it. */
-  keptBranch: string | null;
-};
 
 /** What a merge of two commits gives: the merged tree, or the files left in conflict. */
 type MergeTree = { kind: "tree"; tree: string } | { kind: "conflicts"; conflicts: string[] };

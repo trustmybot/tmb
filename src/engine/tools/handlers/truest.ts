@@ -14,11 +14,13 @@ import type { Actor, Store, Task } from "../../record/index.ts";
 import { CLOSED, endReadyLine, IN_REVIEW, localMergeCommand, OPEN, type OperationContext, READY, TRUEST } from "./common.ts";
 import { openRunsOf } from "../../team/index.ts";
 import { HandlerError } from "../errors.ts";
-import { noBaseBranch } from "./features.ts";
-import { hasOrigin, isAncestor, pushFeature, rebaseOnto, removeTaskCheckout, undoRebase } from "./fold.ts";
+import { noBaseBranch } from "./feature-branches.ts";
+import { hasOrigin, isAncestor, pushFeature, rebaseOnto, undoRebase } from "./fold.ts";
+import { removeTaskCheckout } from "./fold-checkout-cleanup.ts";
 import { validateInput } from "../input.ts";
 import { markRequiredOn, markReviewed, trySendPendingMarks, waivedLine } from "./marks.ts";
-import { type Finding, GH_PULL_REQUESTS, type PullRequests, summaryOf } from "./reviews.ts";
+import { type Finding, summaryOf } from "./review-inputs.ts";
+import { GH_PULL_REQUESTS, type PullRequests } from "./review-pull-requests.ts";
 import {
   type CheckRunOutcome,
   checkCommit,

@@ -8,7 +8,7 @@ import { type Actor, ActorError, SCHEMA_VERSION, SNIPPET_MAX, type Store, ValueE
 import { assertActor } from "../../../src/engine/record/actor.ts";
 import { PROJECTION_TABLES, SCHEMA_STEPS, runStep } from "../../../src/engine/record/schema.ts";
 import { tiedProgram } from "../../../src/engine/record/program-tie.ts";
-import { reviewModeChosenVia } from "../../../src/engine/workspace/settings.ts";
+import { reviewModeChosenVia } from "../../../src/engine/workspace/review-mode-choice.ts";
 import { upgradeAdvice } from "../../../src/engine/platform/program.ts";
 import { SRC } from "../../lib/paths.ts";
 

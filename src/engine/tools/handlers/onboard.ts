@@ -1,10 +1,22 @@
 // Onboard's questionnaire through the record's tools: the planner reads it whole, laid out for
 // its host's question UI, shows it to the Human, and passes every answer back in one call.
 // `tmb onboard` walks the same questionnaire on a terminal.
-import { ONBOARD, checkOnboardAnswer, onboardAnswers, onboardQuestionnaire, onboardQuestionOf, type OnboardRecommended, onboardRecommended, sessionQuestions } from "../../session/onboard-questions.ts";
 import type { Action } from "../../gates/index.ts";
 import { runningName } from "../../platform/index.ts";
-import { AnswerError, type Answers, type Question, type Questionnaire } from "../../session/index.ts";
+import {
+  AnswerError,
+  type Answers,
+  checkOnboardAnswer,
+  ONBOARD,
+  onboardAnswers,
+  onboardQuestionnaire,
+  onboardQuestionOf,
+  type OnboardRecommended,
+  onboardRecommended,
+  type Question,
+  type Questionnaire,
+  sessionQuestions,
+} from "../../session/index.ts";
 import { mergedRoleModels, sameRoleModel } from "../../team/index.ts";
 import { chooseReviewMode, readSettings, type RoleModels, SettingError, writeSetting } from "../../workspace/index.ts";
 import type { Actor, Store } from "../../record/index.ts";

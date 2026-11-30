@@ -2,7 +2,7 @@
 // rebase made, and which of the task's commits a pass or a waiver covers.
 import type { Actor, Review, Store, Task } from "../../record/index.ts";
 import { OPEN, TRUEST } from "./common.ts";
-import { type ReviewSummary, summaryOf } from "./reviews.ts";
+import { type ReviewSummary, summaryOf } from "./review-inputs.ts";
 
 /** A Human waiver of one task's review at a commit; `carriedFrom` names the waiver a rebase carried to it. */
 /** A waiver of a truest task's review; `by` is who waived it: the Human, the planner on the Human's ask, or tmb carrying one over a rebase. */

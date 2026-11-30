@@ -3,8 +3,8 @@
 // notice is the end of `tmb init` on a terminal, else the planner at the first session; the
 // question is always the planner's, as init asks nothing (trustmybot/tmb#162). In a run where
 // no one can answer, nothing is said and nothing is marked.
-import type { FeedbackEnv } from "./index.ts";
-import { channelFor, statusOf } from "./index.ts";
+import type { FeedbackEnv } from "./environment.ts";
+import { channelFor, statusOf } from "./environment.ts";
 import { firstRunPending, markFirstRun } from "./setting.ts";
 
 /** What a report holds and what it never holds, in a few lines for the person. */

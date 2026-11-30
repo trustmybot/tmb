@@ -3,7 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { runGit } from "../../platform/index.ts";
 import type { Task } from "../../record/index.ts";
-import { baseBranchTip } from "./features.ts";
+import { baseBranchTip } from "./feature-branches.ts";
 import { isAncestor } from "./fold.ts";
 
 export const ORIGIN = "origin";

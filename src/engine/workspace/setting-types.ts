@@ -1,0 +1,78 @@
+// The settings' names and the type of each one's value, with the choices a value may take and
+// the defaults a setting left unset reads as.
+import type { ResolutionStrategy } from "../graph/index.ts";
+import type { Role } from "../record/index.ts";
+
+export const SETTING_NAMES = ["host", "host_roles", "base_branch", "review_mode", "checks", "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models"] as const;
+export type SettingName = (typeof SETTING_NAMES)[number];
+
+/**
+ * How much of the remote's issues the syncer brings into the record: the open ones, all of them, or
+ * none. Unset is open, the cheap choice for a big repo. Records written when the setting was on or
+ * off read on as all, which is what on did.
+ */
+export const ISSUE_SYNC_MODES = ["open", "all", "off"] as const;
+export type IssueSync = (typeof ISSUE_SYNC_MODES)[number];
+export const DEFAULT_ISSUE_SYNC: IssueSync = "open";
+/** One line on what each choice copies and costs, as the questions show it. */
+export const ISSUE_SYNC_COSTS: Record<IssueSync, string> = {
+  open: "only the issues open on the remote, and those that close later; fast, and a small record",
+  all: "open and closed issues; a big repo with thousands of closed issues takes longer and makes a bigger record",
+  off: "no issues from the remote; the record holds only local ones",
+};
+
+export const REVIEW_MODES = ["agile", "truest"] as const;
+export type ReviewMode = (typeof REVIEW_MODES)[number];
+/** The review modes built so far; the others are refused until their level. */
+export const AVAILABLE_REVIEW_MODES: readonly ReviewMode[] = ["agile", "truest"];
+
+/** The roles a host's main agent can take: it plans, or it only reviews. A worker is always a subagent. */
+export const HOST_ROLES = ["planner", "reviewer"] as const satisfies readonly Role[];
+export type HostRole = (typeof HOST_ROLES)[number];
+/** The role each host set up in the project takes, by host id. */
+export type HostRoles = Record<string, HostRole>;
+/** A host with no role in the record is the planner, as every host was before roles per host. */
+export const DEFAULT_HOST_ROLE: HostRole = "planner";
+
+/**
+ * One folder's policy in a workspace: for a repo, the branch its pull requests merge into and the
+ * checks its tasks run, or exempt, when tmb wires nothing in it; git false for a folder that is no
+ * repo, recorded and left alone (trustmybot/tmb#163). A repo may name its own review mode, the
+ * Human's choice; one that names none uses the workspace's (trustmybot/tmb#216). Its shared folders
+ * are linked from its main folder into every task worktree (trustmybot/tmb#286).
+ */
+export type RepoPolicy = { base_branch?: string; checks?: string[]; shared_folders?: string[]; review_mode?: ReviewMode; graph_resolution?: ResolutionStrategy; exempt?: boolean; git?: false };
+/** Each folder of a workspace by its path from the workspace folder, with forward slashes. */
+export type RepoPolicies = Record<string, RepoPolicy>;
+
+/**
+ * The model, and the effort when one is named, a role's subagents run on. The names are the host's,
+ * stored as given and never checked against a list: the host's adapter offers them, and a name the
+ * Human types is kept as typed.
+ */
+export type RoleModel = { model: string; effort?: string };
+/**
+ * Each subagent role's own model by the role's name, the session word for the session's model and
+ * effort; a role left out runs on its header's pair, or on the session's when its header names none.
+ */
+export type RoleModels = Record<string, RoleModel>;
+
+export type SettingValues = {
+  host: string;
+  host_roles: HostRoles;
+  base_branch: string;
+  review_mode: ReviewMode;
+  checks: string[];
+  shared_folders: string[];
+  graph_resolution: ResolutionStrategy;
+  repos: RepoPolicies;
+  issue_sync: IssueSync;
+  role_models: RoleModels;
+};
+/** Each setting's current value, null while it has never been set. */
+export type Settings = { [N in SettingName]: SettingValues[N] | null };
+
+/** The ways the Human chooses the review mode: at the end of `tmb init`, with `tmb onboard`, or by answering the planner. */
+// "init" is kept for records written before init stopped asking (trustmybot/tmb#162).
+export const REVIEW_MODE_CHOOSERS = ["init", "onboard", "planner"] as const;
+export type ReviewModeChooser = (typeof REVIEW_MODE_CHOOSERS)[number];

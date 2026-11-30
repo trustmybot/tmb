@@ -1,0 +1,99 @@
+// Reading feature branches and the base branch in git: the base a branch is cut from, a branch's
+// folder and tip, and the feature branch a task starts on.
+import { runningName } from "../../platform/index.ts";
+import { gitFailure, runGit } from "../../platform/index.ts";
+import { repoOfRow } from "../../workspace/index.ts";
+import type { Feature, Store } from "../../record/index.ts";
+import { CLOSED_UNMERGED, OPEN, PR_OPEN, READY } from "./common.ts";
+import { HandlerError } from "../errors.ts";
+import { branchRef, isAncestor } from "./fold.ts";
+
+function howToStart(): string {
+  return `start one with feature_start`;
+}
+
+/** The commit the base branch is at now, or a refusal naming why it cannot be read. */
+export function baseBranchTip(projectDir: string, baseBranch: string, cutting: string): string {
+  // A leading dash would reach git as an option, and no branch name starts with one.
+  if (baseBranch.startsWith("-")) throw new HandlerError("refused", `the base branch ${baseBranch} is not a branch name; set another with \`${runningName()} onboard --base <branch>\``);
+  const resolved = runGit(projectDir, ["rev-parse", "--verify", "--quiet", `${baseBranch}^{commit}`]);
+  if (!resolved.ok) {
+    const why = resolved.stderr === "" ? `it names no commit in the git repository at ${projectDir}` : gitFailure(resolved);
+    throw new HandlerError("refused", `cannot cut ${cutting} from the base branch ${baseBranch}: ${why}`);
+  }
+  return resolved.stdout;
+}
+
+const ORIGIN = "origin";
+
+/**
+ * The commit a feature branch is cut from and takes in: the base branch as origin holds it,
+ * fetched first, unless the local base branch holds a commit origin lacks, which only the local
+ * one would carry. The local base branch when there is no origin, or origin does not have it.
+ * A fetch that fails, offline say, leaves origin's copy as it was.
+ */
+export function fetchedBase(projectDir: string, baseBranch: string, cutting: string): string {
+  if (!baseBranch.startsWith("-") && runGit(projectDir, ["remote", "get-url", ORIGIN]).ok) {
+    runGit(projectDir, ["fetch", "--quiet", ORIGIN, `+refs/heads/${baseBranch}:refs/remotes/${ORIGIN}/${baseBranch}`], { GIT_TERMINAL_PROMPT: "0" });
+  }
+  return knownBase(projectDir, baseBranch, cutting);
+}
+
+/** The commit fetchedBase would give from what git holds now, without fetching. */
+export function knownBase(projectDir: string, baseBranch: string, cutting: string): string {
+  if (baseBranch.startsWith("-")) return baseBranchTip(projectDir, baseBranch, cutting);
+  const remote = runGit(projectDir, ["rev-parse", "--verify", "--quiet", `refs/remotes/${ORIGIN}/${baseBranch}^{commit}`]);
+  if (!remote.ok) return baseBranchTip(projectDir, baseBranch, cutting);
+  const local = runGit(projectDir, ["rev-parse", "--verify", "--quiet", `${branchRef(baseBranch)}^{commit}`]);
+  return !local.ok || isAncestor(projectDir, local.stdout, remote.stdout) ? remote.stdout : local.stdout;
+}
+
+/** The folder of the repo a feature branch was cut in. */
+export function featureDir(store: Store, projectDir: string, feature: Feature): string {
+  return repoOfRow(store, projectDir, feature).dir;
+}
+
+/** The commit the feature branch is at now, in the repo at `projectDir`; refuses when git no longer has it. */
+export function featureTip(projectDir: string, feature: Feature): string {
+  const resolved = runGit(projectDir, ["rev-parse", "--verify", "--quiet", `${branchRef(feature.name)}^{commit}`]);
+  if (!resolved.ok) {
+    const why = resolved.stderr === "" ? `the git repository at ${projectDir} has no branch ${feature.name}` : gitFailure(resolved);
+    throw new HandlerError("refused", `cannot read the feature branch ${feature.name}: ${why}`);
+  }
+  return resolved.stdout;
+}
+
+/**
+ * The feature branch a task starts on: the one named, or with none named the only one open (in
+ * `repo` when the task names one). A branch named whose pull request closed without a merge takes
+ * the task too: the task start moves it back to open (trustmybot/tmb#152). So does one whose pull
+ * request is open, which stays pr_open: a fix task (trustmybot/tmb#168). Refuses none open,
+ * several open, and a name the record does not hold open or closed.
+ */
+export function featureForTask(store: Store, name: string | undefined, repo?: string): Feature {
+  const open = store.listFeatures(OPEN).filter((feature) => name !== undefined || repo === undefined || feature.repo === repo);
+  const names = open.map((feature) => feature.name).join(", ");
+  if (name !== undefined) {
+    const feature = store.findFeature(name);
+    if (!feature) {
+      throw new HandlerError("not_found", `no feature branch ${name} in the record; ${open.length === 0 ? howToStart() : `the open ones are ${names}`}`);
+    }
+    if (feature.state !== OPEN && feature.state !== CLOSED_UNMERGED && feature.state !== PR_OPEN && feature.state !== READY) {
+      throw new HandlerError(
+        "refused",
+        `the feature branch ${name} is ${feature.state}; a task starts only on an open one, one whose pull request is open, one ready for a local merge, or one whose pull request closed without a merge`,
+      );
+    }
+    return feature;
+  }
+  if (open.length === 1) return open[0]!;
+  if (open.length === 0) throw new HandlerError("refused", `no feature branch is open, and every task is cut from one; ${howToStart()}, then start the task`);
+  throw new HandlerError("refused", `${open.length} feature branches are open (${names}); name the one this task belongs to with feature`);
+}
+
+/** The refusal when the repo work is cut in has no base branch. */
+export function noBaseBranch(repo: string | null): string {
+  return repo === null
+    ? `no base branch is set: the planner sets it with settings_set, or the Human with \`${runningName()} onboard --base <branch>\`; in a project where \`${runningName()} init\` has not run, run it first`
+    : `the repo ${repo} has no base branch set: the planner sets it in repos with settings_set, or the Human with \`${runningName()} onboard --repo ${repo} --base <branch>\``;
+}

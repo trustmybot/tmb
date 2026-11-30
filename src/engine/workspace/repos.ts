@@ -6,7 +6,8 @@ import { runningName } from "../platform/index.ts";
 import { readdirSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { HandlerError, runGit } from "../platform/index.ts";
-import { readSettings, type RepoPolicies, type RepoPolicy } from "./settings.ts";
+import type { RepoPolicies, RepoPolicy } from "./setting-types.ts";
+import { readSettings } from "./settings.ts";
 import type { Store } from "../record/index.ts";
 
 /** How deep under the workspace folder a scan looks for repos: its folders and theirs. */
