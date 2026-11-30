@@ -50,7 +50,9 @@ export { type Decision, decide, MAIN_AGENT, UNNAMED_AGENT, TMB_EVENT_TYPES, type
 export { CAPABILITIES, type Capability, createdSubagentRole, projectSubagentRoles, SUBAGENT_ROLES, type SubagentRole, subagentRolesOf, withRoleModels } from "./team/roles.ts";
 export { isSessionModel, mergedRoleModels, type ModelAdvice, type ModelChoice, parseRoleModel, sameRoleModel, SESSION_MODEL, SESSION_ROLE_MODEL } from "./team/role-models.ts";
 export { type Skill, SKILLS, skillOf } from "./team/skills.ts";
-export { LOADED_FILES, parsePromptFile, parseRoleFolder, parseRuleFile, parseRuleFolder, parseSkillFolder, type ReferenceFile, type RoleFile, type RoleHeader, type RuleFile, RULES, RULES_HEADING, withRules } from "./team/prompt-files.ts";
+export { LOADED_FILES, parseRoleFolder, RULES, RULES_HEADING, withRules } from "./team/prompt-files.ts";
+export { parsePromptFile, parseRuleFile, parseRuleFolder, parseSkillFolder } from "./team/prompt-headers.ts";
+export { type ReferenceFile, type RoleFile, type RoleHeader, type RuleFile } from "./team/prompt-types.ts";
 export { OPERATIONS } from "./tools/handlers/index.ts";
 export { judgePush, parsePushRefs, type PushRef } from "./gates/push-gate.ts";
 export { installPushGate, installPushGates, pushGateGaps, removePushGate, removePushGates } from "./gates/push-gate-hooks.ts";
