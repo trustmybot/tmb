@@ -1,7 +1,8 @@
 import type { FeedbackEnv } from "./feedback/index.ts";
 import { endHostReviewerRun, isReviewerHost, NO_VERDICT } from "./team/host-runs.ts";
 import { openProjectStore } from "./workspace/project.ts";
-import { plannerTurnContext, type SessionStartTexts, sessionRole, sessionStartContext } from "./session/start.ts";
+import { type SessionStartTexts, sessionRole, sessionStartContext } from "./session/start.ts";
+import { plannerTurnContext } from "./session/turn-context.ts";
 
 /**
  * A host-neutral event, raised by a host adapter. `unattended` is true when no one can answer
@@ -58,15 +59,14 @@ export {
   EMPTY_SETTINGS_HEADING,
   HOST_FILES_HEADING,
   HOST_NOTE_HEADING,
-  OPEN_WORK_HEADING,
-  OPEN_WORK_MAX,
-  plannerTurnContext,
   PULL_REQUESTS_ENDED_HEADING,
   plannerRole,
   reviewerRole,
   type SessionStartTexts,
   UNATTENDED_SECTION,
 } from "./session/start.ts";
+export { OPEN_WORK_HEADING, OPEN_WORK_MAX } from "./session/open-work.ts";
+export { plannerTurnContext } from "./session/turn-context.ts";
 export { NO_VERDICT } from "./team/host-runs.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./session/outside-changes.ts";
 export { type FeedbackEnv, feedbackEnv } from "./feedback/index.ts";

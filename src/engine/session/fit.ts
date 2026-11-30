@@ -1,0 +1,34 @@
+// Fitting a session start's text to the host's budget: the list sizes tried, longest first,
+// and the first text within the budget, cut with a note when none is.
+import { OPEN_WORK_MAX } from "./open-work.ts";
+import { PROJECT_MAP_MAX_DIRS } from "./project-map.ts";
+
+/** The parts that have text, a blank line between each, ending in one newline; empty when none has. */
+export function joined(parts: readonly string[]): string {
+  const kept = parts.map((part) => part.trim()).filter((part) => part !== "");
+  return kept.length === 0 ? "" : `${kept.join("\n\n")}\n`;
+}
+
+/** How many items each list shows: the open work's lists, and the map's directories. */
+export type ListSizes = { work: number; dirs: number };
+
+/** The sizes tried, longest first, each half the one before, down to none. */
+export function listSizes(): ListSizes[] {
+  const sizes: ListSizes[] = [{ work: OPEN_WORK_MAX, dirs: PROJECT_MAP_MAX_DIRS }];
+  for (let last = sizes[0]!; last.work > 0 || last.dirs > 0; ) {
+    last = { work: Math.floor(last.work / 2), dirs: Math.floor(last.dirs / 2) };
+    sizes.push(last);
+  }
+  return sizes;
+}
+
+/**
+ * The first text, longest first, within the budget. When even the shortest is over, tmb cuts it
+ * at the budget and says so, so the host never cuts it and the agent knows which tools list the rest.
+ */
+export function fitted(texts: readonly string[], budget: number | undefined): string {
+  const fit = budget === undefined ? texts[0] : texts.find((text) => text.length <= budget);
+  if (fit !== undefined || budget === undefined) return fit ?? "";
+  const note = `\n\n…cut to fit tmb's budget of ${budget} characters for this text; issue_list, task_list, settings_get and graph_map show the rest.\n`;
+  return `${texts[0]!.slice(0, Math.max(0, budget - note.length)).trimEnd()}${note}`;
+}
