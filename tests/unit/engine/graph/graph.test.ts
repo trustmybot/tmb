@@ -24,7 +24,7 @@ import {
 } from "../../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
 import { PROJECT_MAP_HEADING, PROJECT_MAP_MAX_DIRS } from "../../../../src/engine/session/project-map.ts";
-import { sessionStartContext } from "../../../../src/engine/session/start.ts";
+import { sessionStartContext } from "../../../../src/engine/hooks/session-start.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
 

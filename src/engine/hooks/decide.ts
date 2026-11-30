@@ -5,13 +5,11 @@
 // judges no file write and reads no shell command: git's pre-push hook holds every push, whatever
 // was typed, and a step only the Human may take runs only on a terminal.
 // A record tmb cannot read denies, so nothing runs unguarded in a project whose record is broken.
-import { adoptWorktree } from "../tools/handlers/adopt.ts";
-import { taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/task-brief.ts";
+import { adoptWorktree, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { hostRole } from "../workspace/index.ts";
 import { FINISHED, STOPPED, startTaskRun } from "../team/index.ts";
-import { OPEN } from "../tools/handlers/common.ts";
-import { type Actor, MAIN_AGENT, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type OpenResult, type Run, type Store, type StoreOpenError } from "../record/index.ts";
+import { type Actor, MAIN_AGENT, OPEN, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type OpenResult, type Run, type Store, type StoreOpenError } from "../record/index.ts";
 
 export { MAIN_AGENT, UNNAMED_AGENT };
 

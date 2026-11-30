@@ -19,7 +19,7 @@ import {
 } from "../../../../../src/engine/tools/handlers/index.ts";
 import { retryKeptCheckouts } from "../../../../../src/engine/tools/handlers/fold-checkout-cleanup.ts";
 import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
-import { sessionStartContext } from "../../../../../src/engine/session/start.ts";
+import { sessionStartContext } from "../../../../../src/engine/hooks/session-start.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 

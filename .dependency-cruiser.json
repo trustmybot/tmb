@@ -445,36 +445,27 @@
     },
     {
       "name": "engine-folder-through-its-door",
-      "comment": "One door: a file in one engine folder imports another engine folder only through that folder's index.ts. Named exceptions follow as engine-exception-* rules.",
+      "comment": "One door: a file in one engine folder, hooks/ included, imports another engine folder only through that folder's index.ts, and tools/handlers/ only through handlers/index.ts.",
       "severity": "error",
       "from": {
-        "path": "^src/engine/([^/]+)/",
-        "pathNot": [
-          "^src/engine/gates/decide\\.ts$",
-          "^src/engine/gates/push-gate\\.ts$",
-          "^src/engine/session/start\\.ts$"
-        ]
+        "path": "^src/engine/([^/]+)/"
       },
       "to": {
         "path": "^src/engine/[^/]+/",
         "pathNot": [
           "^src/engine/$1/",
-          "^src/engine/[^/]+/index\\.ts$"
+          "^src/engine/[^/]+/index\\.ts$",
+          "^src/engine/tools/handlers/index\\.ts$"
         ]
       }
     },
     {
       "name": "tools-handlers-through-its-door",
-      "comment": "One door: a file outside tools/handlers/ imports it only through handlers/index.ts. Files inside handlers/ import their siblings directly. The files left out of from are pinned by their own engine-exception-* rules.",
+      "comment": "One door: a file outside tools/handlers/ imports it only through handlers/index.ts. Files inside handlers/ import their siblings directly.",
       "severity": "error",
       "from": {
         "path": "^src/",
-        "pathNot": [
-          "^src/engine/tools/handlers/",
-          "^src/engine/gates/decide\\.ts$",
-          "^src/engine/gates/push-gate\\.ts$",
-          "^src/engine/session/start\\.ts$"
-        ]
+        "pathNot": "^src/engine/tools/handlers/"
       },
       "to": {
         "path": "^src/engine/tools/handlers/",
@@ -483,7 +474,7 @@
     },
     {
       "name": "engine-entry-through-the-doors",
-      "comment": "One door: the engine's entry, src/engine/index.ts, imports an engine folder only through that folder's index.ts, and tools/handlers/ only through handlers/index.ts. gates/ and session/ hold the entry's named exceptions, so engine-exception-engine-entry pins them instead.",
+      "comment": "One door: the engine's entry, src/engine/index.ts, imports an engine folder, hooks/ included, only through that folder's index.ts, and tools/handlers/ only through handlers/index.ts.",
       "severity": "error",
       "from": {
         "path": "^src/engine/index\\.ts$"
@@ -492,25 +483,7 @@
         "path": "^src/engine/[^/]+/",
         "pathNot": [
           "^src/engine/[^/]+/index\\.ts$",
-          "^src/engine/tools/handlers/index\\.ts$",
-          "^src/engine/(gates|session)/"
-        ]
-      }
-    },
-    {
-      "name": "engine-exception-engine-entry",
-      "comment": "Named exception to engine-entry-through-the-doors: index.ts -> gates/decide.ts; index.ts -> gates/push-gate.ts; index.ts -> session/start.ts. Why: the entry re-exports decide and its agent and event names, the push gate's judgePush, parsePushRefs, PushRef and NO_RECORD, and the session start's context, role and texts (sessionStartContext, sessionRole, plannerRole, reviewerRole and the headings). Each target imports tools/handlers/ upward, and handlers/common.ts imports session/index.ts, which imports gates/index.ts, so their folders' index.ts leave them out to keep imports free of cycles. Otherwise the entry reaches gates/ and session/ only through their index.ts.",
-      "severity": "error",
-      "from": {
-        "path": "^src/engine/index\\.ts$"
-      },
-      "to": {
-        "path": "^src/engine/(gates|session)/",
-        "pathNot": [
-          "^src/engine/(gates|session)/index\\.ts$",
-          "^src/engine/gates/decide\\.ts$",
-          "^src/engine/gates/push-gate\\.ts$",
-          "^src/engine/session/start\\.ts$"
+          "^src/engine/tools/handlers/index\\.ts$"
         ]
       }
     },
@@ -565,137 +538,69 @@
       }
     },
     {
-      "name": "engine-one-way-tools",
-      "comment": "One way: tools -> gates, session, team -> workspace -> record, graph, feedback -> platform, linguist. tools imports no folder above it, nor the engine's root index.ts.",
+      "name": "engine-one-way-hooks",
+      "comment": "One way: hooks -> tools -> gates, session, team -> workspace -> record, graph, feedback -> platform, linguist. hooks is the top engine layer, imported only by the engine's root index.ts, which hooks does not import.",
       "severity": "error",
       "from": {
-        "path": "^src/engine/(tools)/",
-        "pathNot": [
-          "^src/engine/gates/decide\\.ts$",
-          "^src/engine/gates/push-gate\\.ts$",
-          "^src/engine/session/start\\.ts$"
-        ]
+        "path": "^src/engine/(hooks)/"
       },
       "to": {
         "path": "^src/engine/index\\.ts$"
       }
     },
     {
-      "name": "engine-one-way-gates-session-team",
-      "comment": "One way: tools -> gates, session, team -> workspace -> record, graph, feedback -> platform, linguist. gates, session, team import no folder above them, nor the engine's root index.ts.",
+      "name": "engine-one-way-tools",
+      "comment": "One way: hooks -> tools -> gates, session, team -> workspace -> record, graph, feedback -> platform, linguist. tools imports no folder above it, nor the engine's root index.ts.",
       "severity": "error",
       "from": {
-        "path": "^src/engine/(gates|session|team)/",
-        "pathNot": [
-          "^src/engine/gates/decide\\.ts$",
-          "^src/engine/gates/push-gate\\.ts$",
-          "^src/engine/session/start\\.ts$"
-        ]
+        "path": "^src/engine/(tools)/"
       },
       "to": {
-        "path": "^src/engine/(index\\.ts$|(tools)/)"
+        "path": "^src/engine/(index\\.ts$|(hooks)/)"
+      }
+    },
+    {
+      "name": "engine-one-way-gates-session-team",
+      "comment": "One way: hooks -> tools -> gates, session, team -> workspace -> record, graph, feedback -> platform, linguist. gates, session, team import no folder above them, nor the engine's root index.ts.",
+      "severity": "error",
+      "from": {
+        "path": "^src/engine/(gates|session|team)/"
+      },
+      "to": {
+        "path": "^src/engine/(index\\.ts$|(hooks|tools)/)"
       }
     },
     {
       "name": "engine-one-way-workspace",
-      "comment": "One way: tools -> gates, session, team -> workspace -> record, graph, feedback -> platform, linguist. workspace imports no folder above it, nor the engine's root index.ts.",
+      "comment": "One way: hooks -> tools -> gates, session, team -> workspace -> record, graph, feedback -> platform, linguist. workspace imports no folder above it, nor the engine's root index.ts.",
       "severity": "error",
       "from": {
-        "path": "^src/engine/(workspace)/",
-        "pathNot": [
-          "^src/engine/gates/decide\\.ts$",
-          "^src/engine/gates/push-gate\\.ts$",
-          "^src/engine/session/start\\.ts$"
-        ]
+        "path": "^src/engine/(workspace)/"
       },
       "to": {
-        "path": "^src/engine/(index\\.ts$|(tools|gates|session|team)/)"
+        "path": "^src/engine/(index\\.ts$|(hooks|tools|gates|session|team)/)"
       }
     },
     {
       "name": "engine-one-way-record-graph-feedback",
-      "comment": "One way: tools -> gates, session, team -> workspace -> record, graph, feedback -> platform, linguist. record, graph, feedback import no folder above them, nor the engine's root index.ts.",
+      "comment": "One way: hooks -> tools -> gates, session, team -> workspace -> record, graph, feedback -> platform, linguist. record, graph, feedback import no folder above them, nor the engine's root index.ts.",
       "severity": "error",
       "from": {
-        "path": "^src/engine/(record|graph|feedback)/",
-        "pathNot": [
-          "^src/engine/gates/decide\\.ts$",
-          "^src/engine/gates/push-gate\\.ts$",
-          "^src/engine/session/start\\.ts$"
-        ]
+        "path": "^src/engine/(record|graph|feedback)/"
       },
       "to": {
-        "path": "^src/engine/(index\\.ts$|(tools|gates|session|team|workspace)/)"
+        "path": "^src/engine/(index\\.ts$|(hooks|tools|gates|session|team|workspace)/)"
       }
     },
     {
       "name": "engine-one-way-platform-linguist",
-      "comment": "One way: tools -> gates, session, team -> workspace -> record, graph, feedback -> platform, linguist. platform, linguist import no folder above them, nor the engine's root index.ts.",
+      "comment": "One way: hooks -> tools -> gates, session, team -> workspace -> record, graph, feedback -> platform, linguist. platform, linguist import no folder above them, nor the engine's root index.ts.",
       "severity": "error",
       "from": {
-        "path": "^src/engine/(platform|linguist)/",
-        "pathNot": [
-          "^src/engine/gates/decide\\.ts$",
-          "^src/engine/gates/push-gate\\.ts$",
-          "^src/engine/session/start\\.ts$"
-        ]
+        "path": "^src/engine/(platform|linguist)/"
       },
       "to": {
-        "path": "^src/engine/(index\\.ts$|(tools|gates|session|team|workspace|record|graph|feedback)/)"
-      }
-    },
-    {
-      "name": "engine-exception-gates-decide",
-      "comment": "Named exception to the one-door and one-way rules: gates/decide.ts -> tools/handlers/adopt.ts; gates/decide.ts -> tools/handlers/task-brief.ts; gates/decide.ts -> tools/handlers/common.ts. Why: decide adopts a worktree and reads task-start lines with handler code (adoptWorktree, taskIdInPrompt, taskStartLine, worktreeReady, OPEN). Each pair gets its own later task; otherwise this file keeps both rules.",
-      "severity": "error",
-      "from": {
-        "path": "^src/engine/gates/decide\\.ts$"
-      },
-      "to": {
-        "path": "^src/engine/",
-        "pathNot": [
-          "^src/engine/gates/",
-          "^src/engine/(session|team|workspace|record|graph|feedback|platform|linguist)/index\\.ts$",
-          "^src/engine/tools/handlers/adopt\\.ts$",
-          "^src/engine/tools/handlers/task-brief\\.ts$",
-          "^src/engine/tools/handlers/common\\.ts$"
-        ]
-      }
-    },
-    {
-      "name": "engine-exception-gates-push-gate",
-      "comment": "Named exception to the one-door and one-way rules: gates/push-gate.ts -> tools/handlers/review-coverage.ts; gates/push-gate.ts -> tools/handlers/common.ts. Why: the push gate reads reviewed commits and the truest mode with handler code (coveredCommits, TRUEST). Each pair gets its own later task; otherwise this file keeps both rules.",
-      "severity": "error",
-      "from": {
-        "path": "^src/engine/gates/push-gate\\.ts$"
-      },
-      "to": {
-        "path": "^src/engine/",
-        "pathNot": [
-          "^src/engine/gates/",
-          "^src/engine/(session|team|workspace|record|graph|feedback|platform|linguist)/index\\.ts$",
-          "^src/engine/tools/handlers/review-coverage\\.ts$",
-          "^src/engine/tools/handlers/common\\.ts$"
-        ]
-      }
-    },
-    {
-      "name": "engine-exception-session-start",
-      "comment": "Named exception to the one-door and one-way rules: session/start.ts -> tools/handlers/fold-checkout-cleanup.ts; session/start.ts -> tools/handlers/review-brief.ts; session/start.ts -> tools/handlers/settings.ts; session/start.ts -> tools/handlers/pull-request-state.ts. Why: the session brief reuses handler code for clean-up, feature briefs, detected settings and ended pull requests (retryKeptCheckouts, tasksToCleanUp, featureBriefOf, reviewLine, detectedSettings, emptySettings, refreshPullRequestStates). Each pair gets its own later task; otherwise this file keeps both rules.",
-      "severity": "error",
-      "from": {
-        "path": "^src/engine/session/start\\.ts$"
-      },
-      "to": {
-        "path": "^src/engine/",
-        "pathNot": [
-          "^src/engine/session/",
-          "^src/engine/(gates|team|workspace|record|graph|feedback|platform|linguist)/index\\.ts$",
-          "^src/engine/tools/handlers/fold-checkout-cleanup\\.ts$",
-          "^src/engine/tools/handlers/review-brief\\.ts$",
-          "^src/engine/tools/handlers/settings\\.ts$",
-          "^src/engine/tools/handlers/pull-request-state\\.ts$"
-        ]
+        "path": "^src/engine/(index\\.ts$|(hooks|tools|gates|session|team|workspace|record|graph|feedback)/)"
       }
     },
     {
