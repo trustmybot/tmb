@@ -1,6 +1,6 @@
 ---
 name: tmb-planning
-description: Plans a task from request to pull request in three phases - before the task (goal, reuse or build, reproduce a defect, scope from tmb's code graph, a spec with sourced criteria and dry-run checks), while it runs (probe the worker's run), and after it (verify the close, record what the code graph should learn, review and the pull request). Use before every task_start, and whenever the Human asks for a change, a feature or a fix ("add", "build", "make it", "this is broken"), even when the task looks too small to plan; use it again to check on a running task ("is the worker done?"). Not for a task whose close or review failed, or a run that went silent: that is the tmb-recovery skill.
+description: Plans a change from the user's request to its pull request - scope, spec, worker, review. Use before every new task, even a small one, and whenever the user says "add", "build", "fix", "make it", "this is broken" or asks "is the worker done?". Covers scoping from the code graph, a spec with provable criteria, checking on a running worker, and the review and pull request. Do NOT use for a refused close, a failed review or a stalled run (use tmb-recovery instead), or for writing a docs task once it is started (use tmb-docs instead).
 metadata:
   mcp-server: tmb
 ---
@@ -28,8 +28,10 @@ Decide whether something maintained already does the work.
 | The project already has code that does most of it | Build on it: name that code in the intent, from `graph_find` or `graph_symbol` |
 | Nothing fits | Build it from scratch |
 
+Look with `graph_find` for the project's own code and with the project's dependency file for packages; stop at the first row that fits, or after one search each finds nothing.
 Call MCP tool: `discussion_append`
 Parameters: issue_id (from Step 1), kind `decision`, body (the call and one line of why)
+Wait for: the decision on the issue
 
 #### Step 3: A defect: reproduce it first
 Reproduce it on the tip the fix lands on, the open feature branch or else the base branch, before `issue_create` or `task_start`.
@@ -42,8 +44,20 @@ Load tmb's graph tools first if they are not loaded yet.
 Call MCP tool: `graph_scope`
 Parameters: objective, anchors (the symbols or files it is about), area or skip_areas such as `["tests"]`
 Wait for: a draft of the files in scope, why each is there, and the tests that cover them. It reads the open feature branch.
-Fill the gaps with `graph_map` (the layout), `graph_find` (where a thing lives) and `graph_symbol` (what calls, imports and tests it); pass `feature` to them to read the open feature branch, and `task_id` to read an open task's commit. Read a file only to settle what the graph cannot answer.
-Each miss or wrong answer: Call MCP tool: `graph_miss`, Parameters: lookup, query, detail.
+
+Fill each gap the draft leaves with one lookup, passing `feature` to read the open feature branch and `task_id` to read an open task's commit:
+
+| To learn | Call MCP tool |
+|---|---|
+| The project's layout | `graph_map` |
+| Where a thing lives | `graph_find` |
+| What calls, imports and tests a symbol or file | `graph_symbol` |
+
+Read a file only to settle what the graph cannot answer. For each miss or wrong answer:
+Call MCP tool: `graph_miss`
+Parameters: lookup, query, detail (what was wrong)
+Wait for: the miss recorded
+
 When the task adds a module, a file or a folder, say in the intent which existing folder it belongs to and why, from `graph_map`'s layout: the worker follows the project's layout and does not invent one.
 
 #### Step 5: Write the spec
@@ -58,10 +72,10 @@ When the task adds a module, a file or a folder, say in the intent which existin
 Split the task when it would pass 8 files, 8 checks, 5 criteria or about 5,000 characters of intent, so one worker run finishes it; each part's intent names the parts beside it. Then read the goal against the spec: each part of the goal maps to a criterion or an out-of-scope line, and no criterion reaches past the goal.
 
 #### Step 6: Dry-run the checks
-CRITICAL: Run the spec's checks through `check_dry_run` before `task_start`.
 Call MCP tool: `check_dry_run`
-Parameters: commands (the spec's checks), feature (the branch the task is cut from)
-Wait for: each command runs and fails only for the missing work. A typo, a missing tool or a wrong path fails for a reason the worker cannot fix: correct the command and dry-run again.
+Parameters: feature (the branch the task is cut from; leave it out for the base branch), commands (the spec's checks, from Step 5)
+Wait for: each command's exit code and the end of its output
+The project's checks pass on the tip, and each new check runs and fails only for the missing work. A typo, a missing tool or a wrong path fails for a reason the worker cannot fix: correct the command and dry-run again.
 
 #### Step 7: Start the task
 Call MCP tool: `task_start`
@@ -71,14 +85,14 @@ A code task: start the worker with the brief's `task_id=<id>` line at the head o
 
 ### Phase 2: While the task runs
 
-#### Step 8: Probe the run
+#### Step 8: Probe the task
+Call MCP tool: `task_brief`
+Parameters: id (from Step 7)
+Wait for: the task's state and its commit, if any.
 Call MCP tool: `run_list`
-Parameters: state `running`, task_id (from Step 7)
-Wait for: the worker's run and its start time.
-Call MCP tool: `task_history`
-Parameters: id (the task)
-Wait for: each close attempt, its check results, and the runs.
-Whether the worker is still active is the host's to tell: use the host's own view of its agents. A close attempt that failed is the worker's to fix; wait for its next one. A run that went silent: the tmb-recovery skill.
+Parameters: task_id (from Step 7)
+Wait for: the task's runs and whether each is still running
+A run still going: wait for the worker's report; a close it is still fixing is the worker's. No run going and the task still open: the tmb-recovery skill. Never read the worker's files by hand.
 
 ### Phase 3: After the task
 
@@ -89,20 +103,31 @@ Read its answer: a file changed outside the spec → decide whether the task sho
 #### Step 10: Record what the code graph should learn
 When the task taught you a flow or a rule across files, or added a folder in no area, follow the tmb-code-graph-knowledge skill.
 
-#### Step 11: Review and the pull request
-At the milestone:
-1. Call MCP tool: `feature_update`, Parameters: feature. Wait for: the base branch brought in; a conflict changes nothing and names the files.
-2. Call MCP tool: `feature_brief`, Parameters: feature. Start the reviewer with its `feature=<name>` line at the head of its prompt.
-3. A fail: one task per blocking finding (back to Phase 1), then review again.
-4. Call MCP tool: `feature_pr`, Parameters: feature, title, body. Wait for: the pull request's link, which you give the Human.
+#### Step 11: Bring the base branch in
+At the milestone, and earlier whenever the base moved:
+Call MCP tool: `feature_update`
+Parameters: feature
+Wait for: the base branch brought in; a conflict changes nothing and names the files (tmb-recovery)
+
+#### Step 12: Review the branch
+Call MCP tool: `feature_brief`
+Parameters: feature
+Wait for: the `feature=<name>` line
+Start the reviewer with that line at the head of its prompt. A fail: one task per blocking finding (back to Phase 1), then review again.
+
+#### Step 13: Open the pull request
+Once a pass, or a waiver the Human recorded, holds the tip:
+Call MCP tool: `feature_pr`
+Parameters: feature, title, body
+Wait for: the pull request's link, which you give the Human
 
 ## Examples
 
 Example 1: a feature
 User says: "add a CSV download to the orders report"
 Actions:
-1. Phase 1: `issue_get` → `graph_find` shows the project already depends on a CSV library → `discussion_append` decision "build on the CSV library" → `graph_scope` drafts `src/reports/orders/` and its tests → `check_dry_run` → `task_start` → worker.
-2. Phase 2: `run_list` shows the run open and `task_history` no close attempt yet: wait.
+1. Phase 1: `issue_get` → `graph_find` shows the project already depends on a CSV library → `discussion_append` decision "build on the CSV library" → `graph_scope` drafts `src/reports/orders/` and its tests → dry-run the checks → `task_start` → worker.
+2. Phase 2: `task_brief` shows the task open with no commit yet: wait.
 3. Phase 3: the close passes → `feature_update` → reviewer → `feature_pr`.
 Result: one pull request with the button and its tests, from this spec:
 
@@ -127,24 +152,28 @@ Result: you ask the Human for the steps and the Safari version that fail.
 
 Example 3: checking on a worker
 User says: "is the export task done yet?"
-Actions: `run_list` state `running` shows the worker's run open → `task_history` shows one close refused on lint, then a second attempt in progress.
-Result: you tell the Human the worker is fixing a lint failure; no action yet.
+Actions: `task_brief` shows the task open with no commit; `run_list` shows its worker's run still going.
+Result: you tell the Human it is in progress; no action yet.
 
 ## Troubleshooting
 
-Error: `check_dry_run`: command not found
+Error: a `check_dry_run` command exits 127 (command not found)
 Cause: the tool is not installed in the main folder, or the script name is wrong.
 Solution: use the project's own script, or install the dependency in the main folder.
 
-Error: `check_dry_run`: a check passes already
+Error: a new check passes already in `check_dry_run`
 Cause: it does not test the new work.
 Solution: point it at the test the worker will write, or add a criterion it proves.
 
-Error: `task_start` refused on a field
-Cause: the refusal names the field.
-Solution: fix that field and call again.
+Error: `no feature branch is open, and every task is cut from one; …`
+Cause: `task_start` in agile mode with no open feature branch.
+Solution: `feature_start` with a name for the work, then start the task.
 
-Error: `task_start` refused: the review mode is not set
+Error: `<n> feature branches are open (<names>); name the one this task belongs to with feature`
+Cause: more than one branch is open and `task_start` named none.
+Solution: pass `feature`; a request that adds to an open branch's work goes on that branch.
+
+Error: `no review mode is chosen, and it is the Human's choice, …`
 Cause: onboarding is not done.
 Solution: the tmb-onboarding skill.
 
