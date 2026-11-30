@@ -52,7 +52,8 @@ export { isSessionModel, mergedRoleModels, type ModelAdvice, type ModelChoice, p
 export { type Skill, SKILLS, skillOf } from "./team/skills.ts";
 export { LOADED_FILES, parsePromptFile, parseRoleFolder, parseRuleFile, parseRuleFolder, parseSkillFolder, type ReferenceFile, type RoleFile, type RoleHeader, type RuleFile, RULES, RULES_HEADING, withRules } from "./team/prompt-files.ts";
 export { OPERATIONS } from "./tools/handlers/index.ts";
-export { installPushGate, installPushGates, judgePush, pushGateGaps, parsePushRefs, type PushRef, removePushGate, removePushGates } from "./gates/push-gate.ts";
+export { judgePush, parsePushRefs, type PushRef } from "./gates/push-gate.ts";
+export { installPushGate, installPushGates, pushGateGaps, removePushGate, removePushGates } from "./gates/push-gate-hooks.ts";
 export {
   AWAITING_REVIEW_HEADING,
   DOCTOR_HEADING,
@@ -104,7 +105,10 @@ export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, progr
 export { PROJECT_DIR_NAME } from "./platform/index.ts";
 export { type PullRequestReader, refreshPullRequestStates } from "./tools/handlers/pull-request-state.ts";
 export { pushActorFrom } from "./gates/push-actor.ts";
-export { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, NO_RECORD, otherProjectInRepo, pushGateOffLine, repoTopOf } from "./gates/push-gate.ts";
+export { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, pushGateOffLine } from "./gates/foreign-hooks.ts";
+export { NO_RECORD } from "./gates/push-gate.ts";
+export { otherProjectInRepo } from "./gates/push-gate-hooks.ts";
+export { repoTopOf } from "./gates/pre-push-hook.ts";
 export { inGitWorkTree, isManaged, type Repo, repoDirOf, repoOf, repoOfRow, type Scan, scanRepos, scanWorkspace, unnamedRepos, unnamedReposFix, workingRepos, workspaceRepos } from "./workspace/repos.ts";
 export { type RepoPolicies, type RepoPolicy } from "./workspace/setting-types.ts";
 export { repoPolicyLine } from "./workspace/setting-lines.ts";

@@ -544,7 +544,7 @@
     },
     {
       "name": "engine-exception-session-onboard-questions",
-      "comment": "Named exception to the one-door rule: session/onboard-questions.ts -> gates/push-gate.ts. Why: onboarding names the git hooks of other tools (foreignHooks). The target imports upward, so its folder's index.ts leaves it out. Each pair gets its own later task; otherwise this file keeps both rules.",
+      "comment": "Named exception to the one-door rule: session/onboard-questions.ts -> gates/foreign-hooks.ts. Why: onboarding names the git hooks of other tools (foreignHooks). Its folder's index.ts leaves the target out. Each pair gets its own later task; otherwise this file keeps both rules.",
       "severity": "error",
       "from": {
         "path": "^src/engine/session/onboard-questions\\.ts$"
@@ -554,7 +554,7 @@
         "pathNot": [
           "^src/engine/session/",
           "^src/engine/(gates|team|workspace|record|graph|feedback|platform|linguist)/index\\.ts$",
-          "^src/engine/gates/push-gate\\.ts$"
+          "^src/engine/gates/foreign-hooks\\.ts$"
         ]
       }
     },
