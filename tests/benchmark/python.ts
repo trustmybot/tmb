@@ -1,58 +1,58 @@
-// The benchmark's measure of a Python repo (trustmybot/tmb#244): each way's graph against Python's
-// own parser for the functions and the calls, and against a type checker, pyright, for the links
+// The benchmark's measure of a Python repo (trustmybot/tmb#244): each strategy's graph against Python's
+// own parser for the functions and the calls, and against a type checker, pyright, for the edges
 // (trustmybot/tmb#399): its answer where it gives one; a call it gives no answer for is counted and
-// not judged. Way B is pyright too, tmb's pinned copy (trustmybot/tmb#347), built as the
-// program builds it; the reference asks pyright itself (python_checker.ts), not way B's graph.
-// pyright cannot judge the links it makes, so way B's links right is judged by a second tool,
+// not judged. Type-based resolution is pyright too, tmb's pinned copy (trustmybot/tmb#347), built as the
+// program builds it; the ground truth asks pyright itself (python_checker.ts), not type-based resolution's graph.
+// pyright cannot judge the edges it makes, so type-based resolution's edge precision is judged by a second tool,
 // Jedi (python_judge.ts, trustmybot/tmb#427), by the same rule: its answer where it gives one.
 import type { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { BUILT_IN_RULES, type BuildOptions } from "../../src/engine/graph/build.ts";
+import { NAME_BASED_FALLBACK, type BuildOptions } from "../../src/engine/graph/build.ts";
 import { BASE_LAYER, layerRow } from "../../src/engine/graph/database/db.ts";
 import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { listTree, resolveCommit } from "../../src/engine/graph/git-source.ts";
 import { graphCallCounts, graphFileNodes, graphFunctionLines, graphTypeLines, languageTexts, parsedFiles, withGraph } from "./graph.ts";
 import { CHECKER_VERSION, checkerDeclarations, type Declaration, type LspPosition } from "./python_checker.ts";
 import { JUDGE, judgeDeclarations, NOT_WRITTEN, type NotWritten } from "./python_judge.ts";
-import { type Causes, callsAccountedFor, filesFound, functionsFound, type GraphCall, linksFoundByReference, linksFoundByState, type ReferenceCall, sortCauses, typesFound, type Way, type WayScores } from "./score.ts";
+import { type Causes, classifiedCallSites, fileRecall, functionRecall, type GraphCall, edgeRecall, resolvedCallSites, type GroundTruthCall, sortCauses, typeRecall, type Strategy, type StrategyScores } from "./score.ts";
 import type { Measured } from "./typescript.ts";
 
 const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["python"]);
 
-/** Way B's links right is judged by the second judge, not by pyright, which made them. */
+/** Type-based resolution's edge precision is judged by the second judge, not by pyright, which made them. */
 export const JUDGED_BY = `judged by ${JUDGE}`;
 
-/** How each way builds the graph, as the program builds it: way B uses tmb's pinned copy of pyright. */
-const BUILD: Record<Way, BuildOptions> = {
-  A: { links: "built-in" },
-  B: { links: "language-tool" },
+/** How each resolution builds the graph, as the program builds it: type-based resolution uses tmb's pinned copy of pyright. */
+const BUILD: Record<Strategy, BuildOptions> = {
+  nameBased: { strategy: "name-based" },
+  typeBased: { strategy: "type-based" },
 };
 
 /**
- * The version of the Python reference, raised when the reference changes what it counts.
- * 3: links are judged against pyright's answer (trustmybot/tmb#399).
- * 4: way B's links right is judged by Jedi, a tool that is not way B's (trustmybot/tmb#427).
+ * The version of the Python ground truth, raised when the ground truth changes what it counts.
+ * 3: edges are judged against pyright's answer (trustmybot/tmb#399).
+ * 4: type-based resolution's edge precision is judged by Jedi, a tool that is not type-based resolution's (trustmybot/tmb#427).
  * 5: each file gives its classes' fields (trustmybot/tmb#312).
- * 6: each file gives its classes, every `class` statement, for files and types found.
- * 7: the reference runs on Python 3.14, whose parser places a call inside an f-string where it is
+ * 6: each file gives its classes, every `class` statement, for file and type recall.
+ * 7: the ground truth runs on Python 3.14, whose parser places a call inside an f-string where it is
  *    written (PEP 701, Python 3.12), so those calls are judged rather than counted as misplaced.
  */
-export const REFERENCE_VERSION = 7;
+export const GROUND_TRUTH_VERSION = 7;
 
-const SCRIPT = path.join(import.meta.dir, "python_reference.py");
+const SCRIPT = path.join(import.meta.dir, "python_ground_truth.py");
 
-/** The answer of python_reference.py for each file. */
+/** The answer of python_ground_truth.py for each file. */
 type FileAnswer = { functions: string[]; calls: Record<string, number>; fields: string[]; classes: [string, ClassPlace][]; sites: Site[]; declarations: Record<string, [string, DeclaredKind, number]> } | { error: string };
 /** A call whose callee is a name: its offset, line and character where the name is written, the names it may be recorded by, and how the callee is written. */
 type Site = [number, number, number, string[], Shape];
 type Shape = "name" | "self" | "parent" | "attribute" | "chain";
 type DeclaredKind = "class" | "function" | "data";
-/** Where python_reference.py finds a class: the scope it is written in. */
+/** Where python_ground_truth.py finds a class: the scope it is written in. */
 type ClassPlace = keyof typeof TYPE_CAUSES;
 
 /**
- * Where a class is written, for types found's misses by cause: the innermost scope around its
+ * Where a class is written, for the false negatives by cause of type recall: the innermost scope around its
  * `class` statement. Each is a place in Python's syntax; none names a repo or a symbol.
  */
 export const TYPE_CAUSES = {
@@ -64,24 +64,24 @@ export const TYPE_CAUSES = {
 export type TypeCause = (typeof TYPE_CAUSES)[ClassPlace];
 
 /** A class Python's parser finds: its `start-end` lines and where it is written. */
-export type ReferenceType = { lines: string; cause: TypeCause };
-export type PythonReference = { version: string; files: Record<string, FileAnswer> };
+export type GroundTruthType = { lines: string; cause: TypeCause };
+export type PythonGroundTruth = { version: string; files: Record<string, FileAnswer> };
 
 /** Python's own parser's functions and calls for the given files, run with the Python on PATH in isolated mode. */
-export function pythonReference(texts: ReadonlyMap<string, string>, python = "python3"): PythonReference {
+export function pythonGroundTruth(texts: ReadonlyMap<string, string>, python = "python3"): PythonGroundTruth {
   const run = spawnSync(python, ["-I", SCRIPT], { input: JSON.stringify({ files: Object.fromEntries(texts) }), encoding: "utf8", maxBuffer: 1024 * 1024 * 1024 });
   if (run.error !== undefined || run.status !== 0) throw new Error(`${python} ${SCRIPT} failed: ${run.error?.message ?? run.stderr}`);
-  return JSON.parse(run.stdout) as PythonReference;
+  return JSON.parse(run.stdout) as PythonGroundTruth;
 }
 
 /**
- * The reference's functions by file and its calls by function, `file:start-end`, or for the file,
+ * The ground truth's functions by file and its calls by function, `file:start-end`, or for the file,
  * `file:`; its types (every class) by file; and the files it cannot parse. The files it parses are
  * the keys of `functions` and of `types`.
  */
-export function referenceCounts(ref: PythonReference): { functions: Map<string, string[]>; types: Map<string, ReferenceType[]>; calls: Map<string, number>; errors: string[] } {
+export function groundTruthCounts(ref: PythonGroundTruth): { functions: Map<string, string[]>; types: Map<string, GroundTruthType[]>; calls: Map<string, number>; errors: string[] } {
   const functions = new Map<string, string[]>();
-  const types = new Map<string, ReferenceType[]>();
+  const types = new Map<string, GroundTruthType[]>();
   const calls = new Map<string, number>();
   const errors: string[] = [];
   for (const [file, answer] of Object.entries(ref.files)) {
@@ -99,11 +99,11 @@ export function referenceCounts(ref: PythonReference): { functions: Map<string, 
   return { functions, types, calls, errors };
 }
 
-/** The reference's types the graph misses, each with its file and cause, paired back from the missed lines one to one. */
-export function missedTypes(reference: ReadonlyMap<string, readonly ReferenceType[]>, missed: ReadonlyMap<string, readonly string[]>): (ReferenceType & { file: string })[] {
-  const out: (ReferenceType & { file: string })[] = [];
+/** The ground truth's types the graph misses, each with its file and cause, paired back from the missed lines one to one. */
+export function missedTypes(groundTruth: ReadonlyMap<string, readonly GroundTruthType[]>, missed: ReadonlyMap<string, readonly string[]>): (GroundTruthType & { file: string })[] {
+  const out: (GroundTruthType & { file: string })[] = [];
   for (const [file, lines] of missed) {
-    const left = [...(reference.get(file) ?? [])];
+    const left = [...(groundTruth.get(file) ?? [])];
     for (const l of lines) {
       const at = left.findIndex((t) => t.lines === l);
       if (at >= 0) out.push({ file, ...left.splice(at, 1)[0]! });
@@ -113,7 +113,7 @@ export function missedTypes(reference: ReadonlyMap<string, readonly ReferenceTyp
 }
 
 /** Missed types counted by cause, largest first. */
-export function typeMissesByCause(missed: readonly ReferenceType[]): Causes {
+export function typeFalseNegativesByCause(missed: readonly GroundTruthType[]): Causes {
   const out: Causes = {};
   for (const t of missed) out[t.cause] = (out[t.cause] ?? 0) + 1;
   return sortCauses(out);
@@ -121,12 +121,12 @@ export function typeMissesByCause(missed: readonly ReferenceType[]): Causes {
 
 /**
  * The kind of code a call is, by how its callee is written and what pyright declares it as, for the
- * misses by cause. Each kind is a class of Python's syntax; none names a repo or a symbol.
+ * false negatives by cause. Each kind is a class of Python's syntax; none names a repo or a symbol.
  */
-export const LINK_CAUSES = {
+export const EDGE_CAUSES = {
   direct: "a function's name called directly",
   construct: "a construction by a class's name",
-  data: "a name of file-level data, called",
+  data: "a global variable's name, called",
   self: "a method on the method's first parameter (`self`, `cls`)",
   parent: "a method on `super()`",
   attribute: "a method on a name",
@@ -169,13 +169,13 @@ export async function checkerAnswers(
   repoDir: string,
   sha: string,
   texts: ReadonlyMap<string, string>,
-  ref: PythonReference,
+  ref: PythonGroundTruth,
   extra: readonly { file: string; pos: number }[],
   { tool = checkerDeclarations, sites = true }: { tool?: Declarations; sites?: boolean } = {},
 ): Promise<Map<string, CheckerAnswer>> {
   const root = path.resolve(repoDir);
   const head = resolveCommit(root, "HEAD");
-  if (head !== sha) throw new Error(`the Python reference reads the project's config from the working tree, which is at ${head ?? "no commit"}, not ${sha}`);
+  if (head !== sha) throw new Error(`the Python ground truth reads the project's config from the working tree, which is at ${head ?? "no commit"}, not ${sha}`);
   const tracked = new Set(listTree(root, sha).map((e) => e.path));
   const places = new Map<string, { file: string; pos: number }>();
   // A site is asked about where its name is written. Python's parser places a call inside an
@@ -224,19 +224,19 @@ export async function checkerAnswers(
 }
 
 function causeOf(shape: Shape, nodes: readonly NodeDeclaration[]): string {
-  if (shape !== "name") return LINK_CAUSES[shape];
-  if (nodes.some((n) => n.kind === "class")) return LINK_CAUSES.construct;
-  if (nodes.every((n) => n.kind === "data")) return LINK_CAUSES.data;
-  return LINK_CAUSES.direct;
+  if (shape !== "name") return EDGE_CAUSES[shape];
+  if (nodes.some((n) => n.kind === "class")) return EDGE_CAUSES.construct;
+  if (nodes.every((n) => n.kind === "data")) return EDGE_CAUSES.data;
+  return EDGE_CAUSES.direct;
 }
 
 /**
- * The reference's links: every call site in the files `read` that pyright declares as a node of the
+ * The ground truth's edges: every call site in the files `read` that pyright declares as a node of the
  * graph, with each such declaration; and the sites counted, those pyright gives no answer for, those
  * it places only outside the repo, and those it declares in the repo as no node.
  */
-export function referenceLinks(ref: PythonReference, answers: ReadonlyMap<string, CheckerAnswer>, read: ReadonlySet<string>): { calls: ReferenceCall[]; counts: { sites: number; misplaced: number; noAnswer: number; outside: number; noNode: number } } {
-  const calls: ReferenceCall[] = [];
+export function groundTruthEdges(ref: PythonGroundTruth, answers: ReadonlyMap<string, CheckerAnswer>, read: ReadonlySet<string>): { calls: GroundTruthCall[]; counts: { sites: number; misplaced: number; noAnswer: number; outside: number; noNode: number } } {
+  const calls: GroundTruthCall[] = [];
   const counts = { sites: 0, misplaced: 0, noAnswer: 0, outside: 0, noNode: 0 };
   for (const [file, answer] of Object.entries(ref.files)) {
     if ("error" in answer || !read.has(file)) continue;
@@ -265,54 +265,54 @@ export function referenceLinks(ref: PythonReference, answers: ReadonlyMap<string
   return { calls, counts };
 }
 
-/** One link of the graph: where it is, and the node it links, by its own name and lines. */
-export type PythonLink = { file: string; pos: number; dst: string; dstName: string; start: number; end: number };
+/** One edge of the graph: where it is, and the node it resolves to, by its own name and lines. */
+export type PythonEdge = { file: string; pos: number; dst: string; dstName: string; start: number; end: number };
 export type NamedNodes = ReadonlyMap<string, readonly { name: string; start: number; end: number }[]>;
 
 /**
- * The verdict on one link (CODE_GRAPH.md, Benchmark): right when the judging tool, at the link's
- * position, gives a declaration that is the linked node: in its file, of its name, on a line it
+ * The verdict on one edge (CODE_GRAPH.md, Benchmark): right when the judging tool, at the edge's
+ * position, gives a declaration that is the target node: in its file, of its name, on a line it
  * holds, and no smaller node of that name holds that line. Wrong when the tool gives declarations
  * and none is, those outside the repo included. Not judged when the tool gives none.
  */
-export function judgeLink(link: PythonLink, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes): "right" | "wrong" | "not judged" {
-  const v = verdictOf(link, answers, nodes);
+export function judgeEdge(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes): "right" | "wrong" | "not judged" {
+  const v = verdictOf(edge, answers, nodes);
   return v === SAME_VARIABLE ? "right" : v;
 }
 
-/** A link right only by a declaration the second judge adds as another binding of the same variable. */
+/** An edge right only by a declaration the second judge adds as another binding of the same variable. */
 const SAME_VARIABLE = "right by the same variable";
 
 /**
- * Whether a right link is right only by a declaration the judge adds, not one it names: another
+ * Whether a right edge is right only by a declaration the judge adds, not one it names: another
  * binding of the same name in the same scope as the one it names (python_judge.py).
  */
-export function agreedBySameVariable(link: PythonLink, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes): boolean {
-  return verdictOf(link, answers, nodes) === SAME_VARIABLE;
+export function agreedBySameVariable(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes): boolean {
+  return verdictOf(edge, answers, nodes) === SAME_VARIABLE;
 }
 
-function verdictOf(link: PythonLink, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes): "right" | "wrong" | "not judged" | typeof SAME_VARIABLE {
-  const a = answers.get(placeKey(link.file, link.pos));
+function verdictOf(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes): "right" | "wrong" | "not judged" | typeof SAME_VARIABLE {
+  const a = answers.get(placeKey(edge.file, edge.pos));
   if (a === undefined || !a.answered) return "not judged";
   const holds = (n: { start: number; end: number }, line: number) => n.start <= line && n.end >= line;
   const agreeing = a.nodes.filter(
     (d) =>
-      d.file === link.dst &&
-      d.name === link.dstName &&
-      holds(link, d.line) &&
-      !(nodes.get(link.dst) ?? []).some((n) => n.name === d.name && holds(n, d.line) && n.end - n.start < link.end - link.start),
+      d.file === edge.dst &&
+      d.name === edge.dstName &&
+      holds(edge, d.line) &&
+      !(nodes.get(edge.dst) ?? []).some((n) => n.name === d.name && holds(n, d.line) && n.end - n.start < edge.end - edge.start),
   );
   if (agreeing.length === 0) return "wrong";
   return agreeing.some((d) => d.sameVariable !== true) ? "right" : SAME_VARIABLE;
 }
 
-/** Every call link of the graph from the given files: where it is, and the node it links. */
-function graphLinks(db: Database, files: ReadonlySet<string>): (PythonLink & GraphCall)[] {
+/** Every call edge of the graph from the given files: where it is, and the node it resolves to. */
+function graphEdges(db: Database, files: ReadonlySet<string>): (PythonEdge & GraphCall)[] {
   const rows = db
     .query(
       `SELECT s.path AS file, e.line AS line, e.pos AS pos, e.dst_name AS name, d.path AS dst, d.qualified_name AS qualified, d.start_line AS start, d.end_line AS end
          FROM edges e JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id
-        WHERE e.layer = ? AND e.call_state = 'linked'`,
+        WHERE e.layer = ? AND e.call_state = 'resolved'`,
     )
     .all(BASE_LAYER) as { file: string; line: number; pos: number | null; name: string; dst: string; qualified: string; start: number | null; end: number | null }[];
   return rows
@@ -330,10 +330,10 @@ function namedNodes(db: Database): Map<string, { name: string; start: number; en
   return out;
 }
 
-/** How many missed calls of each cause, and wrong links, the output shows. */
+/** How many missed calls of each cause, and wrong edges, the output shows. */
 const EXAMPLES = 3;
 
-function examples(missed: readonly ReferenceCall[]): string[] {
+function examples(missed: readonly GroundTruthCall[]): string[] {
   const shown = new Map<string, string[]>();
   for (const m of missed) {
     const here = shown.get(m.cause) ?? [];
@@ -344,7 +344,7 @@ function examples(missed: readonly ReferenceCall[]): string[] {
 }
 
 /** A few missed types of each cause, `file:start-end`. */
-function typeExamples(missed: readonly (ReferenceType & { file: string })[]): string[] {
+function typeExamples(missed: readonly (GroundTruthType & { file: string })[]): string[] {
   const shown = new Map<string, string[]>();
   for (const t of missed) {
     const here = shown.get(t.cause) ?? [];
@@ -354,81 +354,81 @@ function typeExamples(missed: readonly (ReferenceType & { file: string })[]): st
   return [...shown].map(([cause, list]) => `missed type, ${cause}: ${list.join(", ")}`);
 }
 
-/** Measures one way on the repo at `sha`. */
-export async function measurePython(repoDir: string, sha: string, way: Way): Promise<Measured & { reference: string }> {
-  return withGraph(repoDir, sha, BUILD[way], async (db, graphMs) => {
-    // A way B graph whose Python fell back to the built-in rules is no measure of way B. The note
+/** Measures one strategy on the repo at `sha`. */
+export async function measurePython(repoDir: string, sha: string, strategy: Strategy): Promise<Measured & { groundTruth: string }> {
+  return withGraph(repoDir, sha, BUILD[strategy], async (db, graphMs) => {
+    // A type-based resolution graph whose Python fell back to the built-in rules is no measure of type-based resolution. The note
     // names, per part, the languages it is about: `python, …: why`; a part about what pyright's
     // answers rest on, such as which environment it read, is no fallback.
-    const note = (layerRow(db, BASE_LAYER)?.links_note ?? "")
+    const note = (layerRow(db, BASE_LAYER)?.strategy_note ?? "")
       .split("; ")
-      .find((part) => part.endsWith(BUILT_IN_RULES) && part.split(":")[0]!.split(", ").some((lang) => LANGUAGES.has(lang as SourceLanguage)));
-    if (way === "B" && note !== undefined) throw new Error(`way B was not built: ${note}`);
+      .find((part) => part.endsWith(NAME_BASED_FALLBACK) && part.split(":")[0]!.split(", ").some((lang) => LANGUAGES.has(lang as SourceLanguage)));
+    if (strategy === "typeBased" && note !== undefined) throw new Error(`type-based resolution was not built: ${note}`);
     const t = performance.now();
     const texts = languageTexts(repoDir, sha, LANGUAGES);
-    const ref = pythonReference(texts);
-    const { functions, types: typeReference, calls, errors } = referenceCounts(ref);
-    // Files and types found: the files Python's parser reads, and every class in them.
-    const files = filesFound(functions.keys(), graphFileNodes(db));
-    const types = typesFound(new Map([...typeReference].map(([file, list]) => [file, list.map((t) => t.lines)])), graphTypeLines(db, typeReference.keys(), LANGUAGES));
-    const typesMissed = missedTypes(typeReference, types.missed);
+    const ref = pythonGroundTruth(texts);
+    const { functions, types: typeGroundTruth, calls, errors } = groundTruthCounts(ref);
+    // File and type recall: the files Python's parser reads, and every class in them.
+    const files = fileRecall(functions.keys(), graphFileNodes(db));
+    const types = typeRecall(new Map([...typeGroundTruth].map(([file, list]) => [file, list.map((t) => t.lines)])), graphTypeLines(db, typeGroundTruth.keys(), LANGUAGES));
+    const typesMissed = missedTypes(typeGroundTruth, types.missed);
     const read = new Set([...parsedFiles(db)].filter((f) => texts.has(f)));
     const graph = graphCallCounts(db, read);
-    // A call in a file Python's parser cannot read has no reference to be accounted against.
+    // A call in a file Python's parser cannot read has no ground truth to be classified against.
     const scored = new Set([...read].filter((f) => functions.has(f)));
     const scoredGraph = graphCallCounts(db, scored);
-    // The links: pyright's answer at every call site, and at every link of the graph.
-    const linked = graphLinks(db, read);
-    const answers = await checkerAnswers(repoDir, sha, texts, ref, linked);
-    // Way B's links are pyright's, so the second judge judges them, asked at each link alone.
-    const judging = way === "B" ? await checkerAnswers(repoDir, sha, texts, ref, linked, { tool: judgeDeclarations, sites: false }) : answers;
-    const judge = way === "B" ? JUDGE : `pyright ${CHECKER_VERSION}`;
+    // The edges: pyright's answer at every call site, and at every edge of the graph.
+    const edges = graphEdges(db, read);
+    const answers = await checkerAnswers(repoDir, sha, texts, ref, edges);
+    // Type-based resolution's edges are pyright's, so the second judge judges them, asked at each edge alone.
+    const judging = strategy === "typeBased" ? await checkerAnswers(repoDir, sha, texts, ref, edges, { tool: judgeDeclarations, sites: false }) : answers;
+    const judge = strategy === "typeBased" ? JUDGE : `pyright ${CHECKER_VERSION}`;
     const nodes = namedNodes(db);
     const verdicts = { right: 0, sameVariable: [] as string[], wrong: [] as string[], notJudged: [] as string[], notWritten: [] as string[] };
-    for (const link of linked) {
-      const v = verdictOf(link, judging, nodes);
-      const at = `${link.file}:${link.line} \`${link.name}\``;
+    for (const edge of edges) {
+      const v = verdictOf(edge, judging, nodes);
+      const at = `${edge.file}:${edge.line} \`${edge.name}\``;
       if (v === "right") verdicts.right++;
       else if (v === SAME_VARIABLE) {
         verdicts.right++;
         verdicts.sameVariable.push(at);
       } else if (v === "not judged") {
-        const a = judging.get(placeKey(link.file, link.pos));
+        const a = judging.get(placeKey(edge.file, edge.pos));
         (a !== undefined && !a.answered && a.notWritten === true ? verdicts.notWritten : verdicts.notJudged).push(at);
       } else {
         const said = (a: CheckerAnswer | undefined) =>
           a?.answered === true ? [...a.nodes.map((n) => `${n.file}:${n.line} ${n.name}`), ...(a.inRepo > a.nodes.length ? ["a declaration in the repo that is no node"] : []), ...(a.outside > 0 ? ["outside the repo"] : [])].join(" | ") : "no answer";
-        const key = placeKey(link.file, link.pos);
-        verdicts.wrong.push(`${at} -> ${link.dst}:${link.start}-${link.end} ${link.dstName}; ${judge}: ${said(judging.get(key))}${way === "B" ? `; pyright: ${said(answers.get(key))}` : ""}`);
+        const key = placeKey(edge.file, edge.pos);
+        verdicts.wrong.push(`${at} -> ${edge.dst}:${edge.start}-${edge.end} ${edge.dstName}; ${judge}: ${said(judging.get(key))}${strategy === "typeBased" ? `; pyright: ${said(answers.get(key))}` : ""}`);
       }
     }
-    const reference = referenceLinks(ref, answers, scored);
-    const byReference = linksFoundByReference(reference.calls, linked);
-    const scores: WayScores = {
-      filesFound: { n: files.n, of: files.of },
-      typesFound: { n: types.n, of: types.of },
-      functionsFound: functionsFound(functions, graphFunctionLines(db, functions.keys(), LANGUAGES)),
-      linksRight: { n: verdicts.right, of: verdicts.right + verdicts.wrong.length, ...(way === "B" ? { note: JUDGED_BY } : {}) },
-      linksFoundByState: linksFoundByState(graph),
-      linksFoundByReference: { n: byReference.n, of: byReference.of },
-      callsAccountedFor: callsAccountedFor(calls, scoredGraph.byFunction),
-      missesByCause: byReference.misses,
+    const groundTruth = groundTruthEdges(ref, answers, scored);
+    const byGroundTruth = edgeRecall(groundTruth.calls, edges);
+    const scores: StrategyScores = {
+      fileRecall: { n: files.n, of: files.of },
+      typeRecall: { n: types.n, of: types.of },
+      functionRecall: functionRecall(functions, graphFunctionLines(db, functions.keys(), LANGUAGES)),
+      edgePrecision: { n: verdicts.right, of: verdicts.right + verdicts.wrong.length, ...(strategy === "typeBased" ? { note: JUDGED_BY } : {}) },
+      resolvedCallSites: resolvedCallSites(graph),
+      edgeRecall: { n: byGroundTruth.n, of: byGroundTruth.of },
+      classifiedCallSites: classifiedCallSites(calls, scoredGraph.byFunction),
+      falseNegativesByCause: byGroundTruth.misses,
     };
-    const c = reference.counts;
+    const c = groundTruth.counts;
     const detail = [
-      `links right, by ${judge}: ${linked.length} links, ${verdicts.right} right, ${verdicts.wrong.length} wrong, ${verdicts.notJudged.length} not judged (${judge} gives no answer)${verdicts.notJudged.length > 0 ? `, such as ${verdicts.notJudged.slice(0, EXAMPLES).join(", ")}` : ""}, ${verdicts.notWritten.length} not judged (${judge}'s answer is ${NOT_WRITTEN})${verdicts.notWritten.length > 0 ? `, such as ${verdicts.notWritten.slice(0, EXAMPLES).join(", ")}` : ""}`,
-      ...(way === "B" ? [`links right, agreed by same variable: ${verdicts.sameVariable.length} of the ${verdicts.right} right, by another binding of the name in the same scope as the one ${judge} names${verdicts.sameVariable.length > 0 ? `, such as ${verdicts.sameVariable.slice(0, EXAMPLES).join(", ")}` : ""}`] : []),
-      `reference links: ${c.sites} calls whose callee is a name, ${reference.calls.length} declared as a node, ${c.misplaced} not where Python's parser places them (not judged), ${c.noAnswer} no answer (not judged), ${c.outside} outside the repo, ${c.noNode} declared in the repo as no node`,
-      `calls: ${graph.linked + graph.outside + graph.notKnown} with a state, ${graph.linked} linked, ${graph.outside} outside, ${graph.notKnown} not known`,
+      `edge precision, by ${judge}: ${edges.length} edges, ${verdicts.right} right, ${verdicts.wrong.length} wrong, ${verdicts.notJudged.length} not judged (${judge} gives no answer)${verdicts.notJudged.length > 0 ? `, such as ${verdicts.notJudged.slice(0, EXAMPLES).join(", ")}` : ""}, ${verdicts.notWritten.length} not judged (${judge}'s answer is ${NOT_WRITTEN})${verdicts.notWritten.length > 0 ? `, such as ${verdicts.notWritten.slice(0, EXAMPLES).join(", ")}` : ""}`,
+      ...(strategy === "typeBased" ? [`edge precision, agreed by same variable: ${verdicts.sameVariable.length} of the ${verdicts.right} right, by another binding of the name in the same scope as the one ${judge} names${verdicts.sameVariable.length > 0 ? `, such as ${verdicts.sameVariable.slice(0, EXAMPLES).join(", ")}` : ""}`] : []),
+      `ground truth edges: ${c.sites} calls whose callee is a name, ${groundTruth.calls.length} declared as a node, ${c.misplaced} not where Python's parser places them (not judged), ${c.noAnswer} no answer (not judged), ${c.outside} outside the repo, ${c.noNode} declared in the repo as no node`,
+      `calls: ${graph.resolved + graph.external + graph.unresolved} with a state, ${graph.resolved} resolved, ${graph.external} external, ${graph.unresolved} unresolved`,
       `files: ${texts.size} Python files read by the page's rules, ${read.size} parsed by the graph, ${errors.length} Python's parser cannot read`,
       ...errors.map((e) => `not read by Python ${ref.version}: ${e}`),
       ...files.missed.slice(0, EXAMPLES).map((f) => `missed file: ${f}`),
-      `files found: ${files.n} of ${files.of}${files.missed.length > 0 ? `, ${files.missed.length} missed` : ""}`,
-      ...Object.entries(typeMissesByCause(typesMissed)).map(([cause, n]) => `types missed, ${cause}: ${n}`),
+      `file recall: ${files.n} of ${files.of}${files.missed.length > 0 ? `, ${files.missed.length} missed` : ""}`,
+      ...Object.entries(typeFalseNegativesByCause(typesMissed)).map(([cause, n]) => `types missed, ${cause}: ${n}`),
       ...typeExamples(typesMissed),
-      ...verdicts.wrong.map((w) => `wrong link: ${w}`),
-      ...examples(byReference.missed),
+      ...verdicts.wrong.map((w) => `wrong edge: ${w}`),
+      ...examples(byGroundTruth.missed),
     ];
-    return { scores, ms: { graph: graphMs, reference: Math.round(performance.now() - t) }, detail, reference: `Python ${ref.version} ast, pyright ${CHECKER_VERSION}, way B's links right by ${JUDGE}` };
+    return { scores, ms: { graph: graphMs, groundTruth: Math.round(performance.now() - t) }, detail, groundTruth: `Python ${ref.version} ast, pyright ${CHECKER_VERSION}, type-based resolution's edge precision by ${JUDGE}` };
   });
 }

@@ -1,5 +1,5 @@
 // A reader for SCIP index files, the open format rust-analyzer's `scip` command writes
-// (https://github.com/sourcegraph/scip, scip.proto). It decodes only what way B for Rust reads:
+// (https://github.com/sourcegraph/scip, scip.proto). It decodes only what type-based resolution for Rust reads:
 // each document's path, position encoding and occurrences, and each symbol's kind. Protobuf's
 // wire format (https://protobuf.dev/programming-guides/encoding/) is read by hand, so tmb carries
 // no package for it.

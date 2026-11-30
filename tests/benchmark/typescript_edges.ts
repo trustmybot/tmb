@@ -1,9 +1,9 @@
-// The link check of trustmybot/tmb#242: every `calls` and `instantiates` link the code graph
+// The edge check of trustmybot/tmb#242: every `calls` and `instantiates` edge the code graph
 // makes, in the same file or across files, with resolution `exact` in TypeScript and JavaScript is compared with the
-// TypeScript compiler's own answer for the same name. A link the graph did not make is no
-// failure; a link to another file or declaration than the compiler's is, and so is a link into
+// TypeScript compiler's own answer for the same name. An edge the graph did not make is no
+// failure; an edge to another file or declaration than the compiler's is, and so is an edge into
 // the repo where the compiler names only a declaration outside it (trustmybot/tmb#287). The
-// compiler is the TypeScript 5.9 compiler at the version tmb pins for way B, a development dependency of tmb, given the
+// compiler is the TypeScript 5.9 compiler at the version tmb pins for type-based resolution, a development dependency of tmb, given the
 // same commit the graph reads. The check runs in the tests and the benchmark, never in tmb's
 // commands.
 import type { Database } from "bun:sqlite";
@@ -24,7 +24,7 @@ const MAX_BYTES = 1_000_000;
 
 type Span = { start: number; end: number };
 
-/** How a wrong link names the compiler's answer when that is a declaration outside the repo. */
+/** How a wrong edge names the compiler's answer when that is a declaration outside the repo. */
 const OUTSIDE = "a declaration outside the repo";
 
 /** What the compiler says one call or construction's callee is. */
@@ -35,7 +35,7 @@ export type Answer =
 
 /**
  * Where a use of a name is in a file: its line, and for a call its position, the offset where the
- * name it calls is written, else where the call starts (CODE_GRAPH.md, "Two ways to make links").
+ * name it calls is written, else where the call starts (CODE_GRAPH.md, "Name-based and type-based resolution").
  * A use that is no call has no position.
  */
 export type Place = { line: number; pos: number | null };
@@ -68,19 +68,19 @@ export type CompilerCall = {
  */
 export type CompilerProgram = { lookup: CompilerLookup; calls: (file: string) => CompilerCall[]; checkerOf: (file: string) => ts.TypeChecker };
 
-/** One link of the graph: the call's file, line and position, the name it calls, and the declaration it links. */
-export type GraphLink = { src: string; line: number; pos: number | null; name: string; dst: string; start: number; end: number; kind: string };
+/** One edge of the graph: the call's file, line and position, the name it calls, and the declaration it resolves to. */
+export type GraphEdge = { src: string; line: number; pos: number | null; name: string; dst: string; start: number; end: number; kind: string };
 
-export type LinkVerdict = "right" | "wrong" | "unknown" | "no reference";
+export type EdgeVerdict = "right" | "wrong" | "unknown" | "no ground truth";
 
-export type LinkReport = {
-  /** Every link checked. */
-  links: number;
+export type EdgeReport = {
+  /** Every edge checked. */
+  edges: number;
   right: number;
   wrong: string[];
-  /** Links the compiler gave no answer for, by why: not judged. */
-  notJudged: { unknown: number; noReference: number };
-  /** The links reached through an `export … from` or `export *`: the import's file is not the target's. */
+  /** Edges the compiler gave no answer for, by why: not judged. */
+  notJudged: { unknown: number; noGroundTruth: number };
+  /** The edges reached through an `export … from` or `export *`: the import's file is not the target's. */
   reexports: { right: number; wrong: number };
   /** Milliseconds spent building the graph, and the compiler's program with its answers. */
   ms: { graph: number; compiler: number };
@@ -107,7 +107,7 @@ export function commitTexts(repoDir: string, commit: string): Map<string, string
 /** The name a call, a construction, a JSX element or a tagged template calls, when it is one. */
 const calleeOf = (node: ts.Node) => calleeIn(ts, node);
 
-/** One name on a line: a callee, or any other reference, which the graph also links (a function passed as a value). */
+/** One name on a line: a callee, or any other reference, which the graph also resolves (a function passed as a value). */
 type Ref = { name: string; node: ts.Identifier | ts.PrivateIdentifier };
 
 /**
@@ -122,8 +122,8 @@ export function compilerLookup(repoDir: string, commit: string, texts = commitTe
 
 /**
  * The compiler's programs of the repo at `commit`, read from git as the graph reads it: each file
- * in the program of the config that owns it, as way B resolves it (CODE_GRAPH.md, "Two ways to make
- * links"), with the repo's configs and the files they name. No installed package is read.
+ * in the program of the config that owns it, as type-based resolution resolves it (CODE_GRAPH.md,
+ * "Name-based and type-based resolution"), with the repo's configs and the files they name. No installed package is read.
  */
 export function compilerProgram(repoDir: string, commit: string, texts = commitTexts(repoDir, commit)): CompilerProgram {
   const root = path.resolve(repoDir);
@@ -186,7 +186,7 @@ export function compilerProgram(repoDir: string, commit: string, texts = commitT
     return { kind: "declared", decls: [...decls].map(([file, spans]) => ({ file, spans })), importFile };
   };
 
-  // Each file's names by line and by position, made the first time a link asks for the file. A
+  // Each file's names by line and by position, made the first time an edge asks for the file. A
   // name is one token, so the names at a position are those of one reference.
   type FileRefs = { byLine: Map<string, Ref[]>; byPos: Map<string, Ref[]> };
   const byFile = new Map<string, FileRefs>();
@@ -235,7 +235,7 @@ export function compilerProgram(repoDir: string, commit: string, texts = commitT
     if (a === undefined) answers.set(node, (a = answer(checkerOf(file), node)));
     return a;
   };
-  // A link with a position, a call or a use that is no call: the reference written there, of its
+  // An edge with a position, a call or a use that is no call: the reference written there, of its
   // name. With none: every reference to the name on the line, as the line does not say which one
   // when it holds several (`[f].map((f) => f())`).
   const lookup: CompilerLookup = (file, at, name) => {
@@ -268,8 +268,8 @@ export function compilerProgram(repoDir: string, commit: string, texts = commitT
 /** `import { a as b }`: the graph names a reference to `b` by the name `a` it is declared as. */
 const originalNames = (sf: ts.SourceFile) => originalIn(ts, sf);
 
-/** Every `calls` and `instantiates` link of a layer resolved `exact` between TypeScript or JavaScript files, in the same file or across files: every link is judged (CODE_GRAPH.md, Benchmark). */
-export function graphLinks(db: Database, layer = BASE_LAYER): GraphLink[] {
+/** Every `calls` and `instantiates` edge of a layer resolved `exact` between TypeScript or JavaScript files, in the same file or across files: every edge is judged (CODE_GRAPH.md, Benchmark). */
+export function graphEdges(db: Database, layer = BASE_LAYER): GraphEdge[] {
   const rows = db
     .query(
       `SELECT s.path AS src, e.line AS line, e.pos AS pos, e.dst_name AS name, d.path AS dst, d.start_line AS start, d.end_line AS end, e.kind AS kind
@@ -283,18 +283,18 @@ export function graphLinks(db: Database, layer = BASE_LAYER): GraphLink[] {
 }
 
 /**
- * The verdict on one link: right when, for the reference at the link's position, where the name
- * it links is written (for a link with no position, a reference to the name on its line), one of the compiler's declarations is in the
- * link's file and its lines overlap the target's; wrong when the compiler names declarations and
- * none of them is, those outside the repo included, since every link of the graph is into the
+ * The verdict on one edge: right when, for the reference at the edge's position, where the name
+ * it resolves is written (for an edge with no position, a reference to the name on its line), one of the compiler's declarations is in the
+ * edge's file and its lines overlap the target's; wrong when the compiler names declarations and
+ * none of them is, those outside the repo included, since every edge of the graph is into the
  * repo; else not judged, saying why.
  */
-export function judge(link: GraphLink, lookup: CompilerLookup): { verdict: LinkVerdict; reexport: boolean; compiler: string } {
-  const here = lookup(link.src, { line: link.line, pos: link.pos }, link.name);
-  if (here.length === 0) return { verdict: "no reference", reexport: false, compiler: "" };
-  const overlaps = (s: Span) => s.start <= link.end && s.end >= link.start;
+export function judge(edge: GraphEdge, lookup: CompilerLookup): { verdict: EdgeVerdict; reexport: boolean; compiler: string } {
+  const here = lookup(edge.src, { line: edge.line, pos: edge.pos }, edge.name);
+  if (here.length === 0) return { verdict: "no ground truth", reexport: false, compiler: "" };
+  const overlaps = (s: Span) => s.start <= edge.end && s.end >= edge.start;
   const declared = here.flatMap((a) => (a.kind === "declared" ? [a] : []));
-  const hit = declared.find((a) => a.decls.some((d) => d.file === link.dst && d.spans.some(overlaps)));
+  const hit = declared.find((a) => a.decls.some((d) => d.file === edge.dst && d.spans.some(overlaps)));
   // Reached through an `export … from` or `export *`: the import names another file than the declaration's.
   const reexport = (a: (typeof declared)[number]) => a.importFile !== null && !a.decls.some((d) => d.file === a.importFile);
   if (hit !== undefined) return { verdict: "right", reexport: reexport(hit), compiler: "" };
@@ -309,23 +309,23 @@ export function judge(link: GraphLink, lookup: CompilerLookup): { verdict: LinkV
 
 /**
  * The call states of trustmybot/tmb#252, checked against the compiler: every call written in a
- * function is linked, outside the repo or not known, and the three add up to the calls the
+ * function is resolved, external or unresolved, and the three add up to the calls the
  * compiler finds in that function. A call outside every function counts for its file.
  */
 export type CallReport = {
   /** Calls and constructions the compiler finds in the files the graph read. */
   compiler: number;
   /** Of them, calls the graph holds a state for. */
-  accounted: number;
-  linked: number;
-  outside: number;
-  notKnown: number;
-  /** linked / (linked + not known): the calls into the repo's own code the graph links. */
-  linksFound: number;
+  classified: number;
+  resolved: number;
+  external: number;
+  unresolved: number;
+  /** resolved / (resolved + unresolved): the share of calls into the repo's own code the graph resolves. */
+  resolvedShare: number;
   /** Each function, `file:start-end`, or file, where the graph's count is not the compiler's: "graph vs compiler". */
   differ: string[];
   /** Calls the graph puts outside the repo that the compiler finds declared in the repo. */
-  outsideWrong: string[];
+  externalWrong: string[];
   /** How many calls each function, `file:start-end`, or file, `file:`, holds: the graph's states and the compiler's calls. */
   byFunction: { graph: Map<string, number>; compiler: Map<string, number> };
 };
@@ -387,39 +387,39 @@ export function checkCalls(db: Database, texts: ReadonlyMap<string, string>, loo
     const c = compiler.get(key) ?? 0;
     if (g !== c) differ.push(`${key} ${g} vs ${c}`);
   }
-  const outsideWrong: string[] = [];
+  const externalWrong: string[] = [];
   for (const r of rows) {
-    if (r.state !== "outside") continue;
+    if (r.state !== "external") continue;
     // Checked against every reference to the name on the call's line, as the call states have been.
     const answers = lookup(r.path, { line: r.line, pos: null }, r.name);
-    if (answers.some((a) => a.kind === "declared") && !answers.some((a) => a.kind !== "declared")) outsideWrong.push(`${r.path}:${r.line} \`${r.name}\``);
+    if (answers.some((a) => a.kind === "declared") && !answers.some((a) => a.kind !== "declared")) externalWrong.push(`${r.path}:${r.line} \`${r.name}\``);
   }
   const count = (state: string) => rows.filter((r) => r.state === state).length;
-  const linked = count("linked");
-  const notKnown = count("not_known");
+  const resolved = count("resolved");
+  const unresolved = count("unresolved");
   return {
     compiler: [...compiler.values()].reduce((a, b) => a + b, 0),
-    accounted: rows.filter((r) => read.has(r.path)).length,
-    linked,
-    outside: count("outside"),
-    notKnown,
-    linksFound: linked + notKnown === 0 ? 0 : linked / (linked + notKnown),
+    classified: rows.filter((r) => read.has(r.path)).length,
+    resolved,
+    external: count("external"),
+    unresolved,
+    resolvedShare: resolved + unresolved === 0 ? 0 : resolved / (resolved + unresolved),
     differ: differ.sort(),
-    outsideWrong,
+    externalWrong,
     byFunction: { graph, compiler },
   };
 }
 
-/** Builds the graph of the repo at `commit` (HEAD by default) the way tmb does, in a scratch folder, and checks every link. */
-export async function checkLinks(repoDir: string, commit = "HEAD"): Promise<LinkReport> {
-  return (await checkRepo(repoDir, commit)).links;
+/** Builds the graph of the repo at `commit` (HEAD by default) the way tmb does, in a scratch folder, and checks every edge. */
+export async function checkEdges(repoDir: string, commit = "HEAD"): Promise<EdgeReport> {
+  return (await checkRepo(repoDir, commit)).edges;
 }
 
-/** Builds the graph of the repo at `commit` the way tmb does, in a scratch folder, and checks every link and every call state. */
-export async function checkRepo(repoDir: string, commit = "HEAD"): Promise<{ links: LinkReport; calls: CallReport }> {
+/** Builds the graph of the repo at `commit` the way tmb does, in a scratch folder, and checks every edge and every call state. */
+export async function checkRepo(repoDir: string, commit = "HEAD"): Promise<{ edges: EdgeReport; calls: CallReport }> {
   const sha = resolveCommit(repoDir, commit);
   if (sha === null) throw new Error(`${repoDir} has no commit ${commit}`);
-  const scratch = mkdtempSync(path.join(tmpdir(), "tmb-links-"));
+  const scratch = mkdtempSync(path.join(tmpdir(), "tmb-edges-"));
   try {
     const t = performance.now();
     const db = openGraphDb(scratch);
@@ -428,9 +428,9 @@ export async function checkRepo(repoDir: string, commit = "HEAD"): Promise<{ lin
       const graphMs = performance.now() - t;
       const compilerStart = performance.now();
       const texts = commitTexts(repoDir, sha);
-      const { links, calls } = checkLayer(db, compilerProgram(repoDir, sha, texts), texts);
-      links.ms = { graph: Math.round(graphMs), compiler: Math.round(performance.now() - compilerStart) };
-      return { links, calls };
+      const { edges, calls } = checkLayer(db, compilerProgram(repoDir, sha, texts), texts);
+      edges.ms = { graph: Math.round(graphMs), compiler: Math.round(performance.now() - compilerStart) };
+      return { edges, calls };
     } finally {
       db.close();
     }
@@ -440,30 +440,30 @@ export async function checkRepo(repoDir: string, commit = "HEAD"): Promise<{ lin
 }
 
 /**
- * Checks every link and every call state of one built layer against the compiler's program of the
- * same commit. The time the compiler's answers take is in `links.ms.compiler`; the graph's is left
+ * Checks every edge and every call state of one built layer against the compiler's program of the
+ * same commit. The time the compiler's answers take is in `edges.ms.compiler`; the graph's is left
  * to the caller, who built it.
  */
-export function checkLayer(db: Database, program: CompilerProgram, texts: ReadonlyMap<string, string>, layer = BASE_LAYER): { links: LinkReport; calls: CallReport } {
+export function checkLayer(db: Database, program: CompilerProgram, texts: ReadonlyMap<string, string>, layer = BASE_LAYER): { edges: EdgeReport; calls: CallReport } {
   const t = performance.now();
-  const links = graphLinks(db, layer);
-  const report: LinkReport = {
-    links: links.length,
+  const edges = graphEdges(db, layer);
+  const report: EdgeReport = {
+    edges: edges.length,
     right: 0,
     wrong: [],
-    notJudged: { unknown: 0, noReference: 0 },
+    notJudged: { unknown: 0, noGroundTruth: 0 },
     reexports: { right: 0, wrong: 0 },
     ms: { graph: 0, compiler: 0 },
   };
-  for (const link of links) {
-    const { verdict, reexport, compiler } = judge(link, program.lookup);
+  for (const edge of edges) {
+    const { verdict, reexport, compiler } = judge(edge, program.lookup);
     if (verdict === "right") report.right++;
-    else if (verdict === "wrong") report.wrong.push(`${link.src}:${link.line} ${link.kind} \`${link.name}\` -> ${link.dst}:${link.start}-${link.end}; the compiler: ${compiler}`);
+    else if (verdict === "wrong") report.wrong.push(`${edge.src}:${edge.line} ${edge.kind} \`${edge.name}\` -> ${edge.dst}:${edge.start}-${edge.end}; the compiler: ${compiler}`);
     else if (verdict === "unknown") report.notJudged.unknown++;
-    else report.notJudged.noReference++;
+    else report.notJudged.noGroundTruth++;
     if (reexport && verdict === "right") report.reexports.right++;
     if (reexport && verdict === "wrong") report.reexports.wrong++;
   }
   report.ms.compiler = Math.round(performance.now() - t);
-  return { links: report, calls: checkCalls(db, texts, program.lookup, layer) };
+  return { edges: report, calls: checkCalls(db, texts, program.lookup, layer) };
 }

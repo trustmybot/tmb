@@ -11,12 +11,12 @@ import {
   type LanguageModule,
   languageNamed,
   md5,
+  NODE_LABELS,
+  type NodeLabel,
   readingModule,
   type SourceLanguage,
   splitWords,
   STOPWORDS,
-  SYMBOL_KINDS,
-  type SymbolKind,
 } from './languages/index.ts';
 import { attributeFlag, type Attributes } from '../linguist/index.ts';
 import type { Parsers } from './loader.ts';
@@ -24,8 +24,8 @@ import type { Parsers } from './loader.ts';
 export type {
   Bound,
   CallMark,
-  Outside,
-  EdgeKind,
+  ExternalLookup,
+  EdgeType,
   ExtractedEdge,
   ExtractedExport,
   ExtractedSymbol,
@@ -33,9 +33,9 @@ export type {
   FunctionParams,
   ParamInfo,
   SourceLanguage,
-  SymbolKind,
+  NodeLabel,
 } from './languages/index.ts';
-export { clip, DOC_MAX, fileLanguages, isBannerLine, isRuleLine, md5, oneLine, splitWords, STOPWORDS, SYMBOL_KINDS } from './languages/index.ts';
+export { clip, DOC_MAX, fileLanguages, isBannerLine, isRuleLine, md5, NODE_LABELS, oneLine, splitWords, STOPWORDS } from './languages/index.ts';
 
 // What the graph leaves out by path, each rule named so the index can count it
 // (trustmybot/tmb#234): installed or vendored dependencies and build output as GitHub
@@ -94,7 +94,7 @@ export function needsParser(lang: SourceLanguage): boolean {
 }
 
 // The split-name text wm_symbols_fts indexes for a symbol.
-export function symbolTerms(kind: SymbolKind, qualifiedName: string, relPath: string): string {
+export function symbolTerms(kind: NodeLabel, qualifiedName: string, relPath: string): string {
   return `${splitWords(qualifiedName)} ${kind.replaceAll('_', ' ')} ${splitWords(basename(relPath))}`;
 }
 
@@ -125,7 +125,7 @@ export function extractFile(parsers: Parsers | null, relPath: string, lang: Sour
   if (!language) throw new Error(`no language module for ${lang}`);
   const out = new Collector();
   const moduleSymbol = out.symbol({
-    kind: SYMBOL_KINDS.file,
+    kind: NODE_LABELS.file,
     qualified_name: relPath,
     signature: relPath,
     doc: moduleDoc(language.comment, src),

@@ -1,5 +1,4 @@
-// Way B follows the project's own configs (trustmybot/tmb#324; CODE_GRAPH.md, "Two ways to make
-// links"): a file is resolved under the config that owns it, references included, and a file under
+// Type-based resolution follows the project's own configs (trustmybot/tmb#324; CODE_GRAPH.md, "Name-based and type-based resolution"): a file is resolved under the config that owns it, references included, and a file under
 // no config uses the compiler's defaults. Which config owns a file is the TypeScript compiler's
 // own answer, as its language service finds a file's project:
 // - the nearest folder above the file with a tsconfig.json, else a jsconfig.json, names the first
@@ -25,7 +24,7 @@ import { commitFiles, RECORD_IGNORE } from "../../../lib/project.ts";
 
 setDefaultTimeout(30_000);
 
-// Way B loads the TypeScript compiler from tmb's tools folder; the setup installs tmb's pinned copy.
+// Type-based resolution loads the TypeScript compiler from tmb's tools folder; the setup installs tmb's pinned copy.
 beforeAll(installPinnedTools);
 
 let project: string;
@@ -44,17 +43,17 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-type CallRow = { dst: string | null; call_state: string | null; way: string | null };
+type CallRow = { dst: string | null; call_state: string | null; strategy: string | null };
 
-/** The one call of `name` that `src` makes, in the layer way B builds. */
-async function wayB(files: Record<string, string>): Promise<{ db: Database; call: (src: string, name: string) => CallRow }> {
+/** The one call of `name` that `src` makes, in the layer type-based resolution builds. */
+async function typeBased(files: Record<string, string>): Promise<{ db: Database; call: (src: string, name: string) => CallRow }> {
   const sha = commit(files);
   const db = openGraphDb(project, null);
-  await buildLayer(db, project, sha, "b", { force: true, links: "language-tool" });
+  await buildLayer(db, project, sha, "b", { force: true, strategy: "type-based" });
   const call = (src: string, name: string): CallRow => {
     const found = db
       .query(
-        `SELECT d.path || ':' || d.qualified_name AS dst, e.call_state, e.way
+        `SELECT d.path || ':' || d.qualified_name AS dst, e.call_state, e.strategy
          FROM edges e JOIN symbols s ON s.id = e.src_id LEFT JOIN symbols d ON d.id = e.dst_id
          WHERE e.layer = 'b' AND s.path || ':' || s.qualified_name = ? AND e.dst_name = ? AND e.call_state IS NOT NULL`,
       )
@@ -68,12 +67,12 @@ async function wayB(files: Record<string, string>): Promise<{ db: Database; call
 const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 const lines = (...l: string[]): string => [...l, ""].join("\n");
 
-const LINKED = { call_state: "linked", way: "language-tool" };
+const LINKED = { call_state: "resolved", strategy: "type-based" };
 
 describe("a file is resolved under the config that owns it", () => {
   // Two folders map one alias to two places. The root's config maps it to the shared seeds; the
   // garden's own config, nearer its files, maps it to the garden's seeds. Read under the root's
-  // config alone, the garden's call would reach the shared `sow`: a wrong link.
+  // config alone, the garden's call would reach the shared `sow`: a wrong edge.
   const GARDEN = {
     "tsconfig.json": json({ compilerOptions: { baseUrl: ".", paths: { "@seeds/*": ["./shared/seeds/*"] } }, include: ["shared", "garden/loose"] }),
     "shared/seeds/bean.ts": lines("export function sow(): number {", "  return 1;", "}"),
@@ -89,19 +88,19 @@ describe("a file is resolved under the config that owns it", () => {
   };
 
   test("a folder's own config, nearest the file, resolves its alias, not the root's", async () => {
-    const { db, call } = await wayB(GARDEN);
+    const { db, call } = await typeBased(GARDEN);
     expect(call("garden/plot.ts:plant", "sow")).toMatchObject({ dst: "garden/seeds/bean.ts:sow", ...LINKED });
     db.close();
   });
 
   test("a jsconfig.json is a folder's config too", async () => {
-    const { db, call } = await wayB(GARDEN);
+    const { db, call } = await typeBased(GARDEN);
     expect(call("orchard/grove.js:grow", "sow")).toMatchObject({ dst: "orchard/pits/plum.js:sow", ...LINKED });
     db.close();
   });
 
   test("a file its nearest config leaves out is owned by the config above that takes it in", async () => {
-    const { db, call } = await wayB(GARDEN);
+    const { db, call } = await typeBased(GARDEN);
     expect(call("garden/loose/weed.ts:spread", "sow")).toMatchObject({ dst: "shared/seeds/bean.ts:sow", ...LINKED });
     db.close();
   });
@@ -121,14 +120,14 @@ describe("references included", () => {
   };
 
   test("a file only a referenced project takes in is resolved under that project's config", async () => {
-    const { db, call } = await wayB(WORKSHOP);
+    const { db, call } = await typeBased(WORKSHOP);
     expect(call("tools/src/kit/box.ts:pick", "hammer")).toMatchObject({ dst: "tools/src/hammer.ts:hammer", ...LINKED });
     db.close();
   });
 
   test("a referenced project's files keep their own settings in the project that references it", async () => {
     // `pick` returns a `Hammer` only through the tools project's alias, which bench does not have.
-    const { db, call } = await wayB(WORKSHOP);
+    const { db, call } = await typeBased(WORKSHOP);
     expect(call("bench/job.ts:work", "strike")).toMatchObject({ dst: "tools/src/hammer.ts:Hammer.strike", ...LINKED });
     db.close();
   });
@@ -136,7 +135,7 @@ describe("references included", () => {
 
 describe("a file under no config uses the compiler's defaults", () => {
   // The root's config takes in `src` only. A script beside it is under no config: the root's alias
-  // is not its, so its import names nothing and its call is not known.
+  // is not its, so its import names nothing and its call is unresolved.
   const SCRIPTED = {
     "tsconfig.json": json({ compilerOptions: { baseUrl: ".", paths: { "@core/*": ["./src/*"] } }, include: ["src"] }),
     "src/engine.ts": lines("export function start(): number {", "  return 1;", "}"),
@@ -145,14 +144,14 @@ describe("a file under no config uses the compiler's defaults", () => {
   };
 
   test("a file its config takes in is resolved under it", async () => {
-    const { db, call } = await wayB(SCRIPTED);
+    const { db, call } = await typeBased(SCRIPTED);
     expect(call("src/main.ts:main", "start")).toMatchObject({ dst: "src/engine.ts:start", ...LINKED });
     db.close();
   });
 
-  test("a file no config takes in does not get a config's alias, and still links what its own imports name", async () => {
-    const { db, call } = await wayB(SCRIPTED);
-    expect(call("scripts/launch.ts:launch", "start")).toMatchObject({ dst: null, call_state: "not_known", way: "language-tool" });
+  test("a file no config takes in does not get a config's alias, and still resolves what its own imports name", async () => {
+    const { db, call } = await typeBased(SCRIPTED);
+    expect(call("scripts/launch.ts:launch", "start")).toMatchObject({ dst: null, call_state: "unresolved", strategy: "type-based" });
     expect(call("scripts/launch.ts:launch", "main")).toMatchObject({ dst: "src/main.ts:main", ...LINKED });
     db.close();
   });
@@ -162,7 +161,7 @@ describe("a same-repo package whose entry is build output (trustmybot/tmb#236)",
   // The repo's own package names its entry in `dist`, which git does not hold; its config states
   // where its sources are (`rootDir`) and where output goes (`outDir`). A folder of the repo with a
   // package and config of its own imports it by the package's name. The tool decides: with nothing
-  // installed the compiler finds no file for the name, so the call is not known.
+  // installed the compiler finds no file for the name, so the call is unresolved.
   const PANTRY = {
     "package.json": json({ name: "pantry-kit", type: "module", main: "dist/index.js", types: "dist/index.d.ts", exports: { ".": { types: "./dist/index.d.ts", import: "./dist/index.js" } } }),
     "tsconfig.json": json({ compilerOptions: { composite: true, rootDir: "src", outDir: "dist", module: "esnext", moduleResolution: "bundler", declaration: true }, include: ["src"] }),
@@ -178,7 +177,7 @@ describe("a same-repo package whose entry is build output (trustmybot/tmb#236)",
   test("installed as a workspace link and referenced, the compiler maps the entry back to its source", async () => {
     mkdirSync(path.join(project, "node_modules"), { recursive: true });
     symlinkSync(project, path.join(project, "node_modules", "pantry-kit"), "dir");
-    const { db, call } = await wayB(PANTRY);
+    const { db, call } = await typeBased(PANTRY);
     expect(call("stalls/corner/src/shelf.ts:restock", "stock")).toMatchObject({ dst: "src/index.ts:stock", ...LINKED });
     db.close();
   });
@@ -199,13 +198,13 @@ describe("a config's extends and references name any file", () => {
   };
 
   test("an extends of a file with another name gives its settings", async () => {
-    const { db, call } = await wayB(DEPOT);
+    const { db, call } = await typeBased(DEPOT);
     expect(call("src/dock.ts:load", "pack")).toMatchObject({ dst: "src/crates/box.ts:pack", ...LINKED });
     db.close();
   });
 
   test("a reference to a config with another name makes its project, which owns its files", async () => {
-    const { db, call } = await wayB(DEPOT);
+    const { db, call } = await typeBased(DEPOT);
     expect(call("yard/crane.ts:lift", "stack")).toMatchObject({ dst: "yard/bin.ts:stack", ...LINKED });
     db.close();
   });

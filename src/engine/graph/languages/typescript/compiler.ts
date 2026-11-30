@@ -1,12 +1,12 @@
 // The TypeScript compiler's program of a repo at one commit, with the compiler module given as an
 // input: no fixed compiler is loaded here. The repo's own files are read from the commit, as the
-// graph reads them, never from the working folder. The benchmark's link check
-// (tests/benchmark/typescript_links.ts) and way B (tool.ts) both read the commit through the host
+// graph reads them, never from the working folder. The benchmark's edge check
+// (tests/benchmark/typescript_edges.ts) and type-based resolution (tool.ts) both read the commit through the host
 // here, in the programs of projects.ts.
 import path from "node:path";
 import type TS from "typescript5";
 
-/** A TypeScript compiler module: tmb's copy (tool.ts), or the benchmark's reference (tests/benchmark/typescript_links.ts). */
+/** A TypeScript compiler module: tmb's copy (tool.ts), or the benchmark's ground truth (tests/benchmark/typescript_edges.ts). */
 export type TypeScriptModule = typeof TS;
 
 /** The options of a program that reads every TypeScript and JavaScript file and emits nothing. */
@@ -43,7 +43,7 @@ export type CommitFiles = {
   library?: ReadonlyMap<string, string>;
   /**
    * Told each installed packages' folder the compiler looks in, there or not, with `installed`:
-   * the places way B's answers rest on beyond the commit (trustmybot/tmb#325).
+   * the places type-based resolution's answers rest on beyond the commit (trustmybot/tmb#325).
    */
   lookedIn?: (dir: string) => void;
 };
@@ -210,7 +210,7 @@ function mergedClassKeys(ts: TypeScriptModule, type: TS.Node): Set<string> {
 
 /**
  * The methods of a type that have only a declaration (CODE_GRAPH.md, "A function with a
- * declaration and a definition is one node"; "Kinds of symbol"): in a type that has a name and
+ * declaration and a definition is one node"; "Node labels"): in a type that has a name and
  * lists its methods (namedTypeMembers), each method, constructor, getter or setter with no body,
  * when the type's own body holds no member of that name and kind with a body, and, for an
  * interface, no class of its name in its scope lists that member: the class's is the one node. The

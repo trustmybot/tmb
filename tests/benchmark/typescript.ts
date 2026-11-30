@@ -1,7 +1,7 @@
-// The benchmark's measure of a TypeScript and JavaScript repo (trustmybot/tmb#244): each way's graph
-// against the TypeScript compiler, which is the reference for functions and for links. The checks
-// are the graph's own: coverage.ts lists the compiler's functions, typescript_links.ts judges a link and each
-// call state; this file hands it every link, in the same file or across files, and counts.
+// The benchmark's measure of a TypeScript and JavaScript repo (trustmybot/tmb#244): each strategy's graph
+// against the TypeScript compiler, which is the ground truth for functions and for edges. The checks
+// are the graph's own: coverage.ts lists the compiler's functions, typescript_edges.ts judges an edge and each
+// call state; this file hands it every edge, in the same file or across files, and counts.
 import type { Database } from "bun:sqlite";
 import ts from "typescript5";
 import type { BuildOptions } from "../../src/engine/graph/build.ts";
@@ -9,39 +9,39 @@ import { BASE_LAYER } from "../../src/engine/graph/database/db.ts";
 import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { isBodilessMethod } from "../../src/engine/graph/languages/typescript/compiler.ts";
 import { compilerFunctions, coveredLanguage, scriptKind, valueDeclaration } from "../../src/engine/graph/languages/typescript/coverage.ts";
-import { checkLayer, type CompilerCall, type CompilerLookup, compilerProgram, commitTexts, type GraphLink, graphLinks, judge } from "./typescript_links.ts";
+import { checkLayer, type CompilerCall, type CompilerLookup, compilerProgram, commitTexts, type GraphEdge, graphEdges, judge } from "./typescript_edges.ts";
 import { graphFileNodes, graphFunctionLines, graphTypeLines, languageTexts, parsedFiles, withGraph } from "./graph.ts";
-import { callsAccountedFor, filesFound, functionsFound, typesFound, sortCauses, type Causes, type GraphCall, linksFoundByReference, linksFoundByState, type ReferenceCall, type Way, type WayScores } from "./score.ts";
+import { classifiedCallSites, fileRecall, functionRecall, typeRecall, sortCauses, type Causes, type GraphCall, edgeRecall, resolvedCallSites, type GroundTruthCall, type Strategy, type StrategyScores } from "./score.ts";
 
 const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["typescript", "tsx", "javascript"]);
 
-export const REFERENCE = `TypeScript compiler ${ts.version}`;
+export const GROUND_TRUTH = `TypeScript compiler ${ts.version}`;
 
 /**
- * The version of the TypeScript reference, raised when the reference changes what it counts.
- * 2: each file is resolved under the program of the config that owns it, as way B resolves it.
- * 3: a method that has only a declaration is a function, and a call to it a link (trustmybot/tmb#367).
+ * The version of the TypeScript ground truth, raised when the ground truth changes what it counts.
+ * 2: each file is resolved under the program of the config that owns it, as type-based resolution resolves it.
+ * 3: a method that has only a declaration is a function, and a call to it an edge (trustmybot/tmb#367).
  * 4: a function that is a field's or a file-level name's value is paired with that declaration (trustmybot/tmb#321).
  */
-export const REFERENCE_VERSION = 4;
+export const GROUND_TRUTH_VERSION = 4;
 
 /**
- * How each way builds the graph, as the program builds it: way B uses the compiler tmb carries,
+ * How each resolution builds the graph, as the program builds it: type-based resolution uses the compiler tmb carries,
  * the one the program uses, and nothing is passed in.
  */
-const BUILD: Record<Way, BuildOptions> = {
-  A: { links: "built-in" },
-  B: { links: "language-tool" },
+const BUILD: Record<Strategy, BuildOptions> = {
+  nameBased: { strategy: "name-based" },
+  typeBased: { strategy: "type-based" },
 };
 
 /**
- * Way B's links are made by the very tool that judges them: links right is shown, and it is no
- * proof of way B.
+ * Type-based resolution's edges are made by the very tool that judges them: edge precision is shown, and it is no
+ * proof of type-based resolution.
  */
-export const SAME_TOOL = "same tool as the reference";
+export const SAME_TOOL = "same tool as the ground truth";
 
 /**
- * The kind of code a call is, by its syntax, for the misses by cause: how its callee is written,
+ * The kind of code a call is, by its syntax, for the false negatives by cause: how its callee is written,
  * and for a name, how that name is declared. Each kind is a class of the language's syntax; none
  * names a repo or a symbol.
  */
@@ -138,10 +138,10 @@ export function causeOf(call: CompilerCall, checker: ts.TypeChecker): string {
 }
 
 /**
- * Whether the compiler declares a call's callee as a node of the graph, by "Kinds of symbol" in
- * CODE_GRAPH.md, so a link could reach it: a callable with a body (a function written as a
+ * Whether the compiler declares a call's callee as a node of the graph, by "Node labels" in
+ * CODE_GRAPH.md, so an edge could reach it: a callable with a body (a function written as a
  * variable's, a field's or a property's value included), a method that has only a declaration
- * (trustmybot/tmb#367), a type, or file-level data, a name a statement of the file declares, each
+ * (trustmybot/tmb#367), a type, or a global variable, a name a statement of the file declares, each
  * name a destructuring binds included, and a `var` no function holds. A local is no node: a
  * parameter, or a variable whose value is no function written there, bound inside a callable, or
  * by a `let` or `const` of a loop or a block, or a catch, at the top of the file. Nor is any other signature with no body, a field (Planned), or a property of an
@@ -160,7 +160,7 @@ export function declaresANode(call: CompilerCall, checker: ts.TypeChecker): bool
 }
 
 /**
- * The TypeScript constructs that are a type, by "Kinds of symbol" and its cases in CODE_GRAPH.md:
+ * The TypeScript constructs that are a type, by "Node labels" and its cases in CODE_GRAPH.md:
  * a named shape that holds members. A union, an intersection or a mapped type an alias names, a
  * `declare module "name"` or `declare global` block, and a class with no name are left out.
  */
@@ -221,11 +221,11 @@ export function compilerTypes(relPath: string, text: string): CompilerType[] {
   return out.sort((a, b) => span(a)[0] - span(b)[0] || span(a)[1] - span(b)[1]);
 }
 
-/** The reference's types the graph misses, each with its file and construct, paired back from the missed lines one to one. */
-export function missedTypes(reference: ReadonlyMap<string, readonly CompilerType[]>, missed: ReadonlyMap<string, readonly string[]>): (CompilerType & { file: string })[] {
+/** The ground truth's types the graph misses, each with its file and construct, paired back from the missed lines one to one. */
+export function missedTypes(groundTruth: ReadonlyMap<string, readonly CompilerType[]>, missed: ReadonlyMap<string, readonly string[]>): (CompilerType & { file: string })[] {
   const out: (CompilerType & { file: string })[] = [];
   for (const [file, lines] of missed) {
-    const left = [...(reference.get(file) ?? [])];
+    const left = [...(groundTruth.get(file) ?? [])];
     for (const l of lines) {
       const at = left.findIndex((t) => t.lines === l);
       if (at >= 0) out.push({ file, ...left.splice(at, 1)[0]! });
@@ -241,37 +241,37 @@ export function typeMissesByConstruct(missed: readonly CompilerType[]): Causes {
   return sortCauses(out);
 }
 
-/** Every call the graph links, in the given files, with the declaration it links. */
+/** Every call the graph resolves, in the given files, with the declaration it resolves to. */
 function graphCalls(db: Database, files: ReadonlySet<string>): GraphCall[] {
   const rows = db
     .query(
       `SELECT s.path AS file, e.line AS line, e.pos AS pos, e.dst_name AS name, d.path AS dst, d.start_line AS start, d.end_line AS end
          FROM edges e JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id
-        WHERE e.layer = ? AND e.call_state = 'linked'`,
+        WHERE e.layer = ? AND e.call_state = 'resolved'`,
     )
     .all(BASE_LAYER) as { file: string; line: number; pos: number; name: string; dst: string; start: number | null; end: number | null }[];
   return rows.filter((r) => files.has(r.file)).map((r) => ({ ...r, start: r.start ?? 0, end: r.end ?? r.start ?? 0 }));
 }
 
-/** Links right's counts: every link judged, those in the same file apart, and each wrong one with the compiler's answer. */
-export type LinksRight = { links: number; sameFile: number; right: number; wrong: string[]; notJudged: { unknown: number; noReference: number } };
+/** Edge precision's counts: every edge judged, those in the same file apart, and each wrong one with the compiler's answer. */
+export type EdgePrecision = { edges: number; sameFile: number; right: number; wrong: string[]; notJudged: { unknown: number; noGroundTruth: number } };
 
 /**
- * Links right: every link of the graph, in the same file or across files, judged against the
- * compiler's answer for the call at the link's position, the place where the name it calls is
- * written (CODE_GRAPH.md, "Two ways to make links"). A link the compiler gives no answer for is
+ * Edge precision: every edge of the graph, in the same file or across files, judged against the
+ * compiler's answer for the call at the edge's position, the place where the name it calls is
+ * written (CODE_GRAPH.md, "Name-based and type-based resolution"). An edge the compiler gives no answer for is
  * counted and not judged.
  */
-export function linksRight(db: Database, lookup: CompilerLookup): LinksRight {
-  const links = graphLinks(db);
-  const out: LinksRight = { links: links.length, sameFile: 0, right: 0, wrong: [], notJudged: { unknown: 0, noReference: 0 } };
-  for (const link of links) {
-    if (link.src === link.dst) out.sameFile++;
-    const { verdict, compiler } = judge(link, lookup);
+export function edgePrecision(db: Database, lookup: CompilerLookup): EdgePrecision {
+  const edges = graphEdges(db);
+  const out: EdgePrecision = { edges: edges.length, sameFile: 0, right: 0, wrong: [], notJudged: { unknown: 0, noGroundTruth: 0 } };
+  for (const edge of edges) {
+    if (edge.src === edge.dst) out.sameFile++;
+    const { verdict, compiler } = judge(edge, lookup);
     if (verdict === "right") out.right++;
-    else if (verdict === "wrong") out.wrong.push(`${link.src}:${link.line} ${link.kind} \`${link.name}\` -> ${link.dst}:${link.start}-${link.end}; the compiler: ${compiler}`);
+    else if (verdict === "wrong") out.wrong.push(`${edge.src}:${edge.line} ${edge.kind} \`${edge.name}\` -> ${edge.dst}:${edge.start}-${edge.end}; the compiler: ${compiler}`);
     else if (verdict === "unknown") out.notJudged.unknown++;
-    else out.notJudged.noReference++;
+    else out.notJudged.noGroundTruth++;
   }
   return out;
 }
@@ -280,7 +280,7 @@ export function linksRight(db: Database, lookup: CompilerLookup): LinksRight {
 const EXAMPLES_PER_CAUSE = 3;
 
 /** A few missed calls of each cause, `file:line name`. */
-function examples(missed: readonly ReferenceCall[]): string[] {
+function examples(missed: readonly GroundTruthCall[]): string[] {
   const shown = new Map<string, string[]>();
   for (const m of missed) {
     const here = shown.get(m.cause) ?? [];
@@ -301,28 +301,28 @@ function typeExamples(missed: readonly (CompilerType & { file: string })[]): str
   return [...shown].map(([construct, list]) => `missed type, ${construct}: ${list.join(", ")}`);
 }
 
-export type Measured = { scores: WayScores; ms: { graph: number; reference: number }; detail: string[] };
+export type Measured = { scores: StrategyScores; ms: { graph: number; groundTruth: number }; detail: string[] };
 
-/** Measures one way on the repo at `sha`. */
-export async function measureTypescript(repoDir: string, sha: string, way: Way): Promise<Measured> {
-  return withGraph(repoDir, sha, BUILD[way], (db, graphMs) => {
+/** Measures one strategy on the repo at `sha`. */
+export async function measureTypescript(repoDir: string, sha: string, strategy: Strategy): Promise<Measured> {
+  return withGraph(repoDir, sha, BUILD[strategy], (db, graphMs) => {
     const t = performance.now();
     const scope = languageTexts(repoDir, sha, LANGUAGES);
-    const reference = new Map([...scope].map(([file, text]) => [file, compilerFunctions(file, text)]));
-    const functions = functionsFound(reference, graphFunctionLines(db, scope.keys(), LANGUAGES));
-    const files = filesFound(scope.keys(), graphFileNodes(db));
-    const typeReference = new Map([...scope].map(([file, text]) => [file, compilerTypes(file, text)]));
-    const types = typesFound(new Map([...typeReference].map(([file, list]) => [file, list.map((t) => t.lines)])), graphTypeLines(db, scope.keys(), LANGUAGES));
-    const typesMissed = missedTypes(typeReference, types.missed);
+    const groundTruth = new Map([...scope].map(([file, text]) => [file, compilerFunctions(file, text)]));
+    const functions = functionRecall(groundTruth, graphFunctionLines(db, scope.keys(), LANGUAGES));
+    const files = fileRecall(scope.keys(), graphFileNodes(db));
+    const typeGroundTruth = new Map([...scope].map(([file, text]) => [file, compilerTypes(file, text)]));
+    const types = typeRecall(new Map([...typeGroundTruth].map(([file, list]) => [file, list.map((t) => t.lines)])), graphTypeLines(db, scope.keys(), LANGUAGES));
+    const typesMissed = missedTypes(typeGroundTruth, types.missed);
 
     const texts = commitTexts(repoDir, sha);
     const program = compilerProgram(repoDir, sha, texts);
     const { calls } = checkLayer(db, program, texts);
-    const links = linksRight(db, program.lookup);
+    const precision = edgePrecision(db, program.lookup);
 
-    // The reference's links: every call in a file the graph read that the compiler declares in the repo.
+    // The ground truth's edges: every call in a file the graph read that the compiler declares in the repo.
     const read = new Set([...parsedFiles(db)].filter((f) => scope.has(f) && coveredLanguage(f) !== null));
-    const refCalls: ReferenceCall[] = [];
+    const refCalls: GroundTruthCall[] = [];
     for (const file of read) {
       for (const call of program.calls(file)) {
         const checker = program.checkerOf(file);
@@ -330,29 +330,29 @@ export async function measureTypescript(repoDir: string, sha: string, way: Way):
         refCalls.push({ file, line: call.line, pos: call.pos, names: call.names, decls: call.answer.decls, cause: causeOf(call, checker) });
       }
     }
-    const byReference = linksFoundByReference(refCalls, graphCalls(db, read));
-    const referenceMs = Math.round(performance.now() - t);
+    const byGroundTruth = edgeRecall(refCalls, graphCalls(db, read));
+    const groundTruthMs = Math.round(performance.now() - t);
 
-    const scores: WayScores = {
-      filesFound: { n: files.n, of: files.of },
-      typesFound: { n: types.n, of: types.of },
-      functionsFound: functions,
-      linksRight: { n: links.right, of: links.right + links.wrong.length, ...(way === "B" ? { note: SAME_TOOL } : {}) },
-      linksFoundByState: linksFoundByState(calls),
-      linksFoundByReference: { n: byReference.n, of: byReference.of },
-      callsAccountedFor: callsAccountedFor(calls.byFunction.compiler, calls.byFunction.graph, calls.outsideWrong.length),
-      missesByCause: byReference.misses,
+    const scores: StrategyScores = {
+      fileRecall: { n: files.n, of: files.of },
+      typeRecall: { n: types.n, of: types.of },
+      functionRecall: functions,
+      edgePrecision: { n: precision.right, of: precision.right + precision.wrong.length, ...(strategy === "typeBased" ? { note: SAME_TOOL } : {}) },
+      resolvedCallSites: resolvedCallSites(calls),
+      edgeRecall: { n: byGroundTruth.n, of: byGroundTruth.of },
+      classifiedCallSites: classifiedCallSites(calls.byFunction.compiler, calls.byFunction.graph, calls.externalWrong.length),
+      falseNegativesByCause: byGroundTruth.misses,
     };
     const detail = [
-      `links right: ${links.links} links, ${links.sameFile} of them in the same file, ${links.right} right, ${links.wrong.length} wrong, not judged ${JSON.stringify(links.notJudged)}`,
-      `calls: ${calls.accounted} of ${calls.compiler} with a state, ${calls.linked} linked, ${calls.outside} outside, ${calls.notKnown} not known; ${calls.differ.length} functions counted otherwise, ${calls.outsideWrong.length} outside calls the compiler declares in the repo`,
+      `edge precision: ${precision.edges} edges, ${precision.sameFile} of them in the same file, ${precision.right} right, ${precision.wrong.length} wrong, not judged ${JSON.stringify(precision.notJudged)}`,
+      `calls: ${calls.classified} of ${calls.compiler} with a state, ${calls.resolved} resolved, ${calls.external} external, ${calls.unresolved} unresolved; ${calls.differ.length} functions counted otherwise, ${calls.externalWrong.length} outside calls the compiler declares in the repo`,
       ...files.missed.slice(0, EXAMPLES_PER_CAUSE).map((f) => `missed file: ${f}`),
       `files: ${files.n} of ${files.of} found${files.missed.length > 0 ? `, ${files.missed.length} missed` : ""}`,
       ...Object.entries(typeMissesByConstruct(typesMissed)).map(([construct, n]) => `types missed, ${construct}: ${n}`),
       ...typeExamples(typesMissed),
-      ...links.wrong.map((w) => `wrong link: ${w}`),
-      ...examples(byReference.missed),
+      ...precision.wrong.map((w) => `wrong edge: ${w}`),
+      ...examples(byGroundTruth.missed),
     ];
-    return { scores, ms: { graph: graphMs, reference: referenceMs }, detail };
+    return { scores, ms: { graph: graphMs, groundTruth: groundTruthMs }, detail };
   });
 }

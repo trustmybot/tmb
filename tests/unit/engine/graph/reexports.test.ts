@@ -1,5 +1,5 @@
-// A name that reaches a file through a re-export is linked where it is declared, in
-// TypeScript and Python (trustmybot/tmb#233). The import's link to the re-exporting file stays.
+// A name that reaches a file through a re-export is resolved where it is declared, in
+// TypeScript and Python (trustmybot/tmb#233). The import's resolve to the re-exporting file stays.
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -100,8 +100,8 @@ beforeAll(async () => {
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
-  // These test the built-in rules, so the repo names them; the default is the language's tool (trustmybot/tmb#337).
-  writeSetting(store, HUMAN, "graph_links", "built-in");
+  // These test name-based resolution, so the repo names them; the default is type-based resolution (trustmybot/tmb#337).
+  writeSetting(store, HUMAN, "graph_resolution", "name-based");
   await indexProject(project, store, { rebuild: false });
 });
 
@@ -110,7 +110,7 @@ afterAll(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-/** Each name a file's edges of `kinds` name, to `path:qualified_name` of what it links, or null. */
+/** Each name a file's edges of `kinds` name, to `path:qualified_name` of what it resolves to, or null. */
 async function linksFrom(file: string, kinds: string[]): Promise<Links> {
   const view = await openView(project, store);
   try {
@@ -145,7 +145,7 @@ test("TypeScript: a name the file declares or exports by name wins over a star",
   expect(calls.picked).toBe("ts/other.ts:picked");
 });
 
-test("TypeScript: the import's link to the re-exporting file stays", async () => {
+test("TypeScript: the import's resolve to the re-exporting file stays", async () => {
   const imports = await linksFrom("ts/use.ts", ["imports"]);
   expect(imports.plain).toBe("ts/index.ts");
   expect(imports.deep).toBe("ts/chain/a.ts");
@@ -159,7 +159,7 @@ test("a cycle of two files leaves the name unresolved", async () => {
   expect((await linksFrom("ts/use.ts", ["calls"])).loop).toBeNull();
 });
 
-test("a name two stars bring from two declarations is unresolved; one star's own name is linked", async () => {
+test("a name two stars bring from two declarations is unresolved; one star's own name is resolved", async () => {
   const calls = await linksFrom("ts/use.ts", ["calls"]);
   expect(calls.twice).toBeNull();
   expect(calls.onlyOne).toBe("ts/dup/one.ts:onlyOne");

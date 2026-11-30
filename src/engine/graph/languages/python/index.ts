@@ -1,7 +1,7 @@
 // Python, read through tree-sitter: classes, their fields, functions and methods, imports and calls.
 import pythonWasm from 'tree-sitter-python/tree-sitter-python.wasm' with { type: 'file' };
 import type { Node } from 'web-tree-sitter';
-import { type CallAt, type CallMark, type Collector, type LanguageModule, SYMBOL_KINDS, type SymbolKind } from '../contract.ts';
+import { type CallAt, type CallMark, type Collector, type LanguageModule, NODE_LABELS, type NodeLabel } from '../contract.ts';
 import { clip, DOC_MAX, docOf, md5, memberHint, named, normalizedHash, oneLine, signatureOf, spliced, syntaxTree } from '../kit.ts';
 import { SQL_HOLE, sqlInCode } from '../sql/index.ts';
 import { BUILTINS } from './builtins.ts';
@@ -342,11 +342,11 @@ function pyBases(superclasses: Node | null, isLocal: (base: Node) => boolean): s
 
 // A call through an import of `module` (trustmybot/tmb#252). A relative import names the repo's
 // own code. An absolute one is found as `a/b.py` or the package folder `a/b/` in any folder on
-// Python's search path, so the resolver calls it outside only when the repo has neither.
+// Python's search path, so the resolver calls it external only when the repo has neither.
 function importMark(module: string): CallMark {
   if (module.startsWith('.')) return {};
   const base = module.split('.').join('/');
-  return { outside: { kind: 'import', module, searched: [`${base}.py`, `${base}/`] } };
+  return { external: { kind: 'import', module, searched: [`${base}.py`, `${base}/`] } };
 }
 
 // The names a module's or a class's own body binds (trustmybot/tmb#252), which Python looks in
@@ -527,7 +527,7 @@ function assignmentsIn(node: Node, assignments: Node[], functions: Node[] = []):
 }
 
 /**
- * The fields of a class (CODE_GRAPH.md, "Kinds of symbol: cases", Python Field and Edge case 2),
+ * The fields of a class (CODE_GRAPH.md, "Node labels: cases", Python Field and Edge case 2),
  * each by its name with the statement its node spans. A field is a name assigned in the class body
  * (plain, annotated, an annotation alone, a tuple element or augmented), or an attribute assigned
  * on the first parameter of a method in the class body (`self.x`, `cls.x`), at any depth inside the
@@ -705,7 +705,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
   const moduleNames = bodyNames(root);
   const globals = globalNames(root);
   const classNames = new Map<number, BodyNames>();
-  const outside = (at: Node, name: string, member?: string): CallMark => {
+  const externalMark = (at: Node, name: string, member?: string): CallMark => {
     for (let a = at.parent; a && !PY_SCOPES.has(a.type); a = a.parent) {
       if (a.type !== 'class_definition') continue;
       const body = a.childForFieldName('body');
@@ -717,7 +717,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
     if (module !== undefined && !globals.has(name)) return importMark(module);
     if (moduleNames.bound.has(name) || moduleNames.star || globals.has(name)) return {};
     const builtin = BUILTINS.get(name);
-    return builtin !== undefined && (member === undefined || builtin.has(member)) ? { outside: { kind: 'builtin', name } } : {};
+    return builtin !== undefined && (member === undefined || builtin.has(member)) ? { external: { kind: 'builtin', name } } : {};
   };
   // A module-level name: one a `from m import A as B` binds is looked up in m by A (trustmybot/tmb#287).
   // A call passes its place in `call`; a use that is no call, where its name is written in `at`.
@@ -729,7 +729,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
   const exportedName = (name: string): number => (name.startsWith('_') ? 0 : 1);
   // A definition's node; `last`, for stubs that are one node together, is where the node ends.
   // `reach` limits where its name is seen: 'nested' only in the function around it, 'member' nowhere by itself.
-  const definition = (node: Node, kind: SymbolKind, qualifiedName: string, exported: number, parent: number, last: Node = node, reach?: 'nested' | 'member'): number => {
+  const definition = (node: Node, kind: NodeLabel, qualifiedName: string, exported: number, parent: number, last: Node = node, reach?: 'nested' | 'member'): number => {
     const anchor = node.parent?.type === 'decorated_definition' ? node.parent : node;
     const anchorOf = (n: Node): Node => (n.parent?.type === 'decorated_definition' ? n.parent : n);
     // Each definition is its own symbol, so two of one name in a module stay two (trustmybot/tmb#287).
@@ -750,11 +750,11 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
     );
   };
 
-  // A file-level data node for a name `stmt` binds, spanning `stmt` from its start to the end of `last`.
-  const fileData = (name: string, stmt: Node, last: Node = stmt): number => {
+  // A global variable node for a name `stmt` binds, spanning `stmt` from its start to the end of `last`.
+  const globalVariable = (name: string, stmt: Node, last: Node = stmt): number => {
     const text = src.slice(stmt.startIndex, last.endIndex);
     return out.symbol({
-      kind: SYMBOL_KINDS.fileData,
+      kind: NODE_LABELS.globalVariable,
       qualified_name: name,
       signature: clip(oneLine(text.slice(0, DATA_SIGNATURE_TEXT)), SIGNATURE_MAX),
       doc: docOf(stmt),
@@ -798,7 +798,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
       const qualified = n === undefined ? undefined : at.place === 'class' ? (at.holder === null ? undefined : `${at.holder}.${n}`) : n;
       if (qualified !== undefined) {
         const top = at.place === 'module';
-        const id = definition(node, SYMBOL_KINDS.type, qualified, top ? exportedName(n!) : 0, at.container, node, at.inFunction ? 'nested' : undefined);
+        const id = definition(node, NODE_LABELS.type, qualified, top ? exportedName(n!) : 0, at.container, node, at.inFunction ? 'nested' : undefined);
         out.symbols[id]!.makesObjects = 1;
         classBases(node, id);
         const fields = pyFields(node, bindingsOf(node));
@@ -810,7 +810,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
         for (const f of top ? pyFieldNodes(node) : []) {
           out.symbol(
             {
-              kind: SYMBOL_KINDS.field,
+              kind: NODE_LABELS.field,
               qualified_name: `${qualified}.${f.name}`,
               signature: clip(oneLine(f.statement.text.slice(0, DATA_SIGNATURE_TEXT)), SIGNATURE_MAX),
               doc: docOf(f.statement),
@@ -829,7 +829,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
       next = { ...at, place: 'function', holder: null, inFunction: true };
       // An `@overload` stub is no node: the one definition that runs is. Stubs that no definition
       // follows are one node together (CODE_GRAPH.md, "Overload stubs are one function").
-      const runs = (kind: SymbolKind, qualifiedName: string, exported: number, around: Node, reach?: 'nested' | 'member'): number | null => {
+      const runs = (kind: NodeLabel, qualifiedName: string, exported: number, around: Node, reach?: 'nested' | 'member'): number | null => {
         if (!isStub(node)) return definition(node, kind, qualifiedName, exported, at.container, node, reach);
         const group = unfollowed(node, around);
         if (group === undefined) return null;
@@ -873,7 +873,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
       const hasValue = assignment?.type === 'assignment' && assignment.childForFieldName('right') !== null;
       const left = hasValue ? assignment.childForFieldName('left') : null;
       if (left?.type === 'identifier') {
-        const id = fileData(left.text, node);
+        const id = globalVariable(left.text, node);
         next = { ...at, scope: id, owner: id };
       } else if (left) {
         // Each name a module-level target list binds, `a, b = …` or `(a, [b, *c]) = …`, is file-level
@@ -881,18 +881,18 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
         // binds. No one of those names owns the calls of the value: the module does.
         const names: string[] = [];
         targetNames(left, names);
-        for (const name of new Set(names)) fileData(name, node);
+        for (const name of new Set(names)) globalVariable(name, node);
       }
     } else if ((t === 'for_statement' || t === 'with_statement') && at.place === 'module') {
       // A `for` or `with` outside any function or class binds module names, seen by the whole file
-      // wherever it is written (CODE_GRAPH.md, "Kinds of symbol: cases"; trustmybot/tmb#341). Each
-      // name its target binds is file-level data spanning the header, up to the `:` before the body;
+      // wherever it is written (CODE_GRAPH.md, "Node labels: cases"; trustmybot/tmb#341). Each
+      // name its target binds is a global variable spanning the header, up to the `:` before the body;
       // the module owns the calls in the header.
       const targets = t === 'for_statement' ? [node.childForFieldName('left')] : withTargets(node);
       const names: string[] = [];
       for (const target of targets) targetNames(target, names);
       const header = node.childForFieldName('body')?.previousSibling ?? node;
-      for (const name of new Set(names)) fileData(name, node, header);
+      for (const name of new Set(names)) globalVariable(name, node, header);
     } else if (t === 'call') {
       const scope = at.scope;
       const cls = at.cls;
@@ -903,7 +903,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
       let written = false;
       if (fn?.type === 'identifier') {
         const b = localBinding(fn, fn.text);
-        if (b === undefined) moduleReference(scope, isClass(fn.text) ? 'instantiates' : 'calls', fn.text, line, { ...outside(fn, fn.text), ...pos(fn) });
+        if (b === undefined) moduleReference(scope, isClass(fn.text) ? 'instantiates' : 'calls', fn.text, line, { ...externalMark(fn, fn.text), ...pos(fn) });
         else if (b.kind === 'import') out.edge(scope, /^[A-Z]/.test(b.name) ? 'instantiates' : 'calls', b.name, line, b.module, 'import', undefined, { ...importMark(b.module), ...pos(fn) });
         else if (b.kind === 'function') out.edge(scope, 'calls', fn.text, line, String(b.line), 'function', undefined, pos(fn));
         // A class declared in a function or a class body around the call: the one class it may construct.
@@ -922,7 +922,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
           const where = !ofClass && object.type === 'identifier' ? bindingWhere(bindingsOf, object, object.text) : undefined;
           const local = where !== undefined;
           const localClass = where?.binding.kind === 'class' && where.scope.type === 'function_definition';
-          const mark = { ...(!ofClass && !local && object.type === 'identifier' ? outside(object, object.text, callee) : {}), ...pos(attribute) };
+          const mark = { ...(!ofClass && !local && object.type === 'identifier' ? externalMark(object, object.text, callee) : {}), ...pos(attribute) };
           if (ofClass) out.edge(scope, 'calls', callee, line, cls, 'self', undefined, mark);
           // The receiver by the name the module binds it: the resolver follows an import under a new name to its file.
           else out.edge(scope, 'calls', callee, line, memberHint(object.text), local && !localClass ? 'value' : undefined, undefined, mark);
@@ -930,7 +930,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
         }
       }
       // A call whose callee is no name, such as `f()()` or `handlers[k]()`, is a call all the same:
-      // it is named by its callee's text and is not known.
+      // it is named by its callee's text and is unresolved.
       if (!written) out.edge(scope, 'calls', clip(oneLine((fn ?? node).text), CALLEE_TEXT_MAX), line, null, undefined, undefined, pos(node));
     }
     if ((t === 'string' || joinsStrings(node)) && !joinsStrings(node.parent)) {

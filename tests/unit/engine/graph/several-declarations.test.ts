@@ -1,5 +1,5 @@
-// A call that can go to more than one declaration (trustmybot/tmb#344, CODE_GRAPH.md "Two ways to
-// make links"): it links to each one that is a node, and is linked when at least one is. This holds
+// A call that can go to more than one declaration (trustmybot/tmb#344, CODE_GRAPH.md "Name-based and type-based
+// resolution"): it resolves to each one that is a node, and is resolved when at least one is. This holds
 // only where the language's rule proves each one:
 // - a member of a union or an intersection type is each member type's own member, so a call of it
 //   can go to each (the compiler gives one symbol per member type);
@@ -8,8 +8,8 @@
 //   namespace) is one name: a call of it goes to the declaration that runs, the class or the function;
 //   when none runs, as a method of an interface declared twice, to each declaration (trustmybot/tmb#373).
 // Several declarations that merely share a name, such as a function declared twice in one scope,
-// stay unlinked: only one of them runs, and which is not proven here.
-// The built-in rules (way A) have no type for a value of a union, so they leave those calls unlinked,
+// stay unresolved: only one of them runs, and which is not proven here.
+// Name-based resolution (name-based resolution) have no type for a value of a union, so they leave those calls unresolved,
 // and they take an interface declared twice for two types of one name, so its method too.
 // Each expectation is read off the rule, not off the graph's output.
 import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -19,14 +19,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
 import { openGraphDb } from "../../../../src/engine/graph/database/db.ts";
-import { checkLayer, commitTexts, compilerProgram } from "../../../benchmark/typescript_links.ts";
+import { checkLayer, commitTexts, compilerProgram } from "../../../benchmark/typescript_edges.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
 import { git } from "../../../lib/git.ts";
 import { commitFiles, RECORD_IGNORE } from "../../../lib/project.ts";
 
 setDefaultTimeout(30_000);
 
-// Way B loads the TypeScript compiler from tmb's tools folder; the setup installs tmb's pinned copy.
+// Type-based resolution loads the TypeScript compiler from tmb's tools folder; the setup installs tmb's pinned copy.
 beforeAll(installPinnedTools);
 
 let project: string;
@@ -141,105 +141,105 @@ const FILES = {
   "src/legacy.js": lines("function pick() {", "  return 1;", "}", "function pick() {", "  return 2;", "}", "export function choose() {", "  return pick();", "}"),
 };
 
-type Row = { src: string; name: string; pos: number; dst: string | null; state: string | null; way: string | null };
+type Row = { src: string; name: string; pos: number; dst: string | null; state: string | null; strategy: string | null };
 
 function rows(db: Database, layer: string): Row[] {
   return db
     .query(
-      `SELECT s.path || ':' || s.qualified_name AS src, e.dst_name AS name, e.pos, d.path || ':' || d.qualified_name AS dst, e.call_state AS state, e.way
+      `SELECT s.path || ':' || s.qualified_name AS src, e.dst_name AS name, e.pos, d.path || ':' || d.qualified_name AS dst, e.call_state AS state, e.strategy
          FROM edges e JOIN symbols s ON s.id = e.src_id LEFT JOIN symbols d ON d.id = e.dst_id
         WHERE e.layer = ? AND e.kind IN ('calls', 'instantiates')`,
     )
     .all(layer) as Row[];
 }
 
-/** The one call of `name` that `src` makes: its state, and every node it links, sorted. */
+/** The one call of `name` that `src` makes: its state, and every node it resolves to, sorted. */
 function callOf(all: Row[], src: string, name: string): { state: string | null; links: string[] } {
   const mine = all.filter((r) => r.src === src && r.name === name);
   const positions = new Set(mine.map((r) => r.pos));
   if (positions.size !== 1) throw new Error(`${positions.size} calls of ${name} in ${src}`);
-  // A call is in exactly one state, however many links it has.
+  // A call is in exactly one state, however many resolves it has.
   const states = mine.filter((r) => r.state !== null);
   if (states.length !== 1) throw new Error(`the call of ${name} in ${src} has ${states.length} states`);
   return { state: states[0]!.state, links: mine.flatMap((r) => (r.dst === null ? [] : [r.dst])).sort() };
 }
 
-async function build(way: "built-in" | "language-tool") {
+async function build(strategy: "name-based" | "type-based") {
   const sha = commit(FILES);
   const db = openGraphDb(project, null);
-  await buildLayer(db, project, sha, "g", { force: true, links: way });
+  await buildLayer(db, project, sha, "g", { force: true, strategy });
   return { db, sha, all: rows(db, "g") };
 }
 
-describe("way B: a call that can go to more than one declaration", () => {
-  test("a call on a value of a union of two classes of the repo links to each class's method", async () => {
-    const { db, all } = await build("language-tool");
-    expect(callOf(all, "src/use.ts:areaOf", "area")).toEqual({ state: "linked", links: ["src/shapes.ts:Circle.area", "src/shapes.ts:Square.area"] });
-    expect(all.filter((r) => r.src === "src/use.ts:areaOf" && r.name === "area").every((r) => r.way === "language-tool")).toBe(true);
+describe("type-based resolution: a call that can go to more than one declaration", () => {
+  test("a call on a value of a union of two classes of the repo resolves to each class's method", async () => {
+    const { db, all } = await build("type-based");
+    expect(callOf(all, "src/use.ts:areaOf", "area")).toEqual({ state: "resolved", links: ["src/shapes.ts:Circle.area", "src/shapes.ts:Square.area"] });
+    expect(all.filter((r) => r.src === "src/use.ts:areaOf" && r.name === "area").every((r) => r.strategy === "type-based")).toBe(true);
     db.close();
   });
 
-  test("a call on a value of an intersection links to each member type's method", async () => {
-    const { db, all } = await build("language-tool");
-    expect(callOf(all, "src/use.ts:both", "area")).toEqual({ state: "linked", links: ["src/shapes.ts:Circle.area", "src/shapes.ts:Square.area"] });
+  test("a call on a value of an intersection resolves to each member type's method", async () => {
+    const { db, all } = await build("type-based");
+    expect(callOf(all, "src/use.ts:both", "area")).toEqual({ state: "resolved", links: ["src/shapes.ts:Circle.area", "src/shapes.ts:Square.area"] });
     db.close();
   });
 
-  test("an overload set is its one definition; on a union it links to each class's", async () => {
-    const { db, all } = await build("language-tool");
-    expect(callOf(all, "src/use.ts:growCircle", "scale")).toEqual({ state: "linked", links: ["src/shapes.ts:Circle.scale"] });
-    expect(callOf(all, "src/use.ts:grow", "scale")).toEqual({ state: "linked", links: ["src/shapes.ts:Circle.scale", "src/shapes.ts:Square.scale"] });
+  test("an overload set is its one definition; on a union it resolves to each class's", async () => {
+    const { db, all } = await build("type-based");
+    expect(callOf(all, "src/use.ts:growCircle", "scale")).toEqual({ state: "resolved", links: ["src/shapes.ts:Circle.scale"] });
+    expect(callOf(all, "src/use.ts:grow", "scale")).toEqual({ state: "resolved", links: ["src/shapes.ts:Circle.scale", "src/shapes.ts:Square.scale"] });
     db.close();
   });
 
-  test("a declaration outside the repo is left out; the call links to the node and is linked", async () => {
-    const { db, all } = await build("language-tool");
-    expect(callOf(all, "src/use.ts:label", "toString")).toEqual({ state: "linked", links: ["src/shapes.ts:Square.toString"] });
+  test("a declaration outside the repo is left out; the call resolves to the node", async () => {
+    const { db, all } = await build("type-based");
+    expect(callOf(all, "src/use.ts:label", "toString")).toEqual({ state: "resolved", links: ["src/shapes.ts:Square.toString"] });
     db.close();
   });
 
-  test("a merged declaration links to the declaration that runs: the class, the function, the class's method", async () => {
-    const { db, all } = await build("language-tool");
-    expect(callOf(all, "src/use.ts:make", "Cart")).toEqual({ state: "linked", links: ["src/cart.ts:Cart"] });
-    expect(callOf(all, "src/use.ts:shown", "format")).toEqual({ state: "linked", links: ["src/cart.ts:format"] });
-    expect(callOf(all, "src/cart.ts:format", "total")).toEqual({ state: "linked", links: ["src/cart.ts:Cart.total"] });
-    expect(callOf(all, "src/use.ts:sum", "total")).toEqual({ state: "linked", links: ["src/cart.ts:Basket.total", "src/cart.ts:Cart.total"] });
+  test("a merged declaration resolves to the declaration that runs: the class, the function, the class's method", async () => {
+    const { db, all } = await build("type-based");
+    expect(callOf(all, "src/use.ts:make", "Cart")).toEqual({ state: "resolved", links: ["src/cart.ts:Cart"] });
+    expect(callOf(all, "src/use.ts:shown", "format")).toEqual({ state: "resolved", links: ["src/cart.ts:format"] });
+    expect(callOf(all, "src/cart.ts:format", "total")).toEqual({ state: "resolved", links: ["src/cart.ts:Cart.total"] });
+    expect(callOf(all, "src/use.ts:sum", "total")).toEqual({ state: "resolved", links: ["src/cart.ts:Basket.total", "src/cart.ts:Cart.total"] });
     db.close();
   });
 
-  test("an interface declared twice is one merged interface: a call of its method links to each declaration of it", async () => {
-    const { db, all } = await build("language-tool");
-    expect(callOf(all, "src/store.ts:fetchOne", "get")).toEqual({ state: "linked", links: ["src/store.ts:Store.get", "src/store.ts:Store.get"] });
+  test("an interface declared twice is one merged interface: a call of its method resolves to each declaration of it", async () => {
+    const { db, all } = await build("type-based");
+    expect(callOf(all, "src/store.ts:fetchOne", "get")).toEqual({ state: "resolved", links: ["src/store.ts:Store.get", "src/store.ts:Store.get"] });
     db.close();
   });
 
-  test("a function declared twice in one scope merely shares its name: the call is not known", async () => {
-    const { db, all } = await build("language-tool");
-    expect(callOf(all, "src/legacy.js:choose", "pick")).toEqual({ state: "not_known", links: [] });
+  test("a function declared twice in one scope merely shares its name: the call is unresolved", async () => {
+    const { db, all } = await build("type-based");
+    expect(callOf(all, "src/legacy.js:choose", "pick")).toEqual({ state: "unresolved", links: [] });
     db.close();
   });
 
-  test("the judge finds every link right, and every call is counted once", async () => {
-    const { db, sha } = await build("language-tool");
+  test("the judge finds every edge right, and every call is counted once", async () => {
+    const { db, sha } = await build("type-based");
     const texts = commitTexts(project, sha);
-    const { links, calls } = checkLayer(db, compilerProgram(project, sha, texts), texts, "g");
-    expect(links.wrong).toEqual([]);
-    expect(links.right).toBe(links.links);
+    const { edges, calls } = checkLayer(db, compilerProgram(project, sha, texts), texts, "g");
+    expect(edges.wrong).toEqual([]);
+    expect(edges.right).toBe(edges.edges);
     expect(calls.differ).toEqual([]);
-    expect(calls.accounted).toBe(calls.compiler);
+    expect(calls.classified).toBe(calls.compiler);
     db.close();
   });
 });
 
-describe("way A: the built-in rules have no type for a value of a union", () => {
-  test("the calls on a union are not linked, and the twice-declared function is not linked", async () => {
-    const { db, all } = await build("built-in");
+describe("name-based resolution: name-based resolution have no type for a value of a union", () => {
+  test("the calls on a union are unresolved, and the twice-declared function is unresolved", async () => {
+    const { db, all } = await build("name-based");
     expect(callOf(all, "src/use.ts:areaOf", "area").links).toEqual([]);
     expect(callOf(all, "src/use.ts:grow", "scale").links).toEqual([]);
     expect(callOf(all, "src/use.ts:sum", "total").links).toEqual([]);
-    expect(callOf(all, "src/legacy.js:choose", "pick")).toEqual({ state: "not_known", links: [] });
-    // An interface declared twice is two types of one name to the built-in rules, which prove no one of them.
-    expect(callOf(all, "src/store.ts:fetchOne", "get")).toEqual({ state: "not_known", links: [] });
+    expect(callOf(all, "src/legacy.js:choose", "pick")).toEqual({ state: "unresolved", links: [] });
+    // An interface declared twice is two types of one name to name-based resolution, which prove no one of them.
+    expect(callOf(all, "src/store.ts:fetchOne", "get")).toEqual({ state: "unresolved", links: [] });
     db.close();
   });
 });

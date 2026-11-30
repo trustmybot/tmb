@@ -1,6 +1,6 @@
-"""The benchmark's second judge of Python's links (trustmybot/tmb#427): Jedi, a tool that is not pyright.
+"""The benchmark's second judge of Python's edges (trustmybot/tmb#427): Jedi, a tool that is not pyright.
 
-pyright is way B's source and the reference for Python's links, so it cannot judge way B's links
+pyright is type-based resolution's source and the ground truth for Python's edges, so it cannot judge type-based resolution's edges
 (CODE_GRAPH.md, Benchmark detail). Jedi resolves a name by its own inference, and this script asks it
 what an editor asks with "go to definition": `Script.goto` with imports followed, the declarations of
 the name written at a place.
@@ -16,7 +16,7 @@ character, end character, same variable], the path absolute, or "" for a declara
 name starts and ends, and 1 for a declaration the judge adds as a binding of the same variable as
 one Jedi names, else 0.
 
-Jedi is set up as the reference sets pyright up:
+Jedi is set up as the ground truth sets pyright up:
 - It reads no installed package. Run with `python3 -I -S`, the interpreter's path holds the standard
   library alone, and Jedi reads that path in this process (InterpreterEnvironment), so a call into a
   package has no answer.
@@ -37,7 +37,7 @@ Jedi is set up as the reference sets pyright up:
   function, class or file, where a binding in a block that declares the name `global` is in the
   file's scope. A binding of the same name in another scope, a class's own attribute or a local of
   a function, is another variable and is never added. Each added binding is marked, so the
-  benchmark shows how many links only such a binding agrees with.
+  benchmark shows how many edges only such a binding agrees with.
 """
 
 import ast

@@ -1,5 +1,5 @@
 // The code graph's benchmark (trustmybot/tmb#244): each repo of the set, measured against its
-// language's own tool, with the four scores of CODE_GRAPH.md's Benchmark section per way, per
+// language's own tool, with the four scores of CODE_GRAPH.md's Benchmark section per strategy, per
 // language and per repo.
 //
 //   bun tests/benchmark/run.ts           measure, print the scores, and say which stored ones fell or rose
@@ -9,65 +9,65 @@
 //                                        the same for one language's repos only: its stored entries
 //                                        are compared and replaced, every other entry is kept as stored
 //   bun tests/benchmark/run.ts --write --accept-fall <issue>
-//                                        the same, but a fall in links found is stored with the issue
-//                                        that caused it, refused unless links right is 100% for that
-//                                        repo and way; `--check` then passes on the recorded score
+//                                        the same, but a fall in edge recall is stored with the issue
+//                                        that caused it, refused unless edge precision is 100% for that
+//                                        repo and resolution; `--check` then passes on the recorded score
 //
-// Each language's reference has a version, stored with the scores. A change to the reference raises
-// it; the run against the new reference is then that language's new baseline when no enforced score
+// Each language's ground truth has a version, stored with the scores. A change to the ground truth raises
+// it; the run against the new ground truth is then that language's new baseline when no enforced score
 // misses more than before. With the same version, a lower share is a fall.
 //
 // scores.json is written by `--write` alone, never by hand. A pull request that raises a stored
 // score shows the run's output. Every repo is at a fixed commit: tmb at its pin in repos.ts, read
 // from its own history; the public repos at theirs, fetched with `bun tests/lib/pinned-repo.ts <name>`.
 // A pin moves only in a pull request that runs `--write`, which still refuses when a score fell.
-// Links found against the reference is the score of record; links found from the call states is
+// Edge recall is the score of record; resolved call sites is
 // shown and stored beside it, and never fails the run.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
 import { installPinnedTools } from "../lib/pinned-tools.ts";
-import { compileDatabase, measureC, REFERENCE_VERSION as C_REFERENCE_VERSION } from "./c.ts";
-import { measureGo, REFERENCE_VERSION as GO_REFERENCE_VERSION } from "./go.ts";
-import { measureJava, REFERENCE_VERSION as JAVA_REFERENCE_VERSION } from "./java.ts";
-import { measurePython, REFERENCE_VERSION as PY_REFERENCE_VERSION } from "./python.ts";
-import { measureRust, REFERENCE_VERSION as RUST_REFERENCE_VERSION } from "./rust.ts";
+import { compileDatabase, measureC, GROUND_TRUTH_VERSION as C_GROUND_TRUTH_VERSION } from "./c.ts";
+import { measureGo, GROUND_TRUTH_VERSION as GO_GROUND_TRUTH_VERSION } from "./go.ts";
+import { measureJava, GROUND_TRUTH_VERSION as JAVA_GROUND_TRUTH_VERSION } from "./java.ts";
+import { measurePython, GROUND_TRUTH_VERSION as PY_GROUND_TRUTH_VERSION } from "./python.ts";
+import { measureRust, GROUND_TRUTH_VERSION as RUST_GROUND_TRUTH_VERSION } from "./rust.ts";
 import { BENCH_REPOS, locate } from "./repos.ts";
-import { acceptFallIssue, acceptFalls, carryAccepted, type Entry, entry, falls, format, isNotScored, type Language, rises, SCORE_NAMES, scoreOf, type ScoreName, type Stored, type Way, WAYS } from "./score.ts";
-import { measureTypescript, REFERENCE as TS_REFERENCE, REFERENCE_VERSION as TS_REFERENCE_VERSION } from "./typescript.ts";
+import { acceptFallIssue, acceptFalls, carryAccepted, type Entry, entry, falls, format, isNotScored, type Language, rises, SCORE_NAMES, scoreOf, type ScoreName, type Stored, type Strategy, STRATEGIES } from "./score.ts";
+import { measureTypescript, GROUND_TRUTH as TS_GROUND_TRUTH, GROUND_TRUTH_VERSION as TS_GROUND_TRUTH_VERSION } from "./typescript.ts";
 
 export const SCORES_FILE = path.join(import.meta.dir, "scores.json");
 const COMMAND = "bun tests/benchmark/run.ts --write";
 
 const TITLES: Record<ScoreName, string> = {
-  filesFound: "Files found",
-  typesFound: "Types found",
-  functionsFound: "Functions found",
-  linksRight: "Links right",
-  linksFoundByState: "Links found, by call state (shown, not enforced)",
-  linksFoundByReference: "Links found, against the reference",
-  callsAccountedFor: "Calls accounted for",
+  fileRecall: "File recall",
+  typeRecall: "Type recall",
+  functionRecall: "Function recall",
+  edgePrecision: "Edge precision",
+  resolvedCallSites: "Resolved call sites (shown, not enforced)",
+  edgeRecall: "Edge recall, against the ground truth",
+  classifiedCallSites: "Classified call sites",
 };
 
-/** What each way needs installed, by language, for the reader of the scores. */
-const INSTALLED: Record<string, Record<Way, string>> = {
+/** What each strategy needs installed, by language, for the reader of the scores. */
+const INSTALLED: Record<string, Record<Strategy, string>> = {
   typescript: {
-    A: "nothing: tmb's own parser",
-    B: "the compiler at tmb's pin in tmb's tools folder (`tmb tools install typescript`); the repo's packages installed, for its calls of them to be outside",
+    nameBased: "nothing: tmb's own parser",
+    typeBased: "the compiler at tmb's pin in tmb's tools folder (`tmb tools install typescript`); the repo's packages installed, for its calls of them to be outside",
   },
   python: {
-    A: "nothing: tmb's own parser",
-    B: "pyright at tmb's pin in tmb's tools folder (`tmb tools install python`); the repo's own virtual environment, for its calls of packages to be outside",
+    nameBased: "nothing: tmb's own parser",
+    typeBased: "pyright at tmb's pin in tmb's tools folder (`tmb tools install python`); the repo's own virtual environment, for its calls of packages to be outside",
   },
-  go: { A: "nothing: tmb's own parser", B: "the user's own `go`, which runs the helper tmb carries; the repo's modules in the module cache, for its calls of them to be known (measured with none)" },
-  java: { A: "nothing: tmb's own parser", B: "a JDK, whose `java` runs the adapter tmb carries; no class path, so the repo's calls of its libraries are not known" },
-  rust: { A: "nothing: tmb's own parser", B: "the user's own rust-analyzer; the repo's crates in Cargo's home, for its calls of them to be outside" },
-  c: { A: "nothing: tmb's own parser", B: "the user's own `clangd`, and the project's compile database in the repo (build/compile_commands.json), made by CMake" },
-  cpp: { A: "nothing: tmb's own parser", B: "the user's own `clangd`, and the project's compile database in the repo (build/compile_commands.json), made by CMake" },
+  go: { nameBased: "nothing: tmb's own parser", typeBased: "the user's own `go`, which runs the helper tmb carries; the repo's modules in the module cache, for its calls of them to be known (measured with none)" },
+  java: { nameBased: "nothing: tmb's own parser", typeBased: "a JDK, whose `java` runs the adapter tmb carries; no class path, so the repo's calls of its libraries are unresolved" },
+  rust: { nameBased: "nothing: tmb's own parser", typeBased: "the user's own rust-analyzer; the repo's crates in Cargo's home, for its calls of them to be outside" },
+  c: { nameBased: "nothing: tmb's own parser", typeBased: "the user's own `clangd`, and the project's compile database in the repo (build/compile_commands.json), made by CMake" },
+  cpp: { nameBased: "nothing: tmb's own parser", typeBased: "the user's own `clangd`, and the project's compile database in the repo (build/compile_commands.json), made by CMake" },
 };
 
-type Seconds = { graph: number; reference: number };
-type Run = { stored: Stored; seconds: Record<string, Partial<Record<Way, Seconds>>>; detail: Record<string, string[]> };
+type Seconds = { graph: number; groundTruth: number };
+type Run = { stored: Stored; seconds: Record<string, Partial<Record<Strategy, Seconds>>>; detail: Record<string, string[]> };
 
 /** Measures every repo of the set, or only those of `language`; throws, naming each, when one cannot be measured. */
 async function measureAll(language: Language | null): Promise<Run> {
@@ -93,29 +93,29 @@ async function measureAll(language: Language | null): Promise<Run> {
       continue;
     }
     console.error(`measuring ${r.repo} (${r.language}) at ${sha.slice(0, 7)}…`);
-    const secs = (ms: { graph: number; reference: number }): Seconds => ({ graph: ms.graph / 1000, reference: ms.reference / 1000 });
-    const measure = async (way: Way) =>
+    const secs = (ms: { graph: number; groundTruth: number }): Seconds => ({ graph: ms.graph / 1000, groundTruth: ms.groundTruth / 1000 });
+    const measure = async (strategy: Strategy) =>
       r.language === "typescript"
-        ? { ...(await measureTypescript(where.folder, sha, way)), reference: TS_REFERENCE }
+        ? { ...(await measureTypescript(where.folder, sha, strategy)), groundTruth: TS_GROUND_TRUTH }
         : r.language === "python"
-          ? await measurePython(where.folder, sha, way)
+          ? await measurePython(where.folder, sha, strategy)
           : r.language === "go"
-            ? await measureGo(where.folder, sha, way)
+            ? await measureGo(where.folder, sha, strategy)
             : r.language === "java"
-              ? await measureJava(where.folder, sha, way)
+              ? await measureJava(where.folder, sha, strategy)
               : r.language === "rust"
-                ? await measureRust(where.folder, sha, way)
-                : await measureC(where.folder, sha, database!.file, way);
-    const a = await measure("A");
-    const b = await measure("B");
-    entries.push(entry({ repo: r.repo, language: r.language, commit: sha, reference: a.reference }, { A: a.scores, B: b.scores }));
-    seconds[r.repo] = { A: secs(a.ms), B: secs(b.ms) };
-    detail[r.repo] = [...a.detail.map((d) => `way A, ${d}`), ...b.detail.map((d) => `way B, ${d}`)];
+                ? await measureRust(where.folder, sha, strategy)
+                : await measureC(where.folder, sha, database!.file, strategy);
+    const a = await measure("nameBased");
+    const b = await measure("typeBased");
+    entries.push(entry({ repo: r.repo, language: r.language, commit: sha, groundTruth: a.groundTruth }, { nameBased: a.scores, typeBased: b.scores }));
+    seconds[r.repo] = { nameBased: secs(a.ms), typeBased: secs(b.ms) };
+    detail[r.repo] = [...a.detail.map((d) => `name-based resolution, ${d}`), ...b.detail.map((d) => `type-based resolution, ${d}`)];
   }
   if (errors.length > 0) throw new Error(`the benchmark cannot measure:\n${errors.join("\n")}`);
-  const versions: Record<Language, number> = { typescript: TS_REFERENCE_VERSION, python: PY_REFERENCE_VERSION, go: GO_REFERENCE_VERSION, java: JAVA_REFERENCE_VERSION, rust: RUST_REFERENCE_VERSION, c: C_REFERENCE_VERSION, cpp: C_REFERENCE_VERSION };
-  const referenceVersions = language === null ? versions : { [language]: versions[language] };
-  return { stored: { command: COMMAND, referenceVersions, entries }, seconds, detail };
+  const versions: Record<Language, number> = { typescript: TS_GROUND_TRUTH_VERSION, python: PY_GROUND_TRUTH_VERSION, go: GO_GROUND_TRUTH_VERSION, java: JAVA_GROUND_TRUTH_VERSION, rust: RUST_GROUND_TRUTH_VERSION, c: C_GROUND_TRUTH_VERSION, cpp: C_GROUND_TRUTH_VERSION };
+  const groundTruthVersions = language === null ? versions : { [language]: versions[language] };
+  return { stored: { command: COMMAND, groundTruthVersions, entries }, seconds, detail };
 }
 
 /** The languages of the set, for `--language`. */
@@ -133,44 +133,44 @@ export function languageArg(args: string[]): Language | null | { error: string }
 /** The stored scores of one language alone, to compare a run of that language with; all of them when `language` is null. */
 function storedOf(stored: Stored, language: Language | null): Stored {
   if (language === null) return stored;
-  const version = stored.referenceVersions?.[language];
-  return { ...stored, referenceVersions: version === undefined ? {} : { [language]: version }, entries: stored.entries.filter((e) => e.language === language) };
+  const version = stored.groundTruthVersions?.[language];
+  return { ...stored, groundTruthVersions: version === undefined ? {} : { [language]: version }, entries: stored.entries.filter((e) => e.language === language) };
 }
 
-/** The stored file with one language's entries and reference version replaced by a run of that language; the run itself when `language` is null. */
+/** The stored file with one language's entries and ground truth version replaced by a run of that language; the run itself when `language` is null. */
 function mergedInto(stored: Stored | null, run: Stored, language: Language | null): Stored {
   if (language === null || stored === null) return run;
   const others = stored.entries.filter((e) => e.language !== language);
   const order = new Map(BENCH_REPOS.map((r, i) => [`${r.repo} ${r.language}`, i]));
   const entries = [...others, ...run.entries].sort((a, b) => (order.get(`${a.repo} ${a.language}`) ?? 0) - (order.get(`${b.repo} ${b.language}`) ?? 0));
-  return { command: COMMAND, referenceVersions: { ...stored.referenceVersions, ...run.referenceVersions }, entries };
+  return { command: COMMAND, groundTruthVersions: { ...stored.groundTruthVersions, ...run.groundTruthVersions }, entries };
 }
 
 /** The scores as Markdown tables, for the terminal and for a pull request. */
 export function report(run: Run): string {
   const out: string[] = [];
-  out.push(`| Repo | Language | Commit | Way | ${SCORE_NAMES.map((n) => TITLES[n]).join(" | ")} |`);
+  out.push(`| Repo | Language | Commit | Strategy | ${SCORE_NAMES.map((n) => TITLES[n]).join(" | ")} |`);
   out.push(`|---|---|---|---|${SCORE_NAMES.map(() => "---").join("|")}|`);
   for (const e of run.stored.entries) {
-    for (const way of WAYS) out.push(`| ${e.repo} | ${e.language} | ${e.commit.slice(0, 7)} | ${way} | ${SCORE_NAMES.map((n) => format(scoreOf(e.ways[way], n))).join(" | ")} |`);
+    for (const strategy of STRATEGIES) out.push(`| ${e.repo} | ${e.language} | ${e.commit.slice(0, 7)} | ${strategy} | ${SCORE_NAMES.map((n) => format(scoreOf(e.strategies[strategy], n))).join(" | ")} |`);
   }
-  out.push("", "Time, in seconds: the graph built (time to index) and the reference and scoring, per way.", "", "| Repo | Reference | Way | Graph built | Reference and scoring |", "|---|---|---|---|---|");
+  out.push("", "Time, in seconds: the graph built (time to index) and the ground truth and scoring, per strategy.", "", "| Repo | Ground truth | Strategy | Graph built | Ground truth and scoring |", "|---|---|---|---|---|");
   for (const e of run.stored.entries) {
-    for (const way of WAYS) {
-      const s = run.seconds[e.repo]?.[way];
-      if (s !== undefined) out.push(`| ${e.repo} | ${e.reference} | ${way} | ${s.graph.toFixed(1)} | ${s.reference.toFixed(1)} |`);
+    for (const strategy of STRATEGIES) {
+      const s = run.seconds[e.repo]?.[strategy];
+      if (s !== undefined) out.push(`| ${e.repo} | ${e.groundTruth} | ${strategy} | ${s.graph.toFixed(1)} | ${s.groundTruth.toFixed(1)} |`);
     }
   }
-  for (const way of WAYS) {
-    out.push("", `Misses by cause, way ${way}: the reference's links the graph does not have, by the kind of code that hides them.`);
+  for (const strategy of STRATEGIES) {
+    out.push("", `False negatives by cause, ${strategy}: the ground truth's edges the graph does not have, by the kind of code that hides them.`);
     for (const e of run.stored.entries) {
-      const causes = e.ways[way].missesByCause;
+      const causes = e.strategies[strategy].falseNegativesByCause;
       out.push("", `${e.repo} (${e.language}):${isNotScored(causes) ? ` ${causes.notScored}` : ""}`);
       if (!isNotScored(causes)) for (const [cause, n] of Object.entries(causes)) out.push(`- ${n}: ${cause}`);
     }
   }
-  out.push("", "What each way needs installed:", "", "| Language | Way | Installed |", "|---|---|---|");
-  for (const language of [...new Set(run.stored.entries.map((e) => e.language))]) for (const way of WAYS) out.push(`| ${language} | ${way} | ${INSTALLED[language]?.[way] ?? ""} |`);
+  out.push("", "What each strategy needs installed:", "", "| Language | Strategy | Installed |", "|---|---|---|");
+  for (const language of [...new Set(run.stored.entries.map((e) => e.language))]) for (const strategy of STRATEGIES) out.push(`| ${language} | ${strategy} | ${INSTALLED[language]?.[strategy] ?? ""} |`);
   return out.join("\n");
 }
 
@@ -191,7 +191,7 @@ async function main(args: string[]): Promise<number> {
     console.error(language.error);
     return 2;
   }
-  // Way B for TypeScript and Python loads its tool from tmb's tools folder: tmb's pinned copies are installed first.
+  // Type-based resolution for TypeScript and Python loads its tool from tmb's tools folder: tmb's pinned copies are installed first.
   await installPinnedTools();
   const run = await measureAll(language);
   console.log(report(run));

@@ -8,7 +8,7 @@
 //!   When every dialect that parses it names the same tables, those are its tables, with how many
 //!   dialects parsed it and whether the general one did, for the caller to weigh; else it is unread.
 //! - A name is its last part. A name holding the hole marker, which a caller puts where code
-//!   interpolates a value, is not stated: the link goes to the store alone.
+//!   interpolates a value, is not stated: the edge goes to the store alone.
 
 use std::collections::BTreeSet;
 use std::ops::ControlFlow;

@@ -1,10 +1,10 @@
 // What C and C++ share in the code graph (trustmybot/tmb#355): the nodes of a file, the calls each
-// makes, and the links way A proves inside one file. C++ is a superset here: a namespace, a class's
+// makes, and the edges name-based resolution proves inside one file. C++ is a superset here: a namespace, a class's
 // members, a lambda, a construction with `new`. Each rule names the section of the C standard
 // (ISO/IEC 9899:2011, "C11") or of the C++ standard (ISO/IEC 14882:2020, by its stable names, such as
-// [basic.lookup.unqual]) it reads. Way A links only what those rules prove inside one file.
+// [basic.lookup.unqual]) it reads. Name-based resolution makes only the edges those rules prove inside one file.
 import type { Node, Parser, Tree } from 'web-tree-sitter';
-import { type CallMark, type Collector, type LanguageModule, SYMBOL_KINDS, type SymbolKind } from '../contract.ts';
+import { type CallMark, type Collector, type LanguageModule, NODE_LABELS, type NodeLabel } from '../contract.ts';
 import { docOf, endLine, memberHint, named, normalizedHash, signatureOf, startLine } from '../kit.ts';
 
 /** The grammar's node type for a comment, in both grammars. */
@@ -123,7 +123,7 @@ function spanOf(n: Node): Node {
   return s;
 }
 
-/** The conditional groups around a node: the grammar's, and the first groups way A kept of those it blanked (`kept`), as keys. */
+/** The conditional groups around a node: the grammar's, and the first groups name-based resolution kept of those it blanked (`kept`), as keys. */
 function groupsOf(n: Node, kept: readonly Blank[]): string[] {
   const out: string[] = [];
   for (let p = n.parent; p; p = p.parent) if (CONDITIONAL_GROUPS.has(p.type)) out.push(`node ${p.id}`);
@@ -379,7 +379,7 @@ function readAsWritten(root: Node, c: Conditional): boolean {
   return endif?.startIndex === last.hash && groups.length === middle.length && groups.every((g, k) => g === middle[k]);
 }
 
-/** What way A reads of a conditional the grammar cannot place: the spans it keeps, and the macros the groups it drops define. */
+/** What name-based resolution reads of a conditional the grammar cannot place: the spans it keeps, and the macros the groups it drops define. */
 interface ConditionalReading {
   kept: Blank[];
   dropped: Set<string>;
@@ -390,7 +390,7 @@ interface ConditionalReading {
 // between any two tokens. The grammar reads a conditional only where a declaration, a member or a
 // statement may stand. One that cuts a construct, inside a member initializer list, the head of a
 // `for` or an initializer, it reads as tokens of that construct, and the constructs after it are
-// misread. Way A reads such a conditional with its first group, the code compiled when its
+// misread. Name-based resolution reads such a conditional with its first group, the code compiled when its
 // condition holds: its directives and its other groups are blanked, keeping every line and column.
 // Innermost first: a conditional nested in one the grammar misreads may be what misreads it.
 function conditionalsCut(root: Node, text: string): { blanks: Blank[]; reading: ConditionalReading } {
@@ -460,7 +460,7 @@ export function extractFamily(dialect: Dialect, root: Node, src: string, out: Co
   const cpp = dialect === 'cpp';
   const reading = READINGS.get(root.tree) ?? { kept: [], dropped: new Set<string>() };
   const symbolOf = (
-    kind: SymbolKind,
+    kind: NodeLabel,
     name: string,
     node: Node,
     anchor: Node,
@@ -529,7 +529,7 @@ export function extractFamily(dialect: Dialect, root: Node, src: string, out: Co
     const name = full.join('.');
     const anchor = spanOf(statement ?? node);
     const exported = !ctx.internal && !ctx.local && (access === null || access === 'public');
-    const symbol = symbolOf(SYMBOL_KINDS.type, ctx.local && cpp ? own.join('.') : name, node, anchor, ctx.container, exported, ctx.local ? 'nested' : undefined);
+    const symbol = symbolOf(NODE_LABELS.type, ctx.local && cpp ? own.join('.') : name, node, anchor, ctx.container, exported, ctx.local ? 'nested' : undefined);
     // A C++ class, struct or union is a class ([class.pre]); an enumeration and every C type are not.
     if (cpp && node.type !== 'enum_specifier') out.symbols[symbol]!.makesObjects = 1;
     // A C tag is in a namespace of its own (C11 6.2.3); a C++ class name is an ordinary name of its scope.
@@ -636,7 +636,7 @@ export function extractFamily(dialect: Dialect, root: Node, src: string, out: Co
   // A function definition (C11 6.9.1; C++ [dcl.fct.def.general]): a function at namespace scope, a
   // member function, a constructor, a destructor or a conversion function. A member is named through
   // its class, and so is a member defined outside it, `Cart::total` as `Cart.total`; it is held by its
-  // class when the file defines the class, else by the file (CODE_GRAPH.md, "Kinds of symbol", edge case 3).
+  // class when the file defines the class, else by the file (CODE_GRAPH.md, "Node labels", edge case 3).
   const visitFunction = (node: Node, ctx: Ctx, access: string | null, friend: boolean): void => {
     const d = declared(node.childForFieldName('declarator'));
     if (!d) {
@@ -649,10 +649,10 @@ export function extractFamily(dialect: Dialect, root: Node, src: string, out: Co
     const isMember = ctx.cls !== null && !friend;
     // A definition the grammar reads with no function declarator, or a C++ one with no return type
     // at namespace scope that names no constructor, destructor or conversion, is made by a macro
-    // the parser does not expand: a function whose real name is not written, which no rule links to.
+    // the parser does not expand: a function whose real name is not written, which no rule resolves to.
     const hasType = node.childForFieldName('type') !== null;
     const provable = d.fn && (!cpp || hasType || isMember || parts.length > 1 || d.name.type === 'destructor_name' || d.name.type === 'operator_cast');
-    let kind: SymbolKind = 'function';
+    let kind: NodeLabel = 'function';
     let name: string;
     let parent = ctx.container;
     let exported: boolean;
@@ -717,10 +717,10 @@ export function extractFamily(dialect: Dialect, root: Node, src: string, out: Co
   };
 
   // A declaration at namespace scope. In C and in C++'s global namespace each variable it declares
-  // is file-level data, a node; a declaration that is no definition is none: a function's prototype
+  // is a global variable, a node; a declaration that is no definition is none: a function's prototype
   // and an `extern` declaration with no initializer (C11 6.9.2; C++ [basic.def] p2). A variable of a
   // named C++ namespace is a member of that namespace, which is a type: a field, no node
-  // (CODE_GRAPH.md, "Kinds of symbol"). A call in a variable's value is that variable's, or the file's
+  // (CODE_GRAPH.md, "Node labels"). A call in a variable's value is that variable's, or the file's
   // when the declaration declares several.
   const visitDeclaration = (node: Node, ctx: Ctx): void => {
     recordDeclaration(node, ctx);
@@ -736,7 +736,7 @@ export function extractFamily(dialect: Dialect, root: Node, src: string, out: Co
     }
     let scope = ctx.scope;
     // A lambda bound to a file-level name, `auto f = [] {…};`, is the function `f` (CODE_GRAPH.md,
-    // "Kinds of symbol"): the variable holds the closure and nothing else, so it is no unnamed function.
+    // "Node labels"): the variable holds the closure and nothing else, so it is no unnamed function.
     const lambda = data.length === 1 ? data[0]!.d.childForFieldName('value') : null;
     if (fileLevel && lambda?.type === 'lambda_expression') {
       const symbol = symbolOf('function', data[0]!.name, node, node, ctx.container, !ctx.internal && !hasStorage(node, 'static'));
@@ -744,7 +744,7 @@ export function extractFamily(dialect: Dialect, root: Node, src: string, out: Co
       return;
     }
     if (fileLevel) {
-      const made = data.map(({ name }) => symbolOf(SYMBOL_KINDS.fileData, name, node, node, ctx.container, !ctx.internal && !hasStorage(node, 'static')));
+      const made = data.map(({ name }) => symbolOf(NODE_LABELS.globalVariable, name, node, node, ctx.container, !ctx.internal && !hasStorage(node, 'static')));
       if (made.length === 1) scope = made[0]!;
     }
     visitChildren(node, { ...ctx, scope });
@@ -757,7 +757,7 @@ export function extractFamily(dialect: Dialect, root: Node, src: string, out: Co
   const visit = (node: Node, ctx: Ctx, access: string | null = null): void => {
     switch (node.type) {
       case 'namespace_definition': {
-        // A namespace is a type-like container (CODE_GRAPH.md, "Kinds of symbol"), named through the
+        // A namespace is a type-like container (CODE_GRAPH.md, "Node labels"), named through the
         // ones around it. An unnamed namespace adds no name: its members are named as the namespace
         // around it names them, and have internal linkage ([namespace.unnamed]).
         const nameNode = node.childForFieldName('name');
@@ -904,7 +904,7 @@ export function extractFamily(dialect: Dialect, root: Node, src: string, out: Co
     return false;
   };
 
-  /** The one node of `entries` that is a definition the rules can link, compiled whenever the call is. */
+  /** The one node of `entries` that is a definition the rules can resolve to, compiled whenever the call is. */
   const oneDefinition = (entries: readonly NsEntry[], call: Node): number | null => {
     const defs = entries.filter((e) => e.kind === 'definition');
     if (defs.length !== 1 || entries.some((e) => e.kind === 'other')) return null;
@@ -913,7 +913,7 @@ export function extractFamily(dialect: Dialect, root: Node, src: string, out: Co
     return def.symbol;
   };
 
-  // The rules that prove a call's target inside the file. Every other call is not known; the
+  // The rules that prove a call's target inside the file. Every other call is unresolved; the
   // language's tool, clangd, gives those.
   const markOf = (call: Node, name: Node, fn: FnInfo | null): CallMark => {
     if (fn === null || macros.has(name.text) || boundIn(fn.node).has(name.text) || inMacroArguments(call)) return {};
@@ -943,7 +943,7 @@ export function extractFamily(dialect: Dialect, root: Node, src: string, out: Co
         return {};
       }
       // The class's own name in its scope is the class (the injected-class-name, [class.pre] p2), and
-      // a member class is named by its name there: a construction of it links to the class.
+      // a member class is named by its name there: a construction of it resolves to the class.
       if (plain && decls.length === 0 && !cls.usings.has(name.text)) {
         if (name.text === cls.own && !cls.others.has(name.text)) return { target: cls.symbol };
         const nested = cls.nested.get(name.text);
@@ -959,7 +959,7 @@ export function extractFamily(dialect: Dialect, root: Node, src: string, out: Co
       if (nested?.length === 1 && compiledWith(nested[0]!.node, call, reading.kept)) return { target: nested[0]!.symbol };
       return {};
     }
-    // Outside a class, `f()` with no arguments has no associated namespaces to search
+    // ExternalLookup a class, `f()` with no arguments has no associated namespaces to search
     // ([basic.lookup.argdep] p2), so the name is looked up from its block out to its namespace
     // ([basic.lookup.unqual]). The file declaring `f` there before the call, and defining one
     // function `f` in that namespace and nothing else by that name, proves the call's target.
@@ -974,7 +974,7 @@ export function extractFamily(dialect: Dialect, root: Node, src: string, out: Co
 
   for (const { call, name, hint, scope, fn } of pending) {
     const mark = markOf(call, name, fn);
-    // No call is linked by its name alone: what the language's rules prove is its target.
+    // No call is resolved by its name alone: what the language's rules prove is its target.
     out.edge(scope, 'calls', calledText(name), startLine(name), hint, 'value', undefined, { pos: name.startIndex, ...mark });
   }
 }

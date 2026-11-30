@@ -11,9 +11,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Database } from "bun:sqlite";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
-import { compilerCalls } from "./typescript_links.ts";
+import { compilerCalls } from "./typescript_edges.ts";
 import { withGraph } from "./graph.ts";
-import { pythonReference, referenceCounts } from "./python.ts";
+import { pythonGroundTruth, groundTruthCounts } from "./python.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -173,14 +173,14 @@ describe("Python: a decorator's call belongs to what encloses the decorated thin
   });
 
   if (!hasPython) {
-    console.warn("skipped: Python's reference: no python3 on PATH");
-    test.skip("Python's reference (skipped: no python3 on PATH)", () => {});
+    console.warn("skipped: Python's ground truth: no python3 on PATH");
+    test.skip("Python's ground truth (skipped: no python3 on PATH)", () => {});
     return;
   }
 
   test("Python's own parser: both decorators' calls are outside every function, and a bare decorator is no call", () => {
-    const { calls } = referenceCounts(pythonReference(new Map([["deco.py", PY]])));
-    // The reference counts a class body's calls, outside its methods, for the file.
+    const { calls } = groundTruthCounts(pythonGroundTruth(new Map([["deco.py", PY]])));
+    // The ground truth counts a class body's calls, outside its methods, for the file.
     expect(Object.fromEntries(calls)).toEqual({ "deco.py:": 2, "deco.py:9-11": 1 });
   });
 });

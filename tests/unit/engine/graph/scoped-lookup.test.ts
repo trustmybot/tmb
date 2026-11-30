@@ -1,7 +1,7 @@
 // A name is looked up the way the language looks it up (trustmybot/tmb#246): from the call
 // outward through the function's own names and parameters, the functions around it, the file,
 // then what the file imports. The first place that has the name decides, and a name bound to
-// no function of the repo there is not linked. A call on the object itself looks only in its
+// no function of the repo there is unresolved. A call on the object itself looks only in its
 // class and the class's parents, and an import inside a function holds only there.
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -162,8 +162,8 @@ beforeAll(async () => {
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
-  // These test the built-in rules, so the repo names them; the default is the language's tool (trustmybot/tmb#337).
-  writeSetting(store, HUMAN, "graph_links", "built-in");
+  // These test name-based resolution, so the repo names them; the default is type-based resolution (trustmybot/tmb#337).
+  writeSetting(store, HUMAN, "graph_resolution", "name-based");
   await indexProject(project, store, { rebuild: false });
 });
 
@@ -172,7 +172,7 @@ afterAll(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-/** What the call or instantiation of `name` on `line` of `file` links: `path:qualified_name`, or null. */
+/** What the call or instantiation of `name` on `line` of `file` resolves to: `path:qualified_name`, or null. */
 async function linkAt(file: string, line: number, name: string): Promise<Link> {
   const view = await openView(project, store);
   try {
@@ -191,7 +191,7 @@ async function linkAt(file: string, line: number, name: string): Promise<Link> {
   }
 }
 
-test("a call on `this` is never linked to an import of the same name", async () => {
+test("a call on `this` is never resolved to an import of the same name", async () => {
   // The class's own field, no function, is what `this.buildSearchParams` names.
   expect(await linkAt("ts/client.ts", 10, "buildSearchParams")).toBeNull();
   // No member of the class or its parent is named helper: the import is not looked at.
@@ -200,7 +200,7 @@ test("a call on `this` is never linked to an import of the same name", async () 
   expect(await linkAt("ts/client.ts", 15, "buildSearchParams")).toBe("ts/utils.ts:buildSearchParams");
 });
 
-test("a call on `this` links a method of the class, else of its parent in another file or the same", async () => {
+test("a call on `this` resolves a method of the class, else of its parent in another file or the same", async () => {
   expect(await linkAt("ts/client.ts", 11, "own")).toBe("ts/client.ts:Client.own");
   expect(await linkAt("ts/client.ts", 12, "inherited")).toBe("ts/base.ts:Base.inherited");
   expect(await linkAt("ts/client.ts", 13, "overridden")).toBe("ts/client.ts:Client.overridden");
@@ -208,22 +208,22 @@ test("a call on `this` links a method of the class, else of its parent in anothe
 });
 
 // An abstract method has only a declaration, so it is a node (trustmybot/tmb#367), and a call on
-// the object itself links to it as to any method of its class.
-test("a call on `this` to an abstract method links to it; one outside a class is not linked", async () => {
+// the object itself resolves to it as to any method of its class.
+test("a call on `this` to an abstract method resolves to it; one outside a class is unresolved", async () => {
   expect(await linkAt("ts/client.ts", 25, "area")).toBe("ts/client.ts:Shape.area");
   expect(await linkAt("ts/client.ts", 31, "helper")).toBeNull();
 });
 
-test("a parameter or a variable that shadows an import is not linked to the import", async () => {
+test("a parameter or a variable that shadows an import has no edge to the import", async () => {
   expect(await linkAt("ts/shadow.test.ts", 3, "createContext")).toBeNull();
   expect(await linkAt("ts/shadow.test.ts", 7, "startTransition")).toBeNull();
 });
 
-test("a function declared inside a function is linked in place of the import it shadows", async () => {
+test("a function declared inside a function is resolved in place of the import it shadows", async () => {
   expect(await linkAt("ts/shadow.test.ts", 12, "helper")).toBe("ts/shadow.test.ts:helper");
 });
 
-test("an import named only in a parameter's type is not shadowed, and a real import call still links", async () => {
+test("an import named only in a parameter's type is not shadowed, and a real import call still resolves", async () => {
   expect(await linkAt("ts/shadow.test.ts", 15, "secureHeaders")).toBe("ts/utils.ts:secureHeaders");
   expect(await linkAt("ts/shadow.test.ts", 18, "startTransition")).toBe("ts/utils.ts:startTransition");
   expect(await linkAt("ts/shadow.test.ts", 19, "createContext")).toBe("ts/utils.ts:createContext");
@@ -238,12 +238,12 @@ test("Python: an import inside a function holds there and leaks into no other fu
   expect(await linkAt("py/app.py", 19, "FlaskCliRunner")).toBeNull();
 });
 
-test("Python: a parameter that shadows an import is not linked; the import still links elsewhere", async () => {
+test("Python: a parameter that shadows an import is unresolved; the import still resolves elsewhere", async () => {
   expect(await linkAt("py/app.py", 27, "helper")).toBeNull();
   expect(await linkAt("py/app.py", 31, "helper")).toBe("py/testing.py:helper");
 });
 
-test("Python: a call on `self` links a method of the class or of its parent", async () => {
+test("Python: a call on `self` resolves a method of the class or of its parent", async () => {
   expect(await linkAt("py/app.py", 22, "inherited")).toBe("py/base.py:App.inherited");
   expect(await linkAt("py/app.py", 23, "test_cli_runner")).toBe("py/app.py:Flask.test_cli_runner");
 });

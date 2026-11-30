@@ -1,6 +1,6 @@
 // Rust in the code graph (trustmybot/tmb#354), read by its tree-sitter grammar: the nodes the page's
-// "Kinds of symbol" gives Rust, the place and owner of each call ("The three states of a call", "Two
-// ways to make links"), and the links and states way A's built-in rules prove ("Links on proof").
+// "Node labels" gives Rust, the place and owner of each call ("The three states of a call site", "Name-based and type-based
+// resolution"), and the edges and states name-based resolution's built-in rules prove ("Edges on proof").
 // Each expectation is read off the page and the Rust Reference, call by call, not off the graph's
 // output. The fixtures are small programs of their own.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
 import { openGraphDb } from "../../../../src/engine/graph/database/db.ts";
-import { rustAnalyzerVersion, rustReference } from "../../../benchmark/rust.ts";
+import { rustAnalyzerVersion, rustGroundTruth } from "../../../benchmark/rust.ts";
 import { git } from "../../../lib/git.ts";
 import { commitFiles, RECORD_IGNORE } from "../../../lib/project.ts";
 
@@ -264,7 +264,7 @@ function callAt(rows: CallRow[], file: string, pos: number): CallRow {
 async function built(files: Record<string, string> = FILES): Promise<Database> {
   const sha = commit(files);
   const db = openGraphDb(project, null);
-  await buildLayer(db, project, sha, "a", { force: true, links: "built-in" });
+  await buildLayer(db, project, sha, "a", { force: true, strategy: "name-based" });
   return db;
 }
 
@@ -277,10 +277,10 @@ describe("nodes", () => {
       const rows = symbols(db, "a").filter((r) => r.path === LIB);
       const named = rows.filter((r) => r.unnamed === 0).map(({ kind, qualified_name, start_line, end_line, parent }) => ({ kind, qualified_name, start_line, end_line, parent }));
       const want = [
-        // A constant and a static at the file's top level are file-level data (items/constant-items.html,
+        // A constant and a static at the file's top level are global variables (items/constant-items.html,
         // items/static-items.html); a node starts at its first doc comment (comments.html#doc-comments).
-        { kind: "file_level_data", qualified_name: "ROWS", start_line: 5, end_line: 6, parent: LIB },
-        { kind: "file_level_data", qualified_name: "NAME", start_line: 8, end_line: 8, parent: LIB },
+        { kind: "global_variable", qualified_name: "ROWS", start_line: 5, end_line: 6, parent: LIB },
+        { kind: "global_variable", qualified_name: "NAME", start_line: 8, end_line: 8, parent: LIB },
         // A function item (items/functions.html).
         { kind: "function", qualified_name: "rows", start_line: 10, end_line: 12, parent: LIB },
         // A struct, an enum (items/structs.html, items/enumerations.html) is a type; it starts at its doc
@@ -393,8 +393,8 @@ describe("calls", () => {
       // Two calls of one name on one line are two.
       expect(callAt(rows, LIB, at(GARDEN, "use_it()", 0)).line).toBe(48);
       expect(callAt(rows, LIB, at(GARDEN, "use_it()", 1)).line).toBe(48);
-      // A macro's input is tokens to the parser, not expressions (macros.html). The built-in rules
-      // have no tool to ask, so a name there written as a call is a call at that name, not known
+      // A macro's input is tokens to the parser, not expressions (macros.html). Name-based resolution
+      // have no tool to ask, so a name there written as a call is a call at that name, unresolved
       // (CODE_GRAPH.md, "Inside a macro, the tool says what is a call", edge case 1).
       expect(callAt(rows, LIB, at(GARDEN, "rows());")).dst_name).toBe("rows");
       expect(rows.filter((r) => r.src.startsWith(`${LIB}:`) && r.line === 77).map((r) => r.dst_name)).toEqual(["rows"]);
@@ -422,8 +422,8 @@ describe("calls", () => {
   });
 });
 
-describe("way A", () => {
-  test("a bare name links to the one function its block or module declares, the innermost scope first (names/scopes.html)", async () => {
+describe("name-based resolution", () => {
+  test("a bare name resolves to the one function its block or module declares, the innermost scope first (names/scopes.html)", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
@@ -431,25 +431,25 @@ describe("way A", () => {
         const r = callAt(rows, LIB, at(GARDEN, needle, nth));
         return [r.call_state, r.dst, r.dst_line];
       };
-      // A file-level function, from a constant's value, an associated constant's, a method and a closure.
-      expect(link("rows()", 0)).toEqual(["linked", `${LIB}:rows`, 10]);
-      expect(link("rows()", 2)).toEqual(["linked", `${LIB}:rows`, 10]);
-      expect(link("rows()", 3)).toEqual(["linked", `${LIB}:rows`, 10]);
-      expect(link("soak(n)")).toEqual(["linked", `${LIB}:soak`, 68]);
+      // A top-level function, from a constant's value, an associated constant's, a method and a closure.
+      expect(link("rows()", 0)).toEqual(["resolved", `${LIB}:rows`, 10]);
+      expect(link("rows()", 2)).toEqual(["resolved", `${LIB}:rows`, 10]);
+      expect(link("rows()", 3)).toEqual(["resolved", `${LIB}:rows`, 10]);
+      expect(link("soak(n)")).toEqual(["resolved", `${LIB}:soak`, 68]);
       // An item of the block wins over the module's of the same name; out of the block, the module's.
-      expect(link("helper();")).toEqual(["linked", `${LIB}:helper`, 69]);
-      expect(link("helper()", 0)).toEqual(["linked", `${LIB}:helper`, 76]);
+      expect(link("helper();")).toEqual(["resolved", `${LIB}:helper`, 69]);
+      expect(link("helper()", 0)).toEqual(["resolved", `${LIB}:helper`, 76]);
       // Inside a module, its own items: `lock`, and its own `helper`, not the file's.
-      expect(link("lock()")).toEqual(["linked", `${LIB}:shed.lock`, 86]);
-      expect(link("helper()\n    }\n\n    fn helper")).toEqual(["linked", `${LIB}:shed.helper`, 90]);
+      expect(link("lock()")).toEqual(["resolved", `${LIB}:shed.lock`, 86]);
+      expect(link("helper()\n    }\n\n    fn helper")).toEqual(["resolved", `${LIB}:shed.helper`, 90]);
       const glob = callAt(rows, "src/glob.rs", at(GLOB, "local();"));
-      expect([glob.call_state, glob.dst]).toEqual(["linked", "src/glob.rs:local"]);
+      expect([glob.call_state, glob.dst]).toEqual(["resolved", "src/glob.rs:local"]);
     } finally {
       db.close();
     }
   });
 
-  test("a tuple struct's or a tuple variant's constructor links to its type (items/structs.html, items/enumerations.html), `Self(…)` too", async () => {
+  test("a tuple struct's or a tuple variant's constructor resolves to its type (items/structs.html, items/enumerations.html), `Self(…)` too", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
@@ -457,15 +457,15 @@ describe("way A", () => {
         const r = callAt(rows, LIB, at(GARDEN, needle, nth));
         return [r.call_state, r.dst];
       };
-      expect(link("Seed(1).0")).toEqual(["linked", `${LIB}:Seed`]);
-      expect(link("Self(self.0)")).toEqual(["linked", `${LIB}:Seed`]);
-      expect(link("Spring(self")).toEqual(["linked", `${LIB}:Season`]);
+      expect(link("Seed(1).0")).toEqual(["resolved", `${LIB}:Seed`]);
+      expect(link("Self(self.0)")).toEqual(["resolved", `${LIB}:Seed`]);
+      expect(link("Spring(self")).toEqual(["resolved", `${LIB}:Season`]);
     } finally {
       db.close();
     }
   });
 
-  test("what the built-in rules cannot prove is not known, never guessed", async () => {
+  test("what name-based resolution cannot prove is unresolved, never guessed", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
@@ -473,29 +473,29 @@ describe("way A", () => {
         const r = callAt(rows, file, at(text, needle, nth));
         return [r.call_state, r.dst];
       };
-      const notKnown = ["not_known", null];
+      const unresolved = ["unresolved", null];
       // A method call: which impl it reaches is the type checker's (expressions/method-call-expr.html).
-      expect(state(LIB, GARDEN, "iter()")).toEqual(notKnown);
-      expect(state(LIB, GARDEN, "for_each(")).toEqual(notKnown);
-      expect(state(LIB, GARDEN, "use_it()", 0)).toEqual(notKnown);
-      expect(state(LIB, GARDEN, "twice()")).toEqual(notKnown);
+      expect(state(LIB, GARDEN, "iter()")).toEqual(unresolved);
+      expect(state(LIB, GARDEN, "for_each(")).toEqual(unresolved);
+      expect(state(LIB, GARDEN, "use_it()", 0)).toEqual(unresolved);
+      expect(state(LIB, GARDEN, "twice()")).toEqual(unresolved);
       // An associated function by its type's path: an impl of the type may be in any module of the crate.
-      expect(state(LIB, GARDEN, "new().width")).toEqual(notKnown);
-      expect(state(LIB, GARDEN, "rake()")).toEqual(notKnown);
-      expect(state(LIB, GARDEN, "new().len")).toEqual(notKnown);
+      expect(state(LIB, GARDEN, "new().width")).toEqual(unresolved);
+      expect(state(LIB, GARDEN, "rake()")).toEqual(unresolved);
+      expect(state(LIB, GARDEN, "new().len")).toEqual(unresolved);
       // A path through another module.
-      expect(state(LIB, GARDEN, "rows() as u8")).toEqual(notKnown);
+      expect(state(LIB, GARDEN, "rows() as u8")).toEqual(unresolved);
       // A local variable of the name hides the item (names/scopes.html#pattern-binding-scopes): a parameter here.
-      expect(state(LIB, GARDEN, "helper() + unsafe")).toEqual(notKnown);
+      expect(state(LIB, GARDEN, "helper() + unsafe")).toEqual(unresolved);
       // A function of an extern block has its code elsewhere.
-      expect(state(LIB, GARDEN, "abs(-1)")).toEqual(notKnown);
+      expect(state(LIB, GARDEN, "abs(-1)")).toEqual(unresolved);
       // Two items of the name, as cfg writes them: which one is compiled the parser cannot say.
-      expect(state("src/sep.rs", SEP, "sep()\n")).toEqual(notKnown);
+      expect(state("src/sep.rs", SEP, "sep()\n")).toEqual(unresolved);
       // A name a glob import or an item macro may bring.
-      expect(state("src/glob.rs", GLOB, "store()")).toEqual(notKnown);
-      expect(state("src/made.rs", MADE, "made();")).toEqual(notKnown);
-      // A name written as a call in a macro's input, with no tool to ask: not known, and no link.
-      expect(state(LIB, GARDEN, "rows());")).toEqual(notKnown);
+      expect(state("src/glob.rs", GLOB, "store()")).toEqual(unresolved);
+      expect(state("src/made.rs", MADE, "made();")).toEqual(unresolved);
+      // A name written as a call in a macro's input, with no tool to ask: unresolved, and no edge.
+      expect(state(LIB, GARDEN, "rows());")).toEqual(unresolved);
     } finally {
       db.close();
     }
@@ -508,7 +508,7 @@ describe("Rust's own parser", () => {
   test.skipIf(!raFound)("every function and closure rust-analyzer's parser finds is one function of the graph, and the graph has no other (skipped without rust-analyzer on PATH)", async () => {
     const db = await built();
     try {
-      const ref = rustReference(new Map(Object.entries(FILES)));
+      const ref = rustGroundTruth(new Map(Object.entries(FILES)));
       for (const file of Object.keys(FILES)) {
         const answer = ref.files[file];
         if (answer === undefined || "error" in answer) throw new Error(`rust-analyzer cannot read ${file}: ${JSON.stringify(answer)}`);
@@ -525,7 +525,7 @@ describe("Rust's own parser", () => {
   test.skipIf(!raFound)("every call rust-analyzer's parser finds has a state, in the function it belongs to (skipped without rust-analyzer on PATH)", async () => {
     const db = await built();
     try {
-      const ref = rustReference(new Map(Object.entries(FILES)));
+      const ref = rustGroundTruth(new Map(Object.entries(FILES)));
       const rows = db
         .query(
           `SELECT s.path AS path, s.kind AS kind, s.start_line AS start, s.end_line AS end FROM edges e JOIN symbols s ON s.id = e.src_id
@@ -551,12 +551,12 @@ describe("Rust's own parser", () => {
     }
   });
 
-  // A call is identified by its position: where the name it calls is written ("Two ways to make
-  // links"). The name of a path is its last segment, `Self` included; a method's is its own name. A
+  // A call is identified by its position: where the name it calls is written ("Name-based and type-based
+  // resolution"). The name of a path is its last segment, `Self` included; a method's is its own name. A
   // callee that is no path, such as a parenthesized value or a field, names nothing.
   test.skipIf(!raFound)("rust-analyzer's parser names each call at the name it calls, as UTF-16 offsets (skipped without rust-analyzer on PATH)", () => {
     const text = 'fn g() { let s = "héllo 🌱"; Self(0); Self::V(1); s.len(); f::<u8>(); r#match(); (s)(); s.0(); crate::m::h(); }\n';
-    const ref = rustReference(new Map([["src/a.rs", text]]));
+    const ref = rustGroundTruth(new Map([["src/a.rs", text]]));
     const answer = ref.files["src/a.rs"];
     if (answer === undefined || "error" in answer) throw new Error(JSON.stringify(answer));
     const at = (needle: string, from = 0) => text.indexOf(needle, from);
@@ -587,7 +587,7 @@ describe("Rust's own parser", () => {
       "#[cfg(feature(x))]", //                                          8
       "fn w() {}", //                                                   9
     );
-    const ref = rustReference(new Map([["src/a.rs", text]]));
+    const ref = rustGroundTruth(new Map([["src/a.rs", text]]));
     const answer = ref.files["src/a.rs"];
     if (answer === undefined || "error" in answer) throw new Error(JSON.stringify(answer));
     expect(answer.inMacro).toEqual([
@@ -604,7 +604,7 @@ describe("Rust's own parser", () => {
   test.skipIf(!raFound)("each call rust-analyzer's parser names is the graph's call at that position, of that name (skipped without rust-analyzer on PATH)", async () => {
     const db = await built();
     try {
-      const ref = rustReference(new Map(Object.entries(FILES)));
+      const ref = rustGroundTruth(new Map(Object.entries(FILES)));
       const rows = db.query("SELECT s.path AS path, e.pos AS pos, e.dst_name AS name FROM edges e JOIN symbols s ON s.id = e.src_id WHERE e.layer = 'a' AND e.call_state IS NOT NULL").all() as {
         path: string;
         pos: number;

@@ -115,7 +115,7 @@ flowchart LR
 flowchart LR
     A["tmb init, tmb index, or a lookup that finds the graph behind"] --> B["Read each repo at its base branch commit"]
     B --> C["Parse only the files that changed"]
-    C --> D["File summaries, symbols and their links"]
+    C --> D["File summaries, symbols and their edges"]
     D --> E["The lookup is answered from the fresh graph"]
 ```
 

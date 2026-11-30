@@ -6,19 +6,19 @@ import { createHash } from "node:crypto";
 import { basename, posix } from "node:path";
 import { GITATTRIBUTES, GitAttributes } from "../linguist/index.ts";
 import { HEURISTICS_CONSIDER } from "../linguist/index.ts";
-import { type ExtractedExport, type ExtractedSymbol, type Extraction, extractFile, fileLanguages, languageOf, leftOutRule, moduleOfLanguages, NODE_MODULES_RULE, type SourceLanguage, splitWords, SYMBOL_KINDS, symbolTerms } from "./extract.ts";
-import { BASE_LAYER, BUILT_IN, dropLayer, LANGUAGE_TOOL, type LinkWay, layerRow } from "./database/index.ts";
+import { type ExtractedExport, type ExtractedSymbol, type Extraction, extractFile, fileLanguages, languageOf, leftOutRule, moduleOfLanguages, NODE_LABELS, NODE_MODULES_RULE, type SourceLanguage, splitWords, symbolTerms } from "./extract.ts";
+import { BASE_LAYER, dropLayer, layerRow, NAME_BASED, type ResolutionStrategy, TYPE_BASED } from "./database/index.ts";
 import { commitReader, listTree, readBlobs, type TreeEntry } from "./git-source.ts";
 import { LANGUAGES, type LanguageTool, languageNamed, type ToolAnswer, type ToolCall, type ToolNode, machinePlaces, unreadLanguage, type Whose } from "./languages/index.ts";
 import { loadParsers, type Parsers } from "./loader.ts";
 import { ImportConfig, isImportConfigPath } from "./import-config.ts";
-import { type Candidate, callState, type Link, NAME_ONLY_EDGES, Resolver, shortName } from "./resolve.ts";
+import { type Candidate, callState, NAME_ONLY_EDGES, type ResolvedTarget, Resolver, shortName } from "./resolve.ts";
 import { fileSummary, isReadme, readmeSummary } from "./summary.ts";
 import { laneOf, recheckAreas, recheckConcepts } from "./knowledge/index.ts";
 import { type CopySearch, findCopy } from "./tooling/index.ts";
 
 /** Bumped whenever extraction changes what it returns, so cached parses and built layers are redone. */
-export const EXTRACTOR_VERSION = 50;
+export const EXTRACTOR_VERSION = 51;
 /** Files larger than this are kept as files and not parsed. */
 export const MAX_PARSE_BYTES = 1_000_000;
 /** Why a minified bundle has no symbols: by design, so the doctor does not count it as a problem. */
@@ -34,7 +34,7 @@ export type BuildStats = {
   symbols: number;
   edges: number;
   unresolved: number;
-  /** Imports that name the repo's own code and link no file; an installed package's import is not one (trustmybot/tmb#147). */
+  /** Imports that name the repo's own code and resolve to no file; an installed package's import is not one (trustmybot/tmb#147). */
   unresolvedImports: number;
   /** Functions and methods, unnamed ones included. */
   functions: number;
@@ -42,11 +42,11 @@ export type BuildStats = {
   notParsed: number;
   /** What the graph does not read: code in languages tmb has no module for, and files left out by rule (trustmybot/tmb#234). */
   notRead: NotRead;
-  /** The way the layer was asked to make its links by (trustmybot/tmb#311). */
-  links: LinkWay;
-  /** Why a language was built by the built-in rules although its tool was asked for, and what a tool's answers rest on that the reader should know; null when neither. */
-  linksNote: string | null;
-  /** What a way B layer was built with (BuiltWithRecord, as JSON); null for a layer built by the built-in rules. */
+  /** The resolution strategy the layer was asked to be built by (trustmybot/tmb#311). */
+  strategy: ResolutionStrategy;
+  /** Why a language was resolved by name although type-based resolution was asked for, and what a checker's answers rest on that the reader should know; null when neither. */
+  strategyNote: string | null;
+  /** What a type-based layer was built with (BuiltWithRecord, as JSON); null for a layer built by name-based resolution. */
   builtWith: string | null;
 };
 
@@ -56,7 +56,7 @@ export type NotRead = {
   languages: { name: string; files: number }[];
   /** Files each rule leaves out of the graph altogether, such as dist/ or lockfiles. */
   leftOut: { rule: string; files: number }[];
-  /** Statements a language's parser could not read, each of which gave no link; absent when there are none. */
+  /** Statements a language's parser could not read, each of which gave no edge; absent when there are none. */
   statements?: number;
 };
 
@@ -76,8 +76,8 @@ export function parseNotRead(text: string | null | undefined): NotRead {
   }
 }
 
-/** The symbol kinds that are functions. */
-export const FUNCTION_KINDS: ReadonlySet<string> = new Set<string>([SYMBOL_KINDS.function, SYMBOL_KINDS.method]);
+/** The node labels that are functions. */
+export const FUNCTION_KINDS: ReadonlySet<string> = new Set<string>([NODE_LABELS.function, NODE_LABELS.method]);
 
 type FilePlan = {
   entry: TreeEntry;
@@ -217,7 +217,7 @@ async function planCommit(
         cache.run(plan.entry.blob, plan.lang, EXTRACTOR_VERSION, result.extraction === null ? null : JSON.stringify(result.extraction), result.error);
       }
     }
-    const moduleDoc = plan.extraction?.symbols.find((s) => s.kind === SYMBOL_KINDS.file)?.doc ?? null;
+    const moduleDoc = plan.extraction?.symbols.find((s) => s.kind === NODE_LABELS.file)?.doc ?? null;
     plan.summary = fileSummary(plan.entry.path, moduleDoc, text);
     if (isReadme(plan.entry.path) && text !== null) readmes.set(dirOf(plan.entry.path), readmeSummary(text));
   }
@@ -225,23 +225,24 @@ async function planCommit(
 }
 
 /**
- * How a part of the links note ends when its languages' links are the built-in rules' because
- * their tool gave none; a part that does not end so is something the tool's answers rest on.
+ * How a part of the strategy note ends when its languages' edges come from name-based resolution
+ * because their checker gave none; a part that does not end so is something the checker's answers
+ * rest on.
  */
-export const BUILT_IN_RULES = ", so the built-in rules";
+export const NAME_BASED_FALLBACK = ", so name-based resolution";
 
 /**
  * The tools' answers for the calls of a commit, by the call's place in the layer's list of edges;
  * why a language had none; and what the tools were built with (BuiltWithRecord, as JSON), null
  * when no tool was asked.
  */
-type ToolLinks = { answers: Map<number, ToolAnswer>; note: string | null; builtWith: string | null };
+type ToolEdges = { answers: Map<number, ToolAnswer>; note: string | null; builtWith: string | null };
 
-const NO_TOOL_LINKS: ToolLinks = { answers: new Map(), note: null, builtWith: null };
+const NO_TOOL_EDGES: ToolEdges = { answers: new Map(), note: null, builtWith: null };
 
 /**
- * What a way B layer was built with (CODE_GRAPH.md: "A way B graph is stale when the tool or the
- * installed packages change", trustmybot/tmb#325; "Where a language's tool comes from",
+ * What a type-based layer was built with (CODE_GRAPH.md: a type-based graph is stale when the checker or the
+ * installed packages change, trustmybot/tmb#325; "Where a language's tool comes from",
  * trustmybot/tmb#392): for each tool asked for a language of the layer, by its name, whose copy it
  * was (or that none was found) and where it is, the tool as it reported itself (or why it is
  * missing), a digest of the installed packages it read, and the places it read them from, which a
@@ -274,7 +275,7 @@ function builtWithEntry(tool: LanguageTool, repoDir: string, places: readonly st
 const recordText = (record: BuiltWithRecord): string => JSON.stringify(Object.fromEntries(Object.entries(record).sort(([a], [b]) => a.localeCompare(b))));
 
 /**
- * Whether what a way B layer was built with is what it would be built with now: each tool it
+ * Whether what a type-based layer was built with is what it would be built with now: each tool it
  * records is the same copy, found by the same order, reporting the same version, with the same
  * helper, and finds the same installed packages at the same places. A
  * layer that records nothing, as one built before it was recorded, is not; nor is one that names a
@@ -321,21 +322,21 @@ const ownName = (qualifiedName: string): string => qualifiedName.slice(qualified
  * two nodes.
  */
 export function isToolNode(s: ExtractedSymbol): boolean {
-  return s.kind !== SYMBOL_KINDS.file && s.kind !== SYMBOL_KINDS.field && s.unnamed !== 1 && s.reach !== "none";
+  return s.kind !== NODE_LABELS.file && s.kind !== NODE_LABELS.field && s.unnamed !== 1 && s.reach !== "none";
 }
 
 /**
- * Way B (trustmybot/tmb#311): each language's own tool answers for the calls of its files. A
- * language with no tool, and one whose tool cannot run in this repo, keeps the built-in rules'
- * links, and the note says so. Read before the layer is written, so no write waits on the tool.
+ * Type-based resolution (trustmybot/tmb#311): each language's own checker answers for the calls
+ * of its files. A language with no checker, and one whose checker cannot run in this repo, keeps
+ * the edges of name-based resolution, and the note says so. Read before the layer is written, so no write waits on the tool.
  */
-async function toolLinks(repoDir: string, commit: string, plans: readonly FilePlan[], configs: ReadonlyMap<string, string>, attributes: GitAttributes): Promise<ToolLinks> {
+async function toolEdges(repoDir: string, commit: string, plans: readonly FilePlan[], configs: ReadonlyMap<string, string>, attributes: GitAttributes): Promise<ToolEdges> {
   const present = new Set(plans.filter((p) => p.extraction !== null && p.lang !== null).map((p) => p.lang as SourceLanguage));
   const tools = new Map<LanguageTool, SourceLanguage[]>();
   for (const language of LANGUAGES) if (language.tool) tools.set(language.tool, [...(tools.get(language.tool) ?? []), language.name]);
   const notes: string[] = [];
   const toolless = [...present].filter((lang) => languageNamed(lang)?.tool === undefined).sort();
-  if (toolless.length > 0) notes.push(`${toolless.join(", ")}: no language tool${BUILT_IN_RULES}`);
+  if (toolless.length > 0) notes.push(`${toolless.join(", ")}: no language tool${NAME_BASED_FALLBACK}`);
   const answers = new Map<number, ToolAnswer>();
   const builtWith: BuiltWithRecord = {};
   for (const [tool, langs] of tools) {
@@ -343,7 +344,7 @@ async function toolLinks(repoDir: string, commit: string, plans: readonly FilePl
     // The copy of the tool, in the one find order; the layer records whose it was.
     const found = findCopy(tool.copy, machinePlaces());
     if ("missing" in found) {
-      notes.push(`${langs.join(", ")}: ${tool.name} cannot run (${found.missing})${BUILT_IN_RULES}`);
+      notes.push(`${langs.join(", ")}: ${tool.name} cannot run (${found.missing})${NAME_BASED_FALLBACK}`);
       // A tool that is missing is recorded too: once a copy is found, the layer is stale.
       builtWith[tool.name] = builtWithEntry(tool, repoDir, [], found);
       continue;
@@ -351,7 +352,7 @@ async function toolLinks(repoDir: string, commit: string, plans: readonly FilePl
     if (found.note !== undefined) notes.push(`${langs.join(", ")}: ${tool.name}: ${found.note}`);
     const opened = await tool.open(repoDir, found, loadParsers);
     if ("unavailable" in opened) {
-      notes.push(`${langs.join(", ")}: ${tool.name} cannot run (${opened.unavailable})${BUILT_IN_RULES}`);
+      notes.push(`${langs.join(", ")}: ${tool.name} cannot run (${opened.unavailable})${NAME_BASED_FALLBACK}`);
       // A tool that could not run is recorded too: once it can, the layer is stale.
       builtWith[tool.name] = builtWithEntry(tool, repoDir, [], found);
       continue;
@@ -405,14 +406,14 @@ async function toolLinks(repoDir: string, commit: string, plans: readonly FilePl
         (more) => places.push(...more),
       );
     } catch (error) {
-      notes.push(`${langs.join(", ")}: ${tool.name} failed (${(error instanceof Error ? error.message : String(error)).slice(0, MAX_ERROR_CHARS)})${BUILT_IN_RULES}`);
+      notes.push(`${langs.join(", ")}: ${tool.name} failed (${(error instanceof Error ? error.message : String(error)).slice(0, MAX_ERROR_CHARS)})${NAME_BASED_FALLBACK}`);
       continue;
     } finally {
       builtWith[tool.name] = builtWithEntry(tool, repoDir, places, found);
     }
     if ("unavailable" in answered) {
       // Recorded above with the places it read: once it can run, the layer is stale.
-      notes.push(`${langs.join(", ")}: ${tool.name} cannot run (${answered.unavailable})${BUILT_IN_RULES}`);
+      notes.push(`${langs.join(", ")}: ${tool.name} cannot run (${answered.unavailable})${NAME_BASED_FALLBACK}`);
       continue;
     }
     answered.forEach((answer, i) => {
@@ -437,7 +438,7 @@ const dataSourceKey = (kind: string, name: string): string => `${kind}\u0000${na
 
 /**
  * The layer's data sources (CODE_GRAPH.md, "Data sources"): one node of each kind and name its
- * links reach, in no file and in nothing, its kind as its signature and its name ('' for a store
+ * edges reach, in no file and in nothing, its kind as its signature and its name ('' for a store
  * the code does not name). Returns each one's id by dataSourceKey.
  */
 function writeDataSources(db: Database, layer: string, edges: readonly Extraction["edges"][number][]): Map<string, number> {
@@ -448,7 +449,7 @@ function writeDataSources(db: Database, layer: string, edges: readonly Extractio
     if (edge.data === undefined) continue;
     const key = dataSourceKey(edge.data, edge.dst_name);
     if (ids.has(key)) continue;
-    const id = Number(insert.run(layer, SYMBOL_KINDS.dataSource, edge.dst_name, edge.dst_name, edge.data).lastInsertRowid);
+    const id = Number(insert.run(layer, NODE_LABELS.dataSource, edge.dst_name, edge.dst_name, edge.data).lastInsertRowid);
     insertFts.run(id, layer, `${splitWords(edge.dst_name)} ${splitWords(edge.data)}`);
     ids.set(key, id);
   }
@@ -464,8 +465,8 @@ function applyLayer(
   readmeByDir: Map<string, string>,
   configs: Map<string, string>,
   leftOut: Map<string, number>,
-  links: LinkWay,
-  byTool: ToolLinks,
+  strategy: ResolutionStrategy,
+  byTool: ToolEdges,
 ): Omit<BuildStats, "parsed" | "reused"> {
   dropLayer(db, layer);
   const dirFiles = new Map<string, number>();
@@ -560,20 +561,20 @@ function applyLayer(
 
   // A name written as a call in a macro's input that its language's tool does not answer as a call is
   // dropped (CODE_GRAPH.md, "Inside a macro, the tool says what is a call"). With no tool to ask, it
-  // is a call that is not known, and no link is made from it.
+  // is an unresolved call, and no edge is made from it.
   const dropped = (edge: Extraction["edges"][number], index: number): boolean => {
     const answer = edge.inMacro === 1 ? byTool.answers.get(index) : undefined;
     return answer !== undefined && "call" in answer;
   };
   const resolver = new Resolver(
     candidates,
-    // A name in a macro's input is linked by no rule: only the tool links it.
+    // A name in a macro's input is resolved by no name rule: only the checker resolves it.
     pending.flatMap(({ file, edge }) => (edge.inMacro === 1 ? [] : [{ from: file, edge }])),
     new ImportConfig(configs),
     exports,
   );
   const insertEdge = db.prepare(
-    "INSERT INTO edges (layer, src_id, dst_id, dst_name, kind, resolution, line, pos, hint, call_state, way) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO edges (layer, src_id, dst_id, dst_name, kind, resolution, line, pos, hint, call_state, strategy) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   );
   let unresolved = 0;
   let written = 0;
@@ -581,35 +582,36 @@ function applyLayer(
     if (dropped(edge, index)) return;
     written++;
     if (edge.data !== undefined) {
-      // A link to a data source ends at the layer's one node of its kind and name.
-      insertEdge.run(layer, ids[symbolIndex]!, sources.get(dataSourceKey(edge.data, edge.dst_name))!, edge.dst_name, edge.kind, "exact", edge.line, null, null, null, BUILT_IN);
+      // An edge to a data source ends at the layer's one node of its kind and name.
+      insertEdge.run(layer, ids[symbolIndex]!, sources.get(dataSourceKey(edge.data, edge.dst_name))!, edge.dst_name, edge.kind, "exact", edge.line, null, null, null, NAME_BASED);
       return;
     }
     // A call its language's tool answered takes the tool's answer, and nothing else (trustmybot/tmb#311).
     const answer = byTool.answers.get(index);
-    const linked = answer !== undefined && "nodes" in answer ? answer.nodes : null;
-    // A call the language's own rules prove goes to a symbol of its file links to it (ExtractedEdge.target).
-    const proven: Link | null = edge.target === undefined ? null : { dst: symbolIndex - edge.src + edge.target, how: "exact" };
+    const targets = answer !== undefined && "nodes" in answer ? answer.nodes : null;
+    // A call the language's own rules prove goes to a symbol of its file has an edge to it (ExtractedEdge.target).
+    const proven: ResolvedTarget | null = edge.target === undefined ? null : { dst: symbolIndex - edge.src + edge.target, how: "exact" };
     const unasked = edge.inMacro === 1 && answer === undefined;
-    const link: Link | null = unasked ? null : answer === undefined ? (proven ?? resolver.resolve(file, edge)) : linked !== null ? { dst: linked[0], how: "exact" } : null;
-    if (!link && !NAME_ONLY_EDGES.has(edge.kind)) unresolved++;
+    const target: ResolvedTarget | null = unasked ? null : answer === undefined ? (proven ?? resolver.resolve(file, edge)) : targets !== null ? { dst: targets[0], how: "exact" } : null;
+    if (!target && !NAME_ONLY_EDGES.has(edge.kind)) unresolved++;
     // A call written in a function records its state; any other reference has none (trustmybot/tmb#252).
     const state = unasked
-      ? "not_known"
+      ? "unresolved"
       : answer !== undefined
         ? "state" in answer
           ? answer.state
-          : "linked"
+          : "resolved"
         : edge.call === 1
-          ? callState(resolver, file, edge, link)
+          ? callState(resolver, file, edge, target)
           : null;
-    const way = answer === undefined ? BUILT_IN : LANGUAGE_TOOL;
-    insertEdge.run(layer, ids[symbolIndex]!, link ? ids[link.dst]! : null, edge.dst_name, edge.kind, link ? link.how : "unresolved", edge.line, edge.pos ?? null, edge.hint, state, way);
-    // A call that can go to more than one node links to each (trustmybot/tmb#344): one row per
-    // further link, at the call's place. The call is one call in one state, so its state is on its
+    // The edge's provenance: the resolver that made it, stored in the column `strategy`.
+    const provenance = answer === undefined ? NAME_BASED : TYPE_BASED;
+    insertEdge.run(layer, ids[symbolIndex]!, target ? ids[target.dst]! : null, edge.dst_name, edge.kind, target ? target.how : "unresolved", edge.line, edge.pos ?? null, edge.hint, state, provenance);
+    // A call that can go to more than one node has an edge to each (trustmybot/tmb#344): one row per
+    // further edge, at the call's place. The call is one call in one state, so its state is on its
     // first row alone, and every count of calls counts it once.
-    for (const dst of linked?.slice(1) ?? []) {
-      insertEdge.run(layer, ids[symbolIndex]!, ids[dst]!, edge.dst_name, edge.kind, "exact", edge.line, edge.pos ?? null, edge.hint, null, way);
+    for (const dst of targets?.slice(1) ?? []) {
+      insertEdge.run(layer, ids[symbolIndex]!, ids[dst]!, edge.dst_name, edge.kind, "exact", edge.line, edge.pos ?? null, edge.hint, null, provenance);
     }
   });
   const unresolvedImports = resolver.unresolvedImports;
@@ -634,12 +636,12 @@ function applyLayer(
     functions,
     notParsed,
     notRead,
-    links,
-    linksNote: byTool.note,
+    strategy,
+    strategyNote: byTool.note,
     builtWith: byTool.builtWith,
   };
   db.run(
-    "INSERT INTO layers (layer, commit_sha, extractor, built_at, files, symbols, edges, unresolved, unresolved_imports, functions, not_parsed, not_read, links, links_note, built_with) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO layers (layer, commit_sha, extractor, built_at, files, symbols, edges, unresolved, unresolved_imports, functions, not_parsed, not_read, strategy, strategy_note, built_with) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     [
     layer,
     commit,
@@ -653,7 +655,7 @@ function applyLayer(
     stats.functions,
     stats.notParsed,
     JSON.stringify(notRead),
-    links,
+    strategy,
     byTool.note,
     byTool.builtWith,
     ],
@@ -664,22 +666,23 @@ function applyLayer(
 export type BuildOptions = {
   force?: boolean;
   /**
-   * The way to make links, from the repo's `graph_links` setting (graphLinksOf, whose default is the
-   * language's tool). A caller that names none, such as a check of the built-in rules, gets them.
+   * The resolution strategy, from the repo's `graph_resolution` setting (resolutionStrategyOf, whose
+   * default is type-based). A caller that names none, such as a check of name-based resolution,
+   * gets name-based.
    */
-  links?: LinkWay;
+  strategy?: ResolutionStrategy;
 };
 
 /**
  * Indexes the repo at `commit` into `layer`, replacing it in one step, unless the layer is
- * already at `commit`, built by this extractor the way asked, and `force` is not set. A base
+ * already at `commit`, built by this extractor by the strategy asked, and `force` is not set. A base
  * layer then re-checks every concept.
  */
 export async function buildLayer(db: Database, repoDir: string, commit: string, layer: string, options: BuildOptions = {}): Promise<BuildStats> {
   const { plans, readmes: readmeByDir, configs, parsed, reused, leftOut, attributes } = await planCommit(db, repoDir, commit);
-  // Built-in, not DEFAULT_LINK_WAY: a caller that names no way gets the built-in rules, so the links-right check judges way A on its own; the callers that read settings apply graph_links.
-  const links = options.links ?? BUILT_IN;
-  const byTool = links === LANGUAGE_TOOL ? await toolLinks(repoDir, commit, plans, configs, attributes) : NO_TOOL_LINKS;
+  // Name-based, not DEFAULT_RESOLUTION_STRATEGY: a caller that names no strategy gets name-based resolution, so the edges-right check judges it on its own; the callers that read settings apply graph_resolution.
+  const strategy = options.strategy ?? NAME_BASED;
+  const byTool = strategy === TYPE_BASED ? await toolEdges(repoDir, commit, plans, configs, attributes) : NO_TOOL_EDGES;
   const stats = db
     .transaction(() => {
       // Another process may have applied this very commit while this one parsed: keep its layer.
@@ -689,7 +692,7 @@ export async function buildLayer(db: Database, repoDir: string, commit: string, 
         current !== null &&
         current.commit_sha === commit &&
         current.extractor === EXTRACTOR_VERSION &&
-        current.links === links &&
+        current.strategy === strategy &&
         current.built_with === byTool.builtWith
       ) {
         return {
@@ -703,12 +706,12 @@ export async function buildLayer(db: Database, repoDir: string, commit: string, 
           functions: current.functions,
           notParsed: current.not_parsed,
           notRead: parseNotRead(current.not_read),
-          links,
-          linksNote: current.links_note,
+          strategy,
+          strategyNote: current.strategy_note,
           builtWith: current.built_with,
         };
       }
-      const applied = applyLayer(db, layer, commit, plans, readmeByDir, configs, leftOut, links, byTool);
+      const applied = applyLayer(db, layer, commit, plans, readmeByDir, configs, leftOut, strategy, byTool);
       if (layer === BASE_LAYER) {
         recheckConcepts(db, commit);
         recheckAreas(db, commit);

@@ -3,7 +3,7 @@
 // - a setting names the path of a tool: that copy is used and nothing is searched;
 // - else the user's own copy, when it is at or above the lowest version tmb supports;
 // - else tmb's copy in its tools folder, kept once per machine;
-// - else the built-in rules build the graph, and the answer names the missing tool.
+// - else name-based resolution builds the graph, and the answer names the missing tool.
 // The layer records whose copy built it, with its version. tmb installs a tool, never a language,
 // so a language's own command (`go`, a JDK's `java`) is the user's alone. No test downloads
 // anything: every copy here is a small program written to a scratch folder.
@@ -225,9 +225,9 @@ describe("a build: whose copy built the layer", () => {
     const sha = spawnSync("git", ["rev-parse", "HEAD"], { cwd: project, encoding: "utf8" }).stdout.trim();
     const db = openGraphDb(project, null);
     try {
-      const stats = await buildLayer(db, project, sha, "base", { force: true, links: "language-tool" });
+      const stats = await buildLayer(db, project, sha, "base", { force: true, strategy: "type-based" });
       const row = layerRow(db, "base")!;
-      return { note: stats.linksNote, record: JSON.parse(row.built_with ?? "{}") };
+      return { note: stats.strategyNote, record: JSON.parse(row.built_with ?? "{}") };
     } finally {
       db.close();
     }
@@ -245,7 +245,7 @@ describe("a build: whose copy built the layer", () => {
     const { record, note } = await build();
     expect(record["rust-analyzer"]).toMatchObject({ whose: "tmb", path: tmbs, tool: "rust-analyzer 1.95.0 (def 2026-03-01)" });
     expect(note ?? "").toContain("rust-analyzer 1.80.0");
-    expect(note ?? "").not.toContain("so the built-in rules");
+    expect(note ?? "").not.toContain("so name-based resolution");
   });
 
   test("rustup's copy in Cargo's home is the user's copy too", async () => {
@@ -254,10 +254,10 @@ describe("a build: whose copy built the layer", () => {
     expect(record["rust-analyzer"]).toMatchObject({ whose: "user", path: rustup });
   });
 
-  test("no copy at all: the built-in rules build it, the note names the missing tool, and the layer records it missing", async () => {
+  test("no copy at all: name-based resolution build it, the note names the missing tool, and the layer records it missing", async () => {
     const { record, note } = await build();
     expect(note ?? "").toContain("rust: rust-analyzer cannot run (");
-    expect(note ?? "").toContain("so the built-in rules");
+    expect(note ?? "").toContain("so name-based resolution");
     expect(record["rust-analyzer"]).toMatchObject({ whose: "missing", path: null });
   });
 
@@ -285,7 +285,7 @@ describe("the graph's store", () => {
     const project = path.join(scratch, "store");
     mkdirSync(project);
     const db = openGraphDb(project, null);
-    db.run("INSERT INTO layers (layer, commit_sha, extractor, built_at, files, symbols, edges, unresolved, links, built_with) VALUES ('base', 'abc', 1, 'then', 0, 0, 0, 0, 'language-tool', ?)", [
+    db.run("INSERT INTO layers (layer, commit_sha, extractor, built_at, files, symbols, edges, unresolved, strategy, built_with) VALUES ('base', 'abc', 1, 'then', 0, 0, 0, 0, 'type-based', ?)", [
       JSON.stringify({ "rust-analyzer": { tool: "rust-analyzer 1.95.0", packages: "", places: [] } }),
     ]);
     db.run("PRAGMA user_version = 10");
@@ -293,7 +293,7 @@ describe("the graph's store", () => {
     const upgraded = openGraphDb(project, null);
     try {
       expect(upgraded.query("PRAGMA user_version").get()).toEqual({ user_version: GRAPH_SCHEMA_VERSION });
-      expect(layerRow(upgraded, "base")).toMatchObject({ links: "language-tool", built_with: null });
+      expect(layerRow(upgraded, "base")).toMatchObject({ strategy: "type-based", built_with: null });
     } finally {
       upgraded.close();
     }

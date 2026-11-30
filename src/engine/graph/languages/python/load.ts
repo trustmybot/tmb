@@ -1,6 +1,6 @@
-// Loads pyright, Python's way B tool (CODE_GRAPH.md, "Two ways to make links"), from tmb's copy in
+// Loads pyright, Python's type-based tool (CODE_GRAPH.md, "Name-based and type-based resolution"), from tmb's copy in
 // its tools folder ("Where a language's tool comes from"): the folder the find order gives, which
-// holds pyright's package at tmb's pin. It is loaded only when way B builds a Python graph, so no
+// holds pyright's package at tmb's pin. It is loaded only when type-based resolution builds a Python graph, so no
 // other command starts slower for it, and the tmb program holds none of it.
 //
 // pyright's package is a command-line program, not a library: its entry file runs the command, and
@@ -11,8 +11,8 @@
 // Of typeshed, which pyright ships beside its code, only the standard library's stubs are read:
 // what pyright needs to know the language's built-ins. typeshed's stubs of third-party packages are
 // not: a package call is answered from the package the developer's environment installs, and one
-// it does not install is not known (CODE_GRAPH.md, "Way B for Python uses the developer's own
-// Python"), never guessed to be outside from a stub of a package that is not there. The stubs are read from the
+// it does not install is unresolved (CODE_GRAPH.md, "Type-based resolution for Python uses the
+// developer's own Python"), never guessed external from a stub of a package that is not there. The stubs are read from the
 // copy's folder when it loads and served from memory (tool.ts).
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";

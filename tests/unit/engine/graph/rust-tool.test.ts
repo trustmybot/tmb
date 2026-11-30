@@ -1,8 +1,8 @@
-// Way B for Rust (trustmybot/tmb#354): rust-analyzer, the user's own, makes the links of the graph's
-// calls ("Two ways to make links"). Each expectation is read off the page and the Rust Reference
+// Type-based resolution for Rust (trustmybot/tmb#354): rust-analyzer, the user's own, makes the edges of the graph's
+// calls ("Name-based and type-based resolution"). Each expectation is read off the page and the Rust Reference
 // (https://doc.rust-lang.org/reference/), call by call: the definition a call names by Rust's rules,
-// not what the graph happens to return. Way B runs no code of the repo and downloads nothing; a call
-// it cannot prove, it leaves not known. The fixture is a small crate of its own.
+// not what the graph happens to return. Type-based resolution runs no code of the repo and downloads nothing; a call
+// it cannot prove, it leaves unresolved. The fixture is a small crate of its own.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
@@ -13,7 +13,7 @@ import { buildLayer } from "../../../../src/engine/graph/build.ts";
 import { layerRow, openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import { readAnswers, runRustAnalyzer, rustAnalyzer } from "../../../../src/engine/graph/languages/rust/tool.ts";
 import { loadParsers } from "../../../../src/engine/graph/loader.ts";
-import { referenceCounts, rustReference } from "../../../benchmark/rust.ts";
+import { groundTruthCounts, rustGroundTruth } from "../../../benchmark/rust.ts";
 import { git } from "../../../lib/git.ts";
 import { setEnv, restoreEnv } from "../../../lib/env.ts";
 import { commitFiles, RECORD_IGNORE } from "../../../lib/project.ts";
@@ -241,7 +241,7 @@ function call(rows: CallRow[], src: string, name: string, line?: number): CallRo
 
 const marker = () => path.join(project, "ran.txt");
 
-async function built(links: "language-tool" | "built-in" = "language-tool"): Promise<{ db: Database; note: string | null }> {
+async function built(links: "type-based" | "name-based" = "type-based"): Promise<{ db: Database; note: string | null }> {
   const sha = commit({
     "Cargo.toml": CARGO_TOML,
     "build.rs": buildScript(marker()),
@@ -253,68 +253,68 @@ async function built(links: "language-tool" | "built-in" = "language-tool"): Pro
     "src/main.rs": MAIN,
   });
   const db = openGraphDb(project, null);
-  const stats = await buildLayer(db, project, sha, "b", { force: true, links });
-  return { db, note: stats.linksNote };
+  const stats = await buildLayer(db, project, sha, "b", { force: true, strategy: links });
+  return { db, note: stats.strategyNote };
 }
 
 const GATHER = "src/orchard.rs:gather";
 
-describe.skipIf(!HAS_RUST_ANALYZER)("way B for Rust", () => {
-  test("a call links to the definition rust-analyzer names: in another file, in another crate of the package, a method through a value, through a trait object, and a function of a module by its path", async () => {
+describe.skipIf(!HAS_RUST_ANALYZER)("type-based resolution for Rust", () => {
+  test("a call resolves to the definition rust-analyzer names: in another file, in another crate of the package, a method through a value, through a trait object, and a function of a module by its path", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
-      expect(call(rows, GATHER, "stack")).toMatchObject({ dst: "src/crates.rs:stack", call_state: "linked" });
-      expect(call(rows, "src/main.rs:main", "gather")).toMatchObject({ dst: GATHER, call_state: "linked" });
-      expect(call(rows, GATHER, "ripen", 42)).toMatchObject({ dst: "src/orchard.rs:Plum.ripen", call_state: "linked" });
+      expect(call(rows, GATHER, "stack")).toMatchObject({ dst: "src/crates.rs:stack", call_state: "resolved" });
+      expect(call(rows, "src/main.rs:main", "gather")).toMatchObject({ dst: GATHER, call_state: "resolved" });
+      expect(call(rows, GATHER, "ripen", 42)).toMatchObject({ dst: "src/orchard.rs:Plum.ripen", call_state: "resolved" });
       // Through `dyn Fruit`, the call names the trait's method, a declaration with no body: a node.
-      expect(call(rows, GATHER, "ripen", 37)).toMatchObject({ dst: "src/orchard.rs:Fruit.ripen", call_state: "linked" });
-      expect(call(rows, GATHER, "deep")).toMatchObject({ dst: "src/orchard.rs:inner.deep", call_state: "linked" });
-      expect(call(rows, "src/crates.rs:stack", "slat")).toMatchObject({ dst: "src/crates.rs:slat", call_state: "linked" });
+      expect(call(rows, GATHER, "ripen", 37)).toMatchObject({ dst: "src/orchard.rs:Fruit.ripen", call_state: "resolved" });
+      expect(call(rows, GATHER, "deep")).toMatchObject({ dst: "src/orchard.rs:inner.deep", call_state: "resolved" });
+      expect(call(rows, "src/crates.rs:stack", "slat")).toMatchObject({ dst: "src/crates.rs:slat", call_state: "resolved" });
       // A raw identifier, `r#yield`, is the name `yield` (The Rust Reference, "Identifiers"): both
-      // calls link to the function it names, by its bare name and by its path.
+      // calls resolve to the function it names, by its bare name and by its path.
       const lift = rows.filter((r) => r.src === "src/crates.rs:lift");
       expect(lift).toHaveLength(2);
       const target = db.query("SELECT path || ':' || qualified_name AS dst FROM symbols WHERE layer = 'b' AND path = 'src/crates.rs' AND start_line = 13").get() as { dst: string };
-      for (const r of lift) expect(r).toMatchObject({ dst: target.dst, call_state: "linked" });
+      for (const r of lift) expect(r).toMatchObject({ dst: target.dst, call_state: "resolved" });
     } finally {
       db.close();
     }
   });
 
-  test("a tuple struct's constructor and an enum's variant link to their type; the standard library is outside", async () => {
+  test("a tuple struct's constructor and an enum's variant resolve to their type; the standard library is external", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
-      expect(call(rows, GATHER, "Kilos")).toMatchObject({ dst: "src/orchard.rs:Kilos", call_state: "linked" });
-      expect(call(rows, GATHER, "Bushel")).toMatchObject({ dst: "src/orchard.rs:Crop", call_state: "linked" });
-      expect(call(rows, GATHER, "from")).toMatchObject({ dst: null, call_state: "outside" });
-      expect(call(rows, "src/orchard.rs:Plum.ripen", "len")).toMatchObject({ dst: null, call_state: "outside" });
+      expect(call(rows, GATHER, "Kilos")).toMatchObject({ dst: "src/orchard.rs:Kilos", call_state: "resolved" });
+      expect(call(rows, GATHER, "Bushel")).toMatchObject({ dst: "src/orchard.rs:Crop", call_state: "resolved" });
+      expect(call(rows, GATHER, "from")).toMatchObject({ dst: null, call_state: "external" });
+      expect(call(rows, "src/orchard.rs:Plum.ripen", "len")).toMatchObject({ dst: null, call_state: "external" });
     } finally {
       db.close();
     }
   });
 
-  test("a local, a call rust-analyzer reports an error in, a file `cfg` leaves out, and a crate not on disk are not known", async () => {
+  test("a local, a call rust-analyzer reports an error in, a file `cfg` leaves out, and a crate not on disk are unresolved", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
-      expect(call(rows, GATHER, "pluck")).toMatchObject({ dst: null, call_state: "not_known" });
+      expect(call(rows, GATHER, "pluck")).toMatchObject({ dst: null, call_state: "unresolved" });
       // rust-analyzer answers `Self(0)` with the implementation, which declares no node; it names no
-      // type for it, so the call is not known ("The tool's answer stands").
-      expect(call(rows, "src/orchard.rs:Kilos.zero", "Self")).toMatchObject({ dst: null, call_state: "not_known" });
+      // type for it, so the call is unresolved ("The tool's answer stands").
+      expect(call(rows, "src/orchard.rs:Kilos.zero", "Self")).toMatchObject({ dst: null, call_state: "unresolved" });
       // `slat` takes one argument: rust-analyzer reports an error in this call, so its answer is no answer.
-      expect(call(rows, "src/crates.rs:split", "slat")).toMatchObject({ dst: null, call_state: "not_known" });
+      expect(call(rows, "src/crates.rs:split", "slat")).toMatchObject({ dst: null, call_state: "unresolved" });
       // `cfg(any())` leaves leftout.rs out of every build, so no call in it is proven.
-      expect(call(rows, "src/leftout.rs:unused", "near")).toMatchObject({ dst: null, call_state: "not_known" });
+      expect(call(rows, "src/leftout.rs:unused", "near")).toMatchObject({ dst: null, call_state: "unresolved" });
       // The crate `faraway` is a dependency, not on disk, and nothing is downloaded.
-      expect(call(rows, "src/main.rs:main", "away")).toMatchObject({ dst: null, call_state: "not_known" });
+      expect(call(rows, "src/main.rs:main", "away")).toMatchObject({ dst: null, call_state: "unresolved" });
     } finally {
       db.close();
     }
   });
 
-  test("way B runs no code of the repo and downloads nothing", async () => {
+  test("type-based resolution runs no code of the repo and downloads nothing", async () => {
     const { db, note } = await built();
     db.close();
     expect(note).toBeNull();
@@ -324,12 +324,12 @@ describe.skipIf(!HAS_RUST_ANALYZER)("way B for Rust", () => {
     expect(fetched).toEqual([]);
   });
 
-  test("the same files read by the built-in rules leave a call through a path not known, and link one in a file `cfg` leaves out", async () => {
-    const { db } = await built("built-in");
+  test("the same files read by name-based resolution leave a call through a path unresolved, and resolve one in a file `cfg` leaves out", async () => {
+    const { db } = await built("name-based");
     try {
       const rows = calls(db, "b");
-      expect(call(rows, GATHER, "stack")).toMatchObject({ dst: null, call_state: "not_known" });
-      expect(call(rows, "src/leftout.rs:unused", "near")).toMatchObject({ dst: "src/leftout.rs:near", call_state: "linked" });
+      expect(call(rows, GATHER, "stack")).toMatchObject({ dst: null, call_state: "unresolved" });
+      expect(call(rows, "src/leftout.rs:unused", "near")).toMatchObject({ dst: "src/leftout.rs:near", call_state: "resolved" });
     } finally {
       db.close();
     }
@@ -346,24 +346,24 @@ const onLine = (rows: CallRow[], line: number): string[] =>
   rows.filter((r) => r.src.startsWith(`${SIEVE_FILE}:`) && r.line === line).map((r) => `${r.dst_name} ${r.call_state}`);
 
 // CODE_GRAPH.md, "Inside a macro, the tool says what is a call": the parser cannot see into a
-// macro's input; way B asks the tool about each name there, and a name the tool does not answer as
+// macro's input; type-based resolution asks the tool about each name there, and a name the tool does not answer as
 // a call is dropped. A name written as a call there (the name, then a parenthesized group: The Rust
 // Reference, "Call expressions" and "Method-call expressions") is a call when rust-analyzer says the
 // name is a function or a method. A tuple struct or a variant is written the same way in a pattern
 // (`matches!(x, Some(_))`), so the tool's answer does not make it a call.
-describe.skipIf(!HAS_RUST_ANALYZER)("way B for Rust: a call in a macro's input", () => {
-  test("a function or a method written as a call in a macro's input is a call, linked or outside as the tool answers, in the function the macro is written in", async () => {
+describe.skipIf(!HAS_RUST_ANALYZER)("type-based resolution for Rust: a call in a macro's input", () => {
+  test("a function or a method written as a call in a macro's input is a call, resolved or external as the tool answers, in the function the macro is written in", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
-      expect(call(rows, SIFT, "weigh", 24)).toMatchObject({ dst: WEIGH, call_state: "linked" });
-      expect(call(rows, SIFT, "tare", 24)).toMatchObject({ dst: TARE, call_state: "linked" });
-      expect(call(rows, SIFT, "weigh", 25)).toMatchObject({ dst: WEIGH, call_state: "linked" });
-      expect(call(rows, SIFT, "len", 25)).toMatchObject({ dst: null, call_state: "outside" });
+      expect(call(rows, SIFT, "weigh", 24)).toMatchObject({ dst: WEIGH, call_state: "resolved" });
+      expect(call(rows, SIFT, "tare", 24)).toMatchObject({ dst: TARE, call_state: "resolved" });
+      expect(call(rows, SIFT, "weigh", 25)).toMatchObject({ dst: WEIGH, call_state: "resolved" });
+      expect(call(rows, SIFT, "len", 25)).toMatchObject({ dst: null, call_state: "external" });
       // A macro in a macro's input: `format!` inside `vec!`.
-      expect(call(rows, SIFT, "tare", 31)).toMatchObject({ dst: TARE, call_state: "linked" });
+      expect(call(rows, SIFT, "tare", 31)).toMatchObject({ dst: TARE, call_state: "resolved" });
       // A weak keyword is a name (The Rust Reference, "Keywords"): `default` is no strict keyword.
-      expect(call(rows, `${SIEVE_FILE}:chaff`, "default", 54)).toMatchObject({ dst: `${SIEVE_FILE}:Bran.default`, call_state: "linked" });
+      expect(call(rows, `${SIEVE_FILE}:chaff`, "default", 54)).toMatchObject({ dst: `${SIEVE_FILE}:Bran.default`, call_state: "resolved" });
     } finally {
       db.close();
     }
@@ -373,8 +373,8 @@ describe.skipIf(!HAS_RUST_ANALYZER)("way B for Rust: a call in a macro's input",
     const { db } = await built();
     try {
       const rows = calls(db, "b");
-      expect(call(rows, `${SIEVE_FILE}:function at line 30`, "weigh", 30)).toMatchObject({ dst: WEIGH, call_state: "linked" });
-      expect(call(rows, `${SIEVE_FILE}:${SIEVE_FILE}`, "tare", 44)).toMatchObject({ dst: TARE, call_state: "linked" });
+      expect(call(rows, `${SIEVE_FILE}:function at line 30`, "weigh", 30)).toMatchObject({ dst: WEIGH, call_state: "resolved" });
+      expect(call(rows, `${SIEVE_FILE}:${SIEVE_FILE}`, "tare", 44)).toMatchObject({ dst: TARE, call_state: "resolved" });
     } finally {
       db.close();
     }
@@ -393,18 +393,18 @@ describe.skipIf(!HAS_RUST_ANALYZER)("way B for Rust: a call in a macro's input",
     }
   });
 
-  test("a call in a macro's input that rust-analyzer reports an error in is not known", async () => {
+  test("a call in a macro's input that rust-analyzer reports an error in is unresolved", async () => {
     const { db } = await built();
     try {
-      expect(call(calls(db, "b"), SIFT, "weigh", 32)).toMatchObject({ dst: null, call_state: "not_known" });
+      expect(call(calls(db, "b"), SIFT, "weigh", 32)).toMatchObject({ dst: null, call_state: "unresolved" });
     } finally {
       db.close();
     }
   });
 
-  // CODE_GRAPH.md, Benchmark: calls accounted for, "linked plus outside plus not known equals the
+  // CODE_GRAPH.md, Benchmark: calls accounted for, "resolved plus external plus unresolved equals the
   // calls the compiler finds", counts the calls in a macro's input the tool answers as calls.
-  test("the benchmark's reference counts the calls in a macro's input the tool answers as calls, in their functions, and way B has each one", async () => {
+  test("the benchmark's reference counts the calls in a macro's input the tool answers as calls, in their functions, and type-based resolution has each one", async () => {
     const { db } = await built();
     try {
       const texts = new Map<string, string>();
@@ -413,7 +413,7 @@ describe.skipIf(!HAS_RUST_ANALYZER)("way B for Rust: a call in a macro's input",
       const ra = runRustAnalyzer({ files: texts, configs: new Map(), read: (file) => (file === "Cargo.toml" ? CARGO_TOML : undefined) });
       const answers = readAnswers(texts, ra, parser);
       try {
-        const want = referenceCounts(rustReference(texts), answers).calls;
+        const want = groundTruthCounts(rustGroundTruth(texts), answers).calls;
         // sift's own: `each`, `len` four times on line 33; in macros, `weigh` and `tare` on 24,
         // `weigh` and `len` on 25, `tare` on 31, `weigh` on 32.
         expect(want.get(`${SIEVE_FILE}:23-34`)).toBe(11);
@@ -442,33 +442,33 @@ describe.skipIf(!HAS_RUST_ANALYZER)("way B for Rust: a call in a macro's input",
 
 // CODE_GRAPH.md, "Inside a macro, the tool says what is a call", edge cases 1 and 2: the built-in
 // rules have no tool to ask, so each name in a macro's input followed by a group in parentheses is
-// a call that is not known, with no link, in the callable around the macro. A tuple struct or a
+// a call that is unresolved, with no edge, in the callable around the macro. A tuple struct or a
 // variant written so is one more such call. `default` is a name; `named!(tare)` writes no call.
-test("the built-in rules keep each name written as a call in a macro's input as a call that is not known, with no link", async () => {
-  const { db } = await built("built-in");
+test("name-based resolution keep each name written as a call in a macro's input as a call that is unresolved, with no edge", async () => {
+  const { db } = await built("name-based");
   try {
     const rows = calls(db, "b");
-    const notKnown = (src: string, name: string, line: number) => expect(call(rows, src, name, line)).toMatchObject({ dst: null, call_state: "not_known" });
-    notKnown(SIFT, "weigh", 24);
-    notKnown(SIFT, "tare", 24);
-    notKnown(SIFT, "weigh", 25);
-    notKnown(SIFT, "len", 25);
-    notKnown(SIFT, "Grain", 26);
-    notKnown(SIFT, "weigh", 29);
-    notKnown(`${SIEVE_FILE}:function at line 30`, "weigh", 30);
-    notKnown(SIFT, "tare", 31);
-    notKnown(SIFT, "weigh", 32);
-    notKnown(`${SIEVE_FILE}:${SIEVE_FILE}`, "tare", 44);
-    notKnown(`${SIEVE_FILE}:chaff`, "default", 54);
+    const unresolved = (src: string, name: string, line: number) => expect(call(rows, src, name, line)).toMatchObject({ dst: null, call_state: "unresolved" });
+    unresolved(SIFT, "weigh", 24);
+    unresolved(SIFT, "tare", 24);
+    unresolved(SIFT, "weigh", 25);
+    unresolved(SIFT, "len", 25);
+    unresolved(SIFT, "Grain", 26);
+    unresolved(SIFT, "weigh", 29);
+    unresolved(`${SIEVE_FILE}:function at line 30`, "weigh", 30);
+    unresolved(SIFT, "tare", 31);
+    unresolved(SIFT, "weigh", 32);
+    unresolved(`${SIEVE_FILE}:${SIEVE_FILE}`, "tare", 44);
+    unresolved(`${SIEVE_FILE}:chaff`, "default", 54);
     expect(onLine(rows, 27)).toEqual([]);
     // `Some` twice on line 28: `Some(1)` and `Some(_)`.
-    expect(onLine(rows, 28)).toEqual(["Some not_known", "Some not_known"]);
+    expect(onLine(rows, 28)).toEqual(["Some unresolved", "Some unresolved"]);
   } finally {
     db.close();
   }
 });
 
-test("without rust-analyzer on PATH, way B for Rust does not run: the built-in rules make the links, and the layer names what is missing", async () => {
+test("without rust-analyzer on PATH, type-based resolution for Rust does not run: name-based resolution makes the edges, and the layer names what is missing", async () => {
   const empty = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-nopath-")));
   try {
     // A PATH that holds git alone: the graph reads the commit through it.
@@ -480,11 +480,11 @@ test("without rust-analyzer on PATH, way B for Rust does not run: the built-in r
     setEnv("CARGO_HOME", empty);
     const db = openGraphDb(project, null);
     try {
-      const stats = await buildLayer(db, project, sha, "b", { force: true, links: "language-tool" });
-      expect(stats.linksNote).toContain("rust: rust-analyzer cannot run (rust-analyzer is missing: no `rust-analyzer` on PATH or in ");
-      expect(stats.linksNote).toContain(" or in tmb's tools folder; `tmb tools install` installs it), so the built-in rules");
-      expect(layerRow(db, "b")?.links_note).toBe(stats.linksNote);
-      expect(call(calls(db, "b"), "src/crates.rs:stack", "slat")).toMatchObject({ dst: "src/crates.rs:slat", call_state: "linked" });
+      const stats = await buildLayer(db, project, sha, "b", { force: true, strategy: "type-based" });
+      expect(stats.strategyNote).toContain("rust: rust-analyzer cannot run (rust-analyzer is missing: no `rust-analyzer` on PATH or in ");
+      expect(stats.strategyNote).toContain(" or in tmb's tools folder; `tmb tools install` installs it), so name-based resolution");
+      expect(layerRow(db, "b")?.strategy_note).toBe(stats.strategyNote);
+      expect(call(calls(db, "b"), "src/crates.rs:stack", "slat")).toMatchObject({ dst: "src/crates.rs:slat", call_state: "resolved" });
     } finally {
       db.close();
     }

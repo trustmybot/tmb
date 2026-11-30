@@ -1,9 +1,9 @@
-// The Go helper tmb carries for way B (trustmybot/tmb#352): Go's own type checker, go/types, answers
+// The Go helper tmb carries for type-based resolution (trustmybot/tmb#352): Go's own type checker, go/types, answers
 // for every call of a repo's Go files. It uses only Go's standard library and the user's own `go`:
 // `go list` names each package's files and imports under the default build configuration, and
 // go/types checks them from source, the dependencies too. It runs no code of the repo and
 // downloads nothing: the caller sets GOPROXY=off, so a module not already on disk is not found,
-// and what depends on it is not known.
+// and what depends on it is unresolved.
 //
 // Usage: gotypes <go> <repo dir>, where <go> is the `go` that lays the packages out: the one that
 // built the helper. It writes JSON on stdout:
@@ -17,8 +17,8 @@
 // text, else where the call starts; off is the same place in bytes. Its answer is one of:
 //
 //	{"repo": {"file", "line", "name", "what"}}  the declaration, in a file of the repo
-//	{"outside": what}                           a declaration outside the repo, or predeclared
-//	{"notKnown": why}                           no answer
+//	{"external": what}                           a declaration outside the repo, or predeclared
+//	{"unresolved": why}                           no answer
 //
 // An answer is no answer while the type checker reports an error inside the call, or when the
 // declaration's package could not be checked without errors.
@@ -82,8 +82,8 @@ type declared struct {
 
 type answer struct {
 	Repo     *declared `json:"repo,omitempty"`
-	Outside  string    `json:"outside,omitempty"`
-	NotKnown string    `json:"notKnown,omitempty"`
+	External  string    `json:"external,omitempty"`
+	Unresolved string    `json:"unresolved,omitempty"`
 }
 
 type call struct {
@@ -476,19 +476,19 @@ func (r *run) calls(rel, abs string, f *ast.File, c *checked) {
 // The type checker's answer for one call.
 func (r *run) answer(ce *ast.CallExpr, ident *ast.Ident, f *ast.File, c *checked) answer {
 	if c.incomplete {
-		return answer{NotKnown: "a file of the call's package is missing or cannot be parsed"}
+		return answer{Unresolved: "a file of the call's package is missing or cannot be parsed"}
 	}
 	for _, e := range c.errs {
 		if e.Pos >= ce.Pos() && e.Pos < ce.End() {
-			return answer{NotKnown: "the type checker reports an error in the call"}
+			return answer{Unresolved: "the type checker reports an error in the call"}
 		}
 	}
 	if ident == nil {
-		return answer{NotKnown: "the callee is no name"}
+		return answer{Unresolved: "the callee is no name"}
 	}
 	obj := c.info.Uses[ident]
 	if obj == nil {
-		return answer{NotKnown: "the type checker names no declaration"}
+		return answer{Unresolved: "the type checker names no declaration"}
 	}
 	switch o := obj.(type) {
 	case *types.Func:
@@ -499,24 +499,24 @@ func (r *run) answer(ce *ast.CallExpr, ident *ast.Ident, f *ast.File, c *checked
 	if obj.Pkg() == nil {
 		// A name a failed dot import would have declared is found in the universe instead.
 		if c.broken && dotImports(f) {
-			return answer{NotKnown: "a predeclared name, in a file with a dot import, in a package with errors"}
+			return answer{Unresolved: "a predeclared name, in a file with a dot import, in a package with errors"}
 		}
-		return answer{Outside: "predeclared"}
+		return answer{External: "predeclared"}
 	}
 	if r.incomplete[obj.Pkg()] {
-		return answer{NotKnown: "a file of the declaration's package is missing or cannot be parsed"}
+		return answer{Unresolved: "a file of the declaration's package is missing or cannot be parsed"}
 	}
 	// A promoted method or field is found through embedded fields; one whose type has an error
 	// might have held the name at a shallower depth ("Selectors").
 	if sel, ok := ast.Unparen(unindex(ce.Fun)).(*ast.SelectorExpr); ok && c.broken {
 		if s := c.info.Selections[sel]; s != nil && len(s.Index()) > 1 {
-			return answer{NotKnown: "a promoted method, in a package with errors"}
+			return answer{Unresolved: "a promoted method, in a package with errors"}
 		}
 	}
 	at := r.fset.Position(obj.Pos())
 	rel, in := r.rel(at.Filename)
 	if !in {
-		return answer{Outside: what(obj)}
+		return answer{External: what(obj)}
 	}
 	return answer{Repo: &declared{File: rel, Line: at.Line, Name: obj.Name(), What: what(obj)}}
 }

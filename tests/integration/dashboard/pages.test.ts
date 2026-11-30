@@ -186,7 +186,7 @@ describe("the API reads the code graph", () => {
     const theme = await api("graph/file?path=src/theme.ts");
     const by = (name: string) => theme.symbols.find((s: any) => s.qualifiedName === name);
     expect(by("callback of `map`").parent).toBe(by("pick").id);
-    expect(theme.links).toContainEqual({ from: by("toggleTheme").id, to: by("pick").id, count: 1 });
+    expect(theme.edges).toContainEqual({ from: by("toggleTheme").id, to: by("pick").id, count: 1 });
     const pick = await api(`graph/function/${by("pick").id}`);
     expect(pick.callers).toEqual([{ id: by("toggleTheme").id, qualifiedName: "toggleTheme", kind: "function", path: "src/theme.ts", lines: [2], moreLines: 0 }]);
     const found = await api("graph/search?q=toggle");

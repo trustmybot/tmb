@@ -1,5 +1,4 @@
-// Every link is placed where the name it links is written (CODE_GRAPH.md, "Two ways to make
-// links": "The position is where the name it calls is written"), so the compiler's answer for
+// Every edge is placed where the name it calls is written (CODE_GRAPH.md, "Name-based and type-based resolution": "The position is where the name it calls is written"), so the compiler's answer for
 // that one name can be matched to it (trustmybot/tmb#357). That holds for a use that is no call
 // too: a function passed as a value, a parent class, a JSX element. A name is one token, so its
 // place is the same in every parser of the language. Every expectation is written from that rule,
@@ -67,7 +66,7 @@ function placed(file: string, lang: "typescript" | "tsx" | "python" | "bash", te
 /** Where `name` is written in `text`: at the first `before` + `name`, after `before`. */
 const where = (text: string, before: string, name: string): number => text.indexOf(before + name) + before.length;
 
-describe("every link is placed where the name it links is written", () => {
+describe("every edge is placed where the name it calls is written", () => {
   test("a function passed as a value, in the shape `[f(), ...xs.map(g)]`, is placed at `g`", () => {
     const tableStart = SHEET.indexOf("export function table");
     const inTable = (before: string, name: string) => SHEET.indexOf(before + name, tableStart) + before.length;

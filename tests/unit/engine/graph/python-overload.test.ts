@@ -1,6 +1,6 @@
-// Overload stubs are one function (CODE_GRAPH.md, "Two ways to make links"; trustmybot/tmb#368):
+// Overload stubs are one function (CODE_GRAPH.md, "Name-based and type-based resolution"; trustmybot/tmb#368):
 // a Python function's `@overload` stubs are no nodes, and the one definition that runs is the node,
-// in either way. A stub is a definition decorated with `typing.overload` or
+// by either strategy. A stub is a definition decorated with `typing.overload` or
 // `typing_extensions.overload`, as Python's own lookup finds it: imported under any name, or used
 // as an attribute of the module imported under any name. A decorator that only shares the name is
 // not it, and its definitions stay nodes. Every expectation is read off the rule, not off the graph.
@@ -11,14 +11,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
 import { openGraphDb } from "../../../../src/engine/graph/database/db.ts";
-import type { LinkWay } from "../../../../src/engine/graph/database/ways.ts";
+import type { ResolutionStrategy } from "../../../../src/engine/graph/database/strategies.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
 import { git } from "../../../lib/git.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-// Way B loads pyright from tmb's tools folder; the setup installs tmb's pinned copy.
+// Type-based resolution loads pyright from tmb's tools folder; the setup installs tmb's pinned copy.
 beforeAll(installPinnedTools);
 
 let project: string;
@@ -34,8 +34,8 @@ afterEach(() => {
 
 const lines = (...l: string[]) => `${l.join("\n")}\n`;
 
-/** The repo's graph built by one way, at a commit of the files. */
-async function built(files: Record<string, string>, links: LinkWay, layer: string): Promise<Database> {
+/** The repo's graph built by one strategy, at a commit of the files. */
+async function built(files: Record<string, string>, strategy: ResolutionStrategy, layer: string): Promise<Database> {
   for (const [file, text] of Object.entries({ ".gitignore": ".tmb/\n", ...files })) {
     mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
     writeFileSync(path.join(project, file), text);
@@ -43,7 +43,7 @@ async function built(files: Record<string, string>, links: LinkWay, layer: strin
   git(project, "add", "-A");
   git(project, "commit", "-q", "-m", "first");
   const db = openGraphDb(project, null);
-  await buildLayer(db, project, git(project, "rev-parse", "HEAD"), layer, { force: true, links });
+  await buildLayer(db, project, git(project, "rev-parse", "HEAD"), layer, { force: true, strategy });
   return db;
 }
 
@@ -58,7 +58,7 @@ function nodes(db: Database, layer: string, file: string): Node[] {
 
 type CallRow = { name: string; line: number; dst: string | null; dst_start: number | null; state: string };
 
-/** The calls `src` makes, with where each links. */
+/** The calls `src` makes, with where each resolves. */
 function callsOf(db: Database, layer: string, src: string): CallRow[] {
   return db
     .query(
@@ -111,15 +111,15 @@ const EASEL = lines("from paint.stencil import tint", "", "", "def sketch():", "
 
 const FILES = { "paint/__init__.py": "", "paint/stencil.py": STENCIL, "paint/easel.py": EASEL };
 
-const WAYS: [string, LinkWay, string][] = [
-  ["way A, the built-in rules", "built-in", "a"],
-  ["way B, pyright", "language-tool", "b"],
+const STRATEGIES: [string, ResolutionStrategy, string][] = [
+  ["name-based resolution", "name-based", "a"],
+  ["type-based resolution, pyright", "type-based", "b"],
 ];
 
-for (const [title, way, layer] of WAYS) {
+for (const [title, strategy, layer] of STRATEGIES) {
   describe(`overload stubs are one function: ${title}`, () => {
     test("the stubs give no nodes; the one definition that runs is the node", async () => {
-      const db = await built(FILES, way, layer);
+      const db = await built(FILES, strategy, layer);
       expect(nodes(db, layer, "paint/stencil.py")).toEqual([
         { name: "tint", kind: "function", start: 10, end: 11 },
         { name: "Palette", kind: "type", start: 14, end: 33 },
@@ -130,19 +130,19 @@ for (const [title, way, layer] of WAYS) {
       db.close();
     });
 
-    test("a call links to the definition that runs: across files, in its file, and on the object itself", async () => {
-      const db = await built(FILES, way, layer);
-      expect(callsOf(db, layer, "paint/easel.py:sketch")).toEqual([{ name: "tint", line: 5, dst: "paint/stencil.py:tint", dst_start: 10, state: "linked" }]);
+    test("a call resolves to the definition that runs: across files, in its file, and on the object itself", async () => {
+      const db = await built(FILES, strategy, layer);
+      expect(callsOf(db, layer, "paint/easel.py:sketch")).toEqual([{ name: "tint", line: 5, dst: "paint/stencil.py:tint", dst_start: 10, state: "resolved" }]);
       expect(callsOf(db, layer, "paint/stencil.py:Palette.swatch")).toEqual([
-        { name: "mix", line: 33, dst: "paint/stencil.py:Palette.mix", dst_start: 19, state: "linked" },
-        { name: "tint", line: 33, dst: "paint/stencil.py:tint", dst_start: 10, state: "linked" },
+        { name: "mix", line: 33, dst: "paint/stencil.py:Palette.mix", dst_start: 19, state: "resolved" },
+        { name: "tint", line: 33, dst: "paint/stencil.py:tint", dst_start: 10, state: "resolved" },
       ]);
       db.close();
     });
 
     // Stubs with no definition after them, as in a `Protocol`, are one node together: a method
-    // with only a declaration, held by its class. A call the rules prove reaches it links to it.
-    test("stubs with no definition after them are one node together, held by its class, and a call links to it", async () => {
+    // with only a declaration, held by its class. A call the rules prove reaches it resolves to it.
+    test("stubs with no definition after them are one node together, held by its class, and a call resolves to it", async () => {
       const db = await built(
         {
           "loom/__init__.py": "",
@@ -173,7 +173,7 @@ for (const [title, way, layer] of WAYS) {
           ),
           "loom/frame.py": lines("from loom.thread import Spool", "", "", "def weave(s: Spool) -> int:", "    return s.wind(5)"),
         },
-        way,
+        strategy,
         layer,
       );
       expect(nodes(db, layer, "loom/thread.py")).toEqual([
@@ -187,13 +187,13 @@ for (const [title, way, layer] of WAYS) {
       const parent = db.query(`SELECT p.qualified_name AS name FROM symbols s JOIN symbols p ON p.id = s.parent_id WHERE s.layer = ? AND s.path = 'loom/thread.py' AND s.qualified_name = 'Spool.wind'`).get(layer) as { name: string } | null;
       expect(parent?.name).toBe("Spool");
       // On the object itself, in its class and in a class that inherits it: both ways prove it.
-      expect(callsOf(db, layer, "loom/thread.py:Spool.twist")).toEqual([{ name: "wind", line: 12, dst: "loom/thread.py:Spool.wind", dst_start: 6, state: "linked" }]);
-      expect(callsOf(db, layer, "loom/thread.py:Bobbin.turn")).toEqual([{ name: "wind", line: 17, dst: "loom/thread.py:Spool.wind", dst_start: 6, state: "linked" }]);
-      // On a parameter whose type is written: the language's tool proves it; the built-in rules do not.
+      expect(callsOf(db, layer, "loom/thread.py:Spool.twist")).toEqual([{ name: "wind", line: 12, dst: "loom/thread.py:Spool.wind", dst_start: 6, state: "resolved" }]);
+      expect(callsOf(db, layer, "loom/thread.py:Bobbin.turn")).toEqual([{ name: "wind", line: 17, dst: "loom/thread.py:Spool.wind", dst_start: 6, state: "resolved" }]);
+      // On a parameter whose type is written: the language's tool proves it; name-based resolution do not.
       expect(callsOf(db, layer, "loom/frame.py:weave")).toEqual([
-        way === "language-tool"
-          ? { name: "wind", line: 5, dst: "loom/thread.py:Spool.wind", dst_start: 6, state: "linked" }
-          : { name: "wind", line: 5, dst: null, dst_start: null, state: "not_known" },
+        strategy === "type-based"
+          ? { name: "wind", line: 5, dst: "loom/thread.py:Spool.wind", dst_start: 6, state: "resolved" }
+          : { name: "wind", line: 5, dst: null, dst_start: null, state: "unresolved" },
       ]);
       db.close();
     });
@@ -212,7 +212,7 @@ for (const [title, way, layer] of WAYS) {
           ),
           "kiln/marks.py": lines("def overload(f):", "    return f"),
         },
-        way,
+        strategy,
         layer,
       );
       expect(nodes(db, layer, "kiln/glaze.py")).toEqual([

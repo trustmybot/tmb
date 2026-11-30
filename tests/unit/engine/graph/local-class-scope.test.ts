@@ -1,8 +1,8 @@
-// A class declared in a function or a block is named only there (CODE_GRAPH.md, "Links on proof":
-// no link is wrong). Python's class statement binds its name in the function around it (The Python
+// A class declared in a function or a block is named only there (CODE_GRAPH.md, "Edges on proof":
+// no edge is wrong). Python's class statement binds its name in the function around it (The Python
 // Language Reference, 4.2.2), and a Java local class is in scope only in the block around it (JLS
-// 6.3). So under the built-in rules a call outside that function never links to the local class or
-// a method of it, and a call inside the function still links to its own local class. Every
+// 6.3). So under name-based resolution a call outside that function never resolves to the local class or
+// a method of it, and a call inside the function still resolves to its own local class. Every
 // expectation is read off those scoping rules, not off the graph.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -27,12 +27,12 @@ afterEach(() => {
 
 const lines = (...l: string[]): string => `${l.join("\n")}\n`;
 
-/** Builds the files with the built-in rules and returns what each call on a line links to, as `name@line in path`. */
-async function linksOf(files: Record<string, string>) {
+/** Builds the files by name-based resolution and returns what each call on a line resolves to, as `name@line in path`. */
+async function edgesOf(files: Record<string, string>) {
   const sha = commitFiles(project, { ".gitignore": RECORD_IGNORE, ...files });
   const db = openGraphDb(project, null);
   try {
-    await buildLayer(db, project, sha, "a", { force: true, links: "built-in" });
+    await buildLayer(db, project, sha, "a", { force: true, strategy: "name-based" });
     const rows = db
       .query(
         `SELECT e.dst_name AS name, s.path AS src_path, e.line AS line, d.qualified_name AS dst, d.start_line AS dst_start, d.path AS dst_path
@@ -58,8 +58,8 @@ const SHAPES = lines(
 );
 
 describe("Python: a class declared in a function is named only in that function", () => {
-  test("a file-level call on an imported name links to the imported class's method, never to a function's own class of that name", async () => {
-    const linkAt = await linksOf({
+  test("a file-level call on an imported name resolves to the imported class's method, never to a function's own class of that name", async () => {
+    const edgeAt = await edgesOf({
       "shapes.py": SHAPES,
       "main.py": lines(
         "from shapes import X", //       1
@@ -73,12 +73,12 @@ describe("Python: a class declared in a function is named only in that function"
         "X.m(None)", //                  9: the imported X
       ),
     });
-    expect(linkAt("main.py", "m", 9)).toBe("X.m@2 in shapes.py");
-    expect(linkAt("main.py", "m", 7)).toBe("X.m@5 in main.py");
+    expect(edgeAt("main.py", "m", 9)).toBe("X.m@2 in shapes.py");
+    expect(edgeAt("main.py", "m", 7)).toBe("X.m@5 in main.py");
   });
 
-  test("a file-level call of a name the file never binds links to no function's own class of that name", async () => {
-    const linkAt = await linksOf({
+  test("a file-level call of a name the file never binds resolves to no function's own class of that name", async () => {
+    const edgeAt = await edgesOf({
       "main.py": lines(
         "def f():", //                   1
         "    class X:", //               2
@@ -89,12 +89,12 @@ describe("Python: a class declared in a function is named only in that function"
         "X.m(None)", //                  7: X is no name of the module
       ),
     });
-    expect(linkAt("main.py", "m", 7)).toBeNull();
-    expect(linkAt("main.py", "m", 5)).toBe("X.m@3 in main.py");
+    expect(edgeAt("main.py", "m", 7)).toBeNull();
+    expect(edgeAt("main.py", "m", 5)).toBe("X.m@3 in main.py");
   });
 
-  test("a module's own class and a function's class of the same name: each call links to the one its scope binds", async () => {
-    const linkAt = await linksOf({
+  test("a module's own class and a function's class of the same name: each call resolves to the one its scope binds", async () => {
+    const edgeAt = await edgesOf({
       "main.py": lines(
         "class X:", //                   1
         "    def m(self):", //           2
@@ -112,13 +112,13 @@ describe("Python: a class declared in a function is named only in that function"
         "X.m(None)", //                  14: the module's X
       ),
     });
-    expect(linkAt("main.py", "m", 14)).toBe("X.m@2 in main.py");
-    expect(linkAt("main.py", "m", 12)).toBe("X.m@2 in main.py");
-    expect(linkAt("main.py", "m", 9)).toBe("X.m@7 in main.py");
+    expect(edgeAt("main.py", "m", 14)).toBe("X.m@2 in main.py");
+    expect(edgeAt("main.py", "m", 12)).toBe("X.m@2 in main.py");
+    expect(edgeAt("main.py", "m", 9)).toBe("X.m@7 in main.py");
   });
 
-  test("a call in another function links to none of a function's own classes, and a nested function sees the one around it", async () => {
-    const linkAt = await linksOf({
+  test("a call in another function resolves to none of a function's own classes, and a nested function sees the one around it", async () => {
+    const edgeAt = await edgesOf({
       "main.py": lines(
         "def f():", //                   1
         "    class X:", //               2
@@ -138,13 +138,13 @@ describe("Python: a class declared in a function is named only in that function"
         "    return X.m(None)", //       16: no X here
       ),
     });
-    expect(linkAt("main.py", "m", 6)).toBe("X.m@3 in main.py");
-    expect(linkAt("main.py", "m", 13)).toBe("X.m@11 in main.py");
-    expect(linkAt("main.py", "m", 16)).toBeNull();
+    expect(edgeAt("main.py", "m", 6)).toBe("X.m@3 in main.py");
+    expect(edgeAt("main.py", "m", 13)).toBe("X.m@11 in main.py");
+    expect(edgeAt("main.py", "m", 16)).toBeNull();
   });
 
-  test("a construction of a function's own class still links to it", async () => {
-    const linkAt = await linksOf({
+  test("a construction of a function's own class still resolves to it", async () => {
+    const edgeAt = await edgesOf({
       "shapes.py": SHAPES,
       "main.py": lines(
         "from shapes import X", //       1
@@ -157,20 +157,20 @@ describe("Python: a class declared in a function is named only in that function"
         "X()", //                        8
       ),
     });
-    expect(linkAt("main.py", "X", 6)).toBe("X@4 in main.py");
-    expect(linkAt("main.py", "X", 8)).toBe("X@1 in shapes.py");
+    expect(edgeAt("main.py", "X", 6)).toBe("X@4 in main.py");
+    expect(edgeAt("main.py", "X", 8)).toBe("X@1 in shapes.py");
   });
 });
 
-// Java's built-in rules link a call only on a target the extractor proves (ExtractedEdge.target), and
+// Java's name-based resolution resolves a call only on a target the extractor proves (ExtractedEdge.target), and
 // a name a local class takes is proven nowhere in its file; these tests guard that no call outside
 // the method ever reaches the local class or its method, whatever the resolver offers.
 describe("Java: a local class is named only in the block around it", () => {
   const LOCAL = "X@5 in garden/Main.java";
   const LOCAL_M = "X.m@5 in garden/Main.java";
 
-  test("a call outside the method links to neither its local class nor a method of it", async () => {
-    const linkAt = await linksOf({
+  test("a call outside the method resolves to neither its local class nor a method of it", async () => {
+    const edgeAt = await edgesOf({
       "garden/Main.java": lines(
         "package garden;", //                           1
         "", //                                          2
@@ -188,15 +188,15 @@ describe("Java: a local class is named only in the block around it", () => {
         "}", //                                         14
       ),
     });
-    expect(linkAt("garden/Main.java", "m", 11)).toBeNull();
-    expect(linkAt("garden/Main.java", "X", 12)).toBeNull();
-    // Inside the method a link may only be to the local class itself.
-    expect([null, LOCAL]).toContain(linkAt("garden/Main.java", "X", 6));
-    expect([null, LOCAL_M]).toContain(linkAt("garden/Main.java", "m", 7));
+    expect(edgeAt("garden/Main.java", "m", 11)).toBeNull();
+    expect(edgeAt("garden/Main.java", "X", 12)).toBeNull();
+    // Inside the method an edge may only be to the local class itself.
+    expect([null, LOCAL]).toContain(edgeAt("garden/Main.java", "X", 6));
+    expect([null, LOCAL_M]).toContain(edgeAt("garden/Main.java", "m", 7));
   });
 
-  test("a top-level class and a local class of the same name: a call outside the method never links to the local one", async () => {
-    const linkAt = await linksOf({
+  test("a top-level class and a local class of the same name: a call outside the method never resolves to the local one", async () => {
+    const edgeAt = await edgesOf({
       "garden/Main.java": lines(
         "package garden;", //                           1
         "", //                                          2
@@ -215,8 +215,8 @@ describe("Java: a local class is named only in the block around it", () => {
         "class X { static int m() { return 1; } }", //  15
       ),
     });
-    expect([null, "X.m@15 in garden/Main.java"]).toContain(linkAt("garden/Main.java", "m", 10));
-    expect([null, "X@15 in garden/Main.java"]).toContain(linkAt("garden/Main.java", "X", 11));
-    expect([null, LOCAL]).toContain(linkAt("garden/Main.java", "X", 6));
+    expect([null, "X.m@15 in garden/Main.java"]).toContain(edgeAt("garden/Main.java", "m", 10));
+    expect([null, "X@15 in garden/Main.java"]).toContain(edgeAt("garden/Main.java", "X", 11));
+    expect([null, LOCAL]).toContain(edgeAt("garden/Main.java", "X", 6));
   });
 });

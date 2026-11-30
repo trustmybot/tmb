@@ -1,29 +1,29 @@
-// Way B for Rust (trustmybot/tmb#354): rust-analyzer makes the links of the graph's
+// Type-based resolution for Rust (trustmybot/tmb#354): rust-analyzer makes the edges of the graph's
 // calls. It asks rust-analyzer; it does not imitate it. Its `scip` command writes, for every name of
 // the repo's code it resolves, the symbol the name refers to and where that symbol is defined, and
 // its `diagnostics` command the errors it reports. For each call the built-in parser found, the
 // symbol rust-analyzer gives at the call's name is:
-// - linked, when it is defined in the repo, at one place, and that place is one node of the graph:
+// - resolved, when it is defined in the repo, at one place, and that place is one node of the graph:
 //   in the same file, of the same name, its lines holding the definition; when two hold it, the one
-//   that starts on its line. An enum's variant links to its enum, and a tuple struct's name is the
-//   struct, so a construction links to its type;
-// - outside, when it belongs to no package of the repo: the standard library, or a dependency;
-// - not known, otherwise: no symbol, a local, a symbol defined at two places, a definition that is
+//   that starts on its line. An enum's variant resolves to its enum, and a tuple struct's name is the
+//   struct, so a construction resolves to its type;
+// - external, when it belongs to no package of the repo: the standard library, or a dependency;
+// - unresolved, otherwise: no symbol, a local, a symbol defined at two places, a definition that is
 //   no node, a call rust-analyzer reports an error in, or a file it does not load (one `cfg` leaves
 //   out, or one of no Cargo package).
 //
 // It runs no code of the repo and downloads nothing. The repo's `.rs` files and Cargo's manifests
 // are read from the commit into a scratch folder; Cargo runs offline, so a dependency that is not on
-// disk is not loaded, and a call into it is not known. No build script and no proc macro runs: what
-// rust-analyzer cannot know without them is not known.
+// disk is not loaded, and a call into it is unresolved. No build script and no proc macro runs: what
+// rust-analyzer cannot know without them is unresolved.
 //
 // A name written as a call in a macro's input, the name then a group in parentheses, is no call
 // the parser can prove: the macro may make a call of it, or a pattern, or text. It is a call when
 // the symbol rust-analyzer gives at it is a function or a method (a SCIP method descriptor), and it
 // is then answered as above; any other name there is dropped. A tuple struct or a variant is
 // written the same way in a pattern as in a construction, so neither is answered as a call there.
-// The copy of rust-analyzer is the one the find order finds (tool-copy.ts); with none, way B for
-// Rust cannot run, and the built-in rules make the links.
+// The copy of rust-analyzer is the one the find order finds (tool-copy.ts); with none, type-based resolution for
+// Rust cannot run, and name-based resolution makes the edges.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -35,7 +35,7 @@ import { atLeast, versionNumbers } from "../tool-kit.ts";
 import { isNameToken } from "./keywords.ts";
 import { ENCODING, isFunction, isLocal, KIND_ENUM_MEMBER, ownerOfType, packageOf, readScip, ROLE_DEFINITION, type ScipDocument } from "./scip.ts";
 
-/** The program way B for Rust runs, as the find order names it (CODE_GRAPH.md, "Where a language's tool comes from"). */
+/** The program type-based resolution for Rust runs, as the find order names it (CODE_GRAPH.md, "Where a language's tool comes from"). */
 export const RUST_ANALYZER = "rust-analyzer";
 
 /** Cargo's files that lay a package out (The Cargo Book, "The Manifest Format", "Cargo.toml vs Cargo.lock"). */
@@ -65,8 +65,8 @@ export const DIAGNOSTICS_FLAGS = ["--disable-build-scripts", "--disable-proc-mac
 /** The longest a command's output may be. */
 const MAX_OUTPUT_BYTES = 1024 * 1024 * 1024;
 
-const NOT_KNOWN: ToolAnswer = { state: "not_known" };
-const OUTSIDE: ToolAnswer = { state: "outside" };
+const UNRESOLVED: ToolAnswer = { state: "unresolved" };
+const EXTERNAL: ToolAnswer = { state: "external" };
 
 /** An error `rust-analyzer diagnostics` prints: its file, and its range as 0-based lines and UTF-8 columns. */
 const ERROR_LINE = /^at crate .*?, file (.+?): Error .*? from LineCol \{ line: (\d+), col: (\d+) \} to LineCol \{ line: (\d+), col: (\d+) \}/;
@@ -308,8 +308,8 @@ export const identifierName = (identifier: string): string => identifier.replace
 /** Where a symbol is defined in the repo: its file, the line of its name (1-based), and its name. */
 export type Definition = { file: string; line: number; name: string };
 
-/** rust-analyzer's answer for the name at a place: the definition in the repo it names, outside the repo, or why there is none. */
-export type Answer = { repo: Definition } | { outside: string } | { notKnown: string };
+/** rust-analyzer's answer for the name at a place: the definition in the repo it names, an external one, or why there is none. */
+export type Answer = { repo: Definition } | { external: string } | { unresolved: string };
 
 /**
  * The call expression around the name at `pos`: the whole call, receiver and arguments included;
@@ -401,29 +401,29 @@ export function readAnswers(
   const symbolsOf = (file: string, pos: number): Set<string> | Answer => {
     const doc = documents.get(file);
     const text = files.get(file);
-    if (doc === undefined || text === undefined) return { notKnown: "a file rust-analyzer does not load" };
+    if (doc === undefined || text === undefined) return { unresolved: "a file rust-analyzer does not load" };
     const place = placeOf(text, startsOf(file, text), pos, doc.encoding);
-    return symbolsAt(doc, place.line, place.column) ?? { notKnown: "no symbol" };
+    return symbolsAt(doc, place.line, place.column) ?? { unresolved: "no symbol" };
   };
   const answers = {
     at(file: string, pos: number, length: number): Answer {
       const text = files.get(file);
       const symbols = symbolsOf(file, pos);
-      if (!(symbols instanceof Set) || text === undefined) return symbols instanceof Set ? { notKnown: "a file rust-analyzer does not load" } : symbols;
-      if (symbols.size !== 1) return { notKnown: "more than one symbol" };
+      if (!(symbols instanceof Set) || text === undefined) return symbols instanceof Set ? { unresolved: "a file rust-analyzer does not load" } : symbols;
+      if (symbols.size !== 1) return { unresolved: "more than one symbol" };
       let symbol = [...symbols][0]!;
-      if (isLocal(symbol)) return { notKnown: "a local" };
-      if (inError(file, text, pos, length)) return { notKnown: "an error in the call" };
-      // A variant is its enum's: a construction links to the type (CODE_GRAPH.md, "Two ways to make links").
+      if (isLocal(symbol)) return { unresolved: "a local" };
+      if (inError(file, text, pos, length)) return { unresolved: "an error in the call" };
+      // A variant is its enum's: a construction resolves to the type (CODE_GRAPH.md, "Name-based and type-based resolution").
       if (kinds.get(symbol) === KIND_ENUM_MEMBER) {
         const owner = ownerOfType(symbol);
-        if (owner === null) return { notKnown: "a variant of no type" };
+        if (owner === null) return { unresolved: "a variant of no type" };
         symbol = owner;
       }
-      if (twice.has(symbol)) return { notKnown: "a symbol defined at two places" };
+      if (twice.has(symbol)) return { unresolved: "a symbol defined at two places" };
       const definition = defined.get(symbol);
       if (definition !== undefined) return { repo: definition };
-      return ownPackages.has(packageOf(symbol)) ? { notKnown: "a symbol of the repo with no definition in it" } : { outside: packageOf(symbol) };
+      return ownPackages.has(packageOf(symbol)) ? { unresolved: "a symbol of the repo with no definition in it" } : { external: packageOf(symbol) };
     },
     // A name written as a call in a macro's input: answered as a call when the one symbol at it is
     // a function or a method; null, so dropped, otherwise.
@@ -449,21 +449,21 @@ export function answerCalls(input: ToolInput, out: RustAnalyzerOutput, parser: P
   const nodeOf = (d: Definition): ToolAnswer => {
     const holding = (nodesByFile.get(d.file) ?? []).filter((n) => identifierName(n.name) === d.name && n.start <= d.line && n.end >= d.line);
     const chosen = holding.length > 1 ? holding.filter((n) => n.start === d.line) : holding;
-    return chosen.length === 1 ? { nodes: [chosen[0]!.index] } : NOT_KNOWN;
+    return chosen.length === 1 ? { nodes: [chosen[0]!.index] } : UNRESOLVED;
   };
   const answers = readAnswers(input.files, out, parser);
   try {
     return input.calls.map((call): ToolAnswer => {
       const a = call.inMacro ? answers.asCall(call.path, call.pos, call.name.length) : answers.at(call.path, call.pos, call.name.length);
       if (a === null) return { call: false };
-      return "repo" in a ? nodeOf(a.repo) : "outside" in a ? OUTSIDE : NOT_KNOWN;
+      return "repo" in a ? nodeOf(a.repo) : "external" in a ? EXTERNAL : UNRESOLVED;
     });
   } finally {
     answers.close();
   }
 }
 
-/** rust-analyzer, way B's tool for Rust. */
+/** rust-analyzer, the type-based tool for Rust. */
 export const rustAnalyzer: LanguageTool = {
   name: "rust-analyzer",
   // The user's copy comes from rustup, which puts it in Cargo's bin folder (The rustup book,

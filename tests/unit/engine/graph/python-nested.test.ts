@@ -3,8 +3,8 @@
 // declared anywhere, a class nested in a function or a class, and a lambda, which is unnamed. Each
 // node is held by what holds it, and a call belongs to the innermost def or lambda whose body runs
 // it: a default value is evaluated where the def is written. Two nested functions of one name stay
-// two nodes, and a lookup names the nearest named function for a call made in a lambda. The built-in
-// rules link a call of a nested def or class by where its name is bound. Every expectation is read
+// two nodes, and a lookup names the nearest named function for a call made in a lambda. Name-based
+// resolution resolves a call of a nested def or class by where its name is bound. Every expectation is read
 // off those rules, not off the graph.
 import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -179,7 +179,7 @@ describe("every Python def, async def, class and lambda is a node wherever it is
   });
 });
 
-describe("the built-in rules link a call of a nested def or class by where its name is bound", () => {
+describe("name-based resolution resolves a call of a nested def or class by where its name is bound", () => {
   let project: string;
   beforeEach(() => {
     project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-python-nested-")));
@@ -189,7 +189,7 @@ describe("the built-in rules link a call of a nested def or class by where its n
     rmSync(project, { recursive: true, force: true });
   });
 
-  async function wayA() {
+  async function nameBased() {
     for (const [file, text] of Object.entries({ ".gitignore": ".tmb/\n", "nest.py": PY })) {
       mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
       writeFileSync(path.join(project, file), text);
@@ -198,63 +198,63 @@ describe("the built-in rules link a call of a nested def or class by where its n
     git(project, "commit", "-q", "-m", "first");
     const sha = git(project, "rev-parse", "HEAD");
     const db = openGraphDb(project, null);
-    await buildLayer(db, project, sha, "a", { force: true, links: "built-in" });
-    const links = db
+    await buildLayer(db, project, sha, "a", { force: true, strategy: "name-based" });
+    const edges = db
       .query(
         `SELECT s.qualified_name AS src, e.dst_name AS name, e.line AS line, d.qualified_name AS dst, d.start_line AS dst_start
            FROM edges e JOIN symbols s ON s.id = e.src_id LEFT JOIN symbols d ON d.id = e.dst_id
           WHERE e.layer = 'a' AND e.call_state IS NOT NULL`,
       )
       .all() as { src: string; name: string; line: number; dst: string | null; dst_start: number | null }[];
-    const linkAt = (name: string, line: number): string | null => {
-      const found = links.filter((l) => l.name === name && l.line === line);
+    const edgeAt = (name: string, line: number): string | null => {
+      const found = edges.filter((l) => l.name === name && l.line === line);
       if (found.length !== 1) throw new Error(`${found.length} calls of ${name} on line ${line}`);
       return found[0]!.dst === null ? null : `${found[0]!.dst}@${found[0]!.dst_start}`;
     };
-    return { db, linkAt };
+    return { db, edgeAt };
   }
 
-  test("a call of a def nested in the function around it links to that def, and each same-named one to its own", async () => {
-    const { db, linkAt } = await wayA();
+  test("a call of a def nested in the function around it resolves to that def, and each same-named one to its own", async () => {
+    const { db, edgeAt } = await nameBased();
     try {
-      expect(linkAt("helper", 8)).toBe("helper@4");
-      expect(linkAt("helper", 7)).toBe("helper@4");
-      expect(linkAt("step", 34)).toBe("step@32");
-      expect(linkAt("step", 39)).toBe("step@37");
+      expect(edgeAt("helper", 8)).toBe("helper@4");
+      expect(edgeAt("helper", 7)).toBe("helper@4");
+      expect(edgeAt("step", 34)).toBe("step@32");
+      expect(edgeAt("step", 39)).toBe("step@37");
     } finally {
       db.close();
     }
   });
 
-  test("a call of a class declared in the function around it links to that class", async () => {
-    const { db, linkAt } = await wayA();
+  test("a call of a class declared in the function around it resolves to that class", async () => {
+    const { db, edgeAt } = await nameBased();
     try {
-      expect(linkAt("Box", 17)).toBe("Box@11");
+      expect(edgeAt("Box", 17)).toBe("Box@11");
     } finally {
       db.close();
     }
   });
 
-  test("a method called on self in a class nested in a class links to its method", async () => {
-    const { db, linkAt } = await wayA();
+  test("a method called on self in a class nested in a class resolves to its method", async () => {
+    const { db, edgeAt } = await nameBased();
     try {
-      expect(linkAt("lock", 22)).toBe("Shelf.Slot.lock@23");
+      expect(edgeAt("lock", 22)).toBe("Shelf.Slot.lock@23");
     } finally {
       db.close();
     }
   });
 
   test("a name a nested function declares global is the module's, never the nested def of that name", async () => {
-    const { db, linkAt } = await wayA();
+    const { db, edgeAt } = await nameBased();
     try {
-      expect(linkAt("step", 56)).toBe("step@48");
+      expect(edgeAt("step", 56)).toBe("step@48");
     } finally {
       db.close();
     }
   });
 
   test("lookups leave the lambda out and name the nearest named function for a call made in it", async () => {
-    const { db } = await wayA();
+    const { db } = await nameBased();
     try {
       expect(symbolsNamed(db, "a", "step").map((r) => r.start_line).sort((x, y) => (x ?? 0) - (y ?? 0))).toEqual([32, 37, 48, 52]);
       expect(symbolsNamed(db, "a", "callback of `sorted`")).toEqual([]);

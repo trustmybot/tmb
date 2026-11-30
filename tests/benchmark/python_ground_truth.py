@@ -1,4 +1,4 @@
-"""The benchmark's reference for Python (trustmybot/tmb#244): Python's own parser, `ast`.
+"""The benchmark's ground truth for Python (trustmybot/tmb#244): Python's own parser, `ast`.
 
 Reads {"files": {path: text}} as JSON on stdin and writes, for each file, the functions `ast`
 finds and how many calls each holds:
@@ -18,10 +18,10 @@ declaration: from the first one's first decorator to the last one's end, holding
 A call is an `ast.Call`. It belongs to the function whose body runs it, by Python's own rule: a
 function's decorators, default values and annotations are evaluated where the function is defined,
 so they belong to the code around it. A call in a class body belongs to the file (""), as a
-TypeScript reference puts a call in a class body outside its methods, and so does a call outside
+TypeScript ground truth puts a call in a class body outside its methods, and so does a call outside
 every function.
 
-For the links (trustmybot/tmb#399), each file also gives the places a type checker is asked about
+For the edges (trustmybot/tmb#399), each file also gives the places a type checker is asked about
 and what is declared where it may answer:
 
     "sites": [[offset, line, character, [name, ...], shape], ...]
@@ -33,15 +33,15 @@ server counts them; the names the call may be recorded by, its own and, for a na
 new name binds, the name it imports; and how the callee is written (SHAPES). A call whose callee is
 no name, such as `f()()` or `h[k]()`, is no site: no name is written for it.
 
-A declaration is a name that declares a node of the graph, by "Kinds of symbol" in CODE_GRAPH.md,
+A declaration is a name that declares a node of the graph, by "Node labels" in CODE_GRAPH.md,
 where the name is written: every `def`, `async def` and `class`; every name bound outside every
-function and class (file-level data, each name an unpacking binds included); and a name bound by an
+function and class (a global variable, each name an unpacking binds included); and a name bound by an
 assignment whose value is a `lambda`, a function written as a name's value. Its kind is "class",
 "function" or "data". An `@overload` stub is no node: its line is the line of the `def` that runs,
 the last `def` of its name in its scope, or for stubs no `def` follows, its own, since they are one
 node together. Any other name, a parameter, a local or an import, declares no node.
 
-Each file also gives its classes' fields (trustmybot/tmb#312), by "Kinds of symbol: cases" in
+Each file also gives its classes' fields (trustmybot/tmb#312), by "Node labels: cases" in
 CODE_GRAPH.md:
 
     "fields": ["start-end", ...]
@@ -55,7 +55,7 @@ the class defines with a `def`, a method or an accessor, is no field, nor is a n
 a `lambda` directly, a callable. A field's lines are its first assignment statement in the class
 body, else its first on the first parameter.
 
-For files and types found, each file also gives its classes, every `class` statement:
+For file and type recall, each file also gives its classes, every `class` statement:
 
     "classes": [["start-end", place], ...]
 
@@ -347,7 +347,7 @@ def measure(tree, places):
                 yield n
 
     def declare_bindings(node, file_level):
-        """The names an assignment, a loop, a `with` or `:=` binds: file-level data at file level,
+        """The names an assignment, a loop, a `with` or `:=` binds: a global variable at file level,
         and anywhere a name whose value is a `lambda`."""
         if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]

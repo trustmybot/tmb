@@ -2,13 +2,13 @@
 // (CODE_GRAPH.md, "Where a language's tool comes from"; trustmybot/tmb#395):
 // - tmb uses only its pinned copy of each, in its tools folder; a copy in the repo's `node_modules`
 //   or on the PATH is never used, so one tmb gives one answer;
-// - until it is installed, the built-in rules build the graph, and the answer names the missing
+// - until it is installed, name-based resolution builds the graph, and the answer names the missing
 //   tool and `tmb tools install`;
 // - an install takes the pinned package from the tool's own registry, checked against a digest tmb
 //   carries; a failed check installs nothing and leaves nothing behind;
 // - the layer records whose copy built it, with its version, so a changed copy rebuilds the layer.
 // The install tests download nothing: each package is a small archive a local server serves. The
-// way B tests use the real pinned tools, which the test setup installs (tests/lib/pinned-tools.ts).
+// type-based resolution tests use the real pinned tools, which the test setup installs (tests/lib/pinned-tools.ts).
 // Each expectation is read off the page's rule, not off the code's output.
 import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -269,13 +269,13 @@ describe("the pins", () => {
     });
   }
 
-  test("the benchmark's reference compiler is a separate package at the same version as way B's", () => {
+  test("the benchmark's reference compiler is a separate package at the same version as type-based resolution's", () => {
     const reference = JSON.parse(readFileSync(Bun.resolveSync("typescript5/package.json", import.meta.dir), "utf8")) as { version: string };
     expect(reference.version).toBe(TS.release.version);
   });
 });
 
-describe("way B through an installed copy", () => {
+describe("type-based resolution through an installed copy", () => {
   beforeAll(installPinnedTools);
 
   function git(cwd: string, ...args: string[]): string {
@@ -297,25 +297,25 @@ describe("way B through an installed copy", () => {
     return { dir, sha: git(dir, "rev-parse", "HEAD") };
   }
 
-  /** The way B layer of the repo: its note, its record and the targets of its calls. */
+  /** The type-based resolution layer of the repo: its note, its record and the targets of its calls. */
   async function build(dir: string, sha: string): Promise<{ note: string | null; record: Record<string, { whose: string; path: string | null; tool: string }>; links: string[]; built: string | null }> {
     const db = openGraphDb(dir, null);
     try {
-      const stats = await buildLayer(db, dir, sha, "base", { force: true, links: "language-tool" });
+      const stats = await buildLayer(db, dir, sha, "base", { force: true, strategy: "type-based" });
       const built = layerRow(db, "base")?.built_with ?? null;
       const links = (
-        db.query("SELECT s.qualified_name AS src, d.qualified_name AS dst FROM edges e JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id WHERE e.layer = 'base' AND e.call_state = 'linked'").all() as {
+        db.query("SELECT s.qualified_name AS src, d.qualified_name AS dst FROM edges e JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id WHERE e.layer = 'base' AND e.call_state = 'resolved'").all() as {
           src: string;
           dst: string;
         }[]
       ).map((r) => `${r.src} -> ${r.dst}`);
-      return { note: stats.linksNote ?? null, record: JSON.parse(built ?? "{}"), links, built };
+      return { note: stats.strategyNote ?? null, record: JSON.parse(built ?? "{}"), links, built };
     } finally {
       db.close();
     }
   }
 
-  // A call whose receiver's type only the compiler knows: way A has no written type for it.
+  // A call whose receiver's type only the compiler knows: name-based resolution has no written type for it.
   const SHOP = {
     "cart.ts": "export class Cart {\n  total(): number {\n    return 1;\n  }\n}\nexport function makeCart() {\n  return new Cart();\n}\n",
     "till.ts": 'import { makeCart } from "./cart";\nexport function ring(): number {\n  const c = makeCart();\n  return c.total();\n}\n',
@@ -325,21 +325,21 @@ describe("way B through an installed copy", () => {
     "harvest.py": "from orchard import plant\n\n\ndef gather() -> int:\n    t = plant()\n    return t.pick()\n",
   };
 
-  test("TypeScript: the installed compiler links a call only a type proves, and the layer records tmb's copy", async () => {
+  test("TypeScript: the installed compiler resolves a call only a type proves, and the layer records tmb's copy", async () => {
     const { dir, sha } = repo(SHOP);
     const { links, record } = await build(dir, sha);
     expect(links).toContain("ring -> Cart.total");
     expect(record[typescriptCompiler.name]).toMatchObject({ whose: "tmb", path: toolFolder(machinePlaces().stateDir, TS.library), tool: TS.release.version });
   });
 
-  test("Python: the installed pyright links a call only a type proves, and the layer records tmb's copy", async () => {
+  test("Python: the installed pyright resolves a call only a type proves, and the layer records tmb's copy", async () => {
     const { dir, sha } = repo(ORCHARD);
     const { links, record } = await build(dir, sha);
     expect(links).toContain("gather -> Tree.pick");
     expect(record[pyright.name]).toMatchObject({ whose: "tmb", path: toolFolder(machinePlaces().stateDir, PY.library), tool: PY.release.version });
   });
 
-  test("not installed: the built-in rules build it, the note names the tool and the command, and installing the copy makes the layer stale", async () => {
+  test("not installed: name-based resolution build it, the note names the tool and the command, and installing the copy makes the layer stale", async () => {
     const { dir, sha } = repo({ ...SHOP, ...ORCHARD });
     const empty = path.join(scratch, "empty-state");
     mkdirSync(empty);
@@ -352,7 +352,7 @@ describe("way B through an installed copy", () => {
       expect(before.record[name]).toMatchObject({ whose: "missing", path: null });
     }
     expect(before.note ?? "").toContain("tools install`");
-    expect(before.note ?? "").toContain("so the built-in rules");
+    expect(before.note ?? "").toContain("so name-based resolution");
     expect(stillBuiltWith(dir, before.built)).toBe(true);
     // The copy is installed: the layer it did not rest on is stale.
     cpSync(toolsFolder(savedEnv("TMB_STATE_DIR")!), toolsFolder(empty), { recursive: true });

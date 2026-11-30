@@ -1,4 +1,4 @@
-// The code graph: built from git at the base branch, parsed per language, references linked
+// The code graph: built from git at the base branch, parsed per language, references resolved
 // only on proof, concepts kept and marked broken, a task's commit laid on top, and every read
 // bringing the graph forward first. Runs against real git repositories.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -273,7 +273,7 @@ describe("resolution never guesses", () => {
     }
   });
 
-  test("an import names the exact file, so its call links", async () => {
+  test("an import names the exact file, so its call resolves", async () => {
     commit(project, {
       "a/one.ts": "export function shared() { return 1; }\n",
       "b/two.ts": "export function shared() { return 2; }\n",
@@ -289,8 +289,8 @@ describe("resolution never guesses", () => {
   });
 });
 
-describe("a member call links only when its receiver's class is proven", () => {
-  test("a library type that shares a name with a class of the repo stays unresolved; an imported class links", async () => {
+describe("a member call resolves only when its receiver's class is proven", () => {
+  test("a library type that shares a name with a class of the repo stays unresolved; an imported class resolves", async () => {
     commit(project, {
       "src/net/client.ts": "export class Client {\n  send() {}\n}\n",
       "src/lib-user.ts": 'import { Client } from "some-npm-lib";\nexport function viaLibrary(c: Client) {\n  c.send();\n}\n',

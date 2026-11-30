@@ -1,5 +1,5 @@
-// The project that owns each file, and its program (trustmybot/tmb#324; CODE_GRAPH.md, "Two ways
-// to make links": way B follows the project's own configs). A file is resolved under the config
+// The project that owns each file, and its program (trustmybot/tmb#324; CODE_GRAPH.md, "Name-based and
+// type-based resolution": type-based resolution follows the project's own configs). A file is resolved under the config
 // that owns it, found as the TypeScript compiler's language service finds the project of a file it
 // opens (tsserver's default configured project):
 // - the nearest folder above the file, up to the repo's top, with a `tsconfig.json`, else a

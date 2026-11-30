@@ -1,6 +1,5 @@
 // C in the code graph (trustmybot/tmb#355), read by its tree-sitter grammar: the nodes the page's
-// "Kinds of symbol" gives C, the place and owner of each call ("The three states of a call", "Two ways
-// to make links"), and the links way A's built-in rules prove ("Links on proof"). Each expectation is
+// "Node labels" gives C, the place and owner of each call ("The three states of a call site", "Name-based and type-based resolution"), and the edges name-based resolution's built-in rules prove ("Edges on proof"). Each expectation is
 // read off the page and the C standard (ISO/IEC 9899:2011), call by call, not off the graph's output.
 // It also holds which language a `.h` file is read as. The fixtures are small programs of their own.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -175,7 +174,7 @@ function callAt(rows: CallRow[], file: string, pos: number): CallRow {
 async function built(files: Record<string, string> = FILES): Promise<Database> {
   const sha = commit(files);
   const db = openGraphDb(project, null);
-  await buildLayer(db, project, sha, "a", { force: true, links: "built-in" });
+  await buildLayer(db, project, sha, "a", { force: true, strategy: "name-based" });
   return db;
 }
 
@@ -195,7 +194,7 @@ describe("a .h file's language", () => {
 });
 
 describe("nodes", () => {
-  test("each function definition, type with a body and file-level variable is a node; a prototype, an extern declaration, a field and an enumerator are none", async () => {
+  test("each function definition, type with a body and global variable is a node; a prototype, an extern declaration, a field and an enumerator are none", async () => {
     const db = await built();
     try {
       const file = "pantry/shelf.c";
@@ -207,10 +206,10 @@ describe("nodes", () => {
         { kind: "type", qualified_name: "jar", start_line: 7, end_line: 10, parent: file },
         { kind: "type", qualified_name: "row", start_line: 12, end_line: 14, parent: file },
         { kind: "type", qualified_name: "lid", start_line: 16, end_line: 16, parent: file },
-        // A variable declared at file scope is file-level data (6.9.2), one node per name.
-        { kind: "file_level_data", qualified_name: "capacity", start_line: 18, end_line: 18, parent: file },
-        { kind: "file_level_data", qualified_name: "filled", start_line: 19, end_line: 19, parent: file },
-        { kind: "file_level_data", qualified_name: "spare", start_line: 19, end_line: 19, parent: file },
+        // A variable declared at file scope is a global variable (6.9.2), one node per name.
+        { kind: "global_variable", qualified_name: "capacity", start_line: 18, end_line: 18, parent: file },
+        { kind: "global_variable", qualified_name: "filled", start_line: 19, end_line: 19, parent: file },
+        { kind: "global_variable", qualified_name: "spare", start_line: 19, end_line: 19, parent: file },
         // A function definition is a function (6.9.1); its prototype on line 21 is no node.
         { kind: "function", qualified_name: "count_jars", start_line: 24, end_line: 26, parent: file },
         { kind: "function", qualified_name: "helper", start_line: 28, end_line: 28, parent: file },
@@ -266,7 +265,7 @@ describe("calls", () => {
       expect(callAt(rows, file, at(SHELF, "count_jars(3)")).src).toBe(`${file}:stack`);
       expect(callAt(rows, file, at(SHELF, "open(1)")).src).toBe(`${file}:stack`);
       expect(callAt(rows, file, at(SHELF, "helper()", 0)).src).toBe(`${file}:count_jars`);
-      // A macro invocation reads as a call to the parser: way A leaves it not known.
+      // A macro invocation reads as a call to the parser: name-based resolution leaves it unresolved.
       expect(callAt(rows, file, at(SHELF, "LABEL(2)")).dst_name).toBe("LABEL");
       // A pointer to a function is no call; a sizeof and a cast are none either.
       expect(rows.filter((r) => r.src === `${file}:chooser`)).toEqual([]);
@@ -276,8 +275,8 @@ describe("calls", () => {
   });
 });
 
-describe("way A", () => {
-  test("a call by a plain name links to the file's one definition of that name, compiled wherever the call is (C11 6.2.1, 6.2.3)", async () => {
+describe("name-based resolution", () => {
+  test("a call by a plain name resolves to the file's one definition of that name, compiled wherever the call is (C11 6.2.1, 6.2.3)", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
@@ -286,15 +285,15 @@ describe("way A", () => {
         const r = callAt(rows, file, at(SHELF, needle, nth));
         return [r.call_state, r.dst, r.dst_line];
       };
-      expect(link("count_jars(3)")).toEqual(["linked", `${file}:count_jars`, 24]);
-      expect(link("helper()", 0)).toEqual(["linked", `${file}:helper`, 28]);
-      expect(link("count_jars(1)")).toEqual(["linked", `${file}:count_jars`, 24]);
+      expect(link("count_jars(3)")).toEqual(["resolved", `${file}:count_jars`, 24]);
+      expect(link("helper()", 0)).toEqual(["resolved", `${file}:helper`, 28]);
+      expect(link("count_jars(1)")).toEqual(["resolved", `${file}:count_jars`, 24]);
     } finally {
       db.close();
     }
   });
 
-  test("what the rules cannot prove is not known, never guessed", async () => {
+  test("what the rules cannot prove is unresolved, never guessed", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
@@ -303,22 +302,22 @@ describe("way A", () => {
         const r = callAt(rows, file, at(SHELF, needle, nth));
         return [r.call_state, r.dst];
       };
-      const notKnown = ["not_known", null];
+      const unresolved = ["unresolved", null];
       // A call through a field: its target is a value.
-      expect(state("open(1)")).toEqual(notKnown);
+      expect(state("open(1)")).toEqual(unresolved);
       // A function the file does not define: another file or a library has it, which the file does not say.
-      expect(state('printf("x")')).toEqual(notKnown);
-      expect(state("label_of(1)")).toEqual(notKnown);
+      expect(state('printf("x")')).toEqual(unresolved);
+      expect(state("label_of(1)")).toEqual(unresolved);
       // A macro (6.10.3) is no function.
-      expect(state("LABEL(2)")).toEqual(notKnown);
+      expect(state("LABEL(2)")).toEqual(unresolved);
       // A name a block declares hides the file's (6.2.1 p4).
-      expect(state("pick(2)")).toEqual(notKnown);
-      expect(state("helper()", 1)).toEqual(notKnown);
+      expect(state("pick(2)")).toEqual(unresolved);
+      expect(state("helper()", 1)).toEqual(unresolved);
       // Two definitions in different conditional groups, and one compiled only under a condition the call is not under.
-      expect(state("width()")).toEqual(notKnown);
-      expect(state("height()")).toEqual(notKnown);
+      expect(state("width()")).toEqual(unresolved);
+      expect(state("height()")).toEqual(unresolved);
       // A function a macro writes the head of: its real name is not written.
-      expect(state("lid_fits()")).toEqual(notKnown);
+      expect(state("lid_fits()")).toEqual(unresolved);
     } finally {
       db.close();
     }
@@ -344,7 +343,7 @@ const BED = lines(
 );
 
 describe("a function a macro wraps", () => {
-  test("a body at file level after a macro's parentheses is the body of the function they declare (6.9.1): the function is a node, and its calls are its own", async () => {
+  test("a body at the top level after a macro's parentheses is the body of the function they declare (6.9.1): the function is a node, and its calls are its own", async () => {
     const db = await built({ "garden/bed.c": BED });
     try {
       const file = "garden/bed.c";
@@ -355,11 +354,11 @@ describe("a function a macro wraps", () => {
         { kind: "function", qualified_name: "sow", start_line: 11, end_line: 13, exported: 1 },
       ]);
       const all = calls(db, "a");
-      // The file defines each once: a call by the plain name links to it (C11 6.2.1).
+      // The file defines each once: a call by the plain name resolves to it (C11 6.2.1).
       const rowsOf = callAt(all, file, at(BED, "rows_of(1)"));
-      expect([rowsOf.src, rowsOf.call_state, rowsOf.dst]).toEqual([`${file}:sow`, "linked", `${file}:rows_of`]);
+      expect([rowsOf.src, rowsOf.call_state, rowsOf.dst]).toEqual([`${file}:sow`, "resolved", `${file}:rows_of`]);
       const firstPlot = callAt(all, file, at(BED, "first_plot(b)"));
-      expect([firstPlot.src, firstPlot.call_state, firstPlot.dst]).toEqual([`${file}:sow`, "linked", `${file}:first_plot`]);
+      expect([firstPlot.src, firstPlot.call_state, firstPlot.dst]).toEqual([`${file}:sow`, "resolved", `${file}:first_plot`]);
     } finally {
       db.close();
     }
@@ -379,7 +378,7 @@ const SEEDS = lines(
 );
 
 describe("a call in a macro's arguments", () => {
-  test("a call in the arguments of a macro the file defines is not known; the same call outside it links", async () => {
+  test("a call in the arguments of a macro the file defines is unresolved; the same call outside it resolves", async () => {
     const db = await built({ "garden/seeds.c": SEEDS });
     try {
       const file = "garden/seeds.c";
@@ -388,8 +387,8 @@ describe("a call in a macro's arguments", () => {
         const r = callAt(all, file, at(SEEDS, needle));
         return [r.src, r.call_state, r.dst];
       };
-      expect(state("weigh(kind)")).toEqual([`${file}:sort_seed`, "not_known", null]);
-      expect(state("weigh(0)")).toEqual([`${file}:sort_seed`, "linked", `${file}:weigh`]);
+      expect(state("weigh(kind)")).toEqual([`${file}:sort_seed`, "unresolved", null]);
+      expect(state("weigh(0)")).toEqual([`${file}:sort_seed`, "resolved", `${file}:weigh`]);
     } finally {
       db.close();
     }
@@ -398,10 +397,10 @@ describe("a call in a macro's arguments", () => {
 
 // A conditional directive is processed before the code is parsed (C11 5.1.1.2 phase 4, 6.10.1 p6):
 // the compiler reads one group of each conditional, and the directive may stand between any two
-// tokens. Where a conditional cuts a construct, as the head of a `for` or an initializer here, way A
+// tokens. Where a conditional cuts a construct, as the head of a `for` or an initializer here, name-based resolution
 // reads the construct with the conditional's first group, the code compiled when its condition
 // holds; the functions after it are read as they are. A definition in that group is compiled only
-// when the condition holds, so a call outside it is not known.
+// when the condition holds, so a call outside it is unresolved.
 const KILN = lines(
   "static int heat(int n) { return n; }", //            1
   "", //                                                2
@@ -444,7 +443,7 @@ const KILN = lines(
 );
 
 describe("a conditional inside a construct", () => {
-  test("a construct a conditional cuts is read with the conditional's first group (C11 6.10.1); the functions after it are nodes, and a definition in that group is linked only from inside it", async () => {
+  test("a construct a conditional cuts is read with the conditional's first group (C11 6.10.1); the functions after it are nodes, and a definition in that group is resolved only from inside it", async () => {
     const db = await built({ "pottery/kiln.c": KILN });
     try {
       const file = "pottery/kiln.c";
@@ -454,7 +453,7 @@ describe("a conditional inside a construct", () => {
           { kind: "function", qualified_name: "heat", start_line: 1, end_line: 1, parent: file },
           { kind: "function", qualified_name: "fire", start_line: 3, end_line: 13, parent: file },
           { kind: "function", qualified_name: "spark", start_line: 16, end_line: 16, parent: file },
-          { kind: "file_level_data", qualified_name: "glazes", start_line: 17, end_line: 22, parent: file },
+          { kind: "global_variable", qualified_name: "glazes", start_line: 17, end_line: 22, parent: file },
           { kind: "function", qualified_name: "cool", start_line: 24, end_line: 26, parent: file },
           { kind: "function", qualified_name: "vent", start_line: 28, end_line: 36, parent: file },
           { kind: "function", qualified_name: "stoke", start_line: 38, end_line: 38, parent: file },
@@ -466,10 +465,10 @@ describe("a conditional inside a construct", () => {
         const r = callAt(all, file, at(KILN, needle));
         return [r.src, r.call_state, r.dst];
       };
-      expect(state("heat(i)")).toEqual([`${file}:fire`, "linked", `${file}:heat`]);
-      expect(state("heat(glazes")).toEqual([`${file}:cool`, "linked", `${file}:heat`]);
-      expect(state("spark()")).toEqual([`${file}:cool`, "not_known", null]);
-      expect(state("heat(2)")).toEqual([`${file}:stoke`, "linked", `${file}:heat`]);
+      expect(state("heat(i)")).toEqual([`${file}:fire`, "resolved", `${file}:heat`]);
+      expect(state("heat(glazes")).toEqual([`${file}:cool`, "resolved", `${file}:heat`]);
+      expect(state("spark()")).toEqual([`${file}:cool`, "unresolved", null]);
+      expect(state("heat(2)")).toEqual([`${file}:stoke`, "resolved", `${file}:heat`]);
     } finally {
       db.close();
     }

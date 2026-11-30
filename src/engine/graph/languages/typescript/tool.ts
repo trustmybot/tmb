@@ -1,28 +1,28 @@
-// Way B for TypeScript and JavaScript (trustmybot/tmb#311): the TypeScript compiler makes the links
+// Type-based resolution for TypeScript and JavaScript (trustmybot/tmb#311): the TypeScript compiler makes the edges
 // of the graph's calls. It asks the compiler; it does not imitate it. For each call the built-in
 // parser found, the compiler's checker names what the callee is: one symbol, or, for a member of a
 // union or an intersection type, one symbol per member type, each of which the call can go to
 // (trustmybot/tmb#344). Each symbol's declarations give it:
 // - a node, when they are exactly one node of the graph: a declaration of a value in the repo that
-//   is a node by "Kinds of symbol", in the same file, of the same name, its lines overlapping the
+//   is a node by "Node labels", in the same file, of the same name, its lines overlapping the
 //   node's. An overload set and a merged declaration are one symbol, whose one node is the
 //   declaration that runs, or, for a method that has only declarations, each of them, as a method
 //   of an interface declared twice (trustmybot/tmb#373);
-// - outside, when every declaration is outside the repo: the compiler's lib, or an installed
+// - external, when every declaration is outside the repo: the compiler's lib, or an installed
 //   package;
 // - nothing known, otherwise: a declaration that is no node (a parameter, a local value, an
 //   overload signature), or more than one node, as a function declared twice in one scope,
 //   where only one of them runs.
-// The call is linked to each symbol's node when at least one has one; else outside when every
-// symbol is outside; else not known, as is a call with no answer. No answer is ever replaced by a
+// The call resolves to each symbol's node when at least one has one; else it is external when
+// every symbol is; else unresolved, as is a call with no answer. No answer is ever replaced by a
 // guess.
 //
-// tmb uses only its pinned TypeScript compiler (CODE_GRAPH.md, "Two ways to make links"), installed
+// tmb uses only its pinned TypeScript compiler (CODE_GRAPH.md, "Name-based and type-based resolution"), installed
 // on ask into its tools folder, never the repo's own or one on the PATH, so one tmb gives one
 // answer. The compiler's code and its default library are loaded from that copy (load.ts) only
-// when way B builds a graph; a repo's own `typescript` package is never loaded. The repo's files are read from the commit; its installed
+// when type-based resolution builds a graph; a repo's own `typescript` package is never loaded. The repo's files are read from the commit; its installed
 // packages, which git does not hold, from its `node_modules` folder when there is one, and without
-// them a call of a package is not known. A layer it built records the compiler's version and the
+// them a call of a package is unresolved. A layer it built records the compiler's version and the
 // packages installed in each `node_modules` folder the compiler looked in; a read that finds either
 // changed rebuilds it (trustmybot/tmb#325).
 import { readdirSync, readFileSync } from "node:fs";
@@ -34,9 +34,9 @@ import { npmRelease } from "../npm.ts";
 import { calleeOf, type CommitFiles, isBodilessMethod, isCallNode, originalNames, type TypeScriptModule } from "./compiler.ts";
 import { projectsOf } from "./projects.ts";
 
-type NotLinked = { state: "outside" | "not_known" };
-const NOT_KNOWN: NotLinked = { state: "not_known" };
-const OUTSIDE: NotLinked = { state: "outside" };
+type NotLinked = { state: "external" | "unresolved" };
+const UNRESOLVED: NotLinked = { state: "unresolved" };
+const EXTERNAL: NotLinked = { state: "external" };
 
 /**
  * The compiler tmb uses, and the only one: version 5.9.3 of the `typescript` package, from the npm
@@ -44,7 +44,7 @@ const OUTSIDE: NotLinked = { state: "outside" };
  */
 export const TYPESCRIPT_PIN: ToolRelease = npmRelease("typescript", "5.9.3", "jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==");
 
-/** A copy of the compiler, with its default library, loaded on first use: way B alone needs it. */
+/** A copy of the compiler, with its default library, loaded on first use: type-based resolution alone needs it. */
 type Compiler = { ts: TypeScriptModule; library: ReadonlyMap<string, string> };
 /** Each copy loaded, by its folder. */
 const loaded = new Map<string, Compiler>();
@@ -89,10 +89,10 @@ function fileLevel(ts: TypeScriptModule, d: TS.VariableDeclaration | TS.BindingE
 }
 
 /**
- * Whether a declaration of a called value is a node of the graph by "Kinds of symbol": a callable
+ * Whether a declaration of a called value is a node of the graph by "Node labels": a callable
  * with a body (a function written as a variable's, a field's or a property's value included), a
  * method that has only a declaration (compiler.ts, isBodilessMethod), a type that makes objects,
- * or file-level data, a name a statement of the file declares, each name a destructuring binds
+ * or a global variable, a name a statement of the file declares, each name a destructuring binds
  * included (trustmybot/tmb#322), and a `var` no function holds (trustmybot/tmb#341). A local is no
  * node: a parameter, or a variable whose value is no function written there, bound inside a
  * callable, or by a `let` or `const` of a loop or a block, or a catch, at the top of the file; nor
@@ -162,47 +162,47 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
 
   const answerOf = (checker: TS.TypeChecker, callee: TS.Identifier | TS.PrivateIdentifier): ToolAnswer => {
     let sym = checker.getSymbolAtLocation(callee);
-    if (sym === undefined) return NOT_KNOWN;
+    if (sym === undefined) return UNRESOLVED;
     if (sym.flags & ts.SymbolFlags.Alias) {
       try {
         sym = checker.getAliasedSymbol(sym);
       } catch {
-        return NOT_KNOWN;
+        return UNRESOLVED;
       }
     }
     // A member of a union or an intersection type is each member type's own member: the compiler
     // gives one symbol for each, its root symbols, and the call can go to any of them.
-    const linked = new Set<number>();
-    let outside = 0;
+    const targets = new Set<number>();
+    let external = 0;
     const roots = checker.getRootSymbols(sym);
     for (const root of roots) {
       const answer = symbolAnswer(root);
-      if ("nodes" in answer) for (const node of answer.nodes) linked.add(node);
-      else if (answer.state === "outside") outside++;
+      if ("nodes" in answer) for (const node of answer.nodes) targets.add(node);
+      else if (answer.state === "external") external++;
     }
-    const [first, ...more] = [...linked];
+    const [first, ...more] = [...targets];
     if (first !== undefined) return { nodes: [first, ...more] };
-    return outside === roots.length && roots.length > 0 ? OUTSIDE : NOT_KNOWN;
+    return external === roots.length && roots.length > 0 ? EXTERNAL : UNRESOLVED;
   };
 
   /**
-   * One symbol's answer: its nodes, outside when every declaration is, else not known. A symbol
+   * One symbol's answer: its nodes, external when every declaration is, else unresolved. A symbol
    * whose code runs in one place is that one node; a method that has only declarations, as one
    * of an interface declared twice (trustmybot/tmb#373), is each of them.
    */
   const symbolAnswer = (sym: TS.Symbol): { nodes: number[] } | NotLinked => {
     const decls = sym.declarations ?? [];
-    if (decls.length === 0) return NOT_KNOWN;
+    if (decls.length === 0) return UNRESOLVED;
     const own = decls.filter((d) => inRepo(d.getSourceFile()));
-    if (own.length === 0) return OUTSIDE;
+    if (own.length === 0) return EXTERNAL;
     // A method declared in one place and defined in another, as an interface merged with a class,
     // is the definition, the code that runs; its declarations are its nodes only when it has none.
     const defined = own.filter((d) => !isBodilessMethod(ts, d));
     const definedNodes = new Set(defined.flatMap(nodesOf));
-    if (definedNodes.size > 0) return definedNodes.size === 1 ? { nodes: [...definedNodes] } : NOT_KNOWN;
+    if (definedNodes.size > 0) return definedNodes.size === 1 ? { nodes: [...definedNodes] } : UNRESOLVED;
     // None runs: a call of it goes to each of its declarations that is a node.
     const declared = new Set(own.flatMap(nodesOf));
-    return declared.size > 0 ? { nodes: [...declared] } : NOT_KNOWN;
+    return declared.size > 0 ? { nodes: [...declared] } : UNRESOLVED;
   };
 
   // Each file's calls, by their position, where the name each calls is written, and that name: the
@@ -235,8 +235,8 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
   };
 
   // A call is answered by the compiler's call at its position, of its name; a call the compiler
-  // has none at is not known.
-  return input.calls.map((call: ToolCall) => callsOf(call.path).get(placeKey(call.pos, call.name)) ?? NOT_KNOWN);
+  // has none at is unresolved.
+  return input.calls.map((call: ToolCall) => callsOf(call.path).get(placeKey(call.pos, call.name)) ?? UNRESOLVED);
 }
 
 /** A folder's entries, or none when it cannot be read. */
@@ -270,7 +270,7 @@ function installedIn(folder: string): string {
   return `${folder}: ${each.length === 0 ? "none" : each.join(" ")}`;
 }
 
-/** The TypeScript compiler, way B's tool for TypeScript, TSX and JavaScript. */
+/** The TypeScript compiler, the type-based tool for TypeScript, TSX and JavaScript. */
 export const typescriptCompiler: LanguageTool = {
   name: "the TypeScript compiler",
   // tmb's pinned copy, in its tools folder, installed on ask; never the user's.

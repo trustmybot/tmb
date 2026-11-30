@@ -1,14 +1,14 @@
 // Every Python class field in the code graph (trustmybot/tmb#312): each name a class body assigns,
 // and each attribute a method assigns on its first parameter, is one `field` node held by its class
 // and named through it, matched one to one by lines against Python's own parser
-// (tests/benchmark/python_reference.py) on a fixture and on tmb's own Python files.
+// (tests/benchmark/python_ground_truth.py) on a fixture and on tmb's own Python files.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { type ExtractedSymbol, extractFile, inSymbolScope } from "../../../../src/engine/graph/extract.ts";
 import { loadParsers, type Parsers } from "../../../../src/engine/graph/loader.ts";
-import { pythonReference } from "../../../benchmark/python.ts";
+import { pythonGroundTruth } from "../../../benchmark/python.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -185,7 +185,7 @@ describe("the field coverage test against Python's own parser", () => {
 
   // Each file's fields by the graph against the reference's, one to one by lines.
   function misses(texts: Map<string, string>): { misses: string[]; total: number } {
-    const ref = pythonReference(texts);
+    const ref = pythonGroundTruth(texts);
     const out: string[] = [];
     let total = 0;
     for (const [file, text] of texts) {

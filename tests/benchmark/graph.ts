@@ -1,5 +1,5 @@
 // What both languages' measures share: the graph of a repo at a commit, built the way tmb builds
-// it, and the files of one language the graph reads by the page's rules, which the reference reads
+// it, and the files of one language the graph reads by the page's rules, which the ground truth reads
 // too ("Every function" in CODE_GRAPH.md).
 import type { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -9,7 +9,7 @@ import { type BuildOptions, buildLayer, commitAttributes, FUNCTION_KINDS, MAX_PA
 import { BASE_LAYER, openGraphDb } from "../../src/engine/graph/database/db.ts";
 import { inSymbolScope, languageOf, type SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { listTree, readBlobs } from "../../src/engine/graph/git-source.ts";
-import { SYMBOL_KINDS } from "../../src/engine/graph/languages/contract.ts";
+import { NODE_LABELS } from "../../src/engine/graph/languages/contract.ts";
 import { languageNamed } from "../../src/engine/graph/languages/registry.ts";
 
 /** Builds the graph of the repo at `sha` in a scratch folder, the way `options` asks, runs `use` on it, and throws the folder away. */
@@ -85,17 +85,17 @@ export function graphFunctionLines(db: Database, files: Iterable<string>, langua
 
 /** The files the graph has a file node for, at the base layer. */
 export function graphFileNodes(db: Database): Set<string> {
-  const rows = db.query("SELECT DISTINCT path FROM symbols WHERE layer = ? AND kind = ?").all(BASE_LAYER, SYMBOL_KINDS.file) as { path: string }[];
+  const rows = db.query("SELECT DISTINCT path FROM symbols WHERE layer = ? AND kind = ?").all(BASE_LAYER, NODE_LABELS.file) as { path: string }[];
   return new Set(rows.map((r) => r.path));
 }
 
 /** The graph's types in the given files that are in one of `languages`, as `start-end` lines, by file. */
 export function graphTypeLines(db: Database, files: Iterable<string>, languages: ReadonlySet<SourceLanguage>): Map<string, string[]> {
-  return graphLinesOfKinds(db, files, languages, [SYMBOL_KINDS.type]);
+  return graphLinesOfKinds(db, files, languages, [NODE_LABELS.type]);
 }
 
 /** The graph's calls with a state in the given files: how many in each function, `file:start-end`, or else for the file, `file:`, and how many in each state. */
-export function graphCallCounts(db: Database, files: ReadonlySet<string>): { byFunction: Map<string, number>; linked: number; outside: number; notKnown: number } {
+export function graphCallCounts(db: Database, files: ReadonlySet<string>): { byFunction: Map<string, number>; resolved: number; external: number; unresolved: number } {
   const rows = db
     .query(
       `SELECT s.path AS path, s.kind AS kind, s.start_line AS start, s.end_line AS end, e.call_state AS state
@@ -103,14 +103,14 @@ export function graphCallCounts(db: Database, files: ReadonlySet<string>): { byF
     )
     .all(BASE_LAYER) as { path: string; kind: string; start: number; end: number; state: string }[];
   const byFunction = new Map<string, number>();
-  const states = { linked: 0, outside: 0, notKnown: 0 };
+  const states = { resolved: 0, external: 0, unresolved: 0 };
   for (const r of rows) {
     if (!files.has(r.path)) continue;
     const key = `${r.path}:${FUNCTION_KINDS.has(r.kind) ? `${r.start}-${r.end}` : ""}`;
     byFunction.set(key, (byFunction.get(key) ?? 0) + 1);
-    if (r.state === "linked") states.linked++;
-    else if (r.state === "outside") states.outside++;
-    else states.notKnown++;
+    if (r.state === "resolved") states.resolved++;
+    else if (r.state === "external") states.external++;
+    else states.unresolved++;
   }
   return { byFunction, ...states };
 }

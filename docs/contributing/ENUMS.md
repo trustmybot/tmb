@@ -252,9 +252,9 @@ The engine checks it.
 |---|---|
 | `exact` | The target symbol was proved |
 | `name` | The target was matched by name only |
-| `unresolved` | The target could not be linked |
+| `unresolved` | The target could not be resolved |
 
-Schema enforces via `CHECK`. For a call, `edges.call_state` (`linked`, `outside`, `not_known`) says where it goes. A call outside the repo has `resolution = 'unresolved'` and `call_state = 'outside'`, and answers show it as outside the repo, not as unresolved.
+Schema enforces via `CHECK`. For a call, `edges.call_state` (`resolved`, `external`, `unresolved`) says where it goes. An external call has `resolution = 'unresolved'` and `call_state = 'external'`, and answers show it as external, not as unresolved. `edges.strategy` and `layers.strategy` (`name-based`, `type-based`) say which resolution made an edge or a layer.
 
 ### `concepts.kind` and `concepts.status`
 

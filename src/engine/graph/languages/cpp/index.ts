@@ -2,7 +2,7 @@
 // enumerations, their member functions, the functions of its namespaces, its lambdas, its variables
 // of the global namespace, and the calls each function makes. The rules are in ../c/family.ts, which
 // C shares; each names the section of the C++ standard (ISO/IEC 14882:2020) it reads, by its stable
-// name. Way A links only what those rules prove inside one file; the rest is the tool's.
+// name. Name-based resolution makes only the edges those rules prove inside one file; the rest is the tool's.
 import cppWasm from 'tree-sitter-cpp/tree-sitter-cpp.wasm' with { type: 'file' };
 import type { Node } from 'web-tree-sitter';
 import type { LanguageModule } from '../contract.ts';
@@ -41,7 +41,7 @@ export const cpp: LanguageModule = {
   grammar: cppWasm,
   comment: 'slash',
   parse: parseFamily('cpp', classHeadMacros),
-  // Way B: clangd, which C shares (c/clangd.ts).
+  // Type-based resolution: clangd, which C shares (c/clangd.ts).
   tool: clangdTool,
   extract: (file, out) => extractFamily('cpp', syntaxTree(file), file.src, out, file.module),
 };

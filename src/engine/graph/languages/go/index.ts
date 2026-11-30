@@ -1,10 +1,10 @@
 // Go, read through tree-sitter (trustmybot/tmb#352): its functions, methods, types and file-level
 // names, the function literals in them, and the calls each makes. The kinds follow CODE_GRAPH.md's
-// "Kinds of symbol", and each rule below names the part of the Go spec (https://go.dev/ref/spec)
+// "Node labels", and each rule below names the part of the Go spec (https://go.dev/ref/spec)
 // it reads.
 import goWasm from 'tree-sitter-go/tree-sitter-go.wasm' with { type: 'file' };
 import type { Node } from 'web-tree-sitter';
-import { type Bound, type CallAt, type Collector, type ExtractedSymbol, type LanguageModule, SYMBOL_KINDS, type SymbolKind } from '../contract.ts';
+import { type Bound, type CallAt, type Collector, type ExtractedSymbol, type LanguageModule, NODE_LABELS, type NodeLabel } from '../contract.ts';
 import { clip, docOf, endLine, memberHint, named, normalizedHash, oneLine, signatureOf, startLine, syntaxTree } from '../kit.ts';
 import { BUILTINS } from './builtins.ts';
 import { goTypeChecker } from './tool.ts';
@@ -52,7 +52,7 @@ function receiverBase(method: Node): Node | null {
 // and those its receiver names, and each name its body declares by `var`, `const`, `type`, `:=`,
 // `range`, a type switch or a `select` case. Go looks a name up in these before the package's
 // names, so a call of one is never a call of a package-level declaration. A name bound anywhere in
-// the declaration counts for all of it: a call is never linked on a binding a block might give it.
+// the declaration counts for all of it: a call is never resolved on a binding a block might give it.
 function boundNames(top: Node): Set<string> {
   const names = new Set<string>();
   const add = (n: Node | null): void => {
@@ -130,7 +130,7 @@ function unnamedLabel(lit: Node): string {
 
 function extractGo(root: Node, src: string, out: Collector, moduleSymbol: number): void {
   // Each declaration is its own symbol, by its place: Go allows several `init` and `_` functions in a file.
-  const symbolOf = (kind: SymbolKind, name: string, node: Node, anchor: Node, parent: number, signature: string): number =>
+  const symbolOf = (kind: NodeLabel, name: string, node: Node, anchor: Node, parent: number, signature: string): number =>
     out.symbol(
       {
         kind,
@@ -158,7 +158,7 @@ function extractGo(root: Node, src: string, out: Collector, moduleSymbol: number
         if (!name) continue;
         const shape = spec.childForFieldName('type');
         const anchor = specAnchor(spec, decl);
-        const type = symbolOf(SYMBOL_KINDS.type, name, spec, anchor, moduleSymbol, textSignature(anchor, spec.endIndex));
+        const type = symbolOf(NODE_LABELS.type, name, spec, anchor, moduleSymbol, textSignature(anchor, spec.endIndex));
         if (!types.has(name)) types.set(name, type);
         if (shape?.type !== 'interface_type') continue;
         for (const m of named(shape)) {
@@ -196,12 +196,12 @@ function extractGo(root: Node, src: string, out: Collector, moduleSymbol: number
       return;
     }
     const name = c.name.text;
-    // A name bound in the declaration is no package-level one; `x[i](…)` on file-level data calls
+    // A name bound in the declaration is no package-level one; `x[i](…)` on a global variable calls
     // an element of it, never the data itself.
     const bound: Bound | undefined = boundAround(call, name) || (c.indexed && topData.has(name)) ? 'value' : undefined;
     // A predeclared name is in the universe scope, the last place Go looks ("Declarations and scope").
     const universe = bound === undefined && !topData.has(name) && !types.has(name) && BUILTINS.has(name);
-    out.edge(scope, 'calls', name, line, null, bound, undefined, universe ? { ...at, outside: { kind: 'builtin', name } } : at);
+    out.edge(scope, 'calls', name, line, null, bound, undefined, universe ? { ...at, external: { kind: 'builtin', name } } : at);
   };
 
   // A function literal that is the one value of a package-level name: that name's own node.
@@ -251,7 +251,7 @@ function extractGo(root: Node, src: string, out: Collector, moduleSymbol: number
       }
       case 'var_spec':
       case 'const_spec': {
-        // Each name a package-level `var` or `const` declares is file-level data ("Variable
+        // Each name a package-level `var` or `const` declares is a global variable ("Variable
         // declarations", "Constant declarations").
         const decl = topDeclaration(node);
         if (!decl) break;
@@ -265,7 +265,7 @@ function extractGo(root: Node, src: string, out: Collector, moduleSymbol: number
         const ids = own.map((n) =>
           lit
             ? symbolOf('function', n.text, node, anchor, moduleSymbol, textSignature(anchor, lit.childForFieldName('body')?.startIndex ?? lit.endIndex))
-            : symbolOf(SYMBOL_KINDS.fileData, n.text, node, anchor, moduleSymbol, textSignature(anchor, node.endIndex)),
+            : symbolOf(NODE_LABELS.globalVariable, n.text, node, anchor, moduleSymbol, textSignature(anchor, node.endIndex)),
         );
         if (lit) made.set(lit.id, ids[0]!);
         // A call in the value of a spec that binds one name belongs to that name; else to the file.

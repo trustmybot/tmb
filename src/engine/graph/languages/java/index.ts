@@ -1,11 +1,11 @@
 // Java, read through tree-sitter (trustmybot/tmb#353): its classes, interfaces, enums, records and
 // annotation interfaces, their fields, methods and constructors, the lambdas in them, and the calls
-// each makes. The kinds follow CODE_GRAPH.md's "Kinds of symbol"; each rule below names the section of
+// each makes. The kinds follow CODE_GRAPH.md's "Node labels"; each rule below names the section of
 // the Java Language Specification, Java SE 21 (https://docs.oracle.com/javase/specs/jls/se21/html/),
-// it reads. Way A links only what those rules prove inside one file; the rest is the tool's.
+// it reads. Name-based resolution makes only the edges those rules prove inside one file; the rest is the tool's.
 import javaWasm from 'tree-sitter-java/tree-sitter-java.wasm' with { type: 'file' };
 import type { Node } from 'web-tree-sitter';
-import { type CallMark, type Collector, type LanguageModule, SYMBOL_KINDS, type SymbolKind } from '../contract.ts';
+import { type CallMark, type Collector, type LanguageModule, NODE_LABELS, type NodeLabel } from '../contract.ts';
 import { docOf, endLine, memberHint, named, normalizedHash, signatureOf, startLine, syntaxTree } from '../kit.ts';
 import { INHERITED, JAVA_LANG_TYPES } from './builtins.ts';
 import { javacTool } from './tool.ts';
@@ -192,7 +192,7 @@ function variablesOf(root: Node): Set<string> {
 
 function extractJava(root: Node, src: string, out: Collector, moduleSymbol: number): void {
   const symbolOf = (
-    kind: SymbolKind,
+    kind: NodeLabel,
     name: string,
     node: Node,
     parent: number,
@@ -227,8 +227,8 @@ function extractJava(root: Node, src: string, out: Collector, moduleSymbol: numb
   // value belong to the type ("Who owns a call").
   const fieldOf = (name: string, node: Node, type: Node | null, container: number, exported: boolean): void => {
     const holder = type ? types.get(type.id) : undefined;
-    if (holder !== undefined) symbolOf(SYMBOL_KINDS.field, `${holder.name}.${name}`, node, holder.symbol, exported);
-    else symbolOf(SYMBOL_KINDS.field, name, node, container, exported, 'member');
+    if (holder !== undefined) symbolOf(NODE_LABELS.field, `${holder.name}.${name}`, node, holder.symbol, exported);
+    else symbolOf(NODE_LABELS.field, name, node, container, exported, 'member');
   };
   const pending: { call: Node; scope: number; type: TypeDecl | null }[] = [];
 
@@ -250,10 +250,10 @@ function extractJava(root: Node, src: string, out: Collector, moduleSymbol: numb
         const holder = place.kind === 'member' ? types.get(place.type.id) : undefined;
         const symbol =
           holder !== undefined
-            ? symbolOf(SYMBOL_KINDS.type, `${holder.name}.${own}`, node, holder.symbol, exportedDecl(node))
+            ? symbolOf(NODE_LABELS.type, `${holder.name}.${own}`, node, holder.symbol, exportedDecl(node))
             : place.kind === 'top'
-              ? symbolOf(SYMBOL_KINDS.type, own, node, moduleSymbol, exportedDecl(node))
-              : symbolOf(SYMBOL_KINDS.type, own, node, container, exportedDecl(node), 'nested');
+              ? symbolOf(NODE_LABELS.type, own, node, moduleSymbol, exportedDecl(node))
+              : symbolOf(NODE_LABELS.type, own, node, container, exportedDecl(node), 'nested');
         if (CLASS_KINDS.has(declKind)) out.symbols[symbol]!.makesObjects = 1;
         const decl: TypeDecl = { node, kind: declKind, name: holder !== undefined ? `${holder.name}.${own}` : own, symbol, outer: type };
         types.set(node.id, decl);
@@ -407,7 +407,7 @@ function extractJava(root: Node, src: string, out: Collector, moduleSymbol: numb
   // method of that name is a member, from the innermost out. With no supertype named, a type's
   // methods are what it declares and what its kind's built-in supertype gives it. One method it
   // declares by that name is the call's method, when nothing it inherits has the name (15.12.2 chooses
-  // among several by the arguments' types); a name only the built-in supertype gives is outside.
+  // among several by the arguments' types); a name only the built-in supertype gives is external.
   const methodNamed = (name: string, from: TypeDecl | null, thisOnly: boolean): CallMark => {
     for (let t = from; t !== null; t = thisOnly ? null : t.outer) {
       if (t.kind === null || supertypesOf(t.node).length > 0) return {};
@@ -416,7 +416,7 @@ function extractJava(root: Node, src: string, out: Collector, moduleSymbol: numb
       if (t.kind === 'record' && declared.length === 0 && (componentsOf(t).has(name) || RECORD_IMPLICIT_METHODS.has(name))) return {};
       const given = INHERITED[t.kind]?.methods;
       if (declared.length > 0) return declared.length === 1 && !given?.has(name) ? { target: declared[0]! } : {};
-      if (given?.has(name)) return { outside: { kind: 'builtin', name } };
+      if (given?.has(name)) return { external: { kind: 'builtin', name } };
     }
     return {};
   };
@@ -429,10 +429,10 @@ function extractJava(root: Node, src: string, out: Collector, moduleSymbol: numb
       if (!object) return { name, hint: null, mark: methodNamed(name.text, from, false) };
       const hint = memberHint(object.text);
       if (object.type === 'this') return { name, hint, mark: methodNamed(name.text, from, true) };
-      // `T.m()`: a simple name that is no variable is a type (6.5.2); java.lang's type is outside.
+      // `T.m()`: a simple name that is no variable is a type (6.5.2); java.lang's type is external.
       if (object.type === 'identifier' && !variables.has(object.text) && !imports.statics.has(object.text) && !imports.staticOnDemand) {
         const type = typeNamed(object.text, from);
-        if (type === 'builtin') return { name, hint, mark: { outside: { kind: 'builtin', name: object.text } } };
+        if (type === 'builtin') return { name, hint, mark: { external: { kind: 'builtin', name: object.text } } };
       }
       return { name, hint, mark: {} };
     }
@@ -442,11 +442,11 @@ function extractJava(root: Node, src: string, out: Collector, moduleSymbol: numb
       // `this(…)` invokes a constructor of the class itself, `super(…)` one of its superclass (8.8.7.1).
       if (name.type === 'this') return { name, hint: null, mark: { target: from.symbol } };
       const sup = superclassOf(from.node);
-      if (sup === null) return { name, hint: null, mark: from.kind === 'class' ? { outside: { kind: 'builtin', name: OBJECT } } : {} };
+      if (sup === null) return { name, hint: null, mark: from.kind === 'class' ? { external: { kind: 'builtin', name: OBJECT } } : {} };
       const supName = simpleTypeName(sup);
       // The superclass is named in the scope around the class, not in its own body (6.3).
       const found = supName === null ? null : typeNamed(supName, from.outer);
-      const mark: CallMark = found === null ? {} : found === 'builtin' ? { outside: { kind: 'builtin', name: supName! } } : { target: found.symbol };
+      const mark: CallMark = found === null ? {} : found === 'builtin' ? { external: { kind: 'builtin', name: supName! } } : { target: found.symbol };
       return { name, hint: null, mark };
     }
     // A class instance creation (15.9) calls the class or interface it names, an anonymous class's
@@ -457,14 +457,14 @@ function extractJava(root: Node, src: string, out: Collector, moduleSymbol: numb
     const simple = call.childForFieldName('type')?.type !== 'scoped_type_identifier' && simpleTypeName(call.childForFieldName('type')) !== null;
     if (!unqualified || !simple) return { name, hint: null, mark: {} };
     const found = typeNamed(name.text, from);
-    const mark: CallMark = found === null ? {} : found === 'builtin' ? { outside: { kind: 'builtin', name: name.text } } : { target: found.symbol };
+    const mark: CallMark = found === null ? {} : found === 'builtin' ? { external: { kind: 'builtin', name: name.text } } : { target: found.symbol };
     return { name, hint: null, mark };
   };
 
   for (const { call, scope, type } of pending) {
     const c = markOf(call, type);
     if (!c) continue;
-    // No call is linked by its name alone: what the language's rules prove is its target.
+    // No call is resolved by its name alone: what the language's rules prove is its target.
     out.edge(scope, 'calls', c.name.text, startLine(c.name), c.hint, 'value', undefined, { pos: c.name.startIndex, ...c.mark });
   }
 }

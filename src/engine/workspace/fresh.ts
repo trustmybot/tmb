@@ -6,9 +6,9 @@ import type { Database } from "bun:sqlite";
 import { detectBaseBranch } from "./base-branch.ts";
 import { HandlerError } from "../platform/index.ts";
 import { inGitWorkTree, type Repo, repoOfRow, resolveRepo, scanRepos } from "./repos.ts";
-import { graphLinksOf, readSettings } from "./settings.ts";
+import { readSettings, resolutionStrategyOf } from "./settings.ts";
 import { CLOSED, type Feature, MERGED, OPEN, type Store } from "../record/index.ts";
-import { BASE_LAYER, baseCommit, buildLayer, type BuildStats, dropLayer, EXTRACTOR_VERSION, featureLayer, LANGUAGE_TOOL, layerNotRead, type LayerRow, layerRow, type LinkWay, openGraphDb, resolveCommit, stillBuiltWith, taskLayer } from "../graph/index.ts";
+import { BASE_LAYER, baseCommit, buildLayer, type BuildStats, dropLayer, EXTRACTOR_VERSION, featureLayer, layerNotRead, type LayerRow, layerRow, openGraphDb, type ResolutionStrategy, resolveCommit, stillBuiltWith, taskLayer, TYPE_BASED } from "../graph/index.ts";
 
 /** What a read was answered from, and whether it had to bring the graph forward first. */
 export type Freshness = {
@@ -20,7 +20,7 @@ export type Freshness = {
   /** True when this read rebuilt the graph because tmb's reader of the code changed (trustmybot/tmb#232). */
   readerChanged: boolean;
   /**
-   * True when this read rebuilt a way B graph because the language's tool or the installed packages
+   * True when this read rebuilt a type-based graph because the language's checker or the installed packages
    * changed since it was built (trustmybot/tmb#325).
    */
   toolChanged: boolean;
@@ -29,11 +29,11 @@ export type Freshness = {
   /** Set when the read is for a feature branch: its name and the tip the read answered from. */
   feature: { name: string; commit: string } | null;
   /**
-   * The way the repo's setting asks to make links, and why a language was built by the built-in
-   * rules instead: it has no tool, or its tool cannot run in the repo; null when none was (trustmybot/tmb#311).
+   * The resolution strategy the repo's setting asks for, and why a language was resolved by name
+   * instead: it has no checker, or its checker cannot run in the repo; null when none was (trustmybot/tmb#311).
    */
-  links: { way: LinkWay; note: string | null };
-  /** Statements of the layer read from that its language's parser could not read, each of which gave no link (CODE_GRAPH.md, "Data sources"). */
+  resolution: { strategy: ResolutionStrategy; note: string | null };
+  /** Statements of the layer read from that its language's parser could not read, each of which gave no edge (CODE_GRAPH.md, "Data sources"). */
   statementsNotRead: number;
 };
 
@@ -74,11 +74,11 @@ function currentBaseCommit(projectDir: string, baseBranch: string): string {
 }
 
 /**
- * Whether a way B layer was built with a tool or installed packages that have changed since
- * (CODE_GRAPH.md: "A way B graph is stale when the tool or the installed packages change"). A
- * layer built by the built-in rules rests on neither.
+ * Whether a type-based layer was built with a checker or installed packages that have changed
+ * since (CODE_GRAPH.md: a type-based graph is stale when the checker or the installed packages
+ * change). A layer built by name-based resolution rests on neither.
  */
-const toolChangedSince = (row: LayerRow, repoDir: string): boolean => row.links === LANGUAGE_TOOL && !stillBuiltWith(repoDir, row.built_with);
+const toolChangedSince = (row: LayerRow, repoDir: string): boolean => row.strategy === TYPE_BASED && !stillBuiltWith(repoDir, row.built_with);
 
 /** Brings one layer to `commit` unless it is there already; returns the commit it held before, or null when current. */
 async function bringForward(
@@ -86,14 +86,14 @@ async function bringForward(
   projectDir: string,
   layer: string,
   commit: string,
-  links: LinkWay,
+  strategy: ResolutionStrategy,
 ): Promise<{ from: string | null; readerChanged: boolean; toolChanged: boolean; stats: BuildStats | null }> {
   const held = layerRow(db, layer);
-  const sameReader = held !== null && held.extractor === EXTRACTOR_VERSION && held.links === links;
+  const sameReader = held !== null && held.extractor === EXTRACTOR_VERSION && held.strategy === strategy;
   const toolChanged = sameReader && toolChangedSince(held, projectDir);
   if (sameReader && held.commit_sha === commit && !toolChanged) return { from: null, readerChanged: false, toolChanged: false, stats: null };
-  const stats = await buildLayer(db, projectDir, commit, layer, { links });
-  // A graph at this commit already, built by an older reader, or the way another setting asks, or
+  const stats = await buildLayer(db, projectDir, commit, layer, { strategy });
+  // A graph at this commit already, built by an older reader, or by the strategy another setting asks, or
   // with a tool or packages that changed since, was rebuilt, not brought forward.
   if (held !== null && held.commit_sha === commit) return { from: null, readerChanged: !sameReader, toolChanged, stats };
   return { from: held?.commit_sha ?? "none", readerChanged: held !== null && held.extractor !== EXTRACTOR_VERSION, toolChanged, stats };
@@ -180,10 +180,10 @@ export async function openView(projectDir: string, store: Store, options: ViewTa
   const repo = viewRepo(store, projectDir, options);
   const baseBranch = baseBranchOf(repo);
   const commit = currentBaseCommit(repo.dir, baseBranch);
-  const links = graphLinksOf(readSettings(store), repo.name);
+  const strategy = resolutionStrategyOf(readSettings(store), repo.name);
   const db = openGraphDb(projectDir, repo.name);
   try {
-    const { from, readerChanged, toolChanged } = await bringForward(db, repo.dir, BASE_LAYER, commit, links);
+    const { from, readerChanged, toolChanged } = await bringForward(db, repo.dir, BASE_LAYER, commit, strategy);
     dropEndedLayers(db, store);
     const freshness: Freshness = {
       baseBranch,
@@ -193,7 +193,7 @@ export async function openView(projectDir: string, store: Store, options: ViewTa
       toolChanged,
       task: null,
       feature: null,
-      links: { way: links, note: layerRow(db, BASE_LAYER)?.links_note ?? null },
+      resolution: { strategy, note: layerRow(db, BASE_LAYER)?.strategy_note ?? null },
       statementsNotRead: layerNotRead(db, BASE_LAYER).statements ?? 0,
     };
     const feature =
@@ -207,13 +207,13 @@ export async function openView(projectDir: string, store: Store, options: ViewTa
     if (feature !== null) {
       const tip = featureTipCommit(repo, feature);
       const layer = featureLayer(feature.id);
-      await bringForward(db, repo.dir, layer, tip, links);
+      await bringForward(db, repo.dir, layer, tip, strategy);
       return { db, layer, freshness: { ...freshness, feature: { name: feature.name, commit: tip }, statementsNotRead: layerNotRead(db, layer).statements ?? 0 } };
     }
     if (options.taskId === undefined) return { db, layer: BASE_LAYER, freshness };
     const onTop = taskCommit(store, options.taskId);
     const layer = taskLayer(options.taskId);
-    await bringForward(db, repo.dir, layer, onTop, links);
+    await bringForward(db, repo.dir, layer, onTop, strategy);
     return { db, layer, freshness: { ...freshness, task: { id: options.taskId, commit: onTop }, statementsNotRead: layerNotRead(db, layer).statements ?? 0 } };
   } catch (error) {
     db.close();
@@ -254,7 +254,7 @@ export async function indexProject(
   const db = openGraphDb(projectDir, repo.name);
   try {
     if (options.rebuild) db.run("DELETE FROM parsed");
-    const stats = await buildLayer(db, repo.dir, commit, BASE_LAYER, { force: true, links: graphLinksOf(readSettings(store), repo.name) });
+    const stats = await buildLayer(db, repo.dir, commit, BASE_LAYER, { force: true, strategy: resolutionStrategyOf(readSettings(store), repo.name) });
     dropEndedLayers(db, store);
     return { ...stats, baseBranch, repo: repo.name };
   } finally {

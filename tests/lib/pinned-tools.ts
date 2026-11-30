@@ -6,7 +6,7 @@
 // nothing; it is checked against the digest each time, as any download is.
 // The way B tests and the benchmark call it before they build a graph; nothing else downloads.
 //
-// The benchmark's second judge of Python's links, Jedi (trustmybot/tmb#427), is no tool of tmb's:
+// The benchmark's second judge of Python's edges, Jedi (trustmybot/tmb#427), is no tool of tmb's:
 // it is installed here too, from Python's package registry at a pinned version, each file checked
 // against the digest written below, and unpacked by Python's own `zipfile` into a folder of the
 // kept downloads.
@@ -63,7 +63,7 @@ export function installPinnedTools(): Promise<void> {
 type Wheel = { url: string; sha256: string };
 
 /**
- * Jedi, the benchmark's second judge of Python's links, and parso, the parser it reads with: pure
+ * Jedi, the benchmark's second judge of Python's edges, and parso, the parser it reads with: pure
  * Python wheels at pinned versions. Jedi 0.20 runs on Python 3.10 and later.
  */
 export const JEDI = {

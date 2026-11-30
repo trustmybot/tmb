@@ -1,9 +1,9 @@
-// A method call on a receiver links through the receiver's type, read where the language reads it
+// A method call on a receiver resolves through the receiver's type, read where the language reads it
 // (trustmybot/tmb#364): the declaration the receiver's name finds in its own scope, the function,
 // the blocks and functions around it, then the file, and for `this.x` the class `this` is an
 // instance of. Only a plain class name written as the type, or the class a `new` constructs when
 // no type is written, is proof. A declaration whose written type is anything else, a generic, a
-// union, `any`, makes the receiver's type not known; it never borrows the type of a same-named
+// union, `any`, makes the receiver's type unresolved; it never borrows the type of a same-named
 // receiver elsewhere in the file.
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { resolveCommit } from "../../../../src/engine/graph/git-source.ts";
-import { compilerLookup, judge } from "../../../benchmark/typescript_links.ts";
+import { compilerLookup, judge } from "../../../benchmark/typescript_edges.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
@@ -72,7 +72,7 @@ const FIXTURE: Record<string, string> = {
     "  open(): number { return this.drawer.post(); } // stool",
     "}",
     "const shared = new Ledger();",
-    "export function fileLevel(): number { return shared.post(); }",
+    "export function topLevel(): number { return shared.post(); }",
     "export function paramOverFile(shared: Journal): number { return shared.post(); }",
   ),
   // A class named as the type with type arguments is still that class; the written name is
@@ -113,8 +113,8 @@ beforeAll(async () => {
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
-  // These test the built-in rules, so the repo names them; the default is the language's tool (trustmybot/tmb#337).
-  writeSetting(store, HUMAN, "graph_links", "built-in");
+  // These test name-based resolution, so the repo names them; the default is type-based resolution (trustmybot/tmb#337).
+  writeSetting(store, HUMAN, "graph_resolution", "name-based");
   await indexProject(project, store, { rebuild: false });
 });
 
@@ -131,7 +131,7 @@ function lineWith(file: string, marker: string): number {
   return at[0]!;
 }
 
-/** What the call of `name` on the line of `file` holding `marker` links: `path:qualified_name`, or null. */
+/** What the call of `name` on the line of `file` holding `marker` resolves to: `path:qualified_name`, or null. */
 async function linkAt(file: string, marker: string, name: string): Promise<Link> {
   const view = await openView(project, store);
   try {
@@ -155,7 +155,7 @@ test("the issue's repro: a receiver typed as no plain name does not borrow anoth
   expect(await linkAt("src/cart.ts", "function two(", "total")).toBeNull();
 });
 
-test("a variable's written type that is no plain name makes its type not known; a `new` with no type gives the class", async () => {
+test("a variable's written type that is no plain name makes its type unresolved; a `new` with no type gives the class", async () => {
   expect(await linkAt("src/books.ts", "// constructed", "post")).toBe("src/books.ts:Ledger.post");
   expect(await linkAt("src/books.ts", "// generic", "post")).toBeNull();
 });
@@ -165,7 +165,7 @@ test("a receiver's type is read in its own function, the innermost binding first
   expect(await linkAt("src/books.ts", "function second(", "post")).toBe("src/books.ts:Journal.post");
   expect(await linkAt("src/books.ts", "// inner", "post")).toBe("src/books.ts:Journal.post");
   expect(await linkAt("src/books.ts", "// outer", "post")).toBe("src/books.ts:Ledger.post");
-  expect(await linkAt("src/books.ts", "function fileLevel(", "post")).toBe("src/books.ts:Ledger.post");
+  expect(await linkAt("src/books.ts", "function topLevel(", "post")).toBe("src/books.ts:Ledger.post");
   expect(await linkAt("src/books.ts", "function paramOverFile(", "post")).toBe("src/books.ts:Journal.post");
 });
 
@@ -173,7 +173,7 @@ test("a parameter named like a class is that parameter, not the class", async ()
   expect(await linkAt("src/books.ts", "function shadowsClass(", "post")).toBeNull();
 });
 
-test("`this.x` is read in the class `this` is an instance of, and a field with no written type is not known", async () => {
+test("`this.x` is read in the class `this` is an instance of, and a field with no written type is unknown", async () => {
   expect(await linkAt("src/books.ts", "// desk", "post")).toBe("src/books.ts:Ledger.post");
   expect(await linkAt("src/books.ts", "// chair", "post")).toBe("src/books.ts:Journal.post");
   expect(await linkAt("src/books.ts", "// table", "post")).toBeNull();
@@ -190,7 +190,7 @@ test("a class written as the type with type arguments is that class; an interfac
   expect(await linkAt("src/wire.ts", "// context", "send")).toBeNull();
 });
 
-test("every link the fixture's calls make agrees with the compiler", async () => {
+test("every resolve the fixture's calls make agrees with the compiler", async () => {
   const lookup = compilerLookup(project, resolveCommit(project, "HEAD")!);
   const view = await openView(project, store);
   try {

@@ -1,7 +1,7 @@
-// Way B for Java (trustmybot/tmb#353): javac, run from the user's JDK by the small adapter tmb
-// carries, makes the links of the graph's calls ("Two ways to make links"). Each expectation is read
+// Type-based resolution for Java (trustmybot/tmb#353): javac, run from the user's JDK by the small adapter tmb
+// carries, makes the edges of the graph's calls ("Name-based and type-based resolution"). Each expectation is read
 // off the page and the Java Language Specification (Java SE 21), call by call: the declaration a call
-// names by Java's rules, not what the graph happens to return. Way B runs no code of the repo and
+// names by Java's rules, not what the graph happens to return. Type-based resolution runs no code of the repo and
 // downloads nothing; a call whose answer rests on an error, or that javac cannot answer, is not
 // known. The fixture is a small program of its own.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer, isToolNode } from "../../../../src/engine/graph/build.ts";
 import { layerRow, openGraphDb } from "../../../../src/engine/graph/database/db.ts";
-import { extractFile, SYMBOL_KINDS } from "../../../../src/engine/graph/extract.ts";
+import { extractFile, NODE_LABELS } from "../../../../src/engine/graph/extract.ts";
 import { answerCalls, type AdapterCall } from "../../../../src/engine/graph/languages/java/tool.ts";
 import type { ToolCall, ToolNode } from "../../../../src/engine/graph/languages/contract.ts";
 import { loadParsers } from "../../../../src/engine/graph/loader.ts";
@@ -78,7 +78,7 @@ const PALLET = lines(
   "}", //                                                            12
 );
 
-// A member class whose superclass is missing: what that superclass declares is not known.
+// A member class whose superclass is missing: what that superclass declares is unresolved.
 const DEPOT = lines(
   "package harbor.dock;", //                                         1
   "", //                                                             2
@@ -223,7 +223,7 @@ const dock = (file: string) => `${MAIN}/harbor/dock/${file}`;
 const crane = (file: string) => `${MAIN}/harbor/crane/${file}`;
 const top = (file: string) => `${MAIN}/harbor/${file}`;
 
-async function built(links: "language-tool" | "built-in" = "language-tool"): Promise<{ db: Database; note: string | null }> {
+async function built(links: "type-based" | "name-based" = "type-based"): Promise<{ db: Database; note: string | null }> {
   const sha = commit({
     [dock("Crate.java")]: CRATE,
     [dock("Pallet.java")]: PALLET,
@@ -242,16 +242,16 @@ async function built(links: "language-tool" | "built-in" = "language-tool"): Pro
     ["src/main/java11/module-info.java"]: lines("module harbor {", "  requires faraway.lib;", "}"),
   });
   const db = openGraphDb(project, null);
-  const stats = await buildLayer(db, project, sha, "b", { force: true, links });
-  return { db, note: stats.linksNote };
+  const stats = await buildLayer(db, project, sha, "b", { force: true, strategy: links });
+  return { db, note: stats.strategyNote };
 }
 
-const linked = (dst: string) => ({ dst, call_state: "linked" });
-const outside = { dst: null, call_state: "outside" };
-const notKnown = { dst: null, call_state: "not_known" };
+const linked = (dst: string) => ({ dst, call_state: "resolved" });
+const outside = { dst: null, call_state: "external" };
+const unresolved = { dst: null, call_state: "unresolved" };
 
-jdkDescribe("way B for Java", () => {
-  test("a call links to the method javac names: an overload by its arguments' types, an inherited method, a method in another file and package, an interface's method through a value", async () => {
+jdkDescribe("type-based resolution for Java", () => {
+  test("a call resolves to the method javac names: an overload by its arguments' types, an inherited method, a method in another file and package, an interface's method through a value", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
@@ -269,7 +269,7 @@ jdkDescribe("way B for Java", () => {
     }
   });
 
-  test("a construction, `this(…)` and `super(…)` link to the class; a record's construction to the record", async () => {
+  test("a construction, `this(…)` and `super(…)` resolve to the class; a record's construction to the record", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
@@ -277,14 +277,14 @@ jdkDescribe("way B for Java", () => {
       expect(call(rows, sail, "Crane")).toMatchObject(linked(`${crane("Crane.java")}:Crane@3`));
       expect(call(rows, sail, "Berth")).toMatchObject(linked(`${top("Captain.java")}:Captain.Berth@10`));
       expect(call(rows, `${dock("Crate.java")}:Crate.build`, "Crate")).toMatchObject(linked(`${dock("Crate.java")}:Crate@3`));
-      expect(rows.filter((r) => r.dst_name === "this").map((r) => [r.src, r.call_state, r.dst])).toEqual([[`${dock("Crate.java")}:Crate.Crate`, "linked", `${dock("Crate.java")}:Crate@3`]]);
+      expect(rows.filter((r) => r.dst_name === "this").map((r) => [r.src, r.call_state, r.dst])).toEqual([[`${dock("Crate.java")}:Crate.Crate`, "resolved", `${dock("Crate.java")}:Crate@3`]]);
       expect(call(rows, `${dock("Pallet.java")}:Pallet.Pallet`, "super")).toMatchObject(linked(`${dock("Crate.java")}:Crate@3`));
     } finally {
       db.close();
     }
   });
 
-  test("a call javac answers with a declaration outside the repo, the JDK's, is outside", async () => {
+  test("a call javac answers with a declaration outside the repo, the JDK's, is external", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
@@ -298,7 +298,7 @@ jdkDescribe("way B for Java", () => {
     }
   });
 
-  test("a creation of an anonymous class links to the class it extends or the one interface it implements (JLS 15.9.5)", async () => {
+  test("a creation of an anonymous class resolves to the class it extends or the one interface it implements (JLS 15.9.5)", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
@@ -309,77 +309,77 @@ jdkDescribe("way B for Java", () => {
     }
   });
 
-  test("a member the language declares and a class no file declares are not known", async () => {
+  test("a member the language declares and a class no file declares are unresolved", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
       const sail = `${top("Captain.java")}:Captain.sail`;
       // An enum's `values` and a record's accessor have no declaration in the file (JLS 8.9.3, 8.10.3).
-      expect(call(rows, sail, "values")).toMatchObject(notKnown);
-      expect(call(rows, sail, "depth")).toMatchObject(notKnown);
+      expect(call(rows, sail, "values")).toMatchObject(unresolved);
+      expect(call(rows, sail, "depth")).toMatchObject(unresolved);
       // faraway.Charts is in no file and not in the JDK, and nothing is downloaded.
-      expect(call(rows, sail, "read")).toMatchObject(notKnown);
+      expect(call(rows, sail, "read")).toMatchObject(unresolved);
     } finally {
       db.close();
     }
   });
 
-  test("a call whose answer rests on an error is not known: an error at the call, an argument of a missing type, a superclass that is missing, an import javac cannot find", async () => {
+  test("a call whose answer rests on an error is unresolved: an error at the call, an argument of a missing type, a superclass that is missing, an import javac cannot find", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
       // No `load` takes a boolean: javac reports an error at the call.
-      expect(call(rows, `${dock("Pallet.java")}:Pallet.tip`, "load")).toMatchObject(notKnown);
+      expect(call(rows, `${dock("Pallet.java")}:Pallet.tip`, "load")).toMatchObject(unresolved);
       // `Tarp` is no type javac finds, so which `load` the call chooses is not proven.
-      expect(call(rows, `${dock("Pallet.java")}:Pallet.wrap`, "load")).toMatchObject(notKnown);
+      expect(call(rows, `${dock("Pallet.java")}:Pallet.wrap`, "load")).toMatchObject(unresolved);
       // Bay's superclass is missing and may declare its own `sweep` (JLS 15.12.1).
-      expect(call(rows, `${dock("Depot.java")}:Depot.Bay.open`, "sweep")).toMatchObject(notKnown);
+      expect(call(rows, `${dock("Depot.java")}:Depot.Bay.open`, "sweep")).toMatchObject(unresolved);
       // `Rope` in Quay is faraway.Rope, which javac cannot find, not harbor.dock.Rope.
       const moor = `${dock("Quay.java")}:Quay.moor`;
-      expect(call(rows, moor, "Rope")).toMatchObject(notKnown);
-      expect(call(rows, moor, "coil")).toMatchObject(notKnown);
+      expect(call(rows, moor, "Rope")).toMatchObject(unresolved);
+      expect(call(rows, moor, "coil")).toMatchObject(unresolved);
       // faraway.Knots may declare a `build` too, an overload of the one Deck imports.
-      expect(call(rows, `${top("Deck.java")}:Deck.batten`, "build")).toMatchObject(notKnown);
+      expect(call(rows, `${top("Deck.java")}:Deck.batten`, "build")).toMatchObject(unresolved);
     } finally {
       db.close();
     }
   });
 
-  test("a class two files declare is not known, in either file and from a third", async () => {
+  test("a class two files declare is unresolved, in either file and from a third", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
       const batten = `${top("Deck.java")}:Deck.batten`;
-      expect(call(rows, batten, "Hatch")).toMatchObject(notKnown);
-      expect(call(rows, batten, "shut")).toMatchObject(notKnown);
-      expect(call(rows, `${dock("Hatch.java")}:Hatch.shut`, "latch")).toMatchObject(notKnown);
-      expect(call(rows, "src/main/java9/harbor/dock/Hatch.java:Hatch.shut", "latch")).toMatchObject(notKnown);
+      expect(call(rows, batten, "Hatch")).toMatchObject(unresolved);
+      expect(call(rows, batten, "shut")).toMatchObject(unresolved);
+      expect(call(rows, `${dock("Hatch.java")}:Hatch.shut`, "latch")).toMatchObject(unresolved);
+      expect(call(rows, "src/main/java9/harbor/dock/Hatch.java:Hatch.shut", "latch")).toMatchObject(unresolved);
     } finally {
       db.close();
     }
   });
 
-  test("way B runs no code of the repo and downloads nothing", async () => {
+  test("type-based resolution runs no code of the repo and downloads nothing", async () => {
     const { db, note } = await built();
     db.close();
     expect(note).toBeNull();
     expect(existsSync(marker())).toBe(false);
   });
 
-  test("the same files read by the built-in rules leave a call of an inherited method and a call in another file not known", async () => {
-    const { db } = await built("built-in");
+  test("the same files read by name-based resolution leave a call of an inherited method and a call in another file unresolved", async () => {
+    const { db } = await built("name-based");
     try {
       const rows = calls(db, "b");
       const stack = `${dock("Pallet.java")}:Pallet.stack`;
-      expect(rows.filter((r) => r.src === stack && r.dst_name === "load").map((r) => r.call_state)).toEqual(["not_known", "not_known"]);
-      expect(call(rows, `${top("Captain.java")}:Captain.sail`, "build")).toMatchObject(notKnown);
+      expect(rows.filter((r) => r.src === stack && r.dst_name === "load").map((r) => r.call_state)).toEqual(["unresolved", "unresolved"]);
+      expect(call(rows, `${top("Captain.java")}:Captain.sail`, "build")).toMatchObject(unresolved);
     } finally {
       db.close();
     }
   });
 });
 
-test("without `java` on PATH, way B for Java does not run: the built-in rules make the links, and the layer names what is missing", async () => {
+test("without `java` on PATH, type-based resolution for Java does not run: name-based resolution makes the edges, and the layer names what is missing", async () => {
   const empty = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-nopath-")));
   try {
     // A PATH that holds git alone: the graph reads the commit through it.
@@ -389,9 +389,9 @@ test("without `java` on PATH, way B for Java does not run: the built-in rules ma
     setEnv("PATH", empty);
     const db = openGraphDb(project, null);
     try {
-      const stats = await buildLayer(db, project, sha, "b", { force: true, links: "language-tool" });
-      expect(stats.linksNote).toContain("java: javac cannot run (a JDK is missing: no `java` on PATH), so the built-in rules");
-      expect(layerRow(db, "b")?.links_note).toBe(stats.linksNote);
+      const stats = await buildLayer(db, project, sha, "b", { force: true, strategy: "type-based" });
+      expect(stats.strategyNote).toContain("java: javac cannot run (a JDK is missing: no `java` on PATH), so name-based resolution");
+      expect(layerRow(db, "b")?.strategy_note).toBe(stats.strategyNote);
       expect(call(calls(db, "b"), `${dock("Hatch.java")}:Hatch.shut`, "latch")).toMatchObject(linked(`${dock("Hatch.java")}:Hatch.latch@6`));
     } finally {
       db.close();
@@ -405,7 +405,7 @@ test("without `java` on PATH, way B for Java does not run: the built-in rules ma
 // method on the method's line (a record component and its accessor, or a field and a method of one
 // name) would leave the declaration javac answers fitting two nodes. javac's answers are written
 // here as JLS 15.12 reads them, so this runs without a JDK.
-describe("way B's nodes leave out fields", () => {
+describe("type-based resolution's nodes leave out fields", () => {
   const FILE = `${MAIN}/edge/Edge.java`;
   const EDGE = lines(
     "package edge;", //                                                    1
@@ -419,9 +419,9 @@ describe("way B's nodes leave out fields", () => {
   test("the method a call names maps to the method's node, not the field's", async () => {
     const { symbols, edges } = extractFile(await loadParsers(["java"]), FILE, "java", EDGE);
     // The two fields are in the file's symbols, and none of them goes to the tool.
-    expect(symbols.filter((s) => s.kind === SYMBOL_KINDS.field).map((s) => s.qualified_name).sort()).toEqual(["Edge.P.x", "Edge.run"]);
+    expect(symbols.filter((s) => s.kind === NODE_LABELS.field).map((s) => s.qualified_name).sort()).toEqual(["Edge.P.x", "Edge.run"]);
     const kept = symbols.filter(isToolNode);
-    expect(kept.some((s) => s.kind === SYMBOL_KINDS.field)).toBe(false);
+    expect(kept.some((s) => s.kind === NODE_LABELS.field)).toBe(false);
     const nodes: ToolNode[] = kept.map((s) => ({ path: FILE, name: s.qualified_name.slice(s.qualified_name.lastIndexOf(".") + 1), start: s.start_line, end: s.end_line }));
     const calls: ToolCall[] = edges.filter((e) => e.call === 1 && e.pos !== undefined && (e.dst_name === "x" || e.dst_name === "run")).map((e) => ({ path: FILE, pos: e.pos!, name: e.dst_name }));
     expect(calls.map((c) => c.name).sort()).toEqual(["run", "x"]);

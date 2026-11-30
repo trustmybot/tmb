@@ -1,6 +1,6 @@
 // C++ in the code graph (trustmybot/tmb#355), read by its tree-sitter grammar: the nodes the page's
-// "Kinds of symbol" gives C++, the place and owner of each call ("The three states of a call", "Two
-// ways to make links"), and the links way A's built-in rules prove ("Links on proof"). Each
+// "Node labels" gives C++, the place and owner of each call ("The three states of a call site", "Name-based and type-based
+// resolution"), and the edges name-based resolution's built-in rules prove ("Edges on proof"). Each
 // expectation is read off the page and the C++ standard (ISO/IEC 14882:2020, by its stable names),
 // call by call, not off the graph's output. The fixtures are small programs of their own.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -172,7 +172,7 @@ function callAt(rows: CallRow[], file: string, pos: number): CallRow {
 async function built(files: Record<string, string> = FILES): Promise<Database> {
   const sha = commit(files);
   const db = openGraphDb(project, null);
-  await buildLayer(db, project, sha, "a", { force: true, links: "built-in" });
+  await buildLayer(db, project, sha, "a", { force: true, strategy: "name-based" });
   return db;
 }
 
@@ -184,7 +184,7 @@ describe("nodes", () => {
       const rows = symbols(db, "a").filter((r) => r.path === file && r.unnamed === 0);
       const got = rows.map(({ kind, qualified_name, start_line, end_line, parent }) => ({ kind, qualified_name, start_line, end_line, parent }));
       const want = [
-        // A namespace is a type-like container (CODE_GRAPH.md, "Kinds of symbol").
+        // A namespace is a type-like container (CODE_GRAPH.md, "Node labels").
         { kind: "type", qualified_name: "kitchen", start_line: 7, end_line: 61, parent: file },
         // A class head has one class name ([class.pre]): a macro written before it, as an export
         // macro, leaves the class its own name.
@@ -211,10 +211,10 @@ describe("nodes", () => {
         { kind: "function", qualified_name: "kitchen.Simmer", start_line: 55, end_line: 55, parent: "kitchen" },
         // An unnamed namespace adds no name ([namespace.unnamed]).
         { kind: "function", qualified_name: "kitchen.Secret", start_line: 58, end_line: 58, parent: "kitchen" },
-        // A member of a class the file does not define is held by the file (CODE_GRAPH.md, "Kinds of symbol", edge case 3).
+        // A member of a class the file does not define is held by the file (CODE_GRAPH.md, "Node labels", edge case 3).
         { kind: "method", qualified_name: "Pot.Fill", start_line: 63, end_line: 63, parent: file },
-        // A variable of the global namespace is file-level data.
-        { kind: "file_level_data", qualified_name: "counter", start_line: 65, end_line: 65, parent: file },
+        // A variable of the global namespace is a global variable.
+        { kind: "global_variable", qualified_name: "counter", start_line: 65, end_line: 65, parent: file },
         // A nested namespace definition names each namespace it opens ([namespace.def]).
         { kind: "type", qualified_name: "kitchen.tools", start_line: 67, end_line: 70, parent: file },
         { kind: "function", qualified_name: "kitchen.tools.Sharpen", start_line: 69, end_line: 69, parent: "kitchen.tools" },
@@ -291,8 +291,8 @@ describe("calls", () => {
   });
 });
 
-describe("way A", () => {
-  test("in a member function, a name the class declares as one member function links to that member's node ([class.member.lookup])", async () => {
+describe("name-based resolution", () => {
+  test("in a member function, a name the class declares as one member function resolves to that member's node ([class.member.lookup])", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
@@ -302,19 +302,19 @@ describe("way A", () => {
         return [r.call_state, r.dst, r.dst_line];
       };
       // A pure virtual function is the target of a call through its class.
-      expect(link("Level() +")).toEqual(["linked", `${file}:kitchen.Burner.Level`, 14]);
+      expect(link("Level() +")).toEqual(["resolved", `${file}:kitchen.Burner.Level`, 14]);
       // A member declared in the class and defined outside it: the definition.
-      expect(link("Step()", 0)).toEqual(["linked", `${file}:kitchen.Burner.Step`, 31]);
+      expect(link("Step()", 0)).toEqual(["resolved", `${file}:kitchen.Burner.Step`, 31]);
       // `this->m()` is the same lookup.
-      expect(link("Boost();")).toEqual(["linked", `${file}:kitchen.Burner.Boost`, 15]);
+      expect(link("Boost();")).toEqual(["resolved", `${file}:kitchen.Burner.Boost`, 15]);
       // In a member defined outside its class, the class's scope is searched too ([basic.lookup.unqual] p8).
-      expect(link("Level();")).toEqual(["linked", `${file}:kitchen.Burner.Level`, 14]);
+      expect(link("Level();")).toEqual(["resolved", `${file}:kitchen.Burner.Level`, 14]);
     } finally {
       db.close();
     }
   });
 
-  test("in a member function, the class's own name and a member class's name are the class: a construction links to it", async () => {
+  test("in a member function, the class's own name and a member class's name are the class: a construction resolves to it", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
@@ -323,14 +323,14 @@ describe("way A", () => {
         const r = callAt(rows, file, at(STOVE, needle));
         return [r.call_state, r.dst];
       };
-      expect(link("Flame()")).toEqual(["linked", `${file}:kitchen.Burner.Flame`]);
-      expect(link("Burner(2)")).toEqual(["linked", `${file}:kitchen.Burner`]);
+      expect(link("Flame()")).toEqual(["resolved", `${file}:kitchen.Burner.Flame`]);
+      expect(link("Burner(2)")).toEqual(["resolved", `${file}:kitchen.Burner`]);
     } finally {
       db.close();
     }
   });
 
-  test("outside a class, `f()` with no arguments links when the file declares `f` before it and defines one `f` in the same namespace ([basic.lookup.unqual], [basic.lookup.argdep])", async () => {
+  test("outside a class, `f()` with no arguments resolves when the file declares `f` before it and defines one `f` in the same namespace ([basic.lookup.unqual], [basic.lookup.argdep])", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
@@ -339,15 +339,15 @@ describe("way A", () => {
         const r = callAt(rows, file, at(STOVE, needle, nth));
         return [r.call_state, r.dst];
       };
-      expect(link("Warm();", 0)).toEqual(["linked", `${file}:kitchen.Warm`]);
+      expect(link("Warm();", 0)).toEqual(["resolved", `${file}:kitchen.Warm`]);
       // In a lambda of that function, the same lookup.
-      expect(link("Warm();", 1)).toEqual(["linked", `${file}:kitchen.Warm`]);
+      expect(link("Warm();", 1)).toEqual(["resolved", `${file}:kitchen.Warm`]);
     } finally {
       db.close();
     }
   });
 
-  test("what the rules cannot prove is not known, never guessed", async () => {
+  test("what the rules cannot prove is unresolved, never guessed", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
@@ -356,25 +356,25 @@ describe("way A", () => {
         const r = callAt(rows, file, at(STOVE, needle, nth));
         return [r.call_state, r.dst];
       };
-      const notKnown = ["not_known", null];
+      const unresolved = ["unresolved", null];
       // Overloads: the arguments' types choose ([over.match]).
-      expect(state("Twice(1)")).toEqual(notKnown);
+      expect(state("Twice(1)")).toEqual(unresolved);
       // A using-declaration brings a base's members in ([namespace.udecl]); a name the class does not declare is a base's, in another file.
-      expect(state("Reset()")).toEqual(notKnown);
-      expect(state("Wipe()")).toEqual(notKnown);
+      expect(state("Reset()")).toEqual(unresolved);
+      expect(state("Wipe()")).toEqual(unresolved);
       // A call through a value.
-      expect(state("front()")).toEqual(notKnown);
+      expect(state("front()")).toEqual(unresolved);
       // Declared only after the call, so lookup there finds another declaration.
-      expect(state("Later()")).toEqual(notKnown);
+      expect(state("Later()")).toEqual(unresolved);
       // With arguments, argument-dependent lookup searches other namespaces too ([basic.lookup.argdep]).
-      expect(state("Simmer(2)")).toEqual(notKnown);
+      expect(state("Simmer(2)")).toEqual(unresolved);
       // A local variable, a qualified name and a library's function.
-      expect(state("stir(1)")).toEqual(notKnown);
-      expect(state("Cook();", 1)).toEqual(notKnown);
-      expect(state("Sharpen();")).toEqual(notKnown);
-      expect(state("sort(")).toEqual(notKnown);
+      expect(state("stir(1)")).toEqual(unresolved);
+      expect(state("Cook();", 1)).toEqual(unresolved);
+      expect(state("Sharpen();")).toEqual(unresolved);
+      expect(state("sort(")).toEqual(unresolved);
       // In a member of a class the file does not define, the class's members are not in the file.
-      expect(state("Cook();", 0)).toEqual(notKnown);
+      expect(state("Cook();", 0)).toEqual(unresolved);
     } finally {
       db.close();
     }
@@ -495,7 +495,7 @@ describe("a new pointer", () => {
   });
 });
 
-// A lambda bound to a file-level name is the function of that name, as in every language: the
+// A lambda bound to a global variable is the function of that name, as in every language: the
 // variable `Steep` holds the closure and nothing else, so its lines are the function's. A lambda
 // elsewhere stays an unnamed function.
 const KETTLE = lines(
@@ -510,8 +510,8 @@ const KETTLE = lines(
   "}", //                                                      9
 );
 
-describe("a lambda bound to a file-level name", () => {
-  test("`auto f = [] {…}` at file level is the function `f`, its calls are `f`'s; a lambda in a function stays unnamed", async () => {
+describe("a lambda bound to a global variable", () => {
+  test("`auto f = [] {…}` at the top level is the function `f`, its calls are `f`'s; a lambda in a function stays unnamed", async () => {
     const db = await built({ "tea/kettle.cc": KETTLE });
     try {
       const rows = symbols(db, "a").filter((r) => r.path === "tea/kettle.cc");
@@ -533,7 +533,7 @@ describe("a lambda bound to a file-level name", () => {
 });
 
 // The function is the whole declaration, so it starts at the declaration's first word, not at the
-// lambda's `[` (CODE_GRAPH.md, "Kinds of symbol: cases", trustmybot/tmb#321).
+// lambda's `[` (CODE_GRAPH.md, "Node labels: cases", trustmybot/tmb#321).
 const SPOON = lines(
   "int Stir(int n) { return n; }", //                          1
   "static auto Whisk =", //                                    2
@@ -544,7 +544,7 @@ const SPOON = lines(
   "    };", //                                                 7
 );
 
-describe("a lambda bound to a file-level name on another line", () => {
+describe("a lambda bound to a global variable on another line", () => {
   test("the function `f` of `auto f =` with its lambda on the next line starts at the declaration", async () => {
     const db = await built({ "tea/spoon.cc": SPOON });
     try {
@@ -562,7 +562,7 @@ describe("a lambda bound to a file-level name on another line", () => {
 
 // A conditional directive is processed before the code is parsed ([cpp.pre], [cpp.cond]): the
 // compiler reads one group of each conditional, and the directive may stand between any two tokens,
-// here inside a constructor's member initializer list. Way A reads the constructor with the
+// here inside a constructor's member initializer list. Name-based resolution reads the constructor with the
 // conditional's first group, and the members after it are read as they are.
 const LADDER = lines(
   "namespace orchard {", //                             1
@@ -591,7 +591,7 @@ const LADDER = lines(
 );
 
 describe("a conditional inside a construct", () => {
-  test("a member initializer list a conditional cuts is read with the conditional's first group ([cpp.cond]); the members after it are nodes of the class, and their calls link", async () => {
+  test("a member initializer list a conditional cuts is read with the conditional's first group ([cpp.cond]); the members after it are nodes of the class, and their calls resolve", async () => {
     const db = await built({ "orchard/ladder.cc": LADDER });
     try {
       const file = "orchard/ladder.cc";
@@ -608,7 +608,7 @@ describe("a conditional inside a construct", () => {
       );
       expect(rows).toHaveLength(6);
       const r = callAt(calls(db, "a"), file, at(LADDER, "Climb(height_)"));
-      expect([r.src, r.call_state, r.dst]).toEqual([`${file}:orchard.Ladder.Height`, "linked", `${file}:orchard.Ladder.Climb`]);
+      expect([r.src, r.call_state, r.dst]).toEqual([`${file}:orchard.Ladder.Height`, "resolved", `${file}:orchard.Ladder.Climb`]);
     } finally {
       db.close();
     }

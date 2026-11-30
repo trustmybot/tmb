@@ -4,24 +4,24 @@
 import type { Node, Parser, Tree } from 'web-tree-sitter';
 
 /**
- * The kinds of symbol, one set for every language (CODE_GRAPH.md, "Kinds of symbol"): each language
+ * The node labels, one set for every language (CODE_GRAPH.md, "Node labels"): each language
  * module maps its own syntax to them, so no kind is one language's word. A constructor and an
  * accessor are methods; an unnamed function is a function or a method marked `unnamed`. A data
- * source is the engine's own, made from the links that reach one.
+ * source is the engine's own, made from the edges that reach one.
  */
-export const SYMBOL_KINDS = {
+export const NODE_LABELS = {
   file: 'file',
   type: 'type',
   function: 'function',
   method: 'method',
   field: 'field',
-  fileData: 'file_level_data',
+  globalVariable: 'global_variable',
   dataSource: 'data_source',
 } as const;
 
-export type SymbolKind = (typeof SYMBOL_KINDS)[keyof typeof SYMBOL_KINDS];
+export type NodeLabel = (typeof NODE_LABELS)[keyof typeof NODE_LABELS];
 
-export type EdgeKind =
+export type EdgeType =
   | 'calls'
   | 'imports'
   | 'instantiates'
@@ -46,7 +46,7 @@ export type Parsers = ReadonlyMap<string, Parser>;
 export type LoadParsers = (names: Iterable<string>) => Promise<Parsers>;
 
 export interface ExtractedSymbol {
-  kind: SymbolKind;
+  kind: NodeLabel;
   qualified_name: string;
   signature: string;
   doc: string;
@@ -77,8 +77,8 @@ export interface ExtractedSymbol {
   lang?: SourceLanguage;
   // 1 on a type its language's own definition calls a class: a type whose objects are made from it
   // (a TypeScript or Python class; a Java class, enum class or record class; a C++ class, struct or
-  // union). The built-in rules link a construction of its name to it, read its name written as a
-  // receiver's type as proof, and look a method up through its parents ("Links on proof"). Absent
+  // union). Name-based resolution resolves a construction of its name to it, read its name written as a
+  // receiver's type as proof, and look a method up through its parents ("Edges on proof"). Absent
   // on any other type, such as an interface, a trait or a C struct, and on every other kind.
   makesObjects?: 1;
   // A class's bases by the names its file gives them (`extends B`, `class C(B)`), which the
@@ -109,7 +109,7 @@ export interface FunctionParams {
 // types it (`C` for `obj: C` in obj.fn()), else its text (`obj`).
 export interface ExtractedEdge {
   src: number;
-  kind: EdgeKind;
+  kind: EdgeType;
   dst_name: string;
   line: number;
   hint: string | null;
@@ -124,26 +124,26 @@ export interface ExtractedEdge {
   // grammar writes one, whatever its callee (trustmybot/tmb#252). Absent on every other reference,
   // such as a function passed as a value or a class a class extends.
   call?: 1;
-  // On a link to a data source (CODE_GRAPH.md, "Data sources"): the data source's kind, such as a
+  // On an edge to a data source (CODE_GRAPH.md, "Data sources"): the data source's kind, such as a
   // table. Its name is dst_name, '' when the code does not state one. A data source is no symbol
-  // of a file: the layer holds one node of each kind and name, and links to it.
+  // of a file: the layer holds one node of each kind and name, and edges go to it.
   data?: string;
-  // Where the name it links is written: on a call, its position (CallAt), which tells two calls of
-  // one name on one line apart (CODE_GRAPH.md, "Two ways to make links"); on a use that is no
+  // Where the name it resolves is written: on a call, its position (CallAt), which tells two calls of
+  // one name on one line apart (CODE_GRAPH.md, "Name-based and type-based resolution"); on a use that is no
   // call, such as a function passed as a value or a parent class, where that name is written, the
   // same in every parser, so the compiler's answer for that name can be matched to it.
   pos?: number;
   // On a call: where the language's lookup ends for its name, or for the name of the object it is
-  // called on, when that is no definition of the repo it could link.
-  outside?: Outside;
+  // called on, when that is no definition of the repo it could resolve to.
+  external?: ExternalLookup;
   // On a call: the one symbol of the same file the language's own lookup proves it goes to, as an
-  // index into Extraction.symbols. That symbol is its link, with no lookup by name; absent when the
+  // index into Extraction.symbols. That symbol is its target, with no lookup by name; absent when the
   // language's rules prove none.
   target?: number;
   // 1 on a name written as a call inside a macro's input, which the parser cannot see as code
   // (CODE_GRAPH.md, "Inside a macro, the tool says what is a call"). The language's tool says
   // whether it is a call, and one it does not answer as a call is dropped; with no tool to ask, it
-  // is a call that is not known, and no link is made from it.
+  // is a call that is unresolved, and no edge is made from it.
   inMacro?: 1;
 }
 
@@ -152,13 +152,13 @@ export interface ExtractedEdge {
 //   file binds it; on `x.f()`, the built-in `x` declares a callable `f`;
 // - import: the name, or the object it is called on, is an import of `module`, as the file writes
 //   it, and not one relative to the file. The resolver decides whether that module is a package
-//   outside the repo: by the repo's import settings, or, when `searched` is given, by the paths at
+//   outside the repo, so external: by the repo's import settings, or, when `searched` is given, by the paths at
 //   which the language finds the module in any folder it searches (`a/b.py`; a folder ends in
-//   `/`): outside only when no file of the repo is at one of them.
-export type Outside = { kind: 'builtin'; name: string } | { kind: 'import'; module: string; searched?: readonly string[] };
+//   `/`): external only when no file of the repo is at one of them.
+export type ExternalLookup = { kind: 'builtin'; name: string } | { kind: 'import'; module: string; searched?: readonly string[] };
 
 /** What a call edge adds to a reference. */
-export type CallMark = { outside?: Outside; target?: number };
+export type CallMark = { external?: ExternalLookup; target?: number };
 
 // A call edge's mark and its position: the offset in the file's text, in UTF-16 code units as the
 // parser reports it, where the name it calls is written, else, when it calls no name, where the
@@ -171,7 +171,7 @@ export type CallAt = CallMark & { pos: number; inMacro?: 1 };
 // - function: a function or class declared in a function or block around it,
 //   and `hint` is the line its symbol starts on, the one target it may have;
 // - value: anything else there, such as a parameter, a variable or a class's
-//   field; it is no function of the repo, so it is never linked;
+//   field; it is no function of the repo, so it is never resolved;
 // - import: an import made inside the function around it, or a TypeScript
 //   `import { A as B }` alias (trustmybot/tmb#242), and `hint` is that
 //   import's module. On an 'imports' edge, the import is one made inside a
@@ -199,7 +199,7 @@ export interface Extraction {
   edges: ExtractedEdge[];
   // Absent when the file re-exports nothing.
   exports?: ExtractedExport[];
-  // Statements the language's parser could not read, each of which gave no link (CODE_GRAPH.md,
+  // Statements the language's parser could not read, each of which gave no edge (CODE_GRAPH.md,
   // "Data sources"); absent when there are none.
   statementsNotRead?: number;
 }
@@ -223,13 +223,13 @@ export class Collector {
     return this.symbols.length - 1;
   }
 
-  // A link to a data source of this kind and name ('' when the code does not state it).
-  dataLink(src: number, kind: EdgeKind, data: string, name: string, line: number): void {
+  // An edge to a data source of this kind and name ('' when the code does not state it).
+  dataLink(src: number, kind: EdgeType, data: string, name: string, line: number): void {
     this.edges.push({ src, kind, dst_name: name, line, hint: null, data });
   }
 
   // `at` is where a use that is no call writes its name; a call's place is in `call`.
-  edge(src: number, kind: EdgeKind, dstName: string, line: number, hint: string | null = null, bound?: Bound, local?: string, call?: CallAt, at?: number): void {
+  edge(src: number, kind: EdgeType, dstName: string, line: number, hint: string | null = null, bound?: Bound, local?: string, call?: CallAt, at?: number): void {
     this.edges.push({
       src,
       kind,
@@ -242,7 +242,7 @@ export class Collector {
         ? {
             call: 1 as const,
             pos: call.pos,
-            ...(call.outside ? { outside: call.outside } : {}),
+            ...(call.external ? { external: call.external } : {}),
             ...(call.target !== undefined ? { target: call.target } : {}),
             ...(call.inMacro ? { inMacro: call.inMacro } : {}),
           }
@@ -295,13 +295,13 @@ export interface LanguageModule {
   // from, which keeps every line and column of the file's own text.
   parse?(parser: Parser, src: string): { tree: Tree; src: string } | null;
   extract(file: SourceFile, out: Collector): void;
-  // The language's own tool, which makes the links of its calls when a repo asks for it (way B,
-  // trustmybot/tmb#311); absent for a language with no tool, whose links are always the built-in
-  // rules'. Languages that share one tool name the same object, so one program reads them all.
+  // The language's own tool, which makes the edges of its calls when a repo asks for it (type-based resolution,
+  // trustmybot/tmb#311); absent for a language with no tool, whose edges are always made by
+  // name-based resolution. Languages that share one tool name the same object, so one program reads them all.
   tool?: LanguageTool;
 }
 
-// A node of the graph a tool may link a call to: its file, its own name and its lines. Its index
+// A node of the graph a tool may resolve a call to: its file, its own name and its lines. Its index
 // in ToolInput.nodes is how an answer names it.
 export interface ToolNode {
   path: string;
@@ -333,11 +333,11 @@ export interface ToolInput {
   calls: readonly ToolCall[];
 }
 
-// The tool's answer for one call (CODE_GRAPH.md, "Two ways to make links"): linked to each node, by
+// The tool's answer for one call (CODE_GRAPH.md, "Name-based and type-based resolution"): resolved to each node, by
 // its index in ToolInput.nodes, of the declarations the language proves the call can go to, one or
-// more (trustmybot/tmb#344); else outside the repo, or not known. For a name in a macro's input
+// more (trustmybot/tmb#344); else external, or unresolved. For a name in a macro's input
 // (ToolCall.inMacro), `{ call: false }` says the tool does not answer it as a call: it is dropped.
-export type ToolAnswer = { nodes: readonly [number, ...number[]] } | { state: 'outside' | 'not_known' } | { call: false };
+export type ToolAnswer = { nodes: readonly [number, ...number[]] } | { state: 'external' | 'unresolved' } | { call: false };
 
 // A language's own tool, opened for one repo with the copy the find order found (CODE_GRAPH.md,
 // "Where a language's tool comes from"); one that cannot run in the repo says why. Opening may wait
@@ -351,7 +351,7 @@ export interface LanguageTool {
   // or the language's stubs; absent when it reads none.
   reads?(path: string): boolean;
   open(repoDir: string, found: FoundCopy, loadParsers: LoadParsers): OpenedTool | Promise<OpenedTool>;
-  // What its answers rest on beyond the commit and the copy (CODE_GRAPH.md: "A way B graph is stale
+  // What its answers rest on beyond the commit and the copy (CODE_GRAPH.md: "A type-based graph is stale
   // when the tool or the installed packages change", trustmybot/tmb#325), made again at each read
   // of a layer it built: a change makes the layer stale. `places` are where it read the repo's
   // installed packages, as its answer gave them (OpenedTool), [] when it did not run. It reads only

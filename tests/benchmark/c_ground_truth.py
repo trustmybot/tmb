@@ -1,7 +1,7 @@
-"""The benchmark's reference for C and C++ (trustmybot/tmb#355): the compiler's own answer, through
+"""The benchmark's ground truth for C and C++ (trustmybot/tmb#355): the compiler's own answer, through
 libclang, clang's C API, for every translation unit of the repo's compile database.
 
-Usage: python3 -I c_reference.py <libclang library> <folder of the `clang` Python package, or "installed"> <repo root> <compile_commands.json>
+Usage: python3 -I c_ground_truth.py <libclang library> <folder of the `clang` Python package, or "installed"> <repo root> <compile_commands.json>
 
 It parses each file the database compiles, with the database's command for it, and writes one JSON
 document:
@@ -11,13 +11,13 @@ document:
    "functions": {path: ["start-end", …]},           each function in a file of the repo
    "calls": [{"file", "line", "col", "name", "owner", "construction", "targets": [{"file", "start", "end"}]}]}
 
-A function, by CODE_GRAPH.md's "Kinds of symbol" and C11 6.9.1, C++ [dcl.fct.def.general] and
+A function, by CODE_GRAPH.md's "Node labels" and C11 6.9.1, C++ [dcl.fct.def.general] and
 [expr.prim.lambda]: a function, a method, a constructor, a destructor, a conversion and a function
 template that is defined, a deleted or defaulted one included ([dcl.fct.def.delete],
 [dcl.fct.def.default]); a pure virtual method, which is a node though it has no body; and a lambda.
 Its lines are its extent, from its first token, a template's `template` included, to its last.
 
-A call (CODE_GRAPH.md, "The three states of a call") is a call expression whose callee's name is
+A call (CODE_GRAPH.md, "The three states of a call site") is a call expression whose callee's name is
 written where the compiler puts it, and a `new T(…)`, at the name of T. An implicit construction,
 conversion or operator is no call written in the file, nor is a cast, nor a call with neither a
 name nor a declaration, as `(*f)(x)` or one a macro's body makes. `line` and `col` are where the
@@ -28,10 +28,10 @@ every function.
 A call's targets are the nodes of the repo the compiler binds it to: every definition of the
 declaration it names, across units, by clang's USR, which carries the file for an entity with
 internal linkage; a pure virtual method's own declaration; and, for a construction, the class's
-definition too, as the page's example links `new Cart` to `Cart`, and the class alone when the
+definition too, as the page's example resolves `new Cart` to `Cart`, and the class alone when the
 compiler names no constructor, as a placement `new (p) T(…)` in a template does. A call through a
 file-level variable, as `fp(x)` with `static int (*fp)(int);`, has that variable as its target, its
-definition across units by USR, else its own declaration when that is not `extern`: a call links to a
+definition across units by USR, else its own declaration when that is not `extern`: a call resolves to a
 file-level name whatever it holds. A call with no target in the repo reaches outside it, or a
 function the repo declares and never defines.
 """
@@ -196,7 +196,7 @@ def main():
 
         # `bound` is the line a file-level variable's declaration starts on, while the walk is in
         # its value: a lambda that is that value is paired with the declaration, the graph's
-        # function of that name, and starts where it starts (CODE_GRAPH.md, "Kinds of symbol: cases").
+        # function of that name, and starts where it starts (CODE_GRAPH.md, "Node labels: cases").
         def visit(cursor, owner, bound=None):
             for c in cursor.get_children():
                 f = c.location.file

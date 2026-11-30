@@ -1,4 +1,4 @@
-// What the built-in rules count as a call ("What a call is", CODE_GRAPH.md). An import type in a
+// What name-based resolution count as a call ("What a call is", CODE_GRAPH.md). An import type in a
 // type position names a module's types and runs nothing (trustmybot/tmb#334); a dynamic import in
 // an expression runs. `use<import("m").T>(a)`, which tree-sitter misreads as comparisons, is a call
 // of `use` (trustmybot/tmb#429). A name in parentheses is that name, so `(f)()` calls `f`
@@ -59,7 +59,7 @@ function callsOf(lang: "typescript" | "tsx", from: string): ExtractedEdge[] {
 
 const names = (lang: "typescript" | "tsx", from: string) => callsOf(lang, from).map((e) => e.dst_name);
 
-describe("what the built-in rules count as a call", () => {
+describe("what name-based resolution count as a call", () => {
   for (const lang of ["typescript", "tsx"] as const) {
     test(`${lang}: an import type in a variable's, a parameter's, a return or an as type is no call`, () => {
       expect(names(lang, "typed")).toEqual([]);

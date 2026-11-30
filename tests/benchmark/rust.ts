@@ -1,20 +1,20 @@
-// The benchmark's measure of a Rust repo (trustmybot/tmb#354): each way's graph against Rust's own
-// tools. rust-analyzer's parser (`rust-analyzer parse`) is the reference for the functions and the
-// calls; rust-analyzer itself, run as way B runs it (languages/rust/tool.ts), is the reference for
-// the links. Way B's links are made by that same tool, so its links right is no proof of way B.
+// The benchmark's measure of a Rust repo (trustmybot/tmb#354): each strategy's graph against Rust's own
+// tools. rust-analyzer's parser (`rust-analyzer parse`) is the ground truth for the functions and the
+// calls; rust-analyzer itself, run as type-based resolution runs it (languages/rust/tool.ts), is the ground truth for
+// the edges. Type-based resolution's edges are made by that same tool, so its edge precision is no proof of type-based resolution.
 //
-// What the reference counts, by its syntax tree:
+// What the ground truth counts, by its syntax tree:
 // - a function: each FN node, but one in an `extern` block, whose code is elsewhere; and each
 //   CLOSURE_EXPR. A FN starts at its first doc comment or attribute (DOC_COMMENT, ATTR), else at
 //   its first token that is no comment;
 // - a call: each CALL_EXPR and METHOD_CALL_EXPR, in the innermost function around it, else in the
 //   file. A macro's input is a token tree to both parsers, so its calls are asked of rust-analyzer,
-//   as way B asks it (CODE_GRAPH.md, "Inside a macro, the tool says what is a call"): each IDENT
+//   as type-based resolution asks it (CODE_GRAPH.md, "Inside a macro, the tool says what is a call"): each IDENT
 //   in a MACRO_CALL's TOKEN_TREE, nested ones included, that a TOKEN_TREE opening with L_PAREN
 //   follows, is a call when the symbol rust-analyzer gives at it is a function or a method; it is
 //   in the innermost function around the macro, else in the file;
 // - a call's name: a method call's own name; else, when the callee is a path, its last segment.
-//   A callee that is no path names nothing, and its call is no link of the reference.
+//   A callee that is no path names nothing, and its call is no edge of the ground truth.
 import type { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
@@ -24,26 +24,26 @@ import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { loadParsers } from "../../src/engine/graph/loader.ts";
 import { type Answer, identifierName, MANIFESTS, readAnswers, runRustAnalyzer } from "../../src/engine/graph/languages/rust/tool.ts";
 import { graphCallCounts, graphFunctionLines, languageTexts, parsedFiles, withGraph } from "./graph.ts";
-import { callsAccountedFor, functionsFound, type GraphCall, linksFoundByReference, linksFoundByState, type ReferenceCall, type Way, type WayScores } from "./score.ts";
+import { classifiedCallSites, functionRecall, type GraphCall, edgeRecall, resolvedCallSites, type GroundTruthCall, type Strategy, type StrategyScores } from "./score.ts";
 import type { Measured } from "./typescript.ts";
 
 const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["rust"]);
 
 /**
- * The version of the Rust reference, raised when the reference changes what it counts.
- * 2: links are judged against rust-analyzer.
+ * The version of the Rust ground truth, raised when the ground truth changes what it counts.
+ * 2: edges are judged against rust-analyzer.
  * 3: the names written as calls in a macro's input that rust-analyzer answers as calls are calls.
  */
-export const REFERENCE_VERSION = 3;
+export const GROUND_TRUTH_VERSION = 3;
 
-/** How each way builds the graph, as the program builds it. */
-const BUILD: Record<Way, BuildOptions> = {
-  A: { links: "built-in" },
-  B: { links: "language-tool" },
+/** How each resolution builds the graph, as the program builds it. */
+const BUILD: Record<Strategy, BuildOptions> = {
+  nameBased: { strategy: "name-based" },
+  typeBased: { strategy: "type-based" },
 };
 
-/** Way B's links are made by the very tool that judges them. */
-export const SAME_TOOL = "same tool as the reference";
+/** Type-based resolution's edges are made by the very tool that judges them. */
+export const SAME_TOOL = "same tool as the ground truth";
 
 const FUNCTION_NODES: ReadonlySet<string> = new Set(["FN", "CLOSURE_EXPR"]);
 const CALL_NODES: ReadonlySet<string> = new Set(["CALL_EXPR", "METHOD_CALL_EXPR"]);
@@ -63,14 +63,14 @@ const L_PAREN = "L_PAREN";
 /** How a call names what it calls: a bare name, a path of segments, or a method's name. */
 export type CallShape = "name" | "path" | "method";
 
-/** A call the reference names: where its name is written (a UTF-16 offset, as the graph's), its line, its name and its shape. */
+/** A call the ground truth names: where its name is written (a UTF-16 offset, as the graph's), its line, its name and its shape. */
 export type NamedCall = { pos: number; line: number; name: string; shape: CallShape };
 
 /** A name written as a call in a macro's input: where, its line, its name, and the function it is in ("" for the file). */
 export type MacroName = { pos: number; line: number; name: string; owner: string };
 
 type FileAnswer = { functions: string[]; calls: Record<string, number>; named: NamedCall[]; inMacro: MacroName[] } | { error: string };
-export type RustReference = { version: string; files: Record<string, FileAnswer> };
+export type RustGroundTruth = { version: string; files: Record<string, FileAnswer> };
 
 /** One line of `rust-analyzer parse`'s tree: `  KIND@start..end` with byte offsets, two spaces a level. */
 type TreeLine = { depth: number; kind: string; start: number; end: number };
@@ -186,7 +186,7 @@ export function rustAnalyzerVersion(tool = "rust-analyzer"): string | null {
 }
 
 /** rust-analyzer's parser's functions and calls for the given files, run with the `rust-analyzer` on PATH. */
-export function rustReference(texts: ReadonlyMap<string, string>, tool = "rust-analyzer"): RustReference {
+export function rustGroundTruth(texts: ReadonlyMap<string, string>, tool = "rust-analyzer"): RustGroundTruth {
   const version = rustAnalyzerVersion(tool);
   if (version === null) throw new Error(`${tool} is not on PATH`);
   const files: Record<string, FileAnswer> = {};
@@ -200,11 +200,11 @@ export function rustReference(texts: ReadonlyMap<string, string>, tool = "rust-a
 }
 
 /**
- * The reference's functions by file and its calls by function, `file:start-end`, or for the file,
+ * The ground truth's functions by file and its calls by function, `file:start-end`, or for the file,
  * `file:`; and the files it cannot parse. With rust-analyzer's answers, the names written as calls
  * in a macro's input that it answers as calls are calls too.
  */
-export function referenceCounts(ref: RustReference, answers?: Answers): { functions: Map<string, string[]>; calls: Map<string, number>; errors: string[] } {
+export function groundTruthCounts(ref: RustGroundTruth, answers?: Answers): { functions: Map<string, string[]>; calls: Map<string, number>; errors: string[] } {
   const functions = new Map<string, string[]>();
   const calls = new Map<string, number>();
   const errors: string[] = [];
@@ -246,16 +246,16 @@ type Answers = { at(file: string, pos: number, length: number): Answer; asCall(f
 /** The names a call may be recorded by: as written, and as the name it is. */
 const namesOf = (name: string): string[] => [...new Set([name, identifierName(name)])];
 
-/** rust-analyzer's calls that name a definition in the repo: the reference's links. */
-function referenceCalls(ref: RustReference, files: ReadonlySet<string>, answers: Answers): { calls: ReferenceCall[]; states: { repo: number; outside: number; notKnown: number } } {
-  const calls: ReferenceCall[] = [];
-  const states = { repo: 0, outside: 0, notKnown: 0 };
+/** rust-analyzer's calls that name a definition in the repo: the ground truth's edges. */
+function groundTruthCalls(ref: RustGroundTruth, files: ReadonlySet<string>, answers: Answers): { calls: GroundTruthCall[]; states: { repo: number; external: number; unresolved: number } } {
+  const calls: GroundTruthCall[] = [];
+  const states = { repo: 0, external: 0, unresolved: 0 };
   for (const [file, answer] of Object.entries(ref.files)) {
     if (!files.has(file) || "error" in answer) continue;
     for (const c of answer.named) {
       const a = answers.at(file, c.pos, c.name.length);
       if (!("repo" in a)) {
-        states["outside" in a ? "outside" : "notKnown"]++;
+        states["external" in a ? "external" : "unresolved"]++;
         continue;
       }
       states.repo++;
@@ -265,7 +265,7 @@ function referenceCalls(ref: RustReference, files: ReadonlySet<string>, answers:
       const a = answers.asCall(file, m.pos, m.name.length);
       if (a === null) continue;
       if (!("repo" in a)) {
-        states["outside" in a ? "outside" : "notKnown"]++;
+        states["external" in a ? "external" : "unresolved"]++;
         continue;
       }
       states.repo++;
@@ -275,13 +275,13 @@ function referenceCalls(ref: RustReference, files: ReadonlySet<string>, answers:
   return { calls, states };
 }
 
-/** The graph's linked calls in the given files. */
+/** The graph's resolved calls in the given files. */
 function graphCalls(db: Database, files: ReadonlySet<string>): (GraphCall & { dstName: string })[] {
   const rows = db
     .query(
       `SELECT s.path AS file, e.line AS line, e.pos AS pos, e.dst_name AS name, d.path AS dst, d.qualified_name AS dstName, d.start_line AS start, d.end_line AS end
          FROM edges e JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id
-        WHERE e.layer = ? AND e.call_state = 'linked'`,
+        WHERE e.layer = ? AND e.call_state = 'resolved'`,
     )
     .all(BASE_LAYER) as (GraphCall & { dstName: string })[];
   return rows.filter((r) => files.has(r.file));
@@ -302,18 +302,18 @@ function namedNodes(db: Database): Map<string, Place[]> {
 const ownName = (qualified: string): string => identifierName(qualified.slice(qualified.lastIndexOf(".") + 1));
 
 /**
- * Links right: every link of the graph, judged against rust-analyzer's answer for the name at the
- * link's position. Right when rust-analyzer names a definition in the repo and the linked node is
- * the one that fits it by place (CODE_GRAPH.md, "Two ways to make links"): of its name, in its file,
+ * Edge precision: every edge of the graph, judged against rust-analyzer's answer for the name at the
+ * edge's position. Right when rust-analyzer names a definition in the repo and the target node is
+ * the one that fits it by place (CODE_GRAPH.md, "Name-based and type-based resolution"): of its name, in its file,
  * its lines holding the definition, and, when two hold it, the one that starts on its line. Wrong
- * when rust-analyzer names another definition, or one outside the repo. A link rust-analyzer gives
- * no answer for, as way B reads it, is counted and not judged.
+ * when rust-analyzer names another definition, or one outside the repo. An edge rust-analyzer gives
+ * no answer for, as type-based resolution reads it, is counted and not judged.
  */
-function linksRight(answers: Answers, graph: readonly (GraphCall & { dstName: string })[], nodes: ReadonlyMap<string, Place[]>): { right: number; wrong: string[]; notJudged: number } {
+function edgePrecision(answers: Answers, graph: readonly (GraphCall & { dstName: string })[], nodes: ReadonlyMap<string, Place[]>): { right: number; wrong: string[]; notJudged: number } {
   const result = { right: 0, wrong: [] as string[], notJudged: 0 };
   for (const g of graph) {
     const a = answers.at(g.file, g.pos, g.name.length);
-    if ("notKnown" in a) {
+    if ("unresolved" in a) {
       result.notJudged++;
       continue;
     }
@@ -330,7 +330,7 @@ function linksRight(answers: Answers, graph: readonly (GraphCall & { dstName: st
 /** How many missed calls of each cause the output shows. */
 const EXAMPLES_PER_CAUSE = 3;
 
-function examples(missed: readonly ReferenceCall[]): string[] {
+function examples(missed: readonly GroundTruthCall[]): string[] {
   const shown = new Map<string, string[]>();
   for (const m of missed) {
     const here = shown.get(m.cause) ?? [];
@@ -340,49 +340,49 @@ function examples(missed: readonly ReferenceCall[]): string[] {
   return [...shown].map(([cause, list]) => `missed, ${cause}: ${list.join(", ")}`);
 }
 
-/** Measures one way on the repo at `sha`. */
-export async function measureRust(repoDir: string, sha: string, way: Way): Promise<Measured & { reference: string }> {
+/** Measures one strategy on the repo at `sha`. */
+export async function measureRust(repoDir: string, sha: string, strategy: Strategy): Promise<Measured & { groundTruth: string }> {
   const parser = (await loadParsers(["rust"])).get("rust");
   if (parser === undefined) throw new Error("the Rust grammar did not load");
-  return withGraph(repoDir, sha, BUILD[way], (db, graphMs) => {
+  return withGraph(repoDir, sha, BUILD[strategy], (db, graphMs) => {
     const t = performance.now();
     const texts = languageTexts(repoDir, sha, LANGUAGES);
-    const ref = rustReference(texts);
-    // rust-analyzer as way B runs it: the commit's files, with Cargo's manifests read from it.
+    const ref = rustGroundTruth(texts);
+    // rust-analyzer as type-based resolution runs it: the commit's files, with Cargo's manifests read from it.
     const isManifest = (file: string) => (MANIFESTS as readonly string[]).includes(path.posix.basename(file));
     const ra = runRustAnalyzer({ files: texts, configs: new Map(), read: (file) => (isManifest(file) ? fileAt(repoDir, sha, file) : undefined) });
     const answers = readAnswers(texts, ra, parser);
     try {
-      const { functions, calls, errors } = referenceCounts(ref, answers);
+      const { functions, calls, errors } = groundTruthCounts(ref, answers);
       const read = new Set([...parsedFiles(db)].filter((f) => texts.has(f)));
       const graph = graphCallCounts(db, read);
-      // A call in a file rust-analyzer's parser cannot read has no reference to be accounted against.
+      // A call in a file rust-analyzer's parser cannot read has no ground truth to be classified against.
       const scored = new Set([...read].filter((f) => functions.has(f)));
       const scoredGraph = graphCallCounts(db, scored);
-      const linked = graphCalls(db, read);
-      const links = linksRight(answers, linked, namedNodes(db));
-      const reference = referenceCalls(ref, read, answers);
-      const byReference = linksFoundByReference(reference.calls, linked);
-      const scores: WayScores = {
-        functionsFound: functionsFound(functions, graphFunctionLines(db, functions.keys(), LANGUAGES)),
-        linksRight: { n: links.right, of: links.right + links.wrong.length, ...(way === "B" ? { note: SAME_TOOL } : {}) },
-        linksFoundByState: linksFoundByState(graph),
-        linksFoundByReference: { n: byReference.n, of: byReference.of },
-        callsAccountedFor: callsAccountedFor(calls, scoredGraph.byFunction),
-        missesByCause: byReference.misses,
+      const edges = graphCalls(db, read);
+      const precision = edgePrecision(answers, edges, namedNodes(db));
+      const groundTruth = groundTruthCalls(ref, read, answers);
+      const byGroundTruth = edgeRecall(groundTruth.calls, edges);
+      const scores: StrategyScores = {
+        functionRecall: functionRecall(functions, graphFunctionLines(db, functions.keys(), LANGUAGES)),
+        edgePrecision: { n: precision.right, of: precision.right + precision.wrong.length, ...(strategy === "typeBased" ? { note: SAME_TOOL } : {}) },
+        resolvedCallSites: resolvedCallSites(graph),
+        edgeRecall: { n: byGroundTruth.n, of: byGroundTruth.of },
+        classifiedCallSites: classifiedCallSites(calls, scoredGraph.byFunction),
+        falseNegativesByCause: byGroundTruth.misses,
       };
-      const { states } = reference;
+      const { states } = groundTruth;
       const detail = [
-        `links right: ${linked.length} links, ${links.right} right, ${links.wrong.length} wrong, ${links.notJudged} rust-analyzer gives no answer for`,
-        `calls: ${graph.linked + graph.outside + graph.notKnown} with a state, ${graph.linked} linked, ${graph.outside} outside, ${graph.notKnown} not known`,
+        `edge precision: ${edges.length} edges, ${precision.right} right, ${precision.wrong.length} wrong, ${precision.notJudged} rust-analyzer gives no answer for`,
+        `calls: ${graph.resolved + graph.external + graph.unresolved} with a state, ${graph.resolved} resolved, ${graph.external} external, ${graph.unresolved} unresolved`,
         `files: ${texts.size} Rust files read by the page's rules, ${read.size} parsed by the graph, ${errors.length} rust-analyzer's parser cannot read`,
-        `rust-analyzer: ${ra.workspaces.length} Cargo workspaces indexed, ${ra.errors.length} errors; its named calls: ${states.repo} in the repo, ${states.outside} outside, ${states.notKnown} no answer`,
+        `rust-analyzer: ${ra.workspaces.length} Cargo workspaces indexed, ${ra.errors.length} errors; its named calls: ${states.repo} in the repo, ${states.external} external, ${states.unresolved} no answer`,
         ...ra.failed.map((f) => `rust-analyzer failed: ${f}`),
         ...errors.map((e) => `not read by ${ref.version}: ${e}`),
-        ...links.wrong.map((w) => `wrong link: ${w}`),
-        ...examples(byReference.missed),
+        ...precision.wrong.map((w) => `wrong edge: ${w}`),
+        ...examples(byGroundTruth.missed),
       ];
-      return { scores, ms: { graph: graphMs, reference: Math.round(performance.now() - t) }, detail, reference: `${ref.version} parser and scip` };
+      return { scores, ms: { graph: graphMs, groundTruth: Math.round(performance.now() - t) }, detail, groundTruth: `${ref.version} parser and scip` };
     } finally {
       answers.close();
     }

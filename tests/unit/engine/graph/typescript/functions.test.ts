@@ -1,5 +1,5 @@
 // Every function of TypeScript, TSX and JavaScript in the code graph (trustmybot/tmb#140): each
-// is one node, unnamed ones included, with a link to what contains it, matched one to one
+// is one node, unnamed ones included, with a resolve to what contains it, matched one to one
 // against a second, independent parser on a fixture and on tmb's own repo.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -159,7 +159,7 @@ export const createFactory = <E,>(init?: E): Factory<E> => new Factory<E>(init)
 `;
 
 // Decorated classes and members (trustmybot/tmb#317). A symbol's lines start at its first
-// decorator and end at its last line ("Kinds of symbol" in CODE_GRAPH.md), as the compiler's do.
+// decorator and end at its last line ("Node labels" in CODE_GRAPH.md), as the compiler's do.
 const DECORATED = `function cache(): any { return () => {}; }
 function inject(): any { return () => {}; }
 @cache()
@@ -207,10 +207,10 @@ export class Store {
 }
 `;
 
-// A function written as the value of a class field or of a file-level name is one node whose
+// A function written as the value of a class field or of a global variable is one node whose
 // lines are the whole declaration (trustmybot/tmb#321): it starts at the field's first decorator,
-// else its first modifier or its name, and a file-level name at its `export` or its keyword.
-// Nested names are left alone: only file-level ones are nodes of their own.
+// else its first modifier or its name, and a global variable at its `export` or its keyword.
+// Nested names are left alone: only top-level ones are nodes of their own.
 const VALUES = `function bound(): any { return () => {}; }
 declare function save(): void;
 class Form {
@@ -484,7 +484,7 @@ describe("every function is a node", () => {
     expect(lines("method", "Plain.run")).toEqual([[22, 23]]);
   });
 
-  test("a function that is a field's or a file-level name's value starts where that declaration starts", () => {
+  test("a function that is a field's or a global variable's value starts where that declaration starts", () => {
     const ts = symbols("src/values.ts", VALUES);
     const at = (name: string) => {
       const s = fn(ts, name);

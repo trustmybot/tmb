@@ -1,7 +1,7 @@
-// Loads the TypeScript compiler, way B's tool for TypeScript and JavaScript (CODE_GRAPH.md, "Two
-// ways to make links"), from tmb's copy in its tools folder ("Where a language's tool comes from"):
+// Loads the TypeScript compiler, the type-based tool for TypeScript and JavaScript (CODE_GRAPH.md,
+// "Name-based and type-based resolution"), from tmb's copy in its tools folder ("Where a language's tool comes from"):
 // the folder the find order gives, which holds the compiler's package at tmb's pin. The compiler is
-// loaded only when way B builds a graph, so no other command starts slower for it, and the tmb
+// loaded only when type-based resolution builds a graph, so no other command starts slower for it, and the tmb
 // program holds none of it. Its default library, the declaration files of the language's built-ins
 // that ship beside the compiler, is read from the same folder and served from memory (compiler.ts).
 import { readdirSync, readFileSync } from "node:fs";

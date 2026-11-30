@@ -1,8 +1,8 @@
-// Way B for Go (trustmybot/tmb#352): Go's own type checker, go/types, run by the helper tmb carries
-// with the user's own `go`, makes the links of the graph's calls ("Two ways to make links"). Each
+// Type-based resolution for Go (trustmybot/tmb#352): Go's own type checker, go/types, run by the helper tmb carries
+// with the user's own `go`, makes the edges of the graph's calls ("Name-based and type-based resolution"). Each
 // expectation is read off the page and the Go spec (https://go.dev/ref/spec), call by call: the
-// declaration a call names by Go's rules, not what the graph happens to return. Way B runs no code
-// of the repo and downloads nothing; a call it cannot prove, it leaves not known. The fixture is a
+// declaration a call names by Go's rules, not what the graph happens to return. Type-based resolution runs no code
+// of the repo and downloads nothing; a call it cannot prove, it leaves unresolved. The fixture is a
 // small program of its own.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Database } from "bun:sqlite";
@@ -150,7 +150,7 @@ function call(rows: CallRow[], src: string, name: string, line?: number): CallRo
 
 const marker = () => path.join(project, "ran.txt");
 
-async function built(links: "language-tool" | "built-in" = "language-tool"): Promise<{ db: Database; note: string | null }> {
+async function built(links: "type-based" | "name-based" = "type-based"): Promise<{ db: Database; note: string | null }> {
   const sha = commit({
     "go.mod": GO_MOD,
     "orchard/orchard.go": ORCHARD,
@@ -160,67 +160,67 @@ async function built(links: "language-tool" | "built-in" = "language-tool"): Pro
     "cmd/press/main.go": press(marker()),
   });
   const db = openGraphDb(project, null);
-  const stats = await buildLayer(db, project, sha, "b", { force: true, links });
-  return { db, note: stats.linksNote };
+  const stats = await buildLayer(db, project, sha, "b", { force: true, strategy: links });
+  return { db, note: stats.strategyNote };
 }
 
-describe.skipIf(!HAS_GO)("way B for Go", () => {
-  test("a call links to the declaration Go's type checker names: in another file, in another package, a method through a value or through an interface", async () => {
+describe.skipIf(!HAS_GO)("type-based resolution for Go", () => {
+  test("a call resolves to the declaration Go's type checker names: in another file, in another package, a method through a value or through an interface", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
       const gather = "orchard/orchard.go:Gather";
-      expect(call(rows, gather, "crate")).toMatchObject({ dst: "orchard/crates.go:crate", call_state: "linked" });
-      expect(call(rows, "cmd/press/main.go:main", "Gather")).toMatchObject({ dst: "orchard/orchard.go:Gather", call_state: "linked" });
-      expect(call(rows, gather, "Ripen", 24)).toMatchObject({ dst: "orchard/orchard.go:Plum.Ripen", call_state: "linked" });
-      expect(call(rows, gather, "Ripen", 19)).toMatchObject({ dst: "orchard/orchard.go:Fruit.Ripen", call_state: "linked" });
-      expect(call(rows, "orchard/crates.go:crate", "slat")).toMatchObject({ dst: "orchard/crates.go:slat", call_state: "linked" });
+      expect(call(rows, gather, "crate")).toMatchObject({ dst: "orchard/crates.go:crate", call_state: "resolved" });
+      expect(call(rows, "cmd/press/main.go:main", "Gather")).toMatchObject({ dst: "orchard/orchard.go:Gather", call_state: "resolved" });
+      expect(call(rows, gather, "Ripen", 24)).toMatchObject({ dst: "orchard/orchard.go:Plum.Ripen", call_state: "resolved" });
+      expect(call(rows, gather, "Ripen", 19)).toMatchObject({ dst: "orchard/orchard.go:Fruit.Ripen", call_state: "resolved" });
+      expect(call(rows, "orchard/crates.go:crate", "slat")).toMatchObject({ dst: "orchard/crates.go:slat", call_state: "resolved" });
     } finally {
       db.close();
     }
   });
 
-  test("a call of an interface's method links to the method, not to the type around it of the same name", async () => {
+  test("a call of an interface's method resolves to the method, not to the type around it of the same name", async () => {
     const { db } = await built();
     try {
-      expect(call(calls(db, "b"), "easel/easel.go:Stroke", "Brush")).toMatchObject({ dst: "easel/easel.go:Brush.Brush", call_state: "linked" });
+      expect(call(calls(db, "b"), "easel/easel.go:Stroke", "Brush")).toMatchObject({ dst: "easel/easel.go:Brush.Brush", call_state: "resolved" });
     } finally {
       db.close();
     }
   });
 
-  test("a conversion links to its type; a predeclared name and the standard library are outside", async () => {
+  test("a conversion resolves to its type; a predeclared name and the standard library are external", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
       const gather = "orchard/orchard.go:Gather";
-      expect(call(rows, gather, "Kilos")).toMatchObject({ dst: "orchard/orchard.go:Kilos", call_state: "linked" });
-      expect(call(rows, gather, "int")).toMatchObject({ dst: null, call_state: "outside" });
-      expect(call(rows, gather, "ToUpper")).toMatchObject({ dst: null, call_state: "outside" });
-      expect(call(rows, "orchard/orchard.go:Plum.Ripen", "len")).toMatchObject({ dst: null, call_state: "outside" });
-      expect(call(rows, "cmd/press/main.go:init", "WriteFile")).toMatchObject({ dst: null, call_state: "outside" });
+      expect(call(rows, gather, "Kilos")).toMatchObject({ dst: "orchard/orchard.go:Kilos", call_state: "resolved" });
+      expect(call(rows, gather, "int")).toMatchObject({ dst: null, call_state: "external" });
+      expect(call(rows, gather, "ToUpper")).toMatchObject({ dst: null, call_state: "external" });
+      expect(call(rows, "orchard/orchard.go:Plum.Ripen", "len")).toMatchObject({ dst: null, call_state: "external" });
+      expect(call(rows, "cmd/press/main.go:init", "WriteFile")).toMatchObject({ dst: null, call_state: "external" });
     } finally {
       db.close();
     }
   });
 
-  test("a local, a call the type checker reports an error in, a file the build leaves out, and a module not on disk are not known", async () => {
+  test("a local, a call the type checker reports an error in, a file the build leaves out, and a module not on disk are unresolved", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
-      expect(call(rows, "orchard/orchard.go:Gather", "pluck")).toMatchObject({ dst: null, call_state: "not_known" });
+      expect(call(rows, "orchard/orchard.go:Gather", "pluck")).toMatchObject({ dst: null, call_state: "unresolved" });
       // `slat` takes one argument: Go's type checker reports an error at this call, so its answer is no answer.
-      expect(call(rows, "orchard/crates.go:split", "slat")).toMatchObject({ dst: null, call_state: "not_known" });
+      expect(call(rows, "orchard/crates.go:split", "slat")).toMatchObject({ dst: null, call_state: "unresolved" });
       // A file `//go:build ignore` leaves out of every build is not loaded, so no call in it is proven.
-      expect(call(rows, "orchard/leftout.go:unused", "near")).toMatchObject({ dst: null, call_state: "not_known" });
+      expect(call(rows, "orchard/leftout.go:unused", "near")).toMatchObject({ dst: null, call_state: "unresolved" });
       // example.test/faraway is required but not in the module cache, and nothing is downloaded.
-      expect(call(rows, "cmd/press/main.go:main", "Away")).toMatchObject({ dst: null, call_state: "not_known" });
+      expect(call(rows, "cmd/press/main.go:main", "Away")).toMatchObject({ dst: null, call_state: "unresolved" });
     } finally {
       db.close();
     }
   });
 
-  test("way B runs no code of the repo and downloads nothing", async () => {
+  test("type-based resolution runs no code of the repo and downloads nothing", async () => {
     const { db, note } = await built();
     db.close();
     expect(note).toBeNull();
@@ -228,19 +228,19 @@ describe.skipIf(!HAS_GO)("way B for Go", () => {
     expect(readdirSync(modules).filter((f) => f !== "cache")).toEqual([]);
   });
 
-  test("the same file read by the built-in rules leaves a call in another file not known, and links one in a file the build leaves out", async () => {
-    const { db } = await built("built-in");
+  test("the same file read by name-based resolution leaves a call in another file unresolved, and resolves one in a file the build leaves out", async () => {
+    const { db } = await built("name-based");
     try {
       const rows = calls(db, "b");
-      expect(call(rows, "orchard/orchard.go:Gather", "crate")).toMatchObject({ dst: null, call_state: "not_known" });
-      expect(call(rows, "orchard/leftout.go:unused", "near")).toMatchObject({ dst: "orchard/leftout.go:near", call_state: "linked" });
+      expect(call(rows, "orchard/orchard.go:Gather", "crate")).toMatchObject({ dst: null, call_state: "unresolved" });
+      expect(call(rows, "orchard/leftout.go:unused", "near")).toMatchObject({ dst: "orchard/leftout.go:near", call_state: "resolved" });
     } finally {
       db.close();
     }
   });
 });
 
-test("without `go` on PATH, way B for Go does not run: the built-in rules make the links, and the layer names what is missing", async () => {
+test("without `go` on PATH, type-based resolution for Go does not run: name-based resolution makes the edges, and the layer names what is missing", async () => {
   const empty = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-nopath-")));
   try {
     // A PATH that holds git alone: the graph reads the commit through it.
@@ -250,11 +250,11 @@ test("without `go` on PATH, way B for Go does not run: the built-in rules make t
     setEnv("PATH", empty);
     const db = openGraphDb(project, null);
     try {
-      const stats = await buildLayer(db, project, sha, "b", { force: true, links: "language-tool" });
-      expect(stats.linksNote).toContain("go: Go's type checker (go/types) cannot run (the `go` command is missing: no `go` on PATH), so the built-in rules");
-      expect(layerRow(db, "b")?.links_note).toBe(stats.linksNote);
+      const stats = await buildLayer(db, project, sha, "b", { force: true, strategy: "type-based" });
+      expect(stats.strategyNote).toContain("go: Go's type checker (go/types) cannot run (the `go` command is missing: no `go` on PATH), so name-based resolution");
+      expect(layerRow(db, "b")?.strategy_note).toBe(stats.strategyNote);
       const rows = calls(db, "b");
-      expect(call(rows, "orchard/crates.go:crate", "slat")).toMatchObject({ dst: "orchard/crates.go:slat", call_state: "linked" });
+      expect(call(rows, "orchard/crates.go:crate", "slat")).toMatchObject({ dst: "orchard/crates.go:slat", call_state: "resolved" });
     } finally {
       db.close();
     }

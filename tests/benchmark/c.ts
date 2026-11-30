@@ -1,48 +1,48 @@
-// The benchmark's measure of a C or C++ repo (trustmybot/tmb#355): way A's graph against the
-// compiler's own answer, clang's, read through libclang (c_reference.py), for the functions, the
-// calls and the links. The compiler reads the repo as its compile database says, so the database is
+// The benchmark's measure of a C or C++ repo (trustmybot/tmb#355): name-based resolution's graph against the
+// compiler's own answer, clang's, read through libclang (c_ground_truth.py), for the functions, the
+// calls and the edges. The compiler reads the repo as its compile database says, so the database is
 // required: without it there is no answer to measure against (CODE_GRAPH.md, "C and C++ without the
-// project's compile database"). Way B is clangd (languages/c/clangd.ts), which reads the database
-// at the repo's own place, so the benchmark measures it only when the reference's database is that
-// one. clangd is clang too, so way B's links right is judged by the compiler that made them.
+// project's compile database"). Type-based resolution is clangd (languages/c/clangd.ts), which reads the database
+// at the repo's own place, so the benchmark measures it only when the ground truth's database is that
+// one. clangd is clang too, so type-based resolution's edge precision is judged by the compiler that made them.
 import type { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { BUILT_IN_RULES, type BuildOptions } from "../../src/engine/graph/build.ts";
+import { NAME_BASED_FALLBACK, type BuildOptions } from "../../src/engine/graph/build.ts";
 import { BASE_LAYER, layerRow } from "../../src/engine/graph/database/db.ts";
 import { DATABASE_PLACES } from "../../src/engine/graph/languages/c/clangd.ts";
 import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { graphCallCounts, graphFunctionLines, languageTexts, parsedFiles, withGraph } from "./graph.ts";
-import { callsAccountedFor, functionsFound, type GraphCall, linksFoundByReference, linksFoundByState, type ReferenceCall, type Way, type WayScores } from "./score.ts";
+import { classifiedCallSites, functionRecall, type GraphCall, edgeRecall, resolvedCallSites, type GroundTruthCall, type Strategy, type StrategyScores } from "./score.ts";
 import type { Measured } from "./typescript.ts";
 
 /** Both languages are read in either repo: a C repo's header the graph reads as C++, or the other way, still counts. */
 const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["c", "cpp"]);
 
-/** How each way builds the graph, as the program builds it. */
-const BUILD: Record<Way, BuildOptions> = {
-  A: { links: "built-in" },
-  B: { links: "language-tool" },
+/** How each resolution builds the graph, as the program builds it. */
+const BUILD: Record<Strategy, BuildOptions> = {
+  nameBased: { strategy: "name-based" },
+  typeBased: { strategy: "type-based" },
 };
 
-/** Way B's links are judged by clang, the compiler clangd is built on. */
-export const SAME_COMPILER = "clang, the compiler clangd is built on, is the reference";
+/** Type-based resolution's edges are judged by clang, the compiler clangd is built on. */
+export const SAME_COMPILER = "clang, the compiler clangd is built on, is the ground truth";
 
 /**
- * The version of the C and C++ reference, raised when the reference changes what it counts.
+ * The version of the C and C++ ground truth, raised when the ground truth changes what it counts.
  * 2: a lambda that is a file-level name's value is paired with that declaration (trustmybot/tmb#321).
  */
-export const REFERENCE_VERSION = 2;
+export const GROUND_TRUTH_VERSION = 2;
 
-const PROGRAM = path.join(import.meta.dir, "c_reference.py");
+const PROGRAM = path.join(import.meta.dir, "c_ground_truth.py");
 
 type Span = { file: string; start: number; end: number };
 type RefCall = { file: string; line: number; col: number; name: string; owner: string; construction: boolean; targets: Span[] };
-export type CReference = { version: string; units: { file: string; errors: number; first: string[] }[]; functions: Record<string, string[]>; calls: RefCall[] };
+export type CGroundTruth = { version: string; units: { file: string; errors: number; first: string[] }[]; functions: Record<string, string[]>; calls: RefCall[] };
 
 /**
- * The compile database the reference reads for a repo: the file the variable `<env>_COMPILE_DATABASE`
+ * The compile database the ground truth reads for a repo: the file the variable `<env>_COMPILE_DATABASE`
  * names, else `build/compile_commands.json` in the repo, as CMake writes it with
  * `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`. A missing one is an error: the benchmark never measures C
  * without it.
@@ -68,11 +68,11 @@ function libclang(): { library: string; cindex: string } {
 }
 
 /** clang's answer for every unit of the database, run with the `python3` on PATH. */
-export function cReference(repoDir: string, database: string, python = "python3"): CReference {
+export function cGroundTruth(repoDir: string, database: string, python = "python3"): CGroundTruth {
   const { library, cindex } = libclang();
   const run = spawnSync(python, ["-I", PROGRAM, library, cindex, repoDir, database], { encoding: "utf8", maxBuffer: 1024 * 1024 * 1024 });
   if (run.error !== undefined || run.status !== 0) throw new Error(`${python} ${PROGRAM} failed: ${run.error?.message ?? run.stderr}`);
-  return JSON.parse(run.stdout) as CReference;
+  return JSON.parse(run.stdout) as CGroundTruth;
 }
 
 /** A place written as a line and a UTF-8 byte column, as an offset in UTF-16 code units, the graph's position (CallAt). */
@@ -122,17 +122,17 @@ function causeOf(text: string, pos: number, call: RefCall): string {
   return CAUSES.name;
 }
 
-type Linked = GraphCall & { start: number; end: number };
+type Edge = GraphCall & { start: number; end: number };
 
-/** The graph's linked calls in the given files. */
-function graphLinks(db: Database, files: ReadonlySet<string>): Linked[] {
+/** The graph's resolved calls in the given files. */
+function graphEdges(db: Database, files: ReadonlySet<string>): Edge[] {
   const rows = db
     .query(
       `SELECT s.path AS file, e.line AS line, e.pos AS pos, e.dst_name AS name, d.path AS dst, d.start_line AS start, d.end_line AS end
          FROM edges e JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id
-        WHERE e.layer = ? AND e.call_state = 'linked'`,
+        WHERE e.layer = ? AND e.call_state = 'resolved'`,
     )
-    .all(BASE_LAYER) as Linked[];
+    .all(BASE_LAYER) as Edge[];
   return rows.filter((r) => files.has(r.file));
 }
 
@@ -145,14 +145,14 @@ function nodeSpans(db: Database): Map<string, { start: number; end: number }[]> 
 }
 
 /**
- * Links right: every link of the graph, judged against clang's call at the link's position, of its
- * name. Right when the linked node holds one of the call's targets, and no smaller node of the
- * graph inside it holds the whole target: a method, not the class around it. A link clang has no
+ * Edge precision: every edge of the graph, judged against clang's call at the edge's position, of its
+ * name. Right when the target node holds one of the call's targets, and no smaller node of the
+ * graph inside it holds the whole target: a method, not the class around it. An edge clang has no
  * call for, in code the database does not compile, is counted and not judged.
  */
-function linksRight(byPlace: ReadonlyMap<string, RefCall>, links: readonly Linked[], nodes: ReadonlyMap<string, { start: number; end: number }[]>): { right: number; wrong: string[]; notJudged: number } {
+function edgePrecision(byPlace: ReadonlyMap<string, RefCall>, edges: readonly Edge[], nodes: ReadonlyMap<string, { start: number; end: number }[]>): { right: number; wrong: string[]; notJudged: number } {
   const result = { right: 0, wrong: [] as string[], notJudged: 0 };
-  for (const g of links) {
+  for (const g of edges) {
     const c = byPlace.get(`${g.file}:${g.pos}:${g.name}`);
     if (c === undefined) {
       result.notJudged++;
@@ -170,7 +170,7 @@ function linksRight(byPlace: ReadonlyMap<string, RefCall>, links: readonly Linke
 
 const EXAMPLES_PER_CAUSE = 3;
 
-function examples(missed: readonly ReferenceCall[]): string[] {
+function examples(missed: readonly GroundTruthCall[]): string[] {
   const shown = new Map<string, string[]>();
   for (const m of missed) {
     const here = shown.get(m.cause) ?? [];
@@ -180,32 +180,32 @@ function examples(missed: readonly ReferenceCall[]): string[] {
   return [...shown].map(([cause, list]) => `missed, ${cause}: ${list.join(", ")}`);
 }
 
-/** The compile database way B reads in the repo, as clangd.ts finds it; null when there is none. */
+/** The compile database type-based resolution reads in the repo, as clangd.ts finds it; null when there is none. */
 export function repoDatabase(repoDir: string): string | null {
   const place = DATABASE_PLACES.map((p) => path.join(repoDir, p)).find((p) => existsSync(p));
   return place === undefined ? null : realpathSync(place);
 }
 
-/** Measures one way on the repo at `sha`, with clang reading the repo's working tree by the compile database. */
-export async function measureC(repoDir: string, sha: string, database: string, way: Way): Promise<Measured & { reference: string }> {
-  if (way === "B" && repoDatabase(repoDir) !== realpathSync(database)) {
-    throw new Error(`way B reads the compile database at the repo's own place (${DATABASE_PLACES.join(" or ")}); put ${database} there to measure it`);
+/** Measures one strategy on the repo at `sha`, with clang reading the repo's working tree by the compile database. */
+export async function measureC(repoDir: string, sha: string, database: string, strategy: Strategy): Promise<Measured & { groundTruth: string }> {
+  if (strategy === "typeBased" && repoDatabase(repoDir) !== realpathSync(database)) {
+    throw new Error(`type-based resolution reads the compile database at the repo's own place (${DATABASE_PLACES.join(" or ")}); put ${database} there to measure it`);
   }
-  return withGraph(repoDir, sha, BUILD[way], (db, graphMs) => {
-    // A way B graph whose C and C++ fell back to the built-in rules is no measure of way B.
-    const notes = (layerRow(db, BASE_LAYER)?.links_note ?? "").split("; ").filter((part) => part.split(":")[0]!.split(", ").some((lang) => LANGUAGES.has(lang as SourceLanguage)));
-    const fellBack = notes.find((part) => part.endsWith(BUILT_IN_RULES));
-    if (way === "B" && fellBack !== undefined) throw new Error(`way B was not built: ${fellBack}`);
+  return withGraph(repoDir, sha, BUILD[strategy], (db, graphMs) => {
+    // A type-based resolution graph whose C and C++ fell back to the built-in rules is no measure of type-based resolution.
+    const notes = (layerRow(db, BASE_LAYER)?.strategy_note ?? "").split("; ").filter((part) => part.split(":")[0]!.split(", ").some((lang) => LANGUAGES.has(lang as SourceLanguage)));
+    const fellBack = notes.find((part) => part.endsWith(NAME_BASED_FALLBACK));
+    if (strategy === "typeBased" && fellBack !== undefined) throw new Error(`type-based resolution was not built: ${fellBack}`);
     const t = performance.now();
     const texts = languageTexts(repoDir, sha, LANGUAGES);
-    const ref = cReference(repoDir, database);
+    const ref = cGroundTruth(repoDir, database);
     const read = new Set([...parsedFiles(db)].filter((f) => texts.has(f)));
-    // The files clang compiles or includes: the rest, another platform's say, have no reference.
+    // The files clang compiles or includes: the rest, another platform's say, have no ground truth.
     const compiled = new Set([...Object.keys(ref.functions), ...ref.calls.map((c) => c.file)].filter((f) => read.has(f)));
     const functions = new Map(Object.entries(ref.functions).filter(([f]) => compiled.has(f)));
     const calls = new Map<string, number>();
     const byPlace = new Map<string, RefCall>();
-    const references: ReferenceCall[] = [];
+    const groundTruthCalls: GroundTruthCall[] = [];
     for (const c of ref.calls) {
       if (!compiled.has(c.file)) continue;
       const key = `${c.file}:${c.owner}`;
@@ -214,36 +214,36 @@ export async function measureC(repoDir: string, sha: string, database: string, w
       const pos = positionIn(text, c.line, c.col);
       byPlace.set(`${c.file}:${pos}:${c.name}`, c);
       const decls = c.targets.filter((d) => texts.has(d.file)).map((d) => ({ file: d.file, spans: [{ start: d.start, end: d.end }] }));
-      if (decls.length > 0) references.push({ file: c.file, line: c.line, pos, names: [c.name], decls, cause: causeOf(text, pos, c) });
+      if (decls.length > 0) groundTruthCalls.push({ file: c.file, line: c.line, pos, names: [c.name], decls, cause: causeOf(text, pos, c) });
     }
     const graph = graphCallCounts(db, read);
     const scoredGraph = graphCallCounts(db, compiled);
-    const linked = graphLinks(db, read);
-    const links = linksRight(byPlace, linked, nodeSpans(db));
-    const byReference = linksFoundByReference(references, linked);
+    const edges = graphEdges(db, read);
+    const precision = edgePrecision(byPlace, edges, nodeSpans(db));
+    const byGroundTruth = edgeRecall(groundTruthCalls, edges);
     const failed = ref.units.filter((u) => u.errors > 0);
     const languages = [...texts.keys()].reduce<Record<string, number>>((n, f) => {
       const lang = f.match(/\.[^./]+$/)?.[0] ?? "";
       n[lang] = (n[lang] ?? 0) + 1;
       return n;
     }, {});
-    const scores: WayScores = {
-      functionsFound: functionsFound(functions, graphFunctionLines(db, functions.keys(), LANGUAGES)),
-      linksRight: { n: links.right, of: links.right + links.wrong.length, ...(way === "B" ? { note: SAME_COMPILER } : {}) },
-      linksFoundByState: linksFoundByState(graph),
-      linksFoundByReference: { n: byReference.n, of: byReference.of },
-      callsAccountedFor: callsAccountedFor(calls, scoredGraph.byFunction),
-      missesByCause: byReference.misses,
+    const scores: StrategyScores = {
+      functionRecall: functionRecall(functions, graphFunctionLines(db, functions.keys(), LANGUAGES)),
+      edgePrecision: { n: precision.right, of: precision.right + precision.wrong.length, ...(strategy === "typeBased" ? { note: SAME_COMPILER } : {}) },
+      resolvedCallSites: resolvedCallSites(graph),
+      edgeRecall: { n: byGroundTruth.n, of: byGroundTruth.of },
+      classifiedCallSites: classifiedCallSites(calls, scoredGraph.byFunction),
+      falseNegativesByCause: byGroundTruth.misses,
     };
     const detail = [
-      ...(way === "B" ? notes.map((n) => `layer note: ${n}`) : []),
-      `links right: ${linked.length} links, ${links.right} right, ${links.wrong.length} wrong, ${links.notJudged} in code the database does not compile`,
-      `calls: ${graph.linked + graph.outside + graph.notKnown} with a state, ${graph.linked} linked, ${graph.outside} outside, ${graph.notKnown} not known`,
+      ...(strategy === "typeBased" ? notes.map((n) => `layer note: ${n}`) : []),
+      `edge precision: ${edges.length} edges, ${precision.right} right, ${precision.wrong.length} wrong, ${precision.notJudged} in code the database does not compile`,
+      `calls: ${graph.resolved + graph.external + graph.unresolved} with a state, ${graph.resolved} resolved, ${graph.external} external, ${graph.unresolved} unresolved`,
       `files: ${texts.size} C and C++ files read by the page's rules (${JSON.stringify(languages)}), ${read.size} parsed by the graph, ${compiled.size} compiled or included by the database`,
       `clang: ${ref.units.length} units, ${failed.length} with errors${failed.length > 0 ? `, first: ${failed[0]!.file}: ${failed[0]!.first[0] ?? ""}` : ""}`,
-      ...links.wrong.map((w) => `wrong link: ${w}`),
-      ...examples(byReference.missed),
+      ...precision.wrong.map((w) => `wrong edge: ${w}`),
+      ...examples(byGroundTruth.missed),
     ];
-    return { scores, ms: { graph: graphMs, reference: Math.round(performance.now() - t) }, detail, reference: `${ref.version}, libclang` };
+    return { scores, ms: { graph: graphMs, groundTruth: Math.round(performance.now() - t) }, detail, groundTruth: `${ref.version}, libclang` };
   });
 }

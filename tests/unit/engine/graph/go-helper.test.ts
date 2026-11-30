@@ -5,9 +5,9 @@
 // - it is built with the user's `go`, the same one that then runs its `go list`; it is rebuilt when
 //   its key changes (the user's `go`, tmb's source or the machine's kind), and the old one is removed;
 // - the build takes none of the user's Go settings; the run takes them as before;
-// - a failed build means the built-in rules for Go, with a note that names the error;
+// - a failed build means name-based resolution for Go, with a note that names the error;
 // - a package the helper cannot check at all, such as a repo that needs a newer Go, is an error and
-//   the built-in rules are used; an ordinary type error leaves its calls not known, and counted;
+//   name-based resolution are used; an ordinary type error leaves its calls unresolved, and counted;
 // - `tmb tools` lists the helper with Go.
 // Each test has a state folder of its own, so the helper is built there afresh.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -16,7 +16,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { BUILT_IN_RULES, buildLayer } from "../../../../src/engine/graph/build.ts";
+import { NAME_BASED_FALLBACK, buildLayer } from "../../../../src/engine/graph/build.ts";
 import { layerRow, openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import { goTypeChecker, HELPER, helperKey } from "../../../../src/engine/graph/languages/go/tool.ts";
 import { TOOL_PATHS_FILE, toolsFolder } from "../../../../src/engine/graph/tooling/tool-copy.ts";
@@ -104,12 +104,12 @@ const keys = (): string[] => {
 
 const binaryOf = (key: string): string => path.join(toolsFolder(state), HELPER, key, process.platform === "win32" ? `${HELPER}.exe` : HELPER);
 
-type CallRow = { src: string; dst_name: string; dst: string | null; call_state: string; way: string | null };
+type CallRow = { src: string; dst_name: string; dst: string | null; call_state: string; strategy: string | null };
 
 function calls(db: Database, layer: string): CallRow[] {
   return db
     .query(
-      `SELECT s.path || ':' || s.qualified_name AS src, e.dst_name, d.path || ':' || d.qualified_name AS dst, e.call_state, e.way
+      `SELECT s.path || ':' || s.qualified_name AS src, e.dst_name, d.path || ':' || d.qualified_name AS dst, e.call_state, e.strategy
          FROM edges e JOIN symbols s ON s.id = e.src_id LEFT JOIN symbols d ON d.id = e.dst_id
         WHERE e.layer = ? AND e.call_state IS NOT NULL ORDER BY s.path, e.pos`,
     )
@@ -124,8 +124,8 @@ function call(rows: CallRow[], src: string, name: string): CallRow {
 
 async function index(sha: string, layer = "b"): Promise<{ db: Database; note: string | null }> {
   const db = openGraphDb(project, null);
-  const stats = await buildLayer(db, project, sha, layer, { force: true, links: "language-tool" });
-  return { db, note: stats.linksNote };
+  const stats = await buildLayer(db, project, sha, layer, { force: true, strategy: "type-based" });
+  return { db, note: stats.strategyNote };
 }
 
 describe.skipIf(!HAS_GO)("Go's helper is built once", () => {
@@ -147,7 +147,7 @@ describe.skipIf(!HAS_GO)("Go's helper is built once", () => {
     const second = await index(sha, "c");
     try {
       expect(second.note).toBeNull();
-      expect(call(calls(second.db, "c"), "shuttle/shuttle.go:Weave", "knot")).toMatchObject({ dst: "shuttle/spool.go:knot", call_state: "linked" });
+      expect(call(calls(second.db, "c"), "shuttle/shuttle.go:Weave", "knot")).toMatchObject({ dst: "shuttle/spool.go:knot", call_state: "resolved" });
     } finally {
       second.db.close();
     }
@@ -200,25 +200,25 @@ describe.skipIf(!HAS_GO)("Go's helper is built once", () => {
     const { db, note } = await index(sha);
     try {
       expect(note).toBeNull();
-      expect(call(calls(db, "b"), "shuttle/shuttle.go:Weave", "knot")).toMatchObject({ dst: "shuttle/spool.go:knot", call_state: "linked" });
+      expect(call(calls(db, "b"), "shuttle/shuttle.go:Weave", "knot")).toMatchObject({ dst: "shuttle/spool.go:knot", call_state: "resolved" });
     } finally {
       db.close();
     }
     expect(keys()).toHaveLength(1);
   });
 
-  test("a failed build means the built-in rules for Go, with a note that names the error", async () => {
+  test("a failed build means name-based resolution for Go, with a note that names the error", async () => {
     namedGo({ build: 'echo "tmb-test: the compiler broke" >&2; exit 2' });
     const sha = commit(LOOM);
     const { db, note } = await index(sha);
     try {
       expect(note).toContain(`go: ${TOOL} cannot run`);
       expect(note).toContain("tmb-test: the compiler broke");
-      expect(note).toContain(BUILT_IN_RULES);
+      expect(note).toContain(NAME_BASED_FALLBACK);
       const rows = calls(db, "b");
-      // The built-in rules link a name the same file declares, and leave one in another file not known.
-      expect(call(rows, "shuttle/shuttle.go:Weave", "thread")).toMatchObject({ dst: "shuttle/shuttle.go:thread", call_state: "linked", way: "built-in" });
-      expect(call(rows, "shuttle/shuttle.go:Weave", "knot")).toMatchObject({ dst: null, call_state: "not_known" });
+      // Name-based resolution resolve a name the same file declares, and leave one in another file unresolved.
+      expect(call(rows, "shuttle/shuttle.go:Weave", "thread")).toMatchObject({ dst: "shuttle/shuttle.go:thread", call_state: "resolved", strategy: "name-based" });
+      expect(call(rows, "shuttle/shuttle.go:Weave", "knot")).toMatchObject({ dst: null, call_state: "unresolved" });
     } finally {
       db.close();
     }
@@ -227,20 +227,20 @@ describe.skipIf(!HAS_GO)("Go's helper is built once", () => {
 });
 
 describe.skipIf(!HAS_GO)("a package the helper cannot check at all", () => {
-  test("a repo that needs a newer Go than the user's: the built-in rules make the links, with a note; never every call not known", async () => {
+  test("a repo that needs a newer Go than the user's: name-based resolution makes the edges, with a note; never every call unresolved", async () => {
     const sha = commit({ ...LOOM, "go.mod": GO_MOD("1.999") });
     const { db, note } = await index(sha);
     try {
       expect(note).toContain(`go: ${TOOL} failed`);
       expect(note).toContain("could not check");
-      expect(note).toContain(BUILT_IN_RULES);
-      expect(call(calls(db, "b"), "shuttle/shuttle.go:Weave", "thread")).toMatchObject({ dst: "shuttle/shuttle.go:thread", call_state: "linked", way: "built-in" });
+      expect(note).toContain(NAME_BASED_FALLBACK);
+      expect(call(calls(db, "b"), "shuttle/shuttle.go:Weave", "thread")).toMatchObject({ dst: "shuttle/shuttle.go:thread", call_state: "resolved", strategy: "name-based" });
     } finally {
       db.close();
     }
   });
 
-  test("a package whose Go version is newer than the type checker knows: the built-in rules, with a note naming the package", async () => {
+  test("a package whose Go version is newer than the type checker knows: name-based resolution, with a note naming the package", async () => {
     // A `go list` newer than the helper's go/types: it lists the module at a Go version the type
     // checker does not know yet, as a helper built by an older Go would meet it.
     namedGo({ list: `"${REAL_GO}" "$@" | sed 's/"GoVersion": "1.22"/"GoVersion": "1.999"/'` });
@@ -249,22 +249,22 @@ describe.skipIf(!HAS_GO)("a package the helper cannot check at all", () => {
     try {
       expect(note).toContain(`go: ${TOOL} failed`);
       expect(note).toContain("could not check example.test/loom/shuttle");
-      expect(note).toContain(BUILT_IN_RULES);
-      expect(call(calls(db, "b"), "shuttle/shuttle.go:Weave", "knot")).toMatchObject({ dst: null, call_state: "not_known", way: "built-in" });
+      expect(note).toContain(NAME_BASED_FALLBACK);
+      expect(call(calls(db, "b"), "shuttle/shuttle.go:Weave", "knot")).toMatchObject({ dst: null, call_state: "unresolved", strategy: "name-based" });
     } finally {
       db.close();
     }
   });
 
-  test("an ordinary type error is not that case: way B makes the links, and the call with the error is not known", async () => {
+  test("an ordinary type error is not that case: type-based resolution makes the edges, and the call with the error is unresolved", async () => {
     const sha = commit(LOOM);
     const { db, note } = await index(sha);
     try {
       expect(note).toBeNull();
       const rows = calls(db, "b");
       // `thread` takes one argument: the type checker reports an error at this call.
-      expect(call(rows, "shuttle/shuttle.go:Tangle", "thread")).toMatchObject({ dst: null, call_state: "not_known" });
-      expect(call(rows, "shuttle/shuttle.go:Weave", "knot")).toMatchObject({ dst: "shuttle/spool.go:knot", call_state: "linked" });
+      expect(call(rows, "shuttle/shuttle.go:Tangle", "thread")).toMatchObject({ dst: null, call_state: "unresolved" });
+      expect(call(rows, "shuttle/shuttle.go:Weave", "knot")).toMatchObject({ dst: "shuttle/spool.go:knot", call_state: "resolved" });
     } finally {
       db.close();
     }
