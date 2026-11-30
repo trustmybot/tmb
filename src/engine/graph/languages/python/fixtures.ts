@@ -14,7 +14,9 @@
 //    class of the graph that an import can name. A fixture that takes fixtures is typed in a later
 //    round, once those are, up to ROUNDS rounds.
 // 4. It annotates each fixture parameter with its fixture's class, and appends the class's import
-//    at the end of the file, so no line moves. An import pyright cannot resolve types nothing.
+//    at the end of the file, so no line moves. An import pyright cannot resolve types nothing. A
+//    parameter whose fixture depends on one the consumer's scope overrides with another class, or
+//    parametrizes, gets nothing: pytest looks a fixture's own parameters up from the test's scope.
 // Each rule is pytest's (docs.pytest.org, "How to use fixtures"), never one repo's. The module only
 // changes what pyright reads, in memory; pyright's answer stands, and nothing on disk changes.
 import path from "node:path";
@@ -104,9 +106,10 @@ type Fixture = { index: number; fn: ParseNode; file: string; classes: readonly s
 
 /**
  * A function whose parameters pytest fills: a test function, or a fixture itself; `steps` holds its
- * lookup's class steps, innermost first, each the method resolution order of a class around it, by key.
+ * lookup's class steps, innermost first, each the method resolution order of a class around it, by
+ * key; `given` the names `parametrize` gives it, which no fixture fills.
  */
-type Consumer = { file: string; steps: readonly (readonly string[])[]; params: readonly ParseNode[]; fixture: Fixture | null };
+type Consumer = { file: string; steps: readonly (readonly string[])[]; params: readonly ParseNode[]; given: ReadonlySet<string>; fixture: Fixture | null };
 
 /** A node's children, in pyright's tree. */
 function childrenOf(node: ParseNode): ParseNode[] {
@@ -353,6 +356,8 @@ class FixtureIndex {
   private readonly defs: Def[] = [];
   /** Each class's body's bindings by key, read once. */
   private readonly bindings = new Map<string, Map<string, ParseNode>>();
+  /** Each fixture's own scope as a consumer, by its index: where its def's parameters are looked up; null when unknown. */
+  private readonly defScopes = new Map<number, Consumer | null>();
 
   constructor(
     files: ReadonlyMap<string, string>,
@@ -466,7 +471,67 @@ class FixtureIndex {
       if (fixture === null) for (const key of order) for (const name of this.classMarks(key)) given.add(name);
     }
     if (fixture === null) for (const name of parametrized(pytestmarks(this.tool.tree(file)!.d.statements as ParseNode[]))) given.add(name);
-    this.consumers.push({ file, steps, params: fixtureParameters(fn, inClass, given), fixture });
+    const consumer = { file, steps, params: fixtureParameters(fn, inClass, given), given, fixture };
+    this.consumers.push(consumer);
+    if (fixture !== null) this.defScopes.set(fixture.index, consumer);
+  }
+
+  /**
+   * A fixture's def as a consumer, where its parameters are looked up from: its own consumer, else,
+   * for a fixture method only a collected subclass inherits, the classes around its def; null when
+   * a class around it has no known order.
+   */
+  private defScope(fixture: Fixture): Consumer | null {
+    if (this.defScopes.has(fixture.index)) return this.defScopes.get(fixture.index)!;
+    const steps: string[][] = [];
+    for (let depth = fixture.classes.length; depth >= 1; depth--) {
+      const order = this.order(scopeKey(fixture.file, fixture.classes.slice(0, depth)));
+      if (order === null) {
+        this.defScopes.set(fixture.index, null);
+        return null;
+      }
+      steps.push(order);
+    }
+    const given = new Set<string>();
+    const scope = { file: fixture.file, steps, params: fixtureParameters(fixture.fn, fixture.classes.length > 0, given), given, fixture };
+    this.defScopes.set(fixture.index, scope);
+    return scope;
+  }
+
+  /**
+   * Whether a consumer's parameter that resolves to `fixture` may hold another class at run time
+   * than the one the fixture was typed with. pytest looks a fixture's own parameters up from the
+   * requesting test's scope ("Override a fixture on a test module level"), but the fixture is typed
+   * once, from its def's scope. So each of its parameters, and theirs in turn, is looked up from the
+   * consumer's scope and from its def's: when the two give different fixtures whose types are not
+   * the same class, or either is untyped, or the consumer parametrizes the name, it may. A missed
+   * edge, never a wrong one; a cycle of fixtures is walked once.
+   */
+  overridden(consumer: Consumer, fixture: Fixture, types: ReadonlyMap<number, FixtureType>): boolean {
+    const seen = new Set<number>();
+    const sameClass = (a: Fixture | null, b: Fixture | null): boolean => {
+      const ta = a === null ? undefined : types.get(a.index);
+      const tb = b === null ? undefined : types.get(b.index);
+      return ta !== undefined && tb !== undefined && ta.file === tb.file && ta.qualified.join(".") === tb.qualified.join(".");
+    };
+    const walk = (current: Fixture): boolean => {
+      if (seen.has(current.index)) return false;
+      seen.add(current.index);
+      const own = this.defScope(current);
+      if (own === null) return fixtureParameters(current.fn, current.classes.length > 0, new Set()).length > 0;
+      // The parameter is asked for by `current`, so a fixture of its own name skips `current`, as pytest overrides one.
+      const asked: Consumer = { file: consumer.file, steps: consumer.steps, params: [], given: consumer.given, fixture: current };
+      for (const param of own.params) {
+        const name = param.d.name.d.value as string;
+        if (consumer.given.has(name)) return true;
+        const atConsumer = this.resolve(asked, name);
+        const atDef = this.resolve(own, name);
+        if (atConsumer !== atDef && !sameClass(atConsumer, atDef)) return true;
+        if (atConsumer !== null && walk(atConsumer)) return true;
+      }
+      return false;
+    };
+    return walk(fixture);
   }
 
   /** The names a class's decorators and its own `pytestmark` parametrize. */
@@ -608,7 +673,7 @@ function plan(index: FixtureIndex, files: ReadonlyMap<string, string>, types: Re
       const name = param.d.name as ParseNode;
       const fixture = index.resolve(consumer, name.d.value as string);
       const type = fixture === null ? undefined : types.get(fixture.index);
-      if (type === undefined) continue;
+      if (type === undefined || index.overridden(consumer, fixture!, types)) continue;
       let annotation: string;
       if (type.file === consumer.file) {
         annotation = type.qualified.join(".");

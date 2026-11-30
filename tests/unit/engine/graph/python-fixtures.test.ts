@@ -676,6 +676,122 @@ describe("the fixture module, with tmb's pinned pyright", () => {
     db.close();
   });
 
+  // pytest resolves a fixture's own parameters from the requesting test's scope ("Override a fixture
+  // on a test module level"), so an override reaches the fixtures that depend on it.
+  const SUB_APP = { "shop/sub.py": lines("from shop.app import App", "", "", "class SubApp(App):", "    def route(self):", "        return 2") };
+
+  test("a test whose module overrides a dependency of its fixture with another class gets no annotation for it; no override, the same class or a cycle keeps it", async () => {
+    const { db, rows } = await typeBased({
+      ...SHOP,
+      ...SUB_APP,
+      "tests/conftest.py": lines(
+        "import pytest",
+        "from shop.app import App",
+        "",
+        "",
+        "@pytest.fixture",
+        "def app():",
+        "    return App()",
+        "",
+        "",
+        "@pytest.fixture",
+        "def ready(app):",
+        "    return app",
+        "",
+        "",
+        "@pytest.fixture",
+        "def wrapped(ready):",
+        "    return ready",
+        "",
+        "",
+        // A cycle pytest itself refuses to run: the walk must still end.
+        "@pytest.fixture",
+        "def loop_a(loop_b):",
+        "    return App()",
+        "",
+        "",
+        "@pytest.fixture",
+        "def loop_b(loop_a):",
+        "    return App()",
+      ),
+      // The review's probe: pytest runs SubApp.route, so App.route would be a wrong edge.
+      "tests/test_mod.py": lines(
+        "import pytest",
+        "from shop.sub import SubApp",
+        "",
+        "",
+        "@pytest.fixture",
+        "def app():",
+        "    return SubApp()",
+        "",
+        "",
+        "def test_m(ready):",
+        "    ready.route()",
+        "",
+        "",
+        "def test_w(wrapped):",
+        "    wrapped.route()",
+      ),
+      "tests/test_same.py": lines("import pytest", "from shop.app import App", "", "", "@pytest.fixture", "def app():", "    return App()", "", "", "def test_s(ready):", "    ready.route()"),
+      "tests/test_plain.py": lines("def test_p(ready):", "    ready.route()", "", "", "def test_c(loop_a):", "    loop_a.route()"),
+      // A name the test parametrizes overrides the fixture of that name for every fixture it takes.
+      "tests/test_param.py": lines("import pytest", "", "", "@pytest.mark.parametrize('app', [1])", "def test_q(ready):", "    ready.route()"),
+    });
+    for (const src of ["tests/test_mod.py:test_m", "tests/test_mod.py:test_w", "tests/test_param.py:test_q"]) {
+      expect(call(rows, src, "route")).toMatchObject({ dst: null, call_state: "unresolved" });
+    }
+    for (const src of ["tests/test_same.py:test_s", "tests/test_plain.py:test_p", "tests/test_plain.py:test_c"]) {
+      expect(target(call(rows, src, "route"))).toBe("shop/app.py:App.route");
+    }
+    db.close();
+  });
+
+  test("a test whose class overrides a dependency of a base class's fixture with another class gets no annotation for it; the base's own test keeps it", async () => {
+    const { db, rows } = await typeBased({
+      ...SHOP,
+      ...SUB_APP,
+      "tests/test_cls.py": lines(
+        "import pytest",
+        "from shop.app import App",
+        "from shop.sub import SubApp",
+        "",
+        "",
+        "class TestBase:",
+        "    @pytest.fixture",
+        "    def app(self):",
+        "        return App()",
+        "",
+        "    @pytest.fixture",
+        "    def ready(self, app):",
+        "        return app",
+        "",
+        "    def test_b(self, ready):",
+        "        ready.route()",
+        "",
+        "",
+        "class TestSub(TestBase):",
+        "    @pytest.fixture",
+        "    def app(self):",
+        "        return SubApp()",
+        "",
+        "    def test_c(self, ready):",
+        "        ready.route()",
+        "",
+        "",
+        "class TestSame(TestBase):",
+        "    @pytest.fixture",
+        "    def app(self):",
+        "        return App()",
+        "",
+        "    def test_s(self, ready):",
+        "        ready.route()",
+      ),
+    });
+    expect(call(rows, "tests/test_cls.py:TestSub.test_c", "route")).toMatchObject({ dst: null, call_state: "unresolved" });
+    for (const src of ["TestBase.test_b", "TestSame.test_s"]) expect(target(call(rows, `tests/test_cls.py:${src}`, "route"))).toBe("shop/app.py:App.route");
+    db.close();
+  });
+
   test("an import pyright does not resolve to the fixture's class types nothing: the parameter is left as it was", async () => {
     // `kit` holds no `__init__.py`, so the class's import name is `app`: the conftest.py beside
     // `kit` reaches it as `kit.app`, but the import appended to the test's copy names the repo's
