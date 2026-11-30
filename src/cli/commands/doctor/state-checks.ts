@@ -3,7 +3,7 @@
 // runs only after the Human's yes.
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
-import { BASE_LAYER, baseCommit, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, githubRepoOf, graphDbPath, issueSyncOn, keptCheckouts, MINIFIED, removeTaskCheckout, repoDirOf, reviewModeOf, type Settings, type Store, type Task, tasksToCleanUp, unnamedRepos, workingRepos } from "../../../engine/index.ts";
+import { BASE_LAYER, baseCommit, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, githubRepoOf, graphDbPath, issueSyncOn, keptCheckouts, MINIFIED, removeTaskCheckout, repoDirOf, reviewModeOf, type Settings, type Store, type SyncRow, type Task, tasksToCleanUp, unnamedRepos, workingRepos } from "../../../engine/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { unnamedFix, unnamedSummary } from "./wiring-checks.ts";
@@ -126,6 +126,11 @@ function syncFix(error: string): Finding["fix"] {
   return { say: "shown only: the next session start, or the planner's next read of the issues, tries again" };
 }
 
+/** When the remote was last read whole into the record, from its sync_state rows: the newest `synced_at`, or null when never. */
+export function lastSynced(rows: readonly SyncRow[]): string | null {
+  return rows.map((row) => row.syncedAt).filter((at): at is string => at !== null).sort().at(-1) ?? null;
+}
+
 /**
  * Whether each repo's remote is brought into the record (trustmybot/tmb#70). A poll that cannot
  * run is never an error: the record is used as it is, and this says why.
@@ -140,7 +145,7 @@ export function remoteSyncCheck(env: DoctorEnv, projectDir: string, store: Store
     const remote = `${repo.host}/${repo.owner}/${repo.name}`;
     const rows = store.mirror.syncRows(remote);
     const error = rows.find((row) => row.lastError !== null)?.lastError ?? null;
-    const synced = rows.map((row) => row.syncedAt).filter((at): at is string => at !== null).sort().at(-1) ?? null;
+    const synced = lastSynced(rows);
     const wait = rows.map((row) => row.waitUntil).filter((at): at is string => at !== null && at > now).sort().at(-1) ?? null;
     const last = synced === null ? "never synced" : `last synced ${synced}`;
     if (error !== null) return finding("remote sync", { status: "warn", summary: `${label}: the last read of ${remote} did not run (${error}); the record is used as it is, ${last}`, fix: syncFix(error) });
