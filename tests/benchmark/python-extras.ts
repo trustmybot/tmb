@@ -4,7 +4,7 @@
 // pyright said, and the share of calls type-based resolution would resolve if it took them too is shown beside type-based resolution's
 // resolved call sites, as stored in scores.json. It measures; it scores nothing.
 //
-//   bun tests/benchmark/python-extras.ts                  flask and datasette at their pins
+//   bun tests/benchmark/python-extras.ts                  flask, datasette, requests, rich and httpx at their pins
 //   bun tests/benchmark/python-extras.ts --sample 20      also a seeded sample of the calls, to check by hand
 //
 // The repos are fetched as for the benchmark (`bun tests/lib/pinned-repo.ts flask`); Jedi runs as the

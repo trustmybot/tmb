@@ -4,7 +4,7 @@
 // tests/lib/pinned-repo.ts only, never in the graph's code.
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { PINNED_DATASETTE, PINNED_FLASK, PINNED_GIN, PINNED_HONO, PINNED_JSOUP, PINNED_LEVELDB, PINNED_LIBUV, PINNED_RIPGREP, type PinnedRepo, pinnedRepo } from "../lib/pinned-repo.ts";
+import { PINNED_DATASETTE, PINNED_FLASK, PINNED_GIN, PINNED_HONO, PINNED_HTTPX, PINNED_JSOUP, PINNED_LEVELDB, PINNED_LIBUV, PINNED_REQUESTS, PINNED_RICH, PINNED_RIPGREP, type PinnedRepo, pinnedRepo } from "../lib/pinned-repo.ts";
 import type { Language } from "./score.ts";
 
 /** tmb's own repo, whose history holds its pinned commit. */
@@ -25,6 +25,9 @@ export const BENCH_REPOS: readonly BenchRepo[] = [
   { repo: PINNED_HONO.name, language: "typescript", pinned: PINNED_HONO, fetched: PINNED_HONO },
   { repo: PINNED_FLASK.name, language: "python", pinned: PINNED_FLASK, fetched: PINNED_FLASK },
   { repo: PINNED_DATASETTE.name, language: "python", pinned: PINNED_DATASETTE, fetched: PINNED_DATASETTE },
+  { repo: PINNED_REQUESTS.name, language: "python", pinned: PINNED_REQUESTS, fetched: PINNED_REQUESTS },
+  { repo: PINNED_RICH.name, language: "python", pinned: PINNED_RICH, fetched: PINNED_RICH },
+  { repo: PINNED_HTTPX.name, language: "python", pinned: PINNED_HTTPX, fetched: PINNED_HTTPX },
   { repo: PINNED_GIN.name, language: "go", pinned: PINNED_GIN, fetched: PINNED_GIN },
   { repo: PINNED_JSOUP.name, language: "java", pinned: PINNED_JSOUP, fetched: PINNED_JSOUP },
   { repo: PINNED_RIPGREP.name, language: "rust", pinned: PINNED_RIPGREP, fetched: PINNED_RIPGREP },

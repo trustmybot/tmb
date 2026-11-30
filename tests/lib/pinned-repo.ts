@@ -1,13 +1,14 @@
 // The public repos the code graph's tests read, each pinned to one commit: hono for the coverage
 // test (trustmybot/tmb#247) and the link check (trustmybot/tmb#242), so a form of TypeScript tmb's
-// own code does not use is still caught, flask and datasette for the benchmark's Python
+// own code does not use is still caught, flask, datasette, requests, rich and httpx for the benchmark's Python
 // (trustmybot/tmb#244), gin for its Go (trustmybot/tmb#352), jsoup for its Java (trustmybot/tmb#353), ripgrep for its
 // Rust (trustmybot/tmb#354), and libuv and leveldb for its C and C++ (trustmybot/tmb#355).
 //
 //   bun tests/lib/pinned-repo.ts [folder]          fetch hono at the pinned commit (one shallow fetch)
 //   bun tests/lib/pinned-repo.ts <name> [folder]   fetch the pinned repo of that name
 //
-// A test reads a repo from its variable (TMB_PINNED_HONO, TMB_PINNED_FLASK, TMB_PINNED_DATASETTE, TMB_PINNED_GIN,
+// A test reads a repo from its variable (TMB_PINNED_HONO, TMB_PINNED_FLASK, TMB_PINNED_DATASETTE, TMB_PINNED_REQUESTS,
+// TMB_PINNED_RICH, TMB_PINNED_HTTPX, TMB_PINNED_GIN,
 // TMB_PINNED_JSOUP, TMB_PINNED_RIPGREP, TMB_PINNED_LIBUV, TMB_PINNED_LEVELDB) when set, else from the cache folder below, and is skipped, saying why, when the variable is
 // unset and the cache folder missing. The tests never use the network: CI fetches the repo in a
 // step before the test runs (.github/workflows/ci.yml).
@@ -37,6 +38,27 @@ export const PINNED_DATASETTE: PinnedRepo = {
   url: "https://github.com/simonw/datasette.git",
   commit: "b91f2668004b3c115a8672474739a88f08945605",
   env: "TMB_PINNED_DATASETTE",
+};
+
+export const PINNED_REQUESTS: PinnedRepo = {
+  name: "requests",
+  url: "https://github.com/psf/requests.git",
+  commit: "6e83187b8feb273ed4c6cdab5efd8d54901dfab3",
+  env: "TMB_PINNED_REQUESTS",
+};
+
+export const PINNED_RICH: PinnedRepo = {
+  name: "rich",
+  url: "https://github.com/Textualize/rich.git",
+  commit: "6ac483cbea39cab124dfd3483bba70ffafb71050",
+  env: "TMB_PINNED_RICH",
+};
+
+export const PINNED_HTTPX: PinnedRepo = {
+  name: "httpx",
+  url: "https://github.com/encode/httpx.git",
+  commit: "c894c553dbbc6ecc25843d9ea8159a1e826f01d3",
+  env: "TMB_PINNED_HTTPX",
 };
 
 export const PINNED_GIN: PinnedRepo = {
@@ -75,7 +97,7 @@ export const PINNED_LEVELDB: PinnedRepo = {
 };
 
 /** Every pinned repo, by name. */
-export const PINNED: Readonly<Record<string, PinnedRepo>> = Object.fromEntries([PINNED_HONO, PINNED_FLASK, PINNED_DATASETTE, PINNED_GIN, PINNED_JSOUP, PINNED_RIPGREP, PINNED_LIBUV, PINNED_LEVELDB].map((r) => [r.name, r]));
+export const PINNED: Readonly<Record<string, PinnedRepo>> = Object.fromEntries([PINNED_HONO, PINNED_FLASK, PINNED_DATASETTE, PINNED_REQUESTS, PINNED_RICH, PINNED_HTTPX, PINNED_GIN, PINNED_JSOUP, PINNED_RIPGREP, PINNED_LIBUV, PINNED_LEVELDB].map((r) => [r.name, r]));
 
 /** Where a test looks for the repo: its variable, else the cache folder. */
 export function pinnedFolder(repo: PinnedRepo): string {
