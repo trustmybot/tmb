@@ -499,7 +499,7 @@ flowchart LR
   - **Example 1.** In `items.map(format)` the link to `format` is at the word `format`.
   - **Example 2.** In `class B extends A` the link to `A` is at `A`; in `<Card />` it is at `Card`.
   - **Edge case 1.** In a shell script, `deploy --dry-run` links to the function `deploy` at the word `deploy`.
-- **Way B reads the working tree.** The installed packages on disk are how it knows a call goes outside the repo. Without them a package call is not known. It is never guessed to be outside.
+- **Way B reads the working tree and the installed packages.** The packages installed on disk, in the working tree or in the environment way B found ([Way B per language](#way-b-per-language)), are how it knows a call goes outside the repo. Without them a package call is not known. It is never guessed to be outside.
 - **Way B follows the project's own configs.** A file is resolved under the config that owns it.
   - **Example.** A repo has a root config and one in `benchmarks/`. A file in `benchmarks/` is resolved by that folder's config, with whatever it extends.
   - **Edge case 2.** A file under no config gets the compiler's own defaults. tmb picks none of its own.
@@ -552,7 +552,10 @@ The per-language cases of [Two ways to make links](#two-ways-to-make-links).
   - **Edge case 3.** C and C++: the parser already reads a macro's arguments as code, so calls there are found without this rule.
 - **Overload stubs are one function.** The stubs are no nodes; the one definition that runs is the node, in either way. Stubs with no definition after them, as in a Python `Protocol`, are one node together: a method with only a declaration. A call that the tool resolves to a function's `@overload` stubs links to the function itself.
 - **Way B for Python uses the developer's own Python.** A developer who works on Python code has a Python environment, so pyright runs with it, together with the project config, which may name a `src` layout. tmb never stands in for a missing Python. With none found, way B for Python does not run: the built-in rules' links stand, and the answer's freshness says "no Python environment found".
-  - **Which environment.** The one the project's config names, else the one folder at the top of the repo that holds `pyvenv.cfg`, else `python` on the PATH. Two or more folders with no config naming one count as none, and the answer's freshness says so. The config's choice is read the way the tool reads it, also when it names a folder outside the repo; a folder that is not there counts as no environment, and freshness says so.
+  - **Which environment.** The one the project's config names, else the one folder at the top of the repo that holds `pyvenv.cfg`, else `python` on the PATH. The config's choice is read the way the tool reads it, also when it names a folder outside the repo.
+  - **Edge case 1.** The config names a folder that is not there, or two or more folders hold `pyvenv.cfg` and no config names one. That is no environment, and `python` on the PATH is not tried: the project chose an environment, or holds several, and a guess could read the wrong packages. Freshness says which.
+  - **Edge case 2.** The interpreter is started only to ask where its packages are, as pyright itself does. A repo's own virtual environment counts as the developer's Python.
+  - **Edge case 3.** A layer built with no Python environment is rebuilt once one is found, and when the environment found changes.
   - **Example.** A laptop with no Python at all opens a Python repo. The graph is built by the built-in rules, and freshness says "no Python environment found".
 - **Way B for Go reads the packages already on the machine.** Go's module cache is its installed packages. The helper runs the user's `go` with downloads off and with the user's own Go settings.
   - **Example.** A call into a module in the cache is outside. A call into a module that is not there is not known.
@@ -604,7 +607,7 @@ The cases of [Where a language's tool comes from](#where-a-languages-tool-comes-
 | Language | Tool | The user's copy | tmb installs |
 |---|---|---|---|
 | TypeScript, JavaScript | The TypeScript compiler | Not looked for | The pinned compiler |
-| Python | pyright | Not looked for | The pinned pyright |
+| Python | pyright | Not looked for; a Python environment is needed | The pinned pyright |
 | Go | go/types | The `go` command, needed | Nothing: tmb builds its small helper from source it carries, with the user's `go` |
 | Java | javac | A JDK, needed | Nothing: tmb carries a small adapter |
 | Rust | rust-analyzer | From rustup or on PATH; the Rust toolchain is needed | The pinned rust-analyzer |
@@ -665,7 +668,7 @@ flowchart LR
   - **Example 2.** A store package the sources do not cover gives no data source node. Its SQL strings still give table nodes.
   - **Edge case 9.** A package serves several stores, such as a cloud provider's SDK. The package alone does not say the kind, so the call gives no data source node.
 
-  - **Edge case 10.** Python code imports a module, and the list names the package it was installed from. The installed package's own metadata in the working tree says which package holds the module. With no environment, the call gives no data source node.
+  - **Edge case 10.** Python code imports a module, and the list names the package it was installed from. The installed package's own metadata, in the Python environment way B found, says which package holds the module. With no environment, the call gives no data source node.
 
 **The graph never guesses. Four kinds of call give no link:**
 
