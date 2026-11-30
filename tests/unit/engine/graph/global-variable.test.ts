@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
 import { openGraphDb } from "../../../../src/engine/graph/db.ts";
-import { checkLayer, commitTexts, compilerProgram } from "../../../benchmark/typescript_links.ts";
+import { checkLayer, commitTexts, compilerProgram } from "../../../benchmark/typescript_edges.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
 import { git } from "../../../lib/git.ts";
 import { commitFiles, RECORD_IGNORE } from "../../../lib/project.ts";
@@ -166,9 +166,9 @@ describe("a `var` in a top-level block or loop is seen by the whole file", () =>
   test("the compiler judges every edge right", async () => {
     const { db, sha } = await built();
     const texts = commitTexts(project, sha);
-    const { links, calls } = checkLayer(db, compilerProgram(project, sha, texts), texts, "a");
-    expect(links.wrong).toEqual([]);
-    expect(links.right).toBe(links.links);
+    const { edges, calls } = checkLayer(db, compilerProgram(project, sha, texts), texts, "a");
+    expect(edges.wrong).toEqual([]);
+    expect(edges.right).toBe(edges.edges);
     expect(calls.differ).toEqual([]);
     db.close();
   });

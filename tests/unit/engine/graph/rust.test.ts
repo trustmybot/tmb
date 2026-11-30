@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
 import { openGraphDb } from "../../../../src/engine/graph/db.ts";
-import { rustAnalyzerVersion, rustReference } from "../../../benchmark/rust.ts";
+import { rustAnalyzerVersion, rustGroundTruth } from "../../../benchmark/rust.ts";
 import { git } from "../../../lib/git.ts";
 import { commitFiles, RECORD_IGNORE } from "../../../lib/project.ts";
 
@@ -508,7 +508,7 @@ describe("Rust's own parser", () => {
   test.skipIf(!raFound)("every function and closure rust-analyzer's parser finds is one function of the graph, and the graph has no other (skipped without rust-analyzer on PATH)", async () => {
     const db = await built();
     try {
-      const ref = rustReference(new Map(Object.entries(FILES)));
+      const ref = rustGroundTruth(new Map(Object.entries(FILES)));
       for (const file of Object.keys(FILES)) {
         const answer = ref.files[file];
         if (answer === undefined || "error" in answer) throw new Error(`rust-analyzer cannot read ${file}: ${JSON.stringify(answer)}`);
@@ -525,7 +525,7 @@ describe("Rust's own parser", () => {
   test.skipIf(!raFound)("every call rust-analyzer's parser finds has a state, in the function it belongs to (skipped without rust-analyzer on PATH)", async () => {
     const db = await built();
     try {
-      const ref = rustReference(new Map(Object.entries(FILES)));
+      const ref = rustGroundTruth(new Map(Object.entries(FILES)));
       const rows = db
         .query(
           `SELECT s.path AS path, s.kind AS kind, s.start_line AS start, s.end_line AS end FROM edges e JOIN symbols s ON s.id = e.src_id
@@ -556,7 +556,7 @@ describe("Rust's own parser", () => {
   // callee that is no path, such as a parenthesized value or a field, names nothing.
   test.skipIf(!raFound)("rust-analyzer's parser names each call at the name it calls, as UTF-16 offsets (skipped without rust-analyzer on PATH)", () => {
     const text = 'fn g() { let s = "héllo 🌱"; Self(0); Self::V(1); s.len(); f::<u8>(); r#match(); (s)(); s.0(); crate::m::h(); }\n';
-    const ref = rustReference(new Map([["src/a.rs", text]]));
+    const ref = rustGroundTruth(new Map([["src/a.rs", text]]));
     const answer = ref.files["src/a.rs"];
     if (answer === undefined || "error" in answer) throw new Error(JSON.stringify(answer));
     const at = (needle: string, from = 0) => text.indexOf(needle, from);
@@ -587,7 +587,7 @@ describe("Rust's own parser", () => {
       "#[cfg(feature(x))]", //                                          8
       "fn w() {}", //                                                   9
     );
-    const ref = rustReference(new Map([["src/a.rs", text]]));
+    const ref = rustGroundTruth(new Map([["src/a.rs", text]]));
     const answer = ref.files["src/a.rs"];
     if (answer === undefined || "error" in answer) throw new Error(JSON.stringify(answer));
     expect(answer.inMacro).toEqual([
@@ -604,7 +604,7 @@ describe("Rust's own parser", () => {
   test.skipIf(!raFound)("each call rust-analyzer's parser names is the graph's call at that position, of that name (skipped without rust-analyzer on PATH)", async () => {
     const db = await built();
     try {
-      const ref = rustReference(new Map(Object.entries(FILES)));
+      const ref = rustGroundTruth(new Map(Object.entries(FILES)));
       const rows = db.query("SELECT s.path AS path, e.pos AS pos, e.dst_name AS name FROM edges e JOIN symbols s ON s.id = e.src_id WHERE e.layer = 'a' AND e.call_state IS NOT NULL").all() as {
         path: string;
         pos: number;

@@ -32,4 +32,4 @@ When a repo asks for the language's tool, javac makes the edges of the calls ([t
 - Without `java` on PATH, or with a Java that has no compiler, name-based resolution makes the edges and the layer's note says why.
 - The layer records what it was built with: `java -version`. javac reads no class path, so no installed package. A read that finds another JDK rebuilds the layer (trustmybot/tmb#325).
 
-The coverage test compares the functions and calls with Java's own parser, javac's, through [java_reference.java](../../../../../tests/benchmark/java_reference.java), and the edges with javac, through the adapter.
+The coverage test compares the functions and calls with Java's own parser, javac's, through [java_ground_truth.java](../../../../../tests/benchmark/java_ground_truth.java), and the edges with javac, through the adapter.

@@ -15,7 +15,7 @@
       "language": "typescript",
       "commit": "8ee804de3ced5ccd6555237be8dac8815c70ce04",
       "groundTruth": "TypeScript compiler 5.9.3",
-      "ways": {
+      "strategies": {
         "nameBased": {
           "fileRecall": {
             "n": 346,
@@ -98,7 +98,7 @@
       "language": "typescript",
       "commit": "75ff8e3ea18485589816881c6278bc9783e56602",
       "groundTruth": "TypeScript compiler 5.9.3",
-      "ways": {
+      "strategies": {
         "nameBased": {
           "fileRecall": {
             "n": 460,
@@ -188,7 +188,7 @@
       "language": "python",
       "commit": "49943b5a94413a530761350f04e896f76e8d620e",
       "groundTruth": "Python 3.9.6 ast, pyright 1.1.414, type-based resolution's edge precision by Jedi 0.20.1",
-      "ways": {
+      "strategies": {
         "nameBased": {
           "fileRecall": {
             "n": 83,
@@ -269,7 +269,7 @@
       "language": "python",
       "commit": "b91f2668004b3c115a8672474739a88f08945605",
       "groundTruth": "Python 3.9.6 ast, pyright 1.1.414, type-based resolution's edge precision by Jedi 0.20.1",
-      "ways": {
+      "strategies": {
         "nameBased": {
           "fileRecall": {
             "n": 189,
@@ -351,7 +351,7 @@
       "language": "go",
       "commit": "73726dc606796a025971fe451f0aa6f1b9b847f6",
       "groundTruth": "go1.27.4 go/parser and go/types",
-      "ways": {
+      "strategies": {
         "nameBased": {
           "functionRecall": {
             "n": 1859,
@@ -413,7 +413,7 @@
       "language": "java",
       "commit": "d90d57521d931db7bf7ee464a4c0a1a9293db088",
       "groundTruth": "javac 21.0.13.1+2-LTS parser and attribution",
-      "ways": {
+      "strategies": {
         "nameBased": {
           "functionRecall": {
             "n": 5418,
@@ -473,7 +473,7 @@
       "language": "rust",
       "commit": "669cb4c755db20b26c3af3d923c042ae224c7496",
       "groundTruth": "rust-analyzer 1.100.0 (0ef1bc386 2026-11-09) parser and scip",
-      "ways": {
+      "strategies": {
         "nameBased": {
           "functionRecall": {
             "n": 3460,
@@ -540,7 +540,7 @@
       "language": "c",
       "commit": "840404ce8ba7cc0204be52389a6cfff9f2c90fb6",
       "groundTruth": "Apple clang version 17.0.0 (clang-1700.0.13.5), libclang",
-      "ways": {
+      "strategies": {
         "nameBased": {
           "functionRecall": {
             "n": 2123,
@@ -601,7 +601,7 @@
       "language": "cpp",
       "commit": "29465588d3dfdc80fba5e198037582b8fdb5dd60",
       "groundTruth": "Apple clang version 17.0.0 (clang-1700.0.13.5), libclang",
-      "ways": {
+      "strategies": {
         "nameBased": {
           "functionRecall": {
             "n": 1609,

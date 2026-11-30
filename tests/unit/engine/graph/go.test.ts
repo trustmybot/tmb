@@ -13,7 +13,7 @@ import { buildLayer } from "../../../../src/engine/graph/build.ts";
 import { openGraphDb } from "../../../../src/engine/graph/db.ts";
 import { BUILTINS_FILE, builtinsText, goBuiltins } from "../../../../src/engine/graph/languages/go/builtins.gen.ts";
 import { BUILTINS_GO_VERSION } from "../../../../src/engine/graph/languages/go/builtins.ts";
-import { goReference } from "../../../benchmark/go.ts";
+import { goGroundTruth } from "../../../benchmark/go.ts";
 import { git } from "../../../lib/git.ts";
 import { commitFiles, RECORD_IGNORE } from "../../../lib/project.ts";
 
@@ -427,7 +427,7 @@ describe("Go's own parser", () => {
     const files = { "shapes/shapes.go": SHAPES, ...FILES };
     const db = await built(files);
     try {
-      const ref = goReference(new Map(Object.entries(files)));
+      const ref = goGroundTruth(new Map(Object.entries(files)));
       for (const file of Object.keys(files)) {
         const answer = ref.files[file];
         if (answer === undefined || "error" in answer) throw new Error(`go/parser cannot read ${file}: ${JSON.stringify(answer)}`);
@@ -445,7 +445,7 @@ describe("Go's own parser", () => {
     const files = { "shapes/shapes.go": SHAPES, ...FILES };
     const db = await built(files);
     try {
-      const ref = goReference(new Map(Object.entries(files)));
+      const ref = goGroundTruth(new Map(Object.entries(files)));
       const rows = db
         .query(
           `SELECT s.path AS path, s.kind AS kind, s.start_line AS start, s.end_line AS end FROM edges e JOIN symbols s ON s.id = e.src_id

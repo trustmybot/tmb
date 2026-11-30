@@ -11,7 +11,7 @@ import { buildLayer } from "../../../../../src/engine/graph/build.ts";
 import { NAME_BASED, TYPE_BASED, type ResolutionStrategy } from "../../../../../src/engine/graph/strategies.ts";
 import { openGraphDb } from "../../../../../src/engine/graph/db.ts";
 import { resolveCommit } from "../../../../../src/engine/graph/git-source.ts";
-import { type CallReport, checkLayer, checkLinks, checkRepo, commitTexts, compilerCalls, compilerLookup, compilerProgram, type GraphLink, graphLinks, judge, type LinkReport } from "../../../../benchmark/typescript_links.ts";
+import { type CallReport, checkLayer, checkEdges, checkRepo, commitTexts, compilerCalls, compilerLookup, compilerProgram, type GraphEdge, graphEdges, judge, type EdgeReport } from "../../../../benchmark/typescript_edges.ts";
 import { installPinnedTools } from "../../../../lib/pinned-tools.ts";
 import { REPO_ROOT } from "../../../../lib/paths.ts";
 import { gitRepo } from "../../../../lib/project.ts";
@@ -55,11 +55,11 @@ function makeRepo(files: Record<string, string>): { dir: string; commit: string 
 }
 
 /** The cross-file edges of the repo's graph, built by the strategy asked. */
-async function edgesOf(dir: string, commit: string, strategy: ResolutionStrategy): Promise<GraphLink[]> {
+async function edgesOf(dir: string, commit: string, strategy: ResolutionStrategy): Promise<GraphEdge[]> {
   const db = openGraphDb(path.join(dir, "scratch"));
   try {
     await buildLayer(db, dir, commit, "base", { force: true, strategy });
-    return graphLinks(db);
+    return graphEdges(db);
   } finally {
     db.close();
   }
@@ -67,7 +67,7 @@ async function edgesOf(dir: string, commit: string, strategy: ResolutionStrategy
 
 let fixture: string;
 let commit: string;
-let edges: GraphLink[];
+let edges: GraphEdge[];
 
 beforeAll(async () => {
   ({ dir: fixture, commit } = makeRepo(FIXTURE));
@@ -102,8 +102,8 @@ describe("the graph's edges agree with the compiler on a fixture", () => {
     expectCallsAccounted(calls);
     // use(): renderA, renderB, make and `.map` written in it, and `render()` in its arrow; and
     // `parseInt` at the top of outside.ts, a global, outside the repo; and `inner()` in local.ts.
-    expect(calls.accounted).toBe(7);
-    expect(calls.outside).toBe(1);
+    expect(calls.classified).toBe(7);
+    expect(calls.external).toBe(1);
   });
 
   test("a call written in a type is no call, and one in a class body outside its methods counts for the file", () => {
@@ -115,10 +115,10 @@ describe("the graph's edges agree with the compiler on a fixture", () => {
   });
 
   test("every edge is right, and one through `export *` counts as a re-export", async () => {
-    const report = await checkLinks(fixture);
+    const report = await checkEdges(fixture);
     expect(report.wrong).toEqual([]);
-    expect(report.right).toBe(report.links);
-    expect(report.links).toBeGreaterThanOrEqual(5);
+    expect(report.right).toBe(report.edges);
+    expect(report.edges).toBeGreaterThanOrEqual(5);
     expect(report.reexports.right).toBe(1);
   });
 
@@ -133,17 +133,17 @@ describe("the graph's edges agree with the compiler on a fixture", () => {
   test("an edge to another file or another declaration than the compiler's is wrong", () => {
     const lookup = compilerLookup(fixture, commit);
     const use = FIXTURE["use.ts"]!;
-    const call = (dst: string, start: number, end: number): GraphLink => ({ src: "use.ts", line: 5, pos: use.indexOf("renderA();"), name: "render", dst, start, end, kind: "calls" });
+    const call = (dst: string, start: number, end: number): GraphEdge => ({ src: "use.ts", line: 5, pos: use.indexOf("renderA();"), name: "render", dst, start, end, kind: "calls" });
     expect(judge(call("a.ts", 1, 3), lookup).verdict).toBe("right");
     expect(judge(call("b.ts", 1, 3), lookup).verdict).toBe("wrong");
-    const method: GraphLink = { src: "use.ts", line: 7, pos: use.indexOf("make();"), name: "make", dst: "factory.ts", start: 2, end: 2, kind: "calls" };
+    const method: GraphEdge = { src: "use.ts", line: 7, pos: use.indexOf("make();"), name: "make", dst: "factory.ts", start: 2, end: 2, kind: "calls" };
     expect(judge(method, lookup)).toMatchObject({ verdict: "wrong", reexport: true });
     expect(judge({ ...method, start: 4, end: 4 }, lookup)).toMatchObject({ verdict: "right", reexport: true });
     // A name the line does not hold is not judged.
-    expect(judge({ ...method, name: "nothing" }, lookup).verdict).toBe("no reference");
+    expect(judge({ ...method, name: "nothing" }, lookup).verdict).toBe("no ground truth");
     // A use that is no call, `renderA` passed as a value, is judged at its position, where its name
     // is written: `renderB` beside it on the line does not make a link to b.ts right.
-    const value: GraphLink = { src: "use.ts", line: 8, pos: use.indexOf("renderA, renderB]"), name: "render", dst: "a.ts", start: 1, end: 3, kind: "calls" };
+    const value: GraphEdge = { src: "use.ts", line: 8, pos: use.indexOf("renderA, renderB]"), name: "render", dst: "a.ts", start: 1, end: 3, kind: "calls" };
     expect(judge(value, lookup).verdict).toBe("right");
     expect(judge({ ...value, dst: "b.ts" }, lookup).verdict).toBe("wrong");
     // With no position, a use is judged on its line, where either declaration is the name's.
@@ -152,7 +152,7 @@ describe("the graph's edges agree with the compiler on a fixture", () => {
 
   test("an edge into the repo where the compiler names only an external declaration is wrong", () => {
     const lookup = compilerLookup(fixture, commit);
-    const outside: GraphLink = { src: "outside.ts", line: 1, pos: FIXTURE["outside.ts"]!.indexOf("parseInt"), name: "parseInt", dst: "a.ts", start: 1, end: 3, kind: "calls" };
+    const outside: GraphEdge = { src: "outside.ts", line: 1, pos: FIXTURE["outside.ts"]!.indexOf("parseInt"), name: "parseInt", dst: "a.ts", start: 1, end: 3, kind: "calls" };
     expect(judge(outside, lookup).verdict).toBe("wrong");
   });
 });
@@ -172,8 +172,8 @@ describe("an edge is judged right by its call's position", () => {
   const posA = text.indexOf("a.get") + "a.".length;
   const posB = text.indexOf("b.get") + "b.".length;
   // Store.get and Cache.get, each at lines 2 to 4 of its file.
-  const toStore = (pos: number): GraphLink => ({ src: "use.ts", line: USE_LINE, pos, name: "get", dst: "store.ts", start: 2, end: 4, kind: "calls" });
-  const toCache = (pos: number): GraphLink => ({ ...toStore(pos), dst: "cache.ts" });
+  const toStore = (pos: number): GraphEdge => ({ src: "use.ts", line: USE_LINE, pos, name: "get", dst: "store.ts", start: 2, end: 4, kind: "calls" });
+  const toCache = (pos: number): GraphEdge => ({ ...toStore(pos), dst: "cache.ts" });
 
   let repo: { dir: string; commit: string };
   beforeAll(() => {
@@ -238,7 +238,7 @@ describe("a call through a method with only a declaration", () => {
   afterAll(() => {
     rmSync(repo.dir, { recursive: true, force: true });
   });
-  const named = (all: GraphLink[], src: string, name: string) => all.filter((l) => l.src === src && l.name === name && l.kind === "calls").map((l) => `${l.line} ${l.dst}:${l.start}-${l.end}`);
+  const named = (all: GraphEdge[], src: string, name: string) => all.filter((l) => l.src === src && l.name === name && l.kind === "calls").map((l) => `${l.line} ${l.dst}:${l.start}-${l.end}`);
 
   test("type-based resolution resolves each call to the method's declaration, an interface's overloads as one node", async () => {
     const made = await edgesOf(repo.dir, repo.commit, TYPE_BASED);
@@ -290,7 +290,7 @@ describe("a call to a method an alias lists, or a class and an interface of one 
   afterAll(() => {
     rmSync(repo.dir, { recursive: true, force: true });
   });
-  const named = (all: GraphLink[], name: string) => all.filter((l) => l.src === "shop.ts" && l.name === name && l.kind === "calls").map((l) => `${l.line} ${l.dst}:${l.start}-${l.end}`);
+  const named = (all: GraphEdge[], name: string) => all.filter((l) => l.src === "shop.ts" && l.name === name && l.kind === "calls").map((l) => `${l.line} ${l.dst}:${l.start}-${l.end}`);
 
   test("type-based resolution resolves the alias's method, and the class's definition of the merged one", async () => {
     const made = await edgesOf(repo.dir, repo.commit, TYPE_BASED);
@@ -342,7 +342,7 @@ describe("an import type in a function is no call, and a dynamic import is one",
   // No call holds a module the compiler cannot find, so type-based resolution's answer for each is no answer on an
   // error ("Type-based resolution per language").
   const CALLS = { "2-12": 3, "14-18": 1 };
-  const STATES = { compiler: 4, linked: 2, outside: 1, notKnown: 1 };
+  const STATES = { compiler: 4, resolved: 2, external: 1, unresolved: 1 };
 
   let repo: { dir: string; commit: string };
   beforeAll(() => {
@@ -364,7 +364,7 @@ describe("an import type in a function is no call, and a dynamic import is one",
         const texts = commitTexts(repo.dir, repo.commit);
         const { calls } = checkLayer(db, compilerProgram(repo.dir, repo.commit, texts), texts);
         expectCallsAccounted(calls);
-        expect({ compiler: calls.compiler, linked: calls.linked, outside: calls.outside, notKnown: calls.notKnown }).toEqual(STATES);
+        expect({ compiler: calls.compiler, resolved: calls.resolved, external: calls.external, unresolved: calls.unresolved }).toEqual(STATES);
       } finally {
         db.close();
       }
@@ -412,15 +412,15 @@ describe("a call through parentheses or with an import type argument resolves as
   }
 });
 
-function report(repo: string, r: LinkReport, c?: CallReport): void {
+function report(repo: string, r: EdgeReport, c?: CallReport): void {
   console.log(
-    `links vs compiler, ${repo}: ${r.links} links, ${r.right} right, ${r.wrong.length} wrong, not judged ${JSON.stringify(r.notJudged)}; ` +
+    `edges vs compiler, ${repo}: ${r.edges} edges, ${r.right} right, ${r.wrong.length} wrong, not judged ${JSON.stringify(r.notJudged)}; ` +
       `through a re-export ${r.reexports.right} right, ${r.reexports.wrong} wrong; graph ${r.ms.graph}ms, compiler ${r.ms.compiler}ms`,
   );
   if (c !== undefined) {
     console.log(
-      `calls vs compiler, ${repo}: ${c.accounted} of ${c.compiler} accounted for, ${c.linked} linked, ${c.outside} outside, ${c.notKnown} unresolved; ` +
-        `links found ${(c.linksFound * 100).toFixed(1)}%; ${c.differ.length} functions counted otherwise, ${c.outsideWrong.length} outside calls the compiler finds in the repo`,
+      `calls vs compiler, ${repo}: ${c.classified} of ${c.compiler} classified, ${c.resolved} resolved, ${c.external} external, ${c.unresolved} unresolved; ` +
+        `resolved share ${(c.resolvedShare * 100).toFixed(1)}%; ${c.differ.length} functions counted otherwise, ${c.externalWrong.length} external calls the compiler finds in the repo`,
     );
   }
 }
@@ -430,16 +430,16 @@ function report(repo: string, r: LinkReport, c?: CallReport): void {
 // compiler finds declared in it.
 function expectCallsAccounted(c: CallReport): void {
   expect(c.differ).toEqual([]);
-  expect(c.outsideWrong).toEqual([]);
-  expect(c.accounted).toBe(c.compiler);
-  expect(c.linked + c.outside + c.notKnown).toBe(c.accounted);
+  expect(c.externalWrong).toEqual([]);
+  expect(c.classified).toBe(c.compiler);
+  expect(c.resolved + c.external + c.unresolved).toBe(c.classified);
 }
 
 describe("the edge check on tmb's own repo", () => {
   test(
     "every cross-file call and construction edge the graph makes in TypeScript and JavaScript is the compiler's",
     async () => {
-      const { links: r, calls } = await checkRepo(REPO);
+      const { edges: r, calls } = await checkRepo(REPO);
       report("tmb", r, calls);
       expectCallsAccounted(calls);
       expect(r.wrong).toEqual([]);
@@ -464,7 +464,7 @@ describe("the edge check on hono, pinned", () => {
       name,
       async () => {
         if ("error" in pinned) throw new Error(pinned.error);
-        const { links: r, calls } = await checkRepo(pinned.folder);
+        const { edges: r, calls } = await checkRepo(pinned.folder);
         report("hono 75ff8e3", r, calls);
         expectCallsAccounted(calls);
         expect(r.wrong).toEqual([]);

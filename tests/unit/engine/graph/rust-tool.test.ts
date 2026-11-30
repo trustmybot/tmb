@@ -13,7 +13,7 @@ import { buildLayer } from "../../../../src/engine/graph/build.ts";
 import { layerRow, openGraphDb } from "../../../../src/engine/graph/db.ts";
 import { readAnswers, runRustAnalyzer, rustAnalyzer } from "../../../../src/engine/graph/languages/rust/tool.ts";
 import { loadParsers } from "../../../../src/engine/graph/loader.ts";
-import { referenceCounts, rustReference } from "../../../benchmark/rust.ts";
+import { groundTruthCounts, rustGroundTruth } from "../../../benchmark/rust.ts";
 import { git } from "../../../lib/git.ts";
 import { setEnv, restoreEnv } from "../../../lib/env.ts";
 import { commitFiles, RECORD_IGNORE } from "../../../lib/project.ts";
@@ -413,7 +413,7 @@ describe.skipIf(!HAS_RUST_ANALYZER)("type-based resolution for Rust: a call in a
       const ra = runRustAnalyzer({ files: texts, configs: new Map(), read: (file) => (file === "Cargo.toml" ? CARGO_TOML : undefined) });
       const answers = readAnswers(texts, ra, parser);
       try {
-        const want = referenceCounts(rustReference(texts), answers).calls;
+        const want = groundTruthCounts(rustGroundTruth(texts), answers).calls;
         // sift's own: `each`, `len` four times on line 33; in macros, `weigh` and `tare` on 24,
         // `weigh` and `len` on 25, `tare` on 31, `weigh` on 32.
         expect(want.get(`${SIEVE_FILE}:23-34`)).toBe(11);

@@ -1,4 +1,4 @@
-// The benchmark's measure of a Java repo (trustmybot/tmb#353): each way's graph against Java's own
+// The benchmark's measure of a Java repo (trustmybot/tmb#353): each strategy's graph against Java's own
 // tools. javac's parser is the ground truth for the functions and the calls; javac itself, run by the
 // adapter type-based resolution carries (languages/java/tool.ts), is the ground truth for the edges. Type-based resolution's edges are
 // made by that same compiler, so its edge precision is no proof of type-based resolution. javac reads no class path, so
@@ -13,7 +13,7 @@ import { BASE_LAYER } from "../../src/engine/graph/db.ts";
 import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { type AdapterCall, type AdapterOutput, runAdapter } from "../../src/engine/graph/languages/java/tool.ts";
 import { graphCallCounts, graphFunctionLines, languageTexts, parsedFiles, withGraph } from "./graph.ts";
-import { classifiedCallSites, functionRecall, type GraphCall, edgeRecall, resolvedCallSites, type GroundTruthCall, type Way, type WayScores } from "./score.ts";
+import { classifiedCallSites, functionRecall, type GraphCall, edgeRecall, resolvedCallSites, type GroundTruthCall, type Strategy, type StrategyScores } from "./score.ts";
 import type { Measured } from "./typescript.ts";
 
 const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["java"]);
@@ -26,7 +26,7 @@ const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["java"]);
 export const GROUND_TRUTH_VERSION = 3;
 
 /** How each resolution builds the graph, as the program builds it. */
-const BUILD: Record<Way, BuildOptions> = {
+const BUILD: Record<Strategy, BuildOptions> = {
   nameBased: { strategy: "name-based" },
   typeBased: { strategy: "type-based" },
 };
@@ -158,9 +158,9 @@ function examples(missed: readonly GroundTruthCall[]): string[] {
   return [...shown].map(([cause, list]) => `missed, ${cause}: ${list.join(", ")}`);
 }
 
-/** Measures one way on the repo at `sha`. */
-export async function measureJava(repoDir: string, sha: string, way: Way): Promise<Measured & { groundTruth: string }> {
-  return withGraph(repoDir, sha, BUILD[way], (db, graphMs) => {
+/** Measures one strategy on the repo at `sha`. */
+export async function measureJava(repoDir: string, sha: string, strategy: Strategy): Promise<Measured & { groundTruth: string }> {
+  return withGraph(repoDir, sha, BUILD[strategy], (db, graphMs) => {
     const t = performance.now();
     const texts = languageTexts(repoDir, sha, LANGUAGES);
     const ref = javaGroundTruth(texts);
@@ -176,9 +176,9 @@ export async function measureJava(repoDir: string, sha: string, way: Way): Promi
     const byGroundTruth = edgeRecall(groundTruthCalls(javac, read), edges);
     const states = { repo: 0, external: 0, unresolved: 0 };
     for (const c of javac.calls) states[c.answer.repo !== undefined ? "repo" : c.answer.external !== undefined ? "external" : "unresolved"]++;
-    const scores: WayScores = {
+    const scores: StrategyScores = {
       functionRecall: functionRecall(functions, graphFunctionLines(db, functions.keys())),
-      edgePrecision: { n: precision.right, of: precision.right + precision.wrong.length, ...(way === "typeBased" ? { note: SAME_TOOL } : {}) },
+      edgePrecision: { n: precision.right, of: precision.right + precision.wrong.length, ...(strategy === "typeBased" ? { note: SAME_TOOL } : {}) },
       resolvedCallSites: resolvedCallSites(graph),
       edgeRecall: { n: byGroundTruth.n, of: byGroundTruth.of },
       classifiedCallSites: classifiedCallSites(calls, scoredGraph.byFunction),

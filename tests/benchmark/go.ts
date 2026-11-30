@@ -1,4 +1,4 @@
-// The benchmark's measure of a Go repo (trustmybot/tmb#352): each way's graph against Go's own
+// The benchmark's measure of a Go repo (trustmybot/tmb#352): each strategy's graph against Go's own
 // tools. Go's parser, go/parser, is the ground truth for the functions and the calls; Go's type
 // checker, go/types, run by the helper type-based resolution carries (languages/go/tool.ts), is the ground truth for
 // the edges. Type-based resolution's edges are made by that same type checker, so its edge precision is no proof of
@@ -15,7 +15,7 @@ import { languageOf, leftOutRule, NODE_MODULES_RULE, type SourceLanguage } from 
 import { commitReader, listTree, readBlobs } from "../../src/engine/graph/git-source.ts";
 import { type HelperCall, type HelperOutput, NODE_DECLARATIONS, runHelper } from "../../src/engine/graph/languages/go/tool.ts";
 import { graphCallCounts, graphFunctionLines, languageTexts, parsedFiles, withGraph } from "./graph.ts";
-import { classifiedCallSites, functionRecall, type GraphCall, edgeRecall, resolvedCallSites, type GroundTruthCall, type Way, type WayScores } from "./score.ts";
+import { classifiedCallSites, functionRecall, type GraphCall, edgeRecall, resolvedCallSites, type GroundTruthCall, type Strategy, type StrategyScores } from "./score.ts";
 import type { Measured } from "./typescript.ts";
 
 const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["go"]);
@@ -27,7 +27,7 @@ const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["go"]);
 export const GROUND_TRUTH_VERSION = 2;
 
 /** How each resolution builds the graph, as the program builds it. */
-const BUILD: Record<Way, BuildOptions> = {
+const BUILD: Record<Strategy, BuildOptions> = {
   nameBased: { strategy: "name-based" },
   typeBased: { strategy: "type-based" },
 };
@@ -187,15 +187,15 @@ function examples(missed: readonly GroundTruthCall[]): string[] {
 }
 
 /**
- * Measures one way on the repo at `sha`. `modules` is the module cache the type checker reads, for
+ * Measures one strategy on the repo at `sha`. `modules` is the module cache the type checker reads, for
  * type-based resolution and the ground truth alike; without one it is empty, as on a machine that downloaded nothing.
  */
-export async function measureGo(repoDir: string, sha: string, way: Way, modules?: string): Promise<Measured & { groundTruth: string }> {
+export async function measureGo(repoDir: string, sha: string, strategy: Strategy, modules?: string): Promise<Measured & { groundTruth: string }> {
   const empty = modules === undefined ? mkdtempSync(path.join(tmpdir(), "tmb-benchmark-gomods-")) : undefined;
   const cache = modules ?? empty!;
   const restore = useModules(cache);
   try {
-    return await withGraph(repoDir, sha, BUILD[way], (db, graphMs) => {
+    return await withGraph(repoDir, sha, BUILD[strategy], (db, graphMs) => {
         const t = performance.now();
         const texts = languageTexts(repoDir, sha, LANGUAGES);
         const ref = goGroundTruth(texts);
@@ -210,9 +210,9 @@ export async function measureGo(repoDir: string, sha: string, way: Way, modules?
         const precision = edgePrecision(checker, edges, namedNodes(db));
         const byGroundTruth = edgeRecall(groundTruthCalls(checker, read), edges);
         const loaded = new Set(checker.loaded);
-        const scores: WayScores = {
+        const scores: StrategyScores = {
           functionRecall: functionRecall(functions, graphFunctionLines(db, functions.keys())),
-          edgePrecision: { n: precision.right, of: precision.right + precision.wrong.length, ...(way === "typeBased" ? { note: SAME_TOOL } : {}) },
+          edgePrecision: { n: precision.right, of: precision.right + precision.wrong.length, ...(strategy === "typeBased" ? { note: SAME_TOOL } : {}) },
           resolvedCallSites: resolvedCallSites(graph),
           edgeRecall: { n: byGroundTruth.n, of: byGroundTruth.of },
           classifiedCallSites: classifiedCallSites(calls, scoredGraph.byFunction),

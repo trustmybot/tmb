@@ -1,6 +1,6 @@
 // The benchmark's arithmetic (trustmybot/tmb#244), from the definitions of CODE_GRAPH.md's
 // Benchmark section, on small hand-made inputs: what each score counts, that a stored score which
-// falls fails, and that a way not built has no score rather than a zero.
+// falls fails, and that a strategy not built has no score rather than a zero.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   classifiedCallSites,
@@ -24,7 +24,7 @@ import {
   scoreOf,
   type Stored,
   typeRecall,
-  type WayScores,
+  type StrategyScores,
 } from "./score.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -155,7 +155,7 @@ describe("edge recall", () => {
   });
 });
 
-const scored = (n: number, of: number): WayScores => ({
+const scored = (n: number, of: number): StrategyScores => ({
   fileRecall: { n: of, of },
   typeRecall: { n: of, of },
   functionRecall: { n: of, of },
@@ -166,10 +166,10 @@ const scored = (n: number, of: number): WayScores => ({
   falseNegativesByCause: {},
 });
 const NOT_BUILT = "not built (a reason)";
-const stored = (a: WayScores): Stored => ({ command: "test", entries: [entry({ repo: "r", language: "typescript", commit: "c", groundTruth: "ref" }, { nameBased: a, typeBased: notBuilt(NOT_BUILT) })] });
+const stored = (a: StrategyScores): Stored => ({ command: "test", entries: [entry({ repo: "r", language: "typescript", commit: "c", groundTruth: "ref" }, { nameBased: a, typeBased: notBuilt(NOT_BUILT) })] });
 
 describe("a fall fails", () => {
-  test("a score lower than the stored one is a fall, named by repo, way and score", () => {
+  test("a score lower than the stored one is a fall, named by repo, strategy and score", () => {
     const f = falls(stored(scored(6, 7)), stored(scored(5, 7)));
     expect(f).toEqual([expect.stringContaining("r typescript nameBased edgeRecall")]);
   });
@@ -185,7 +185,7 @@ describe("a fall fails", () => {
   });
 
   test("every enforced score that falls is named", () => {
-    const low: WayScores = { fileRecall: { n: 1, of: 2 }, typeRecall: { n: 1, of: 2 }, functionRecall: { n: 1, of: 2 }, edgePrecision: { n: 1, of: 2 }, resolvedCallSites: { n: 1, of: 2 }, edgeRecall: { n: 1, of: 2 }, classifiedCallSites: { n: 1, of: 2 }, falseNegativesByCause: {} };
+    const low: StrategyScores = { fileRecall: { n: 1, of: 2 }, typeRecall: { n: 1, of: 2 }, functionRecall: { n: 1, of: 2 }, edgePrecision: { n: 1, of: 2 }, resolvedCallSites: { n: 1, of: 2 }, edgeRecall: { n: 1, of: 2 }, classifiedCallSites: { n: 1, of: 2 }, falseNegativesByCause: {} };
     const f = falls(stored(scored(2, 2)), stored(low)).join("\n");
     for (const name of ENFORCED) expect(f).toContain(`nameBased ${name}:`);
     expect(f).not.toContain("resolvedCallSites");
@@ -211,8 +211,8 @@ describe("a fall fails", () => {
 // than before: a score's misses are `of - n`, for edge precision the wrong edges. With the same
 // version, a lower share is a fall, as above.
 describe("a new ground truth version is a new baseline when no miss rose", () => {
-  const versioned = (a: WayScores, typescript: number): Stored => ({ ...stored(a), groundTruthVersions: { typescript } });
-  const missing = (n: number, of: number, right = { n: of, of }): WayScores => ({ ...scored(n, of), edgePrecision: right });
+  const versioned = (a: StrategyScores, typescript: number): Stored => ({ ...stored(a), groundTruthVersions: { typescript } });
+  const missing = (n: number, of: number, right = { n: of, of }): StrategyScores => ({ ...scored(n, of), edgePrecision: right });
 
   test("the version changed and no score misses more: the run is accepted, though a share is lower", () => {
     // 6 of 7 misses 1; 5 of 6 misses 1, a lower share over a smaller ground truth.
@@ -237,7 +237,7 @@ describe("a new ground truth version is a new baseline when no miss rose", () =>
   });
 
   test("a version raised for one language leaves the other's scores as strict", () => {
-    const both = (ts: number, py: WayScores, version: number): Stored => ({
+    const both = (ts: number, py: StrategyScores, version: number): Stored => ({
       command: "test",
       groundTruthVersions: { typescript: version, python: 1 },
       entries: [entry({ repo: "t", language: "typescript", commit: "c", groundTruth: "ref" }, { nameBased: scored(ts, 7), typeBased: notBuilt(NOT_BUILT) }), entry({ repo: "p", language: "python", commit: "c", groundTruth: "ref" }, { nameBased: py, typeBased: notBuilt(NOT_BUILT) })],
@@ -247,14 +247,14 @@ describe("a new ground truth version is a new baseline when no miss rose", () =>
 });
 
 describe("file and type recall fail when they fall, the same as function recall", () => {
-  const withKinds = (files: number, types: number): WayScores => ({ ...scored(6, 7), fileRecall: { n: files, of: 10 }, typeRecall: { n: types, of: 20 } });
+  const withKinds = (files: number, types: number): StrategyScores => ({ ...scored(6, 7), fileRecall: { n: files, of: 10 }, typeRecall: { n: types, of: 20 } });
   /** The scores of a language whose measure builds no file or type score. */
-  const functionsOnly = (): WayScores => {
+  const functionsOnly = (): StrategyScores => {
     const { fileRecall: _files, typeRecall: _types, ...rest } = scored(6, 7);
     return rest;
   };
 
-  test("a lower file or type score is a fall, named by repo, way and score", () => {
+  test("a lower file or type score is a fall, named by repo, strategy and score", () => {
     expect(falls(stored(withKinds(10, 20)), stored(withKinds(9, 20)))).toEqual([expect.stringContaining("r typescript nameBased fileRecall")]);
     expect(falls(stored(withKinds(10, 20)), stored(withKinds(10, 19)))).toEqual([expect.stringContaining("r typescript nameBased typeRecall")]);
   });
@@ -268,7 +268,7 @@ describe("file and type recall fail when they fall, the same as function recall"
 
   test("a language whose measure does not build a kind has no score for it, not a zero: it neither falls nor rises until measured, then it only rises", () => {
     const none = stored(functionsOnly());
-    expect(scoreOf(none.entries[0]!.ways.nameBased, "typeRecall")).toEqual({ notScored: KIND_NOT_MEASURED });
+    expect(scoreOf(none.entries[0]!.strategies.nameBased, "typeRecall")).toEqual({ notScored: KIND_NOT_MEASURED });
     expect(falls(none, none)).toEqual([]);
     expect(rises(none, none)).toEqual([]);
     expect(falls(none, stored(withKinds(9, 18)))).toEqual([]);
@@ -280,17 +280,17 @@ describe("type-based resolution is not built, not zero", () => {
   test("every score of type-based resolution says it is not built, and none is a number", () => {
     const e = entry({ repo: "r", language: "python", commit: "c", groundTruth: "ref" }, { nameBased: scored(1, 2), typeBased: notBuilt(NOT_BUILT) });
     for (const name of SCORE_NAMES) {
-      expect(e.ways.typeBased[name]).toEqual({ notScored: NOT_BUILT });
-      expect(format(scoreOf(e.ways.typeBased, name))).toBe(NOT_BUILT);
+      expect(e.strategies.typeBased[name]).toEqual({ notScored: NOT_BUILT });
+      expect(format(scoreOf(e.strategies.typeBased, name))).toBe(NOT_BUILT);
     }
-    expect(e.ways.typeBased.falseNegativesByCause).toEqual({ notScored: NOT_BUILT });
+    expect(e.strategies.typeBased.falseNegativesByCause).toEqual({ notScored: NOT_BUILT });
   });
 
-  test("a way not built neither falls nor rises; built later, it only rises", () => {
+  test("a strategy not built neither falls nor rises; built later, it only rises", () => {
     const before = stored(scored(1, 2));
     expect(falls(before, before)).toEqual([]);
     const later = stored(scored(1, 2));
-    later.entries[0]!.ways.typeBased = scored(0, 2);
+    later.entries[0]!.strategies.typeBased = scored(0, 2);
     expect(falls(before, later)).toEqual([]);
   });
 
@@ -305,12 +305,12 @@ describe("type-based resolution is not built, not zero", () => {
 // with the issue that removed them, and edge precision must still be 100%." `--write --accept-fall
 // <issue>` records it; scores.json is never edited by hand.
 describe("a fall in edge recall is accepted with the issue that caused it", () => {
-  const rightAt = (n: number, of: number, right: { n: number; of: number }): WayScores => ({ ...scored(n, of), edgePrecision: right });
+  const rightAt = (n: number, of: number, right: { n: number; of: number }): StrategyScores => ({ ...scored(n, of), edgePrecision: right });
 
   test("the fallen score is stored with the issue and the score it fell from", () => {
     const accepted = acceptFalls(stored(scored(6, 7)), stored(scored(5, 7)), 42);
     if (!("stored" in accepted)) throw new Error(accepted.refused.join("\n"));
-    const a = accepted.stored.entries[0]?.ways.nameBased;
+    const a = accepted.stored.entries[0]?.strategies.nameBased;
     expect(a?.edgeRecall).toEqual({ n: 5, of: 7, fallAccepted: { issue: 42, was: { n: 6, of: 7 } } });
     expect(accepted.accepted).toEqual([expect.stringContaining("r typescript nameBased edgeRecall")]);
   });
@@ -343,7 +343,7 @@ describe("a fall in edge recall is accepted with the issue that caused it", () =
     const rose = scored(7, 7);
     const accepted = acceptFalls(stored(scored(6, 7)), stored(rose), 42);
     if (!("stored" in accepted)) throw new Error(accepted.refused.join("\n"));
-    expect(accepted.stored.entries[0]?.ways.nameBased.edgeRecall).toEqual({ n: 7, of: 7 });
+    expect(accepted.stored.entries[0]?.strategies.nameBased.edgeRecall).toEqual({ n: 7, of: 7 });
     expect(accepted.accepted).toEqual([]);
   });
 
@@ -351,9 +351,9 @@ describe("a fall in edge recall is accepted with the issue that caused it", () =
     const accepted = acceptFalls(stored(scored(6, 7)), stored(scored(5, 7)), 42);
     if (!("stored" in accepted)) throw new Error(accepted.refused.join("\n"));
     const same = carryAccepted(accepted.stored, stored(scored(5, 7)));
-    expect(same.entries[0]?.ways.nameBased.edgeRecall).toEqual({ n: 5, of: 7, fallAccepted: { issue: 42, was: { n: 6, of: 7 } } });
+    expect(same.entries[0]?.strategies.nameBased.edgeRecall).toEqual({ n: 5, of: 7, fallAccepted: { issue: 42, was: { n: 6, of: 7 } } });
     const moved = carryAccepted(accepted.stored, stored(scored(6, 7)));
-    expect(moved.entries[0]?.ways.nameBased.edgeRecall).toEqual({ n: 6, of: 7 });
+    expect(moved.entries[0]?.strategies.nameBased.edgeRecall).toEqual({ n: 6, of: 7 });
   });
 
   test("--accept-fall takes the issue number and is given with --write", () => {

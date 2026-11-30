@@ -1,5 +1,5 @@
 // The code graph's benchmark (trustmybot/tmb#244): each repo of the set, measured against its
-// language's own tool, with the four scores of CODE_GRAPH.md's Benchmark section per way, per
+// language's own tool, with the four scores of CODE_GRAPH.md's Benchmark section per strategy, per
 // language and per repo.
 //
 //   bun tests/benchmark/run.ts           measure, print the scores, and say which stored ones fell or rose
@@ -33,7 +33,7 @@ import { measureJava, GROUND_TRUTH_VERSION as JAVA_GROUND_TRUTH_VERSION } from "
 import { measurePython, GROUND_TRUTH_VERSION as PY_GROUND_TRUTH_VERSION } from "./python.ts";
 import { measureRust, GROUND_TRUTH_VERSION as RUST_GROUND_TRUTH_VERSION } from "./rust.ts";
 import { BENCH_REPOS, locate } from "./repos.ts";
-import { acceptFallIssue, acceptFalls, carryAccepted, type Entry, entry, falls, format, isNotScored, type Language, rises, SCORE_NAMES, scoreOf, type ScoreName, type Stored, type Way, WAYS } from "./score.ts";
+import { acceptFallIssue, acceptFalls, carryAccepted, type Entry, entry, falls, format, isNotScored, type Language, rises, SCORE_NAMES, scoreOf, type ScoreName, type Stored, type Strategy, STRATEGIES } from "./score.ts";
 import { measureTypescript, GROUND_TRUTH as TS_GROUND_TRUTH, GROUND_TRUTH_VERSION as TS_GROUND_TRUTH_VERSION } from "./typescript.ts";
 
 export const SCORES_FILE = path.join(import.meta.dir, "scores.json");
@@ -49,8 +49,8 @@ const TITLES: Record<ScoreName, string> = {
   classifiedCallSites: "Classified call sites",
 };
 
-/** What each way needs installed, by language, for the reader of the scores. */
-const INSTALLED: Record<string, Record<Way, string>> = {
+/** What each strategy needs installed, by language, for the reader of the scores. */
+const INSTALLED: Record<string, Record<Strategy, string>> = {
   typescript: {
     nameBased: "nothing: tmb's own parser",
     typeBased: "the compiler at tmb's pin in tmb's tools folder (`tmb tools install typescript`); the repo's packages installed, for its calls of them to be outside",
@@ -67,7 +67,7 @@ const INSTALLED: Record<string, Record<Way, string>> = {
 };
 
 type Seconds = { graph: number; groundTruth: number };
-type Run = { stored: Stored; seconds: Record<string, Partial<Record<Way, Seconds>>>; detail: Record<string, string[]> };
+type Run = { stored: Stored; seconds: Record<string, Partial<Record<Strategy, Seconds>>>; detail: Record<string, string[]> };
 
 /** Measures every repo of the set, or only those of `language`; throws, naming each, when one cannot be measured. */
 async function measureAll(language: Language | null): Promise<Run> {
@@ -94,18 +94,18 @@ async function measureAll(language: Language | null): Promise<Run> {
     }
     console.error(`measuring ${r.repo} (${r.language}) at ${sha.slice(0, 7)}…`);
     const secs = (ms: { graph: number; groundTruth: number }): Seconds => ({ graph: ms.graph / 1000, groundTruth: ms.groundTruth / 1000 });
-    const measure = async (way: Way) =>
+    const measure = async (strategy: Strategy) =>
       r.language === "typescript"
-        ? { ...(await measureTypescript(where.folder, sha, way)), groundTruth: TS_GROUND_TRUTH }
+        ? { ...(await measureTypescript(where.folder, sha, strategy)), groundTruth: TS_GROUND_TRUTH }
         : r.language === "python"
-          ? await measurePython(where.folder, sha, way)
+          ? await measurePython(where.folder, sha, strategy)
           : r.language === "go"
-            ? await measureGo(where.folder, sha, way)
+            ? await measureGo(where.folder, sha, strategy)
             : r.language === "java"
-              ? await measureJava(where.folder, sha, way)
+              ? await measureJava(where.folder, sha, strategy)
               : r.language === "rust"
-                ? await measureRust(where.folder, sha, way)
-                : await measureC(where.folder, sha, database!.file, way);
+                ? await measureRust(where.folder, sha, strategy)
+                : await measureC(where.folder, sha, database!.file, strategy);
     const a = await measure("nameBased");
     const b = await measure("typeBased");
     entries.push(entry({ repo: r.repo, language: r.language, commit: sha, groundTruth: a.groundTruth }, { nameBased: a.scores, typeBased: b.scores }));
@@ -149,28 +149,28 @@ function mergedInto(stored: Stored | null, run: Stored, language: Language | nul
 /** The scores as Markdown tables, for the terminal and for a pull request. */
 export function report(run: Run): string {
   const out: string[] = [];
-  out.push(`| Repo | Language | Commit | Way | ${SCORE_NAMES.map((n) => TITLES[n]).join(" | ")} |`);
+  out.push(`| Repo | Language | Commit | Strategy | ${SCORE_NAMES.map((n) => TITLES[n]).join(" | ")} |`);
   out.push(`|---|---|---|---|${SCORE_NAMES.map(() => "---").join("|")}|`);
   for (const e of run.stored.entries) {
-    for (const way of WAYS) out.push(`| ${e.repo} | ${e.language} | ${e.commit.slice(0, 7)} | ${way} | ${SCORE_NAMES.map((n) => format(scoreOf(e.ways[way], n))).join(" | ")} |`);
+    for (const strategy of STRATEGIES) out.push(`| ${e.repo} | ${e.language} | ${e.commit.slice(0, 7)} | ${strategy} | ${SCORE_NAMES.map((n) => format(scoreOf(e.strategies[strategy], n))).join(" | ")} |`);
   }
-  out.push("", "Time, in seconds: the graph built (time to index) and the ground truth and scoring, per way.", "", "| Repo | Ground truth | Way | Graph built | Ground truth and scoring |", "|---|---|---|---|---|");
+  out.push("", "Time, in seconds: the graph built (time to index) and the ground truth and scoring, per strategy.", "", "| Repo | Ground truth | Strategy | Graph built | Ground truth and scoring |", "|---|---|---|---|---|");
   for (const e of run.stored.entries) {
-    for (const way of WAYS) {
-      const s = run.seconds[e.repo]?.[way];
-      if (s !== undefined) out.push(`| ${e.repo} | ${e.groundTruth} | ${way} | ${s.graph.toFixed(1)} | ${s.groundTruth.toFixed(1)} |`);
+    for (const strategy of STRATEGIES) {
+      const s = run.seconds[e.repo]?.[strategy];
+      if (s !== undefined) out.push(`| ${e.repo} | ${e.groundTruth} | ${strategy} | ${s.graph.toFixed(1)} | ${s.groundTruth.toFixed(1)} |`);
     }
   }
-  for (const way of WAYS) {
-    out.push("", `False negatives by cause, ${way}: the ground truth's edges the graph does not have, by the kind of code that hides them.`);
+  for (const strategy of STRATEGIES) {
+    out.push("", `False negatives by cause, ${strategy}: the ground truth's edges the graph does not have, by the kind of code that hides them.`);
     for (const e of run.stored.entries) {
-      const causes = e.ways[way].falseNegativesByCause;
+      const causes = e.strategies[strategy].falseNegativesByCause;
       out.push("", `${e.repo} (${e.language}):${isNotScored(causes) ? ` ${causes.notScored}` : ""}`);
       if (!isNotScored(causes)) for (const [cause, n] of Object.entries(causes)) out.push(`- ${n}: ${cause}`);
     }
   }
-  out.push("", "What each way needs installed:", "", "| Language | Way | Installed |", "|---|---|---|");
-  for (const language of [...new Set(run.stored.entries.map((e) => e.language))]) for (const way of WAYS) out.push(`| ${language} | ${way} | ${INSTALLED[language]?.[way] ?? ""} |`);
+  out.push("", "What each strategy needs installed:", "", "| Language | Strategy | Installed |", "|---|---|---|");
+  for (const language of [...new Set(run.stored.entries.map((e) => e.language))]) for (const strategy of STRATEGIES) out.push(`| ${language} | ${strategy} | ${INSTALLED[language]?.[strategy] ?? ""} |`);
   return out.join("\n");
 }
 

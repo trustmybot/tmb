@@ -1,4 +1,4 @@
-// The benchmark's measure of a TypeScript and JavaScript repo (trustmybot/tmb#244): each way's graph
+// The benchmark's measure of a TypeScript and JavaScript repo (trustmybot/tmb#244): each strategy's graph
 // against the TypeScript compiler, which is the ground truth for functions and for edges. The checks
 // are the graph's own: coverage.ts lists the compiler's functions, typescript_edges.ts judges an edge and each
 // call state; this file hands it every edge, in the same file or across files, and counts.
@@ -11,7 +11,7 @@ import { isBodilessMethod } from "../../src/engine/graph/languages/typescript/co
 import { compilerFunctions, coveredLanguage, scriptKind, valueDeclaration } from "../../src/engine/graph/languages/typescript/coverage.ts";
 import { checkLayer, type CompilerCall, type CompilerLookup, compilerProgram, commitTexts, type GraphEdge, graphEdges, judge } from "./typescript_edges.ts";
 import { graphFileNodes, graphFunctionLines, graphTypeLines, languageTexts, parsedFiles, withGraph } from "./graph.ts";
-import { classifiedCallSites, fileRecall, functionRecall, typeRecall, sortCauses, type Causes, type GraphCall, edgeRecall, resolvedCallSites, type GroundTruthCall, type Way, type WayScores } from "./score.ts";
+import { classifiedCallSites, fileRecall, functionRecall, typeRecall, sortCauses, type Causes, type GraphCall, edgeRecall, resolvedCallSites, type GroundTruthCall, type Strategy, type StrategyScores } from "./score.ts";
 
 const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["typescript", "tsx", "javascript"]);
 
@@ -29,7 +29,7 @@ export const GROUND_TRUTH_VERSION = 4;
  * How each resolution builds the graph, as the program builds it: type-based resolution uses the compiler tmb carries,
  * the one the program uses, and nothing is passed in.
  */
-const BUILD: Record<Way, BuildOptions> = {
+const BUILD: Record<Strategy, BuildOptions> = {
   nameBased: { strategy: "name-based" },
   typeBased: { strategy: "type-based" },
 };
@@ -301,11 +301,11 @@ function typeExamples(missed: readonly (CompilerType & { file: string })[]): str
   return [...shown].map(([construct, list]) => `missed type, ${construct}: ${list.join(", ")}`);
 }
 
-export type Measured = { scores: WayScores; ms: { graph: number; groundTruth: number }; detail: string[] };
+export type Measured = { scores: StrategyScores; ms: { graph: number; groundTruth: number }; detail: string[] };
 
-/** Measures one way on the repo at `sha`. */
-export async function measureTypescript(repoDir: string, sha: string, way: Way): Promise<Measured> {
-  return withGraph(repoDir, sha, BUILD[way], (db, graphMs) => {
+/** Measures one strategy on the repo at `sha`. */
+export async function measureTypescript(repoDir: string, sha: string, strategy: Strategy): Promise<Measured> {
+  return withGraph(repoDir, sha, BUILD[strategy], (db, graphMs) => {
     const t = performance.now();
     const scope = languageTexts(repoDir, sha, LANGUAGES);
     const groundTruth = new Map([...scope].map(([file, text]) => [file, compilerFunctions(file, text)]));
@@ -333,11 +333,11 @@ export async function measureTypescript(repoDir: string, sha: string, way: Way):
     const byGroundTruth = edgeRecall(refCalls, graphCalls(db, read));
     const groundTruthMs = Math.round(performance.now() - t);
 
-    const scores: WayScores = {
+    const scores: StrategyScores = {
       fileRecall: { n: files.n, of: files.of },
       typeRecall: { n: types.n, of: types.of },
       functionRecall: functions,
-      edgePrecision: { n: precision.right, of: precision.right + precision.wrong.length, ...(way === "typeBased" ? { note: SAME_TOOL } : {}) },
+      edgePrecision: { n: precision.right, of: precision.right + precision.wrong.length, ...(strategy === "typeBased" ? { note: SAME_TOOL } : {}) },
       resolvedCallSites: resolvedCallSites(calls),
       edgeRecall: { n: byGroundTruth.n, of: byGroundTruth.of },
       classifiedCallSites: classifiedCallSites(calls.byFunction.compiler, calls.byFunction.graph, calls.externalWrong.length),

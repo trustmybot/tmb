@@ -263,8 +263,8 @@ describe("pyright as Python's ground truth for edges", () => {
 
   test("both resolutions make no wrong edge on the fixture, and edge precision and edge recall are scored", async () => {
     if (judgeMissing !== null) console.warn(`type-based resolution not measured: ${judgeMissing}`);
-    for (const way of judgeMissing === null ? (["nameBased", "typeBased"] as const) : (["nameBased"] as const)) {
-      const { scores, detail } = await measurePython(repo, commit, way);
+    for (const strategy of judgeMissing === null ? (["nameBased", "typeBased"] as const) : (["nameBased"] as const)) {
+      const { scores, detail } = await measurePython(repo, commit, strategy);
       expect(isRatio(scores.edgePrecision)).toBe(true);
       expect(isRatio(scores.edgeRecall)).toBe(true);
       if (isRatio(scores.edgePrecision)) expect(scores.edgePrecision.n).toBe(scores.edgePrecision.of);

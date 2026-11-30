@@ -1,4 +1,4 @@
-// The benchmark's measure of a Rust repo (trustmybot/tmb#354): each way's graph against Rust's own
+// The benchmark's measure of a Rust repo (trustmybot/tmb#354): each strategy's graph against Rust's own
 // tools. rust-analyzer's parser (`rust-analyzer parse`) is the ground truth for the functions and the
 // calls; rust-analyzer itself, run as type-based resolution runs it (languages/rust/tool.ts), is the ground truth for
 // the edges. Type-based resolution's edges are made by that same tool, so its edge precision is no proof of type-based resolution.
@@ -24,7 +24,7 @@ import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { loadParsers } from "../../src/engine/graph/loader.ts";
 import { type Answer, identifierName, MANIFESTS, readAnswers, runRustAnalyzer } from "../../src/engine/graph/languages/rust/tool.ts";
 import { graphCallCounts, graphFunctionLines, languageTexts, parsedFiles, withGraph } from "./graph.ts";
-import { classifiedCallSites, functionRecall, type GraphCall, edgeRecall, resolvedCallSites, type GroundTruthCall, type Way, type WayScores } from "./score.ts";
+import { classifiedCallSites, functionRecall, type GraphCall, edgeRecall, resolvedCallSites, type GroundTruthCall, type Strategy, type StrategyScores } from "./score.ts";
 import type { Measured } from "./typescript.ts";
 
 const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["rust"]);
@@ -37,7 +37,7 @@ const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["rust"]);
 export const GROUND_TRUTH_VERSION = 3;
 
 /** How each resolution builds the graph, as the program builds it. */
-const BUILD: Record<Way, BuildOptions> = {
+const BUILD: Record<Strategy, BuildOptions> = {
   nameBased: { strategy: "name-based" },
   typeBased: { strategy: "type-based" },
 };
@@ -340,11 +340,11 @@ function examples(missed: readonly GroundTruthCall[]): string[] {
   return [...shown].map(([cause, list]) => `missed, ${cause}: ${list.join(", ")}`);
 }
 
-/** Measures one way on the repo at `sha`. */
-export async function measureRust(repoDir: string, sha: string, way: Way): Promise<Measured & { groundTruth: string }> {
+/** Measures one strategy on the repo at `sha`. */
+export async function measureRust(repoDir: string, sha: string, strategy: Strategy): Promise<Measured & { groundTruth: string }> {
   const parser = (await loadParsers(["rust"])).get("rust");
   if (parser === undefined) throw new Error("the Rust grammar did not load");
-  return withGraph(repoDir, sha, BUILD[way], (db, graphMs) => {
+  return withGraph(repoDir, sha, BUILD[strategy], (db, graphMs) => {
     const t = performance.now();
     const texts = languageTexts(repoDir, sha, LANGUAGES);
     const ref = rustGroundTruth(texts);
@@ -363,9 +363,9 @@ export async function measureRust(repoDir: string, sha: string, way: Way): Promi
       const precision = edgePrecision(answers, edges, namedNodes(db));
       const groundTruth = groundTruthCalls(ref, read, answers);
       const byGroundTruth = edgeRecall(groundTruth.calls, edges);
-      const scores: WayScores = {
+      const scores: StrategyScores = {
         functionRecall: functionRecall(functions, graphFunctionLines(db, functions.keys())),
-        edgePrecision: { n: precision.right, of: precision.right + precision.wrong.length, ...(way === "typeBased" ? { note: SAME_TOOL } : {}) },
+        edgePrecision: { n: precision.right, of: precision.right + precision.wrong.length, ...(strategy === "typeBased" ? { note: SAME_TOOL } : {}) },
         resolvedCallSites: resolvedCallSites(graph),
         edgeRecall: { n: byGroundTruth.n, of: byGroundTruth.of },
         classifiedCallSites: classifiedCallSites(calls, scoredGraph.byFunction),

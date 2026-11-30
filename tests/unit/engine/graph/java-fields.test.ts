@@ -2,11 +2,11 @@
 // and of an interface constant, each enum constant and each record component is one `field` node
 // held by its type and named through it, over its whole declaration (JLS 8.3, 8.9.3, 8.10.3, 9.3).
 // The expectations are written by hand from the language's rules; when a JDK runs, the graph's field
-// lines are also matched one to one against javac's own parser (tests/benchmark/java_reference.java).
+// lines are also matched one to one against javac's own parser (tests/benchmark/java_ground_truth.java).
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type ExtractedSymbol, extractFile } from "../../../../src/engine/graph/extract.ts";
 import { loadParsers, type Parsers } from "../../../../src/engine/graph/loader.ts";
-import { javaReference } from "../../../benchmark/java.ts";
+import { javaGroundTruth } from "../../../benchmark/java.ts";
 import { jdkTest } from "../../../lib/jdk.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -183,7 +183,7 @@ describe("every Java field is a node", () => {
 
 describe("the field coverage test against javac's parser", () => {
   jdkTest("the fixture's field lines match javac's parser one to one (needs java on PATH, see TMB_REQUIRE_JDK)", () => {
-    const ref = javaReference(new Map([["shop/Cart.java", JAVA]]));
+    const ref = javaGroundTruth(new Map([["shop/Cart.java", JAVA]]));
     const answer = ref.files["shop/Cart.java"];
     if (answer === undefined || "error" in answer) throw new Error(`javac's parser cannot read the fixture: ${answer === undefined ? "no answer" : answer.error}`);
     const have = fieldsOf(extract(JAVA).symbols).map((s) => `${s.start_line}-${s.end_line}`);

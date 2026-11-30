@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
 import { openGraphDb } from "../../../../src/engine/graph/db.ts";
-import { checkLayer, commitTexts, compilerProgram } from "../../../benchmark/typescript_links.ts";
+import { checkLayer, commitTexts, compilerProgram } from "../../../benchmark/typescript_edges.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
 import { git } from "../../../lib/git.ts";
 import { commitFiles, RECORD_IGNORE } from "../../../lib/project.ts";
@@ -222,11 +222,11 @@ describe("type-based resolution: a call that can go to more than one declaration
   test("the judge finds every link right, and every call is counted once", async () => {
     const { db, sha } = await build("type-based");
     const texts = commitTexts(project, sha);
-    const { links, calls } = checkLayer(db, compilerProgram(project, sha, texts), texts, "g");
-    expect(links.wrong).toEqual([]);
-    expect(links.right).toBe(links.links);
+    const { edges, calls } = checkLayer(db, compilerProgram(project, sha, texts), texts, "g");
+    expect(edges.wrong).toEqual([]);
+    expect(edges.right).toBe(edges.edges);
     expect(calls.differ).toEqual([]);
-    expect(calls.accounted).toBe(calls.compiler);
+    expect(calls.classified).toBe(calls.compiler);
     db.close();
   });
 });

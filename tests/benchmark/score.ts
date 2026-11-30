@@ -30,29 +30,29 @@ export type Causes = Record<string, number>;
 
 /**
  * The kinds of symbol a language's measure may not score yet (CODE_GRAPH.md, Benchmark: files and
- * types join language by language). A way whose measure does not build a kind has no score for it,
+ * types join language by language). A strategy whose measure does not build a kind has no score for it,
  * never a zero: the score is absent, and read as not scored ({@link scoreOf}).
  */
 export const KIND_SCORES = ["fileRecall", "typeRecall"] as const;
 type KindScore = (typeof KIND_SCORES)[number];
 
-export type WayScores = Record<Exclude<ScoreName, KindScore>, Score> & Partial<Record<KindScore, Score>> & { falseNegativesByCause: Causes | NotScored };
+export type StrategyScores = Record<Exclude<ScoreName, KindScore>, Score> & Partial<Record<KindScore, Score>> & { falseNegativesByCause: Causes | NotScored };
 
 /** Why a kind a language's measure does not build has no score. */
 export const KIND_NOT_MEASURED = "not measured for this language";
 
-/** One score of a way: a kind its measure does not build reads as not scored. */
-export function scoreOf(scores: WayScores, name: ScoreName): Score {
+/** One score of a strategy: a kind its measure does not build reads as not scored. */
+export function scoreOf(scores: StrategyScores, name: ScoreName): Score {
   return scores[name] ?? { notScored: KIND_NOT_MEASURED };
 }
 
-export const WAYS = ["nameBased", "typeBased"] as const;
-export type Way = (typeof WAYS)[number];
+export const STRATEGIES = ["nameBased", "typeBased"] as const;
+export type Strategy = (typeof STRATEGIES)[number];
 
 export type Language = "typescript" | "python" | "go" | "java" | "rust" | "c" | "cpp";
 
 /** One repo's scores: the commit measured, the ground truth used, and one set per resolution. */
-export type Entry = { repo: string; language: Language; commit: string; groundTruth: string; ways: Record<Way, WayScores> };
+export type Entry = { repo: string; language: Language; commit: string; groundTruth: string; strategies: Record<Strategy, StrategyScores> };
 
 /**
  * The version of each language's ground truth: raised when the ground truth changes what it counts, so
@@ -77,15 +77,15 @@ const missesOf = (r: Ratio): number => r.of - r.n;
 export const isRatio = (s: Score | Causes | NotScored): s is Ratio => "n" in s && "of" in s && typeof s.n === "number";
 export const isNotScored = (s: Score | Causes | NotScored): s is NotScored => "notScored" in s;
 
-/** Every score of a way that is not built, with why. */
-export function notBuilt(why: string): WayScores {
+/** Every score of a strategy that is not built, with why. */
+export function notBuilt(why: string): StrategyScores {
   const none = { notScored: why };
-  return { ...(Object.fromEntries(SCORE_NAMES.map((name) => [name, none])) as Record<ScoreName, Score>), falseNegativesByCause: none } as WayScores;
+  return { ...(Object.fromEntries(SCORE_NAMES.map((name) => [name, none])) as Record<ScoreName, Score>), falseNegativesByCause: none } as StrategyScores;
 }
 
-/** One repo's entry, with each way's scores. */
-export function entry(of: Omit<Entry, "ways">, ways: Record<Way, WayScores>): Entry {
-  return { ...of, ways };
+/** One repo's entry, with each strategy's scores. */
+export function entry(of: Omit<Entry, "strategies">, strategies: Record<Strategy, StrategyScores>): Entry {
+  return { ...of, strategies };
 }
 
 /** Resolved call sites: resolved of resolved plus unresolved. A call outside the repo can never resolve, so it is left out. */
@@ -206,27 +206,27 @@ function compare(a: Ratio, b: Ratio): number {
 const keyOf = (e: Entry) => `${e.repo} ${e.language}`;
 
 /** Each pair of stored and current scores, for the named scores, with whether the language's ground truth version changed. */
-type Pair = { key: string; way: Way; name: ScoreName; where: string; before: Score; after: Score | undefined; newGroundTruth: boolean };
+type Pair = { key: string; strategy: Strategy; name: ScoreName; where: string; before: Score; after: Score | undefined; newGroundTruth: boolean };
 function pairs(stored: Stored, now: Stored, names: readonly ScoreName[]): Pair[] {
   const current = new Map(now.entries.map((e) => [keyOf(e), e]));
   const out: Pair[] = [];
   for (const e of stored.entries) {
     const c = current.get(keyOf(e));
     const newGroundTruth = versionOf(stored, e.language) !== versionOf(now, e.language);
-    for (const way of WAYS) for (const name of names) out.push({ key: keyOf(e), way, name, where: `${keyOf(e)} ${way} ${name}`, before: scoreOf(e.ways[way], name), after: c === undefined ? undefined : scoreOf(c.ways[way], name), newGroundTruth });
+    for (const strategy of STRATEGIES) for (const name of names) out.push({ key: keyOf(e), strategy, name, where: `${keyOf(e)} ${strategy} ${name}`, before: scoreOf(e.strategies[strategy], name), after: c === undefined ? undefined : scoreOf(c.strategies[strategy], name), newGroundTruth });
   }
   return out;
 }
 
-type Fall = { text: string; key?: string; way?: Way; name?: ScoreName; before?: Ratio };
+type Fall = { text: string; key?: string; strategy?: Strategy; name?: ScoreName; before?: Ratio };
 
 /** Each enforced stored score the current run is below, with where it is; see `falls`. */
 function fallsOf(stored: Stored, now: Stored): Fall[] {
   const current = new Set(now.entries.map(keyOf));
   const out: Fall[] = stored.entries.filter((e) => !current.has(keyOf(e))).map((e) => ({ text: `${keyOf(e)}: no longer measured` }));
-  for (const { key, way, name, where, before, after, newGroundTruth } of pairs(stored, now, ENFORCED)) {
+  for (const { key, strategy, name, where, before, after, newGroundTruth } of pairs(stored, now, ENFORCED)) {
     if (!isRatio(before) || before.of === 0 || after === undefined) continue;
-    const at = { key, way, name, before };
+    const at = { key, strategy, name, before };
     if (!isRatio(after) || after.of === 0) out.push({ ...at, text: `${where}: was ${format(before)}, now ${format(after)}` });
     else if (newGroundTruth) {
       if (missesOf(after) > missesOf(before)) out.push({ ...at, text: `${where}: misses rose from ${missesOf(before)} to ${missesOf(after)} under a new ground truth (${format(before)} to ${format(after)})` });
@@ -262,21 +262,21 @@ export function acceptFalls(stored: Stored, now: Stored, issue: number): { store
   const accepted: string[] = [];
   for (const f of fallsOf(stored, now)) {
     const e = f.key === undefined ? undefined : byKey.get(f.key);
-    if (e === undefined || f.way === undefined || f.name === undefined || f.before === undefined || !ACCEPTABLE_FALLS.includes(f.name)) {
+    if (e === undefined || f.strategy === undefined || f.name === undefined || f.before === undefined || !ACCEPTABLE_FALLS.includes(f.name)) {
       refused.push(`${f.text}: only a fall in ${ACCEPTABLE_FALLS.join(", ")} can be accepted`);
       continue;
     }
-    const right = e.ways[f.way].edgePrecision;
+    const right = e.strategies[f.strategy].edgePrecision;
     if (!isRatio(right) || right.of === 0 || right.n !== right.of) {
-      refused.push(`${f.key} ${f.way} edgePrecision is ${format(right)}, not 100%, so the fall in ${f.name} is not accepted`);
+      refused.push(`${f.key} ${f.strategy} edgePrecision is ${format(right)}, not 100%, so the fall in ${f.name} is not accepted`);
       continue;
     }
-    const after = scoreOf(e.ways[f.way], f.name);
+    const after = scoreOf(e.strategies[f.strategy], f.name);
     if (!isRatio(after)) {
       refused.push(`${f.text}: no score to record`);
       continue;
     }
-    e.ways[f.way][f.name] = { ...after, fallAccepted: { issue, was: { n: f.before.n, of: f.before.of } } };
+    e.strategies[f.strategy][f.name] = { ...after, fallAccepted: { issue, was: { n: f.before.n, of: f.before.of } } };
     accepted.push(`${f.text}, accepted in #${issue}`);
   }
   return refused.length > 0 ? { refused } : { stored: out, accepted };
@@ -299,11 +299,11 @@ export function carryAccepted(stored: Stored, now: Stored): Stored {
   for (const e of out.entries) {
     const b = before.get(keyOf(e));
     if (b === undefined) continue;
-    for (const way of WAYS)
+    for (const strategy of STRATEGIES)
       for (const name of SCORE_NAMES) {
-        const was = scoreOf(b.ways[way], name);
-        const is = scoreOf(e.ways[way], name);
-        if (isRatio(was) && isRatio(is) && was.fallAccepted !== undefined && was.n === is.n && was.of === is.of) e.ways[way][name] = { ...is, fallAccepted: was.fallAccepted };
+        const was = scoreOf(b.strategies[strategy], name);
+        const is = scoreOf(e.strategies[strategy], name);
+        if (isRatio(was) && isRatio(is) && was.fallAccepted !== undefined && was.n === is.n && was.of === is.of) e.strategies[strategy][name] = { ...is, fallAccepted: was.fallAccepted };
       }
   }
   return out;

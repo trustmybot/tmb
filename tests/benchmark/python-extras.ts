@@ -92,7 +92,7 @@ async function main(args: string[]): Promise<number> {
     const bySaid = (p: PyrightSaid) => extras.filter((e) => e.pyright === p).length;
     console.log(`${r.repo}: ${extras.length} calls ${JUDGE} resolves to a node where pyright gives no answer (${bySaid("no answer")}) or answers outside the repo (${bySaid("outside the repo")})`);
     for (const [cause, list] of byCause) console.log(`  ${cause}: ${list.length}, such as ${list.slice(0, EXAMPLES).map((e) => `${e.file}:${e.line} \`${e.names[0]}\``).join(", ")}`);
-    const state = stored.entries.find((e) => e.repo === r.repo)?.ways.typeBased.resolvedCallSites;
+    const state = stored.entries.find((e) => e.repo === r.repo)?.strategies.typeBased.resolvedCallSites;
     if (state !== undefined && isRatio(state)) console.log(`  type-based resolution's resolved call sites: ${percent(state)}; with these: ${percent(withExtras(state, extras))}`);
     if (sample > 0) {
       console.log(`  a sample of ${sample}, seed ${SAMPLE_SEED}, to check by hand:`);

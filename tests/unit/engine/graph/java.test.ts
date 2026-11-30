@@ -12,7 +12,7 @@ import { buildLayer } from "../../../../src/engine/graph/build.ts";
 import { openGraphDb } from "../../../../src/engine/graph/db.ts";
 import { BUILTINS_FILE, builtinsText, javaBuiltins } from "../../../../src/engine/graph/languages/java/builtins.gen.ts";
 import { BUILTINS_JAVA_VERSION } from "../../../../src/engine/graph/languages/java/builtins.ts";
-import { javaReference } from "../../../benchmark/java.ts";
+import { javaGroundTruth } from "../../../benchmark/java.ts";
 import { git } from "../../../lib/git.ts";
 import { javaFound, jdkTest } from "../../../lib/jdk.ts";
 import { commitFiles, RECORD_IGNORE } from "../../../lib/project.ts";
@@ -535,7 +535,7 @@ describe("Java's own parser", () => {
   jdkTest("every method, constructor and lambda javac's parser finds is one function of the graph, and the graph has no other (needs java on PATH, see TMB_REQUIRE_JDK)", async () => {
     const db = await built();
     try {
-      const ref = javaReference(new Map(Object.entries(FILES)));
+      const ref = javaGroundTruth(new Map(Object.entries(FILES)));
       for (const file of Object.keys(FILES)) {
         const answer = ref.files[file];
         if (answer === undefined || "error" in answer) throw new Error(`javac cannot read ${file}: ${JSON.stringify(answer)}`);
@@ -552,7 +552,7 @@ describe("Java's own parser", () => {
   jdkTest("every call javac's parser finds has a state, in the function it belongs to (needs java on PATH, see TMB_REQUIRE_JDK)", async () => {
     const db = await built();
     try {
-      const ref = javaReference(new Map(Object.entries(FILES)));
+      const ref = javaGroundTruth(new Map(Object.entries(FILES)));
       const rows = db
         .query(
           `SELECT s.path AS path, s.kind AS kind, s.start_line AS start, s.end_line AS end FROM edges e JOIN symbols s ON s.id = e.src_id

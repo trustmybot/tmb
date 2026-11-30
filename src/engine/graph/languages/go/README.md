@@ -36,4 +36,4 @@ The helper is built once, the first time a Go repo is indexed, and every later g
 - Without `go` on PATH, type-based resolution for Go does not run. Name-based resolution makes the edges, and the layer's note names what is missing.
 - The layer records what it was built with: `go version`; the helper's key, its source's sha256 and the `go env GOVERSION` that built it; and, for each module version the repo's `go.sum` files list, whether the module cache holds it. A read that finds any of them changed rebuilds the layer (trustmybot/tmb#325).
 
-The coverage test compares the functions and calls with Go's own parser, `go/parser`, through [go_reference.go](../../../../../tests/benchmark/go_reference.go).
+The coverage test compares the functions and calls with Go's own parser, `go/parser`, through [go_ground_truth.go](../../../../../tests/benchmark/go_ground_truth.go).

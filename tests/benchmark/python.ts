@@ -1,4 +1,4 @@
-// The benchmark's measure of a Python repo (trustmybot/tmb#244): each way's graph against Python's
+// The benchmark's measure of a Python repo (trustmybot/tmb#244): each strategy's graph against Python's
 // own parser for the functions and the calls, and against a type checker, pyright, for the edges
 // (trustmybot/tmb#399): its answer where it gives one; a call it gives no answer for is counted and
 // not judged. Type-based resolution is pyright too, tmb's pinned copy (trustmybot/tmb#347), built as the
@@ -15,7 +15,7 @@ import { listTree, resolveCommit } from "../../src/engine/graph/git-source.ts";
 import { graphCallCounts, graphFileNodes, graphFunctionLines, graphTypeLines, languageTexts, parsedFiles, withGraph } from "./graph.ts";
 import { CHECKER_VERSION, checkerDeclarations, type Declaration, type LspPosition } from "./python_checker.ts";
 import { JUDGE, judgeDeclarations, NOT_WRITTEN, type NotWritten } from "./python_judge.ts";
-import { type Causes, classifiedCallSites, fileRecall, functionRecall, type GraphCall, edgeRecall, resolvedCallSites, type GroundTruthCall, sortCauses, typeRecall, type Way, type WayScores } from "./score.ts";
+import { type Causes, classifiedCallSites, fileRecall, functionRecall, type GraphCall, edgeRecall, resolvedCallSites, type GroundTruthCall, sortCauses, typeRecall, type Strategy, type StrategyScores } from "./score.ts";
 import type { Measured } from "./typescript.ts";
 
 const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["python"]);
@@ -24,7 +24,7 @@ const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["python"]);
 export const JUDGED_BY = `judged by ${JUDGE}`;
 
 /** How each resolution builds the graph, as the program builds it: type-based resolution uses tmb's pinned copy of pyright. */
-const BUILD: Record<Way, BuildOptions> = {
+const BUILD: Record<Strategy, BuildOptions> = {
   nameBased: { strategy: "name-based" },
   typeBased: { strategy: "type-based" },
 };
@@ -352,16 +352,16 @@ function typeExamples(missed: readonly (GroundTruthType & { file: string })[]): 
   return [...shown].map(([cause, list]) => `missed type, ${cause}: ${list.join(", ")}`);
 }
 
-/** Measures one way on the repo at `sha`. */
-export async function measurePython(repoDir: string, sha: string, way: Way): Promise<Measured & { groundTruth: string }> {
-  return withGraph(repoDir, sha, BUILD[way], async (db, graphMs) => {
+/** Measures one strategy on the repo at `sha`. */
+export async function measurePython(repoDir: string, sha: string, strategy: Strategy): Promise<Measured & { groundTruth: string }> {
+  return withGraph(repoDir, sha, BUILD[strategy], async (db, graphMs) => {
     // A type-based resolution graph whose Python fell back to the built-in rules is no measure of type-based resolution. The note
     // names, per part, the languages it is about: `python, …: why`; a part about what pyright's
     // answers rest on, such as which environment it read, is no fallback.
     const note = (layerRow(db, BASE_LAYER)?.strategy_note ?? "")
       .split("; ")
       .find((part) => part.endsWith(NAME_BASED_FALLBACK) && part.split(":")[0]!.split(", ").some((lang) => LANGUAGES.has(lang as SourceLanguage)));
-    if (way === "typeBased" && note !== undefined) throw new Error(`type-based resolution was not built: ${note}`);
+    if (strategy === "typeBased" && note !== undefined) throw new Error(`type-based resolution was not built: ${note}`);
     const t = performance.now();
     const texts = languageTexts(repoDir, sha, LANGUAGES);
     const ref = pythonGroundTruth(texts);
@@ -379,8 +379,8 @@ export async function measurePython(repoDir: string, sha: string, way: Way): Pro
     const edges = graphEdges(db, read);
     const answers = await checkerAnswers(repoDir, sha, texts, ref, edges);
     // Type-based resolution's edges are pyright's, so the second judge judges them, asked at each edge alone.
-    const judging = way === "typeBased" ? await checkerAnswers(repoDir, sha, texts, ref, edges, { tool: judgeDeclarations, sites: false }) : answers;
-    const judge = way === "typeBased" ? JUDGE : `pyright ${CHECKER_VERSION}`;
+    const judging = strategy === "typeBased" ? await checkerAnswers(repoDir, sha, texts, ref, edges, { tool: judgeDeclarations, sites: false }) : answers;
+    const judge = strategy === "typeBased" ? JUDGE : `pyright ${CHECKER_VERSION}`;
     const nodes = namedNodes(db);
     const verdicts = { right: 0, sameVariable: [] as string[], wrong: [] as string[], notJudged: [] as string[], notWritten: [] as string[] };
     for (const edge of edges) {
@@ -397,16 +397,16 @@ export async function measurePython(repoDir: string, sha: string, way: Way): Pro
         const said = (a: CheckerAnswer | undefined) =>
           a?.answered === true ? [...a.nodes.map((n) => `${n.file}:${n.line} ${n.name}`), ...(a.inRepo > a.nodes.length ? ["a declaration in the repo that is no node"] : []), ...(a.outside > 0 ? ["outside the repo"] : [])].join(" | ") : "no answer";
         const key = placeKey(edge.file, edge.pos);
-        verdicts.wrong.push(`${at} -> ${edge.dst}:${edge.start}-${edge.end} ${edge.dstName}; ${judge}: ${said(judging.get(key))}${way === "typeBased" ? `; pyright: ${said(answers.get(key))}` : ""}`);
+        verdicts.wrong.push(`${at} -> ${edge.dst}:${edge.start}-${edge.end} ${edge.dstName}; ${judge}: ${said(judging.get(key))}${strategy === "typeBased" ? `; pyright: ${said(answers.get(key))}` : ""}`);
       }
     }
     const groundTruth = groundTruthEdges(ref, answers, scored);
     const byGroundTruth = edgeRecall(groundTruth.calls, edges);
-    const scores: WayScores = {
+    const scores: StrategyScores = {
       fileRecall: { n: files.n, of: files.of },
       typeRecall: { n: types.n, of: types.of },
       functionRecall: functionRecall(functions, graphFunctionLines(db, functions.keys())),
-      edgePrecision: { n: verdicts.right, of: verdicts.right + verdicts.wrong.length, ...(way === "typeBased" ? { note: JUDGED_BY } : {}) },
+      edgePrecision: { n: verdicts.right, of: verdicts.right + verdicts.wrong.length, ...(strategy === "typeBased" ? { note: JUDGED_BY } : {}) },
       resolvedCallSites: resolvedCallSites(graph),
       edgeRecall: { n: byGroundTruth.n, of: byGroundTruth.of },
       classifiedCallSites: classifiedCallSites(calls, scoredGraph.byFunction),
@@ -415,7 +415,7 @@ export async function measurePython(repoDir: string, sha: string, way: Way): Pro
     const c = groundTruth.counts;
     const detail = [
       `edge precision, by ${judge}: ${edges.length} edges, ${verdicts.right} right, ${verdicts.wrong.length} wrong, ${verdicts.notJudged.length} not judged (${judge} gives no answer)${verdicts.notJudged.length > 0 ? `, such as ${verdicts.notJudged.slice(0, EXAMPLES).join(", ")}` : ""}, ${verdicts.notWritten.length} not judged (${judge}'s answer is ${NOT_WRITTEN})${verdicts.notWritten.length > 0 ? `, such as ${verdicts.notWritten.slice(0, EXAMPLES).join(", ")}` : ""}`,
-      ...(way === "typeBased" ? [`edge precision, agreed by same variable: ${verdicts.sameVariable.length} of the ${verdicts.right} right, by another binding of the name in the same scope as the one ${judge} names${verdicts.sameVariable.length > 0 ? `, such as ${verdicts.sameVariable.slice(0, EXAMPLES).join(", ")}` : ""}`] : []),
+      ...(strategy === "typeBased" ? [`edge precision, agreed by same variable: ${verdicts.sameVariable.length} of the ${verdicts.right} right, by another binding of the name in the same scope as the one ${judge} names${verdicts.sameVariable.length > 0 ? `, such as ${verdicts.sameVariable.slice(0, EXAMPLES).join(", ")}` : ""}`] : []),
       `ground truth edges: ${c.sites} calls whose callee is a name, ${groundTruth.calls.length} declared as a node, ${c.misplaced} not where Python's parser places them (not judged), ${c.noAnswer} no answer (not judged), ${c.outside} outside the repo, ${c.noNode} declared in the repo as no node`,
       `calls: ${graph.resolved + graph.external + graph.unresolved} with a state, ${graph.resolved} resolved, ${graph.external} external, ${graph.unresolved} unresolved`,
       `files: ${texts.size} Python files read by the page's rules, ${read.size} parsed by the graph, ${errors.length} Python's parser cannot read`,

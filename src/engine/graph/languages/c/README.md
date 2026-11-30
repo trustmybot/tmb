@@ -30,4 +30,4 @@ C and C++ share one tool, the user's own `clangd` ([clangd.ts](clangd.ts)). It r
 - A call resolves to the node of the definition clangd names, else of its declaration: of its name, in its file, the innermost over its line. A construction resolves to the class. A call clangd answers with a declaration outside the repo, the system's headers, is external. A function the repo declares and never defines, a call through a field, and a call with an error clangd reports at it are unresolved.
 - clangd runs with no background index, so it writes nothing into the repo, and without `--query-driver`, so it runs no compiler.
 
-The benchmark compares the functions, calls and edges with clang's own answer, through libclang and the project's compile database ([c_reference.py](../../../../../tests/benchmark/c_reference.py)).
+The benchmark compares the functions, calls and edges with clang's own answer, through libclang and the project's compile database ([c_ground_truth.py](../../../../../tests/benchmark/c_ground_truth.py)).

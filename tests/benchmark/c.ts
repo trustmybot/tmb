@@ -14,14 +14,14 @@ import { BASE_LAYER, layerRow } from "../../src/engine/graph/db.ts";
 import { DATABASE_PLACES } from "../../src/engine/graph/languages/c/clangd.ts";
 import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { graphCallCounts, graphFunctionLines, languageTexts, parsedFiles, withGraph } from "./graph.ts";
-import { classifiedCallSites, functionRecall, type GraphCall, edgeRecall, resolvedCallSites, type GroundTruthCall, type Way, type WayScores } from "./score.ts";
+import { classifiedCallSites, functionRecall, type GraphCall, edgeRecall, resolvedCallSites, type GroundTruthCall, type Strategy, type StrategyScores } from "./score.ts";
 import type { Measured } from "./typescript.ts";
 
 /** Both languages are read in either repo: a C repo's header the graph reads as C++, or the other way, still counts. */
 const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["c", "cpp"]);
 
 /** How each resolution builds the graph, as the program builds it. */
-const BUILD: Record<Way, BuildOptions> = {
+const BUILD: Record<Strategy, BuildOptions> = {
   nameBased: { strategy: "name-based" },
   typeBased: { strategy: "type-based" },
 };
@@ -186,16 +186,16 @@ export function repoDatabase(repoDir: string): string | null {
   return place === undefined ? null : realpathSync(place);
 }
 
-/** Measures one way on the repo at `sha`, with clang reading the repo's working tree by the compile database. */
-export async function measureC(repoDir: string, sha: string, database: string, way: Way): Promise<Measured & { groundTruth: string }> {
-  if (way === "typeBased" && repoDatabase(repoDir) !== realpathSync(database)) {
+/** Measures one strategy on the repo at `sha`, with clang reading the repo's working tree by the compile database. */
+export async function measureC(repoDir: string, sha: string, database: string, strategy: Strategy): Promise<Measured & { groundTruth: string }> {
+  if (strategy === "typeBased" && repoDatabase(repoDir) !== realpathSync(database)) {
     throw new Error(`type-based resolution reads the compile database at the repo's own place (${DATABASE_PLACES.join(" or ")}); put ${database} there to measure it`);
   }
-  return withGraph(repoDir, sha, BUILD[way], (db, graphMs) => {
+  return withGraph(repoDir, sha, BUILD[strategy], (db, graphMs) => {
     // A type-based resolution graph whose C and C++ fell back to the built-in rules is no measure of type-based resolution.
     const notes = (layerRow(db, BASE_LAYER)?.strategy_note ?? "").split("; ").filter((part) => part.split(":")[0]!.split(", ").some((lang) => LANGUAGES.has(lang as SourceLanguage)));
     const fellBack = notes.find((part) => part.endsWith(NAME_BASED_FALLBACK));
-    if (way === "typeBased" && fellBack !== undefined) throw new Error(`type-based resolution was not built: ${fellBack}`);
+    if (strategy === "typeBased" && fellBack !== undefined) throw new Error(`type-based resolution was not built: ${fellBack}`);
     const t = performance.now();
     const texts = languageTexts(repoDir, sha, LANGUAGES);
     const ref = cGroundTruth(repoDir, database);
@@ -227,16 +227,16 @@ export async function measureC(repoDir: string, sha: string, database: string, w
       n[lang] = (n[lang] ?? 0) + 1;
       return n;
     }, {});
-    const scores: WayScores = {
+    const scores: StrategyScores = {
       functionRecall: functionRecall(functions, graphFunctionLines(db, functions.keys())),
-      edgePrecision: { n: precision.right, of: precision.right + precision.wrong.length, ...(way === "typeBased" ? { note: SAME_COMPILER } : {}) },
+      edgePrecision: { n: precision.right, of: precision.right + precision.wrong.length, ...(strategy === "typeBased" ? { note: SAME_COMPILER } : {}) },
       resolvedCallSites: resolvedCallSites(graph),
       edgeRecall: { n: byGroundTruth.n, of: byGroundTruth.of },
       classifiedCallSites: classifiedCallSites(calls, scoredGraph.byFunction),
       falseNegativesByCause: byGroundTruth.misses,
     };
     const detail = [
-      ...(way === "typeBased" ? notes.map((n) => `layer note: ${n}`) : []),
+      ...(strategy === "typeBased" ? notes.map((n) => `layer note: ${n}`) : []),
       `edge precision: ${edges.length} edges, ${precision.right} right, ${precision.wrong.length} wrong, ${precision.notJudged} in code the database does not compile`,
       `calls: ${graph.resolved + graph.external + graph.unresolved} with a state, ${graph.resolved} resolved, ${graph.external} external, ${graph.unresolved} unresolved`,
       `files: ${texts.size} C and C++ files read by the page's rules (${JSON.stringify(languages)}), ${read.size} parsed by the graph, ${compiled.size} compiled or included by the database`,

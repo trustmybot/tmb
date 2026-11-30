@@ -26,4 +26,4 @@ The code graph's rules for C++ files. They are read through tree-sitter's C++ gr
   - A name a block declares or a `#define` defines is unresolved, and so is a call written in the arguments of a macro the file defines.
   - Every other call is unresolved: an overload, a call through a value, a call with arguments outside a class, a function another file defines. Type-based resolution, clangd with the project's compile database, gives these ([../c/README.md](../c/README.md#type-based-resolution-clangd)). A using-declaration names what it brings in, so a call through `using std::abs;` goes to `abs`.
 
-The benchmark compares the functions, calls and edges with clang's own answer, through libclang and the project's compile database ([c_reference.py](../../../../../tests/benchmark/c_reference.py)).
+The benchmark compares the functions, calls and edges with clang's own answer, through libclang and the project's compile database ([c_ground_truth.py](../../../../../tests/benchmark/c_ground_truth.py)).
