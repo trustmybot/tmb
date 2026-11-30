@@ -35,8 +35,10 @@ const BUILD: Record<Way, BuildOptions> = {
  * 4: way B's links right is judged by Jedi, a tool that is not way B's (trustmybot/tmb#427).
  * 5: each file gives its classes' fields (trustmybot/tmb#312).
  * 6: each file gives its classes, every `class` statement, for files and types found.
+ * 7: the reference runs on Python 3.14, whose parser places a call inside an f-string where it is
+ *    written (PEP 701, Python 3.12), so those calls are judged rather than counted as misplaced.
  */
-export const REFERENCE_VERSION = 6;
+export const REFERENCE_VERSION = 7;
 
 const SCRIPT = path.join(import.meta.dir, "python_reference.py");
 

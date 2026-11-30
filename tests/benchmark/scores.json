@@ -2,7 +2,7 @@
   "command": "bun tests/benchmark/run.ts --write",
   "referenceVersions": {
     "typescript": 4,
-    "python": 6,
+    "python": 7,
     "go": 2,
     "java": 2,
     "rust": 3,
@@ -187,7 +187,7 @@
       "repo": "flask",
       "language": "python",
       "commit": "49943b5a94413a530761350f04e896f76e8d620e",
-      "reference": "Python 3.9.6 ast, pyright 1.1.414, way B's links right by Jedi 0.20.1",
+      "reference": "Python 3.14.3 ast, pyright 1.1.414, way B's links right by Jedi 0.20.1",
       "ways": {
         "A": {
           "filesFound": {
@@ -195,35 +195,35 @@
             "of": 83
           },
           "typesFound": {
-            "n": 69,
+            "n": 160,
             "of": 160
           },
           "functionsFound": {
-            "n": 839,
+            "n": 1470,
             "of": 1470
           },
           "linksRight": {
-            "n": 383,
-            "of": 383
+            "n": 455,
+            "of": 455
           },
           "linksFoundByState": {
-            "n": 384,
+            "n": 456,
             "of": 3102
           },
           "linksFoundByReference": {
-            "n": 383,
+            "n": 455,
             "of": 1207
           },
           "callsAccountedFor": {
-            "n": 3472,
+            "n": 3961,
             "of": 3961
           },
           "missesByCause": {
             "a method on a name": 633,
             "a method on an expression (a chain, a call's result, an index)": 99,
-            "a function's name called directly": 48,
-            "a construction by a class's name": 38,
-            "a method on `super()`": 6
+            "a function's name called directly": 12,
+            "a method on `super()`": 6,
+            "a construction by a class's name": 2
           }
         },
         "B": {
@@ -232,35 +232,31 @@
             "of": 83
           },
           "typesFound": {
-            "n": 69,
+            "n": 160,
             "of": 160
           },
           "functionsFound": {
-            "n": 839,
+            "n": 1470,
             "of": 1470
           },
           "linksRight": {
-            "n": 1133,
-            "of": 1133,
+            "n": 1206,
+            "of": 1206,
             "note": "judged by Jedi 0.20.1"
           },
           "linksFoundByState": {
-            "n": 1134,
+            "n": 1207,
             "of": 2852
           },
           "linksFoundByReference": {
-            "n": 1134,
+            "n": 1207,
             "of": 1207
           },
           "callsAccountedFor": {
-            "n": 3472,
+            "n": 3961,
             "of": 3961
           },
-          "missesByCause": {
-            "a construction by a class's name": 36,
-            "a function's name called directly": 36,
-            "a method on a name": 1
-          }
+          "missesByCause": {}
         }
       }
     },
@@ -268,7 +264,7 @@
       "repo": "datasette",
       "language": "python",
       "commit": "b91f2668004b3c115a8672474739a88f08945605",
-      "reference": "Python 3.9.6 ast, pyright 1.1.414, way B's links right by Jedi 0.20.1",
+      "reference": "Python 3.14.3 ast, pyright 1.1.414, way B's links right by Jedi 0.20.1",
       "ways": {
         "A": {
           "filesFound": {
@@ -276,35 +272,34 @@
             "of": 189
           },
           "typesFound": {
-            "n": 311,
+            "n": 432,
             "of": 432
           },
           "functionsFound": {
-            "n": 3253,
+            "n": 3949,
             "of": 3949
           },
           "linksRight": {
-            "n": 4226,
-            "of": 4226
+            "n": 4614,
+            "of": 4614
           },
           "linksFoundByState": {
-            "n": 4228,
+            "n": 4616,
             "of": 18996
           },
           "linksFoundByReference": {
-            "n": 4221,
-            "of": 7097
+            "n": 4614,
+            "of": 7102
           },
           "callsAccountedFor": {
-            "n": 22576,
+            "n": 24078,
             "of": 24078
           },
           "missesByCause": {
             "a method on a name": 1850,
             "a method on an expression (a chain, a call's result, an index)": 627,
-            "a function's name called directly": 278,
-            "a construction by a class's name": 113,
             "a method on `super()`": 6,
+            "a function's name called directly": 3,
             "a method on the method's first parameter (`self`, `cls`)": 2
           }
         },
@@ -314,34 +309,32 @@
             "of": 189
           },
           "typesFound": {
-            "n": 311,
+            "n": 432,
             "of": 432
           },
           "functionsFound": {
-            "n": 3253,
+            "n": 3949,
             "of": 3949
           },
           "linksRight": {
-            "n": 6658,
-            "of": 6658,
+            "n": 7048,
+            "of": 7048,
             "note": "judged by Jedi 0.20.1"
           },
           "linksFoundByState": {
-            "n": 6710,
+            "n": 7100,
             "of": 17865
           },
           "linksFoundByReference": {
-            "n": 6705,
-            "of": 7097
+            "n": 7100,
+            "of": 7102
           },
           "callsAccountedFor": {
-            "n": 22576,
+            "n": 24078,
             "of": 24078
           },
           "missesByCause": {
-            "a function's name called directly": 278,
-            "a construction by a class's name": 113,
-            "a method on a name": 1
+            "a function's name called directly": 2
           }
         }
       }
