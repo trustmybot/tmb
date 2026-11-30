@@ -96,7 +96,7 @@ The graph shows code at function level, and no function is left out.
 
 ### Kinds of symbol
 
-The graph uses one set of kinds for every language. Each language module maps its own syntax to them. The stored kinds are this set, each stored under its name here in lower case. The lowest node is a callable or a field. Inside a function, only a function or a type declared there is a node ([Every function](#every-function)); every other name in it is a local.
+The graph uses one set of kinds for every language. Each language module maps its own syntax to them. The stored kinds are this set, each stored under its name here in lower case. The lowest node is a callable or a field. Inside a function, only a function or a type declared there is a node ([Every function](#every-function)); every other name in it is a local. This holds for TypeScript and JavaScript; Python is Planned (trustmybot/tmb#141).
 
 | Kind | Meaning, in any language | A node |
 |---|---|---|
@@ -345,13 +345,13 @@ flowchart LR
 
 ## Benchmark
 
-The graph is measured against each language's own tool, on tmb's own repo and on public repos at fixed commits. The scores are kept in a file in the repo, and a test fails when a score falls.
+The graph is measured against each language's own tool, on tmb's own repo and on public repos at fixed commits. The scores are kept in a file in the repo. Planned ([Planned](#planned)): a runner fails when a score falls; today only links right for TypeScript and JavaScript runs on every pull request.
 
 | Measure | Target | How it is held |
 |---|---|---|
 | Symbols found | 100% of each kind: files, types and functions | A test per kind: the language's reference lists every file, type and function, and the graph must match each list one to one. What counts as a file and a type is [Kinds of symbol](#kinds-of-symbol) and its cases. A node of another language found inside a string, such as SQL in a TypeScript string, is not counted: the reference does not read it. Planned: files and types; functions are scored today |
 | Links right | 100% | A test, in TypeScript and JavaScript, on every pull request: no link the graph makes is wrong, in the same file or across files |
-| Links found | Close to 100% of the calls that can be proven | Scored per way and per language for every release. The score may not fall, except to remove links that were not proven |
+| Links found | Close to 100% of the calls that can be proven | Scored per way and per language when the benchmark is run. The score may not fall, except to remove links that were not proven. Planned ([Planned](#planned)): a runner that fails a fall; today it is checked by hand |
 | Calls accounted for | 100% | A test: in every function, linked plus outside plus not known equals the calls the compiler finds, and no call marked outside is one the compiler declares in the repo |
 
 - **Links right comes before links found.** A change that raises links found and makes one wrong link fails.

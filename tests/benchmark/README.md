@@ -10,7 +10,7 @@ The code graph's scores on public repos, each at a fixed commit and against its 
 
 ## Stored scores
 
-- `--check` fails when an enforced score stored in [scores.json](scores.json) falls. It runs on version tags in CI.
+- `--check` fails when an enforced score stored in [scores.json](scores.json) falls. No CI job runs it yet: run it by hand.
 - `--write` alone writes that file, and refuses when a score fell.
 - tmb's own pin is read from its history and moves only in a pull request that runs `--write`.
 - A pull request that raises a score shows the run's output.
