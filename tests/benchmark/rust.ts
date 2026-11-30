@@ -364,7 +364,7 @@ export async function measureRust(repoDir: string, sha: string, way: Way): Promi
       const reference = referenceCalls(ref, read, answers);
       const byReference = linksFoundByReference(reference.calls, linked);
       const scores: WayScores = {
-        functionsFound: functionsFound(functions, graphFunctionLines(db, functions.keys())),
+        functionsFound: functionsFound(functions, graphFunctionLines(db, functions.keys(), LANGUAGES)),
         linksRight: { n: links.right, of: links.right + links.wrong.length, ...(way === "B" ? { note: SAME_TOOL } : {}) },
         linksFoundByState: linksFoundByState(graph),
         linksFoundByReference: { n: byReference.n, of: byReference.of },

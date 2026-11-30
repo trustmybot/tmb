@@ -309,10 +309,10 @@ export async function measureTypescript(repoDir: string, sha: string, way: Way):
     const t = performance.now();
     const scope = languageTexts(repoDir, sha, LANGUAGES);
     const reference = new Map([...scope].map(([file, text]) => [file, compilerFunctions(file, text)]));
-    const functions = functionsFound(reference, graphFunctionLines(db, scope.keys()));
+    const functions = functionsFound(reference, graphFunctionLines(db, scope.keys(), LANGUAGES));
     const files = filesFound(scope.keys(), graphFileNodes(db));
     const typeReference = new Map([...scope].map(([file, text]) => [file, compilerTypes(file, text)]));
-    const types = typesFound(new Map([...typeReference].map(([file, list]) => [file, list.map((t) => t.lines)])), graphTypeLines(db, scope.keys()));
+    const types = typesFound(new Map([...typeReference].map(([file, list]) => [file, list.map((t) => t.lines)])), graphTypeLines(db, scope.keys(), LANGUAGES));
     const typesMissed = missedTypes(typeReference, types.missed);
 
     const texts = commitTexts(repoDir, sha);

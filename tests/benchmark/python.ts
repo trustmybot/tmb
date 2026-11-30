@@ -368,7 +368,7 @@ export async function measurePython(repoDir: string, sha: string, way: Way): Pro
     const { functions, types: typeReference, calls, errors } = referenceCounts(ref);
     // Files and types found: the files Python's parser reads, and every class in them.
     const files = filesFound(functions.keys(), graphFileNodes(db));
-    const types = typesFound(new Map([...typeReference].map(([file, list]) => [file, list.map((t) => t.lines)])), graphTypeLines(db, typeReference.keys()));
+    const types = typesFound(new Map([...typeReference].map(([file, list]) => [file, list.map((t) => t.lines)])), graphTypeLines(db, typeReference.keys(), LANGUAGES));
     const typesMissed = missedTypes(typeReference, types.missed);
     const read = new Set([...parsedFiles(db)].filter((f) => texts.has(f)));
     const graph = graphCallCounts(db, read);
@@ -405,7 +405,7 @@ export async function measurePython(repoDir: string, sha: string, way: Way): Pro
     const scores: WayScores = {
       filesFound: { n: files.n, of: files.of },
       typesFound: { n: types.n, of: types.of },
-      functionsFound: functionsFound(functions, graphFunctionLines(db, functions.keys())),
+      functionsFound: functionsFound(functions, graphFunctionLines(db, functions.keys(), LANGUAGES)),
       linksRight: { n: verdicts.right, of: verdicts.right + verdicts.wrong.length, ...(way === "B" ? { note: JUDGED_BY } : {}) },
       linksFoundByState: linksFoundByState(graph),
       linksFoundByReference: { n: byReference.n, of: byReference.of },
