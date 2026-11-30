@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { withoutCompileLeftovers } from "../../scripts/compile-leftovers.ts";
 
 export const ROOT = path.resolve(import.meta.dir, "..", "..");
 
@@ -29,14 +30,16 @@ export async function buildTmb(version: string, outfile: string, target: string 
   // Tailwind looks for class names from the folder it runs in, so the build runs in the checkout.
   const cwd = process.cwd();
   process.chdir(ROOT);
-  const result = await Bun.build({
-    entrypoints: [path.join(ROOT, "src", "cli", "index.ts")],
-    compile: { outfile, ...(target ? { target: `bun-${target}` as Bun.Build.CompileTarget } : {}) },
-    minify: true,
-    define: { TMB_VERSION: JSON.stringify(version), TMB_GIT_SHA: JSON.stringify("chain") },
-    plugins: [tailwind],
-    throw: false,
-  }).finally(() => process.chdir(cwd));
+  const result = await withoutCompileLeftovers(ROOT, () =>
+    Bun.build({
+      entrypoints: [path.join(ROOT, "src", "cli", "index.ts")],
+      compile: { outfile, ...(target ? { target: `bun-${target}` as Bun.Build.CompileTarget } : {}) },
+      minify: true,
+      define: { TMB_VERSION: JSON.stringify(version), TMB_GIT_SHA: JSON.stringify("chain") },
+      plugins: [tailwind],
+      throw: false,
+    }),
+  ).finally(() => process.chdir(cwd));
   for (const log of result.logs) console.error(log);
   if (!result.success) throw new Error(`the build of ${version} for ${target ?? "this machine"} failed`);
 }

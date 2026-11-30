@@ -7,6 +7,7 @@
 import tailwind from "bun-plugin-tailwind";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
+import { withoutCompileLeftovers } from "./compile-leftovers.ts";
 
 const TARGETS = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "windows-x64"];
 const root = path.resolve(import.meta.dir, "..");
@@ -19,14 +20,17 @@ function gitSha(): string {
 async function compile(outfile: string, target?: string): Promise<void> {
   const define: Record<string, string> = { TMB_GIT_SHA: JSON.stringify(sha) };
   if (tmbVersion) define.TMB_VERSION = JSON.stringify(tmbVersion);
-  const result = await Bun.build({
-    entrypoints: [path.join(root, "src", "cli", "index.ts")],
-    compile: { outfile: path.join(root, outfile), ...(target ? { target: `bun-${target}` as Bun.Build.CompileTarget } : {}) },
-    minify: true,
-    define,
-    plugins: [tailwind],
-    throw: false,
-  });
+  // Bun leaves its temp file in the current folder, so that is the folder to clean.
+  const result = await withoutCompileLeftovers(process.cwd(), () =>
+    Bun.build({
+      entrypoints: [path.join(root, "src", "cli", "index.ts")],
+      compile: { outfile: path.join(root, outfile), ...(target ? { target: `bun-${target}` as Bun.Build.CompileTarget } : {}) },
+      minify: true,
+      define,
+      plugins: [tailwind],
+      throw: false,
+    }),
+  );
   for (const log of result.logs) console.error(log);
   if (!result.success) throw new Error(`build failed for ${target ?? "this machine"}`);
 }
