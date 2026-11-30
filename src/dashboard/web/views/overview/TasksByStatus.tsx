@@ -1,11 +1,7 @@
 import { TasklistIcon } from '@primer/octicons-react';
-import type { Summary } from '../../api.ts';
-import { Badge, statusVariant } from '../../shared/Badge.tsx';
-import { Blankslate } from '../../ui/Blankslate.tsx';
-import { Box, BoxHeader, BoxRow } from '../../ui/Box.tsx';
-import { CounterLabel } from '../../ui/CounterLabel.tsx';
-import type { LabelVariant } from '../../ui/Label.tsx';
-import { ProgressBar } from '../../ui/ProgressBar.tsx';
+import type { Summary } from '../../api/index.ts';
+import { Badge, statusVariant } from '../../shared/index.ts';
+import { Blankslate, Box, BoxHeader, BoxRow, CounterLabel, type LabelVariant, ProgressBar } from '../../ui/index.ts';
 
 const FILL: Record<LabelVariant, string> = {
   default: 'bg-(--bgColor-neutral-emphasis)',

@@ -1,9 +1,7 @@
 import { IssueOpenedIcon } from '@primer/octicons-react';
-import type { Row } from '../../api.ts';
-import { Loading } from '../../shared/Loading.tsx';
-import { Blankslate } from '../../ui/Blankslate.tsx';
-import { Box, BoxHeader, BoxRow } from '../../ui/Box.tsx';
-import { RelativeTime } from '../../ui/RelativeTime.tsx';
+import type { Row } from '../../api/index.ts';
+import { Loading } from '../../shared/index.ts';
+import { Blankslate, Box, BoxHeader, BoxRow, RelativeTime } from '../../ui/index.ts';
 
 const LIMIT = 5;
 

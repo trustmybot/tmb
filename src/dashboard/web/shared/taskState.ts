@@ -1,5 +1,5 @@
 import { CheckCircleFillIcon, CircleIcon, DotFillIcon, EyeIcon, type Icon } from '@primer/octicons-react';
-import { LABEL_COLORS } from '../ui/Label.tsx';
+import { LABEL_COLORS } from '../ui/index.ts';
 import { statusVariant } from './Badge.tsx';
 
 export const TASK_STATES = ['open', 'in_review', 'closed'] as const;

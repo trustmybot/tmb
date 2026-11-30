@@ -1,6 +1,6 @@
-import { useApi, type Row, type Summary } from '../api.ts';
-import { Loading } from '../shared/Loading.tsx';
-import { Overview } from './overview/Overview.tsx';
+import { useApi, type Row, type Summary } from '../../api/index.ts';
+import { Loading } from '../../shared/index.ts';
+import { Overview } from './Overview.tsx';
 
 export function OverviewView() {
   const summary = useApi<Summary>('summary');

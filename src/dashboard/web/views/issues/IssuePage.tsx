@@ -1,9 +1,6 @@
 import { useState } from 'react';
-import type { IssueDetail } from '../../api.ts';
-import { Button } from '../../ui/Button.tsx';
-import { Label } from '../../ui/Label.tsx';
-import { RelativeTime } from '../../ui/RelativeTime.tsx';
-import { StateLabel } from '../../ui/StateLabel.tsx';
+import type { IssueDetail } from '../../api/index.ts';
+import { Button, Label, RelativeTime, StateLabel } from '../../ui/index.ts';
 import { Composer } from './Composer.tsx';
 import { IssueEditor } from './IssueEditor.tsx';
 import { MirroredFrom, openedAt } from './remote.tsx';

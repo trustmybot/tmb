@@ -1,4 +1,4 @@
-import type { Row } from '../../api.ts';
+import type { Row } from '../../api/index.ts';
 import type { FilterOption } from './FilterMenu.tsx';
 
 export const NO_MILESTONE = 'none';

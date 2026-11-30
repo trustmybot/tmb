@@ -1,5 +1,5 @@
 import { GitBranchIcon, IssueOpenedIcon, PlayIcon, TasklistIcon, type Icon } from '@primer/octicons-react';
-import type { Summary } from '../../api.ts';
+import type { Summary } from '../../api/index.ts';
 
 type Stat = { label: string; value: number; href: string; icon: Icon; iconClass: string };
 

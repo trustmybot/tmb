@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Flash } from '../ui/Flash.tsx';
+import { Flash } from '../ui/index.ts';
 
 export function Loading<T>({ q, children }: { q: { data?: T; error: Error | null }; children: (data: T) => ReactNode }) {
   if (q.error) return <Flash variant="danger">{q.error.message}</Flash>;
