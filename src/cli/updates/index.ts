@@ -5,4 +5,7 @@ export { buildsDir, formatBytes, isProcessRunning, keptBuilds, sessionEntries } 
 export { ancestorsOf } from "./process-tree.ts";
 export { refreshProject } from "./refresh.ts";
 export { runFront } from "./tool-front.ts";
-export { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, isCompiledEntry, unusedBuildsLine, Updater, type UpdaterOptions, updaterOptions } from "./updater.ts";
+export { isCompiledEntry } from "./release-channel.ts";
+export { unusedBuildsLine } from "./unused-builds.ts";
+export { Updater } from "./updater.ts";
+export { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, type UpdaterOptions, updaterOptions } from "./updater-options.ts";

@@ -3,157 +3,17 @@
 // (trustmybot/tmb#159). A running session keeps the build it started with: the replaced build
 // is kept under its version, and while a task is open in that session's project every tmb call
 // there is handed over to it, until the session moves to the new build or ends.
+// This file is over 300 lines because of one class alone, Updater, whose methods share its
+// state folder and lock; the rest of updating lives beside it in updates/.
+
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
-import { formatBytes, isProcessRunning, type KeptBuild, keptBuilds } from "./builds.ts";
-import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import path from "node:path";
-import { type Channel, channelOf, openProjectStore, type Program, programOf, programStateDir, projectHasOpenTask, version } from "../../engine/index.ts";
-
-export { type Channel, channelOf, CHANNELS, isCompiledEntry } from "../../engine/index.ts";
-
-const DEFAULT_RELEASES_URL = "https://github.com/trustmybot/tmb-releases";
-const DEFAULT_RELEASES_API = "https://api.github.com/repos/trustmybot/tmb-releases";
-/** A session start looks for an update at most this often. */
-export const CHECK_INTERVAL_MS = 60 * 60 * 1000;
-const FETCH_TIMEOUT_MS = 15_000;
-const DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000;
-const RC_TAG = /^v(\d+\.\d+\.\d+-rc\.\d+)$/;
-const IS_WINDOWS = process.platform === "win32";
-
-type Parsed = { core: number[]; pre: (number | string)[] };
-
-function parseVersion(version: string): Parsed | null {
-  const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$/.exec(version.trim());
-  if (!match) return null;
-  return {
-    core: [Number(match[1]), Number(match[2]), Number(match[3])],
-    pre: match[4] === undefined ? [] : match[4].split(".").map((part) => (/^\d+$/.test(part) ? Number(part) : part)),
-  };
-}
-
-/** Semantic-version order: negative when a is older than b. A version that does not parse sorts oldest. */
-export function compareVersions(a: string, b: string): number {
-  const pa = parseVersion(a);
-  const pb = parseVersion(b);
-  if (!pa || !pb) return (pa ? 1 : 0) - (pb ? 1 : 0);
-  for (let i = 0; i < 3; i++) if (pa.core[i] !== pb.core[i]) return pa.core[i]! - pb.core[i]!;
-  // A release sorts after its prereleases.
-  if (pa.pre.length === 0 || pb.pre.length === 0) return pb.pre.length - pa.pre.length;
-  for (let i = 0; i < Math.max(pa.pre.length, pb.pre.length); i++) {
-    const x = pa.pre[i];
-    const y = pb.pre[i];
-    if (x === undefined || y === undefined) return x === undefined ? -1 : 1;
-    if (x === y) continue;
-    if (typeof x === "number" && typeof y === "number") return x - y;
-    if (typeof x === "number") return -1;
-    if (typeof y === "number") return 1;
-    return x < y ? -1 : 1;
-  }
-  return 0;
-}
-
-/** The release file for this machine, as the release repo names it. */
-export function assetName(platform: string = process.platform, arch: string = process.arch): string {
-  const os = platform === "win32" ? "windows" : platform;
-  // Only an x64 Windows build is published; Windows on Arm runs it under emulation.
-  const cpu = os === "windows" ? "x64" : arch;
-  return `tmb-${os}-${cpu}${os === "windows" ? ".exe" : ""}`;
-}
-
-export type UpdaterOptions = {
-  /** The version this tmb is. */
-  version: string;
-  /** The installed file an update replaces; null when tmb runs from source and never updates. */
-  target: string | null;
-  /** Where the updater keeps its state: the last check, the kept build and the session leases. */
-  stateDir: string;
-  releasesUrl: string;
-  releasesApi: string;
-  /** False when the Human turned updates off. */
-  enabled: boolean;
-  /** The program this tmb is, named by its installed file; worked out from `target` when not given. */
-  program?: Program;
-  /**
-   * True in a kept build an installed one handed a call over to: it serves a pinned project and
-   * never updates the installed file itself. `target` is then the installed file.
-   */
-  handedOver?: boolean;
-};
-
-/** Set on a call the installed tmb hands over to a kept build, so it is handed over only once. */
-export const HANDED_OVER_VARIABLE = "TMB_HANDED_OVER";
-/** The installed file, for a kept build serving a handed-over call. */
-export const INSTALLED_FILE_VARIABLE = "TMB_INSTALLED_FILE";
-
-/** The updater's settings from the environment, for the tmb that is running. */
-export function updaterOptions(version: string, compiled: boolean, env: NodeJS.ProcessEnv = process.env): UpdaterOptions {
-  // TMB_UPDATE_FILE names the file to update in place of the running executable, for a run from source.
-  const handedOver = env[HANDED_OVER_VARIABLE] === "1" && Boolean(env[INSTALLED_FILE_VARIABLE]);
-  const target = env.TMB_UPDATE_FILE || (handedOver ? env[INSTALLED_FILE_VARIABLE]! : compiled ? process.execPath : null);
-  const program = programOf(target, version);
-  return {
-    version,
-    target,
-    program,
-    handedOver,
-    // Each program keeps its own machine-wide state, so one never swaps another's build in.
-    stateDir: programStateDir(program.name, env),
-    releasesUrl: (env.TMB_RELEASES_URL || DEFAULT_RELEASES_URL).replace(/\/+$/, ""),
-    releasesApi: (env.TMB_RELEASES_API || DEFAULT_RELEASES_API).replace(/\/+$/, ""),
-    enabled: env.TMB_NO_UPDATE !== "1",
-  };
-}
-
-/**
- * A running session, one per tool server process: its project, the build it runs, and how the
- * Human knows it: the folder, the title they gave it, and when it started.
- */
-export type Lease = {
-  pid: number;
-  project: string;
-  startedAt: string;
-  /** The version of the build the session runs, as `tmb doctor` reads it (src/cli/updates/builds.ts); a lease written before trustmybot/tmb#159 names none. */
-  build?: string;
-  /** The title the Human gave the session, when the host passes it. */
-  title?: string | null;
-  /** The processes above the tool server, nearest first, so a hook of the same session can find it. */
-  ancestors?: number[];
-  /** Why the session could not move to the installed build, when it tried and failed. */
-  moveError?: string | null;
-};
-
-/** A kept build. `from` is the version that kept it: a reinstall of another version drops it. */
-type Staged = { version: string; channel: Channel; from: string; file: string; sha256: string };
-
-function sha256Of(file: string): string {
-  return createHash("sha256").update(readFileSync(file)).digest("hex");
-}
-export type Release = { version: string; base: string };
-
-function readJson<T>(file: string): T | null {
-  try {
-    return JSON.parse(readFileSync(file, "utf8")) as T;
-  } catch {
-    return null;
-  }
-}
-
-function writeJson(file: string, value: unknown): void {
-  mkdirSync(path.dirname(file), { recursive: true });
-  const temp = `${file}.${process.pid}.tmp`;
-  writeFileSync(temp, JSON.stringify(value, null, 2) + "\n");
-  renameSync(temp, file);
-}
-
-async function fetchText(url: string, signal?: AbortSignal): Promise<string> {
-  const response = await fetch(url, {
-    headers: { "user-agent": "tmb-updater", accept: "application/vnd.github+json, text/plain, */*" },
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(FETCH_TIMEOUT_MS)]) : AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  });
-  if (!response.ok) throw new Error(`${url} answered ${response.status}`);
-  return response.text();
-}
+import { type KeptBuild, keptBuilds } from "./builds.ts";
+import { assetName, CHECK_INTERVAL_MS, compareVersions, DOWNLOAD_TIMEOUT_MS, fetchText, parseVersion, RC_TAG, type Release } from "./release-channel.ts";
+import { IS_WINDOWS, isRunning, type Lease, readdirSafe, readFileSafe, readJson, sha256Of, type Staged, writeJson } from "./update-state.ts";
+import type { UpdaterOptions } from "./updater-options.ts";
+import { type Channel, channelOf, openProjectStore, type Program, programOf, projectHasOpenTask } from "../../engine/index.ts";
 
 export class Updater {
   readonly program: Program;
@@ -518,48 +378,4 @@ export class Updater {
       }
     }
   }
-}
-
-function readFileSafe(file: string): string {
-  try {
-    return readFileSync(file, "utf8");
-  } catch {
-    return "";
-  }
-}
-
-function readdirSafe(dir: string): string[] {
-  try {
-    return readdirSync(dir);
-  } catch {
-    return [];
-  }
-}
-
-const isRunning = isProcessRunning;
-
-/**
- * The version of the tmb installed at `file`, as it reports it; null when it cannot say. Asked
- * again only when the file changes.
- */
-const installedVersions = new Map<string, { stamp: string; version: string | null }>();
-export function installedVersionOf(file: string): string | null {
-  const stat = statSync(file, { throwIfNoEntry: false });
-  if (!stat) return null;
-  const stamp = `${stat.mtimeMs}:${stat.size}:${stat.ino}`;
-  const known = installedVersions.get(file);
-  if (known && known.stamp === stamp) return known.version;
-  // Asked as a handed-over call, so the installed tmb answers for itself and hands nothing over.
-  const result = spawnSync(file, ["--version"], { encoding: "utf8", timeout: 30_000, env: { ...process.env, [HANDED_OVER_VARIABLE]: "1", [INSTALLED_FILE_VARIABLE]: file } });
-  const version = result.status === 0 ? (result.stdout.trim().split(/\s+/)[1] ?? null) : null;
-  installedVersions.set(file, { stamp, version });
-  return version;
-}
-
-/** Builds kept for sessions that no running session uses any more, as one line; null when there are none. */
-export function unusedBuildsLine(updater: Updater): string | null {
-  const unused = updater.keptBuilds().filter((build) => build.usedBy.length === 0 && build.version !== version);
-  if (unused.length === 0) return null;
-  const size = formatBytes(unused.reduce((sum, build) => sum + build.bytes, 0));
-  return `${unused.length} old ${updater.program.name} build${unused.length === 1 ? "" : "s"} (${size}) no running session uses can be removed with \`${updater.program.name} doctor --fix\`.`;
 }

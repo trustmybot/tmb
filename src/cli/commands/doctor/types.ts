@@ -1,5 +1,6 @@
-// What `tmb doctor` works with: the program that runs it, the project it looks at, and the
-// outside calls a test replaces (trustmybot/tmb#160).
+// The shapes doctor's checks share: a finding, its fix, and a check over what it reads
+// (trustmybot/tmb#160). DoctorEnv, what doctor works with, lives in program/doctor-env.ts and is
+// passed on from here.
 import type { Settings, Store } from "../../../engine/index.ts";
 import type { DoctorEnv } from "../../program/index.ts";
 
