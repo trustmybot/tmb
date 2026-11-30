@@ -1,0 +1,303 @@
+// skill_eval on Claude Code: runs a skill's cases with `claude plugin eval`, twice, in plugins of
+// one name that both declare tmb's server, one with the skill and one without, so the baseline is
+// tmb without the skill rather than no tmb at all (trustmybot/tmb#614). Each case runs in a fresh,
+// initialized and onboarded tmb copy of the project's base-branch tree. A run is detached and
+// writes its results into its own folder in tmb's state; `read` looks at that folder.
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { chmodSync, closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import {
+  HandlerError,
+  openProjectStore,
+  PROJECT_DIR_NAME,
+  readSettings,
+  reviewModeOf,
+  type SkillEvalCase,
+  type SkillEvalStart,
+  type SkillEvalState,
+  type SkillEvaluator,
+} from "../../engine/index.ts";
+import { HOST_COMMAND, HOST_ID, pluginToolName, SERVER_KEY, SKILL_EVAL } from "./host.ts";
+import type { McpJsonFile } from "./mcp-json.ts";
+
+/** The project settings a case's scaffold onboards its copy with. */
+type ScaffoldSettings = { baseBranch: string; reviewMode: string; checks: readonly string[] };
+
+/** What a run's folder records of it, for `read`. */
+type RunRecord = { startedAt: string; skill: string; arms: string[] };
+
+/** The lines of an arm's error output `read` returns when it fails. */
+const ERROR_TAIL_LINES = 20;
+
+function refuse(message: string): never {
+  throw new HandlerError("refused", `skill_eval: ${message}`);
+}
+
+function shellQuote(word: string): string {
+  return `'${word.replace(/'/g, `'\\''`)}'`;
+}
+
+/** tmb's server entry in the project's .mcp.json, and the tmb command it runs the server with. */
+function tmbServer(projectDir: string, toolServer: McpJsonFile): { entry: { command: string; args: string[] }; tmbCommand: string[] } {
+  const entry = toolServer.entry(projectDir);
+  const fix = "run `tmb init` in the project so .mcp.json registers tmb's tool server, then evaluate again";
+  if (entry === null) refuse(`the project's .mcp.json does not register the ${SERVER_KEY} tool server; ${fix}`);
+  const { command, args = [] } = entry as { command?: unknown; args?: unknown };
+  if (typeof command !== "string" || !Array.isArray(args) || !args.every((arg) => typeof arg === "string")) {
+    refuse(`the ${SERVER_KEY} entry in the project's .mcp.json has no command and string args; ${fix}`);
+  }
+  const serverSuffix = ["mcp", "--host", HOST_ID];
+  const tail = args.slice(-serverSuffix.length);
+  if (tail.length !== serverSuffix.length || tail.some((arg, index) => arg !== serverSuffix[index])) {
+    refuse(`the ${SERVER_KEY} entry in the project's .mcp.json does not end with \`${serverSuffix.join(" ")}\`; ${fix}`);
+  }
+  return { entry: { command, args: [...args] }, tmbCommand: [command, ...args.slice(0, -serverSuffix.length)] };
+}
+
+/** The base branch, review mode and checks, read from the project's record. */
+function scaffoldSettings(projectDir: string): ScaffoldSettings {
+  const opened = openProjectStore(projectDir, { create: false });
+  if (!opened.ok) refuse(`the project's tmb record cannot be opened (${opened.error.message}); run \`tmb init\` in the project, then evaluate again`);
+  try {
+    const settings = readSettings(opened.store);
+    const reviewMode = reviewModeOf(settings, null);
+    if (settings.base_branch === null || reviewMode === null) {
+      refuse("the project's base branch or review mode is not set; set them with settings_set or `tmb onboard`, then evaluate again");
+    }
+    return { baseBranch: settings.base_branch, reviewMode, checks: settings.checks ?? [] };
+  } finally {
+    opened.store.close();
+  }
+}
+
+/** The script each case's scaffold runs: the project's base-branch tree as a fresh tmb project, then the case's own scaffold. */
+function scaffoldScript(projectDir: string, tmbCommand: readonly string[], settings: ScaffoldSettings, ownScript: string | null): string {
+  const tmb = tmbCommand.map(shellQuote).join(" ");
+  const base = shellQuote(settings.baseBranch);
+  const onboard = ["onboard", "--yes", "--base", settings.baseBranch, "--review-mode", settings.reviewMode, ...settings.checks.flatMap((check) => ["--check", check])];
+  const lines = [
+    "#!/usr/bin/env bash",
+    "# Written by tmb skill_eval: builds an initialized, onboarded tmb copy of the project's base-branch tree, then runs the case's own scaffold.",
+    "set -eu",
+    'here="$(cd "$(dirname "$0")" && pwd)"',
+    `git -C ${shellQuote(projectDir)} archive --format=tar ${base} | tar -xf -`,
+    `git init -q -b ${base}`,
+    "git add -A",
+    "git -c user.name=tmb -c user.email=tmb@localhost commit -q --allow-empty -m 'tmb skill eval scaffold'",
+    `${tmb} init --host ${shellQuote(HOST_ID)}`,
+    `${tmb} ${onboard.map(shellQuote).join(" ")}`,
+  ];
+  if (ownScript !== null) lines.push(path.isAbsolute(ownScript) ? `bash ${shellQuote(ownScript)}` : `bash "$here"/${shellQuote(ownScript)}`);
+  return `${lines.join("\n")}\n`;
+}
+
+/** Folders under a copied evals/ that may hold a case: every folder but the eval's own. */
+function caseFolders(evalsDir: string): string[] {
+  const found: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || (SKILL_EVAL.notCases as readonly string[]).includes(entry.name)) continue;
+      const folder = path.join(dir, entry.name);
+      if (existsSync(path.join(folder, SKILL_EVAL.casePrompt))) found.push(folder);
+      else walk(folder);
+    }
+  };
+  walk(evalsDir);
+  return found;
+}
+
+/** Renames tmb's tools in a prompt.md's settings block to the plugin's names; returns the plugin names it uses. */
+function translatePrompt(file: string): string[] {
+  const text = readFileSync(file, "utf8");
+  const match = /^(---\r?\n)([\s\S]*?)(\r?\n---)/u.exec(text);
+  if (match === null) return [];
+  const prefix = SKILL_EVAL.projectToolPrefix;
+  const named = new RegExp(`(?<![A-Za-z0-9_])${prefix}([A-Za-z0-9_-]+)`, "gu");
+  const tools = new Set<string>();
+  const block = match[2]!.replace(named, (_whole, tool: string) => {
+    const renamed = pluginToolName(SKILL_EVAL.pluginName, SERVER_KEY, tool);
+    tools.add(renamed);
+    return renamed;
+  });
+  writeFileSync(file, `${match[1]}${block}${match[3]}${text.slice(match[0].length)}`);
+  return [...tools];
+}
+
+/** Points a case's case.yaml at tmb's scaffold, which then runs the case's own one; writes the case.yaml when there is none. */
+function useScaffold(caseDir: string, write: (ownScript: string | null) => string): void {
+  const file = path.join(caseDir, SKILL_EVAL.caseFile);
+  const parsed: unknown = existsSync(file) ? Bun.YAML.parse(readFileSync(file, "utf8")) : { schema_version: SKILL_EVAL.caseVersion, name: path.basename(caseDir) };
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) refuse(`${path.basename(caseDir)}/${SKILL_EVAL.caseFile} is not a set of \`key: value\` fields; fix it, then evaluate again`);
+  const caseYaml = parsed as Record<string, unknown>;
+  const context = typeof caseYaml.context === "object" && caseYaml.context !== null ? (caseYaml.context as Record<string, unknown>) : {};
+  const own = typeof context.scaffold_script === "string" && context.scaffold_script.trim() !== "" ? context.scaffold_script : null;
+  const script = path.join(caseDir, SKILL_EVAL.scaffoldScript);
+  writeFileSync(script, write(own));
+  chmodSync(script, 0o755);
+  caseYaml.context = { ...context, scaffold_script: SKILL_EVAL.scaffoldScript };
+  writeFileSync(file, Bun.YAML.stringify(caseYaml, null, 2));
+}
+
+/** One arm's plugin: tmb's server, the cases translated, and the skill when `withSkill`; returns the tmb tools its cases name. */
+function buildPlugin(dir: string, skillDir: string, withSkill: boolean, server: { command: string; args: string[] }, scaffold: (own: string | null) => string): string[] {
+  mkdirSync(path.join(dir, path.dirname(SKILL_EVAL.pluginManifest)), { recursive: true });
+  writeFileSync(path.join(dir, SKILL_EVAL.pluginManifest), `${JSON.stringify({ name: SKILL_EVAL.pluginName, version: "0.0.0", description: "A throwaway plugin tmb's skill_eval builds" }, null, 2)}\n`);
+  writeFileSync(path.join(dir, ".mcp.json"), `${JSON.stringify({ mcpServers: { [SERVER_KEY]: server } }, null, 2)}\n`);
+  const evalsFrom = path.join(skillDir, SKILL_EVAL.evalsDir);
+  const resultsFrom = path.join(evalsFrom, "results");
+  const evalsTo = path.join(dir, SKILL_EVAL.evalsDir);
+  cpSync(evalsFrom, evalsTo, { recursive: true, filter: (source) => source !== resultsFrom });
+  if (withSkill) cpSync(skillDir, path.join(dir, SKILL_EVAL.pluginSkillsDir, path.basename(skillDir)), { recursive: true, filter: (source) => source !== resultsFrom });
+  const tools = new Set<string>();
+  for (const caseDir of caseFolders(evalsTo)) {
+    for (const tool of translatePrompt(path.join(caseDir, SKILL_EVAL.casePrompt))) tools.add(tool);
+    useScaffold(caseDir, scaffold);
+  }
+  return [...tools].sort();
+}
+
+const armFiles = (runDir: string, arm: string) => ({
+  json: path.join(runDir, `${arm}.json`),
+  output: path.join(runDir, arm),
+  report: path.join(runDir, arm, SKILL_EVAL.reportFile),
+  stdout: path.join(runDir, `${arm}.stdout.log`),
+  stderr: path.join(runDir, `${arm}.stderr.log`),
+  exit: path.join(runDir, `${arm}.exit`),
+});
+
+/** Starts `claude plugin eval` on one arm's plugin, detached, writing its exit status to a file once it ends. */
+function startArm(runDir: string, arm: string, plugin: string, tools: readonly string[], request: SkillEvalStart): void {
+  const files = armFiles(runDir, arm);
+  const args = [...SKILL_EVAL.subcommand, plugin, ...SKILL_EVAL.fixedFlags, "--json", files.json, "--output-dir", files.output, "--report", files.report];
+  if (request.runs !== undefined) args.push("--runs", String(request.runs));
+  if (request.model !== undefined) args.push("--model", request.model);
+  if (tools.length > 0) args.push("--allow-tools", tools.join(","));
+  const log = openSync(path.join(runDir, `${arm}.start.log`), "w");
+  try {
+    // The shell outlives tmb's server, so the exit status is written even when the server has gone.
+    const child = spawn("sh", ["-c", '"$@" >"$TMB_OUT" 2>"$TMB_ERR"; echo $? >"$TMB_EXIT"', "sh", HOST_COMMAND, ...args], {
+      cwd: runDir,
+      detached: true,
+      stdio: ["ignore", log, log],
+      env: { ...process.env, TMB_OUT: files.stdout, TMB_ERR: files.stderr, TMB_EXIT: files.exit },
+    });
+    child.unref();
+  } finally {
+    closeSync(log);
+  }
+}
+
+function newRunId(now: Date): string {
+  return `${now.toISOString().replace(/[-:.]/gu, "")}-${randomBytes(3).toString("hex")}`;
+}
+
+/** The end of a file, a few lines, or "" when there is none. */
+function tailOf(file: string): string {
+  if (!existsSync(file)) return "";
+  return readFileSync(file, "utf8").trimEnd().split(/\r?\n/u).slice(-ERROR_TAIL_LINES).join("\n");
+}
+
+function readJsonFile(file: string): unknown {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
+/** An arm's result: each case's score by name, and the overall score. */
+type ArmScores = { cases: Map<string, number>; overall: number };
+
+function scoresOf(result: unknown): ArmScores | null {
+  if (typeof result !== "object" || result === null) return null;
+  const { cases, aggregates } = result as { cases?: unknown; aggregates?: { overallScore?: unknown } };
+  const overall = aggregates?.overallScore;
+  if (typeof overall !== "number" || !Array.isArray(cases)) return null;
+  const scores = new Map<string, number>();
+  for (const one of cases as { name?: unknown; id?: unknown; aggregates?: { score?: unknown } }[]) {
+    const name = typeof one.name === "string" ? one.name : typeof one.id === "string" ? one.id : null;
+    const score = one.aggregates?.score;
+    if (name !== null && typeof score === "number") scores.set(name, score);
+  }
+  return { cases: scores, overall };
+}
+
+/** The difference of two scores, rounded so that floating point leaves no noise in it. */
+const deltaOf = (withSkill: number, withoutSkill: number) => Math.round((withSkill - withoutSkill) * 1e6) / 1e6;
+
+/** A run's folder from its id, which is the folder's path; null when it is no run of skill_eval. */
+function runFolder(runId: string): string | null {
+  if (!path.isAbsolute(runId)) return null;
+  const dir = path.resolve(runId);
+  const runs = path.dirname(dir);
+  if (path.basename(runs) !== path.basename(SKILL_EVAL.runsDir) || path.basename(path.dirname(runs)) !== PROJECT_DIR_NAME) return null;
+  return existsSync(path.join(dir, SKILL_EVAL.runFile)) ? dir : null;
+}
+
+/** The Claude Code skill evaluator. A run's id is its folder's path, so `read` finds it after tmb's server restarts. */
+export class PluginEval implements SkillEvaluator {
+  constructor(private readonly toolServer: McpJsonFile) {}
+
+  start(request: SkillEvalStart): { runId: string } {
+    const projectDir = path.resolve(request.projectDir);
+    const skillDir = path.resolve(request.skillDir);
+    const server = tmbServer(projectDir, this.toolServer);
+    const settings = scaffoldSettings(projectDir);
+    const now = new Date();
+    const runDir = path.join(projectDir, SKILL_EVAL.runsDir, newRunId(now));
+    mkdirSync(runDir, { recursive: true });
+    const scaffold = (own: string | null) => scaffoldScript(projectDir, server.tmbCommand, settings, own);
+    const arms = [
+      { arm: SKILL_EVAL.withSkill, withSkill: true },
+      { arm: SKILL_EVAL.withoutSkill, withSkill: false },
+    ];
+    const built = arms.map(({ arm, withSkill }) => {
+      const plugin = path.join(runDir, SKILL_EVAL.pluginsDir, arm);
+      return { arm, plugin, tools: buildPlugin(plugin, skillDir, withSkill, server.entry, scaffold) };
+    });
+    const record: RunRecord = { startedAt: now.toISOString(), skill: skillDir, arms: built.map(({ arm }) => arm) };
+    writeFileSync(path.join(runDir, SKILL_EVAL.runFile), `${JSON.stringify(record, null, 2)}\n`);
+    for (const { arm, plugin, tools } of built) startArm(runDir, arm, plugin, tools, request);
+    return { runId: runDir };
+  }
+
+  read(runId: string): SkillEvalState {
+    const runDir = runFolder(runId);
+    if (runDir === null) return { state: "failed", error: `no skill_eval run has the id ${JSON.stringify(runId)}; pass the run_id skill_eval returned` };
+    const record = readJsonFile(path.join(runDir, SKILL_EVAL.runFile)) as RunRecord;
+    const scores = new Map<string, ArmScores>();
+    let running = false;
+    for (const arm of [SKILL_EVAL.withSkill, SKILL_EVAL.withoutSkill]) {
+      const files = armFiles(runDir, arm);
+      if (!existsSync(files.exit) || readFileSync(files.exit, "utf8").trim() === "") {
+        running = true;
+        continue;
+      }
+      const exitCode = Number(readFileSync(files.exit, "utf8").trim());
+      const result = existsSync(files.json) ? scoresOf(readJsonFile(files.json)) : null;
+      if (result === null) {
+        const stderr = tailOf(files.stderr) || tailOf(files.stdout) || "(no output)";
+        return { state: "failed", error: `the ${arm} run of \`${HOST_COMMAND} ${SKILL_EVAL.subcommand.join(" ")}\` exited with ${exitCode} and wrote no result:\n${stderr}` };
+      }
+      scores.set(arm, result);
+    }
+    if (running) return { state: "running", startedAt: record.startedAt };
+    const withSkill = scores.get(SKILL_EVAL.withSkill)!;
+    const withoutSkill = scores.get(SKILL_EVAL.withoutSkill)!;
+    const names = [...new Set([...withSkill.cases.keys(), ...withoutSkill.cases.keys()])];
+    const cases: SkillEvalCase[] = names.map((name) => {
+      const one = withSkill.cases.get(name) ?? 0;
+      const other = withoutSkill.cases.get(name) ?? 0;
+      return { name, withSkill: one, withoutSkill: other, delta: deltaOf(one, other) };
+    });
+    return {
+      state: "done",
+      cases,
+      withSkill: withSkill.overall,
+      withoutSkill: withoutSkill.overall,
+      delta: deltaOf(withSkill.overall, withoutSkill.overall),
+      reportPath: armFiles(runDir, SKILL_EVAL.withSkill).report,
+    };
+  }
+}

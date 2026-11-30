@@ -1,0 +1,279 @@
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { adapter } from "../../../../src/adapters/claude-code/index.ts";
+import { serverEntry } from "../../../../src/adapters/claude-code/mcp-json.ts";
+import { type Actor, openProjectStore, type SkillEvalState, writeSetting } from "../../../../src/engine/index.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const HUMAN: Actor = { kind: "human" };
+const PLUGIN_TOOL = (tool: string) => `mcp__plugin_tmbeval_tmb__${tool}`;
+const evaluator = adapter.evaluateSkill;
+
+let root: string;
+let project: string;
+let skillDir: string;
+let fakeTmb: string;
+const savedEnv = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, FAKE_MODE: process.env.FAKE_MODE, FAKE_RELEASE: process.env.FAKE_RELEASE };
+
+function run(command: string, args: string[], cwd: string): string {
+  const result = spawnSync(command, args, { cwd, encoding: "utf8", timeout: 20_000 });
+  if (result.status !== 0) throw new Error(`${command} ${args.join(" ")} failed: ${result.stderr}`);
+  return result.stdout;
+}
+
+function write(file: string, text: string, mode?: number): void {
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, text);
+  if (mode !== undefined) chmodSync(file, mode);
+}
+
+/** Every file under `dir` with its text, to show a folder was not written to. */
+function snapshot(dir: string): Record<string, string> {
+  const files: Record<string, string> = {};
+  const walk = (folder: string): void => {
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      const file = path.join(folder, entry.name);
+      if (entry.isDirectory()) walk(file);
+      else files[path.relative(dir, file)] = `${statSync(file).mode}:${readFileSync(file, "utf8")}`;
+    }
+  };
+  walk(dir);
+  return files;
+}
+
+// A fake `claude`: records its arguments next to the --json file, then, by FAKE_MODE, writes a
+// result (a plugin with a skills/ folder scores 1, one without 0.25), fails, or waits for FAKE_RELEASE.
+const FAKE_CLAUDE = `#!/usr/bin/env bash
+json=""; prev=""
+for arg in "$@"; do [ "$prev" = "--json" ] && json="$arg"; prev="$arg"; done
+printf '%s\\n' "$@" > "$json.args"
+plugin="$3"
+case "\${FAKE_MODE:-ok}" in
+  fail) echo "eval: the plugin failed to load" >&2; exit 3 ;;
+  wait) while [ ! -e "$FAKE_RELEASE" ]; do sleep 0.05; done ;;
+esac
+if [ -d "$plugin/skills" ]; then a=1; b=1; o=1; else a=0; b=0.5; o=0.25; fi
+printf '{"cases":[{"name":"case-a","aggregates":{"score":%s}},{"name":"case-b","aggregates":{"score":%s}}],"aggregates":{"overallScore":%s}}' "$a" "$b" "$o" > "$json"
+exit 1
+`;
+
+// A fake tmb: records each call's arguments, one call per line.
+const FAKE_TMB = `#!/usr/bin/env bash
+echo "$*" >> "$(dirname "$0")/tmb-calls.log"
+`;
+
+beforeEach(() => {
+  root = mkdtempSync(path.join(tmpdir(), "tmb-skill-eval-"));
+  process.env.GIT_CONFIG_GLOBAL = path.join(root, ".no-gitconfig");
+  const bin = path.join(root, "bin");
+  write(path.join(bin, "claude"), FAKE_CLAUDE, 0o755);
+  fakeTmb = path.join(root, "tmb bin", "tmb");
+  write(fakeTmb, FAKE_TMB, 0o755);
+  process.env.PATH = `${bin}${path.delimiter}${savedEnv.PATH ?? ""}`;
+  delete process.env.FAKE_MODE;
+
+  project = path.join(root, "project");
+  mkdirSync(project);
+  run("git", ["init", "-q", "-b", "main"], project);
+  write(path.join(project, "src", "app.ts"), "export const app = 1;\n");
+  write(path.join(project, ".gitignore"), ".tmb/\n.mcp.json\n");
+  run("git", ["add", "-A"], project);
+  run("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"], project);
+  write(path.join(project, "untracked.txt"), "not in the tree\n");
+  write(path.join(project, ".mcp.json"), JSON.stringify({ mcpServers: { tmb: serverEntry([fakeTmb, "--flag"]) } }));
+  const opened = openProjectStore(project, { create: true });
+  if (!opened.ok) throw new Error(opened.error.message);
+  writeSetting(opened.store, HUMAN, "base_branch", "main");
+  writeSetting(opened.store, HUMAN, "review_mode", "agile");
+  writeSetting(opened.store, HUMAN, "checks", ["bun test", "bun run lint"]);
+  opened.store.close();
+
+  skillDir = path.join(project, ".claude", "skills", "demo");
+  write(path.join(skillDir, "SKILL.md"), "---\nname: demo\ndescription: A demo skill.\n---\n\nBody\n");
+  write(
+    path.join(skillDir, "evals", "case-a", "prompt.md"),
+    "---\nmax_turns: 5\nallowed_tools: [Read, mcp__tmb__issue_list, mcp__tmb__task_list]\n---\n\nList the issues with mcp__tmb__issue_list.\n",
+  );
+  write(path.join(skillDir, "evals", "case-a", "case.yaml"), 'schema_version: "1.1"\nname: case-a\nexpected_outcome: |\n  Lists: the issues\ncontext:\n  scaffold_script: place-files.sh\n');
+  write(path.join(skillDir, "evals", "case-a", "place-files.sh"), "#!/usr/bin/env bash\nset -eu\ntouch placed-by-case\n", 0o755);
+  write(path.join(skillDir, "evals", "case-a", "graders", "01-lists.md"), "---\ntype: llm\nfocus: trace\nweight: 1\n---\n\nIt lists the issues\n");
+  write(path.join(skillDir, "evals", "case-b", "prompt.md"), "---\nallowed_tools:\n  - Read\n  - mcp__tmb__issue_get\n---\n\nRead an issue.\n");
+  write(path.join(skillDir, "evals", "case-b", "case.yaml"), 'schema_version: "1.1"\nname: case-b\nexpected_outcome: |\n  Reads it\n');
+  write(path.join(skillDir, "evals", "results", "old", "aggregate-result.json"), "{}\n");
+});
+
+afterEach(() => {
+  const release = process.env.FAKE_RELEASE;
+  if (release !== undefined) write(release, "");
+  rmSync(root, { recursive: true, force: true });
+  for (const [key, value] of Object.entries(savedEnv)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+});
+
+async function settled(runId: string): Promise<SkillEvalState> {
+  for (let tries = 0; tries < 400; tries++) {
+    const state = await evaluator.read(runId);
+    if (state.state !== "running") return state;
+    await Bun.sleep(25);
+  }
+  throw new Error("the run never ended");
+}
+
+const plugin = (runId: string, arm: string) => path.join(runId, "plugins", arm);
+const argsOf = (runId: string, arm: string) => readFileSync(path.join(runId, `${arm}.json.args`), "utf8").trimEnd().split("\n");
+
+describe("start", () => {
+  test("builds two plugins of one name with tmb's server, one with the skill, and starts the eval on each with the fixed flags", async () => {
+    const started = Date.now();
+    const { runId } = await evaluator.start({ projectDir: project, skillDir, runs: 2, model: "haiku" });
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(runId.startsWith(path.join(project, ".tmb", "skill-evals"))).toBe(true);
+
+    const entry = JSON.parse(readFileSync(path.join(project, ".mcp.json"), "utf8")).mcpServers.tmb;
+    for (const arm of ["with-skill", "without-skill"]) {
+      const dir = plugin(runId, arm);
+      expect(JSON.parse(readFileSync(path.join(dir, ".claude-plugin", "plugin.json"), "utf8")).name).toBe("tmbeval");
+      expect(JSON.parse(readFileSync(path.join(dir, ".mcp.json"), "utf8"))).toEqual({ mcpServers: { tmb: entry } });
+      expect(existsSync(path.join(dir, "evals", "case-a", "graders", "01-lists.md"))).toBe(true);
+      expect(existsSync(path.join(dir, "evals", "results"))).toBe(false);
+    }
+    expect(readFileSync(path.join(plugin(runId, "with-skill"), "skills", "demo", "SKILL.md"), "utf8")).toContain("name: demo");
+    expect(existsSync(path.join(plugin(runId, "without-skill"), "skills"))).toBe(false);
+
+    await settled(runId);
+    for (const arm of ["with-skill", "without-skill"]) {
+      const args = argsOf(runId, arm);
+      expect(args.slice(0, 3)).toEqual(["plugin", "eval", plugin(runId, arm)]);
+      for (const flag of ["--scaffold", "--no-publish", "--trust-plugin"]) expect(args).toContain(flag);
+      expect(args[args.indexOf("--ablation") + 1]).toBe("none");
+      expect(args[args.indexOf("--mocks") + 1]).toBe("off");
+      expect(args[args.indexOf("--json") + 1]).toBe(path.join(runId, `${arm}.json`));
+      expect(args[args.indexOf("--output-dir") + 1]).toBe(path.join(runId, arm));
+      expect(args[args.indexOf("--runs") + 1]).toBe("2");
+      expect(args[args.indexOf("--model") + 1]).toBe("haiku");
+    }
+  });
+
+  test("leaves --runs and --model to the eval when they are not given", async () => {
+    const { runId } = await evaluator.start({ projectDir: project, skillDir });
+    await settled(runId);
+    const args = argsOf(runId, "with-skill");
+    expect(args).not.toContain("--runs");
+    expect(args).not.toContain("--model");
+  });
+
+  test("renames tmb's tools to the plugin's in allowed_tools and --allow-tools, and never writes the skill folder", async () => {
+    const before = snapshot(skillDir);
+    const { runId } = await evaluator.start({ projectDir: project, skillDir });
+    await settled(runId);
+    expect(snapshot(skillDir)).toEqual(before);
+
+    for (const arm of ["with-skill", "without-skill"]) {
+      const promptA = readFileSync(path.join(plugin(runId, arm), "evals", "case-a", "prompt.md"), "utf8");
+      expect(promptA).toContain(`allowed_tools: [Read, ${PLUGIN_TOOL("issue_list")}, ${PLUGIN_TOOL("task_list")}]`);
+      // Only the settings block is renamed; the prompt is the user's own words.
+      expect(promptA).toContain("List the issues with mcp__tmb__issue_list.");
+      const promptB = readFileSync(path.join(plugin(runId, arm), "evals", "case-b", "prompt.md"), "utf8");
+      expect(Bun.YAML.parse(promptB.split("---")[1]!)).toEqual({ allowed_tools: ["Read", PLUGIN_TOOL("issue_get")] });
+      const args = argsOf(runId, arm);
+      expect(args[args.indexOf("--allow-tools") + 1]).toBe([PLUGIN_TOOL("issue_get"), PLUGIN_TOOL("issue_list"), PLUGIN_TOOL("task_list")].join(","));
+    }
+  });
+
+  test("refuses a project whose .mcp.json does not register tmb's server", () => {
+    writeFileSync(path.join(project, ".mcp.json"), JSON.stringify({ mcpServers: {} }));
+    expect(() => evaluator.start({ projectDir: project, skillDir })).toThrow(/does not register the tmb tool server/);
+  });
+
+  test("refuses a project with no base branch set", () => {
+    rmSync(path.join(project, ".tmb"), { recursive: true });
+    const opened = openProjectStore(project, { create: true });
+    if (!opened.ok) throw new Error(opened.error.message);
+    writeSetting(opened.store, HUMAN, "review_mode", "agile");
+    opened.store.close();
+    expect(() => evaluator.start({ projectDir: project, skillDir })).toThrow(/base branch or review mode is not set/);
+  });
+});
+
+describe("the case scaffold", () => {
+  function runScaffold(runId: string, caseName: string): { dir: string; calls: string[] } {
+    const caseDir = path.join(plugin(runId, "with-skill"), "evals", caseName);
+    const caseYaml = Bun.YAML.parse(readFileSync(path.join(caseDir, "case.yaml"), "utf8")) as { context: { scaffold_script: string } };
+    const dir = mkdtempSync(path.join(root, "scaffold-"));
+    run("bash", [path.join(caseDir, caseYaml.context.scaffold_script)], dir);
+    const log = path.join(path.dirname(fakeTmb), "tmb-calls.log");
+    return { dir, calls: readFileSync(log, "utf8").trimEnd().split("\n") };
+  }
+
+  test("builds an initialized, onboarded tmb copy of the base-branch tree, then runs the case's own scaffold", async () => {
+    const { runId } = await evaluator.start({ projectDir: project, skillDir });
+    await settled(runId);
+    const caseYaml = readFileSync(path.join(plugin(runId, "with-skill"), "evals", "case-a", "case.yaml"), "utf8");
+    expect(Bun.YAML.parse(caseYaml)).toEqual({ schema_version: "1.1", name: "case-a", expected_outcome: "Lists: the issues\n", context: { scaffold_script: "tmb-scaffold.sh" } });
+
+    const { dir, calls } = runScaffold(runId, "case-a");
+    expect(readFileSync(path.join(dir, "src", "app.ts"), "utf8")).toBe("export const app = 1;\n");
+    expect(existsSync(path.join(dir, "untracked.txt"))).toBe(false);
+    expect(run("git", ["rev-parse", "--abbrev-ref", "HEAD"], dir).trim()).toBe("main");
+    expect(run("git", ["status", "--porcelain"], dir).split("\n").filter((line) => line !== "" && !line.endsWith("placed-by-case"))).toEqual([]);
+    expect(calls).toEqual(["--flag init --host claude-code", "--flag onboard --yes --base main --review-mode agile --check bun test --check bun run lint"]);
+    expect(existsSync(path.join(dir, "placed-by-case"))).toBe(true);
+  });
+
+  test("a case with no scaffold of its own gets tmb's alone", async () => {
+    const { runId } = await evaluator.start({ projectDir: project, skillDir });
+    await settled(runId);
+    const { dir, calls } = runScaffold(runId, "case-b");
+    expect(existsSync(path.join(dir, "src", "app.ts"))).toBe(true);
+    expect(calls).toHaveLength(2);
+    expect(existsSync(path.join(dir, "placed-by-case"))).toBe(false);
+  });
+});
+
+describe("read", () => {
+  test("is running while an arm runs, then done with both arms' scores, the deltas and the report path", async () => {
+    process.env.FAKE_MODE = "wait";
+    process.env.FAKE_RELEASE = path.join(root, "release");
+    const { runId } = await evaluator.start({ projectDir: project, skillDir });
+    const running = await evaluator.read(runId);
+    expect(running.state).toBe("running");
+    if (running.state === "running") expect(Number.isNaN(Date.parse(running.startedAt))).toBe(false);
+
+    write(process.env.FAKE_RELEASE, "");
+    const done = await settled(runId);
+    expect(done).toEqual({
+      state: "done",
+      cases: [
+        { name: "case-a", withSkill: 1, withoutSkill: 0, delta: 1 },
+        { name: "case-b", withSkill: 1, withoutSkill: 0.5, delta: 0.5 },
+      ],
+      withSkill: 1,
+      withoutSkill: 0.25,
+      delta: 0.75,
+      reportPath: path.join(runId, "with-skill", "report.html"),
+    });
+  });
+
+  test("is failed with the eval's error output when an arm exits non-zero with no result", async () => {
+    process.env.FAKE_MODE = "fail";
+    const { runId } = await evaluator.start({ projectDir: project, skillDir });
+    const failed = await settled(runId);
+    expect(failed.state).toBe("failed");
+    if (failed.state === "failed") {
+      expect(failed.error).toContain("exited with 3");
+      expect(failed.error).toContain("eval: the plugin failed to load");
+    }
+  });
+
+  test("is failed for an id that is no run", async () => {
+    const state = await evaluator.read(path.join(root, "nowhere"));
+    expect(state.state).toBe("failed");
+  });
+});

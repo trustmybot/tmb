@@ -74,6 +74,13 @@ export class McpJsonFile {
     return result;
   }
 
+  /** tmb's entry as the project's .mcp.json holds it, or null when it holds none. */
+  entry(projectDir: string): JsonObject | null {
+    const file = this.path(projectDir);
+    const entry = serversOf(readJsonObject(file), file)[SERVER_KEY];
+    return isObject(entry) ? entry : null;
+  }
+
   /** What `tmb doctor` finds wrong with tmb's entry, or null when it is the one init writes. Never writes. */
   gap(projectDir: string, tmbCommand: readonly string[]): string | null {
     const file = this.path(projectDir);
