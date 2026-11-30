@@ -96,7 +96,7 @@ export { type Area, areasOf, baseCommit, baseLanguages, BASE_LAYER, type CalleeR
 export { indexProject, openView } from "./workspace/index.ts";
 export { endReadyLine, type OperationContext, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter } from "./tools/handlers/common.ts";
 export { HandlerError } from "./tools/errors.ts";
-export { keptCheckouts, removeTaskCheckout, tasksToCleanUp } from "./tools/handlers/fold.ts";
+export { keptCheckouts, removeTaskCheckout, tasksToCleanUp } from "./tools/handlers/fold-checkout-cleanup.ts";
 export { type FeatureBrief, type FeatureDropResult, type FeaturePrResult, type FeatureSummary, type FeatureUpdateResult, type GraphAnswer, type IssueDetail, type IssueList, type IssueUpdateResult, markLine, markRequiredLine, type OperationName, type RoleChangeResult, type RoleView, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskPrResult, type TaskStartResult, type TaskSummary, type TaskWaiveResult, type WaiveResult } from "./tools/handlers/index.ts";
 export { MARK_CONTEXT, requiredMarkOn, requireMarkHowTo } from "./tools/handlers/marks.ts";
 export { emptySettings } from "./tools/handlers/settings.ts";

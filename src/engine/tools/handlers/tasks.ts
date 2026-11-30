@@ -11,7 +11,8 @@ import { type Actor, type Feature, type Store, type Task, clip } from "../../rec
 import { CLOSED, CLOSED_UNMERGED, DROPPED, IN_REVIEW, OPEN, type OperationContext, READY, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { featureForTask, featureTip, noBaseBranch } from "./features.ts";
-import { backupPush, branchHoldsWork, checkoutLeftAlone, isAncestor, moveFeature, rebaseOnto, removeTaskCheckout } from "./fold.ts";
+import { backupPush, isAncestor, moveFeature, rebaseOnto } from "./fold.ts";
+import { branchHoldsWork, checkoutLeftAlone, removeTaskCheckout } from "./fold-checkout-cleanup.ts";
 import { validateInput } from "../input.ts";
 import { dropMainFolderSnapshot, snapshotMainFolder } from "./main-folder.ts";
 import { refreshLocalMerges } from "./pull-request-state.ts";

@@ -4,7 +4,7 @@
 import { namingProgram, runningName } from "../platform/index.ts";
 import { firstRunSection } from "../feedback/first-run.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
-import { retryKeptCheckouts, tasksToCleanUp } from "../tools/handlers/fold.ts";
+import { retryKeptCheckouts, tasksToCleanUp } from "../tools/handlers/fold-checkout-cleanup.ts";
 import { featureBriefOf, reviewLine } from "../tools/handlers/review-brief.ts";
 import { detectedSettings, emptySettings } from "../tools/handlers/settings.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";

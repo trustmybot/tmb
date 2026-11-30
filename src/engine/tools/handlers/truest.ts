@@ -15,7 +15,8 @@ import { CLOSED, endReadyLine, IN_REVIEW, localMergeCommand, OPEN, type Operatio
 import { openRunsOf } from "../../team/index.ts";
 import { HandlerError } from "../errors.ts";
 import { noBaseBranch } from "./features.ts";
-import { hasOrigin, isAncestor, pushFeature, rebaseOnto, removeTaskCheckout, undoRebase } from "./fold.ts";
+import { hasOrigin, isAncestor, pushFeature, rebaseOnto, undoRebase } from "./fold.ts";
+import { removeTaskCheckout } from "./fold-checkout-cleanup.ts";
 import { validateInput } from "../input.ts";
 import { markRequiredOn, markReviewed, trySendPendingMarks, waivedLine } from "./marks.ts";
 import { type Finding, summaryOf } from "./review-inputs.ts";

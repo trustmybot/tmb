@@ -508,7 +508,7 @@
     },
     {
       "name": "engine-exception-session-start",
-      "comment": "Named exception to the one-door and one-way rules: session/start.ts -> tools/handlers/fold.ts; session/start.ts -> tools/handlers/review-brief.ts; session/start.ts -> tools/handlers/settings.ts; session/start.ts -> tools/handlers/pull-request-state.ts; session/start.ts -> feedback/first-run.ts. Why: the session brief reuses handler code for clean-up, feature briefs, detected settings and ended pull requests (retryKeptCheckouts, tasksToCleanUp, featureBriefOf, reviewLine, detectedSettings, emptySettings, refreshPullRequestStates), and adds the first-run feedback note (firstRunSection), which feedback/index.ts leaves out because first-run.ts imports that door back. Each pair gets its own later task; otherwise this file keeps both rules.",
+      "comment": "Named exception to the one-door and one-way rules: session/start.ts -> tools/handlers/fold-checkout-cleanup.ts; session/start.ts -> tools/handlers/review-brief.ts; session/start.ts -> tools/handlers/settings.ts; session/start.ts -> tools/handlers/pull-request-state.ts; session/start.ts -> feedback/first-run.ts. Why: the session brief reuses handler code for clean-up, feature briefs, detected settings and ended pull requests (retryKeptCheckouts, tasksToCleanUp, featureBriefOf, reviewLine, detectedSettings, emptySettings, refreshPullRequestStates), and adds the first-run feedback note (firstRunSection), which feedback/index.ts leaves out because first-run.ts imports that door back. Each pair gets its own later task; otherwise this file keeps both rules.",
       "severity": "error",
       "from": {
         "path": "^src/engine/session/start\\.ts$"
@@ -518,7 +518,7 @@
         "pathNot": [
           "^src/engine/session/",
           "^src/engine/(gates|team|workspace|record|graph|feedback|platform|linguist)/index\\.ts$",
-          "^src/engine/tools/handlers/fold\\.ts$",
+          "^src/engine/tools/handlers/fold-checkout-cleanup\\.ts$",
           "^src/engine/tools/handlers/review-brief\\.ts$",
           "^src/engine/tools/handlers/settings\\.ts$",
           "^src/engine/tools/handlers/pull-request-state\\.ts$",

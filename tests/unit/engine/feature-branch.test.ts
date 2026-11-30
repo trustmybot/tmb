@@ -16,7 +16,8 @@ import {
 } from "../../../src/engine/tools/handlers/index.ts";
 import { adoptWorktree } from "../../../src/engine/tools/handlers/adopt.ts";
 import { OPERATIONS } from "../../../src/engine/tools/handlers/index.ts";
-import { moveFeature, retryKeptCheckouts } from "../../../src/engine/tools/handlers/fold.ts";
+import { moveFeature } from "../../../src/engine/tools/handlers/fold.ts";
+import { retryKeptCheckouts } from "../../../src/engine/tools/handlers/fold-checkout-cleanup.ts";
 import { sessionStartContext } from "../../../src/engine/session/start.ts";
 import { openProjectStore, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
