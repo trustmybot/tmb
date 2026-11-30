@@ -412,6 +412,40 @@ It keeps the record in `.tmb/`, because that is your data. It does not remove th
 
 **Removing tmb from the machine** is Planned (trustmybot/tmb#498). Until then, delete the program from `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`) and its state folder ([Channels and updates](#channels-and-updates)).
 
+## Tools
+
+The agents work through tmb's tool server, registered as `tmb`. Planned (trustmybot/tmb#566): the names below, and each role listed only the tools its [actions](#roles-and-their-actions) allow it to call. The calls are gated by role as they are today.
+
+**A tool's name starts with the thing it acts on, in full words.** `issue_note` adds a note to an issue, and `code_graph_scope` reads the code graph. Edge cases:
+- A tool that only reads still takes its object's prefix: `trajectory_runs` lists runs and changes nothing.
+- Whether a tool reaches GitHub is not in its name, because a setting such as remote issue tracking can change it. Each tool's MCP annotations say it instead: `openWorldHint` for a tool that may reach GitHub, `readOnlyHint` for one that only reads.
+
+| Prefix | New name | Name today |
+|---|---|---|
+| `issue_` | `issue_create`, `issue_get`, `issue_list`, `issue_update` | Unchanged |
+| | `issue_note` | `discussion_append` |
+| | `issue_search` | `search` |
+| | `issue_history` | `history` |
+| `feature_` | `feature_start`, `feature_list`, `feature_brief`, `feature_update`, `feature_drop`, `feature_waive`, `feature_pr` | Unchanged |
+| `task_` | `task_start`, `task_brief`, `task_list`, `task_close`, `task_drop`, `task_waive`, `task_pr`, `task_history` | Unchanged |
+| `review_` | `review_feature` | `review_record` |
+| | `review_task` | `task_review` |
+| `trajectory_` | `trajectory_runs` | `run_list` |
+| `check_` | `check_dry_run` | Unchanged |
+| `settings_` | `settings_get`, `settings_set` | Unchanged |
+| | `settings_questions` | `onboard_questions` |
+| | `settings_answer` | `onboard_answer` |
+| `team_` | `team_roles` | `role_list` |
+| | `team_role_create`, `team_role_change`, `team_role_delete` | `role_create`, `role_change`, `role_delete` |
+| `code_graph_` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`, `code_graph_miss`, `code_graph_areas`, `code_graph_area_remove`, `code_graph_concepts` | `graph_map`, `graph_find`, `graph_symbol`, `graph_scope`, `graph_miss`, `graph_areas`, `graph_area_remove`, `graph_concepts` |
+| | `code_graph_area_set` | `graph_area_upsert` |
+| | `code_graph_concept_set` | `graph_concept_upsert` |
+| `feedback_` | `feedback_draft`, `feedback_send` | Unchanged |
+
+Open, for the Human (trustmybot/tmb#566):
+- Whether `feature_pr` and `task_pr` keep "pr".
+- Whether the permission actions follow the tool prefixes.
+
 ## Roles and their actions
 
 Each role takes the actions in tmb's [permission table](../architecture/PERMISSIONS.md), changed by your grants and revokes. `tmb role grant worker task.drop` lets the worker drop its own task; `tmb role revoke planner task.waive` takes waiving away from the planner. Each change is recorded with who made it.
