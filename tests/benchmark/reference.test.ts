@@ -9,8 +9,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
 import { compilerProgram } from "./typescript_links.ts";
-import { pythonReference, referenceCounts } from "./python.ts";
-import { CAUSES, causeOf, declaresANode } from "./typescript.ts";
+import { missedTypes as missedPythonTypes, pythonReference, referenceCounts, TYPE_CAUSES, typeMissesByCause } from "./python.ts";
+import { CAUSES, causeOf, compilerTypes, declaresANode, missedTypes, TYPE_CONSTRUCTS, type TypeConstruct, typeMissesByConstruct } from "./typescript.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -130,7 +130,56 @@ describe("Python's own parser as the reference", () => {
     expect(functions.has("bad.py")).toBe(false);
     expect(errors).toEqual([expect.stringContaining("bad.py: SyntaxError")]);
   });
+
+  test("files are the files Python parses; types are every class, its lines from its first decorator, with where it is written", () => {
+    const { types, errors } = referenceCounts(pythonReference(new Map([["shapes.py", CLASSES], ["bad.py", "class (:\n"]])));
+    expect([...types.keys()]).toEqual(["shapes.py"]);
+    expect(errors).toEqual([expect.stringContaining("bad.py: SyntaxError")]);
+    expect(types.get("shapes.py")).toEqual([
+      { lines: "1-2", cause: TYPE_CAUSES.file },
+      { lines: "11-12", cause: TYPE_CAUSES.function },
+      { lines: "14-15", cause: TYPE_CAUSES.block },
+      { lines: "17-18", cause: TYPE_CAUSES.function },
+      { lines: "3-9", cause: TYPE_CAUSES.file },
+      { lines: "5-6", cause: TYPE_CAUSES.class },
+      { lines: "8-8", cause: TYPE_CAUSES.function },
+    ]);
+  });
+
+  test("the types the graph misses are paired back to their cause one to one and counted by it", () => {
+    const { types } = referenceCounts(pythonReference(new Map([["shapes.py", CLASSES]])));
+    const missed = missedPythonTypes(types, new Map([["shapes.py", ["5-6", "11-12", "17-18", "99-99"]]]));
+    expect(missed).toEqual([
+      { file: "shapes.py", lines: "5-6", cause: TYPE_CAUSES.class },
+      { file: "shapes.py", lines: "11-12", cause: TYPE_CAUSES.function },
+      { file: "shapes.py", lines: "17-18", cause: TYPE_CAUSES.function },
+    ]);
+    expect(typeMissesByCause(missed)).toEqual({ [TYPE_CAUSES.function]: 2, [TYPE_CAUSES.class]: 1 });
+  });
 });
+
+// Every `class` statement is a type for the reference, wherever it is written; the cause says where.
+const CLASSES = [
+  "class Plain:", // 1: at file level
+  "    pass", // 2
+  "@dataclass", // 3: starts at its decorator
+  "class Outer:", // 4
+  "    class Inner:", // 5: inside a class
+  "        pass", // 6
+  "    def method(self):", // 7
+  "        class InMethod: ...", // 8: inside a function, though the function is in a class
+  "        return InMethod", // 9
+  "def make():", // 10
+  "    class Local:", // 11: inside a function
+  "        pass", // 12
+  "if TYPE_CHECKING:", // 13
+  "    class Guarded:", // 14: in a block at file level
+  "        pass", // 15
+  "async def build():", // 16
+  "    class Built:", // 17
+  "        pass", // 18
+  "",
+].join("\n");
 
 const CART = [
   "export class Cart {",
@@ -249,5 +298,75 @@ describe("the reference's nodes follow the Local row of Kinds of symbol", () => 
       if (name !== undefined && name in TOP_WANT) got[name] = declaresANode(c, program.checkerOf("top.ts"));
     }
     expect(got).toEqual(TOP_WANT);
+  });
+});
+
+// "Kinds of symbol": a type is a named shape that holds members; its cases name a class and an
+// interface, and a namespace as a type (Edge case 2). Each line is numbered; the want is written by
+// hand from those rules.
+const TYPES = [
+  "export class Cart {", // 1
+  "  static Line = class {};", // 2: a class expression, a field's value
+  "}", // 3
+  "@sealed", // 4
+  "abstract class Base {}", // 5: starts at its decorator
+  "export default class {}", // 6: no name, no type
+  "const Made = class {", // 7: a file-level name's value, from the declaration
+  "};", // 8
+  "const Own = (class Named {});", // 9
+  "make(class {});", // 10: bound to no name
+  "interface Item { price: number }", // 11
+  "interface Item { name: string }", // 12: a merged interface is two declarations
+  "enum Color { Red }", // 13
+  "type Shape = { area(): number };", // 14
+  "type Wrapped = ({ x: 1 });", // 15
+  "type Id = string | number;", // 16: no members
+  "type Both = Item & { y: 2 };", // 17
+  "type Keys = { [K in 'a']: K };", // 18: a mapped type
+  "namespace Outer.Inner {", // 19: two namespaces
+  "  export interface Deep {}", // 20
+  "}", // 21
+  "declare module 'pkg' { }", // 22: named by a string
+  "declare global { }", // 23
+  "function f() { class Local {} }", // 24
+  "",
+].join("\n");
+
+describe("the TypeScript compiler as the reference for types found", () => {
+  test("each type of Kinds of symbol and its cases, by its lines and construct; a shape with no name or no members is none", () => {
+    const rows: [string, TypeConstruct][] = [
+      ["1-3", TYPE_CONSTRUCTS.classDeclaration],
+      ["2-2", TYPE_CONSTRUCTS.classExpression],
+      ["4-5", TYPE_CONSTRUCTS.classDeclaration],
+      ["7-8", TYPE_CONSTRUCTS.classExpression],
+      ["9-9", TYPE_CONSTRUCTS.classExpression],
+      ["11-11", TYPE_CONSTRUCTS.interface],
+      ["12-12", TYPE_CONSTRUCTS.interface],
+      ["13-13", TYPE_CONSTRUCTS.enum],
+      ["14-14", TYPE_CONSTRUCTS.objectAlias],
+      ["15-15", TYPE_CONSTRUCTS.objectAlias],
+      ["19-21", TYPE_CONSTRUCTS.namespace],
+      ["19-21", TYPE_CONSTRUCTS.namespace],
+      ["20-20", TYPE_CONSTRUCTS.interface],
+      ["24-24", TYPE_CONSTRUCTS.classDeclaration],
+    ];
+    expect(compilerTypes("types.ts", TYPES)).toEqual(rows.map(([lines, construct]) => ({ lines, construct })));
+  });
+
+  test("a JavaScript file's classes are types too", () => {
+    expect(compilerTypes("a.js", "class A {}\nconst B = class {};\n")).toEqual([
+      { lines: "1-1", construct: TYPE_CONSTRUCTS.classDeclaration },
+      { lines: "2-2", construct: TYPE_CONSTRUCTS.classExpression },
+    ]);
+  });
+
+  test("the types the graph misses are paired back to their construct one to one and counted by it", () => {
+    const reference = new Map([["types.ts", compilerTypes("types.ts", TYPES)]]);
+    const missed = missedTypes(reference, new Map([["types.ts", ["19-21", "9-9", "1-1"]]]));
+    expect(missed).toEqual([
+      { file: "types.ts", lines: "19-21", construct: TYPE_CONSTRUCTS.namespace },
+      { file: "types.ts", lines: "9-9", construct: TYPE_CONSTRUCTS.classExpression },
+    ]);
+    expect(typeMissesByConstruct([...missed, missed[1]!])).toEqual({ [TYPE_CONSTRUCTS.classExpression]: 2, [TYPE_CONSTRUCTS.namespace]: 1 });
   });
 });
