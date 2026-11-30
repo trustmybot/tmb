@@ -49,6 +49,18 @@ export function statusOf(env: FeedbackEnv): FeedbackStatus {
 
 const GH_TIMEOUT_MS = 30_000;
 
+/** The GitHub issue type a feedback report is filed with: it is a bug report (trustmybot/tmb#403). */
+export const FEEDBACK_ISSUE_TYPE = "Bug";
+
+function ghAnswer(result: { stdout?: string | null; stderr?: string | null }): string {
+  return `${result.stderr ?? ""} ${result.stdout ?? ""}`.replace(/\s+/g, " ").trim();
+}
+
+/** Whether GitHub refused the create call over its issue type, as a 422 naming the type field. */
+function refusesType(answer: string): boolean {
+  return /\b422\b|Validation Failed|Unprocessable/i.test(answer) && /\btype\b/i.test(answer);
+}
+
 /** The real GitHub calls, through `gh`, which holds the login. */
 export const GH_FEEDBACK_GITHUB: FeedbackGithub = {
   signedIn() {
@@ -60,13 +72,18 @@ export const GH_FEEDBACK_GITHUB: FeedbackGithub = {
     return result.error === undefined && result.status === 0;
   },
   createIssue(repo, title, body) {
-    const result = spawnSync(
-      "gh",
-      ["api", "--hostname", "github.com", "--method", "POST", `repos/${repo.owner}/${repo.name}/issues`, "-f", `title=${title}`, "-f", `body=${body}`],
-      { encoding: "utf8", timeout: GH_TIMEOUT_MS, env: { ...process.env, GH_PROMPT_DISABLED: "1" } },
-    );
+    const create = (fields: string[]) =>
+      spawnSync("gh", ["api", "--hostname", "github.com", "--method", "POST", `repos/${repo.owner}/${repo.name}/issues`, ...fields], {
+        encoding: "utf8",
+        timeout: GH_TIMEOUT_MS,
+        env: { ...process.env, GH_PROMPT_DISABLED: "1" },
+      });
+    const fields = ["-f", `title=${title}`, "-f", `body=${body}`];
+    let result = create([...fields, "-f", `type=${FEEDBACK_ISSUE_TYPE}`]);
+    // A repo whose org has no such issue type refuses it; a report is never lost for want of a type.
+    if (!result.error && result.status !== 0 && refusesType(ghAnswer(result))) result = create(fields);
     if (result.error) throw result.error;
-    if (result.status !== 0) throw new Error(`${result.stderr ?? ""} ${result.stdout ?? ""}`.replace(/\s+/g, " ").trim() || `gh exited ${result.status}`);
+    if (result.status !== 0) throw new Error(ghAnswer(result) || `gh exited ${result.status}`);
     const url = (JSON.parse(result.stdout) as { html_url?: unknown }).html_url;
     if (typeof url !== "string") throw new Error("GitHub's answer named no issue link");
     return url;
