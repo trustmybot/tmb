@@ -96,7 +96,7 @@ The graph shows code at function level, and no function is left out.
 
 ### Kinds of symbol
 
-The graph uses one set of kinds for every language. Each language module maps its own syntax to them. The stored kinds are this set, each stored under its name here in lower case. The lowest node is a callable or a field. Nothing inside a function is a node.
+The graph uses one set of kinds for every language. Each language module maps its own syntax to them. The stored kinds are this set, each stored under its name here in lower case. The lowest node is a callable or a field. Inside a function, only a function or a type declared there is a node ([Every function](#every-function)); every other name in it is a local. This holds for TypeScript and JavaScript; Python is Planned (trustmybot/tmb#141).
 
 | Kind | Meaning, in any language | A node |
 |---|---|---|
@@ -345,13 +345,13 @@ flowchart LR
 
 ## Benchmark
 
-The graph is measured against each language's own tool, on tmb's own repo and on public repos at fixed commits. The scores are kept in a file in the repo, and a test fails when a score falls.
+The graph is measured against each language's own tool, on tmb's own repo and on public repos at fixed commits. The scores are kept in a file in the repo. Planned ([Planned](#planned)): a runner fails when a score falls; today links right runs on every pull request, and the other scores only when the benchmark is run by hand.
 
 | Measure | Target | How it is held |
 |---|---|---|
 | Symbols found | 100% of each kind: files, types and functions | A test per kind: the language's reference lists every file, type and function, and the graph must match each list one to one. What counts as a file and a type is [Kinds of symbol](#kinds-of-symbol) and its cases. A node of another language found inside a string, such as SQL in a TypeScript string, is not counted: the reference does not read it. Planned: files and types; functions are scored today |
-| Links right | 100% | A test, in TypeScript and JavaScript, on every pull request: no link the graph makes is wrong, in the same file or across files |
-| Links found | Close to 100% of the calls that can be proven | Scored per way and per language for every release. The score may not fall, except to remove links that were not proven |
+| Links right | 100% | A test on every pull request: no link the graph makes is wrong, in the same file or across files. TypeScript and JavaScript are checked on tmb's own repo and a pinned public repo; Python on a small repo kept in the tests |
+| Links found | Close to 100% of the calls that can be proven | Scored per way and per language when the benchmark is run. The score may not fall, except to remove links that were not proven. Planned ([Planned](#planned)): a runner that fails a fall; today it is checked by hand |
 | Calls accounted for | 100% | A test: in every function, linked plus outside plus not known equals the calls the compiler finds, and no call marked outside is one the compiler declares in the repo |
 
 - **Links right comes before links found.** A change that raises links found and makes one wrong link fails.
@@ -499,7 +499,7 @@ flowchart LR
   - **Example 1.** In `items.map(format)` the link to `format` is at the word `format`.
   - **Example 2.** In `class B extends A` the link to `A` is at `A`; in `<Card />` it is at `Card`.
   - **Edge case 1.** In a shell script, `deploy --dry-run` links to the function `deploy` at the word `deploy`.
-- **Way B reads the working tree.** The installed packages on disk are how it knows a call goes outside the repo. Without them a package call is not known. It is never guessed to be outside.
+- **Way B reads the working tree and the installed packages.** The packages installed on disk, in the working tree or in the environment way B found ([Way B per language](#way-b-per-language)), are how it knows a call goes outside the repo. Without them a package call is not known. It is never guessed to be outside.
 - **Way B follows the project's own configs.** A file is resolved under the config that owns it.
   - **Example.** A repo has a root config and one in `benchmarks/`. A file in `benchmarks/` is resolved by that folder's config, with whatever it extends.
   - **Edge case 2.** A file under no config gets the compiler's own defaults. tmb picks none of its own.
@@ -509,7 +509,7 @@ flowchart LR
   - **Edge case 3.** The tool could not run when the layer was built. That is recorded too, so the layer is rebuilt once the tool can run.
 - **tmb installs nothing while it builds a graph.** It never installs a project's dependencies, and it installs a tool only when asked ([where a language's tool comes from](#where-a-languages-tool-comes-from)), and an index is used only for the commit it was made at.
   - **Example 1.** `const c = makeCart(); c.total()`. Way A has no written type for `c`, so no link. Way B asks the compiler, which knows `makeCart` returns a `Cart`, and links to `Cart.total`.
-  - **Example 2.** A Python repo with no virtual environment. Way B still links the calls inside the repo. A call into a package is not known.
+  - **Example 2.** A Python repo with no virtual environment, on a machine with `python` on the PATH. Way B links the calls inside the repo. A call into a package that Python does not have installed is not known.
   - **Edge case 4.** A call decided only at run time, such as a method picked by a string. Neither way links it. It is counted as not known.
 
 ### Way B per language
@@ -521,7 +521,7 @@ The per-language cases of [Two ways to make links](#two-ways-to-make-links).
 | Language | Tool | Whose copy | Needs from the user |
 |---|---|---|---|
 | TypeScript, JavaScript | The TypeScript compiler | tmb's pinned copy, installed on ask | Nothing |
-| Python | pyright | tmb's pinned copy, installed on ask | Nothing |
+| Python | pyright | tmb's pinned copy, installed on ask | A Python environment |
 | Go | go/types, Go's own type checker | tmb carries a small helper | The `go` command |
 | Java | javac | The user's JDK, with a small adapter tmb carries | A JDK |
 | Rust | rust-analyzer | The user's | rust-analyzer and the Rust toolchain |
@@ -551,8 +551,12 @@ The per-language cases of [Two ways to make links](#two-ways-to-make-links).
   - **Edge case 2.** A word the parser treats as a keyword and the language does not, such as `default` in Rust, is a name: `default()` in a macro's input is a call. The language's own keyword list decides.
   - **Edge case 3.** C and C++: the parser already reads a macro's arguments as code, so calls there are found without this rule.
 - **Overload stubs are one function.** The stubs are no nodes; the one definition that runs is the node, in either way. Stubs with no definition after them, as in a Python `Protocol`, are one node together: a method with only a declaration. A call that the tool resolves to a function's `@overload` stubs links to the function itself.
-- **Way B for Python reads the environment in the working tree.** It uses the repo's own virtual environment and its project config, which names a `src` layout. It never runs the user's Python. With no environment, a package call is not known: tmb carries the tool's stubs for the standard library only.
-  - **Which environment.** The one the project's config names, else the one folder at the top of the repo that holds `pyvenv.cfg`. Two or more with no config naming one count as none, and the answer's freshness says so. The config's choice is read the way the tool reads it, also when it names a folder outside the repo; a folder that is not there counts as no environment, and freshness says so.
+- **Way B for Python uses the developer's own Python.** A developer who works on Python code has a Python environment, so pyright runs with it, together with the project config, which may name a `src` layout. tmb never stands in for a missing Python. With none found, way B for Python does not run: the built-in rules' links stand, and the answer's freshness says "no Python environment found".
+  - **Which environment.** The one the project's config names, else the one folder at the top of the repo that holds `pyvenv.cfg`, else `python` on the PATH. The config's choice is read the way the tool reads it, also when it names a folder outside the repo.
+  - **Edge case 1.** The config names a folder that is not there, or two or more folders hold `pyvenv.cfg` and no config names one. That is no environment, and `python` on the PATH is not tried: the project chose an environment, or holds several, and a guess could read the wrong packages. Freshness says which.
+  - **Edge case 2.** The interpreter is started only to ask where its packages are, as pyright itself does. A repo's own virtual environment counts as the developer's Python.
+  - **Edge case 3.** A layer built with no Python environment is rebuilt once one is found, and when the environment found changes.
+  - **Example.** A laptop with no Python at all opens a Python repo. The graph is built by the built-in rules, and freshness says "no Python environment found".
 - **Way B for Go reads the packages already on the machine.** Go's module cache is its installed packages. The helper runs the user's `go` with downloads off and with the user's own Go settings.
   - **Example.** A call into a module in the cache is outside. A call into a module that is not there is not known.
   - **Edge case 1.** A file that needs a C compiler to be read (cgo) is left out of the tool's run. Its functions are nodes, and its calls are not known.
@@ -603,7 +607,7 @@ The cases of [Where a language's tool comes from](#where-a-languages-tool-comes-
 | Language | Tool | The user's copy | tmb installs |
 |---|---|---|---|
 | TypeScript, JavaScript | The TypeScript compiler | Not looked for | The pinned compiler |
-| Python | pyright | Not looked for | The pinned pyright |
+| Python | pyright | Not looked for; a Python environment is needed | The pinned pyright |
 | Go | go/types | The `go` command, needed | Nothing: tmb builds its small helper from source it carries, with the user's `go` |
 | Java | javac | A JDK, needed | Nothing: tmb carries a small adapter |
 | Rust | rust-analyzer | From rustup or on PATH; the Rust toolchain is needed | The pinned rust-analyzer |
@@ -664,7 +668,7 @@ flowchart LR
   - **Example 2.** A store package the sources do not cover gives no data source node. Its SQL strings still give table nodes.
   - **Edge case 9.** A package serves several stores, such as a cloud provider's SDK. The package alone does not say the kind, so the call gives no data source node.
 
-  - **Edge case 10.** Python code imports a module, and the list names the package it was installed from. The installed package's own metadata in the working tree says which package holds the module. With no environment, the call gives no data source node.
+  - **Edge case 10.** Python code imports a module, and the list names the package it was installed from. The installed package's own metadata, in the Python environment way B found, says which package holds the module. With no environment, the call gives no data source node.
 
 **The graph never guesses. Four kinds of call give no link:**
 
@@ -736,7 +740,7 @@ The repos, the scoring rules and the judging rules of the [Benchmark](#benchmark
 | Rust | ripgrep | rust-analyzer | rust-analyzer |
 | C, C++ | libuv, leveldb | libclang | libclang |
 
-- **The scores are kept in a file in the repo**, one set per way, per language and per repo. A test fails when a score falls. It runs with the heavy tests, not on every pull request; links right for TypeScript runs on every pull request.
+- **The scores are kept in a file in the repo**, one set per way, per language and per repo. Links right is a test on every pull request: for TypeScript and JavaScript on tmb and hono, for Python on a small repo kept in the tests. Planned ([Planned](#planned)): a runner checks every other score and fails when one falls; today they are checked only when the benchmark is run by hand.
 - **Every repo is at a fixed commit, tmb's own included.** New code in tmb would otherwise move the scores with no change to the graph. A pin moves only in a pull request that runs the benchmark again.
 - **Links found is scored against the reference**: of the in-repo links the reference gives, the share the graph has. Calls not known are not the measure, because some of them reach outside the repo.
 - **The reference counts what the graph counts.** A call through a file-level variable that holds a function links to the variable, so the reference counts the variable as its target. Where the page says a thing is no node, such as an overload stub, the reference leaves it out too.
@@ -744,13 +748,16 @@ The repos, the scoring rules and the judging rules of the [Benchmark](#benchmark
 - **A language with no module is not scored.** It joins the benchmark when its module does (trustmybot/tmb#141).
 - **The repos are named only in the benchmark.** No code of the graph names one ([Two ways to make links](#two-ways-to-make-links)).
 - **Every link is judged, in the same file or across files.**
-- **Way B needs a second judge.** In each language the reference is also way B's source: the compiler for TypeScript, pyright for Python. So the reference judges way A's links and how many links way B finds. Way B's links right is judged by a second tool for Python, Jedi, and on samples checked by hand for TypeScript.
+- **Way B needs a second judge.** In each language the reference is also way B's source: the compiler for TypeScript, pyright for Python. So the reference judges way A's links and how many links way B finds. Way B's links right is judged by a second tool for Python, Jedi. Planned ([Planned](#planned)): a second judge for TypeScript, Go, Java, Rust, C and C++; until then their way B links right is not verified.
   - **Edge case 1.** Jedi names a later binding of the same variable, `convert = staticmethod(convert)` after `def convert`. It agrees with way B's link when both are bindings of the same name in the same scope. These are counted on their own.
   - **Edge case 2.** Jedi gives no answer, or an answer that is not where the name is written. The link is not judged, and is counted as not judged.
   - **Edge case 3.** The judge is test setup only: tmb never installs it for a user.
 - **A link the compiler places outside the repo is wrong.** The graph links only the repo's own code, so a link to a repo symbol for a name the compiler declares only outside the repo fails the test.
 - **When a link is right.** It names a declaration the compiler gives for that name. A missing link is no failure. A link the compiler cannot answer for is counted and not judged.
-- **Why way A misses links.** It leaves a call unlinked when proving it needs the type of the thing it is called on ([Links on proof](#links-on-proof)).
+- **Why way A misses links.** Two reasons:
+  - It leaves a call unlinked when proving it needs the type of the thing it is called on ([Links on proof](#links-on-proof)).
+  - Where a language has its own tool, way A does not grow toward it ([Two ways to make links](#two-ways-to-make-links)), so the calls its rules do not yet prove stay unlinked. Those misses are way B's to find, not way A's bugs.
+  - **Example.** C's built-in rules miss thousands of calls by bare name in libuv; clangd, the language's tool, makes those links.
 
 ### Schema
 
@@ -1161,6 +1168,8 @@ All are FTS5 virtual tables.
 |---|---|
 | A type's fields are nodes, with read and write links | trustmybot/tmb#312 |
 | A bucket and a collection are data sources ([Data sources](#data-sources)) | trustmybot/tmb#398 |
+| A runner checks every benchmark score and fails when one falls ([Benchmark detail](#benchmark-detail)) | A local issue, not on GitHub yet |
+| A second judge of way B's links right for TypeScript, Go, Java, Rust, C and C++ ([Benchmark detail](#benchmark-detail)) | A local issue, not on GitHub yet |
 | A call into a store package links to the store | trustmybot/tmb#378 |
 | A C or C++ function that a macro's expansion defines is a node, supplied by clangd | trustmybot/tmb#431 |
 | Python, bash and the other languages get every function too, each with its own coverage test. Their rules are written as tree-sitter queries, the form GitHub's code navigation and Neovim use; TypeScript's rules move to that form after | trustmybot/tmb#141 |
