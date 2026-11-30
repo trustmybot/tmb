@@ -748,7 +748,7 @@ The repos, the scoring rules and the judging rules of the [Benchmark](#benchmark
 | Language | Repos | Ground truth for nodes (files, types, functions) | Ground truth for edges |
 |---|---|---|---|
 | TypeScript and JavaScript | tmb, hono | The TypeScript compiler | The TypeScript compiler |
-| Python | flask, datasette | Python's own parser | tmb's pinned pyright: where it says each call points. A call it cannot answer, such as one into an installed package, is counted and not judged |
+| Python | flask, datasette, requests, rich, httpx | Python's own parser | tmb's pinned pyright: where it says each call points. A call it cannot answer, such as one into an installed package, is counted and not judged |
 | Go | gin | Go's own parser | Go's type checker |
 | Java | jsoup | javac | javac |
 | Rust | ripgrep | rust-analyzer | rust-analyzer |
