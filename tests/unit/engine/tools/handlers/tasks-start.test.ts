@@ -1,0 +1,278 @@
+// task_start: a task on its own branch and worktree, the starts it refuses, and its spec paths and start line.
+// Runs against a real git repository.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  featureStart,
+  issueCreate,
+  issueUpdate,
+  normalizeSpecPath,
+  pathsOverlap,
+  shortTaskId,
+  taskIdInPrompt,
+  taskList,
+  taskStart,
+} from "../../../../../src/engine/tools/handlers/index.ts";
+import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
+import { newId } from "../../../../../src/engine/platform/ids.ts";
+import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { git } from "../../../../lib/git.ts";
+import {
+  HUMAN,
+  PLANNER,
+  WORKER,
+  REVIEWER,
+  project,
+  store,
+  issueId,
+  useTaskProject,
+  FEATURE,
+  context,
+  spec,
+  refusal,
+  expectNothingWritten,
+} from "./tasks-fixtures.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+useTaskProject();
+
+describe("task_start", () => {
+  test("links the shared folders from the main folder into the worktree, hidden from git status (trustmybot/tmb#286)", () => {
+    // A trailing-slash ignore rule matches a folder, not a link named like one.
+    writeFileSync(path.join(project, ".gitignore"), ".tmb/\nnode_modules/\n");
+    git(project, "commit", "-q", "-am", "ignore node_modules");
+    mkdirSync(path.join(project, "node_modules", "dep"), { recursive: true });
+    writeFileSync(path.join(project, "node_modules", "dep", "index.js"), "module.exports = 1;\n");
+    writeSetting(store, HUMAN, "shared_folders", ["node_modules", "apps/web/.venv"]);
+
+    const started = taskStart(store, PLANNER, spec(), context());
+    const link = path.join(started.worktree, "node_modules");
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(realpathSync(link)).toBe(path.join(project, "node_modules"));
+    expect(existsSync(path.join(link, "dep", "index.js"))).toBe(true);
+    expect(git(started.worktree, "status", "--porcelain")).toBe("");
+    // The main folder lacks the second folder, so the start names it and links nothing there.
+    expect(started.notLinked).toEqual(["apps/web/.venv"]);
+    expect(existsSync(path.join(started.worktree, "apps"))).toBe(false);
+
+    // A second start writes no exclude line twice.
+    taskStart(store, PLANNER, spec({ files: ["src/b"] }), context());
+    const exclude = readFileSync(path.join(project, ".git", "info", "exclude"), "utf8");
+    expect(exclude.split("\n").filter((line) => line === "/node_modules")).toHaveLength(1);
+  });
+
+  test("with no shared folders, the worktree links nothing and the start names nothing", () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+    expect(started.notLinked).toBeUndefined();
+    expect(existsSync(path.join(started.worktree, "node_modules"))).toBe(false);
+  });
+
+  test("cuts tmb/<short id> from the feature branch tip into .tmb/worktrees and records the task", () => {
+    const tip = git(project, "rev-parse", FEATURE);
+    // The base branch moves on; the task still comes from the feature branch.
+    git(project, "commit", "-q", "--allow-empty", "-m", "later on main");
+    expect(git(project, "rev-parse", "main")).not.toBe(tip);
+    const started = taskStart(store, PLANNER, spec({ checks: ["echo task check"] }), context());
+
+    const short = shortTaskId(started.id);
+    expect(short).toMatch(/^[0-9a-z]{8}$/);
+    expect(started.branch).toBe(`tmb/${short}`);
+    expect(started.worktree).toBe(path.join(project, ".tmb", "worktrees", short));
+    expect(git(project, "rev-parse", started.branch)).toBe(tip);
+    expect(git(started.worktree, "rev-parse", "HEAD")).toBe(tip);
+    expect(git(started.worktree, "rev-parse", "--abbrev-ref", "HEAD")).toBe(started.branch);
+
+    expect(store.getTask(started.id)).toMatchObject({
+      issueId,
+      title: "Add the feature",
+      state: "open",
+      branch: started.branch,
+      worktree: started.worktree,
+      baseCommit: tip,
+      commitSha: null,
+      featureId: store.findFeature(FEATURE)!.id,
+      kind: "code",
+      reviewMode: "agile",
+      createdBy: PLANNER,
+    });
+    expect(started.brief).toMatchObject({
+      id: started.id,
+      branch: started.branch,
+      worktree: started.worktree,
+      feature: FEATURE,
+      kind: "code",
+      spec: { intent: "Add the feature\n\nIn detail.", files: ["src/a"], criteria: ["SC1: it works"], checks: ["echo task check"] },
+      checks: ["echo project check", "echo task check"],
+      startLine: `task_id=${started.id}`,
+    });
+    expect(store.history(started.id)[0]!.actor).toEqual(PLANNER);
+  });
+
+  test("lets the Human start a task and normalizes the files", () => {
+    const started = taskStart(store, HUMAN, spec({ files: ["./src//a/", "src\\b", "src/a"] }), context());
+    expect(started.brief.spec.files).toEqual(["src/a", "src/b"]);
+  });
+
+  test("refuses with no base branch set, saying tmb init has not run, and writes nothing", () => {
+    const opened = openProjectStore(mkdtempSync(path.join(project, "fresh-")), { create: true });
+    if (!opened.ok) throw opened.error;
+    try {
+      const id = issueCreate(opened.store, HUMAN, { title: "x" }).id;
+      const error = refusal(() => taskStart(opened.store, PLANNER, spec({ issue_id: id }), context()));
+      expect(error.code).toBe("refused");
+      expect(error.message).toContain("no base branch is set");
+      expect(error.message).toContain("tmb init");
+      expect(opened.store.listTasks("open")).toEqual([]);
+    } finally {
+      opened.store.close();
+    }
+    expectNothingWritten();
+  });
+
+  test("refuses a closed issue and a missing one", async () => {
+    await issueUpdate(store, HUMAN, { id: issueId, state: "closed" });
+    expect(refusal(() => taskStart(store, PLANNER, spec(), context())).message).toContain("is closed");
+    expect(refusal(() => taskStart(store, PLANNER, spec({ issue_id: newId() }), context())).code).toBe("not_found");
+    expectNothingWritten();
+  });
+
+  test("refuses an incomplete spec, naming what is missing", () => {
+    expect(refusal(() => taskStart(store, PLANNER, spec({ intent: " " }), context())).message).toContain("intent must be text that is not blank");
+    expect(refusal(() => taskStart(store, PLANNER, spec({ files: [] }), context())).message).toContain("files must be a list of at least 1");
+    expect(refusal(() => taskStart(store, PLANNER, spec({ criteria: [""] }), context())).message).toContain("criteria must be a list");
+    const { criteria: _criteria, ...noCriteria } = spec();
+    expect(refusal(() => taskStart(store, PLANNER, noCriteria, context())).message).toContain("needs criteria");
+    expect(refusal(() => taskStart(store, PLANNER, spec({ files: ["../outside"] }), context())).message).toContain("must not leave the project");
+    expect(refusal(() => taskStart(store, PLANNER, spec({ files: ["/etc/passwd"] }), context())).message).toContain("relative to its root");
+    expectNothingWritten();
+  });
+
+  test("two open tasks may share a file; the start names the open tasks it shares one with, as information", () => {
+    const first = taskStart(store, PLANNER, spec({ files: ["src/a/one.ts"] }), context());
+    expect(first.sharedFiles).toEqual([]);
+    for (const [file, count] of [["src", 1], ["src/a/one.ts", 2], [".", 3]] as const) {
+      const started = taskStart(store, PLANNER, spec({ files: [file] }), context());
+      expect(started.sharedFiles).toHaveLength(count);
+      expect(started.sharedFiles[0]).toEqual({ task: first.id, title: first.brief.title, file, theirs: "src/a/one.ts" });
+    }
+    expect(taskStart(store, PLANNER, spec({ files: ["src/a/one.tsx", "src/b"] }), context()).sharedFiles.map((shared) => shared.task)).not.toContain(first.id);
+    expect(taskList(store, HUMAN, {})).toHaveLength(5);
+  });
+
+  test("refuses the worker and the reviewer", () => {
+    expect(refusal(() => OPERATIONS.task_start.run(store, WORKER, spec(), context())).message).toContain("the worker may not start a task (task.start)");
+    expect(refusal(() => OPERATIONS.task_start.run(store, REVIEWER, spec(), context())).code).toBe("refused");
+    expectNothingWritten();
+  });
+
+  test("needs a kind, code or docs, and records it", () => {
+    const { kind: _kind, ...noKind } = spec();
+    expect(refusal(() => taskStart(store, PLANNER, noKind, context())).message).toContain("needs kind");
+    const wrong = refusal(() => taskStart(store, PLANNER, spec({ kind: "tests" }), context()));
+    expect(wrong.code).toBe("invalid_input");
+    expect(wrong.message).toContain("kind must be one of code, docs");
+    expectNothingWritten();
+
+    const docs = taskStart(store, PLANNER, spec({ kind: "docs", files: ["docs"] }), context());
+    expect(store.getTask(docs.id)!.kind).toBe("docs");
+    expect(docs.brief.kind).toBe("docs");
+  });
+
+  test("with no feature named, uses the only open one, and refuses none or several, naming the fix", () => {
+    const fresh = openProjectStore(mkdtempSync(path.join(project, "fresh-")), { create: true });
+    if (!fresh.ok) throw fresh.error;
+    try {
+      writeSetting(fresh.store, HUMAN, "base_branch", "main");
+      writeSetting(fresh.store, HUMAN, "review_mode", "agile");
+      const id = issueCreate(fresh.store, HUMAN, { title: "x" }).id;
+      const none = refusal(() => taskStart(fresh.store, PLANNER, spec({ issue_id: id }), context()));
+      expect(none.code).toBe("refused");
+      expect(none.message).toContain("no feature branch is open");
+      expect(none.message).toContain("feature_start");
+      expect(fresh.store.listTasks()).toEqual([]);
+    } finally {
+      fresh.store.close();
+    }
+    expectNothingWritten();
+
+    featureStart(store, HUMAN, { name: "feat/other" }, context());
+    const several = refusal(() => taskStart(store, PLANNER, spec(), context()));
+    expect(several.message).toContain(`2 feature branches are open (${FEATURE}, feat/other)`);
+    expect(several.message).toContain("name the one this task belongs to with feature");
+    const unknown = refusal(() => taskStart(store, PLANNER, spec({ feature: "feat/nope" }), context()));
+    expect(unknown.code).toBe("not_found");
+    expect(unknown.message).toContain(`the open ones are ${FEATURE}, feat/other`);
+    expect(taskList(store, HUMAN, {})).toEqual([]);
+
+    git(project, "update-ref", "refs/heads/feat/other", git(project, "commit-tree", "-p", "main", "-m", "on other", `${git(project, "rev-parse", "main")}^{tree}`));
+    const named = taskStart(store, PLANNER, spec({ feature: "feat/other" }), context());
+    expect(named.brief.feature).toBe("feat/other");
+    expect(store.getTask(named.id)!.baseCommit).toBe(git(project, "rev-parse", "feat/other"));
+    expect(git(named.worktree, "rev-parse", "HEAD")).toBe(git(project, "rev-parse", "feat/other"));
+  });
+
+  test("a git failure writes nothing and says why", () => {
+    const tip = git(project, "rev-parse", FEATURE);
+    git(project, "branch", "-D", FEATURE);
+    const noFeature = refusal(() => taskStart(store, PLANNER, spec(), context()));
+    expect(noFeature.message).toContain(`cannot read the feature branch ${FEATURE}`);
+    git(project, "branch", FEATURE, tip);
+    expectNothingWritten();
+
+    mkdirSync(path.join(project, ".tmb"), { recursive: true });
+    writeFileSync(path.join(project, ".tmb", "worktrees"), "a file where the worktrees folder goes");
+    const noWorktree = refusal(() => taskStart(store, PLANNER, spec(), context()));
+    expect(noWorktree.message).toContain("git could not add the task's worktree");
+    rmSync(path.join(project, ".tmb", "worktrees"));
+    expectNothingWritten();
+  });
+
+  test("outside a git repository it refuses and writes nothing", () => {
+    const plain = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-plain-")));
+    try {
+      const error = refusal(() => taskStart(store, PLANNER, spec(), { projectDir: plain }));
+      expect(error.message).toContain(`cannot read the feature branch ${FEATURE}`);
+      expect(existsSync(path.join(plain, ".tmb"))).toBe(false);
+      expect(taskList(store, HUMAN, {})).toEqual([]);
+    } finally {
+      rmSync(plain, { recursive: true, force: true });
+    }
+  });
+
+  test("a record that cannot be written after git ran removes the branch and worktree again", () => {
+    const append = store.appendTask.bind(store);
+    store.appendTask = () => {
+      throw new Error("disk full");
+    };
+    try {
+      expect(() => taskStart(store, PLANNER, spec(), context())).toThrow("disk full");
+    } finally {
+      store.appendTask = append;
+    }
+    expectNothingWritten();
+  });
+});
+
+
+describe("spec paths and the start line", () => {
+  test("paths overlap when one is the other or a folder holding it", () => {
+    expect(pathsOverlap("src", "src/a.ts")).toBe(true);
+    expect(pathsOverlap("src/a.ts", "src/a.ts")).toBe(true);
+    expect(pathsOverlap(".", "docs")).toBe(true);
+    expect(pathsOverlap("src/a", "src/ab")).toBe(false);
+    expect(normalizeSpecPath("./")).toBe(".");
+  });
+
+  test("finds task_id=<id> in a prompt, in any case, and nothing else", () => {
+    const id = "01KA0000000000000000000000";
+    expect(taskIdInPrompt(`Work on it.\ntask_id=${id}\n`)).toBe(id);
+    expect(taskIdInPrompt(`task_id=${id.toLowerCase()}`)).toBe(id);
+    expect(taskIdInPrompt(`task_id=${id}9`)).toBeNull();
+    expect(taskIdInPrompt(`my_task_id=${id}`)).toBeNull();
+    expect(taskIdInPrompt("task_id=42")).toBeNull();
+  });
+});
