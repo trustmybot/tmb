@@ -7,7 +7,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { GRAPH_SCHEMA_VERSION, openGraphDb } from "../../../../src/engine/graph/db.ts";
-import { SYMBOL_KINDS } from "../../../../src/engine/graph/languages/contract.ts";
+import { NODE_LABELS } from "../../../../src/engine/graph/languages/contract.ts";
 
 let project: string;
 
@@ -74,7 +74,7 @@ describe("opening a schema-13 graph", () => {
     schema13Graph();
     const db = openGraphDb(project, null);
     try {
-      expect(SYMBOL_KINDS.globalVariable).toBe("global_variable");
+      expect(NODE_LABELS.globalVariable).toBe("global_variable");
       const kinds = db.query("SELECT qualified_name, kind FROM symbols WHERE layer = 'base' ORDER BY id").all();
       expect(kinds).toEqual([
         { qualified_name: "LIMIT", kind: "global_variable" },

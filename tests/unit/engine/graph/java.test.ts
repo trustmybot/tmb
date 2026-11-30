@@ -1,6 +1,6 @@
 // Java in the code graph (trustmybot/tmb#353), read by its tree-sitter grammar: the nodes the page's
-// "Kinds of symbol" gives Java, the place and owner of each call ("The three states of a call", "Two
-// ways to make links"), and the links and states way A's built-in rules prove ("Links on proof").
+// "Node labels" gives Java, the place and owner of each call ("The three states of a call", "Two
+// ways to make links"), and the links and states name-based resolution's built-in rules prove ("Edges on proof").
 // Each expectation is read off the page and the Java Language Specification (Java SE 21), call by
 // call, not off the graph's output. The fixtures are small programs of their own.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -372,7 +372,7 @@ describe("calls", () => {
   });
 });
 
-describe("way A", () => {
+describe("name-based resolution", () => {
   test("a bare method name links to the one method of that name in the innermost type around it that has a member of that name (JLS 15.12.1)", async () => {
     const db = await built();
     try {
@@ -418,7 +418,7 @@ describe("way A", () => {
     }
   });
 
-  test("a creation with an anonymous class body links to the class or interface it names, as a plain creation does (JLS 15.9, 15.9.5)", async () => {
+  test("a creation with an anonymous class body resolves to the class or interface it names, as a plain creation does (JLS 15.9, 15.9.5)", async () => {
     const kit = lines(
       "package garden;",
       "",
@@ -461,7 +461,7 @@ describe("way A", () => {
       expect(state("Base();")).toEqual(["resolved", "garden/Kit.java:Kit.Base"]);
       // A public type of java.lang (7.3) is outside.
       expect(state("Runnable() {")).toEqual(["external", null]);
-      // Through an outer object (15.9.1), a scoped name, a single-type import and a local class: not known.
+      // Through an outer object (15.9.1), a scoped name, a single-type import and a local class: unresolved.
       expect(state("Inner() {")).toEqual(["unresolved", null]);
       expect(state("Tool() {", 1)).toEqual(["unresolved", null]);
       expect(state("ArrayList<String>() {")).toEqual(["unresolved", null]);
@@ -494,7 +494,7 @@ describe("way A", () => {
     }
   });
 
-  test("what the built-in rules cannot prove is not known, never guessed", async () => {
+  test("what name-based resolution cannot prove is unresolved, never guessed", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");

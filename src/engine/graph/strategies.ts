@@ -1,5 +1,5 @@
-// The two resolution strategies that make the code graph's edges (CODE_GRAPH.md, "Two ways to make
-// links"): name-based resolution, and type-based resolution by the language's own checker. The
+// The two resolution strategies that make the code graph's edges (CODE_GRAPH.md, "Name-based and
+// type-based resolution"): name-based resolution, and type-based resolution by the language's own checker. The
 // setting `graph_links` picks one per repo, and every edge records the resolver that made it, its
 // provenance. This file names the strategies and nothing else, so the settings and the graph share
 // them without loading the graph's parsers.

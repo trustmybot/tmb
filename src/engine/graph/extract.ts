@@ -2,7 +2,7 @@
 // registry names for it (trustmybot/tmb#157). This file holds no language's rules: those are in
 // languages/, one folder per language.
 import { basename } from 'node:path';
-import { Collector, type Extraction, type LanguageModule, type SourceLanguage, SYMBOL_KINDS, type SymbolKind } from './languages/contract.ts';
+import { Collector, type Extraction, type LanguageModule, type SourceLanguage, NODE_LABELS, type NodeLabel } from './languages/contract.ts';
 import { clip, DOC_MAX, md5, splitWords, STOPWORDS } from './languages/kit.ts';
 import { attributeFlag, type Attributes } from '../linguist/index.ts';
 import { linguist } from '../linguist/index.ts';
@@ -13,7 +13,7 @@ export type {
   Bound,
   CallMark,
   ExternalLookup,
-  EdgeKind,
+  EdgeType,
   ExtractedEdge,
   ExtractedExport,
   ExtractedSymbol,
@@ -21,9 +21,9 @@ export type {
   FunctionParams,
   ParamInfo,
   SourceLanguage,
-  SymbolKind,
+  NodeLabel,
 } from './languages/contract.ts';
-export { SYMBOL_KINDS } from './languages/contract.ts';
+export { NODE_LABELS } from './languages/contract.ts';
 export { clip, DOC_MAX, isBannerLine, isRuleLine, md5, oneLine, splitWords, STOPWORDS } from './languages/kit.ts';
 
 // What the graph leaves out by path, each rule named so the index can count it
@@ -103,7 +103,7 @@ export function needsParser(lang: SourceLanguage): boolean {
 }
 
 // The split-name text wm_symbols_fts indexes for a symbol.
-export function symbolTerms(kind: SymbolKind, qualifiedName: string, relPath: string): string {
+export function symbolTerms(kind: NodeLabel, qualifiedName: string, relPath: string): string {
   return `${splitWords(qualifiedName)} ${kind.replaceAll('_', ' ')} ${splitWords(basename(relPath))}`;
 }
 
@@ -134,7 +134,7 @@ export function extractFile(parsers: Parsers | null, relPath: string, lang: Sour
   if (!language) throw new Error(`no language module for ${lang}`);
   const out = new Collector();
   const moduleSymbol = out.symbol({
-    kind: SYMBOL_KINDS.file,
+    kind: NODE_LABELS.file,
     qualified_name: relPath,
     signature: relPath,
     doc: moduleDoc(language.comment, src),

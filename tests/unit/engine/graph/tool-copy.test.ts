@@ -3,7 +3,7 @@
 // - a setting names the path of a tool: that copy is used and nothing is searched;
 // - else the user's own copy, when it is at or above the lowest version tmb supports;
 // - else tmb's copy in its tools folder, kept once per machine;
-// - else the built-in rules build the graph, and the answer names the missing tool.
+// - else name-based resolution builds the graph, and the answer names the missing tool.
 // The layer records whose copy built it, with its version. tmb installs a tool, never a language,
 // so a language's own command (`go`, a JDK's `java`) is the user's alone. No test downloads
 // anything: every copy here is a small program written to a scratch folder.
@@ -254,7 +254,7 @@ describe("a build: whose copy built the layer", () => {
     expect(record["rust-analyzer"]).toMatchObject({ whose: "user", path: rustup });
   });
 
-  test("no copy at all: the built-in rules build it, the note names the missing tool, and the layer records it missing", async () => {
+  test("no copy at all: name-based resolution build it, the note names the missing tool, and the layer records it missing", async () => {
     const { record, note } = await build();
     expect(note ?? "").toContain("rust: rust-analyzer cannot run (");
     expect(note ?? "").toContain("so name-based resolution");

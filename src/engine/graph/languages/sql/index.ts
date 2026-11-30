@@ -1,9 +1,9 @@
 // SQL (CODE_GRAPH.md, "Data sources"): the tables a statement reads and writes, from the SQL parser
 // tmb carries (parser.ts), in an .sql file and in a string in code, which the other languages hand
 // to sqlInCode. Whatever a statement names as a table is a table, by the last part of its name; a
-// name the code does not state links to the store alone. A statement of an .sql file the parser
-// cannot read gives no link and is counted.
-import { type Collector, type LanguageModule, SYMBOL_KINDS } from '../contract.ts';
+// name the code does not state resolves to the store alone. A statement of an .sql file the parser
+// cannot read gives no edge and is counted.
+import { type Collector, type LanguageModule, NODE_LABELS } from '../contract.ts';
 import { md5 } from '../kit.ts';
 import { readSql, type SqlRef, type SqlStatement } from './parser.ts';
 
@@ -49,26 +49,26 @@ export function startsLikeStatement(text: string): boolean {
   return first !== undefined && STATEMENT_STARTS.has(first.toUpperCase());
 }
 
-function link(out: Collector, src: number, ref: SqlRef, line: number): void {
+function addEdge(out: Collector, src: number, ref: SqlRef, line: number): void {
   const kind = ref.op === 'read' ? 'reads_data' : 'writes_data';
   if (ref.at.to === 'table') out.dataLink(src, kind, SQL_DATA.table, ref.at.name, line);
   else out.dataLink(src, kind, SQL_DATA.store, '', line);
 }
 
 /**
- * One read statement's links, from `owner`; `lineOf` turns its lines into the file's. `lang` is the
+ * One read statement's edges, from `owner`; `lineOf` turns its lines into the file's. `lang` is the
  * language its nodes name as their own: SQL in another language's string, none in an .sql file.
  */
 function addStatement(out: Collector, owner: number, statement: SqlStatement, lineOf: (line: number) => number, lang?: string): void {
   const line = lineOf(statement.line);
   const end = lineOf(statement.end);
-  for (const ref of statement.refs ?? []) link(out, owner, ref, line);
+  for (const ref of statement.refs ?? []) addEdge(out, owner, ref, line);
   for (const trigger of statement.triggers ?? []) {
     // A trigger is code that runs in the store: a function node where it is written, and its body's
-    // links start at it. The store runs it on its table's event, so no call of any language names it.
+    // edges start at it. The store runs it on its table's event, so no call of any language names it.
     const id = out.symbol(
       {
-        kind: SYMBOL_KINDS.function,
+        kind: NODE_LABELS.function,
         qualified_name: trigger.name,
         signature: `trigger ${trigger.name}`,
         doc: '',
@@ -83,12 +83,12 @@ function addStatement(out: Collector, owner: number, statement: SqlStatement, li
       `${TRIGGER_KEY}\u0000${trigger.name}\u0000${line}`,
     );
     if (trigger.on?.to === 'table') out.dataLink(id, 'triggers_on', SQL_DATA.table, trigger.on.name, line);
-    for (const ref of trigger.refs) link(out, id, ref, line);
+    for (const ref of trigger.refs) addEdge(out, id, ref, line);
   }
 }
 
 /**
- * The tables of the SQL in a string of code, linked from `owner`. `text` is the string's value,
+ * The tables of the SQL in a string of code, with edges from `owner`. `text` is the string's value,
  * each interpolated value replaced by SQL_HOLE; `first` and `last` are the lines the string spans
  * in the file. The string does not say its dialect: every dialect is tried, and a statement counts
  * when every dialect that parses it names the same tables. One that does not gives nothing and is

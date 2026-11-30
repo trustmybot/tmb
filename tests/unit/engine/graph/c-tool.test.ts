@@ -1,8 +1,8 @@
-// Way B for C and C++ (trustmybot/tmb#355): clangd, the user's own, makes the links of the graph's
-// calls ("Two ways to make links"), reading the repo as the project's compile database says. Each
+// Type-based resolution for C and C++ (trustmybot/tmb#355): clangd, the user's own, makes the edges of the graph's
+// calls ("Name-based and type-based resolution"), reading the repo as the project's compile database says. Each
 // expectation is read off the page and the languages' standards (C11, C++17), call by call: the
 // declaration a call names by the language's rules, not what the graph happens to return. Without a
-// compile database, or with a partial one, way B does not run. The fixture is a small program of
+// compile database, or with a partial one, type-based resolution does not run. The fixture is a small program of
 // its own.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Database } from "bun:sqlite";
@@ -229,7 +229,7 @@ const unresolved = { dst: null, call_state: "unresolved" };
 const HARVEST = "orchard/grove.c:harvest";
 const SURVEY = "yard/survey.cc:survey";
 
-describe.skipIf(!HAS_CLANGD)("way B for C and C++", () => {
+describe.skipIf(!HAS_CLANGD)("type-based resolution for C and C++", () => {
   test("a call links to the definition clangd names, in another file; a call into the system's headers is outside", async () => {
     database();
     const { db, rows } = await built();
@@ -241,7 +241,7 @@ describe.skipIf(!HAS_CLANGD)("way B for C and C++", () => {
     }
   });
 
-  test("a call through a pointer, a function the repo declares and never defines, and a call with an error at it are not known", async () => {
+  test("a call through a pointer, a function the repo declares and never defines, and a call with an error at it are unresolved", async () => {
     database();
     const { db, rows } = await built();
     try {
@@ -253,7 +253,7 @@ describe.skipIf(!HAS_CLANGD)("way B for C and C++", () => {
     }
   });
 
-  test("inside a macro, clangd says what is a call: a call the macro keeps as code links, one it makes a string is not known", async () => {
+  test("inside a macro, clangd says what is a call: a call the macro keeps as code links, one it makes a string is unresolved", async () => {
     database();
     const { db, rows } = await built();
     try {
@@ -301,18 +301,18 @@ describe.skipIf(!HAS_CLANGD)("way B for C and C++", () => {
     }
   });
 
-  test("a file the database does not compile, nor any file it compiles includes, is not asked: its calls are not known, and the layer says so", async () => {
+  test("a file the database does not compile, nor any file it compiles includes, is not asked: its calls are unresolved, and the layer says so", async () => {
     database();
     const { db, rows, note } = await built();
     try {
       expect(call(rows, "orchard/frost.c:thaw", "ripen")).toMatchObject(unresolved);
-      expect(note).toContain("clangd: 1 file the compile database neither compiles nor includes, whose calls are not known");
+      expect(note).toContain("clangd: 1 file the compile database neither compiles nor includes, whose calls are unresolved");
     } finally {
       db.close();
     }
   });
 
-  test("the built-in rules, on the same files, leave the call in another file not known", async () => {
+  test("name-based resolution, on the same files, leave the call in another file unresolved", async () => {
     database();
     const { db, rows } = await built("built-in");
     try {
@@ -322,7 +322,7 @@ describe.skipIf(!HAS_CLANGD)("way B for C and C++", () => {
     }
   });
 
-  test("without a compile database, way B does not run: the built-in rules make the links, and the layer says why", async () => {
+  test("without a compile database, type-based resolution does not run: name-based resolution makes the edges, and the layer says why", async () => {
     const { db, rows, note } = await built();
     try {
       expect(note).toContain("c, cpp: clangd cannot run (no compile database: no compile_commands.json or build/compile_commands.json in the repo), so name-based resolution");
@@ -333,7 +333,7 @@ describe.skipIf(!HAS_CLANGD)("way B for C and C++", () => {
     }
   });
 
-  test("with a partial compile database, one entry of which names a file that is not on disk, way B does not run", async () => {
+  test("with a partial compile database, one entry of which names a file that is not on disk, type-based resolution does not run", async () => {
     database([...DATABASE(), entry("orchard/gone.c", "cc")]);
     const { db, note } = await built();
     try {
@@ -344,7 +344,7 @@ describe.skipIf(!HAS_CLANGD)("way B for C and C++", () => {
     }
   });
 
-  test("with a compile database that is not JSON, way B does not run", async () => {
+  test("with a compile database that is not JSON, type-based resolution does not run", async () => {
     write({ "build/compile_commands.json": "[{" });
     const { db, note } = await built();
     try {
@@ -354,7 +354,7 @@ describe.skipIf(!HAS_CLANGD)("way B for C and C++", () => {
     }
   });
 
-  test("with a compile database one entry of which has no command, way B does not run", async () => {
+  test("with a compile database one entry of which has no command, type-based resolution does not run", async () => {
     database([...DATABASE(), { directory: path.join(project, "build"), file: path.join(project, "orchard/tree.c") }]);
     const { db, note } = await built();
     try {
@@ -365,7 +365,7 @@ describe.skipIf(!HAS_CLANGD)("way B for C and C++", () => {
   });
 });
 
-test("without `clangd` on PATH, way B for C and C++ does not run, and the layer names what is missing", async () => {
+test("without `clangd` on PATH, type-based resolution for C and C++ does not run, and the layer names what is missing", async () => {
   const empty = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-nopath-")));
   try {
     const gitPath = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();

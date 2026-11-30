@@ -7,7 +7,7 @@
 //    above the lowest version tmb supports. tmb installs no second one.
 // 3. tmb's copy, in its tools folder, kept once per machine. A tool that is a language's own
 //    command has none: tmb installs a tool, never a language.
-// 4. None: the tool is missing, and the built-in rules build the graph; why names what is missing.
+// 4. None: the tool is missing, and name-based resolution builds the graph; why names what is missing.
 // A library, a package tmb loads into its own program, is only ever tmb's copy, at tmb's pin: no
 // setting and no copy of the user's is looked for, on PATH or in a repo's own packages, so one tmb
 // gives one answer. Its version is the one its package names.

@@ -1,12 +1,12 @@
-// A name a destructuring binds at file level is file-level data (CODE_GRAPH.md, "Kinds of symbol";
+// A name a destructuring binds at file level is a global variable (CODE_GRAPH.md, "Node labels";
 // trustmybot/tmb#322), in every language that destructures: TypeScript and JavaScript's object and
 // array patterns, with a new name, a rest and a nested pattern; Python's target lists, `a, b = …`,
 // `(a, b) = …` and `[a, *b] = …`, nested too. Each name is its own node, and its lines are its
 // whole declaration, so the names of one declaration share its lines. A name bound inside a
 // function is a local and no node.
 //
-// Calls to such a name link only on proof ("Two ways to make links"): way B links a call when the
-// compiler's declaration is a node of the graph, which such a binding now is. Way A links a call to
+// Calls to such a name link only on proof ("Name-based and type-based resolution"): type-based resolution links a call when the
+// compiler's declaration is a node of the graph, which such a binding now is. Name-based resolution links a call to
 // such a name too when the file's own scope or an import proves it (trustmybot/tmb#332), and links
 // its import to the node it imports. The fixtures use names of their own; each expectation is read
 // off the page, not off the graph's output.
@@ -163,7 +163,7 @@ describe("TypeScript and JavaScript", () => {
     db.close();
   });
 
-  test("way B links a call whose declaration is the binding, in its file and through an import, a renamed one included", async () => {
+  test("type-based resolution links a call whose declaration is the binding, in its file and through an import, a renamed one included", async () => {
     const db = await bothWays();
     const b = edgesOf(db, "b");
     expect(call(b, "src/forge.ts:smith", "ignite")).toMatchObject({ dst: "src/forge.ts:ignite", call_state: "resolved" });
@@ -176,7 +176,7 @@ describe("TypeScript and JavaScript", () => {
     db.close();
   });
 
-  test("way B leaves a call of a local binding not known: its declaration is no node", async () => {
+  test("type-based resolution leaves a call of a local binding unresolved: its declaration is no node", async () => {
     const db = await bothWays();
     const b = edgesOf(db, "b");
     expect(call(b, "src/forge.ts:smith", "ownIgnite")).toMatchObject({ dst: null, call_state: "unresolved" });
@@ -184,7 +184,7 @@ describe("TypeScript and JavaScript", () => {
     db.close();
   });
 
-  test("way A links the import of a destructured name to its node", async () => {
+  test("name-based resolution links the import of a destructured name to its node", async () => {
     const db = await bothWays();
     const a = edgesOf(db, "a");
     expect(imported(a, "src/anvil.ts", "ignite").dst).toBe("src/forge.ts:ignite");
@@ -193,7 +193,7 @@ describe("TypeScript and JavaScript", () => {
     db.close();
   });
 
-  test("way A links a call of a destructured name the file or an import proves, as way B does; a local binding stays not known", async () => {
+  test("name-based resolution links a call of a destructured name the file or an import proves, as type-based resolution does; a local binding stays unresolved", async () => {
     const db = await bothWays();
     const a = edgesOf(db, "a");
     for (const [src, name, dst] of [

@@ -226,7 +226,7 @@ describe("a small project", () => {
     expect(by("callback of `map`").calls).toEqual({ resolved: 1, external: 0, unresolved: 0 });
     const view = new CodeGraphView(db, layer).functionView(by("Cart.total").id)!;
     expect(view.card.calls).toEqual({ resolved: 1, external: 0, unresolved: 2 });
-    expect(view.card.callsNote).toContain("Calls not known: 2 of 3.");
+    expect(view.card.callsNote).toContain("Unresolved calls: 2 of 3.");
   });
 
   test("a call outside the repo is not counted as not resolved (trustmybot/tmb#477)", () => {

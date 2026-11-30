@@ -3,7 +3,7 @@
 // the blocks and functions around it, then the file, and for `this.x` the class `this` is an
 // instance of. Only a plain class name written as the type, or the class a `new` constructs when
 // no type is written, is proof. A declaration whose written type is anything else, a generic, a
-// union, `any`, makes the receiver's type not known; it never borrows the type of a same-named
+// union, `any`, makes the receiver's type unresolved; it never borrows the type of a same-named
 // receiver elsewhere in the file.
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -113,7 +113,7 @@ beforeAll(async () => {
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
-  // These test the built-in rules, so the repo names them; the default is the language's tool (trustmybot/tmb#337).
+  // These test name-based resolution, so the repo names them; the default is the language's tool (trustmybot/tmb#337).
   writeSetting(store, HUMAN, "graph_links", "built-in");
   await indexProject(project, store, { rebuild: false });
 });
@@ -155,7 +155,7 @@ test("the issue's repro: a receiver typed as no plain name does not borrow anoth
   expect(await linkAt("src/cart.ts", "function two(", "total")).toBeNull();
 });
 
-test("a variable's written type that is no plain name makes its type not known; a `new` with no type gives the class", async () => {
+test("a variable's written type that is no plain name makes its type unresolved; a `new` with no type gives the class", async () => {
   expect(await linkAt("src/books.ts", "// constructed", "post")).toBe("src/books.ts:Ledger.post");
   expect(await linkAt("src/books.ts", "// generic", "post")).toBeNull();
 });
@@ -173,7 +173,7 @@ test("a parameter named like a class is that parameter, not the class", async ()
   expect(await linkAt("src/books.ts", "function shadowsClass(", "post")).toBeNull();
 });
 
-test("`this.x` is read in the class `this` is an instance of, and a field with no written type is not known", async () => {
+test("`this.x` is read in the class `this` is an instance of, and a field with no written type is unknown", async () => {
   expect(await linkAt("src/books.ts", "// desk", "post")).toBe("src/books.ts:Ledger.post");
   expect(await linkAt("src/books.ts", "// chair", "post")).toBe("src/books.ts:Journal.post");
   expect(await linkAt("src/books.ts", "// table", "post")).toBeNull();

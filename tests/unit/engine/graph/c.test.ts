@@ -1,6 +1,6 @@
 // C in the code graph (trustmybot/tmb#355), read by its tree-sitter grammar: the nodes the page's
-// "Kinds of symbol" gives C, the place and owner of each call ("The three states of a call", "Two ways
-// to make links"), and the links way A's built-in rules prove ("Links on proof"). Each expectation is
+// "Node labels" gives C, the place and owner of each call ("The three states of a call", "Two ways
+// to make links"), and the links name-based resolution's built-in rules prove ("Edges on proof"). Each expectation is
 // read off the page and the C standard (ISO/IEC 9899:2011), call by call, not off the graph's output.
 // It also holds which language a `.h` file is read as. The fixtures are small programs of their own.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -207,7 +207,7 @@ describe("nodes", () => {
         { kind: "type", qualified_name: "jar", start_line: 7, end_line: 10, parent: file },
         { kind: "type", qualified_name: "row", start_line: 12, end_line: 14, parent: file },
         { kind: "type", qualified_name: "lid", start_line: 16, end_line: 16, parent: file },
-        // A variable declared at file scope is file-level data (6.9.2), one node per name.
+        // A variable declared at file scope is a global variable (6.9.2), one node per name.
         { kind: "global_variable", qualified_name: "capacity", start_line: 18, end_line: 18, parent: file },
         { kind: "global_variable", qualified_name: "filled", start_line: 19, end_line: 19, parent: file },
         { kind: "global_variable", qualified_name: "spare", start_line: 19, end_line: 19, parent: file },
@@ -266,7 +266,7 @@ describe("calls", () => {
       expect(callAt(rows, file, at(SHELF, "count_jars(3)")).src).toBe(`${file}:stack`);
       expect(callAt(rows, file, at(SHELF, "open(1)")).src).toBe(`${file}:stack`);
       expect(callAt(rows, file, at(SHELF, "helper()", 0)).src).toBe(`${file}:count_jars`);
-      // A macro invocation reads as a call to the parser: way A leaves it not known.
+      // A macro invocation reads as a call to the parser: name-based resolution leaves it unresolved.
       expect(callAt(rows, file, at(SHELF, "LABEL(2)")).dst_name).toBe("LABEL");
       // A pointer to a function is no call; a sizeof and a cast are none either.
       expect(rows.filter((r) => r.src === `${file}:chooser`)).toEqual([]);
@@ -276,7 +276,7 @@ describe("calls", () => {
   });
 });
 
-describe("way A", () => {
+describe("name-based resolution", () => {
   test("a call by a plain name links to the file's one definition of that name, compiled wherever the call is (C11 6.2.1, 6.2.3)", async () => {
     const db = await built();
     try {
@@ -294,7 +294,7 @@ describe("way A", () => {
     }
   });
 
-  test("what the rules cannot prove is not known, never guessed", async () => {
+  test("what the rules cannot prove is unresolved, never guessed", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
@@ -379,7 +379,7 @@ const SEEDS = lines(
 );
 
 describe("a call in a macro's arguments", () => {
-  test("a call in the arguments of a macro the file defines is not known; the same call outside it links", async () => {
+  test("a call in the arguments of a macro the file defines is unresolved; the same call outside it links", async () => {
     const db = await built({ "garden/seeds.c": SEEDS });
     try {
       const file = "garden/seeds.c";
@@ -398,10 +398,10 @@ describe("a call in a macro's arguments", () => {
 
 // A conditional directive is processed before the code is parsed (C11 5.1.1.2 phase 4, 6.10.1 p6):
 // the compiler reads one group of each conditional, and the directive may stand between any two
-// tokens. Where a conditional cuts a construct, as the head of a `for` or an initializer here, way A
+// tokens. Where a conditional cuts a construct, as the head of a `for` or an initializer here, name-based resolution
 // reads the construct with the conditional's first group, the code compiled when its condition
 // holds; the functions after it are read as they are. A definition in that group is compiled only
-// when the condition holds, so a call outside it is not known.
+// when the condition holds, so a call outside it is unresolved.
 const KILN = lines(
   "static int heat(int n) { return n; }", //            1
   "", //                                                2

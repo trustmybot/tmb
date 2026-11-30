@@ -7,7 +7,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { newId, PROJECT_DIR_NAME } from "../platform/index.ts";
-import { SYMBOL_KINDS, type SymbolKind } from "./languages/contract.ts";
+import { NODE_LABELS, type NodeLabel } from "./languages/contract.ts";
 import { CALL_STATES, type CallState } from "./resolve.ts";
 import { NAME_BASED, RESOLUTION_STRATEGIES } from "./strategies.ts";
 
@@ -183,18 +183,18 @@ CREATE TABLE IF NOT EXISTS misses (
 `;
 
 /**
- * Schema 10 stores the kinds of symbol as one set for every language (CODE_GRAPH.md, "Kinds of
- * symbol"; trustmybot/tmb#314). The kinds a graph stored before it, each rewritten to the kind of
+ * Schema 10 stores the node labels as one set for every language (CODE_GRAPH.md, "Node
+ * labels"; trustmybot/tmb#314). The kinds a graph stored before it, each rewritten to the kind of
  * the set it now is: a file's own row, a class, an interface, a global variable and a shell function.
  * Every layer was built by an older extractor, so the next read rebuilds it; until then its rows
  * answer in the new kinds.
  */
-const KINDS_BEFORE_SCHEMA_10: Readonly<Record<string, SymbolKind>> = {
-  module: SYMBOL_KINDS.file,
-  class: SYMBOL_KINDS.type,
-  interface: SYMBOL_KINDS.type,
-  const: SYMBOL_KINDS.globalVariable,
-  sh_function: SYMBOL_KINDS.function,
+const KINDS_BEFORE_SCHEMA_10: Readonly<Record<string, NodeLabel>> = {
+  module: NODE_LABELS.file,
+  class: NODE_LABELS.type,
+  interface: NODE_LABELS.type,
+  const: NODE_LABELS.globalVariable,
+  sh_function: NODE_LABELS.function,
 };
 const SCHEMA_9_TO_10 = Object.entries(KINDS_BEFORE_SCHEMA_10).map(([before, now]) => `UPDATE symbols SET kind = '${now}' WHERE kind = '${before}'`);
 
@@ -212,7 +212,7 @@ const SCHEMA_11_TO_12_COLUMN = "ALTER TABLE symbols ADD COLUMN lang TEXT NOT NUL
 const SCHEMA_11_TO_12 = [
   `UPDATE symbols SET lang = '${TRIGGER_LANGUAGE}' WHERE kind = '${TRIGGER_KIND_BEFORE_SCHEMA_12}' AND NOT EXISTS
      (SELECT 1 FROM files f WHERE f.layer = symbols.layer AND f.path = symbols.path AND f.lang = '${TRIGGER_LANGUAGE}')`,
-  `UPDATE symbols SET kind = '${SYMBOL_KINDS.function}' WHERE kind = '${TRIGGER_KIND_BEFORE_SCHEMA_12}'`,
+  `UPDATE symbols SET kind = '${NODE_LABELS.function}' WHERE kind = '${TRIGGER_KIND_BEFORE_SCHEMA_12}'`,
 ];
 
 /**
@@ -234,7 +234,7 @@ const SCHEMA_13_TO_14 = [
      CASE call_state ${Object.entries(CALL_STATES_BEFORE_SCHEMA_14).map(([before, now]) => `WHEN '${before}' THEN '${now}'`).join(" ")} ELSE call_state END, way
      FROM edges_before_14`,
   "DROP TABLE edges_before_14",
-  `UPDATE symbols SET kind = '${SYMBOL_KINDS.globalVariable}' WHERE kind = '${GLOBAL_VARIABLE_KIND_BEFORE_SCHEMA_14}'`,
+  `UPDATE symbols SET kind = '${NODE_LABELS.globalVariable}' WHERE kind = '${GLOBAL_VARIABLE_KIND_BEFORE_SCHEMA_14}'`,
 ];
 
 /**

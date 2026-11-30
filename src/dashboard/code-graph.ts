@@ -3,7 +3,7 @@
 // and one function with its callers and what it calls. Nothing here draws every function at
 // once, and nothing here writes: the page reads the same graph the agents' lookups read.
 import type { Database } from "bun:sqlite";
-import { areasOf, type CallCounts, type CallState, countsOf, FUNCTION_KINDS, listAreas, SYMBOL_KINDS, type SymbolCard, symbolCard } from "../engine/index.ts";
+import { areasOf, type CallCounts, type CallState, countsOf, FUNCTION_KINDS, listAreas, NODE_LABELS, type SymbolCard, symbolCard } from "../engine/index.ts";
 
 const KIND_LIST = [...FUNCTION_KINDS];
 const FUNCTION_IN = KIND_LIST.map(() => "?").join(", ");
@@ -111,7 +111,7 @@ type SymbolRow = {
 const SYMBOL_COLUMNS = "s.id, s.path, s.kind, s.qualified_name, s.name, s.signature, s.doc, s.start_line, s.end_line, s.exported, s.parent_id, s.unnamed";
 
 /** Kinds drawn on a file's view: the functions and the types that hold them. */
-const DRAWN_KINDS = [...KIND_LIST, SYMBOL_KINDS.type];
+const DRAWN_KINDS = [...KIND_LIST, NODE_LABELS.type];
 
 /** The code graph page's reads over one graph layer, on the connection the read opened. */
 export class CodeGraphView {
@@ -130,7 +130,7 @@ export class CodeGraphView {
   private notParsedReason(file: { path: string; lang: string | null; parse_error: string | null }): string | null {
     const { db, layer } = this;
     if (file.lang === null) return null;
-    const module = db.query(`SELECT 1 FROM symbols WHERE layer = ? AND path = ? AND kind = '${SYMBOL_KINDS.file}'`).get(layer, file.path);
+    const module = db.query(`SELECT 1 FROM symbols WHERE layer = ? AND path = ? AND kind = '${NODE_LABELS.file}'`).get(layer, file.path);
     return module ? null : (file.parse_error ?? "not parsed");
   }
 
@@ -288,10 +288,10 @@ export class CodeGraphView {
   /** One symbol with its callers and what it calls: the same card the agents' lookup gives, with ids to open each. */
   functionView(id: number): FunctionResult | null {
     const { db, layer } = this;
-    const row = db.query(`SELECT ${SYMBOL_COLUMNS} FROM symbols s WHERE s.layer = ? AND s.id = ? AND s.kind <> '${SYMBOL_KINDS.file}'`).get(layer, id) as SymbolRow | null;
+    const row = db.query(`SELECT ${SYMBOL_COLUMNS} FROM symbols s WHERE s.layer = ? AND s.id = ? AND s.kind <> '${NODE_LABELS.file}'`).get(layer, id) as SymbolRow | null;
     if (!row) return null;
     const card = symbolCard(db, layer, row);
-    const callers = card.callers.map((c): NodeRef => ({ ...c, id: c.kind === SYMBOL_KINDS.file ? null : this.idOf(c.path, c.qualifiedName, c.kind) }));
+    const callers = card.callers.map((c): NodeRef => ({ ...c, id: c.kind === NODE_LABELS.file ? null : this.idOf(c.path, c.qualifiedName, c.kind) }));
     const callees = card.callees
       .filter((c) => c.target !== null)
       .map((c): NodeRef => ({
@@ -307,7 +307,7 @@ export class CodeGraphView {
       id: row.id,
       name: row.unnamed === 1 ? row.qualified_name : row.name,
       unnamed: row.unnamed === 1,
-      parent: parentRow !== null && parentRow.kind !== SYMBOL_KINDS.file ? row.parent_id : null,
+      parent: parentRow !== null && parentRow.kind !== NODE_LABELS.file ? row.parent_id : null,
       card,
       callers,
       callees,

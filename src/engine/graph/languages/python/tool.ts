@@ -1,24 +1,24 @@
-// Way B for Python (trustmybot/tmb#347): pyright makes the links of the graph's calls. It asks
+// Type-based resolution for Python (trustmybot/tmb#347): pyright makes the edges of the graph's calls. It asks
 // pyright; it does not imitate it. For each call the built-in parser found, pyright's definition
 // provider names the callee's declarations, all the questions asked of one program, and the call is:
-// - linked, when they are exactly one node of the graph: a declaration in the repo that is a node
-//   by "Kinds of symbol", in the same file, of the same name, its lines overlapping the node's;
-// - outside, when every declaration is outside the repo: the standard library's stubs, or a package
+// - resolved, when they are exactly one node of the graph: a declaration in the repo that is a node
+//   by "Node labels", in the same file, of the same name, its lines overlapping the node's;
+// - external, when every declaration is outside the repo: the standard library's stubs, or a package
 //   the repo's environment installs;
-// - not known, otherwise: no answer, a declaration that is no node (a parameter, a local, a
+// - unresolved, otherwise: no answer, a declaration that is no node (a parameter, a local, a
 //   function or a class inside another), more than one node, or an answer for another call than the
 //   one asked, such as a callee that is no name.
 // No answer is ever replaced by a guess, and none is corrected (CODE_GRAPH.md, "The tool's answer
 // stands"). Two rules of the page read the tool's own answer: a function's `@overload` stubs are
 // one function, the one definition that runs, so a stub matches no node by place, unless no
-// definition follows the stubs and they are one node together; and a construction links to the
+// definition follows the stubs and they are one node together; and a construction resolves to the
 // class, which is what pyright names.
 //
 // tmb uses its pinned pyright, installed on ask into its tools folder (load.ts), loaded only when
-// way B builds a Python graph, and never runs the user's Python. pyright reads the repo's files from
+// type-based resolution builds a Python graph, and never runs the user's Python. pyright reads the repo's files from
 // the commit, its copy's standard library stubs from memory, and the repo's own virtual environment
 // from disk, with the project's
-// config (CODE_GRAPH.md, "Way B for Python reads the environment in the working tree"). The
+// config (CODE_GRAPH.md, "Type-based resolution per language"). The
 // environment is the one the project's config names, pyright's own `venvPath` and `venv`, else the
 // one folder at the top of the working tree that is one; two or more with no config naming one
 // are none, and so is a folder the config names that is not there; the answer's freshness says so. With no environment, a call into a package is not
@@ -65,7 +65,7 @@ type Position = { line: number; character: number };
 type Range = { start: Position; end: Position };
 type Uri = { getFilePath(): string; isEmpty(): boolean };
 
-/** The parts of pyright tool.ts uses, loaded on first use: way B alone needs them. */
+/** The parts of pyright tool.ts uses, loaded on first use: type-based resolution alone needs them. */
 type Pyright = { part: Exporting; stdlib: ReadonlyMap<string, string> };
 /** Each copy loaded, by its folder. */
 const loaded = new Map<string, Pyright>();
@@ -294,8 +294,8 @@ function answerCalls(
     // The packages are read from the environment, and one the config names is watched for even
     // while it is not there.
     if (set !== null && !within(set, root)) readFrom([set]);
-    if (missing) note(`the environment the project's config names (${within(root, set) ? path.relative(root, set).split(path.sep).join("/") : set}) is not there, so none is read: a call into a package is not known`);
-    else if (environment === null && tops.length > 1) note(`${tops.length} virtual environments at the top of the repo (${tops.join(", ")}) and no config naming one, so none is read: a call into a package is not known`);
+    if (missing) note(`the environment the project's config names (${within(root, set) ? path.relative(root, set).split(path.sep).join("/") : set}) is not there, so none is read: a call into a package is unresolved`);
+    else if (environment === null && tops.length > 1) note(`${tops.length} virtual environments at the top of the repo (${tops.join(", ")}) and no config naming one, so none is read: a call into a package is unresolved`);
     // An environment inside the repo is listed in its folder, and its files are not the repo's.
     const envRel = environment !== null && within(root, environment) ? path.relative(root, environment).split(path.sep).join("/") : null;
     if (envRel !== null) commit.addDir(envRel);
@@ -335,8 +335,8 @@ function answerCalls(
     };
 
     /**
-     * The node a declaration in the repo is, by "Kinds of symbol": a class or a function at the top
-     * of its file, a method of such a class, or file-level data. A function or a class inside
+     * The node a declaration in the repo is, by "Node labels": a class or a function at the top
+     * of its file, a method of such a class, or a global variable. A function or a class inside
      * another has no node yet (trustmybot/tmb#141). Matched by place, so an `@overload` stub
      * matches the node of its stubs when no definition follows them, and else none, since the
      * definition that runs is the node: of its name, in its file, its lines overlapping the node's; of
@@ -411,7 +411,7 @@ function answerCalls(
      * pyright's answer for one call. It names what is written at a position; it answers for the
      * call asked only when a name is written there and that name is what the call calls, alone or
      * after a dot. Another call there, one whose callee is no name such as `f()()` or `h[k]()`, is
-     * not the one it answers for: that is not known.
+     * not the one it answers for: that is unresolved.
      */
     const answerOf = (call: ToolCall): ToolAnswer => {
       const uri = uriOf(call.path);
@@ -438,7 +438,7 @@ function answerCalls(
   }
 }
 
-/** pyright, way B's tool for Python. */
+/** pyright, the type-based tool for Python. */
 export const pyright: LanguageTool = {
   name: "pyright",
   // tmb's pinned copy, in its tools folder, installed on ask; never the user's.

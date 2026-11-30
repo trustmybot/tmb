@@ -1,7 +1,7 @@
 // Python, read through tree-sitter: classes, their fields, functions and methods, imports and calls.
 import pythonWasm from 'tree-sitter-python/tree-sitter-python.wasm' with { type: 'file' };
 import type { Node } from 'web-tree-sitter';
-import { type CallAt, type CallMark, type Collector, type LanguageModule, SYMBOL_KINDS, type SymbolKind } from '../contract.ts';
+import { type CallAt, type CallMark, type Collector, type LanguageModule, NODE_LABELS, type NodeLabel } from '../contract.ts';
 import { clip, DOC_MAX, docOf, md5, memberHint, named, normalizedHash, oneLine, signatureOf, spliced, syntaxTree } from '../kit.ts';
 import { SQL_HOLE, sqlInCode } from '../sql/index.ts';
 import { BUILTINS } from './builtins.ts';
@@ -316,7 +316,7 @@ function pyBases(superclasses: Node | null): string[] {
 
 // A call through an import of `module` (trustmybot/tmb#252). A relative import names the repo's
 // own code. An absolute one is found as `a/b.py` or the package folder `a/b/` in any folder on
-// Python's search path, so the resolver calls it outside only when the repo has neither.
+// Python's search path, so the resolver calls it external only when the repo has neither.
 function importMark(module: string): CallMark {
   if (module.startsWith('.')) return {};
   const base = module.split('.').join('/');
@@ -485,7 +485,7 @@ function assignmentsIn(node: Node, assignments: Node[], functions: Node[] = []):
 }
 
 /**
- * The fields of a class (CODE_GRAPH.md, "Kinds of symbol: cases", Python Field and Edge case 2),
+ * The fields of a class (CODE_GRAPH.md, "Node labels: cases", Python Field and Edge case 2),
  * each by its name with the statement its node spans. A field is a name assigned in the class body
  * (plain, annotated, an annotation alone, a tuple element or augmented), or an attribute assigned
  * on the first parameter of a method in the class body (`self.x`, `cls.x`), at any depth inside the
@@ -680,7 +680,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
   };
   const exportedName = (name: string): number => (name.startsWith('_') ? 0 : 1);
   // A definition's node; `last`, for stubs that are one node together, is where the node ends.
-  const definition = (node: Node, kind: SymbolKind, qualifiedName: string, exported: number, parent: number, last: Node = node): number => {
+  const definition = (node: Node, kind: NodeLabel, qualifiedName: string, exported: number, parent: number, last: Node = node): number => {
     const anchor = node.parent?.type === 'decorated_definition' ? node.parent : node;
     const anchorOf = (n: Node): Node => (n.parent?.type === 'decorated_definition' ? n.parent : n);
     // Each definition is its own symbol, so two of one name in a module stay two (trustmybot/tmb#287).
@@ -700,11 +700,11 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
     );
   };
 
-  // A file-level data node for a name `stmt` binds, spanning `stmt` from its start to the end of `last`.
+  // A global variable node for a name `stmt` binds, spanning `stmt` from its start to the end of `last`.
   const globalVariable = (name: string, stmt: Node, last: Node = stmt): number => {
     const text = src.slice(stmt.startIndex, last.endIndex);
     return out.symbol({
-      kind: SYMBOL_KINDS.globalVariable,
+      kind: NODE_LABELS.globalVariable,
       qualified_name: name,
       signature: clip(oneLine(text.slice(0, DATA_SIGNATURE_TEXT)), SIGNATURE_MAX),
       doc: docOf(stmt),
@@ -726,7 +726,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
       innerPlace = 'nested';
       innerCls = null;
       if (n && place === 'module') {
-        inner = definition(node, SYMBOL_KINDS.type, n, exportedName(n), scope);
+        inner = definition(node, NODE_LABELS.type, n, exportedName(n), scope);
         out.symbols[inner]!.makesObjects = 1;
         innerCls = n;
         innerPlace = 'class';
@@ -743,7 +743,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
         for (const f of pyFieldNodes(node)) {
           out.symbol(
             {
-              kind: SYMBOL_KINDS.field,
+              kind: NODE_LABELS.field,
               qualified_name: `${n}.${f.name}`,
               signature: clip(oneLine(f.statement.text.slice(0, DATA_SIGNATURE_TEXT)), SIGNATURE_MAX),
               doc: docOf(f.statement),
@@ -762,7 +762,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
       innerPlace = 'nested';
       // An `@overload` stub is no node: the one definition that runs is. Stubs that no definition
       // follows are one node together (CODE_GRAPH.md, "Overload stubs are one function").
-      const runs = (kind: SymbolKind, qualifiedName: string, exported: number, around: Node): number => {
+      const runs = (kind: NodeLabel, qualifiedName: string, exported: number, around: Node): number => {
         if (!isStub(node)) return definition(node, kind, qualifiedName, exported, scope);
         const group = unfollowed(node, around);
         if (group === undefined) return scope;
@@ -788,8 +788,8 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
       }
     } else if ((t === 'for_statement' || t === 'with_statement') && place === 'module') {
       // A `for` or `with` outside any function or class binds module names, seen by the whole file
-      // wherever it is written (CODE_GRAPH.md, "Kinds of symbol: cases"; trustmybot/tmb#341). Each
-      // name its target binds is file-level data spanning the header, up to the `:` before the body;
+      // wherever it is written (CODE_GRAPH.md, "Node labels: cases"; trustmybot/tmb#341). Each
+      // name its target binds is a global variable spanning the header, up to the `:` before the body;
       // the module owns the calls in the header.
       const targets = t === 'for_statement' ? [node.childForFieldName('left')] : withTargets(node);
       const names: string[] = [];
@@ -825,7 +825,7 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
         }
       }
       // A call whose callee is no name, such as `f()()` or `handlers[k]()`, is a call all the same:
-      // it is named by its callee's text and is not known.
+      // it is named by its callee's text and is unresolved.
       if (!written) out.edge(scope, 'calls', clip(oneLine((fn ?? node).text), CALLEE_TEXT_MAX), line, null, undefined, undefined, at(node));
     }
     if ((t === 'string' || joinsStrings(node)) && !joinsStrings(node.parent)) {

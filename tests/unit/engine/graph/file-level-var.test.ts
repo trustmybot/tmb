@@ -1,11 +1,11 @@
-// The language's scope rule decides what is file-level data (CODE_GRAPH.md, "Kinds of symbol:
+// The language's scope rule decides what is a global variable (CODE_GRAPH.md, "Kinds of symbol:
 // cases"; trustmybot/tmb#341): a name the whole file can see is a node, wherever it is written.
 // In TypeScript and JavaScript a `var` is scoped to the function around it, or to the file when no
 // function holds it, so a `var` written in a file-level block or loop head is seen by the whole
 // file: it is a node. A `let` or `const` there is scoped to its block or loop, so it is a local.
 // A `var` inside a function, or inside a `namespace`, is scoped to that function or namespace.
 //
-// Calls to such a name link only on proof ("Two ways to make links"): both ways link a call whose
+// Calls to such a name link only on proof ("Name-based and type-based resolution"): both ways link a call whose
 // declaration is the file-level `var`, from anywhere in the file, and leave a call of a local not
 // known. The fixtures use names of their own; each expectation is read off the page, not off the
 // graph's output.
@@ -23,7 +23,7 @@ import { commitFiles, RECORD_IGNORE } from "../../../lib/project.ts";
 
 setDefaultTimeout(30_000);
 
-// Way B loads the TypeScript compiler from tmb's tools folder; the setup installs tmb's pinned copy.
+// Type-based resolution loads the TypeScript compiler from tmb's tools folder; the setup installs tmb's pinned copy.
 beforeAll(installPinnedTools);
 
 let project: string;
@@ -123,7 +123,7 @@ const LINKED = (name: string) => ({ dst: `src/lamp.ts:${name}`, state: "resolved
 const UNRESOLVED = { dst: null, state: "unresolved" };
 
 describe("a `var` in a file-level block or loop is seen by the whole file", () => {
-  test("it is a node: a function when its value is one written there, else file-level data", async () => {
+  test("it is a node: a function when its value is one written there, else global variables", async () => {
     const { db } = await built();
     const names = nodesOf(db, "a").map((n) => [n.kind, n.qualified_name]);
     expect(names).toContainEqual(["function", "glow"]);
@@ -150,8 +150,8 @@ describe("a `var` in a file-level block or loop is seen by the whole file", () =
     db.close();
   });
 
-  for (const [layer, way] of [["a", "way A"], ["b", "way B"]] as const) {
-    test(`${way} links a call of it from anywhere in the file, and leaves a call of a local not known`, async () => {
+  for (const [layer, way] of [["a", "name-based resolution"], ["b", "type-based resolution"]] as const) {
+    test(`${way} links a call of it from anywhere in the file, and leaves a call of a local unresolved`, async () => {
       const { db } = await built();
       const all = rows(db, layer);
       for (const name of ["glow", "wick", "flick", "spark"]) expect(callOf(all, "src/lamp.ts:shine", name)).toEqual(LINKED(name));
@@ -175,7 +175,7 @@ describe("a `var` in a file-level block or loop is seen by the whole file", () =
 });
 
 // In Python a module-level `for`, `async for`, `with … as` or `async with … as` binds a module
-// name, seen by the whole file: each name its target binds is file-level data, by the same
+// name, seen by the whole file: each name its target binds is a global variable, by the same
 // target-list walk an assignment uses. The same statements in a function or a class bind a local.
 // The node's lines are the statement's header, up to the `:` before its body.
 const PY_FILES = {
@@ -233,7 +233,7 @@ describe("a name a module-level Python `for` or `with` binds is seen by the whol
       .all() as Node[];
   const data = (qualified_name: string, start_line: number, end_line: number): Node => ({ kind: "global_variable", qualified_name, start_line, end_line });
 
-  test("each name its target binds is file-level data spanning the statement's header", async () => {
+  test("each name its target binds is a global variable spanning the statement's header", async () => {
     const db = await builtPy();
     expect(pyNodes(db).filter((n) => n.kind === "global_variable")).toEqual([
       data("name", 5, 5),
@@ -258,7 +258,7 @@ describe("a name a module-level Python `for` or `with` binds is seen by the whol
     db.close();
   });
 
-  test("a call of such a name links to its node from anywhere in the module; a call of a local stays not known", async () => {
+  test("a call of such a name links to its node from anywhere in the module; a call of a local stays unresolved", async () => {
     const db = await builtPy();
     const all = rows(db, "a");
     const linked = (name: string) => ({ dst: `kiln/wick.py:${name}`, state: "resolved" });

@@ -1,8 +1,8 @@
-// Way B for Go (trustmybot/tmb#352): Go's own type checker, go/types, run by the helper tmb carries
-// with the user's own `go`, makes the links of the graph's calls ("Two ways to make links"). Each
+// Type-based resolution for Go (trustmybot/tmb#352): Go's own type checker, go/types, run by the helper tmb carries
+// with the user's own `go`, makes the edges of the graph's calls ("Name-based and type-based resolution"). Each
 // expectation is read off the page and the Go spec (https://go.dev/ref/spec), call by call: the
-// declaration a call names by Go's rules, not what the graph happens to return. Way B runs no code
-// of the repo and downloads nothing; a call it cannot prove, it leaves not known. The fixture is a
+// declaration a call names by Go's rules, not what the graph happens to return. Type-based resolution runs no code
+// of the repo and downloads nothing; a call it cannot prove, it leaves unresolved. The fixture is a
 // small program of its own.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Database } from "bun:sqlite";
@@ -164,7 +164,7 @@ async function built(links: "language-tool" | "built-in" = "language-tool"): Pro
   return { db, note: stats.strategyNote };
 }
 
-describe.skipIf(!HAS_GO)("way B for Go", () => {
+describe.skipIf(!HAS_GO)("type-based resolution for Go", () => {
   test("a call links to the declaration Go's type checker names: in another file, in another package, a method through a value or through an interface", async () => {
     const { db } = await built();
     try {
@@ -204,7 +204,7 @@ describe.skipIf(!HAS_GO)("way B for Go", () => {
     }
   });
 
-  test("a local, a call the type checker reports an error in, a file the build leaves out, and a module not on disk are not known", async () => {
+  test("a local, a call the type checker reports an error in, a file the build leaves out, and a module not on disk are unresolved", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
@@ -220,7 +220,7 @@ describe.skipIf(!HAS_GO)("way B for Go", () => {
     }
   });
 
-  test("way B runs no code of the repo and downloads nothing", async () => {
+  test("type-based resolution runs no code of the repo and downloads nothing", async () => {
     const { db, note } = await built();
     db.close();
     expect(note).toBeNull();
@@ -228,7 +228,7 @@ describe.skipIf(!HAS_GO)("way B for Go", () => {
     expect(readdirSync(modules).filter((f) => f !== "cache")).toEqual([]);
   });
 
-  test("the same file read by the built-in rules leaves a call in another file not known, and links one in a file the build leaves out", async () => {
+  test("the same file read by name-based resolution leaves a call in another file unresolved, and links one in a file the build leaves out", async () => {
     const { db } = await built("built-in");
     try {
       const rows = calls(db, "b");
@@ -240,7 +240,7 @@ describe.skipIf(!HAS_GO)("way B for Go", () => {
   });
 });
 
-test("without `go` on PATH, way B for Go does not run: the built-in rules make the links, and the layer names what is missing", async () => {
+test("without `go` on PATH, type-based resolution for Go does not run: name-based resolution makes the edges, and the layer names what is missing", async () => {
   const empty = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-nopath-")));
   try {
     // A PATH that holds git alone: the graph reads the commit through it.

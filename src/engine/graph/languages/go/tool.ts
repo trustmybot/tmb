@@ -1,20 +1,20 @@
-// Way B for Go (trustmybot/tmb#352): Go's own type checker, go/types, makes the links of the graph's
+// Type-based resolution for Go (trustmybot/tmb#352): Go's own type checker, go/types, makes the edges of the graph's
 // calls. It asks the compiler; it does not imitate it. tmb carries a small helper (gotypes.go) that
 // uses only Go's standard library, and runs it with the user's own `go`: `go list` lays the repo's
 // packages out under the default build configuration, and go/types checks them. For each call the
 // built-in parser found, the declaration go/types names is:
-// - linked, when it is in the repo and exactly one node of the graph: of its name, in its file,
+// - resolved, when it is in the repo and exactly one node of the graph: of its name, in its file,
 //   the innermost whose lines hold the declaration's name;
-// - outside, when it is outside the repo: Go's standard library, a module on disk, or a
+// - external, when it is outside the repo: Go's standard library, a module on disk, or a
 //   predeclared name such as `len`;
-// - not known, otherwise: no answer, a local, a parameter, a field, an error the type checker
+// - unresolved, otherwise: no answer, a local, a parameter, a field, an error the type checker
 //   reports in the call, or a file it does not load (one its build constraints leave out).
 //
 // It runs no code of the repo and downloads nothing. The repo's files are read from the commit;
 // the modules it needs from the module cache on disk (GOPROXY=off), and without them a call into
-// them is not known. The `go` is the user's, as the find order finds it (tool-copy.ts): tmb installs
-// a tool, never a language. Without it, way B for Go cannot run, and the built-in rules make the
-// links.
+// them is unresolved. The `go` is the user's, as the find order finds it (tool-copy.ts): tmb installs
+// a tool, never a language. Without it, type-based resolution for Go cannot run, and name-based resolution makes
+// the edges.
 //
 // The helper is built once (CODE_GRAPH.md, "Go's helper is built once"; trustmybot/tmb#394): the
 // first time a Go repo is indexed, with the user's `go`, the same one that then runs its `go list`,
@@ -70,7 +70,7 @@ export type HelperCall = {
  */
 export type HelperOutput = { go: string; modules: string[]; errors: number; firstErrors: string[]; cannotCheck: string[]; loaded: string[]; calls: HelperCall[] };
 
-/** The program way B for Go runs: the user's own `go`. */
+/** The program type-based resolution for Go runs: the user's own `go`. */
 export const GO = "go";
 
 /**
@@ -275,7 +275,7 @@ export function answerCalls(input: ToolInput, out: HelperOutput): ToolAnswer[] {
     return innermost.length === 1 ? { nodes: [innermost[0]!.index] } : UNRESOLVED;
   };
   // A call is answered by the helper's call at its position, of its name; a call the helper has
-  // none at, as in a file it does not load, is not known.
+  // none at, as in a file it does not load, is unresolved.
   return input.calls.map((call) => {
     const c = byPlace.get(`${call.path}\u0000${call.pos}\u0000${call.name}`);
     return c === undefined ? UNRESOLVED : answerOf(c);
@@ -300,7 +300,7 @@ function moduleCache(program: string): string | null {
   return run.error === undefined && run.status === 0 && run.stdout.trim() !== "" ? run.stdout.trim() : null;
 }
 
-/** Go's type checker, way B's tool for Go. */
+/** Go's type checker, the type-based tool for Go. */
 export const goTypeChecker: LanguageTool = {
   name: "Go's type checker (go/types)",
   copy: {
@@ -315,7 +315,7 @@ export const goTypeChecker: LanguageTool = {
   },
   open(_repoDir, found) {
     const program = found.path ?? GO;
-    // The first index of a Go repo builds the helper; a failed build means the built-in rules.
+    // The first index of a Go repo builds the helper; a failed build means name-based resolution.
     let helper: string;
     try {
       helper = builtHelper(program, machinePlaces().stateDir);

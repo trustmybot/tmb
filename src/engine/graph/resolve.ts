@@ -3,7 +3,7 @@
 // definition of a script. A bare name that matches a symbol elsewhere is never
 // proof, so such a reference stays unresolved rather than risk a wrong edge.
 import { basename, posix } from "node:path";
-import { type EdgeKind, type ExtractedEdge, type ExtractedExport, SYMBOL_KINDS, type SymbolKind } from "./extract.ts";
+import { type EdgeType, type ExtractedEdge, type ExtractedExport, NODE_LABELS, type NodeLabel } from "./extract.ts";
 import { fileCandidates, ImportConfig } from "./import-config.ts";
 
 /**
@@ -15,7 +15,7 @@ import { fileCandidates, ImportConfig } from "./import-config.ts";
 export type Candidate = {
   id: number;
   path: string;
-  kind: SymbolKind;
+  kind: NodeLabel;
   qualified_name: string;
   reach?: "nested" | "member";
   within?: [number, number];
@@ -33,28 +33,28 @@ export type Candidate = {
 export type ResolvedTarget = { dst: number; how: "exact" | "name" };
 
 /** The kinds that are callables: a function and a method. A class is named by a call too (isClass). */
-const CALLABLE_KINDS = new Set<SymbolKind>([SYMBOL_KINDS.function, SYMBOL_KINDS.method]);
+const CALLABLE_KINDS = new Set<NodeLabel>([NODE_LABELS.function, NODE_LABELS.method]);
 /**
  * A class: a type its language calls one, which a construction names (CODE_GRAPH.md, "A construction
- * links to the class"), a receiver's written type proves, and whose parents a method is looked up in.
+ * resolves to the class"), a receiver's written type proves, and whose parents a method is looked up in.
  */
-const isClass = (c: Candidate): boolean => c.kind === SYMBOL_KINDS.type && c.makesObjects === 1;
+const isClass = (c: Candidate): boolean => c.kind === NODE_LABELS.type && c.makesObjects === 1;
 /** Whether a reference may name `c` as a callable: a function, a method or a class. */
 const callable = (c: Candidate): boolean => CALLABLE_KINDS.has(c.kind) || isClass(c);
 /**
  * Global variables: a name a statement of the file declares outside any type or function
- * (CODE_GRAPH.md, "Kinds of symbol"). A call whose name the language's lookup ends at such a
+ * (CODE_GRAPH.md, "Node labels"). A call whose name the language's lookup ends at such a
  * declaration, in the file's own scope or through an import, resolves to it: the declaration is
  * the proof, so no type is needed (trustmybot/tmb#332). Only a call resolves so; any other use of
  * the name does not.
  */
-const GLOBAL_VARIABLES = new Set<SymbolKind>([SYMBOL_KINDS.globalVariable]);
+const GLOBAL_VARIABLES = new Set<NodeLabel>([NODE_LABELS.globalVariable]);
 /** Edges that name a key, not a symbol: they are never resolved. */
-export const NAME_ONLY_EDGES: ReadonlySet<EdgeKind> = new Set<EdgeKind>(["reads_config", "covers"]);
+export const NAME_ONLY_EDGES: ReadonlySet<EdgeType> = new Set<EdgeType>(["reads_config", "covers"]);
 
 /** A symbol's name as references use it: a method's own name, else its qualified name. */
-export function shortName(kind: SymbolKind, qualifiedName: string): string {
-  return kind === SYMBOL_KINDS.method ? qualifiedName.slice(qualifiedName.lastIndexOf(".") + 1) : qualifiedName;
+export function shortName(kind: NodeLabel, qualifiedName: string): string {
+  return kind === NODE_LABELS.method ? qualifiedName.slice(qualifiedName.lastIndexOf(".") + 1) : qualifiedName;
 }
 
 /** A relative import specifier resolved against the importing file, trying the TS forms of a `.js` specifier. */
@@ -132,14 +132,14 @@ export class Resolver {
     private readonly exports: ReadonlyMap<string, readonly ExtractedExport[]> = new Map(),
   ) {
     for (const c of candidates) {
-      if (c.kind === SYMBOL_KINDS.file) {
+      if (c.kind === NODE_LABELS.file) {
         this.modules.set(c.path, c.id);
         this.fileSet.add(c.path);
         push(this.byBase, basename(c.path), c);
       } else {
         push(this.byName, shortName(c.kind, c.qualified_name), c);
         // A method or a field is a member of its type, never a name of its file's top level.
-        if (c.kind !== SYMBOL_KINDS.method && c.kind !== SYMBOL_KINDS.field && c.reach === undefined) {
+        if (c.kind !== NODE_LABELS.method && c.kind !== NODE_LABELS.field && c.reach === undefined) {
           const names = this.topLevel.get(c.path) ?? new Set<string>();
           names.add(c.qualified_name);
           this.topLevel.set(c.path, names);
@@ -278,7 +278,7 @@ export class Resolver {
    */
   private declarationAt(origin: Origin | null, call: boolean): number | undefined {
     if (origin === null || "namespace" in origin) return undefined;
-    return sole((this.byName.get(origin.name) ?? []).filter((c) => c.path === origin.path && c.reach === undefined && c.kind !== SYMBOL_KINDS.method && namable(c, call)))?.id;
+    return sole((this.byName.get(origin.name) ?? []).filter((c) => c.path === origin.path && c.reach === undefined && c.kind !== NODE_LABELS.method && namable(c, call)))?.id;
   }
 
   /** The classes named `name` that `path` declares. */
@@ -310,7 +310,7 @@ export class Resolver {
   /** The methods of the class `cls` declares under `name`. */
   private ownMethods(cls: { path: string; name: string }, name: string): Candidate[] {
     const qualified = `${cls.name}.${name}`;
-    return (this.byName.get(name) ?? []).filter((c) => c.kind === SYMBOL_KINDS.method && c.path === cls.path && c.qualified_name === qualified);
+    return (this.byName.get(name) ?? []).filter((c) => c.kind === NODE_LABELS.method && c.path === cls.path && c.qualified_name === qualified);
   }
 
   /**
@@ -393,7 +393,7 @@ export class Resolver {
     const cands = (this.byName.get(edge.dst_name) ?? []).filter(callable);
     // A bare or imported name is never a class's method of that name (trustmybot/tmb#242). A call
     // of it may name a global variable too (trustmybot/tmb#332).
-    const declared = (this.byName.get(edge.dst_name) ?? []).filter((c) => namable(c, call) && c.reach === undefined && c.kind !== SYMBOL_KINDS.method);
+    const declared = (this.byName.get(edge.dst_name) ?? []).filter((c) => namable(c, call) && c.reach === undefined && c.kind !== NODE_LABELS.method);
     // A name bound around the reference is looked up there first, and only there (trustmybot/tmb#246).
     if (edge.bound === "value") return null;
     if (edge.bound === "self") {

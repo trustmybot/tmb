@@ -1,12 +1,12 @@
-// Two ways to make links (trustmybot/tmb#311). The language's tool (way B) is the default
+// Two ways to make links (trustmybot/tmb#311). The language's tool (type-based resolution) is the default
 // (trustmybot/tmb#337); a repo whose `graph_links` setting is `language-tool`, set or by default,
 // has its TypeScript and JavaScript calls linked by the TypeScript compiler, which is asked and
 // never imitated:
 // - linked, to each node of the graph among the callee's declarations the language proves it can go to;
-// - outside, when every declaration is outside the repo (the compiler's lib, an installed package);
-// - not known, when there is no answer or the declaration is no node, such as a parameter.
+// - external, when every declaration is outside the repo (the compiler's lib, an installed package);
+// - unresolved, when there is no answer or the declaration is no node, such as a parameter.
 // Both ways make the same nodes; each link records the way that made it. A repo whose compiler
-// cannot run is built by the built-in rules, and the layer says why. The fixtures are small
+// cannot run is built by name-based resolution, and the layer says why. The fixtures are small
 // programs of their own; each expectation is read off the rule, not off the graph's output.
 import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -27,7 +27,7 @@ import { git } from "../../../lib/git.ts";
 
 setDefaultTimeout(30_000);
 
-// Way B loads the TypeScript compiler from tmb's tools folder; the setup installs tmb's pinned copy.
+// Type-based resolution loads the TypeScript compiler from tmb's tools folder; the setup installs tmb's pinned copy.
 beforeAll(installPinnedTools);
 
 const HUMAN: Actor = { kind: "human" };
@@ -85,7 +85,7 @@ function call(rows: EdgeRow[], src: string, name: string): EdgeRow {
   return found[0]!;
 }
 
-// The page's first example: a value whose class only its type says. The built-in rules do not
+// The page's first example: a value whose class only its type says. Name-based resolution do not
 // follow a function's return type; the compiler does.
 const CART = {
   "src/cart.ts": ["export class Cart {", "  total(): number {", "    return 1;", "  }", "}", "export function makeCart(): Cart {", "  return new Cart();", "}", ""].join("\n"),
@@ -122,8 +122,8 @@ async function bothWays(files: Record<string, string>, untracked: Record<string,
   return { db, a: edges(db, "a"), b: edges(db, "b"), stats: b };
 }
 
-describe("way B, the TypeScript compiler", () => {
-  test("links a call on a value whose class only its type says; the built-in rules do not", async () => {
+describe("type-based resolution, the TypeScript compiler", () => {
+  test("links a call on a value whose class only its type says; name-based resolution do not", async () => {
     const { db, a, b } = await bothWays(CART, PADDER);
     expect(call(b, "src/use.ts:checkout", "total")).toMatchObject({ dst: "src/cart.ts:Cart.total", resolution: "exact", call_state: "resolved", way: "language-tool" });
     expect(call(a, "src/use.ts:checkout", "total").dst).not.toBe("src/cart.ts:Cart.total");
@@ -139,13 +139,13 @@ describe("way B, the TypeScript compiler", () => {
     db.close();
   });
 
-  test("a call of a parameter is not known: the declaration is no node", async () => {
+  test("a call of a parameter is unresolved: the declaration is no node", async () => {
     const { db, b } = await bothWays(CART, PADDER);
     expect(call(b, "src/use.ts:apply", "f")).toMatchObject({ dst: null, call_state: "unresolved", way: "language-tool" });
     db.close();
   });
 
-  test("a call the compiler cannot answer is not known, never a guess", async () => {
+  test("a call the compiler cannot answer is unresolved, never a guess", async () => {
     const { db, b } = await bothWays({
       "src/loose.js": ["export function run(thing) {", "  return thing.spin();", "}", "export function spin() {", "  return 1;", "}", ""].join("\n"),
     });
@@ -164,7 +164,7 @@ describe("way B, the TypeScript compiler", () => {
     db.close();
   });
 
-  // A call is identified by its position in the file (CODE_GRAPH.md, "Two ways to make links"),
+  // A call is identified by its position in the file (CODE_GRAPH.md, "Name-based and type-based resolution"),
   // so two calls of one name on one line each get the compiler's own answer.
   const APPLIANCES = {
     "src/appliances.ts": [
@@ -220,9 +220,9 @@ describe("way B, the TypeScript compiler", () => {
   };
   const byDst = (x: { dst: string | null }, y: { dst: string | null }) => String(x.dst).localeCompare(String(y.dst));
 
-  // "Kinds of symbol": a name a `const` of a loop or a block, or a catch, binds at the top of a file is a local,
+  // "Node labels": a name a `const` of a loop or a block, or a catch, binds at the top of a file is a local,
   // which is no node, though a function of that name is written on its lines.
-  test("a call of a name a loop, a block or a catch binds at the top of a file is not known: the declaration is a local", async () => {
+  test("a call of a name a loop, a block or a catch binds at the top of a file is unresolved: the declaration is a local", async () => {
     const { db, b } = await bothWays({
       "src/top.ts": [
         "for (const run of [function run() { return 1; }]) run();",
@@ -294,7 +294,7 @@ describe("way B, the TypeScript compiler", () => {
     db.close();
   });
 
-  test("each link records its way; references that are no call keep the built-in rules' links", async () => {
+  test("each link records its way; references that are no call keep name-based resolution' links", async () => {
     const { db, a, b } = await bothWays(CART, PADDER);
     expect(new Set(a.map((r) => r.way))).toEqual(new Set(["built-in"]));
     for (const r of b) expect(r.way).toBe(r.call_state === null ? "built-in" : "language-tool");
@@ -302,7 +302,7 @@ describe("way B, the TypeScript compiler", () => {
     db.close();
   });
 
-  test("a language with no tool is built by the built-in rules, and the layer says so", async () => {
+  test("a language with no tool is built by name-based resolution, and the layer says so", async () => {
     const { db, a, b, stats } = await bothWays({ ...CART, "tools/run.sh": "go() {\n  wc -l\n}\nstart() {\n  go\n}\n" });
     const sh = (rows: EdgeRow[]) => rows.filter((r) => r.src.startsWith("tools/"));
     expect(sh(b)).toEqual(sh(a));
@@ -345,7 +345,7 @@ describe("the setting", () => {
 describe("the compiler tmb uses", () => {
   // tmb uses its own copy of the TypeScript compiler, at its pin, in its tools folder (CODE_GRAPH.md,
   // "Where a language's tool comes from"), never the repo's own. The repo's installed
-  // packages are still read from its working tree; without them a package call is not known, never
+  // packages are still read from its working tree; without them a package call is unresolved, never
   // guessed to be outside. Each repo here is indexed the way the program indexes it, with no
   // compiler passed in.
   async function indexed(setting: "built-in" | "language-tool" | null) {
@@ -359,7 +359,7 @@ describe("the compiler tmb uses", () => {
     return view;
   }
 
-  // A repo with a call way A cannot link: a method on a value a function returns.
+  // A repo with a call name-based resolution cannot link: a method on a value a function returns.
   const SHOP = {
     "lib/basket.ts": ["export class Basket {", "  weigh(): number {", "    return 2;", "  }", "}", "export function fill(): Basket {", "  return new Basket();", "}", ""].join("\n"),
     "lib/till.ts": [
@@ -382,7 +382,7 @@ describe("the compiler tmb uses", () => {
     ].join("\n"),
   };
 
-  test("with no installed packages and no compiler in the repo, tmb's copy of the compiler makes the links", async () => {
+  test("with no installed packages and no compiler in the repo, tmb's copy of the compiler makes the edges", async () => {
     commit(SHOP);
     const view = await indexed("language-tool");
     expect(view.freshness.resolution).toEqual({ strategy: "language-tool", note: null });
@@ -394,14 +394,14 @@ describe("the compiler tmb uses", () => {
     view.db.close();
   });
 
-  test("the built-in rules cannot link that call", async () => {
+  test("name-based resolution cannot link that call", async () => {
     commit(SHOP);
     const view = await indexed("built-in");
     expect(call(edges(view.db, view.layer), "lib/till.ts:ring", "weigh").dst).not.toBe("lib/basket.ts:Basket.weigh");
     view.db.close();
   });
 
-  test("without the repo's installed packages, a package call is not known, never guessed to be outside", async () => {
+  test("without the repo's installed packages, a package call is unresolved, never guessed to be outside", async () => {
     commit(SHOP);
     const view = await indexed("language-tool");
     const rows = edges(view.db, view.layer);
@@ -460,9 +460,9 @@ describe("the compiler tmb uses", () => {
   });
 });
 
-// The language's tool is the default (CODE_GRAPH.md, "Two ways to make links"; CONFIG.md,
+// The language's tool is the default (CODE_GRAPH.md, "Name-based and type-based resolution"; CONFIG.md,
 // graph_links): with nothing set, a language that has a tool has its calls linked by it, and a
-// language with none is built by the built-in rules, which the layer's note says. A workspace or a
+// language with none is built by name-based resolution, which the layer's note says. A workspace or a
 // repo that sets built-in keeps it, and the repo's own setting wins. A layer built by the built-in
 // rules before this default is rebuilt by the tool, as any change of way is.
 describe("the default way", () => {
@@ -501,7 +501,7 @@ describe("the default way", () => {
     view.db.close();
   });
 
-  test("a workspace that sets built-in is built by the built-in rules", async () => {
+  test("a workspace that sets built-in is built by name-based resolution", async () => {
     commit(CART, PADDER);
     const s = opened(project);
     writeSetting(s, HUMAN, "base_branch", "main");
@@ -512,7 +512,7 @@ describe("the default way", () => {
     view.db.close();
   });
 
-  test("a repo that sets built-in is built by the built-in rules, while the workspace names none", async () => {
+  test("a repo that sets built-in is built by name-based resolution, while the workspace names none", async () => {
     // A workspace of one repo, web, whose own policy sets built-in.
     const web = path.join(project, "web");
     mkdirSync(web, { recursive: true });
@@ -531,7 +531,7 @@ describe("the default way", () => {
     view.db.close();
   });
 
-  test("in one repo, TypeScript is linked by its tool and bash, which has none, by the built-in rules; the note says so", async () => {
+  test("in one repo, TypeScript is linked by its tool and bash, which has none, by name-based resolution; the note says so", async () => {
     commit({
       ...CART,
       "scripts/deploy.sh": ["#!/bin/bash", "greet() {", "  echo hi", "}", "deploy() {", "  greet", "}", 'deploy "$@"', ""].join("\n"),
@@ -550,9 +550,9 @@ describe("the default way", () => {
     view.db.close();
   });
 
-  test("a graph built by the built-in rules before this default is rebuilt by the language's tool", async () => {
+  test("a graph built by name-based resolution before this default is rebuilt by the language's tool", async () => {
     const sha = commit(CART, PADDER);
-    // The layer as an older tmb left it: built by the built-in rules, the default then, at this very commit.
+    // The layer as an older tmb left it: built by name-based resolution, the default then, at this very commit.
     const db = openGraphDb(project, null);
     await buildLayer(db, project, sha, BASE_LAYER, { force: true, strategy: "built-in" });
     db.close();
@@ -564,7 +564,7 @@ describe("the default way", () => {
     view.db.close();
   });
 
-  test("a graph that predates the way of each layer records it as built by the built-in rules, and is rebuilt", () => {
+  test("a graph that predates the way of each layer records it as built by name-based resolution, and is rebuilt", () => {
     const file = graphDbPath(project, null);
     mkdirSync(path.dirname(file), { recursive: true });
     const old = new Database(file, { create: true });

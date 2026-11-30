@@ -118,7 +118,7 @@ export { feedbackExplanation } from "./feedback/first-run.ts";
 export { channelFor, draftReport, draftText, GH_FEEDBACK_GITHUB, keepLastError, recentLastError, routeLine, sendDraft, setFeedback, statusOf } from "./feedback/index.ts";
 export { runGit } from "./platform/git.ts";
 export { githubRepoOf, parseRemoteUrl } from "./platform/github.ts";
-export { type Area, areasOf, baseCommit, baseLanguages, BASE_LAYER, type CalleeRow, type CallCounts, type CallState, type Concept, countsOf, DEFAULT_RESOLUTION_STRATEGY, EXTRACTOR_VERSION, FUNCTION_KINDS, graphDbPath, type Hit, type InstallOptions, installsOff, installTool, languageNamed, listAreas, machinePlaces, type MapResult, MINIFIED, missingTools, notReadLines, type NotReadNote, notReadSummary, openGraphDb, type RefRow, type ScopeResult, symbolCard, SYMBOL_KINDS, type SymbolCard, toolLine, type ToolRow, toolRows } from "./graph/index.ts";
+export { type Area, areasOf, baseCommit, baseLanguages, BASE_LAYER, type CalleeRow, type CallCounts, type CallState, type Concept, countsOf, DEFAULT_RESOLUTION_STRATEGY, EXTRACTOR_VERSION, FUNCTION_KINDS, graphDbPath, type Hit, type InstallOptions, installsOff, installTool, languageNamed, listAreas, machinePlaces, type MapResult, MINIFIED, missingTools, notReadLines, type NotReadNote, notReadSummary, openGraphDb, type RefRow, type ScopeResult, symbolCard, NODE_LABELS, type SymbolCard, toolLine, type ToolRow, toolRows } from "./graph/index.ts";
 export { indexProject, openView } from "./workspace/index.ts";
 export { endReadyLine, type OperationContext, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter } from "./tools/handlers/common.ts";
 export { HandlerError } from "./tools/errors.ts";

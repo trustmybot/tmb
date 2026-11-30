@@ -1,14 +1,14 @@
-// Way A links a bare-name call to a file-level data node (CODE_GRAPH.md, "Kinds of symbol",
-// "Links on proof"; trustmybot/tmb#332). The name is looked up as the language looks it up: the
+// Name-based resolution links a bare-name call to a global variable node (CODE_GRAPH.md, "Node labels",
+// "Edges on proof"; trustmybot/tmb#332). The name is looked up as the language looks it up: the
 // function's own names and parameters, the scopes around it, then the file's names and imports.
 // When that lookup ends at a name a statement of the file declares, the declaration is the proof,
 // and no type is needed: the call links to that node, in its own file, through an import, an
 // import under a new name and a re-export, and for each name a destructuring binds. A closer
 // scope that binds the name (a parameter, a local, a loop's name at file level) decides first, so
-// the call is not linked; a member call `x.f()` on a receiver way A does not prove is not linked.
+// the call is not linked; a member call `x.f()` on a receiver name-based resolution does not prove is not linked.
 //
 // The fixtures use names of their own; each expectation is read off the page, not off the graph's
-// output. Way B, the compiler, is the second judge of every TypeScript link expected here.
+// output. Type-based resolution, the compiler, is the second judge of every TypeScript link expected here.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -135,7 +135,7 @@ describe("TypeScript and JavaScript", () => {
     ["lib/mill.ts:run", "heddle", "lib/loom.ts:heddle"],
   ] as const;
 
-  test("a call whose name the file's own scope proves links to the file-level data node, destructured names included", async () => {
+  test("a call whose name the file's own scope proves resolves to the global variable node, destructured names included", async () => {
     const db = await bothWays();
     const a = callsOf(db, "a");
     for (const [src, name, dst] of LINKED.filter(([src]) => src.startsWith("lib/loom.ts"))) {
@@ -159,7 +159,7 @@ describe("TypeScript and JavaScript", () => {
     db.close();
   });
 
-  test("way A's links are the compiler's: way B links each of the same calls to the same node", async () => {
+  test("name-based resolution's links are the compiler's: type-based resolution links each of the same calls to the same node", async () => {
     const db = await bothWays();
     const b = callsOf(db, "b");
     for (const [src, name, dst] of LINKED) expect({ name, ...call(b, src, name) }).toMatchObject({ name, dst, call_state: "resolved" });
@@ -181,7 +181,7 @@ describe("TypeScript and JavaScript", () => {
     db.close();
   });
 
-  test("a variable in a namespace is a member of that namespace, no file-level data: no node, and its call is not linked", async () => {
+  test("a variable in a namespace is a member of that namespace, no global variable: no node, and its call is not linked", async () => {
     const db = await bothWays();
     expect(names(db, "a", "lib/crate.ts")).not.toContain("lid");
     const a = callsOf(db, "a");
@@ -190,7 +190,7 @@ describe("TypeScript and JavaScript", () => {
     db.close();
   });
 
-  test("a member call on a receiver way A does not prove is not linked to the data node of that name", async () => {
+  test("a member call on a receiver name-based resolution does not prove is not linked to the data node of that name", async () => {
     const db = await bothWays();
     expect(call(callsOf(db, "a"), "lib/loom.ts:loose", "shuttle")).toMatchObject({ dst: null, call_state: "unresolved" });
     db.close();

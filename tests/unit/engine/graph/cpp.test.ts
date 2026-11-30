@@ -1,6 +1,6 @@
 // C++ in the code graph (trustmybot/tmb#355), read by its tree-sitter grammar: the nodes the page's
-// "Kinds of symbol" gives C++, the place and owner of each call ("The three states of a call", "Two
-// ways to make links"), and the links way A's built-in rules prove ("Links on proof"). Each
+// "Node labels" gives C++, the place and owner of each call ("The three states of a call", "Two
+// ways to make links"), and the links name-based resolution's built-in rules prove ("Edges on proof"). Each
 // expectation is read off the page and the C++ standard (ISO/IEC 14882:2020, by its stable names),
 // call by call, not off the graph's output. The fixtures are small programs of their own.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -184,7 +184,7 @@ describe("nodes", () => {
       const rows = symbols(db, "a").filter((r) => r.path === file && r.unnamed === 0);
       const got = rows.map(({ kind, qualified_name, start_line, end_line, parent }) => ({ kind, qualified_name, start_line, end_line, parent }));
       const want = [
-        // A namespace is a type-like container (CODE_GRAPH.md, "Kinds of symbol").
+        // A namespace is a type-like container (CODE_GRAPH.md, "Node labels").
         { kind: "type", qualified_name: "kitchen", start_line: 7, end_line: 61, parent: file },
         // A class head has one class name ([class.pre]): a macro written before it, as an export
         // macro, leaves the class its own name.
@@ -211,9 +211,9 @@ describe("nodes", () => {
         { kind: "function", qualified_name: "kitchen.Simmer", start_line: 55, end_line: 55, parent: "kitchen" },
         // An unnamed namespace adds no name ([namespace.unnamed]).
         { kind: "function", qualified_name: "kitchen.Secret", start_line: 58, end_line: 58, parent: "kitchen" },
-        // A member of a class the file does not define is held by the file (CODE_GRAPH.md, "Kinds of symbol", edge case 3).
+        // A member of a class the file does not define is held by the file (CODE_GRAPH.md, "Node labels", edge case 3).
         { kind: "method", qualified_name: "Pot.Fill", start_line: 63, end_line: 63, parent: file },
-        // A variable of the global namespace is file-level data.
+        // A variable of the global namespace is a global variable.
         { kind: "global_variable", qualified_name: "counter", start_line: 65, end_line: 65, parent: file },
         // A nested namespace definition names each namespace it opens ([namespace.def]).
         { kind: "type", qualified_name: "kitchen.tools", start_line: 67, end_line: 70, parent: file },
@@ -291,7 +291,7 @@ describe("calls", () => {
   });
 });
 
-describe("way A", () => {
+describe("name-based resolution", () => {
   test("in a member function, a name the class declares as one member function links to that member's node ([class.member.lookup])", async () => {
     const db = await built();
     try {
@@ -347,7 +347,7 @@ describe("way A", () => {
     }
   });
 
-  test("what the rules cannot prove is not known, never guessed", async () => {
+  test("what the rules cannot prove is unresolved, never guessed", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
@@ -533,7 +533,7 @@ describe("a lambda bound to a file-level name", () => {
 });
 
 // The function is the whole declaration, so it starts at the declaration's first word, not at the
-// lambda's `[` (CODE_GRAPH.md, "Kinds of symbol: cases", trustmybot/tmb#321).
+// lambda's `[` (CODE_GRAPH.md, "Node labels: cases", trustmybot/tmb#321).
 const SPOON = lines(
   "int Stir(int n) { return n; }", //                          1
   "static auto Whisk =", //                                    2
@@ -562,7 +562,7 @@ describe("a lambda bound to a file-level name on another line", () => {
 
 // A conditional directive is processed before the code is parsed ([cpp.pre], [cpp.cond]): the
 // compiler reads one group of each conditional, and the directive may stand between any two tokens,
-// here inside a constructor's member initializer list. Way A reads the constructor with the
+// here inside a constructor's member initializer list. Name-based resolution reads the constructor with the
 // conditional's first group, and the members after it are read as they are.
 const LADDER = lines(
   "namespace orchard {", //                             1

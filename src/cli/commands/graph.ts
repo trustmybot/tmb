@@ -1,5 +1,5 @@
 // `tmb graph`: find code by symbol, file or topic in the code graph.
-import { type Area, type CalleeRow, type CallCounts, type Concept, DEFAULT_RESOLUTION_STRATEGY, type GraphAnswer, type Hit, type MapResult, notReadLines, type NotReadNote, type RefRow, repoOf, type ScopeResult, type Store, SYMBOL_KINDS, type SymbolCard, workspaceRepos } from "../../engine/index.ts";
+import { type Area, type CalleeRow, type CallCounts, type Concept, DEFAULT_RESOLUTION_STRATEGY, type GraphAnswer, type Hit, type MapResult, notReadLines, type NotReadNote, type RefRow, repoOf, type ScopeResult, type Store, NODE_LABELS, type SymbolCard, workspaceRepos } from "../../engine/index.ts";
 import { only, parseWithJson, words } from "../arguments.ts";
 import { listed, UsageError } from "../command.ts";
 import { JSON_NOTE, RecordCommand, type RecordRequest } from "./record.ts";
@@ -175,7 +175,7 @@ function calleeWhere(c: CalleeRow): string {
 export function formatCard(card: SymbolCard): string {
   const s = card.symbol;
   const lines = [`${s.kind} ${s.qualifiedName}  ${s.path}:${s.startLine ?? "?"}-${s.endLine ?? "?"}`];
-  if (s.signature && s.kind !== SYMBOL_KINDS.file) lines.push(`  ${s.signature}`);
+  if (s.signature && s.kind !== NODE_LABELS.file) lines.push(`  ${s.signature}`);
   if (card.areas.length > 0) lines.push(`  areas: ${card.areas.join(", ")}`);
   lines.push(...refLines("called by", card.callers, card.more.callers), ...refLines("imported by", card.importers, card.more.importers));
   const calls = card.callees.filter((c) => c.edge !== "imports");

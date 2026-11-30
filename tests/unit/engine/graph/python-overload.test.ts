@@ -1,4 +1,4 @@
-// Overload stubs are one function (CODE_GRAPH.md, "Two ways to make links"; trustmybot/tmb#368):
+// Overload stubs are one function (CODE_GRAPH.md, "Name-based and type-based resolution"; trustmybot/tmb#368):
 // a Python function's `@overload` stubs are no nodes, and the one definition that runs is the node,
 // in either way. A stub is a definition decorated with `typing.overload` or
 // `typing_extensions.overload`, as Python's own lookup finds it: imported under any name, or used
@@ -18,7 +18,7 @@ import { git } from "../../../lib/git.ts";
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-// Way B loads pyright from tmb's tools folder; the setup installs tmb's pinned copy.
+// Type-based resolution loads pyright from tmb's tools folder; the setup installs tmb's pinned copy.
 beforeAll(installPinnedTools);
 
 let project: string;
@@ -112,8 +112,8 @@ const EASEL = lines("from paint.stencil import tint", "", "", "def sketch():", "
 const FILES = { "paint/__init__.py": "", "paint/stencil.py": STENCIL, "paint/easel.py": EASEL };
 
 const WAYS: [string, ResolutionStrategy, string][] = [
-  ["way A, the built-in rules", "built-in", "a"],
-  ["way B, pyright", "language-tool", "b"],
+  ["name-based resolution, name-based resolution", "built-in", "a"],
+  ["type-based resolution, pyright", "language-tool", "b"],
 ];
 
 for (const [title, way, layer] of WAYS) {
@@ -189,7 +189,7 @@ for (const [title, way, layer] of WAYS) {
       // On the object itself, in its class and in a class that inherits it: both ways prove it.
       expect(callsOf(db, layer, "loom/thread.py:Spool.twist")).toEqual([{ name: "wind", line: 12, dst: "loom/thread.py:Spool.wind", dst_start: 6, state: "resolved" }]);
       expect(callsOf(db, layer, "loom/thread.py:Bobbin.turn")).toEqual([{ name: "wind", line: 17, dst: "loom/thread.py:Spool.wind", dst_start: 6, state: "resolved" }]);
-      // On a parameter whose type is written: the language's tool proves it; the built-in rules do not.
+      // On a parameter whose type is written: the language's tool proves it; name-based resolution do not.
       expect(callsOf(db, layer, "loom/frame.py:weave")).toEqual([
         way === "language-tool"
           ? { name: "wind", line: 5, dst: "loom/thread.py:Spool.wind", dst_start: 6, state: "resolved" }

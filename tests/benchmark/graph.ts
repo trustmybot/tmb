@@ -9,7 +9,7 @@ import { type BuildOptions, buildLayer, commitAttributes, FUNCTION_KINDS, MAX_PA
 import { BASE_LAYER, openGraphDb } from "../../src/engine/graph/db.ts";
 import { inSymbolScope, languageOf, type SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { listTree, readBlobs } from "../../src/engine/graph/git-source.ts";
-import { SYMBOL_KINDS } from "../../src/engine/graph/languages/contract.ts";
+import { NODE_LABELS } from "../../src/engine/graph/languages/contract.ts";
 import { languageNamed } from "../../src/engine/graph/languages/registry.ts";
 
 /** Builds the graph of the repo at `sha` in a scratch folder, the way `options` asks, runs `use` on it, and throws the folder away. */
@@ -69,7 +69,7 @@ export function graphFunctionLines(db: Database, files: Iterable<string>): Map<s
 
 /** The files the graph has a file node for, at the base layer. */
 export function graphFileNodes(db: Database): Set<string> {
-  const rows = db.query("SELECT DISTINCT path FROM symbols WHERE layer = ? AND kind = ?").all(BASE_LAYER, SYMBOL_KINDS.file) as { path: string }[];
+  const rows = db.query("SELECT DISTINCT path FROM symbols WHERE layer = ? AND kind = ?").all(BASE_LAYER, NODE_LABELS.file) as { path: string }[];
   return new Set(rows.map((r) => r.path));
 }
 
@@ -77,7 +77,7 @@ export function graphFileNodes(db: Database): Set<string> {
 export function graphTypeLines(db: Database, files: Iterable<string>): Map<string, string[]> {
   const wanted = new Set(files);
   const out = new Map<string, string[]>();
-  const rows = db.query("SELECT path, start_line AS start, end_line AS end FROM symbols WHERE layer = ? AND kind = ?").all(BASE_LAYER, SYMBOL_KINDS.type) as { path: string; start: number; end: number }[];
+  const rows = db.query("SELECT path, start_line AS start, end_line AS end FROM symbols WHERE layer = ? AND kind = ?").all(BASE_LAYER, NODE_LABELS.type) as { path: string; start: number; end: number }[];
   for (const r of rows) if (wanted.has(r.path)) out.set(r.path, [...(out.get(r.path) ?? []), `${r.start}-${r.end}`]);
   return out;
 }

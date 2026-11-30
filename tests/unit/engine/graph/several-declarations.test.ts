@@ -9,7 +9,7 @@
 //   when none runs, as a method of an interface declared twice, to each declaration (trustmybot/tmb#373).
 // Several declarations that merely share a name, such as a function declared twice in one scope,
 // stay unlinked: only one of them runs, and which is not proven here.
-// The built-in rules (way A) have no type for a value of a union, so they leave those calls unlinked,
+// Name-based resolution (name-based resolution) have no type for a value of a union, so they leave those calls unlinked,
 // and they take an interface declared twice for two types of one name, so its method too.
 // Each expectation is read off the rule, not off the graph's output.
 import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -26,7 +26,7 @@ import { commitFiles, RECORD_IGNORE } from "../../../lib/project.ts";
 
 setDefaultTimeout(30_000);
 
-// Way B loads the TypeScript compiler from tmb's tools folder; the setup installs tmb's pinned copy.
+// Type-based resolution loads the TypeScript compiler from tmb's tools folder; the setup installs tmb's pinned copy.
 beforeAll(installPinnedTools);
 
 let project: string;
@@ -171,7 +171,7 @@ async function build(way: "built-in" | "language-tool") {
   return { db, sha, all: rows(db, "g") };
 }
 
-describe("way B: a call that can go to more than one declaration", () => {
+describe("type-based resolution: a call that can go to more than one declaration", () => {
   test("a call on a value of a union of two classes of the repo links to each class's method", async () => {
     const { db, all } = await build("language-tool");
     expect(callOf(all, "src/use.ts:areaOf", "area")).toEqual({ state: "resolved", links: ["src/shapes.ts:Circle.area", "src/shapes.ts:Square.area"] });
@@ -213,7 +213,7 @@ describe("way B: a call that can go to more than one declaration", () => {
     db.close();
   });
 
-  test("a function declared twice in one scope merely shares its name: the call is not known", async () => {
+  test("a function declared twice in one scope merely shares its name: the call is unresolved", async () => {
     const { db, all } = await build("language-tool");
     expect(callOf(all, "src/legacy.js:choose", "pick")).toEqual({ state: "unresolved", links: [] });
     db.close();
@@ -231,14 +231,14 @@ describe("way B: a call that can go to more than one declaration", () => {
   });
 });
 
-describe("way A: the built-in rules have no type for a value of a union", () => {
+describe("name-based resolution: name-based resolution have no type for a value of a union", () => {
   test("the calls on a union are not linked, and the twice-declared function is not linked", async () => {
     const { db, all } = await build("built-in");
     expect(callOf(all, "src/use.ts:areaOf", "area").links).toEqual([]);
     expect(callOf(all, "src/use.ts:grow", "scale").links).toEqual([]);
     expect(callOf(all, "src/use.ts:sum", "total").links).toEqual([]);
     expect(callOf(all, "src/legacy.js:choose", "pick")).toEqual({ state: "unresolved", links: [] });
-    // An interface declared twice is two types of one name to the built-in rules, which prove no one of them.
+    // An interface declared twice is two types of one name to name-based resolution, which prove no one of them.
     expect(callOf(all, "src/store.ts:fetchOne", "get")).toEqual({ state: "unresolved", links: [] });
     db.close();
   });

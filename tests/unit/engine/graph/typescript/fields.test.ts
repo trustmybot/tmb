@@ -173,7 +173,7 @@ describe("every class field is a node", () => {
 });
 
 describe("a field is never a name of its file's top level", () => {
-  // The state of the one `parseInt` call `run` makes, built with the built-in rules.
+  // The state of the one `parseInt` call `run` makes, built with name-based resolution.
   async function parseIntState(holder: string): Promise<string | null> {
     const project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-fields-")));
     try {

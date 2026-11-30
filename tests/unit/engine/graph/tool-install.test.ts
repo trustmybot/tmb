@@ -4,7 +4,7 @@
 //   checks it against a checksum tmb carries, and puts it in tmb's tools folder; a failed check
 //   installs nothing;
 // - `tmb init` names the tools the repo's languages miss and installs them on a yes;
-// - a read of the graph downloads nothing: it uses the built-in rules and names the command;
+// - a read of the graph downloads nothing: it uses name-based resolution and names the command;
 // - a setting turns installs off;
 // - tmb installs a tool, never a language: the `go` command and a JDK are never offered.
 // No test downloads anything: every release here is a small archive a local server serves, or a
@@ -248,7 +248,7 @@ describe("the note of a missing tool", () => {
 });
 
 describe("a read never downloads", () => {
-  test("building the graph of a Rust repo with no rust-analyzer uses the built-in rules, names the command, and fetches nothing", async () => {
+  test("building the graph of a Rust repo with no rust-analyzer uses name-based resolution, names the command, and fetches nothing", async () => {
     const project = path.join(scratch, "project");
     mkdirSync(path.join(project, "src"), { recursive: true });
     writeFileSync(path.join(project, "Cargo.toml"), '[package]\nname = "orchard"\nversion = "0.1.0"\nedition = "2021"\n');

@@ -1,4 +1,4 @@
-// Way B follows the project's own configs (trustmybot/tmb#324; CODE_GRAPH.md, "Two ways to make
+// Type-based resolution follows the project's own configs (trustmybot/tmb#324; CODE_GRAPH.md, "Two ways to make
 // links"): a file is resolved under the config that owns it, references included, and a file under
 // no config uses the compiler's defaults. Which config owns a file is the TypeScript compiler's
 // own answer, as its language service finds a file's project:
@@ -25,7 +25,7 @@ import { commitFiles, RECORD_IGNORE } from "../../../lib/project.ts";
 
 setDefaultTimeout(30_000);
 
-// Way B loads the TypeScript compiler from tmb's tools folder; the setup installs tmb's pinned copy.
+// Type-based resolution loads the TypeScript compiler from tmb's tools folder; the setup installs tmb's pinned copy.
 beforeAll(installPinnedTools);
 
 let project: string;
@@ -46,7 +46,7 @@ afterEach(() => {
 
 type CallRow = { dst: string | null; call_state: string | null; way: string | null };
 
-/** The one call of `name` that `src` makes, in the layer way B builds. */
+/** The one call of `name` that `src` makes, in the layer type-based resolution builds. */
 async function wayB(files: Record<string, string>): Promise<{ db: Database; call: (src: string, name: string) => CallRow }> {
   const sha = commit(files);
   const db = openGraphDb(project, null);
@@ -136,7 +136,7 @@ describe("references included", () => {
 
 describe("a file under no config uses the compiler's defaults", () => {
   // The root's config takes in `src` only. A script beside it is under no config: the root's alias
-  // is not its, so its import names nothing and its call is not known.
+  // is not its, so its import names nothing and its call is unresolved.
   const SCRIPTED = {
     "tsconfig.json": json({ compilerOptions: { baseUrl: ".", paths: { "@core/*": ["./src/*"] } }, include: ["src"] }),
     "src/engine.ts": lines("export function start(): number {", "  return 1;", "}"),
@@ -162,7 +162,7 @@ describe("a same-repo package whose entry is build output (trustmybot/tmb#236)",
   // The repo's own package names its entry in `dist`, which git does not hold; its config states
   // where its sources are (`rootDir`) and where output goes (`outDir`). A folder of the repo with a
   // package and config of its own imports it by the package's name. The tool decides: with nothing
-  // installed the compiler finds no file for the name, so the call is not known.
+  // installed the compiler finds no file for the name, so the call is unresolved.
   const PANTRY = {
     "package.json": json({ name: "pantry-kit", type: "module", main: "dist/index.js", types: "dist/index.d.ts", exports: { ".": { types: "./dist/index.d.ts", import: "./dist/index.js" } } }),
     "tsconfig.json": json({ compilerOptions: { composite: true, rootDir: "src", outDir: "dist", module: "esnext", moduleResolution: "bundler", declaration: true }, include: ["src"] }),

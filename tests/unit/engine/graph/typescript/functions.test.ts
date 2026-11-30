@@ -159,7 +159,7 @@ export const createFactory = <E,>(init?: E): Factory<E> => new Factory<E>(init)
 `;
 
 // Decorated classes and members (trustmybot/tmb#317). A symbol's lines start at its first
-// decorator and end at its last line ("Kinds of symbol" in CODE_GRAPH.md), as the compiler's do.
+// decorator and end at its last line ("Node labels" in CODE_GRAPH.md), as the compiler's do.
 const DECORATED = `function cache(): any { return () => {}; }
 function inject(): any { return () => {}; }
 @cache()

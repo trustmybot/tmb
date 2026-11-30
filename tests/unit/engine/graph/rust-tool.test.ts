@@ -1,8 +1,8 @@
-// Way B for Rust (trustmybot/tmb#354): rust-analyzer, the user's own, makes the links of the graph's
-// calls ("Two ways to make links"). Each expectation is read off the page and the Rust Reference
+// Type-based resolution for Rust (trustmybot/tmb#354): rust-analyzer, the user's own, makes the edges of the graph's
+// calls ("Name-based and type-based resolution"). Each expectation is read off the page and the Rust Reference
 // (https://doc.rust-lang.org/reference/), call by call: the definition a call names by Rust's rules,
-// not what the graph happens to return. Way B runs no code of the repo and downloads nothing; a call
-// it cannot prove, it leaves not known. The fixture is a small crate of its own.
+// not what the graph happens to return. Type-based resolution runs no code of the repo and downloads nothing; a call
+// it cannot prove, it leaves unresolved. The fixture is a small crate of its own.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
@@ -259,7 +259,7 @@ async function built(links: "language-tool" | "built-in" = "language-tool"): Pro
 
 const GATHER = "src/orchard.rs:gather";
 
-describe.skipIf(!HAS_RUST_ANALYZER)("way B for Rust", () => {
+describe.skipIf(!HAS_RUST_ANALYZER)("type-based resolution for Rust", () => {
   test("a call links to the definition rust-analyzer names: in another file, in another crate of the package, a method through a value, through a trait object, and a function of a module by its path", async () => {
     const { db } = await built();
     try {
@@ -295,13 +295,13 @@ describe.skipIf(!HAS_RUST_ANALYZER)("way B for Rust", () => {
     }
   });
 
-  test("a local, a call rust-analyzer reports an error in, a file `cfg` leaves out, and a crate not on disk are not known", async () => {
+  test("a local, a call rust-analyzer reports an error in, a file `cfg` leaves out, and a crate not on disk are unresolved", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
       expect(call(rows, GATHER, "pluck")).toMatchObject({ dst: null, call_state: "unresolved" });
       // rust-analyzer answers `Self(0)` with the implementation, which declares no node; it names no
-      // type for it, so the call is not known ("The tool's answer stands").
+      // type for it, so the call is unresolved ("The tool's answer stands").
       expect(call(rows, "src/orchard.rs:Kilos.zero", "Self")).toMatchObject({ dst: null, call_state: "unresolved" });
       // `slat` takes one argument: rust-analyzer reports an error in this call, so its answer is no answer.
       expect(call(rows, "src/crates.rs:split", "slat")).toMatchObject({ dst: null, call_state: "unresolved" });
@@ -314,7 +314,7 @@ describe.skipIf(!HAS_RUST_ANALYZER)("way B for Rust", () => {
     }
   });
 
-  test("way B runs no code of the repo and downloads nothing", async () => {
+  test("type-based resolution runs no code of the repo and downloads nothing", async () => {
     const { db, note } = await built();
     db.close();
     expect(note).toBeNull();
@@ -324,7 +324,7 @@ describe.skipIf(!HAS_RUST_ANALYZER)("way B for Rust", () => {
     expect(fetched).toEqual([]);
   });
 
-  test("the same files read by the built-in rules leave a call through a path not known, and link one in a file `cfg` leaves out", async () => {
+  test("the same files read by name-based resolution leave a call through a path unresolved, and link one in a file `cfg` leaves out", async () => {
     const { db } = await built("built-in");
     try {
       const rows = calls(db, "b");
@@ -346,12 +346,12 @@ const onLine = (rows: CallRow[], line: number): string[] =>
   rows.filter((r) => r.src.startsWith(`${SIEVE_FILE}:`) && r.line === line).map((r) => `${r.dst_name} ${r.call_state}`);
 
 // CODE_GRAPH.md, "Inside a macro, the tool says what is a call": the parser cannot see into a
-// macro's input; way B asks the tool about each name there, and a name the tool does not answer as
+// macro's input; type-based resolution asks the tool about each name there, and a name the tool does not answer as
 // a call is dropped. A name written as a call there (the name, then a parenthesized group: The Rust
 // Reference, "Call expressions" and "Method-call expressions") is a call when rust-analyzer says the
 // name is a function or a method. A tuple struct or a variant is written the same way in a pattern
 // (`matches!(x, Some(_))`), so the tool's answer does not make it a call.
-describe.skipIf(!HAS_RUST_ANALYZER)("way B for Rust: a call in a macro's input", () => {
+describe.skipIf(!HAS_RUST_ANALYZER)("type-based resolution for Rust: a call in a macro's input", () => {
   test("a function or a method written as a call in a macro's input is a call, linked or outside as the tool answers, in the function the macro is written in", async () => {
     const { db } = await built();
     try {
@@ -393,7 +393,7 @@ describe.skipIf(!HAS_RUST_ANALYZER)("way B for Rust: a call in a macro's input",
     }
   });
 
-  test("a call in a macro's input that rust-analyzer reports an error in is not known", async () => {
+  test("a call in a macro's input that rust-analyzer reports an error in is unresolved", async () => {
     const { db } = await built();
     try {
       expect(call(calls(db, "b"), SIFT, "weigh", 32)).toMatchObject({ dst: null, call_state: "unresolved" });
@@ -402,9 +402,9 @@ describe.skipIf(!HAS_RUST_ANALYZER)("way B for Rust: a call in a macro's input",
     }
   });
 
-  // CODE_GRAPH.md, Benchmark: calls accounted for, "linked plus outside plus not known equals the
+  // CODE_GRAPH.md, Benchmark: calls accounted for, "linked plus outside plus unresolved equals the
   // calls the compiler finds", counts the calls in a macro's input the tool answers as calls.
-  test("the benchmark's reference counts the calls in a macro's input the tool answers as calls, in their functions, and way B has each one", async () => {
+  test("the benchmark's reference counts the calls in a macro's input the tool answers as calls, in their functions, and type-based resolution has each one", async () => {
     const { db } = await built();
     try {
       const texts = new Map<string, string>();
@@ -442,9 +442,9 @@ describe.skipIf(!HAS_RUST_ANALYZER)("way B for Rust: a call in a macro's input",
 
 // CODE_GRAPH.md, "Inside a macro, the tool says what is a call", edge cases 1 and 2: the built-in
 // rules have no tool to ask, so each name in a macro's input followed by a group in parentheses is
-// a call that is not known, with no link, in the callable around the macro. A tuple struct or a
+// a call that is unresolved, with no link, in the callable around the macro. A tuple struct or a
 // variant written so is one more such call. `default` is a name; `named!(tare)` writes no call.
-test("the built-in rules keep each name written as a call in a macro's input as a call that is not known, with no link", async () => {
+test("name-based resolution keep each name written as a call in a macro's input as a call that is unresolved, with no link", async () => {
   const { db } = await built("built-in");
   try {
     const rows = calls(db, "b");
@@ -468,7 +468,7 @@ test("the built-in rules keep each name written as a call in a macro's input as 
   }
 });
 
-test("without rust-analyzer on PATH, way B for Rust does not run: the built-in rules make the links, and the layer names what is missing", async () => {
+test("without rust-analyzer on PATH, type-based resolution for Rust does not run: name-based resolution makes the edges, and the layer names what is missing", async () => {
   const empty = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-nopath-")));
   try {
     // A PATH that holds git alone: the graph reads the commit through it.

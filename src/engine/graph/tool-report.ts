@@ -9,7 +9,7 @@ import { type CopyPlaces, findCopy, machinePlaces, type Whose } from "./tool-cop
 /** One language of the repo: its tool and the copy the find order finds, or that it has no tool. */
 export type ToolRow = {
   language: string;
-  /** The language's tool; null when the language has none, and the built-in rules make its links. */
+  /** The language's tool; null when the language has none, and name-based resolution makes its edges. */
   tool: string | null;
   /** Whose copy the find order finds, or that none is found; null with no tool. */
   whose: Whose | "missing" | null;
@@ -54,8 +54,8 @@ const WHOSE_WORDS: Record<Whose, string> = { setting: "the setting's copy", user
 
 /** One row as a line of `tmb tools`. */
 export function toolLine(row: ToolRow): string {
-  if (row.tool === null) return `${row.language}: no language tool; the built-in rules make its links`;
-  if (row.whose === "missing" || row.whose === null) return `${row.language}: ${row.tool} is missing (${row.note}); the built-in rules make its links`;
+  if (row.tool === null) return `${row.language}: no language tool; name-based resolution makes its edges`;
+  if (row.whose === "missing" || row.whose === null) return `${row.language}: ${row.tool} is missing (${row.note}); name-based resolution makes its edges`;
   const line = `${row.language}: ${row.tool}, ${WHOSE_WORDS[row.whose]}, ${row.version}, at ${row.path}${row.note === null ? "" : ` (${row.note})`}`;
   if (row.helper === undefined) return line;
   const { name, built, builtBy, path } = row.helper;

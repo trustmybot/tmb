@@ -1,4 +1,4 @@
-// Way B for Java (trustmybot/tmb#353): the adapter tmb carries, run by the user's own `java` in its
+// Type-based resolution for Java (trustmybot/tmb#353): the adapter tmb carries, run by the user's own `java` in its
 // source-file mode. It asks javac, through the JDK's compiler API (javax.tools and com.sun.source),
 // which declaration each call of the repo names; it does not imitate javac. It uses only the JDK.
 //
@@ -19,7 +19,7 @@
 // How javac is run (javac's documented options):
 // - Annotation processing is off (-proc:none): no code of the repo, or of anyone else, runs.
 // - The class path is the empty folder: no build tool lays out the repo's dependencies, and nothing
-//   is downloaded, so a call into a library is not known.
+//   is downloaded, so a call into a library is unresolved.
 // - The source path is the repo's source roots, each found from a file's package declaration and
 //   its path (JLS 7.4.1): the folder that holds the package's folders.
 // - A module declaration (module-info.java, JLS 7.7) is left out, by tool.ts, which does not write
@@ -27,7 +27,7 @@
 //   module of the JDK (JLS 7.7.5).
 // - The language level is the JDK's own default: no --release is given.
 //
-// A call is not known when javac's answer rests on an error, since javac answers on with what it
+// A call is unresolved when javac's answer rests on an error, since javac answers on with what it
 // has (JLS 15.12, "An answer given on an error is no answer" in CODE_GRAPH.md):
 // - javac reports an error at the call;
 // - an argument's type, or a parameter's type of the method it chooses, is one javac cannot find:
@@ -43,8 +43,8 @@
 // - two files declare the same class (7.6): every call in either file, and every call that names a
 //   member of it.
 // A declaration the language makes and no file writes, such as an enum's values() (8.9.3) or a
-// record's accessor (8.10.3), are not known too. An anonymous class has no name, so its creation
-// links to the class it extends, or the one interface it implements (15.9.5).
+// record's accessor (8.10.3), are unresolved too. An anonymous class has no name, so its creation
+// resolves to the class it extends, or the one interface it implements (15.9.5).
 import com.sun.source.tree.AnnotatedTypeTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
@@ -117,7 +117,7 @@ public final class javac_links {
     }
     JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
     if (compiler == null) {
-      System.err.println("this Java has no compiler: way B needs a JDK");
+      System.err.println("this Java has no compiler: type-based resolution needs a JDK");
       System.exit(2);
     }
     List<String> base = List.of("-proc:none", "-encoding", "UTF-8", "-Xlint:none", "-nowarn", "-classpath", classPath);
@@ -223,7 +223,7 @@ public final class javac_links {
     }
 
     /**
-     * Why every call of the file is not known, or null: an import javac cannot find whose simple
+     * Why every call of the file is unresolved, or null: an import javac cannot find whose simple
      * name javac finds as another top-level type in the file (JLS 6.4.1).
      */
     String taintedBy(CompilationUnitTree cu, List<long[]> fileErrors) {

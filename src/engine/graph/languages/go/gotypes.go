@@ -1,9 +1,9 @@
-// The Go helper tmb carries for way B (trustmybot/tmb#352): Go's own type checker, go/types, answers
+// The Go helper tmb carries for type-based resolution (trustmybot/tmb#352): Go's own type checker, go/types, answers
 // for every call of a repo's Go files. It uses only Go's standard library and the user's own `go`:
 // `go list` names each package's files and imports under the default build configuration, and
 // go/types checks them from source, the dependencies too. It runs no code of the repo and
 // downloads nothing: the caller sets GOPROXY=off, so a module not already on disk is not found,
-// and what depends on it is not known.
+// and what depends on it is unresolved.
 //
 // Usage: gotypes <go> <repo dir>, where <go> is the `go` that lays the packages out: the one that
 // built the helper. It writes JSON on stdout:

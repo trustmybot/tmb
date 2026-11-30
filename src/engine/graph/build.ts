@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { basename, posix } from "node:path";
 import { GITATTRIBUTES, GitAttributes } from "../linguist/index.ts";
 import { HEURISTICS_CONSIDER } from "../linguist/index.ts";
-import { type ExtractedExport, type ExtractedSymbol, type Extraction, extractFile, fileLanguages, languageOf, leftOutRule, moduleOfLanguages, NODE_MODULES_RULE, type SourceLanguage, splitWords, SYMBOL_KINDS, symbolTerms } from "./extract.ts";
+import { type ExtractedExport, type ExtractedSymbol, type Extraction, extractFile, fileLanguages, languageOf, leftOutRule, moduleOfLanguages, NODE_MODULES_RULE, type SourceLanguage, splitWords, NODE_LABELS, symbolTerms } from "./extract.ts";
 import { BASE_LAYER, dropLayer, layerRow } from "./db.ts";
 import { commitReader, listTree, readBlobs, type TreeEntry } from "./git-source.ts";
 import type { LanguageTool, ToolAnswer, ToolCall, ToolNode, Whose } from "./languages/contract.ts";
@@ -81,8 +81,8 @@ export function parseNotRead(text: string | null | undefined): NotRead {
   }
 }
 
-/** The symbol kinds that are functions. */
-export const FUNCTION_KINDS: ReadonlySet<string> = new Set<string>([SYMBOL_KINDS.function, SYMBOL_KINDS.method]);
+/** The node labels that are functions. */
+export const FUNCTION_KINDS: ReadonlySet<string> = new Set<string>([NODE_LABELS.function, NODE_LABELS.method]);
 
 type FilePlan = {
   entry: TreeEntry;
@@ -222,7 +222,7 @@ async function planCommit(
         cache.run(plan.entry.blob, plan.lang, EXTRACTOR_VERSION, result.extraction === null ? null : JSON.stringify(result.extraction), result.error);
       }
     }
-    const moduleDoc = plan.extraction?.symbols.find((s) => s.kind === SYMBOL_KINDS.file)?.doc ?? null;
+    const moduleDoc = plan.extraction?.symbols.find((s) => s.kind === NODE_LABELS.file)?.doc ?? null;
     plan.summary = fileSummary(plan.entry.path, moduleDoc, text);
     if (isReadme(plan.entry.path) && text !== null) readmes.set(dirOf(plan.entry.path), readmeSummary(text));
   }
@@ -327,7 +327,7 @@ const ownName = (qualifiedName: string): string => qualifiedName.slice(qualified
  * two nodes.
  */
 export function isToolNode(s: ExtractedSymbol): boolean {
-  return s.kind !== SYMBOL_KINDS.file && s.kind !== SYMBOL_KINDS.field && s.unnamed !== 1 && s.reach !== "none";
+  return s.kind !== NODE_LABELS.file && s.kind !== NODE_LABELS.field && s.unnamed !== 1 && s.reach !== "none";
 }
 
 /**
@@ -449,7 +449,7 @@ function writeDataSources(db: Database, layer: string, edges: readonly Extractio
     if (edge.data === undefined) continue;
     const key = dataSourceKey(edge.data, edge.dst_name);
     if (ids.has(key)) continue;
-    const id = Number(insert.run(layer, SYMBOL_KINDS.dataSource, edge.dst_name, edge.dst_name, edge.data).lastInsertRowid);
+    const id = Number(insert.run(layer, NODE_LABELS.dataSource, edge.dst_name, edge.dst_name, edge.data).lastInsertRowid);
     insertFts.run(id, layer, `${splitWords(edge.dst_name)} ${splitWords(edge.data)}`);
     ids.set(key, id);
   }

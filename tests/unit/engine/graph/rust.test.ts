@@ -1,6 +1,6 @@
 // Rust in the code graph (trustmybot/tmb#354), read by its tree-sitter grammar: the nodes the page's
-// "Kinds of symbol" gives Rust, the place and owner of each call ("The three states of a call", "Two
-// ways to make links"), and the links and states way A's built-in rules prove ("Links on proof").
+// "Node labels" gives Rust, the place and owner of each call ("The three states of a call", "Two
+// ways to make links"), and the links and states name-based resolution's built-in rules prove ("Edges on proof").
 // Each expectation is read off the page and the Rust Reference, call by call, not off the graph's
 // output. The fixtures are small programs of their own.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -277,7 +277,7 @@ describe("nodes", () => {
       const rows = symbols(db, "a").filter((r) => r.path === LIB);
       const named = rows.filter((r) => r.unnamed === 0).map(({ kind, qualified_name, start_line, end_line, parent }) => ({ kind, qualified_name, start_line, end_line, parent }));
       const want = [
-        // A constant and a static at the file's top level are file-level data (items/constant-items.html,
+        // A constant and a static at the file's top level are global variables (items/constant-items.html,
         // items/static-items.html); a node starts at its first doc comment (comments.html#doc-comments).
         { kind: "global_variable", qualified_name: "ROWS", start_line: 5, end_line: 6, parent: LIB },
         { kind: "global_variable", qualified_name: "NAME", start_line: 8, end_line: 8, parent: LIB },
@@ -393,8 +393,8 @@ describe("calls", () => {
       // Two calls of one name on one line are two.
       expect(callAt(rows, LIB, at(GARDEN, "use_it()", 0)).line).toBe(48);
       expect(callAt(rows, LIB, at(GARDEN, "use_it()", 1)).line).toBe(48);
-      // A macro's input is tokens to the parser, not expressions (macros.html). The built-in rules
-      // have no tool to ask, so a name there written as a call is a call at that name, not known
+      // A macro's input is tokens to the parser, not expressions (macros.html). Name-based resolution
+      // have no tool to ask, so a name there written as a call is a call at that name, unresolved
       // (CODE_GRAPH.md, "Inside a macro, the tool says what is a call", edge case 1).
       expect(callAt(rows, LIB, at(GARDEN, "rows());")).dst_name).toBe("rows");
       expect(rows.filter((r) => r.src.startsWith(`${LIB}:`) && r.line === 77).map((r) => r.dst_name)).toEqual(["rows"]);
@@ -422,7 +422,7 @@ describe("calls", () => {
   });
 });
 
-describe("way A", () => {
+describe("name-based resolution", () => {
   test("a bare name links to the one function its block or module declares, the innermost scope first (names/scopes.html)", async () => {
     const db = await built();
     try {
@@ -465,7 +465,7 @@ describe("way A", () => {
     }
   });
 
-  test("what the built-in rules cannot prove is not known, never guessed", async () => {
+  test("what name-based resolution cannot prove is unresolved, never guessed", async () => {
     const db = await built();
     try {
       const rows = calls(db, "a");
@@ -494,7 +494,7 @@ describe("way A", () => {
       // A name a glob import or an item macro may bring.
       expect(state("src/glob.rs", GLOB, "store()")).toEqual(unresolved);
       expect(state("src/made.rs", MADE, "made();")).toEqual(unresolved);
-      // A name written as a call in a macro's input, with no tool to ask: not known, and no link.
+      // A name written as a call in a macro's input, with no tool to ask: unresolved, and no link.
       expect(state(LIB, GARDEN, "rows());")).toEqual(unresolved);
     } finally {
       db.close();

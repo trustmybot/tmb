@@ -1,16 +1,16 @@
-// Way B for Java (trustmybot/tmb#353): javac makes the links of the graph's calls. It asks the
+// Type-based resolution for Java (trustmybot/tmb#353): javac makes the edges of the graph's calls. It asks the
 // compiler; it does not imitate it. tmb carries a small adapter (javac_links.java) that uses only
 // the JDK's compiler API, and runs it with the user's own `java`. The repo's files are read from the
 // commit; javac reads no class path, runs no annotation processor and downloads nothing, so a call
-// into a library is not known. For each call the built-in parser found, the declaration javac names
+// into a library is unresolved. For each call the built-in parser found, the declaration javac names
 // is:
-// - linked, when it is in the repo and one node of the graph fits it by place: in its file, of its
+// - resolved, when it is in the repo and one node of the graph fits it by place: in its file, of its
 //   name, over its lines; when two fit, the one that starts on its first line;
-// - outside, when javac reads it from outside the repo: the JDK;
-// - not known, otherwise: no answer, an answer that rests on an error, a declaration no file
+// - external, when javac reads it from outside the repo: the JDK;
+// - unresolved, otherwise: no answer, an answer that rests on an error, a declaration no file
 //   writes, or a class two files declare (javac_links.java says each).
 // The JDK is the user's, as the find order finds its `java` (tool-copy.ts): tmb installs a tool,
-// never a language. Without it, way B for Java cannot run, and the built-in rules make the links.
+// never a language. Without it, type-based resolution for Java cannot run, and name-based resolution makes the edges.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -47,7 +47,7 @@ export type AdapterCall = {
 
 export type AdapterOutput = { java: string; errors: number; firstErrors: string[]; calls: AdapterCall[] };
 
-/** The program way B for Java runs: the user's JDK's `java`. */
+/** The program type-based resolution for Java runs: the user's JDK's `java`. */
 export const JAVA = "java";
 
 /**
@@ -97,7 +97,7 @@ export function runAdapter(input: Pick<ToolInput, "files">, program: string = JA
 type Place = { index: number; name: string; start: number; end: number };
 
 /**
- * The node a declaration in the repo is, by place (CODE_GRAPH.md, "Two ways to make links"): of
+ * The node a declaration in the repo is, by place (CODE_GRAPH.md, "Name-based and type-based resolution"): of
  * its name, in its file, over its lines; when two fit, the one that starts on its first line; or
  * none.
  */
@@ -126,14 +126,14 @@ export function answerCalls(input: ToolInput, out: AdapterOutput): ToolAnswer[] 
     return node === undefined ? UNRESOLVED : { nodes: [node] };
   };
   // A call is answered by javac's call at its position, of its name; a call javac has none at is
-  // not known.
+  // unresolved.
   return input.calls.map((call) => {
     const c = byPlace.get(`${call.path}\u0000${call.pos}\u0000${call.name}`);
     return c === undefined ? UNRESOLVED : answerOf(c);
   });
 }
 
-/** javac, way B's tool for Java. */
+/** javac, the type-based tool for Java. */
 export const javacTool: LanguageTool = {
   name: "javac",
   copy: {

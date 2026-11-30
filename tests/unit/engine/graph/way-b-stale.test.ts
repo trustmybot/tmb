@@ -1,9 +1,9 @@
-// A way B graph is stale when the tool or the installed packages change (CODE_GRAPH.md, "Two ways
+// A type-based graph is stale when the tool or the installed packages change (CODE_GRAPH.md, "Two ways
 // to make links"; trustmybot/tmb#325). A layer built by the language's tool records what it was
 // built with: the tool, as it reports its own version, and the repo's installed packages it read.
 // A read that finds either changed rebuilds the layer, as it does a layer an older reader built
 // ("The graph keeps itself fresh"), and the answer's freshness says so; a read that finds both
-// unchanged answers from the layer it has. A layer built by the built-in rules rests on neither.
+// unchanged answers from the layer it has. A layer built by name-based resolution rests on neither.
 // Each language's installed packages are its own:
 // - TypeScript and JavaScript: tmb's copy of the compiler in its tools folder, whose version is tmb's
 //   pin; the packages are the `node_modules` folders the compiler looks in;
@@ -35,7 +35,7 @@ import { jdkDescribe } from "../../../lib/jdk.ts";
 
 setDefaultTimeout(30_000);
 
-// Way B loads the TypeScript compiler and pyright from tmb's tools folder; the setup installs them.
+// Type-based resolution loads the TypeScript compiler and pyright from tmb's tools folder; the setup installs them.
 beforeAll(installPinnedTools);
 
 const HUMAN: Actor = { kind: "human" };
@@ -185,7 +185,7 @@ describe("TypeScript and JavaScript: tmb's copy of the compiler, and the repo's 
     expect(second.toolChanged).toBe(true);
   });
 
-  test("a layer built by the built-in rules rests on no tool: a package change leaves it fresh", async () => {
+  test("a layer built by name-based resolution rests on no tool: a package change leaves it fresh", async () => {
     commit(SHOP, ROUNDING("1.0.0"));
     const first = await read("built-in");
     await tick();
@@ -532,7 +532,7 @@ describe.skipIf(!HAS_CLANGD)("C and C++: the user's clangd, the compile database
 });
 
 describe("the graph's store", () => {
-  test("a schema-8 graph gains what each layer was built with; a way B layer that predates it is stale and rebuilt", async () => {
+  test("a schema-8 graph gains what each layer was built with; a type-based resolution layer that predates it is stale and rebuilt", async () => {
     const file = graphDbPath(project, null);
     mkdirSync(path.dirname(file), { recursive: true });
     const old = new Database(file, { create: true });
@@ -549,7 +549,7 @@ describe("the graph's store", () => {
     db.close();
   });
 
-  test("a schema-12 graph drops what its layers were built with, which names no helper, so a way B layer is rebuilt", () => {
+  test("a schema-12 graph drops what its layers were built with, which names no helper, so a type-based resolution layer is rebuilt", () => {
     const db = openGraphDb(project, null);
     db.run("INSERT INTO layers (layer, commit_sha, extractor, built_at, files, symbols, edges, unresolved, links, built_with) VALUES ('base', 'abc', 1, 'then', 0, 0, 0, 0, 'language-tool', ?)", [
       JSON.stringify({ "Go's type checker (go/types)": { whose: "user", path: "/usr/bin/go", tool: "go version go1.27.4 darwin/arm64", packages: "", places: [] } }),
@@ -566,7 +566,7 @@ describe("the graph's store", () => {
     }
   });
 
-  test("a way B layer that records nothing it was built with is stale and rebuilt", async () => {
+  test("a type-based resolution layer that records nothing it was built with is stale and rebuilt", async () => {
     commit({ "src/a.ts": "export function a(): number {\n  return 1;\n}\n" });
     const first = await read();
     const db = openGraphDb(project, null);

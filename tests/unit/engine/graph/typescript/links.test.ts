@@ -19,7 +19,7 @@ import { gitRepo } from "../../../../lib/project.ts";
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-// Way B loads the TypeScript compiler from tmb's tools folder; the setup installs tmb's pinned copy.
+// Type-based resolution loads the TypeScript compiler from tmb's tools folder; the setup installs tmb's pinned copy.
 beforeAll(installPinnedTools);
 // A whole repo's graph and the compiler's program over it: about 4s for tmb, 5s for hono.
 const REPO_TIMEOUT = 180_000;
@@ -157,7 +157,7 @@ describe("the graph's links agree with the compiler on a fixture", () => {
   });
 });
 
-// "Two ways to make links": a call is identified by its position in the file, where the name it
+// "Name-based and type-based resolution": a call is identified by its position in the file, where the name it
 // calls is written, so two calls of one name on one line each get their own answer. Links right
 // judges a call's link by the compiler's answer for that call alone.
 describe("links right judges a call by its position", () => {
@@ -203,9 +203,9 @@ describe("links right judges a call by its position", () => {
 });
 
 // "A function with a declaration and a definition is one node" (trustmybot/tmb#367): a method with
-// only a declaration is a node, and a call through its type links to it. Way B asks the compiler.
-// Way A links only on its proof: a class's name written as the type, or the object itself; an
-// interface's name written as the type proves no class, so way A leaves that call unlinked.
+// only a declaration is a node, and a call through its type links to it. Type-based resolution asks the compiler.
+// Name-based resolution links only on its proof: a class's name written as the type, or the object itself; an
+// interface's name written as the type proves no class, so name-based resolution leaves that call unlinked.
 describe("a call through a method with only a declaration", () => {
   const BODILESS: Record<string, string> = {
     "vault.ts": [
@@ -240,7 +240,7 @@ describe("a call through a method with only a declaration", () => {
   });
   const named = (all: GraphLink[], src: string, name: string) => all.filter((l) => l.src === src && l.name === name && l.kind === "calls").map((l) => `${l.line} ${l.dst}:${l.start}-${l.end}`);
 
-  test("way B links each call to the method's declaration, an interface's overloads as one node", async () => {
+  test("type-based resolution links each call to the method's declaration, an interface's overloads as one node", async () => {
     const made = await linksOf(repo.dir, repo.commit, TYPE_BASED);
     expect(named(made, "drive.ts", "read")).toEqual(["4 vault.ts:2-3"]);
     expect(named(made, "drive.ts", "spin")).toEqual(["5 vault.ts:6-6"]);
@@ -249,7 +249,7 @@ describe("a call through a method with only a declaration", () => {
     for (const l of made) expect(judge(l, lookup).verdict).toBe("right");
   });
 
-  test("way A links a call on a class's object, and none through an interface", async () => {
+  test("name-based resolution links a call on a class's object, and none through an interface", async () => {
     const made = await linksOf(repo.dir, repo.commit, NAME_BASED);
     expect(named(made, "drive.ts", "read")).toEqual([]);
     expect(named(made, "drive.ts", "spin")).toEqual(["5 vault.ts:6-6"]);
@@ -292,7 +292,7 @@ describe("a call to a method an alias lists, or a class and an interface of one 
   });
   const named = (all: GraphLink[], name: string) => all.filter((l) => l.src === "shop.ts" && l.name === name && l.kind === "calls").map((l) => `${l.line} ${l.dst}:${l.start}-${l.end}`);
 
-  test("way B links the alias's method, and the class's definition of the merged one", async () => {
+  test("type-based resolution links the alias's method, and the class's definition of the merged one", async () => {
     const made = await linksOf(repo.dir, repo.commit, TYPE_BASED);
     expect(named(made, "open")).toEqual(["4 till.ts:2-2"]);
     expect(named(made, "tick")).toEqual(["5 till.ts:8-8"]);
@@ -300,7 +300,7 @@ describe("a call to a method an alias lists, or a class and an interface of one 
     for (const l of made) expect(judge(l, lookup).verdict).toBe("right");
   });
 
-  test("way A links the class's method and nothing through an alias", async () => {
+  test("name-based resolution links the class's method and nothing through an alias", async () => {
     const made = await linksOf(repo.dir, repo.commit, NAME_BASED);
     expect(named(made, "open")).toEqual([]);
     expect(named(made, "tick")).toEqual(["5 till.ts:8-8"]);
@@ -338,9 +338,9 @@ describe("an import type in a function is no call, and a dynamic import is one",
   };
   // Written by hand from the rule: dock() makes `parseInt()`, `moor()` and `import("node:path")`;
   // anchor() makes `moor()`; nothing else in the file runs. `moor()` is linked twice, `parseInt` is
-  // the default library's, outside, and the dynamic import, of no installed package, is not known.
-  // No call holds a module the compiler cannot find, so way B's answer for each is no answer on an
-  // error ("Way B per language").
+  // the default library's, outside, and the dynamic import, of no installed package, is unresolved.
+  // No call holds a module the compiler cannot find, so type-based resolution's answer for each is no answer on an
+  // error ("Type-based resolution per language").
   const CALLS = { "2-12": 3, "14-18": 1 };
   const STATES = { compiler: 4, linked: 2, outside: 1, notKnown: 1 };
 
@@ -419,13 +419,13 @@ function report(repo: string, r: LinkReport, c?: CallReport): void {
   );
   if (c !== undefined) {
     console.log(
-      `calls vs compiler, ${repo}: ${c.accounted} of ${c.compiler} accounted for, ${c.linked} linked, ${c.outside} outside, ${c.notKnown} not known; ` +
+      `calls vs compiler, ${repo}: ${c.accounted} of ${c.compiler} accounted for, ${c.linked} linked, ${c.outside} outside, ${c.notKnown} unresolved; ` +
         `links found ${(c.linksFound * 100).toFixed(1)}%; ${c.differ.length} functions counted otherwise, ${c.outsideWrong.length} outside calls the compiler finds in the repo`,
     );
   }
 }
 
-// The call states of trustmybot/tmb#252: each function's linked, outside and not known calls add
+// The call states of trustmybot/tmb#252: each function's linked, outside and unresolved calls add
 // up to the calls the compiler finds written in it, and no call put outside the repo is one the
 // compiler finds declared in it.
 function expectCallsAccounted(c: CallReport): void {

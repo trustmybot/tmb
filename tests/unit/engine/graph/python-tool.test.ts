@@ -1,12 +1,12 @@
-// Way B for Python (trustmybot/tmb#347): pyright, tmb's pinned copy in its tools folder, makes the links of a
-// repo's Python calls. It is asked and never imitated (CODE_GRAPH.md, "Two ways to make links"):
+// Type-based resolution for Python (trustmybot/tmb#347): pyright, tmb's pinned copy in its tools folder, makes the edges of a
+// repo's Python calls. It is asked and never imitated (CODE_GRAPH.md, "Name-based and type-based resolution"):
 // - linked, when the callee's declaration is exactly one node of the graph;
-// - outside, when every declaration is outside the repo: the standard library, or a package the
+// - external, when every declaration is outside the repo: the standard library, or a package the
 //   repo's own virtual environment installs;
-// - not known, otherwise: no answer, a declaration that is no node, or an answer for another call.
+// - unresolved, otherwise: no answer, a declaration that is no node, or an answer for another call.
 // The page's rules for Python, each with its fixture: overload stubs are one function; a function or
 // a class inside another has no node yet; the environment is the repo's own, in its working tree,
-// with its project config, and the user's Python never runs; a construction links to the class; a
+// with its project config, and the user's Python never runs; a construction resolves to the class; a
 // call in unreachable code or under `if TYPE_CHECKING:` is a call like any other; an answer for
 // another call is no answer; the tool's answer stands. The fixtures are small programs of their
 // own; each expectation is read off the rule, not off the graph's output.
@@ -25,7 +25,7 @@ import { git } from "../../../lib/git.ts";
 
 setDefaultTimeout(30_000);
 
-// Way B loads pyright from tmb's tools folder; the setup installs tmb's pinned copy there.
+// Type-based resolution loads pyright from tmb's tools folder; the setup installs tmb's pinned copy there.
 beforeAll(installPinnedTools);
 
 let project: string;
@@ -75,7 +75,7 @@ function call(rows: CallRow[], src: string, name: string, line?: number): CallRo
   return found[0]!;
 }
 
-/** The repo's graph built by way B, and its stats. */
+/** The repo's graph built by type-based resolution, and its stats. */
 async function wayB(files: Record<string, string>, untracked: Record<string, string> = {}) {
   const sha = commit(files, untracked);
   const db = openGraphDb(project, null);
@@ -94,7 +94,7 @@ function environment(dir: string, pkg: Record<string, string>): Record<string, s
 
 const INKWELL = { "inkwell/__init__.py": lines("def blot(n):", "    return n") };
 
-describe("way B for Python, pyright", () => {
+describe("type-based resolution for Python, pyright", () => {
   test("links a call across files, a method on a value whose class only a return type says, and records the way", async () => {
     const { db, rows, stats } = await wayB({
       "shop/basket.py": lines("class Basket:", "    def weigh(self):", "        return 2", "", "", "def fill() -> Basket:", "    return Basket()"),
@@ -113,7 +113,7 @@ describe("way B for Python, pyright", () => {
     db.close();
   });
 
-  test("a call of a parameter is not known: the declaration is no node", async () => {
+  test("a call of a parameter is unresolved: the declaration is no node", async () => {
     const { db, rows } = await wayB({ "util/apply.py": lines("def apply(fn):", "    return fn()") });
     expect(call(rows, "util/apply.py:apply", "fn")).toMatchObject({ dst: null, call_state: "unresolved", way: "language-tool" });
     db.close();
@@ -130,7 +130,7 @@ describe("way B for Python, pyright", () => {
   });
 });
 
-describe("every link of way B is placed where its name is written", () => {
+describe("every link of type-based resolution is placed where its name is written", () => {
   test("a call, a method call and a parent class each keep the position of the name they link", async () => {
     const text = lines("class Crate:", "    def lid(self):", "        return 1", "", "", "class Box(Crate):", "    pass", "", "", "def pack():", "    return Box().lid()");
     const { db } = await wayB({ "store/box.py": text });
@@ -179,7 +179,7 @@ describe("overload stubs are one function", () => {
 });
 
 describe("a function or a class inside another has no node yet", () => {
-  test("a call of a nested function, of a nested class or of its method is not known, even one of the name of the function around it", async () => {
+  test("a call of a nested function, of a nested class or of its method is unresolved, even one of the name of the function around it", async () => {
     const { db, rows } = await wayB({
       "deep/nest.py": lines(
         "def outer():",
@@ -224,19 +224,19 @@ describe("the environment is the repo's own, in its working tree", () => {
     db.close();
   });
 
-  test("with no environment, a call into a package is not known, never guessed to be outside", async () => {
+  test("with no environment, a call into a package is unresolved, never guessed to be outside", async () => {
     const { db, rows } = await wayB(USES_INK);
     expect(call(rows, "app/main.py:draw", "blot")).toMatchObject({ dst: null, call_state: "unresolved", way: "language-tool" });
     db.close();
   });
 
-  test("with no environment, a package whose stubs pyright ships is not known either", async () => {
+  test("with no environment, a package whose stubs pyright ships is unresolved either", async () => {
     const { db, rows } = await wayB({ "app/conf.py": lines("import yaml", "", "", "def load(text):", "    return yaml.safe_load(text)") });
     expect(call(rows, "app/conf.py:load", "safe_load")).toMatchObject({ dst: null, call_state: "unresolved" });
     db.close();
   });
 
-  test("two environments are no one environment: a call into a package is not known", async () => {
+  test("two environments are no one environment: a call into a package is unresolved", async () => {
     const { db, rows } = await wayB(USES_INK, { ...environment(".venv", INKWELL), ...environment("venv", INKWELL) });
     expect(call(rows, "app/main.py:draw", "blot")).toMatchObject({ dst: null, call_state: "unresolved" });
     db.close();
@@ -297,7 +297,7 @@ describe("the environment is the repo's own, in its working tree", () => {
   });
 });
 
-// CODE_GRAPH.md, "Way B for Python reads the environment in the working tree", "Which
+// CODE_GRAPH.md, "Type-based resolution per language", "Which
 // environment": the one the project's config names, else the one folder at the top of the repo
 // that holds `pyvenv.cfg`; two or more with no config naming one count as none, and the answer's
 // freshness says so. The config is pyright's own: `venvPath` and `venv`, in `pyrightconfig.json` or
@@ -361,7 +361,7 @@ describe("which environment", () => {
     );
     expect(call(rows, "desk/write.py:letter", "scratch")).toMatchObject({ dst: null, call_state: "unresolved", way: "language-tool" });
     expect(stats.strategyNote).toContain("envs/gone");
-    expect(stats.strategyNote).toContain("not known");
+    expect(stats.strategyNote).toContain("unresolved");
     expect(note(db)).toBe(stats.strategyNote);
     db.close();
   });
@@ -381,8 +381,8 @@ describe("which environment", () => {
   });
 });
 
-describe("a construction links to the class", () => {
-  test("a class called links to the class, not its __init__ or __new__", async () => {
+describe("a construction resolves to the class", () => {
+  test("a class called resolves to the class, not its __init__ or __new__", async () => {
     const { db, rows } = await wayB({
       "bank/ledger.py": lines("class Ledger:", "    def __init__(self):", "        self.rows = []", "", "", "class Vault:", "    def __new__(cls):", "        return super().__new__(cls)"),
       "bank/use.py": lines("from bank.ledger import Ledger, Vault", "", "", "def open_books():", "    Vault()", "    return Ledger()"),
@@ -417,7 +417,7 @@ describe("a call in unreachable code or under `if TYPE_CHECKING:` is a call like
     });
     // pyright reads `TYPE_CHECKING` as true, so the block is code it checks.
     expect(call(rows, "gate/check.py:guarded", "ping")).toMatchObject({ dst: "gate/check.py:ping", call_state: "resolved", way: "language-tool" });
-    // After a return: the tool's answer, or not known when it gives none; never another link.
+    // After a return: the tool's answer, or unresolved when it gives none; never another link.
     const unreachable = call(rows, "gate/check.py:after", "ping");
     expect(unreachable.way).toBe("language-tool");
     expect(["resolved gate/check.py:ping", "unresolved null"]).toContain(`${unreachable.call_state} ${unreachable.dst}`);
@@ -426,7 +426,7 @@ describe("a call in unreachable code or under `if TYPE_CHECKING:` is a call like
 });
 
 describe("an answer for another call than the one asked is no answer", () => {
-  test("a call whose callee is a call's result or a subscript is not known; the inner call is answered", async () => {
+  test("a call whose callee is a call's result or a subscript is unresolved; the inner call is answered", async () => {
     const { db, rows } = await wayB({
       "relay/hops.py": lines(
         "def ping():",

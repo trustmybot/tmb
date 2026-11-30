@@ -2,7 +2,7 @@
 // container of each, and the calls, imports and value references each makes, in one walk of
 // the tree. What counts as a function here is in README.md beside this file.
 import type { Node } from 'web-tree-sitter';
-import { type Bound, type CallMark, type Collector, type EdgeKind, type ExtractedSymbol, type FunctionParams, type ParamInfo, type SourceFile, SYMBOL_KINDS, type SymbolKind } from '../contract.ts';
+import { type Bound, type CallMark, type Collector, type EdgeType, type ExtractedSymbol, type FunctionParams, type ParamInfo, type SourceFile, NODE_LABELS, type NodeLabel } from '../contract.ts';
 import { clip, DOC_MAX, docOf, memberHint, named, normalizedHash, oneLine, signatureOf } from '../kit.ts';
 import { SQL_HOLE, sqlInCode } from '../sql/index.ts';
 import { GLOBALS } from './globals.ts';
@@ -108,7 +108,7 @@ const FUNCTION_VALUES = new Set(['arrow_function', 'function_expression', 'funct
 /**
  * The name of the class one declaration of a receiver writes: its written type when that is a
  * name, with or without type arguments, else, when no type is written, the class a `new` of a
- * name constructs; null for anything else, so the type is not known.
+ * name constructs; null for anything else, so the type is unknown.
  */
 function writtenClass(decl: Node): Node | null {
   const written = decl.childForFieldName('type');
@@ -163,7 +163,7 @@ const declaratorsOf = (stmt: Node | null, name: string): Node[] =>
 
 /**
  * A declaration's type when it binds `name` as a plain name; a destructuring, or a parameter with
- * no written type, binds a value whose type is not known.
+ * no written type, binds a value whose type is unknown.
  */
 function bindingType(decls: Node[], name: string, soleType: (decls: Node[]) => string | null): string | null {
   const plain = decls.every((d) => {
@@ -179,7 +179,7 @@ function bindingType(decls: Node[], name: string, soleType: (decls: Node[]) => s
  *   function's parameters and `var`s, the blocks and functions around it, then the file;
  * - `this.x`: the members named `x` of the class `this` is an instance of, a constructor's
  *   parameter property among them.
- * A string is the receiver's class. Null is a value whose type is not known: no plain name is
+ * A string is the receiver's class. Null is a value whose type is unknown: no plain name is
  * written, two declarations disagree, or `this.x` names no field of its own class. Undefined is a
  * name no variable binds: a class, a function, an import, or nothing in the file.
  */
@@ -347,7 +347,7 @@ const NAMESPACES = new Set(['internal_module', 'module']);
 /**
  * Whether a `var` written in `at` (its declaration, or the loop whose head declares it) is scoped to
  * the file: no function, static block or namespace holds it, whatever block or loop it is in. The
- * whole file sees such a name, so it is file-level data ("Kinds of symbol: cases").
+ * whole file sees such a name, so it is a global variable ("Node labels: cases").
  */
 function varOfFile(at: Node): boolean {
   let scope = at.parent;
@@ -661,7 +661,7 @@ function fieldOf(fn: Node): Node | null {
 }
 
 /**
- * The fields a class body declares (CODE_GRAPH.md, "Kinds of symbol": Field): each field whose value
+ * The fields a class body declares (CODE_GRAPH.md, "Node labels": Field): each field whose value
  * is no function, with or without a value, and each parameter property of its constructor. A field
  * whose value is a function is a method, so it is none. Each comes with its name as written.
  */
@@ -958,7 +958,7 @@ export function extractTs(file: SourceFile, out: Collector): void {
   const referenced = new Set<string>();
   // A bare name as the language looks it up (trustmybot/tmb#246): a binding around the
   // reference first, else the file's own names and imports, an import alias by its original name.
-  const reference = (scope: number, kind: EdgeKind, name: string, at: Node): void => {
+  const reference = (scope: number, kind: EdgeType, name: string, at: Node): void => {
     const local = localBinding(at, name);
     const dst = local === null ? target(name) : name;
     const spec = local === null ? aliasSource(name) : undefined;
@@ -974,7 +974,7 @@ export function extractTs(file: SourceFile, out: Collector): void {
   const dataSignature = (decl: Node, bodyStart?: number): string =>
     clip(oneLine(src.slice(decl.startIndex, bodyStart ?? Math.min(decl.endIndex, decl.startIndex + DATA_SIGNATURE_TEXT))), SIGNATURE_MAX);
   const boundValue = (node: Node, name: string): boolean => bindings.names.has(name) && localBinding(node, name) === null;
-  const definition = (node: Node, kind: SymbolKind, qualifiedName: string, parent: number, key?: string): number =>
+  const definition = (node: Node, kind: NodeLabel, qualifiedName: string, parent: number, key?: string): number =>
     out.symbol(
       {
         kind,
@@ -1038,7 +1038,7 @@ export function extractTs(file: SourceFile, out: Collector): void {
       const n = name();
       if (n) {
         // Each class is its own symbol, so two classes of one name in a file stay two (trustmybot/tmb#287).
-        inner = definition(node, SYMBOL_KINDS.type, n, container, `class\u0000${node.startIndex}`);
+        inner = definition(node, NODE_LABELS.type, n, container, `class\u0000${node.startIndex}`);
         out.symbols[inner]!.makesObjects = 1;
         const bases = basesOf(node);
         if (bases.length > 0) out.symbols[inner]!.bases = bases;
@@ -1055,12 +1055,12 @@ export function extractTs(file: SourceFile, out: Collector): void {
       // value belong to the class ("Who owns a call").
       // A class expression's field has no class name to go through: it is a member, never a name of the file.
       for (const f of classFields(node)) {
-        const at = definition(f.node, SYMBOL_KINDS.field, cls ? `${cls}.${f.name}` : f.name, container, `field\u0000${f.node.startIndex}`);
+        const at = definition(f.node, NODE_LABELS.field, cls ? `${cls}.${f.name}` : f.name, container, `field\u0000${f.node.startIndex}`);
         if (!cls) out.symbols[at]!.reach = 'member';
       }
     } else if (t === 'interface_declaration') {
       const n = name();
-      if (n) innerContainer = definition(node, SYMBOL_KINDS.type, n, container);
+      if (n) innerContainer = definition(node, NODE_LABELS.type, n, container);
     } else if (METHOD_SIGNATURES.has(t)) {
       // A method with only a declaration is held by its type; its overloads are one, first to last.
       const method = bodilessMethod(node);
@@ -1071,14 +1071,14 @@ export function extractTs(file: SourceFile, out: Collector): void {
     } else if (t === 'type_alias_declaration' || t === 'enum_declaration') {
       const n = name();
       if (n) {
-        const at = definition(node, SYMBOL_KINDS.type, n, container);
+        const at = definition(node, NODE_LABELS.type, n, container);
         // An alias written as an object type holds the methods it lists.
         if (t === 'type_alias_declaration') innerContainer = at;
       }
     } else if (t === 'variable_declarator' && scope === moduleSymbol) {
       const decl = node.parent;
       // A statement of the file itself, exported or not; one in a `namespace` declares a member of
-      // that namespace, which is a type, so it is no file-level data ("Kinds of symbol").
+      // that namespace, which is a type, so it is no global variable ("Node labels").
       const holder = decl?.parent?.type === 'export_statement' && decl.parent.parent?.type !== 'program' ? undefined : decl?.parent?.type;
       // A `var` in a block or a loop's head at the top of the file is the file's too.
       const ofFile = holder === 'program' || holder === 'export_statement' || (decl !== null && fileVar(decl));
@@ -1089,11 +1089,11 @@ export function extractTs(file: SourceFile, out: Collector): void {
         const isFn = value !== null && FUNCTION_NODES.has(value.type);
         const bodyStart = value?.type === 'arrow_function' ? value.childForFieldName('body')?.startIndex : undefined;
         const symbol: ExtractedSymbol = {
-          kind: isFn ? SYMBOL_KINDS.function : SYMBOL_KINDS.globalVariable,
+          kind: isFn ? NODE_LABELS.function : NODE_LABELS.globalVariable,
           qualified_name: n.text,
           signature: dataSignature(decl, bodyStart),
           doc: docOf(decl),
-          // A function is the whole declaration, from its `export` or its keyword (CODE_GRAPH.md, "Kinds of symbol").
+          // A function is the whole declaration, from its `export` or its keyword (CODE_GRAPH.md, "Node labels").
           start_line: (holder === 'export_statement' ? decl.parent! : decl).startPosition.row + 1,
           end_line: (isFn ? value! : decl).endPosition.row + 1,
           body_hash: normalizedHash(node),
@@ -1105,14 +1105,14 @@ export function extractTs(file: SourceFile, out: Collector): void {
         innerOwner = inner;
         if (isFn) made.set(value!.id, inner);
       } else if (decl && ofFile && n) {
-        // Each name a file-level destructuring binds is file-level data (trustmybot/tmb#322), and its
+        // Each name a file-level destructuring binds is a global variable (trustmybot/tmb#322), and its
         // lines are the whole declaration, shared by every name it binds. No one of those names owns
         // the calls of the value: the file does.
         const bound = new Set<string>();
         patternNames(n, bound);
         for (const each of bound) {
           out.symbol({
-            kind: SYMBOL_KINDS.globalVariable,
+            kind: NODE_LABELS.globalVariable,
             qualified_name: each,
             signature: dataSignature(decl),
             doc: docOf(decl),
@@ -1125,7 +1125,7 @@ export function extractTs(file: SourceFile, out: Collector): void {
         }
       }
     } else if (t === 'for_in_statement' && scope === moduleSymbol && loopVarOfFile(node)) {
-      // Each name a file-level `for (var x of …)` binds is file-level data; its lines and its
+      // Each name a file-level `for (var x of …)` binds is a global variable; its lines and its
       // signature are the loop's head, up to its body.
       const head = node.childForFieldName('kind')!;
       const left = node.childForFieldName('left');
@@ -1133,7 +1133,7 @@ export function extractTs(file: SourceFile, out: Collector): void {
       patternNames(left, bound);
       for (const each of bound) {
         out.symbol({
-          kind: SYMBOL_KINDS.globalVariable,
+          kind: NODE_LABELS.globalVariable,
           qualified_name: each,
           signature: dataSignature(node, node.childForFieldName('body')?.startIndex),
           doc: docOf(node),
@@ -1180,7 +1180,7 @@ export function extractTs(file: SourceFile, out: Collector): void {
         } else receiver = objectNode && object !== undefined ? (typeOf(objectNode) ?? object) : undefined;
       }
       // A call whose callee is no name, such as `f()()` or `handlers[k]()`, is a call all the same:
-      // it is named by its callee's text and is not known. Its position is where its name is
+      // it is named by its callee's text and is unresolved. Its position is where its name is
       // written, else where it starts.
       const nameNode = fn?.type === 'identifier' ? fn : fn?.type === 'member_expression' ? fn.childForFieldName('property') : null;
       out.edge(

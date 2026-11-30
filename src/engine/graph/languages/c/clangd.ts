@@ -1,36 +1,36 @@
-// Way B for C and C++ (trustmybot/tmb#355): clangd makes the links of the graph's
+// Type-based resolution for C and C++ (trustmybot/tmb#355): clangd makes the edges of the graph's
 // calls. It asks the compiler; it does not imitate it. C and C++ share it: one run reads both, and a
 // file's language is what the compile database's command for it says, not its ending.
 //
 // clangd reads the repo as the project's compile database says (CODE_GRAPH.md, "C and C++ without
 // the project's compile database"): `compile_commands.json` at the repo's root, else in `build/`,
-// where clangd looks for it beside the code. With none, or a partial one, way B does not run: an
+// where clangd looks for it beside the code. With none, or a partial one, type-based resolution does not run: an
 // entry that is not one clangd can read, or one whose file is not on disk, is a database the
 // project did not finish, and clangd would guess the commands it lacks.
 //
 // Which files are asked: each file the database compiles, first, with its own command; then each
 // header those files include, which clangd reads with the command of a file that includes it. A
 // file of neither kind, such as another platform's source, gets no command from the database, so
-// clangd would guess one, and its calls are not known.
+// clangd would guess one, and its calls are unresolved.
 //
 // For each call the built-in parser found, clangd is asked which symbol the name at the call's
 // position refers to, from its syntax tree alone (its `textDocument/symbolInfo`, which never
 // guesses by text). Inside a macro, the parser cannot see what the macro makes of its input, so
-// clangd's answer is all there is: a name it does not answer is not known. The symbol is:
-// - linked, when its definition, else its declaration, is in the repo and one node of the graph fits
+// clangd's answer is all there is: a name it does not answer is unresolved. The symbol is:
+// - resolved, when its definition, else its declaration, is in the repo and one node of the graph fits
 //   it by place: of its name, in its file, the innermost over its line. A construction, which names
-//   a class, links to the class: clangd answers a class name, or a constructor, whose class is the
+//   a class, resolves to the class: clangd answers a class name, or a constructor, whose class is the
 //   outermost node of the name around the constructor's declaration (C++ [class.ctor]: a
 //   constructor is named by its class's name);
-// - outside, when it is declared and defined outside the repo: the system's headers;
-// - not known, otherwise: no answer, more than one symbol, an answer for a name other than the
+// - external, when it is declared and defined outside the repo: the system's headers;
+// - unresolved, otherwise: no answer, more than one symbol, an answer for a name other than the
 //   call's, a declaration with no node (a function the repo declares and never defines), or an
 //   error clangd reports at the call ("An answer given on an error is no answer").
 //
 // clangd runs with no background index, so it writes nothing into the repo, and with no
 // `--query-driver`, so it runs no compiler of the repo's. The copy of clangd is the one the find
-// order finds (tool-copy.ts); with none, way B for C and C++ cannot run, and the built-in rules make
-// the links.
+// order finds (tool-copy.ts); with none, type-based resolution for C and C++ cannot run, and name-based resolution makes
+// the edges.
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
@@ -147,7 +147,7 @@ export function findDatabase(repoDir: string): Database | { unavailable: string 
   return { folder: path.dirname(file), files };
 }
 
-/** The program way B for C and C++ runs, as the find order names it. */
+/** The program type-based resolution for C and C++ runs, as the find order names it. */
 export const CLANGD = "clangd";
 
 /**
@@ -367,7 +367,7 @@ export function answerOf(
   if (where === undefined) return UNRESOLVED;
   const file = repoPath(root, where.uri);
   if (file === null) {
-    // Declared outside the repo: outside, unless the repo defines it.
+    // Declared outside the repo: external, unless the repo defines it.
     const def = definition === undefined ? null : repoPath(root, definition.uri);
     if (def !== null) return UNRESOLVED;
     external?.add(fileURLToPath(where.uri));
@@ -405,7 +405,7 @@ async function filesToAsk(conn: Connection, root: string, database: Database, in
   return order;
 }
 
-/** Asks clangd about every call of the files it can read by the database; the rest are not known. */
+/** Asks clangd about every call of the files it can read by the database; the rest are unresolved. */
 export async function answerCalls(
   repoDir: string,
   database: Database,
@@ -451,7 +451,7 @@ export async function answerCalls(
       );
     }
     const unasked = new Set(input.calls.map((c) => c.path).filter((f) => !asked.includes(f)));
-    if (unasked.size > 0) note(`${unasked.size} file${unasked.size === 1 ? "" : "s"} the compile database neither compiles nor includes, whose calls are not known`);
+    if (unasked.size > 0) note(`${unasked.size} file${unasked.size === 1 ? "" : "s"} the compile database neither compiles nor includes, whose calls are unresolved`);
   } finally {
     await conn.close();
   }
@@ -459,7 +459,7 @@ export async function answerCalls(
   return answers;
 }
 
-/** clangd, way B's tool for C and C++. */
+/** clangd, the type-based tool for C and C++. */
 export const clangdTool: LanguageTool = {
   name: "clangd",
   copy: {

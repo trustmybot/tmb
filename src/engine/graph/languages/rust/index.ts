@@ -1,11 +1,11 @@
 // Rust, read through tree-sitter (trustmybot/tmb#354): its functions, the methods of its impl blocks
-// and traits, its types, traits and inline modules, the closures in them, its file-level constants
-// and statics, and the calls each makes. The kinds follow CODE_GRAPH.md's "Kinds of symbol"; each
+// and traits, its types, traits and inline modules, the closures in them, its global constants
+// and statics, and the calls each makes. The kinds follow CODE_GRAPH.md's "Node labels"; each
 // rule below names the page of the Rust Reference (https://doc.rust-lang.org/reference/) it reads.
-// Way A links only what those rules prove inside one file; the rest is the tool's.
+// Name-based resolution makes only the edges those rules prove inside one file; the rest is the tool's.
 import rustWasm from 'tree-sitter-rust/tree-sitter-rust.wasm' with { type: 'file' };
 import type { Node } from 'web-tree-sitter';
-import { type CallMark, type Collector, type LanguageModule, SYMBOL_KINDS, type SymbolKind } from '../contract.ts';
+import { type CallMark, type Collector, type LanguageModule, NODE_LABELS, type NodeLabel } from '../contract.ts';
 import { clip, DOC_MAX, memberHint, named, normalizedHash, oneLine, signatureOf, syntaxTree } from '../kit.ts';
 import { isNameToken } from './keywords.ts';
 import { rustAnalyzer } from './tool.ts';
@@ -34,7 +34,7 @@ const EXTERN_BLOCK = 'foreign_mod_item';
 /** A function item with a body, and a function declared with none, in a trait or an external block (items/functions.html). */
 const FUNCTION_ITEMS: ReadonlySet<string> = new Set(['function_item', 'function_signature_item']);
 
-/** A constant and a static item (items/constant-items.html, items/static-items.html): file-level data at a file's top level. */
+/** A constant and a static item (items/constant-items.html, items/static-items.html): a global variable at a file's top level. */
 const DATA_ITEMS: ReadonlySet<string> = new Set(['const_item', 'static_item']);
 
 /** The node types an outer attribute is written as before an item (attributes.html). */
@@ -328,7 +328,7 @@ function genericNames(item: Node): string[] {
 function extractRust(root: Node, src: string, out: Collector, moduleSymbol: number): void {
   // Each declaration is its own symbol, by its place: two items of one name, such as two impls'
   // methods or two cfg'd functions, stay two.
-  const symbolOf = (kind: SymbolKind, name: string, item: Node, parent: number, exported: boolean, reach?: 'nested' | 'member'): number =>
+  const symbolOf = (kind: NodeLabel, name: string, item: Node, parent: number, exported: boolean, reach?: 'nested' | 'member'): number =>
     out.symbol(
       {
         kind,
@@ -379,7 +379,7 @@ function extractRust(root: Node, src: string, out: Collector, moduleSymbol: numb
     const reach = at.inBlock ? ('nested' as const) : undefined;
     if (FUNCTION_ITEMS.has(t)) {
       // A function in an external block is a declaration whose code is elsewhere: no node
-      // (CODE_GRAPH.md, "Two ways to make links").
+      // (CODE_GRAPH.md, "Name-based and type-based resolution").
       if (name && node.parent?.parent?.type !== EXTERN_BLOCK) {
         const holder = node.parent?.parent?.type;
         const symbol =
@@ -392,7 +392,7 @@ function extractRust(root: Node, src: string, out: Collector, moduleSymbol: numb
       }
     } else if (TYPE_ITEMS.has(t) || t === TRAIT_ITEM || (t === MOD_ITEM && node.childForFieldName('body'))) {
       if (name) {
-        const symbol = symbolOf(SYMBOL_KINDS.type, qualified(name), node, at.container, isPub(node), reach);
+        const symbol = symbolOf(NODE_LABELS.type, qualified(name), node, at.container, isPub(node), reach);
         nodeOf.set(node.id, symbol);
         // A module's items are named through it, as a type's members are (CODE_GRAPH.md, "Kinds of
         // symbol"); a trait's are its members.
@@ -417,9 +417,9 @@ function extractRust(root: Node, src: string, out: Collector, moduleSymbol: numb
       const memberName = symbol !== null ? out.symbols[symbol]!.qualified_name : typeName;
       inner = { ...at, scope: symbol ?? at.scope, member: { name: memberName, symbol, exported: false } };
     } else if (DATA_ITEMS.has(t) && node.parent?.type === 'source_file') {
-      // A constant or a static at a file's top level is file-level data; a call in its value belongs to it.
+      // A constant or a static at a file's top level is a global variable; a call in its value belongs to it.
       if (name) {
-        const symbol = symbolOf(SYMBOL_KINDS.globalVariable, name, node, moduleSymbol, isPub(node));
+        const symbol = symbolOf(NODE_LABELS.globalVariable, name, node, moduleSymbol, isPub(node));
         nodeOf.set(node.id, symbol);
         inner = { ...at, scope: symbol, owner: symbol };
       }
@@ -525,8 +525,8 @@ function extractRust(root: Node, src: string, out: Collector, moduleSymbol: numb
       // A local variable of the name hides every item of it (names/scopes.html#pattern-binding-scopes).
       if (boundLocally(call, name)) return { name, pos, hint: null, mark: {} };
       const b = lookup(call, name, 'values');
-      // A function links to itself; a tuple struct's constructor to the struct (CODE_GRAPH.md, "Two
-      // ways to make links"); file-level data to its node.
+      // A function resolves to itself; a tuple struct's constructor to the struct (CODE_GRAPH.md,
+      // "Name-based and type-based resolution"); a global variable to its node.
       const symbol = b !== null && (b.kind === 'function' || b.kind === 'tuple struct' || b.kind === 'data') ? nodeOf.get(b.item.id) : undefined;
       return { name, pos, hint: null, mark: symbol === undefined ? {} : { target: symbol } };
     }
@@ -547,7 +547,7 @@ function extractRust(root: Node, src: string, out: Collector, moduleSymbol: numb
 
   for (const { call, scope } of pending) {
     const c = markOf(call);
-    // No call is linked by its name alone: what the language's rules prove is its target.
+    // No call is resolved by its name alone: what the language's rules prove is its target.
     out.edge(scope, 'calls', c.name, startLine(call), c.hint, 'value', undefined, { pos: c.pos, ...c.mark });
   }
   // A name in a macro's input is no call the rules can prove: only the tool says it is one.

@@ -1,6 +1,6 @@
-// The graph's kinds of symbol are one set for every language (CODE_GRAPH.md, "Kinds of symbol";
+// The graph's kinds of symbol are one set for every language (CODE_GRAPH.md, "Node labels";
 // trustmybot/tmb#314): a file, a type, a function, a method (a constructor and an accessor are
-// methods) and file-level data. Each language module maps its own syntax to them, so no stored kind
+// methods) and global variables. Each language module maps its own syntax to them, so no stored kind
 // is one language's word, and the lookups answer in these kinds. The fixtures are small programs of
 // their own; each expected kind is read off the page's table, not off the graph's output.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -46,7 +46,7 @@ const DATA_SOURCE = "data_source";
 const COMMON: readonly string[] = [FILE, TYPE, FUNCTION, METHOD, FIELD, FILE_DATA, DATA_SOURCE];
 
 // One program per language, each with a type of each shape the language has, a function, a method,
-// a constructor, an accessor where the language has one, and file-level data.
+// a constructor, an accessor where the language has one, and global variables.
 const FILES: Record<string, string> = {
   "web/shop.ts": lines(
     "export class Basket {",
@@ -198,7 +198,7 @@ describe("the kinds of symbol", () => {
       "py/shop.py#Basket.size": METHOD,
       "py/shop.py#LIMIT": FILE_DATA,
       "py/shop.py#weigh": FUNCTION,
-      // Go: a struct and an interface are types; a const and a var are file-level data.
+      // Go: a struct and an interface are types; a const and a var are global variables.
       "go/shop.go#Basket": TYPE,
       "go/shop.go#Shelf": TYPE,
       "go/shop.go#Shelf.Pick": METHOD,
@@ -224,7 +224,7 @@ describe("the kinds of symbol", () => {
       "rs/shop.rs#LIMIT": FILE_DATA,
       "rs/shop.rs#SPARE": FILE_DATA,
       "rs/shop.rs#weigh": FUNCTION,
-      // C: a struct and an enum are types; a file-scope variable is file-level data.
+      // C: a struct and an enum are types; a file-scope variable is a global variable.
       "c/shop.c#basket": TYPE,
       "c/shop.c#hue": TYPE,
       "c/shop.c#limit": FILE_DATA,
@@ -235,7 +235,7 @@ describe("the kinds of symbol", () => {
       "cpp/shop.cpp#Basket.sum": METHOD,
       "cpp/shop.cpp#Shelf": TYPE,
       "cpp/shop.cpp#Shelf.pick": METHOD,
-      // A shell function and a Perl sub are functions; a Perl constant is file-level data.
+      // A shell function and a Perl sub are functions; a Perl constant is a global variable.
       "sh/shop.sh#weigh": FUNCTION,
       "pl/shop.pl#weigh": FUNCTION,
       "pl/shop.pl#LIMIT": FILE_DATA,
@@ -248,7 +248,7 @@ describe("the kinds of symbol", () => {
   });
 });
 
-// The built-in rules keep their rules with the common kinds ("Links on proof"): a construction links
+// Name-based resolution keep their rules with the common kinds ("Edges on proof"): a construction links
 // to the class, a receiver proves its type only when it is written as a class's name, and a call
 // links to a function even when a type of the same name lives in the other declaration space.
 const LINKS: Record<string, string> = {

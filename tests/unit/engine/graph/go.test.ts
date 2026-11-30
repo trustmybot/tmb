@@ -1,6 +1,6 @@
 // Go in the code graph (trustmybot/tmb#352), read by its tree-sitter grammar: the nodes the page's
-// "Kinds of symbol" gives Go, the place and owner of each call ("The three states of a call", "Two
-// ways to make links"), and the links and states way A's built-in rules prove ("Links on proof").
+// "Node labels" gives Go, the place and owner of each call ("The three states of a call", "Two
+// ways to make links"), and the links and states name-based resolution's built-in rules prove ("Edges on proof").
 // Each expectation is read off the page and the Go spec (https://go.dev/ref/spec), call by call,
 // not off the graph's output. The fixtures are small programs of their own.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -206,7 +206,7 @@ describe("nodes", () => {
           { kind: "type", qualified_name: "Count", start_line: 15, end_line: 15, parent: file },
           // A function written as the value of a file-level name is one callable node, from where the declaration starts.
           { kind: "function", qualified_name: "opener", start_line: 18, end_line: 18, parent: file },
-          // Each name a file-level declaration binds is file-level data.
+          // Each name a file-level declaration binds is a global variable.
           { kind: "global_variable", qualified_name: "top", start_line: 20, end_line: 20, parent: file },
           { kind: "global_variable", qualified_name: "bottom", start_line: 20, end_line: 20, parent: file },
           { kind: "global_variable", qualified_name: "depth", start_line: 22, end_line: 22, parent: file },
@@ -250,7 +250,7 @@ describe("nodes", () => {
 
 // A function written as a file-level name's one value is the whole declaration: it starts at
 // `var`, or at its name in a `var ( … )` group, not at the `func` on a later line (CODE_GRAPH.md,
-// "Kinds of symbol: cases", trustmybot/tmb#321).
+// "Node labels: cases", trustmybot/tmb#321).
 const SHAKER = lines(
   "package pantry", //                                      1
   "", //                                                    2
@@ -316,7 +316,7 @@ describe("calls", () => {
   });
 });
 
-describe("way A", () => {
+describe("name-based resolution", () => {
   test("a bare call of a function or file-level name declared in the same file links to it", async () => {
     const db = await built();
     try {
