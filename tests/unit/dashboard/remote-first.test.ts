@@ -6,12 +6,10 @@ import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { GraphReads } from "../../../src/dashboard/graph-reads.ts";
-import type { RouteRequest } from "../../../src/dashboard/http.ts";
-import type { PullRequestRefresher } from "../../../src/dashboard/pull-requests.ts";
-import { RecordQueries } from "../../../src/dashboard/queries.ts";
-import { RequestGuard } from "../../../src/dashboard/request-guard.ts";
-import { DashboardRoutes } from "../../../src/dashboard/routes.ts";
+import type { GraphReads } from "../../../src/dashboard/graph/index.ts";
+import { type RouteRequest, RequestGuard } from "../../../src/dashboard/http/index.ts";
+import { type PullRequestRefresher, RecordQueries } from "../../../src/dashboard/record/index.ts";
+import { DashboardRoutes } from "../../../src/dashboard/routes/index.ts";
 import { type Actor, openProjectStore, projectDbPath, RECORD_READ_WAIT_MS, type RecordReadListener, type Store } from "../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).

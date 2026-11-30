@@ -1,9 +1,6 @@
-import { useApi, type Row } from '../api.ts';
-import { DataTable, type Column } from '../DataTable.tsx';
-import { authorCell, time } from '../shared/columns.tsx';
-import { Loading } from '../shared/Loading.tsx';
-import { Label } from '../ui/Label.tsx';
-import { Subhead } from './RunsView.tsx';
+import { useApi, type Row } from '../../api/index.ts';
+import { DataTable, type Column, authorCell, time, Loading, Subhead } from '../../shared/index.ts';
+import { Label } from '../../ui/index.ts';
 
 export const AUDIT_COLUMNS: Column[] = [
   { key: 'created_at', header: 'At', cell: time('created_at') },

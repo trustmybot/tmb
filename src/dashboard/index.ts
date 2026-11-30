@@ -5,15 +5,12 @@
 import { Database } from "bun:sqlite";
 import page from "./web/index.html";
 import { type Actor, openProjectStore, projectDbPath, type PullRequestReader, type RecordReadListener, type RemoteIssueWriter, type Store } from "../engine/index.ts";
-import { BUSY_TIMEOUT_MS, DEFAULT_PORT, HOST, MAX_BODY_BYTES } from "./constants.ts";
-import { GraphReads } from "./graph-reads.ts";
-import { fail } from "./http.ts";
-import { PullRequestRefresher } from "./pull-requests.ts";
-import { RecordQueries } from "./queries.ts";
-import { RequestGuard } from "./request-guard.ts";
-import { DashboardRoutes } from "./routes.ts";
+import { BUSY_TIMEOUT_MS, DEFAULT_PORT, HOST, MAX_BODY_BYTES, fail, RequestGuard } from "./http/index.ts";
+import { GraphReads } from "./graph/index.ts";
+import { PullRequestRefresher, RecordQueries } from "./record/index.ts";
+import { DashboardRoutes } from "./routes/index.ts";
 
-export { DEFAULT_PORT, PULL_REQUEST_READ_INTERVAL_MS } from "./constants.ts";
+export { DEFAULT_PORT, PULL_REQUEST_READ_INTERVAL_MS } from "./http/index.ts";
 
 const HUMAN: Actor = { kind: "human" };
 

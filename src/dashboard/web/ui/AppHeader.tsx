@@ -1,6 +1,6 @@
 // Forked from Primer CSS Header (github.com/primer/css, MIT), rebuilt on Primer --header-* tokens without Primer CSS.
 import { DeviceDesktopIcon, MoonIcon, PulseIcon, SunIcon } from '@primer/octicons-react';
-import { nextColorMode, useColorMode, type ColorMode } from '../theme/colorMode.ts';
+import { nextColorMode, useColorMode, type ColorMode } from '../theme/index.ts';
 
 const MODE_ICON = { auto: DeviceDesktopIcon, light: SunIcon, dark: MoonIcon } as const;
 const MODE_LABEL: Record<ColorMode, string> = { auto: 'auto (system)', light: 'light', dark: 'dark' };

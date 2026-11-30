@@ -1,5 +1,5 @@
-import { useApi, type TaskDetail } from '../../api.ts';
-import { Loading } from '../../shared/Loading.tsx';
+import { useApi, type TaskDetail } from '../../api/index.ts';
+import { Loading } from '../../shared/index.ts';
 import { TaskPage } from './TaskPage.tsx';
 
 export function TaskView({ id }: { id: string }) {

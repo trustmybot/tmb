@@ -270,6 +270,183 @@
       }
     },
     {
+      "name": "dashboard-folder-through-its-door",
+      "comment": "One door: a file in one dashboard server folder imports another server folder only through that folder's index.ts.",
+      "severity": "error",
+      "from": {
+        "path": "^src/dashboard/([^/]+)/",
+        "pathNot": "^src/dashboard/web/"
+      },
+      "to": {
+        "path": "^src/dashboard/[^/]+/",
+        "pathNot": [
+          "^src/dashboard/$1/",
+          "^src/dashboard/[^/]+/index\\.ts$"
+        ]
+      }
+    },
+    {
+      "name": "dashboard-entry-through-the-doors",
+      "comment": "One door: the dashboard's entry, src/dashboard/index.ts, imports a dashboard folder only through that folder's index.ts, and the web only through web/index.html.",
+      "severity": "error",
+      "from": {
+        "path": "^src/dashboard/index\\.ts$"
+      },
+      "to": {
+        "path": "^src/dashboard/[^/]+/",
+        "pathNot": [
+          "^src/dashboard/(http|record|graph|routes)/index\\.ts$",
+          "^src/dashboard/web/index\\.html$"
+        ]
+      }
+    },
+    {
+      "name": "dashboard-one-way-graph-record",
+      "comment": "One way: routes -> graph, record -> http. graph and record import no folder above them, nor the dashboard's entry.",
+      "severity": "error",
+      "from": {
+        "path": "^src/dashboard/(graph|record)/"
+      },
+      "to": {
+        "path": "^src/dashboard/(index\\.ts$|routes/)"
+      }
+    },
+    {
+      "name": "dashboard-one-way-http",
+      "comment": "One way: routes -> graph, record -> http. http imports no folder above it, nor the dashboard's entry.",
+      "severity": "error",
+      "from": {
+        "path": "^src/dashboard/http/"
+      },
+      "to": {
+        "path": "^src/dashboard/(index\\.ts$|(routes|graph|record)/)"
+      }
+    },
+    {
+      "name": "dashboard-web-folder-through-its-door",
+      "comment": "One door: a file in one web folder imports another web folder only through that folder's index.ts.",
+      "severity": "error",
+      "from": {
+        "path": "^src/dashboard/web/([^/]+)/"
+      },
+      "to": {
+        "path": "^src/dashboard/web/[^/]+/",
+        "pathNot": [
+          "^src/dashboard/web/$1/",
+          "^src/dashboard/web/[^/]+/index\\.ts$"
+        ]
+      }
+    },
+    {
+      "name": "dashboard-web-entry-through-the-doors",
+      "comment": "One door: the web's main.tsx and App.tsx import a web folder only through that folder's index.ts.",
+      "severity": "error",
+      "from": {
+        "path": "^src/dashboard/web/(main|App)\\.tsx$"
+      },
+      "to": {
+        "path": "^src/dashboard/web/[^/]+/",
+        "pathNot": "^src/dashboard/web/[^/]+/index\\.ts$"
+      }
+    },
+    {
+      "name": "dashboard-web-views-subfolder-through-its-door",
+      "comment": "One door: a file outside a page folder, such as views/issues/ or views/tasks/, imports it only through its index.ts.",
+      "severity": "error",
+      "from": {
+        "path": "^src/dashboard/web/",
+        "pathNot": "^src/dashboard/web/views/[^/]+/"
+      },
+      "to": {
+        "path": "^src/dashboard/web/views/[^/]+/",
+        "pathNot": "^src/dashboard/web/views/[^/]+/index\\.ts$"
+      }
+    },
+    {
+      "name": "dashboard-web-views-subfolders-through-their-doors",
+      "comment": "One door: a file in one page folder imports another page folder only through that folder's index.ts.",
+      "severity": "error",
+      "from": {
+        "path": "^src/dashboard/web/views/([^/]+)/"
+      },
+      "to": {
+        "path": "^src/dashboard/web/views/[^/]+/",
+        "pathNot": [
+          "^src/dashboard/web/views/$1/",
+          "^src/dashboard/web/views/[^/]+/index\\.ts$"
+        ]
+      }
+    },
+    {
+      "name": "dashboard-web-shared-list-through-its-door",
+      "comment": "One door: a file outside shared/list/ imports it only through shared/list/index.ts.",
+      "severity": "error",
+      "from": {
+        "path": "^src/dashboard/web/",
+        "pathNot": "^src/dashboard/web/shared/list/"
+      },
+      "to": {
+        "path": "^src/dashboard/web/shared/list/",
+        "pathNot": "^src/dashboard/web/shared/list/index\\.ts$"
+      }
+    },
+    {
+      "name": "dashboard-web-one-way-shared",
+      "comment": "One way: views -> shared -> api, ui -> theme. shared imports no folder above it, nor main.tsx or App.tsx.",
+      "severity": "error",
+      "from": {
+        "path": "^src/dashboard/web/shared/"
+      },
+      "to": {
+        "path": "^src/dashboard/web/((main|App)\\.tsx$|views/)"
+      }
+    },
+    {
+      "name": "dashboard-web-one-way-api",
+      "comment": "One way: views -> shared -> api, ui -> theme. api imports no other web folder, theme included, nor main.tsx or App.tsx.",
+      "severity": "error",
+      "from": {
+        "path": "^src/dashboard/web/api/"
+      },
+      "to": {
+        "path": "^src/dashboard/web/((main|App)\\.tsx$|(views|shared|ui|theme)/)"
+      }
+    },
+    {
+      "name": "dashboard-web-one-way-ui",
+      "comment": "One way: views -> shared -> api, ui -> theme. ui imports no other web folder but theme, nor main.tsx or App.tsx.",
+      "severity": "error",
+      "from": {
+        "path": "^src/dashboard/web/ui/"
+      },
+      "to": {
+        "path": "^src/dashboard/web/((main|App)\\.tsx$|(views|shared|api)/)"
+      }
+    },
+    {
+      "name": "dashboard-web-one-way-theme",
+      "comment": "One way: views -> shared -> api, ui -> theme. theme imports no other web folder, nor main.tsx or App.tsx.",
+      "severity": "error",
+      "from": {
+        "path": "^src/dashboard/web/theme/"
+      },
+      "to": {
+        "path": "^src/dashboard/web/((main|App)\\.tsx$|(views|shared|api|ui)/)"
+      }
+    },
+    {
+      "name": "dashboard-web-not-server",
+      "comment": "The web is the browser's code: no file under src/dashboard/web/ imports a dashboard server file (src/dashboard/ outside web/).",
+      "severity": "error",
+      "from": {
+        "path": "^src/dashboard/web/"
+      },
+      "to": {
+        "path": "^src/dashboard/",
+        "pathNot": "^src/dashboard/web/"
+      }
+    },
+    {
       "name": "engine-folder-through-its-door",
       "comment": "One door: a file in one engine folder imports another engine folder only through that folder's index.ts. Named exceptions follow as engine-exception-* rules.",
       "severity": "error",
@@ -592,9 +769,6 @@
     },
     "doNotFollow": {
       "path": "node_modules"
-    },
-    "exclude": {
-      "path": "^src/dashboard/web/"
     }
   }
 }

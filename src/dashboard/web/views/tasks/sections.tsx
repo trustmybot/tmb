@@ -1,12 +1,7 @@
 import type { ReactNode } from 'react';
-import type { CheckCommand, TaskDetail } from '../../api.ts';
-import { DataTable } from '../../DataTable.tsx';
-import { Markdown } from '../../Markdown.tsx';
-import { Badge } from '../../shared/Badge.tsx';
-import { RUN_COLUMNS, Sha } from '../../shared/columns.tsx';
-import { CodeBlock } from '../../ui/CodeBlock.tsx';
-import { Disclosure } from '../../ui/Disclosure.tsx';
-import { RelativeTime } from '../../ui/RelativeTime.tsx';
+import type { CheckCommand, TaskDetail } from '../../api/index.ts';
+import { DataTable, Badge, RUN_COLUMNS, Sha } from '../../shared/index.ts';
+import { Markdown, CodeBlock, Disclosure, RelativeTime } from '../../ui/index.ts';
 import { Muted, Section } from './Section.tsx';
 
 const OUTPUT_LINES = 20;

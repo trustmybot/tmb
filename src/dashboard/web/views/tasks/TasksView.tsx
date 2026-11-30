@@ -1,15 +1,7 @@
 import { CheckIcon, GitBranchIcon, IssueOpenedIcon, TasklistIcon } from '@primer/octicons-react';
-import { useApi, type Row } from '../api.ts';
-import { Badge } from '../shared/Badge.tsx';
-import { FIELD } from '../shared/classes.ts';
-import { ENTITY_LINK, hrefFor } from '../shared/columns.tsx';
-import { EntityList, type ListChip, type ListSort, type ListTab } from '../shared/list/EntityList.tsx';
-import { ListRow } from '../shared/list/ListRow.tsx';
-import { useListParams } from '../shared/list/useListParams.ts';
-import { Loading } from '../shared/Loading.tsx';
-import { hrefWith } from '../shared/route.ts';
-import { statusText, taskState } from '../shared/taskState.ts';
-import { RelativeTime } from '../ui/RelativeTime.tsx';
+import { useApi, type Row } from '../../api/index.ts';
+import { Badge, FIELD, ENTITY_LINK, hrefFor, EntityList, type ListChip, type ListSort, type ListTab, ListRow, useListParams, Loading, hrefWith, statusText, taskState } from '../../shared/index.ts';
+import { RelativeTime } from '../../ui/index.ts';
 
 const SORTS: Record<string, ListSort> = {
   updated: { label: 'Recently Updated', key: 'updated_at', dir: -1 },
