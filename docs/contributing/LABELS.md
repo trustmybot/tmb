@@ -2,7 +2,7 @@
 
 The issue labels on trustmybot/tmb, tmb's own board, as GitHub holds them (`gh label list --repo trustmybot/tmb`), and how a contributor uses them. The design of fields and labels is in [ISSUES.md](../architecture/ISSUES.md).
 
-Priority is GitHub's Priority field, not a label. Planned (trustmybot/tmb#403): type leaves the labels for GitHub's issue types.
+Priority is GitHub's Priority field, not a label. Planned (trustmybot/tmb#403): type leaves the labels for GitHub's issue types. Built: `tmb feedback` files its report with the issue type Bug, and without a type on a repo whose org has none.
 
 ## Rule: one type, one priority, one area
 
