@@ -96,7 +96,7 @@ The graph shows code at function level, and no function is left out.
 
 ### Kinds of symbol
 
-The graph uses one set of kinds for every language. Each language module maps its own syntax to them. The stored kinds are this set, each stored under its name here in lower case. The lowest node is a callable or a field. Nothing inside a function is a node.
+The graph uses one set of kinds for every language. Each language module maps its own syntax to them. The stored kinds are this set, each stored under its name here in lower case. The lowest node is a callable or a field. Inside a function, only a function or a type declared there is a node ([Every function](#every-function)); every other name in it is a local. This holds for TypeScript and JavaScript; Python is Planned (trustmybot/tmb#141).
 
 | Kind | Meaning, in any language | A node |
 |---|---|---|
@@ -345,13 +345,13 @@ flowchart LR
 
 ## Benchmark
 
-The graph is measured against each language's own tool, on tmb's own repo and on public repos at fixed commits. The scores are kept in a file in the repo, and a test fails when a score falls.
+The graph is measured against each language's own tool, on tmb's own repo and on public repos at fixed commits. The scores are kept in a file in the repo. Planned ([Planned](#planned)): a runner fails when a score falls; today links right runs on every pull request, and the other scores only when the benchmark is run by hand.
 
 | Measure | Target | How it is held |
 |---|---|---|
 | Symbols found | 100% of each kind: files, types and functions | A test per kind: the language's reference lists every file, type and function, and the graph must match each list one to one. What counts as a file and a type is [Kinds of symbol](#kinds-of-symbol) and its cases. A node of another language found inside a string, such as SQL in a TypeScript string, is not counted: the reference does not read it. Planned: files and types; functions are scored today |
-| Links right | 100% | A test, in TypeScript and JavaScript, on every pull request: no link the graph makes is wrong, in the same file or across files |
-| Links found | Close to 100% of the calls that can be proven | Scored per way and per language for every release. The score may not fall, except to remove links that were not proven |
+| Links right | 100% | A test on every pull request: no link the graph makes is wrong, in the same file or across files. TypeScript and JavaScript are checked on tmb's own repo and a pinned public repo; Python on a small repo kept in the tests |
+| Links found | Close to 100% of the calls that can be proven | Scored per way and per language when the benchmark is run. The score may not fall, except to remove links that were not proven. Planned ([Planned](#planned)): a runner that fails a fall; today it is checked by hand |
 | Calls accounted for | 100% | A test: in every function, linked plus outside plus not known equals the calls the compiler finds, and no call marked outside is one the compiler declares in the repo |
 
 - **Links right comes before links found.** A change that raises links found and makes one wrong link fails.
@@ -736,7 +736,7 @@ The repos, the scoring rules and the judging rules of the [Benchmark](#benchmark
 | Rust | ripgrep | rust-analyzer | rust-analyzer |
 | C, C++ | libuv, leveldb | libclang | libclang |
 
-- **The scores are kept in a file in the repo**, one set per way, per language and per repo. A test fails when a score falls. It runs with the heavy tests, not on every pull request; links right for TypeScript runs on every pull request.
+- **The scores are kept in a file in the repo**, one set per way, per language and per repo. Links right is a test on every pull request: for TypeScript and JavaScript on tmb and hono, for Python on a small repo kept in the tests. Planned ([Planned](#planned)): a runner checks every other score and fails when one falls; today they are checked only when the benchmark is run by hand.
 - **Every repo is at a fixed commit, tmb's own included.** New code in tmb would otherwise move the scores with no change to the graph. A pin moves only in a pull request that runs the benchmark again.
 - **Links found is scored against the reference**: of the in-repo links the reference gives, the share the graph has. Calls not known are not the measure, because some of them reach outside the repo.
 - **The reference counts what the graph counts.** A call through a file-level variable that holds a function links to the variable, so the reference counts the variable as its target. Where the page says a thing is no node, such as an overload stub, the reference leaves it out too.
@@ -744,13 +744,16 @@ The repos, the scoring rules and the judging rules of the [Benchmark](#benchmark
 - **A language with no module is not scored.** It joins the benchmark when its module does (trustmybot/tmb#141).
 - **The repos are named only in the benchmark.** No code of the graph names one ([Two ways to make links](#two-ways-to-make-links)).
 - **Every link is judged, in the same file or across files.**
-- **Way B needs a second judge.** In each language the reference is also way B's source: the compiler for TypeScript, pyright for Python. So the reference judges way A's links and how many links way B finds. Way B's links right is judged by a second tool for Python, Jedi, and on samples checked by hand for TypeScript.
+- **Way B needs a second judge.** In each language the reference is also way B's source: the compiler for TypeScript, pyright for Python. So the reference judges way A's links and how many links way B finds. Way B's links right is judged by a second tool for Python, Jedi. Planned ([Planned](#planned)): a second judge for TypeScript, Go, Java, Rust, C and C++; until then their way B links right is not verified.
   - **Edge case 1.** Jedi names a later binding of the same variable, `convert = staticmethod(convert)` after `def convert`. It agrees with way B's link when both are bindings of the same name in the same scope. These are counted on their own.
   - **Edge case 2.** Jedi gives no answer, or an answer that is not where the name is written. The link is not judged, and is counted as not judged.
   - **Edge case 3.** The judge is test setup only: tmb never installs it for a user.
 - **A link the compiler places outside the repo is wrong.** The graph links only the repo's own code, so a link to a repo symbol for a name the compiler declares only outside the repo fails the test.
 - **When a link is right.** It names a declaration the compiler gives for that name. A missing link is no failure. A link the compiler cannot answer for is counted and not judged.
-- **Why way A misses links.** It leaves a call unlinked when proving it needs the type of the thing it is called on ([Links on proof](#links-on-proof)).
+- **Why way A misses links.** Two reasons:
+  - It leaves a call unlinked when proving it needs the type of the thing it is called on ([Links on proof](#links-on-proof)).
+  - Where a language has its own tool, way A does not grow toward it ([Two ways to make links](#two-ways-to-make-links)), so the calls its rules do not yet prove stay unlinked. Those misses are way B's to find, not way A's bugs.
+  - **Example.** C's built-in rules miss thousands of calls by bare name in libuv; clangd, the language's tool, makes those links.
 
 ### Schema
 
@@ -1161,6 +1164,8 @@ All are FTS5 virtual tables.
 |---|---|
 | A type's fields are nodes, with read and write links | trustmybot/tmb#312 |
 | A bucket and a collection are data sources ([Data sources](#data-sources)) | trustmybot/tmb#398 |
+| A runner checks every benchmark score and fails when one falls ([Benchmark detail](#benchmark-detail)) | A local issue, not on GitHub yet |
+| A second judge of way B's links right for TypeScript, Go, Java, Rust, C and C++ ([Benchmark detail](#benchmark-detail)) | A local issue, not on GitHub yet |
 | A call into a store package links to the store | trustmybot/tmb#378 |
 | A C or C++ function that a macro's expansion defines is a node, supplied by clangd | trustmybot/tmb#431 |
 | Python, bash and the other languages get every function too, each with its own coverage test. Their rules are written as tree-sitter queries, the form GitHub's code navigation and Neovim use; TypeScript's rules move to that form after | trustmybot/tmb#141 |
