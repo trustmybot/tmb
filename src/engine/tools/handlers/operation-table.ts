@@ -223,7 +223,7 @@ const DEFINITIONS = {
   task_drop: {
     action: "task.drop",
     description:
-      "Drop an open, in-review or failed task that is wrong or nobody will finish. tmb removes its worktree unless it has uncommitted work, and keeps a branch with commits. For the planner.",
+      "Abandon an open, in-review or failed task that is wrong or nobody will finish. tmb removes its worktree unless it has uncommitted work, and keeps a branch with commits. For the planner.",
     inputSchema: taskInputs.taskDropSchema,
     run: task.taskDrop,
     annotations: { readOnlyHint: false, openWorldHint: false },

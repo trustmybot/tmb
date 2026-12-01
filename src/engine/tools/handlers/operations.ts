@@ -116,7 +116,7 @@ export const issueUpdateSchema: InputSchema = {
   type: "object",
   properties: {
     id: { type: "string", description: "The issue's id.", pattern: RECORD_ID },
-    state: { type: "string", description: "closed once done or dropped.", enum: ISSUE_STATES },
+    state: { type: "string", description: "closed once done or abandoned.", enum: ISSUE_STATES },
     title: { type: "string", description: "A new title.", pattern: NOT_BLANK },
     body: { type: "string", description: "A new body." },
     milestone: { type: "string", description: "\"\" clears it." },
