@@ -61,7 +61,7 @@ const DEFINITIONS = {
   issue_list: {
     action: "record.read",
     description:
-      "List the record's issues, newest first. Use it when the Human asks what work is open, and before planning.",
+      "List the record's issues, newest first or by priority. Use it when the Human asks what work is open, and before planning.",
     inputSchema: op.issueListSchema,
     run: op.issueList,
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -77,7 +77,7 @@ const DEFINITIONS = {
   issue_update: {
     action: "issue.update",
     description:
-      "Change an issue: close or reopen it, or change its title, body or milestone. Only the fields you pass change.",
+      "Change an issue: close or reopen it, change its fields or labels, or link it to other issues. Only the fields you pass change.",
     inputSchema: op.issueUpdateSchema,
     run: op.issueUpdate,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -361,14 +361,14 @@ const DEFINITIONS = {
   code_graph_concept_set: {
     action: "code_graph.write",
     description:
-      "Record a flow or a rule in the code graph, anchored to the files and symbols carrying it out, so later sessions find the design. Anchors must exist on the base branch.",
+      "Record a flow or a rule in the code graph, anchored to the files and symbols carrying it out, and optionally to its design page, so later sessions find the design. Anchors and the page must exist on the base branch.",
     inputSchema: graphConcepts.graphConceptUpsertSchema,
     run: graphConcepts.graphConceptUpsert,
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
   code_graph_concepts: {
     action: "code_graph.read",
-    description: "List the code graph's concepts, or read one by name, with its anchors and whether its code still exists.",
+    description: "List the code graph's concepts, or read one by name, with its anchors, its design page and whether they still exist.",
     inputSchema: graphConcepts.graphConceptsSchema,
     run: graphConcepts.graphConcepts,
     annotations: { readOnlyHint: true, openWorldHint: false },
