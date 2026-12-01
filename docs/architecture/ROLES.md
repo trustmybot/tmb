@@ -192,6 +192,6 @@ Two sessions may both be planners.
 
 A consultant is one kind of created agent. Planned (trustmybot/tmb#437). It keeps three rules:
 
-- **Cannot write workflow state.** Its issue, task, status and verdict writes are refused.
-- **Writes analyses** as discussion notes.
+- **Cannot write workflow state.** Its task, status, verdict and decision writes are refused, by a mark the engine keeps in the record, not by its prompt ([Consultants](../flows/4_EXTENDING.md#consultants)).
+- **Writes analyses** as notes on the issue.
 - **Advises, never decides.** The planner reports its analysis to the Human, and the Human decides.

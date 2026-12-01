@@ -68,7 +68,7 @@ The complete list. "Steps" links the page that holds every case of the flow.
 | 3.9 | [Agile mode](#39-agile-mode) | Tasks close on their checks and fold into one feature branch per topic. The branch is reviewed once and merges as one pull request when the topic is done. | Built | [3_WORKFLOW.md](3_WORKFLOW.md) |
 | 3.10 | [Truest mode](#310-truest-mode) | Each task is cut from the base branch, is reviewed after its checks pass, and gets its own pull request. | Built | [3_WORKFLOW.md](3_WORKFLOW.md) |
 | 4.1 | [Cheatcode lifecycle](#41-cheatcode-lifecycle) | The planner finds and vets a published skill, tool server or host plugin for a capability gap, and the Human approves each install. | Planned (trustmybot/tmb#112) | [4_EXTENDING.md](4_EXTENDING.md) |
-| 4.2 | [Creating an agent or a skill](#42-creating-an-agent-or-a-skill) | The planner drafts an agent or a project skill, and the Human approves it. A consultant is such an agent: it advises, and the Human decides. | Planned (trustmybot/tmb#437) | [4_EXTENDING.md](4_EXTENDING.md) |
+| 4.2 | [Creating an agent or a skill](#42-creating-an-agent-or-a-skill) | The planner creates an agent on its own call, or drafts a project skill for the Human to approve. A consultant is such an agent: it advises, and the Human decides. | Planned (trustmybot/tmb#437) | [4_EXTENDING.md](4_EXTENDING.md) |
 | 5.1 | [Bug report](#51-bug-report) | When tmb itself breaks, or on `tmb feedback`, the Human reads a cleaned draft. Nothing is sent without the Human's yes. | Built | [1_INSTALL.md](1_INSTALL.md#bug-reports) |
 
 ## Ideal cases
@@ -187,9 +187,10 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    A["A role with no agent, a recurring pattern, or a second opinion asked for"] --> B["Up to three questions"]
-    B --> C["Planner drafts the agent or the skill"]
-    C --> D["Human approves"]
+    A["A role with no agent, a recurring pattern, or a second opinion asked for"] --> K{"An agent or a skill?"}
+    K -- agent --> G["The planner creates it; recorded and written"]
+    K -- skill --> C["The planner drafts the skill"]
+    C --> D["The Human approves on a terminal"]
     D --> E["Written into the project and recorded"]
 ```
 
