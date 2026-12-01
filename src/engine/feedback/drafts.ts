@@ -6,6 +6,7 @@ import path from "node:path";
 import { type Actor, type Store } from "../record/index.ts";
 import type { FeedbackEnv } from "./environment.ts";
 import { type BugForm, type KnownField, readBugForm } from "./form.ts";
+import { findMatches, type ReportMatch, type Signature, signatureOf, type SkippedSearch } from "./matches.ts";
 import { type CleanPaths, formLink, issueBody, type ReportFacts, type ReportInput, reportTitle, reportValues } from "./report.ts";
 
 /** A drafted report, kept as it was shown, so what is sent is exactly what the Human read. */
@@ -18,9 +19,32 @@ export type Draft = {
   /** The values tmb filled in, cleaned, for the form link: only the fields the form has. */
   values: Partial<Record<KnownField, string>>;
   form: { file: string; source: BugForm["source"]; fallbackReason: string | null };
-  /** Set once the report is out: the issue's link, or the form that was opened. */
-  sent: { at: string; route: "issue"; url: string } | { at: string; route: "form"; url: string } | null;
+  /** The failure this report is about, for finding earlier reports of it; null when it names no error. */
+  signature: Signature | null;
+  /** Earlier reports and open issues that may be the same failure, found when the draft was made. */
+  matches: ReportMatch[];
+  /** The searches for matches that did not run, and why. */
+  searchSkipped: SkippedSearch[];
+  /**
+   * Set once the report is out: the issue's link, or the form that was opened; or, when the Human
+   * added it to a match, the comment's link, or the match that was opened for them to add to.
+   */
+  sent: { at: string; route: "issue" | "form" | "comment" | "match"; url: string } | null;
 };
+
+/** What became of a sent draft, for a refusal to send it again. */
+export function sentLine(sent: NonNullable<Draft["sent"]>): string {
+  switch (sent.route) {
+    case "issue":
+      return `filed: ${sent.url}`;
+    case "form":
+      return "opened as a form";
+    case "comment":
+      return `added to a match: ${sent.url}`;
+    case "match":
+      return `opened at a match to add to: ${sent.url}`;
+  }
+}
 
 const ID_PATTERN = /^\d{8}-\d{6}-[0-9a-f]{6}$/;
 
@@ -56,7 +80,9 @@ function saveDraft(stateDir: string, draft: Draft): void {
 export function readDraft(stateDir: string, id: string): Draft | null {
   if (!ID_PATTERN.test(id)) return null;
   try {
-    return JSON.parse(readFileSync(draftFile(stateDir, id), "utf8")) as Draft;
+    const draft = JSON.parse(readFileSync(draftFile(stateDir, id), "utf8")) as Draft;
+    // A draft from before matches were searched for has none.
+    return { ...draft, signature: draft.signature ?? null, matches: draft.matches ?? [], searchSkipped: draft.searchSkipped ?? [] };
   } catch {
     return null;
   }
@@ -77,14 +103,23 @@ export function reportFacts(env: FeedbackEnv, store: Store | null): ReportFacts 
 }
 
 /**
- * Drafts a report: reads the form, fills in what tmb knows, cleans it, and keeps it as a file
- * the Human can read. Sends nothing.
+ * Drafts a report: reads the form, fills in what tmb knows, cleans it, looks for earlier or
+ * matching reports, and keeps it as a file the Human can read. Sends nothing. The signature comes
+ * from the input's command and error unless `signatureFrom` names the error that failed, as when
+ * the error field also says when it happened.
  */
-export async function draftReport(env: FeedbackEnv, input: ReportInput, context: { store: Store | null; projectDir: string | null }): Promise<Draft & { file: string }> {
+export async function draftReport(
+  env: FeedbackEnv,
+  input: ReportInput,
+  context: { store: Store | null; projectDir: string | null; signatureFrom?: { command: string | null; error: string | null } },
+): Promise<Draft & { file: string }> {
+  const paths: CleanPaths = { home: env.home, project: context.projectDir };
   // What the record says is read before the form's download, while the caller's record is surely open.
   const facts = reportFacts(env, context.store);
+  const from = context.signatureFrom ?? { command: input.command ?? null, error: input.error ?? null };
+  const signature = signatureOf(from.command, from.error, paths);
+  const search = findMatches(env, signature, context.store);
   const form = await readBugForm(env.fetchForm);
-  const paths: CleanPaths = { home: env.home, project: context.projectDir };
   const all = reportValues(input, facts, paths);
   // A field the form no longer has is not sent.
   const values = Object.fromEntries(form.fields.filter((field) => Object.hasOwn(all, field.id)).map((field) => [field.id, all[field.id as KnownField]]));
@@ -96,6 +131,9 @@ export async function draftReport(env: FeedbackEnv, input: ReportInput, context:
     body: issueBody(form, values),
     values,
     form: { file: form.file, source: form.source, fallbackReason: form.fallbackReason },
+    signature,
+    matches: search.matches,
+    searchSkipped: search.skipped,
     sent: null,
   };
   saveDraft(env.stateDir, draft);
@@ -127,7 +165,7 @@ export type SendResult =
  * whether the user pressed submit, so the record says opened, not sent.
  */
 export function sendDraft(env: FeedbackEnv, draft: Draft, record: { store: Store; actor: Actor } | null): SendResult {
-  if (draft.sent !== null) throw new Error(`report ${draft.id} was already ${draft.sent.route === "issue" ? `filed: ${draft.sent.url}` : "opened as a form"}`);
+  if (draft.sent !== null) throw new Error(`report ${draft.id} was already ${sentLine(draft.sent)}`);
   const at = env.now().toISOString();
   let result: SendResult;
   if (env.github.signedIn()) {
@@ -148,7 +186,48 @@ export function sendDraft(env: FeedbackEnv, draft: Draft, record: { store: Store
     record.store.recordFeedbackReport(record.actor, {
       route: result.route,
       url: result.route === "issue" ? result.url : null,
-      detail: result.route === "issue" ? { title: draft.title } : { title: draft.title, opened: result.opened },
+      detail: { ...(result.route === "issue" ? { title: draft.title } : { title: draft.title, opened: result.opened }), signature: draft.signature },
+    });
+  }
+  return result;
+}
+
+export type AddResult = { route: "comment"; url: string; issue: string } | { route: "match"; url: string; opened: boolean };
+
+/** The comment that adds a draft to a match: the draft's details under a line that says what it is. */
+export function matchComment(draft: Draft): string {
+  return `Another report of this failure, from tmb feedback:\n\n${draft.body.trimEnd()}\n`;
+}
+
+/**
+ * Adds a draft the Human said yes to to one of its matches instead of filing a new report: with
+ * `gh` signed in, comments on the match with the draft's details; else opens the match's link for
+ * the Human to add to. Keeps the choice in the record, under the match's link and the draft's
+ * signature, so the next search finds it too.
+ */
+export function addToMatch(env: FeedbackEnv, draft: Draft, matchUrl: string, record: { store: Store; actor: Actor } | null): AddResult {
+  if (draft.sent !== null) throw new Error(`report ${draft.id} was already ${sentLine(draft.sent)}`);
+  const match = draft.matches.find((one) => one.url !== null && one.url === matchUrl.trim());
+  if (match === undefined || match.url === null) {
+    const links = draft.matches.flatMap((one) => (one.url === null ? [] : [one.url]));
+    throw new Error(`${matchUrl} is not one of report ${draft.id}'s matches${links.length === 0 ? "; it has none to add to" : `: ${links.join(", ")}`}`);
+  }
+  const at = env.now().toISOString();
+  let result: AddResult;
+  if (env.github.signedIn()) {
+    const comment = env.github.commentIssue(match.url, matchComment(draft));
+    result = { route: "comment", url: comment, issue: match.url };
+    draft.sent = { at, route: "comment", url: comment };
+  } else {
+    result = { route: "match", url: match.url, opened: env.openUrl(match.url) };
+    draft.sent = { at, route: "match", url: match.url };
+  }
+  saveDraft(env.stateDir, draft);
+  if (record !== null) {
+    record.store.recordFeedbackReport(record.actor, {
+      route: result.route,
+      url: match.url,
+      detail: result.route === "comment" ? { title: match.title, comment: result.url, signature: draft.signature } : { title: match.title, opened: result.opened, signature: draft.signature },
     });
   }
   return result;

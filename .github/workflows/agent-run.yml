@@ -53,16 +53,16 @@ jobs:
           bun run build:local
       - name: Run the worker agent run
         if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
-        run: TMB_BIN="$GITHUB_WORKSPACE/dist/tmb" bun tests/agent-run/worker.ts
+        run: TMB_BIN="$GITHUB_WORKSPACE/dist/tmb-local" bun tests/agent-run/worker.ts
       - name: Run the scope agent run
         if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
-        run: TMB_BIN="$GITHUB_WORKSPACE/dist/tmb" bun tests/agent-run/scope.ts
+        run: TMB_BIN="$GITHUB_WORKSPACE/dist/tmb-local" bun tests/agent-run/scope.ts
       - name: Run the reviewer agent run
         if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
-        run: TMB_BIN="$GITHUB_WORKSPACE/dist/tmb" bun tests/agent-run/reviewer.ts
+        run: TMB_BIN="$GITHUB_WORKSPACE/dist/tmb-local" bun tests/agent-run/reviewer.ts
       - name: Run the truest agent run
         if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
-        run: TMB_BIN="$GITHUB_WORKSPACE/dist/tmb" bun tests/agent-run/truest.ts
+        run: TMB_BIN="$GITHUB_WORKSPACE/dist/tmb-local" bun tests/agent-run/truest.ts
 
   agent-chain:
     runs-on: ubuntu-latest
@@ -88,10 +88,10 @@ jobs:
         run: npm install -g @anthropic-ai/claude-code
       - name: Run the agent chain
         if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
-        run: TMB_BIN="$GITHUB_WORKSPACE/dist/tmb" bun tests/agent-chain/run.ts
+        run: TMB_BIN="$GITHUB_WORKSPACE/dist/tmb-local" bun tests/agent-chain/run.ts
       - name: Run the feature branch agent chain
         if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
-        run: TMB_BIN="$GITHUB_WORKSPACE/dist/tmb" bun tests/agent-chain/feature.ts
+        run: TMB_BIN="$GITHUB_WORKSPACE/dist/tmb-local" bun tests/agent-chain/feature.ts
 
   # The whole chained test, the session steps included, in one empty Linux container
   # (trustmybot/tmb#260). The login is passed into the container by name only.

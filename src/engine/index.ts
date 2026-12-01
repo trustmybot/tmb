@@ -91,7 +91,7 @@ export { onboardPassedOver, onboardQuestionnaire, type OnboardRecommended, onboa
 export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./session/index.ts";
 export { checkOnboardAnswer, type OnboardAnswers, onboardAnswers, type RepoAnswers } from "./session/index.ts";
 export { feedbackExplanation } from "./feedback/index.ts";
-export { channelFor, draftReport, draftText, GH_FEEDBACK_GITHUB, keepLastError, recentLastError, routeLine, sendDraft, setFeedback, statusOf } from "./feedback/index.ts";
+export { addToMatch, channelFor, type Draft, draftReport, draftText, GH_FEEDBACK_GITHUB, keepLastError, matchLine, recentLastError, routeLine, sendDraft, setFeedback, skippedLine, statusOf } from "./feedback/index.ts";
 export { runGit } from "./platform/index.ts";
 export { githubRepoOf, parseRemoteUrl } from "./platform/index.ts";
 export { type Area, areasOf, baseCommit, baseLanguages, BASE_LAYER, type CalleeRow, type CallCounts, type CallState, type Concept, countsOf, DEFAULT_RESOLUTION_STRATEGY, EXTRACTOR_VERSION, FUNCTION_KINDS, graphDbPath, type Hit, type InstallOptions, installsOff, installTool, languageNamed, listAreas, machinePlaces, type MapResult, MINIFIED, missingTools, notReadLines, type NotReadNote, notReadSummary, openGraphDb, type RefRow, type ScopeResult, symbolCard, NODE_LABELS, type SymbolCard, toolLine, type ToolRow, toolRows } from "./graph/index.ts";
@@ -105,7 +105,7 @@ export { emptySettings } from "./tools/handlers/index.ts";
 export { ACTIONS, type Action, DEFAULT_ROLES, defaultActions, effectiveActions, EVERY_ROLE, FIXED_HUMAN_ACTIONS, HUMAN_ROLE, isAction, isHumanStep, mayTake, requirePermission, type RoleActionChange, roleChangeRefusal, type RoleName } from "./gates/index.ts";
 export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal, unattendedChangeRefusal } from "./gates/index.ts";
 export { createIdFactory } from "./platform/index.ts";
-export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, programName, programOf, programStateDir, runningName, runningProgram } from "./platform/index.ts";
+export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, programName, programOf, programStateDir, runningName, runningProgram, runningProgramOf } from "./platform/index.ts";
 export { INIT_CONFLICTS_LOG_NAME, PROJECT_DIR_NAME } from "./platform/index.ts";
 export { configFilePath, readProjectSettings } from "./workspace/index.ts";
 export { featureStateAfterPullRequest, type PullRequestEnd, type PullRequestReader, refreshPullRequestStates, settleFeatureByPullRequest } from "./tools/handlers/index.ts";

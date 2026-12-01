@@ -2,7 +2,7 @@
 // itself, one sends a draft. The send is refused unless the Human said yes to that draft, and
 // in a run where no one can answer nothing is drafted for sending.
 import { runningName } from "../../platform/index.ts";
-import { channelFor, draftReport, draftText, type FeedbackEnv, readDraft, routeLine, sendDraft, statusOf } from "../../feedback/index.ts";
+import { addToMatch, channelFor, type Draft, draftReport, draftReportFile, draftText, type FeedbackEnv, readDraft, type ReportMatch, routeLine, sendDraft, sentLine, skippedLine, statusOf } from "../../feedback/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
@@ -50,8 +50,24 @@ export type FeedbackDraftResult = {
   route: string;
   form: string;
   sendable: boolean;
+  /** Earlier reports and open issues that may be the same failure: show them to the Human before asking to send. */
+  matches: ReportMatch[];
+  /** Each search for matches that did not run, and why; empty when both ran. */
+  search_skipped: string[];
   next: string;
 };
+
+/** What the planner says about the matches, before it asks to send. */
+function matchesNext(draft: Draft): string {
+  const skipped = draft.searchSkipped.length === 0 ? "" : `Tell the Human the search for earlier reports was skipped (${draft.searchSkipped.map((one) => one.reason).join("; ")}); a new report can still be sent. `;
+  const addable = draft.matches.filter((match) => match.url !== null);
+  if (addable.length === 0) return skipped;
+  return (
+    skipped +
+    "Show the Human each match, its title and link, before asking to send: it may be the same failure. Ask whether to add this report to one of them instead of sending a new one. " +
+    "On their yes to a match, call feedback_send with add_to set to that match's url; on their yes to a new report, call feedback_send without add_to. "
+  );
+}
 
 // --- feedback_send --------------------------------------------------------------------
 
@@ -64,12 +80,21 @@ export const feedbackSendSchema: InputSchema = {
       description: "The Human's answer to sending this draft. Only `yes`, and only after the Human read the whole draft and said yes to it; never your own choice.",
       enum: ["yes"],
     },
+    add_to: {
+      type: "string",
+      description: "The url of one of the draft's matches, when the Human chose to add this report to it instead of sending a new one: tmb comments on it with the draft's details, or opens it without gh.",
+      pattern: NOT_BLANK,
+    },
   },
   required: ["draft_id", "human_answer"],
   additionalProperties: false,
 };
 
-export type FeedbackSendResult = { route: "issue"; url: string; next: string } | { route: "form"; url: string; opened: boolean; next: string };
+export type FeedbackSendResult =
+  | { route: "issue"; url: string; next: string }
+  | { route: "form"; url: string; opened: boolean; next: string }
+  | { route: "comment"; url: string; issue: string; next: string }
+  | { route: "match"; url: string; opened: boolean; next: string };
 
 /** The feedback program's tools for one caller: draft a report, and send one the Human said yes to. */
 export class FeedbackService {
@@ -92,6 +117,7 @@ export class FeedbackService {
       draft.form.source === "default branch"
         ? `It follows ${env.repo.owner}/${env.repo.name}'s bug form as it stands on the default branch.`
         : `tmb could not read ${env.repo.owner}/${env.repo.name}'s bug form (${draft.form.fallbackReason}); it used the copy built into it. Tell the Human so.`;
+    const search_skipped = draft.searchSkipped.map(skippedLine);
     if (this.context.unattended === true) {
       return {
         draft_id: draft.id,
@@ -100,6 +126,8 @@ export class FeedbackService {
         route: "none: no one can answer in this run",
         form,
         sendable: false,
+        matches: draft.matches,
+        search_skipped,
         next: `No one can answer in this run, so this draft is only kept as a file and is never sent. Name the file in your answer; the Human can send a report later with \`${env.program.name} feedback\`.`,
       };
     }
@@ -110,20 +138,25 @@ export class FeedbackService {
       route: routeLine(env).line,
       form,
       sendable: true,
+      matches: draft.matches,
+      search_skipped,
       next:
-        "Show the Human the whole report, word for word, and where it goes; it becomes public. Ask whether to send it. " +
+        "Show the Human the whole report, word for word, and where it goes; it becomes public. " +
+        matchesNext(draft) +
+        "Ask whether to send it. " +
         "Offer to change the sentence on what happened, and draft again with their change. Call feedback_send only after their yes to this draft; on a no, send nothing.",
     };
   }
 
   send(input: unknown): FeedbackSendResult {
-    const values = validateInput<{ draft_id: string; human_answer: "yes" }>("feedback_send", feedbackSendSchema, input);
+    const values = validateInput<{ draft_id: string; human_answer: "yes"; add_to?: string }>("feedback_send", feedbackSendSchema, input);
     const env = feedbackOf(this.context);
     if (this.context.unattended === true) throw new HandlerError("refused", `feedback_send: no one can answer in this run, so no report is sent; the Human can send one later with \`${runningName()} feedback\``);
     requireOn(env, "feedback_send");
     const draft = readDraft(env.stateDir, values.draft_id.trim());
     if (draft === null) throw new HandlerError("not_found", `feedback_send: no draft ${values.draft_id}; draft the report with feedback_draft and show it to the Human first`);
-    if (draft.sent !== null) throw new HandlerError("refused", `feedback_send: report ${draft.id} was already ${draft.sent.route === "issue" ? `filed: ${draft.sent.url}` : "opened as a form"}`);
+    if (draft.sent !== null) throw new HandlerError("refused", `feedback_send: report ${draft.id} was already ${sentLine(draft.sent)}`);
+    if (values.add_to !== undefined) return this.addTo(env, draft, values.add_to);
     let result;
     try {
       result = sendDraft(env, draft, { store: this.store, actor: this.actor });
@@ -139,6 +172,33 @@ export class FeedbackService {
         (result.opened ? "The filled-in form is open in the Human's browser: they press submit there. " : "No browser could be opened: give the Human this link to open; they press submit there. ") +
         (result.shortened ? `The report was too long for a link: ask the Human to attach the file ${result.file} to the form. ` : "") +
         "tmb cannot know whether they submitted it.",
+    };
+  }
+
+  /** Adds the draft to the match the Human chose, instead of sending a new report. */
+  private addTo(env: FeedbackEnv, draft: Draft, url: string): FeedbackSendResult {
+    const target = url.trim();
+    if (!draft.matches.some((match) => match.url === target)) {
+      const links = draft.matches.flatMap((match) => (match.url === null ? [] : [match.url]));
+      throw new HandlerError(
+        "invalid_input",
+        `feedback_send: add_to ${target} is not one of draft ${draft.id}'s matches; ${links.length === 0 ? "it has none to add to, so leave add_to out to send a new report" : `pass one of ${links.join(", ")}`}`,
+      );
+    }
+    let result;
+    try {
+      result = addToMatch(env, draft, target, { store: this.store, actor: this.actor });
+    } catch (error) {
+      throw new HandlerError("refused", `feedback_send: GitHub did not take the comment: ${error instanceof Error ? error.message : String(error)}. The draft is kept at ${draft.id}.`);
+    }
+    if (result.route === "comment") return { route: "comment", url: result.url, issue: result.issue, next: "Give the Human the comment's link." };
+    return {
+      route: "match",
+      url: result.url,
+      opened: result.opened,
+      next:
+        (result.opened ? "The match is open in the Human's browser: they add to it there. " : "No browser could be opened: give the Human this link to open and add to. ") +
+        `The draft ${draftReportFile(env.stateDir, draft.id)} holds the details to add. tmb cannot know whether they added them.`,
     };
   }
 }
