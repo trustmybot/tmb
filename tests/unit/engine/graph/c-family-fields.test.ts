@@ -64,7 +64,7 @@ const CPP = [
   " private:", // 26
   "  int secret_ = Seed();", // 27: the call stays the class's
   "  static int Seed() { return 1; }", // 28
-  "  struct Line {", // 29: a member type's own fields
+  "  struct Line {", // 29: a private member type: its fields are not exported
   "    double price;", // 30
   "  };", // 31
   "};", // 32
@@ -102,7 +102,7 @@ const CPP_FIELDS: Record<string, { lines: [number, number]; holder: string; expo
   "shop.Cart.on_change": { lines: [18, 18], holder: "shop.Cart", exported: 1 },
   "shop.Cart.on_tick": { lines: [19, 19], holder: "shop.Cart", exported: 1 },
   "shop.Cart.secret_": { lines: [27, 27], holder: "shop.Cart", exported: 0 },
-  "shop.Cart.Line.price": { lines: [30, 30], holder: "shop.Cart.Line", exported: 1 },
+  "shop.Cart.Line.price": { lines: [30, 30], holder: "shop.Cart.Line", exported: 0 },
   "shop.open": { lines: [36, 36], holder: "shop", exported: 1 },
   "shop.hidden": { lines: [38, 38], holder: "shop", exported: 0 },
   "shop.quiet": { lines: [40, 40], holder: "shop", exported: 0 },
@@ -175,7 +175,7 @@ describe("every C++ field is a node", () => {
     expect(fields).toHaveLength(Object.keys(CPP_FIELDS).length);
   });
 
-  test("a field is held by its type or namespace, and exported when its access is public or, in a namespace, as a global variable is", () => {
+  test("a field is held by its type or namespace, and exported when its access is public and its holder is exported or, in a namespace, as a global variable is", () => {
     const { symbols } = extractCpp();
     for (const f of fieldsOf(symbols)) {
       const want = CPP_FIELDS[f.qualified_name]!;
@@ -230,7 +230,7 @@ describe("every C field is a node", () => {
     expect(fields).toHaveLength(Object.keys(C_FIELDS).length);
   });
 
-  test("a C field is held by its type and exported: C has no access control", () => {
+  test("a C field is held by its type and exported when its type is: C has no access control", () => {
     const { symbols } = extractC();
     for (const f of fieldsOf(symbols)) {
       const holder = typeRow(symbols, C_FIELDS[f.qualified_name]!.holder);
@@ -240,6 +240,60 @@ describe("every C field is a node", () => {
     const names = fieldsOf(symbols).map((s) => s.qualified_name);
     for (const name of ["jar.x", "jar.y", "TIGHT", "lid_kind.TIGHT", "shelf", "other"]) expect(names).not.toContain(name);
     expect(symbols.filter((s) => s.kind === "global_variable").map((s) => s.qualified_name)).toEqual(["shelf"]);
+  });
+});
+
+describe("a field follows its holder's reach and export", () => {
+  const fieldRows = (symbols: ExtractedSymbol[]) => fieldsOf(symbols).map((s) => [s.qualified_name, s.exported]);
+
+  test("a C type declared inside a function has no field nodes, and the type is still a node", () => {
+    const src = ["int f(void) { struct node { int v; } n; return n.v; }", "int g(void) { struct node { int v; } n; return n.v; }", "struct top { int w; };", ""].join("\n");
+    const { symbols } = extractFile(parsers, "local/node.c", "c", src);
+    expect(fieldRows(symbols)).toEqual([["top.w", 1]]);
+    expect(symbols.filter((s) => s.kind === "type" && s.qualified_name === "node").map((s) => s.reach)).toEqual(["nested", "nested"]);
+  });
+
+  test("a C++ class declared inside a function, and a class nested in it, have no field nodes; the types are still nodes", () => {
+    const src = [
+      "int f() {",
+      "  struct node { int v; struct inner { int w; }; static int k; union { int a; }; } n;",
+      "  return n.v;",
+      "}",
+      "struct Outer { struct Inner { int x; }; };",
+      "",
+    ].join("\n");
+    const { symbols } = extractFile(parsers, "local/node.cc", "cpp", src);
+    expect(fieldRows(symbols)).toEqual([["Outer.Inner.x", 1]]);
+    const types = symbols.filter((s) => s.kind === "type").map((s) => [s.qualified_name, s.reach]);
+    expect(types).toContainEqual(["node", "nested"]);
+    expect(types).toContainEqual(["inner", "nested"]);
+  });
+
+  test("a C++ field is exported only when it is public and its holder is exported", () => {
+    const src = [
+      "namespace {",
+      "class Hidden { public: int x; private: int y; };",
+      "}",
+      "class Shown {",
+      " public:",
+      "  int a;",
+      "  struct Pub { int p; };",
+      " private:",
+      "  struct Priv { int q; };",
+      "};",
+      "",
+    ].join("\n");
+    const { symbols } = extractFile(parsers, "reach/hidden.cc", "cpp", src);
+    expect(Object.fromEntries(fieldRows(symbols))).toEqual({ "Hidden.x": 0, "Hidden.y": 0, "Shown.a": 1, "Shown.Pub.p": 1, "Shown.Priv.q": 0 });
+  });
+
+  test("`extern \"C\" int ec;` with no initial value in a named namespace makes no node; with one, or in braces, it is a field", () => {
+    const src = ['namespace shop {', 'extern "C" int ec;', 'extern "C" int ed = 1;', 'extern "C" { int ee; }', '}', 'extern "C" int eg;', 'extern "C" int eh = 2;', ""].join("\n");
+    const { symbols } = extractFile(parsers, "link/c.cc", "cpp", src);
+    expect(fieldRows(symbols)).toEqual([["shop.ed", 1], ["shop.ee", 1]]);
+    expect(symbols.some((s) => s.qualified_name.endsWith("ec"))).toBe(false);
+    // At file level the same form is no global variable either.
+    expect(symbols.filter((s) => s.kind === "global_variable").map((s) => s.qualified_name)).toEqual(["eh"]);
   });
 });
 

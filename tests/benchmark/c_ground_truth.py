@@ -24,7 +24,8 @@ static data member declared in its class, and not its definition outside it; and
 named C++ namespace, one in an unnamed namespace inside it included, that is a definition: an
 `extern` declaration with no initial value is none. A bit-field with no name is none. The members of
 a struct or a union with no name and no declarator are the fields of the type around it; with a
-declarator, they are none. A member only a macro's expansion declares is none. Its lines are its
+declarator, they are none. A member only a macro's expansion declares is none, and so is a member of a
+type declared inside a function. Its lines are its
 extent, from its first token to its last.
 
 A call (CODE_GRAPH.md, "The three states of a call site") is a call expression whose callee's name is
@@ -201,8 +202,18 @@ def typedef_named(cursor, out):
         typedef_named(c, out)
 
 
+def in_function(record):
+    """Whether a record is declared inside a function, or in a record that is: there its members are locals."""
+    p = record.semantic_parent
+    while p is not None and p.kind in CLASS_KINDS:
+        p = p.semantic_parent
+    return p is not None and p.kind in FUNCTION_KINDS
+
+
 def holds_fields(record, named_by_typedef):
     """Whether a record's members are fields of a type node: its own, or, for an anonymous member, the type around it."""
+    if record is None or in_function(record):
+        return False
     r = record
     while r is not None and r.kind in CLASS_KINDS:
         if not r.is_anonymous() or place(r) in named_by_typedef:

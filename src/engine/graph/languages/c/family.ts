@@ -143,6 +143,13 @@ const membersOf = (body: Node): Node[] => named(body).flatMap((m) => (PASS_THROU
 /** Whether a declaration has the storage class `word` (C11 6.7.1; [dcl.stc]). */
 const hasStorage = (decl: Node, word: string): boolean => named(decl).some((c) => c.type === 'storage_class_specifier' && c.text === word);
 
+/**
+ * Whether a declaration is `extern`: written so, or directly in a linkage specification with no
+ * braces, `extern "C" int x;`, which counts as `extern` ([dcl.link] p8). One inside the braces of
+ * `extern "C" { … }` does not.
+ */
+const isExtern = (decl: Node): boolean => hasStorage(decl, 'extern') || decl.parent?.type === 'linkage_specification';
+
 /** One class of the file and what its body declares (C++ [class.mem]). */
 interface ClassInfo {
   node: Node;
@@ -515,13 +522,15 @@ export function extractFamily(dialect: Dialect, root: Node, src: string, out: Co
   // A member that is a struct or a union with no name and no declarator is an anonymous one: its
   // members are members of the type around it (C11 6.7.2.1 p13; [class.union.anon]). With a
   // declarator, only the declarator is a field: no type node holds the members of that struct.
-  const fieldsOf = (decl: Node, holder: { full: string; symbol: number }, exported: boolean): void => {
+  // A field is exported when its holder is and, in C++, the member is public (`visible`).
+  const fieldsOf = (decl: Node, holder: { full: string; symbol: number }, visible: boolean): void => {
+    const exported = visible && out.symbols[holder.symbol]!.exported === 1;
     const declarators = decl.childrenForFieldName('declarator');
     if (declarators.length === 0) {
       const type = decl.childForFieldName('type');
       const body = type?.childForFieldName('body');
       if (type && body && (type.type === 'struct_specifier' || type.type === 'union_specifier') && !type.childForFieldName('name')) {
-        for (const m of membersOf(body)) if (m.type === 'field_declaration') fieldsOf(m, holder, exported);
+        for (const m of membersOf(body)) if (m.type === 'field_declaration') fieldsOf(m, holder, visible);
       }
       return;
     }
@@ -576,8 +585,10 @@ export function extractFamily(dialect: Dialect, root: Node, src: string, out: Co
       return;
     }
     if (!cpp) {
-      // Every member of a C structure or union is public: there is no access control in C.
-      for (const m of membersOf(body)) if (m.type === 'field_declaration') fieldsOf(m, { full: name, symbol }, true);
+      // Every member of a C structure or union is public: there is no access control in C. A type
+      // declared inside a function has no fields: there, every name but a function's or a type's is
+      // a local (CODE_GRAPH.md, "Node labels").
+      if (!ctx.local) for (const m of membersOf(body)) if (m.type === 'field_declaration') fieldsOf(m, { full: name, symbol }, true);
       visitChildren(body, { ...ctx, container: symbol, scope: symbol, owner: symbol });
       return;
     }
@@ -615,7 +626,8 @@ export function extractFamily(dialect: Dialect, root: Node, src: string, out: Co
           return;
         case 'field_declaration':
         case 'declaration': {
-          fieldsOf(m, cls, access === 'public');
+          // A class inside a function, or nested in one that is, has no fields: they are locals.
+          if (!ctx.local) fieldsOf(m, cls, access === 'public');
           for (const d of m.childrenForFieldName('declarator')) {
             const found = declared(d);
             if (!found) continue;
@@ -763,7 +775,7 @@ export function extractFamily(dialect: Dialect, root: Node, src: string, out: Co
       if (!found || found.fn) continue;
       const { parts } = partsOf(found.name);
       if (parts.length !== 1) continue;
-      if (hasStorage(node, 'extern') && d.type !== 'init_declarator') continue;
+      if (isExtern(node) && d.type !== 'init_declarator') continue;
       data.push({ name: parts[0]!, d });
     }
     let scope = ctx.scope;
