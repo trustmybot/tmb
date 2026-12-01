@@ -99,7 +99,7 @@ labels.mapping."Billing Bug" = "area/billing"
 - **Unset.** tmb's default list is in force: `status` (at most one: `status/triage`), `decision` (at most one: `decision/needs-human`, `decision/reviewed`), `theme` (any number: `theme/design-gap`, `theme/docs-drift`, `theme/regression`, `theme/tech-debt`) and an empty `area`. It lives in code, `src/engine/workspace/label-list.ts`; the record keeps none of it.
 - **Shown.** `settings_get` returns the list in force beside the settings, marked as the default when unset; `tmb config` prints it on its `labels` line.
 - **Edge case.** The Human edits the list by hand and breaks a rule. Readers take the default list instead of failing, and `tmb doctor` names the entry and the rule.
-- **Planned.** Nothing applies the check to an issue yet: filing or changing an issue against the list is trustmybot/tmb#402 and trustmybot/tmb#409.
+- **Applied.** issue_create and issue_update check an issue's labels against the list in force, and refuse the call with every reason when a label is off the list or a group is over its limit ([ISSUES.md](ISSUES.md#how-fields-and-labels-are-applied)).
 
 ## Unset means not set
 

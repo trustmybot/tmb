@@ -207,10 +207,10 @@ function formatScope(answer: GraphAnswer<ScopeResult & NotReadNote>): string {
   return lines.join("\n");
 }
 
-function formatConcepts(answer: GraphAnswer<{ concepts: Concept[] }>): string {
+export function formatConcepts(answer: GraphAnswer<{ concepts: Concept[] }>): string {
   if (answer.concepts.length === 0) return "No concepts.";
   return answer.concepts
-    .map((c) => `${c.name}  ${c.kind}  ${c.status}${c.statusReason ? ` (${c.statusReason})` : ""}\n  ${c.body}\n  anchors: ${c.anchors.map((a) => (a.qualifiedName ? `${a.path}#${a.qualifiedName}` : a.path)).join(", ")}`)
+    .map((c) => `${c.name}  ${c.kind}  ${c.status}${c.statusReason ? ` (${c.statusReason})` : ""}\n  ${c.body}\n  anchors: ${c.anchors.map((a) => (a.qualifiedName ? `${a.path}#${a.qualifiedName}` : a.path)).join(", ")}${c.designPage ? `\n  design page: ${c.designPage}` : ""}`)
     .join("\n");
 }
 
