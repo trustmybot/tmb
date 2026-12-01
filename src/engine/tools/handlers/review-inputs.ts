@@ -78,7 +78,7 @@ export function summaryOf(review: Review): ReviewSummary {
   return { id: review.id, verdict: review.verdict, commit: review.commitSha, findings: findingsOf(review), by: review.createdBy, at: review.createdAt };
 }
 
-const FEATURE_FIELD = { type: "string", description: "The feature branch's name, as feature_list shows it.", pattern: NOT_BLANK } as const;
+const FEATURE_FIELD = { type: "string", description: "The feature branch, as feature_list names it.", pattern: NOT_BLANK } as const;
 
 // --- feature_brief ------------------------------------------------------------------------
 
@@ -99,18 +99,18 @@ export const reviewRecordSchema: InputSchema = {
     feature: FEATURE_FIELD,
     commit: {
       type: "string",
-      description: "The commit you reviewed the branch at: the tip feature_brief showed. A review counts only for that commit.",
+      description: "The tip you reviewed, as feature_brief showed it.",
       pattern: "^[0-9a-fA-F]{7,64}$",
     },
     verdict: { type: "string", description: "pass when no finding blocks, fail when one does.", enum: VERDICTS },
     blocking: {
       type: "array",
-      description: "Each blocking finding: file and line, the concrete failure scenario, and the task it belongs to. A fail names at least one; a pass names none.",
+      description: "Each blocking finding: file and line, the concrete failure and its task. A fail names one or more; a pass none.",
       items: FINDING_ITEM,
     },
     notes: {
       type: "array",
-      description: "Each finding that does not block, or that was already on the base, in the same form.",
+      description: "Each finding that does not block or was on the base already.",
       items: FINDING_ITEM,
     },
   },
@@ -126,7 +126,7 @@ export const featureWaiveSchema: InputSchema = {
   type: "object",
   properties: {
     feature: FEATURE_FIELD,
-    reason: { type: "string", description: "Why the review is waived, kept in the record.", pattern: NOT_BLANK },
+    reason: { type: "string", description: "Why the review is waived.", pattern: NOT_BLANK },
   },
   required: ["feature", "reason"],
   additionalProperties: false,
@@ -139,7 +139,7 @@ export const featurePrSchema: InputSchema = {
   properties: {
     feature: FEATURE_FIELD,
     title: { type: "string", description: "The pull request's title.", pattern: NOT_BLANK },
-    body: { type: "string", description: "The pull request's description; tmb adds how the review went." },
+    body: { type: "string", description: "Its body; tmb adds how the review went." },
   },
   required: ["feature", "title"],
   additionalProperties: false,

@@ -12,32 +12,31 @@ export type GraphAnswer<T> = T & { freshness: Freshness; untrusted: string };
 
 export const TASK_ID: FieldSchema = {
   type: "string",
-  description:
-    "Read as this task sees the code: an open task's commit, or, once its work is folded into a feature branch that is still open, that branch's tip. Leave out to read the base branch.",
+  description: "The code as this task sees it.",
   pattern: RECORD_ID,
 };
 
 export const FEATURE: FieldSchema = {
   type: "string",
-  description: "Read a feature branch at its tip, by its name as feature_list shows it: the work already folded into it included. Not with task_id.",
+  description: "This feature branch's tip; not with task_id.",
   pattern: NOT_BLANK,
 };
 
 export const REPO: FieldSchema = {
   type: "string",
-  description: "In a workspace of several repos, the repo whose graph to read, by its name in the workspace (settings_get lists them). With task_id, the task's repo. Omit it in a project of one repo.",
+  description: "The repo, in a workspace.",
   pattern: NOT_BLANK,
 };
 
 export const AREA: FieldSchema = {
   type: "string",
-  description: "Only files and symbols in this area, or in an area nested in it (code_graph_areas lists them).",
+  description: "Only this area and those nested in it.",
   pattern: NOT_BLANK,
 };
 
 export const SKIP_AREAS: FieldSchema = {
   type: "array",
-  description: `Leave out the files in these areas, such as ["${TESTS_AREA}"].`,
+  description: `Leave out these areas, such as ["${TESTS_AREA}"].`,
   items: { type: "string", pattern: NOT_BLANK },
 };
 

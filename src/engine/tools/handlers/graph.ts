@@ -17,8 +17,8 @@ import { AREA, FEATURE, filterFor, type GraphAnswer, REPO, SKIP_AREAS, TASK_ID, 
 export const graphMapSchema: InputSchema = {
   type: "object",
   properties: {
-    path: { type: "string", description: "The directory to start from, relative to the project; the whole project when left out." },
-    depth: { type: "integer", description: "How many directory levels to show, the start included; 2 when left out.", minimum: 1, maximum: 20 },
+    path: { type: "string", description: "The directory to start from; the whole project when left out." },
+    depth: { type: "integer", description: "How many directory levels to show, the start included.", minimum: 1, maximum: 20 },
     task_id: TASK_ID,
     feature: FEATURE,
     repo: REPO,
@@ -37,8 +37,8 @@ export async function graphMap(store: Store, actor: Actor, input: unknown, conte
 export const graphFindSchema: InputSchema = {
   type: "object",
   properties: {
-    query: { type: "string", description: "A symbol's name, a path, or words that describe what you look for.", pattern: NOT_BLANK },
-    k: { type: "integer", description: `How many hits to return; 10 when left out.`, minimum: 1, maximum: FIND_MAX },
+    query: { type: "string", description: "A symbol's name, a path, or words for what you seek.", pattern: NOT_BLANK },
+    k: { type: "integer", description: "How many hits to return.", minimum: 1, maximum: FIND_MAX },
     area: AREA,
     skip_areas: SKIP_AREAS,
     task_id: TASK_ID,
@@ -76,8 +76,8 @@ export async function graphFind(store: Store, actor: Actor, input: unknown, cont
 export const graphSymbolSchema: InputSchema = {
   type: "object",
   properties: {
-    name: { type: "string", description: "A symbol's name or qualified name (Class.method), or a file's path for what depends on the file.", pattern: NOT_BLANK },
-    path: { type: "string", description: "Only the symbol defined in this file, when several share the name." },
+    name: { type: "string", description: "A symbol's name or Class.method, or a file's path.", pattern: NOT_BLANK },
+    path: { type: "string", description: "The symbol's file, when several share the name." },
     task_id: TASK_ID,
     feature: FEATURE,
     repo: REPO,
@@ -108,15 +108,15 @@ export async function graphSymbol(
 export const graphScopeSchema: InputSchema = {
   type: "object",
   properties: {
-    objective: { type: "string", description: "What the task should achieve, in a few words; seeds the search. May be empty when anchors are given." },
+    objective: { type: "string", description: "What the task should achieve, briefly; may be empty given anchors." },
     anchors: {
       type: "array",
-      description: "Symbols (name, Class.method or path#name) or file paths the task is about. Each adds its callers, importers and tests.",
+      description: "Symbols (name, Class.method or path#name) or file paths the task is about.",
       items: { type: "string", pattern: NOT_BLANK },
     },
-    k: { type: "integer", description: "How many search hits to seed from; 8 when left out.", minimum: 1, maximum: FIND_MAX },
-    area: { ...AREA, description: "Keep the scope to this area and the areas nested in it; anchors you name stay in scope wherever they are." },
-    skip_areas: { ...SKIP_AREAS, description: `Leave the files in these areas out of the scope, such as ["${TESTS_AREA}"]; anchors you name stay.` },
+    k: { type: "integer", description: "How many search hits to seed from.", minimum: 1, maximum: FIND_MAX },
+    area: { ...AREA, description: "Only this area and those nested in it; your anchors stay." },
+    skip_areas: { ...SKIP_AREAS, description: `Leave out these areas, such as ["${TESTS_AREA}"]; your anchors stay.` },
     task_id: TASK_ID,
     feature: FEATURE,
     repo: REPO,
@@ -159,9 +159,9 @@ export const GRAPH_LOOKUPS = ["code_graph_map", "code_graph_find", "code_graph_s
 export const graphMissSchema: InputSchema = {
   type: "object",
   properties: {
-    lookup: { type: "string", description: "The lookup that answered wrong or missed.", enum: GRAPH_LOOKUPS },
+    lookup: { type: "string", description: "The lookup that failed.", enum: GRAPH_LOOKUPS },
     query: { type: "string", description: "What you asked it.", pattern: NOT_BLANK },
-    detail: { type: "string", description: "What was wrong or missing, and where the answer really was.", pattern: NOT_BLANK },
+    detail: { type: "string", description: "What was wrong or missing, and where the answer was.", pattern: NOT_BLANK },
     repo: REPO,
   },
   required: ["lookup", "query", "detail"],
