@@ -32,7 +32,11 @@ afterAll(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-/** The environment each command runs in: the machine's global git ignore rules, and any unattended mode it runs in, stay out of the project under test. */
+/**
+ * The environment each command runs in: the machine's global git ignore rules, and any unattended mode it runs in, stay out of the project under test.
+ * The caller's project and handover stay out too: the hook reads CLAUDE_PROJECT_DIR before the event's cwd, so a run inside a
+ * task's close would otherwise open, write to and migrate the real project's record.
+ */
 function testEnv(): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = {
     ...process.env,
@@ -41,6 +45,9 @@ function testEnv(): Record<string, string | undefined> {
     PATH: pathWithFakeClaude(scratch),
   };
   delete env.TMB_UNATTENDED;
+  delete env.CLAUDE_PROJECT_DIR;
+  delete env.TMB_HANDED_OVER;
+  delete env.TMB_INSTALLED_FILE;
   return env;
 }
 

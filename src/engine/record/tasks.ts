@@ -157,6 +157,10 @@ export class TaskRepository {
     const docId = task.docId ?? null;
     return this.log.transaction(() => {
       if (docId !== null) assertCurrentDoc(this.log, docId);
+      const repoId = repoIdOfName(this.log, actor, task.repo ?? null);
+      // The first task on an issue that names no repo gives it the task's (trustmybot/tmb#466).
+      const issue = this.log.db.query("SELECT repo_id FROM issues WHERE id = ?").get(task.issueId) as { repo_id: string | null } | null;
+      if (issue !== null && issue.repo_id === null) this.log.update(actor, "issue", task.issueId, { repo_id: repoId });
       return this.log.create(actor, "task", {
         ...(session === null ? {} : { session_id: session }),
         ...(docId === null ? {} : { doc_id: docId }),
@@ -171,7 +175,7 @@ export class TaskRepository {
         feature_id: task.featureId ?? null,
         kind: task.kind ?? null,
         main_snapshot: task.mainSnapshot ?? null,
-        repo_id: repoIdOfName(this.log, actor, task.repo ?? null),
+        repo_id: repoId,
         replaces: task.replaces ?? null,
       }, task.id);
     });

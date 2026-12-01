@@ -113,6 +113,8 @@ describe("value lists in the engine, and tmb as an actor (trustmybot/tmb#404)", 
       { record_kind: "repo", type: "created", actor_kind: "tmb" },
       { record_kind: "feature", type: "updated", actor_kind: "tmb", data: JSON.stringify({ repo_id: projectFolder.id }) },
       { record_kind: "task", type: "updated", actor_kind: "tmb", data: JSON.stringify({ repo_id: projectFolder.id }) },
+      // Version 30 names the issue's repo: the record's only one.
+      { record_kind: "issue", type: "updated", actor_kind: "tmb", data: JSON.stringify({ repo_id: projectFolder.id }) },
     ]);
     expect(upgraded.features).toMatchObject([{ repo_id: projectFolder.id }]);
     expect(upgraded.tasks).toMatchObject([{ repo_id: projectFolder.id }]);

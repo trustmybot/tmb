@@ -259,9 +259,12 @@ function toDiscussion(row: DiscussionRow): Discussion {
 export class IssueRepository {
   constructor(private readonly log: EventLog) {}
 
-  /** Makes an issue; a priority the record sets is on the list, and a repo it names exists. */
+  /**
+   * Makes an issue; a priority the record sets is on the list, and a repo it names exists. An issue
+   * given no repo names the record's only repo, when it holds exactly one (trustmybot/tmb#466).
+   */
   createIssue(actor: Actor, issue: NewIssue): string {
-    const facts = factsData(issue);
+    const facts = factsData({ ...issue, repoId: issue.repoId ?? this.soleRepo() ?? undefined });
     this.assertRepo(facts.repo_id);
     return this.log.create(actor, "issue", { title: issue.title, body: issue.body ?? "", milestone: issue.milestone ?? null, ...facts }, issue.id);
   }
@@ -334,6 +337,12 @@ export class IssueRepository {
   private liveLink(issueId: string, kind: IssueLinkKind, targetId: string): string | null {
     const row = this.log.db.query("SELECT id FROM issue_links WHERE issue_id = ? AND kind = ? AND target_id = ? AND removed_at IS NULL").get(issueId, kind, targetId) as { id: string } | null;
     return row?.id ?? null;
+  }
+
+  /** The record's repo when it holds exactly one, else null. */
+  private soleRepo(): string | null {
+    const rows = this.log.db.query("SELECT id FROM repos LIMIT 2").all() as { id: string }[];
+    return rows.length === 1 ? rows[0]!.id : null;
   }
 
   private assertRepo(repoId: unknown): void {
