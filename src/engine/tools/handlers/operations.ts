@@ -33,9 +33,9 @@ function milestoneOf(text: string | undefined): string | null {
 export const issueCreateSchema: InputSchema = {
   type: "object",
   properties: {
-    title: { type: "string", description: "A short title for the issue.", pattern: NOT_BLANK },
-    body: { type: "string", description: "What the issue is about: the goal and any context." },
-    milestone: { type: "string", description: "The milestone it belongs to, if any." },
+    title: { type: "string", description: "A short title.", pattern: NOT_BLANK },
+    body: { type: "string", description: "The goal and any context." },
+    milestone: { type: "string", description: "Its milestone, if any." },
   },
   required: ["title"],
   additionalProperties: false,
@@ -48,9 +48,9 @@ type IssueListState = (typeof ISSUE_LIST_STATES)[number];
 export const issueListSchema: InputSchema = {
   type: "object",
   properties: {
-    state: { type: "string", description: "open by default, closed or all.", enum: ISSUE_LIST_STATES },
+    state: { type: "string", description: "open by default.", enum: ISSUE_LIST_STATES },
     limit: { type: "integer", description: `At most this many issues; ${ISSUE_PAGE_DEFAULT} when left out.`, minimum: 1, maximum: ISSUE_PAGE_MAX },
-    offset: { type: "integer", description: "How many to skip, to read the next page.", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+    offset: { type: "integer", description: "How many to skip, for the next page.", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
   },
   required: [],
   additionalProperties: false,
@@ -73,10 +73,10 @@ export const issueUpdateSchema: InputSchema = {
   type: "object",
   properties: {
     id: { type: "string", description: "The issue's id.", pattern: RECORD_ID },
-    state: { type: "string", description: "open, or closed when its work is done or dropped.", enum: ISSUE_STATES },
+    state: { type: "string", description: "closed when its work is done or dropped, or open.", enum: ISSUE_STATES },
     title: { type: "string", description: "A new title.", pattern: NOT_BLANK },
-    body: { type: "string", description: "A new body, replacing the old one." },
-    milestone: { type: "string", description: "A new milestone; an empty string clears it." },
+    body: { type: "string", description: "A new body." },
+    milestone: { type: "string", description: "A new milestone; \"\" clears it." },
   },
   required: ["id"],
   additionalProperties: false,
@@ -85,9 +85,9 @@ export const issueUpdateSchema: InputSchema = {
 export const discussionAppendSchema: InputSchema = {
   type: "object",
   properties: {
-    issue_id: { type: "string", description: "The id of the issue it is about.", pattern: RECORD_ID },
+    issue_id: { type: "string", description: "The issue's id.", pattern: RECORD_ID },
     body: { type: "string", description: "The note or the decision, in full.", pattern: NOT_BLANK },
-    kind: { type: "string", description: "note, or decision for what was settled.", enum: DISCUSSION_KINDS },
+    kind: { type: "string", description: "decision: what was settled.", enum: DISCUSSION_KINDS },
   },
   required: ["issue_id", "body", "kind"],
   additionalProperties: false,
@@ -105,7 +105,7 @@ export const searchSchema: InputSchema = {
 
 export const historySchema: InputSchema = {
   type: "object",
-  properties: { id: { type: "string", description: "The id of an issue or a discussion entry.", pattern: RECORD_ID } },
+  properties: { id: { type: "string", description: "An issue's or a discussion entry's id.", pattern: RECORD_ID } },
   required: ["id"],
   additionalProperties: false,
 };

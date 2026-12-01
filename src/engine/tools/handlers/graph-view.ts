@@ -12,25 +12,25 @@ export type GraphAnswer<T> = T & { freshness: Freshness; untrusted: string };
 
 export const TASK_ID: FieldSchema = {
   type: "string",
-  description: "Read the code as this task sees it.",
+  description: "The code as this task sees it.",
   pattern: RECORD_ID,
 };
 
 export const FEATURE: FieldSchema = {
   type: "string",
-  description: "Read this feature branch's tip; not with task_id.",
+  description: "This feature branch's tip; not with task_id.",
   pattern: NOT_BLANK,
 };
 
 export const REPO: FieldSchema = {
   type: "string",
-  description: "The repo, in a workspace of several.",
+  description: "The repo, in a workspace.",
   pattern: NOT_BLANK,
 };
 
 export const AREA: FieldSchema = {
   type: "string",
-  description: "Only this area and the areas nested in it.",
+  description: "Only this area and those nested in it.",
   pattern: NOT_BLANK,
 };
 

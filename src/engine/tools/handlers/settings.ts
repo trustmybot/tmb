@@ -93,17 +93,17 @@ export const settingsSetSchema: InputSchema = {
     },
     checks: {
       type: "array",
-      description: "Shell commands that must pass before a task closes; replaces the list.",
+      description: "Shell commands a task's close must pass; replaces the list.",
       items: { type: "string", pattern: NOT_BLANK },
     },
     shared_folders: {
       type: "array",
-      description: "Dependency folders task worktrees link from the main folder; replaces the list.",
+      description: "Dependency folders worktrees link from the main folder; replaces the list.",
       items: { type: "string", pattern: NOT_BLANK },
     },
     graph_resolution: {
       type: "string",
-      description: "type-based (the default): by the language's compiler where it has one; name-based: by tmb's rules.",
+      description: "type-based (default): by the language's compiler where it has one; name-based: by tmb's rules.",
       enum: RESOLUTION_STRATEGIES,
     },
     issue_sync: {
@@ -113,7 +113,7 @@ export const settingsSetSchema: InputSchema = {
     },
     role_models: {
       type: "object",
-      description: "Only the Human's answer: the model and effort per subagent role, replacing the stored pairs. settings_questions offers the choices.",
+      description: "Only the Human's answer: the model and effort per subagent role, replacing the stored ones; settings_questions offers the choices.",
       additionalProperties: {
         type: "object",
         properties: { model: { type: "string", pattern: NOT_BLANK }, effort: { type: "string", pattern: NOT_BLANK } },
@@ -124,12 +124,12 @@ export const settingsSetSchema: InputSchema = {
     labels: {
       type: "object",
       description:
-        "Only on the Human's word: the issue labels, replacing the list. groups maps a group to {at_most?: a positive integer; labels: {\"<group>/<value>\": description}}, lower case, no spaces; mapping, optional, maps an existing label to one in the list.",
+        "Only on the Human's word: the issue labels, replacing the list. groups: {<group>: {at_most?: a positive integer; labels: {\"<group>/<value>\": description}}}, lower case, no spaces; mapping?: {<existing label>: <label in the list>}.",
       additionalProperties: { type: "object" },
     },
     repos: {
       type: "object",
-      description: "Only in a workspace of several repos: each named repo's settings, as above, replacing its own; others keep theirs. exempt: true for a repo tmb does no work in.",
+      description: "Only in a workspace: each named repo's settings, replacing its own; others keep theirs. exempt: true for a repo tmb does no work in.",
       additionalProperties: {
         type: "object",
         properties: {

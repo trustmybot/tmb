@@ -47,7 +47,7 @@ export const graphConceptsSchema: InputSchema = {
   type: "object",
   properties: {
     name: { type: "string", description: "One concept by its name or id." },
-    query: { type: "string", description: "Only concepts whose name or body holds each of these words." },
+    query: { type: "string", description: "Only concepts holding each of these words in name or body." },
     repo: REPO,
   },
   required: [],

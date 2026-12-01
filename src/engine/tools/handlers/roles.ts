@@ -73,7 +73,7 @@ export const roleChangeSchema: InputSchema = {
   properties: {
     for_role: { type: "string", description: "worker or a role the project created." },
     action: { type: "string", description: "The action, as task.drop." },
-    change: { type: "string", enum: ["grant", "revoke"], description: "grant adds it; revoke takes it away." },
+    change: { type: "string", enum: ["grant", "revoke"], description: "grant or revoke it." },
   },
   required: ["for_role", "action", "change"],
   additionalProperties: false,
@@ -103,7 +103,7 @@ export const roleCreateSchema: InputSchema = {
     actions: {
       type: "array",
       items: { type: "string" },
-      description: "Actions beyond reading, as task.close; empty for a role that only reads.",
+      description: "Actions beyond reading, as task.close; empty to only read.",
     },
   },
   required: ["name", "purpose", "prompt", "actions"],
@@ -133,7 +133,7 @@ export function roleCreate(store: Store, actor: Actor, input: unknown, _context?
 
 export const roleDeleteSchema: InputSchema = {
   type: "object",
-  properties: { name: { type: "string", description: "The name of a role the project created." } },
+  properties: { name: { type: "string", description: "A role the project created." } },
   required: ["name"],
   additionalProperties: false,
 };

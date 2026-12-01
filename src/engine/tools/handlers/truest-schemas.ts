@@ -56,7 +56,7 @@ export const taskPrSchema: InputSchema = {
   properties: {
     id: { type: "string", description: "The task's id.", pattern: RECORD_ID },
     title: { type: "string", description: "The pull request's title.", pattern: NOT_BLANK },
-    body: { type: "string", description: "Its description; tmb adds how the review went." },
+    body: { type: "string", description: "Its body; tmb adds how the review went." },
   },
   required: ["id", "title"],
   additionalProperties: false,

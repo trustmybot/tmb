@@ -17,7 +17,7 @@ import { projectPrefix, shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 export const checkDryRunSchema: InputSchema = {
   type: "object",
   properties: {
-    feature: { type: "string", description: "The feature branch whose tip to check; the base branch when left out.", pattern: NOT_BLANK },
+    feature: { type: "string", description: "The feature branch whose tip to check; else the base branch.", pattern: NOT_BLANK },
     repo: {
       type: "string",
       description: "The repo whose base branch to check, only in a workspace. Not with feature.",
@@ -25,7 +25,7 @@ export const checkDryRunSchema: InputSchema = {
     },
     commands: {
       type: "array",
-      description: "Commands to run after the project's checks, such as one you plan for a task.",
+      description: "Commands to run after the project's checks, such as a task's planned check.",
       items: { type: "string", pattern: NOT_BLANK },
     },
   },

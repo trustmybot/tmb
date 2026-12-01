@@ -37,26 +37,26 @@ const TEXT_ITEM = { type: "string", pattern: NOT_BLANK } as const;
 export const taskStartSchema: InputSchema = {
   type: "object",
   properties: {
-    issue_id: { type: "string", description: "The id of the open issue the task serves.", pattern: RECORD_ID },
+    issue_id: { type: "string", description: "The open issue the task serves.", pattern: RECORD_ID },
     kind: {
       type: "string",
-      description: "code, which a worker writes; docs, for only docs or prompts and no behaviour, which you write.",
+      description: "code, which a worker writes; docs, only docs or prompts and no behaviour, which you write.",
       enum: TASK_KINDS,
     },
     feature: {
       type: "string",
-      description: "The feature branch to cut it from; omit it when only one is open, and in truest mode.",
+      description: "The feature branch to cut it from; omit when only one is open, and in truest mode.",
       pattern: NOT_BLANK,
     },
     repo: {
       type: "string",
-      description: "The repo, only in a workspace of several repos; agile mode takes the feature branch's.",
+      description: "The repo, in a workspace; agile mode takes the feature branch's.",
       pattern: NOT_BLANK,
     },
     intent: { type: "string", description: "What it changes and why, in full.", pattern: NOT_BLANK },
     files: {
       type: "array",
-      description: "Files and folders it may touch, from the project root.",
+      description: "Files and folders it may touch, from the root.",
       items: TEXT_ITEM,
       minItems: 1,
     },
@@ -68,7 +68,7 @@ export const taskStartSchema: InputSchema = {
     },
     replaces: {
       type: "string",
-      description: "A dropped task whose work this one takes up another way.",
+      description: "A dropped task whose work this one redoes another way.",
       pattern: RECORD_ID,
     },
   },
@@ -113,7 +113,7 @@ export const taskCloseSchema: InputSchema = {
   type: "object",
   properties: {
     id: { type: "string", description: "The task's id.", pattern: RECORD_ID },
-    reason: { type: "string", description: "Why; the planner must give it to close a worker's task." },
+    reason: { type: "string", description: "Why; the planner must give it for a worker's task." },
   },
   required: ["id"],
   additionalProperties: false,
@@ -125,7 +125,7 @@ export const taskDropSchema: InputSchema = {
   type: "object",
   properties: {
     id: { type: "string", description: "The task's id.", pattern: RECORD_ID },
-    reason: { type: "string", description: "Why: the approach is wrong, or nobody will finish it.", pattern: NOT_BLANK },
+    reason: { type: "string", description: "Why it is dropped.", pattern: NOT_BLANK },
   },
   required: ["id", "reason"],
   additionalProperties: false,

@@ -36,7 +36,7 @@ export const feedbackDraftSchema: InputSchema = {
       pattern: NOT_BLANK,
     },
     command: { type: "string", description: "The tmb command or tool that failed, as `task_close` or `tmb onboard`." },
-    error: { type: "string", description: "tmb's error, exactly, with its stack if it showed one." },
+    error: { type: "string", description: "tmb's error, exactly, with any stack it showed." },
   },
   required: ["summary", "what_happened"],
   additionalProperties: false,
@@ -74,7 +74,7 @@ function matchesNext(draft: Draft): string {
 export const feedbackSendSchema: InputSchema = {
   type: "object",
   properties: {
-    draft_id: { type: "string", description: "The draft_id of the report the Human read.", pattern: NOT_BLANK },
+    draft_id: { type: "string", description: "The draft the Human read.", pattern: NOT_BLANK },
     human_answer: {
       type: "string",
       description: "Only `yes`, after the Human read the whole draft and said yes to it; never your own choice.",
@@ -82,7 +82,7 @@ export const feedbackSendSchema: InputSchema = {
     },
     add_to: {
       type: "string",
-      description: "The url of the draft's match the Human chose to add this report to, instead of a new one.",
+      description: "The url of the match the Human chose to add this report to, not a new one.",
       pattern: NOT_BLANK,
     },
   },

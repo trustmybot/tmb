@@ -12,13 +12,13 @@ export const graphAreaUpsertSchema: InputSchema = {
   type: "object",
   properties: {
     name: { type: "string", description: `The area's name; an existing one is replaced. "${TESTS_AREA}"'s patterns add to and take from the test rule.`, pattern: NOT_BLANK },
-    purpose: { type: "string", description: "What this part of the project does, in one line.", pattern: NOT_BLANK },
+    purpose: { type: "string", description: "What this part does, in one line.", pattern: NOT_BLANK },
     include: {
       type: "array",
-      description: "Path patterns of its files: a folder (src/billing), or a glob where ** crosses folders and * stays in one.",
+      description: "Its path patterns: a folder (src/billing), or a glob where ** crosses folders and * stays in one.",
       items: { type: "string", pattern: NOT_BLANK },
     },
-    exclude: { type: "array", description: "Path patterns of files to leave out of it.", items: { type: "string", pattern: NOT_BLANK } },
+    exclude: { type: "array", description: "Path patterns to leave out of it.", items: { type: "string", pattern: NOT_BLANK } },
     parent: { type: "string", description: "The area it is part of; areas nest one level deep." },
     repo: REPO,
   },
@@ -65,7 +65,7 @@ export async function graphAreaRemove(store: Store, actor: Actor, input: unknown
 export const graphAreasSchema: InputSchema = {
   type: "object",
   properties: {
-    unplaced: { type: "integer", description: "How many files in no area to list; 0 for the count alone.", minimum: 0, maximum: 1000 },
+    unplaced: { type: "integer", description: "How many files in no area to list; 0 for just the count.", minimum: 0, maximum: 1000 },
     repo: REPO,
   },
   required: [],

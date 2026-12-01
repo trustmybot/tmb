@@ -23,12 +23,12 @@ export const featureStartSchema: InputSchema = {
   properties: {
     name: {
       type: "string",
-      description: "A git branch name no branch has yet, such as feat/dark-mode.",
+      description: "A new git branch name, such as feat/dark-mode.",
       pattern: NOT_BLANK,
     },
     repo: {
       type: "string",
-      description: "The repo to cut it in, only in a workspace of several repos.",
+      description: "The repo to cut it in, only in a workspace.",
       pattern: NOT_BLANK,
     },
   },
@@ -39,7 +39,7 @@ export const featureStartSchema: InputSchema = {
 export const featureUpdateSchema: InputSchema = {
   type: "object",
   properties: {
-    feature: { type: "string", description: "The feature branch's name, as feature_list shows it.", pattern: NOT_BLANK },
+    feature: { type: "string", description: "The feature branch, as feature_list names it.", pattern: NOT_BLANK },
   },
   required: ["feature"],
   additionalProperties: false,
@@ -50,7 +50,7 @@ export const featureListSchema: InputSchema = { type: "object", properties: {}, 
 export const featureDropSchema: InputSchema = {
   type: "object",
   properties: {
-    feature: { type: "string", description: "The feature branch's name, as feature_list shows it.", pattern: NOT_BLANK },
+    feature: { type: "string", description: "The feature branch, as feature_list names it.", pattern: NOT_BLANK },
     reason: {
       type: "string",
       description: "Why: nobody will merge it, or where its work reached the base branch.",

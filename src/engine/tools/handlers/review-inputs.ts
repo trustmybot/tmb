@@ -78,7 +78,7 @@ export function summaryOf(review: Review): ReviewSummary {
   return { id: review.id, verdict: review.verdict, commit: review.commitSha, findings: findingsOf(review), by: review.createdBy, at: review.createdAt };
 }
 
-const FEATURE_FIELD = { type: "string", description: "The feature branch's name, as feature_list shows it.", pattern: NOT_BLANK } as const;
+const FEATURE_FIELD = { type: "string", description: "The feature branch, as feature_list names it.", pattern: NOT_BLANK } as const;
 
 // --- feature_brief ------------------------------------------------------------------------
 
@@ -139,7 +139,7 @@ export const featurePrSchema: InputSchema = {
   properties: {
     feature: FEATURE_FIELD,
     title: { type: "string", description: "The pull request's title.", pattern: NOT_BLANK },
-    body: { type: "string", description: "Its description; tmb adds how the review went." },
+    body: { type: "string", description: "Its body; tmb adds how the review went." },
   },
   required: ["feature", "title"],
   additionalProperties: false,

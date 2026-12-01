@@ -37,7 +37,7 @@ export async function graphMap(store: Store, actor: Actor, input: unknown, conte
 export const graphFindSchema: InputSchema = {
   type: "object",
   properties: {
-    query: { type: "string", description: "A symbol's name, a path, or words for what you look for.", pattern: NOT_BLANK },
+    query: { type: "string", description: "A symbol's name, a path, or words for what you seek.", pattern: NOT_BLANK },
     k: { type: "integer", description: "How many hits to return.", minimum: 1, maximum: FIND_MAX },
     area: AREA,
     skip_areas: SKIP_AREAS,
@@ -77,7 +77,7 @@ export const graphSymbolSchema: InputSchema = {
   type: "object",
   properties: {
     name: { type: "string", description: "A symbol's name or Class.method, or a file's path.", pattern: NOT_BLANK },
-    path: { type: "string", description: "Only the symbol in this file, when several share the name." },
+    path: { type: "string", description: "The symbol's file, when several share the name." },
     task_id: TASK_ID,
     feature: FEATURE,
     repo: REPO,
@@ -108,14 +108,14 @@ export async function graphSymbol(
 export const graphScopeSchema: InputSchema = {
   type: "object",
   properties: {
-    objective: { type: "string", description: "What the task should achieve, in a few words; may be empty with anchors." },
+    objective: { type: "string", description: "What the task should achieve, briefly; may be empty given anchors." },
     anchors: {
       type: "array",
       description: "Symbols (name, Class.method or path#name) or file paths the task is about.",
       items: { type: "string", pattern: NOT_BLANK },
     },
     k: { type: "integer", description: "How many search hits to seed from.", minimum: 1, maximum: FIND_MAX },
-    area: { ...AREA, description: "Only this area and the areas nested in it; your anchors stay." },
+    area: { ...AREA, description: "Only this area and those nested in it; your anchors stay." },
     skip_areas: { ...SKIP_AREAS, description: `Leave out these areas, such as ["${TESTS_AREA}"]; your anchors stay.` },
     task_id: TASK_ID,
     feature: FEATURE,
@@ -159,9 +159,9 @@ export const GRAPH_LOOKUPS = ["code_graph_map", "code_graph_find", "code_graph_s
 export const graphMissSchema: InputSchema = {
   type: "object",
   properties: {
-    lookup: { type: "string", description: "The lookup that answered wrong or missed.", enum: GRAPH_LOOKUPS },
+    lookup: { type: "string", description: "The lookup that failed.", enum: GRAPH_LOOKUPS },
     query: { type: "string", description: "What you asked it.", pattern: NOT_BLANK },
-    detail: { type: "string", description: "What was wrong or missing, and where the answer really was.", pattern: NOT_BLANK },
+    detail: { type: "string", description: "What was wrong or missing, and where the answer was.", pattern: NOT_BLANK },
     repo: REPO,
   },
   required: ["lookup", "query", "detail"],
