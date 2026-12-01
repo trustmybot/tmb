@@ -55,10 +55,12 @@ describe("tmb's own skills", () => {
   test("each skill the planner's role or a skill names is a listed skill, and the role names every skill no shipped subagent role preloads", () => {
     const role = readFileSync(path.join(REPO_ROOT, "prompts/roles/planner/ROLE.md"), "utf8");
     const namedIn = (text: string) => [...new Set(text.match(/\btmb-[a-z0-9-]+(?= skill)/g) ?? [])];
+    // The role's Skills list names each skill bare ("- <situation>: tmb-<name>."), so every tmb- name in the role counts.
+    const namedInRole = (text: string) => [...new Set(text.match(/\btmb-[a-z0-9]+(?:-[a-z0-9]+)*/g) ?? [])];
     const names = SKILLS.map((skill) => skill.name);
-    for (const name of [role, ...SKILLS.map((skill) => skill.prompt)].flatMap(namedIn)) expect(names).toContain(name);
+    for (const name of [...namedInRole(role), ...SKILLS.map((skill) => skill.prompt).flatMap(namedIn)]) expect(names).toContain(name);
     const preloaded = new Set(SUBAGENT_ROLES.flatMap((subagent) => subagent.skills ?? []));
     expect(preloaded.size).toBeGreaterThan(0);
-    expect(namedIn(role).sort()).toEqual(names.filter((name) => !preloaded.has(name)).sort());
+    expect(namedInRole(role).sort()).toEqual(names.filter((name) => !preloaded.has(name)).sort());
   });
 });

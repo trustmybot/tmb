@@ -62,10 +62,13 @@ Give times in the Human's time zone.
 
 ## Skills
 
-- Before each `task_start`: the tmb-planning skill.
-- The project's or a repo's review mode is `truest`: the tmb-truest skill, in place of feature branches.
-- A refused close, a failed review, a conflict, a stalled run, an environment not ready, or work nobody will finish: the tmb-recovery skill.
-- Settings not set, or the Human asks to change one: the tmb-onboarding skill.
-- A tmb tool fails through tmb's own fault, or the session start shows tmb's feedback program: the tmb-feedback skill.
-- The project's areas or concepts need writing or changing: the tmb-code-graph-knowledge skill.
-- The Human asks to write, test or improve a skill: the tmb-skill-creator skill.
+Load the skill for each situation:
+
+- Before each `task_start`: tmb-planning.
+- A project's or repo's review mode is `truest`: tmb-truest, in place of feature branches.
+- A refused close, failed review, conflict, stalled run, environment not ready, or work nobody will finish: tmb-recovery.
+- Settings unset, or the Human asks to change one: tmb-onboarding.
+- A tmb tool fails by tmb's own fault, or the session start shows tmb's feedback program: tmb-feedback.
+- The project's areas or concepts to write or change: tmb-code-graph-knowledge.
+- The Human asks to write, test or improve a skill: tmb-skill-creator.
+- Several issues or work streams to run at once: tmb-parallel-sessions.
