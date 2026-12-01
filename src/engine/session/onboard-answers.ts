@@ -2,6 +2,7 @@
 // the checked answers sorted, by question id, into the settings they are for.
 import { type Answer, AnswerError, type Answers, checkAnswer, type Question, YES } from "./questionnaire.ts";
 import { onboardQuestionOf } from "./onboard-question-ids.ts";
+import { reviewModeOfWorkflow } from "./onboard-workflow-questions.ts";
 import { parseRoleModel } from "../team/index.ts";
 import { type IssueSync, type ReviewMode, type RoleModel, roleModelText, SettingError, validateSetting, WORKSPACE_REVIEW_MODE } from "../workspace/index.ts";
 
@@ -26,18 +27,19 @@ export function checkOnboardAnswer(question: Question, given: unknown): Answer {
   return answer;
 }
 
-/** A repo's answers; `review_mode` is its own mode, or the word for the workspace's. */
+/** A repo's answers; `review_mode` is the mode its workflow card's answer stores, or the word for the workspace's. */
 export type RepoAnswers = { base_branch?: string; checks?: string[]; shared_folders?: string[]; review_mode?: ReviewMode | typeof WORKSPACE_REVIEW_MODE };
 
 /** Checked answers as the settings they are for; a question no one answered is left out. */
 export type OnboardAnswers = {
   base_branch?: string;
+  /** The review mode the workflow card's preset maps to. */
   review_mode?: ReviewMode;
   checks?: string[];
   shared_folders?: string[];
   issue_sync?: IssueSync;
-  /** In a workspace of several repos: whether any repo takes a review mode of its own; a no takes each asked repo's own away. */
-  repo_modes?: boolean;
+  /** In a workspace of several repos: the repos named as taking a workflow of their own; a repo not named follows the workspace's. */
+  repo_modes?: string[];
   /** Each role's model by the role's name: its pair, the session's included. */
   role_models: Record<string, RoleModel>;
   /** In a workspace: each repo's answers, by the repo's name. */
@@ -58,7 +60,7 @@ export function onboardAnswers(answers: Answers): OnboardAnswers {
       continue;
     }
     if (kind === "repo_modes") {
-      sorted.repo_modes = answer === YES;
+      sorted.repo_modes = Array.isArray(answer) ? answer : [answer];
       continue;
     }
     if (kind === "role_model") {
@@ -66,7 +68,9 @@ export function onboardAnswers(answers: Answers): OnboardAnswers {
       continue;
     }
     const into: Record<string, unknown> = about === null ? sorted : (sorted.repos[about] ??= {});
-    into[kind] = answer;
+    // A workflow card's answer is a preset, stored as the review mode its built preset maps to.
+    if (kind === "workflow") into.review_mode = reviewModeOfWorkflow(answer as string);
+    else into[kind] = answer;
   }
   return sorted;
 }

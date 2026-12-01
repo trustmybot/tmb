@@ -281,8 +281,8 @@ const DEFINITIONS = {
   settings_questions: {
     action: "record.read",
     description:
-      "Read every question onboarding has for the Human as one document, laid out for your host's question UI: the review mode and issue sync, each with its options, the recommended one first, and the stored answer first once there is one. " +
-      "It also gives tmb's values for the empty settings that have no question. Use it when a session starts with the review mode not set, and when the Human asks to change one of these answers; then settings_answer.",
+      "Read onboarding's questions for the Human as one document, laid out for your host's question UI: the workflow card, built from a scan of the repo with its recommendation and the facts it cites, then issue sync and each role's model; in a workspace, the repos card and each named repo's workflow card. " +
+      "Also gives tmb's values for the empty settings that get no question. Use it when a session starts with the review mode not set, or the Human asks to change an answer; then settings_answer.",
     inputSchema: onboard.onboardQuestionsSchema,
     run: onboard.onboardQuestions,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -290,9 +290,8 @@ const DEFINITIONS = {
   settings_workflow_scan: {
     action: "record.read",
     description:
-      "Scan one repo for how it branches and recommend a workflow preset: local and remote branches, remotes and tags from git, and with a GitHub origin and gh signed in, the last merged pull requests and whether the repo is a fork. " +
-      "Use it at onboarding, for the workflow card's recommendation, or when the Human asks which workflow fits the repo; settings_questions serves the card, settings_answer stores the choice. " +
-      "Returns the facts, each source it could not read and why, the preset with the scan table's rows that matched and the facts each cites, the built preset it maps to and the review mode that one stores. It only reads; the same repo gives the same answer.",
+      "Scan one repo's branches, remotes, tags and, with gh signed in, merged pull requests, and recommend a workflow preset. " +
+      "Use it to judge the workflow card's recommendation. Returns the facts, the sources it could not read, the preset and the review mode it maps to. Read-only.",
     inputSchema: workflowScan.workflowScanSchema,
     run: workflowScan.workflowScan,
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -301,7 +300,8 @@ const DEFINITIONS = {
     action: () => onboard.ONBOARD_ANSWER_ACTIONS,
     possibleActions: onboard.ONBOARD_ANSWER_ACTIONS,
     description:
-      "Store the Human's answers to settings_questions' questions, all in one call: every answer is checked first, and when one is not an answer its question takes, nothing is stored. Only answers the Human gave; never your own. For the planner.",
+      "Store the Human's answers to settings_questions' questions, all in one call: every answer is checked first, and when one is not an answer its question takes, nothing is stored. " +
+      "Use it once the Human has answered the cards. A workflow card's preset is stored as the review mode it maps to. Only answers the Human gave; never your own. For the planner.",
     inputSchema: onboard.onboardAnswerSchema,
     run: onboard.onboardAnswer,
     annotations: { readOnlyHint: false, openWorldHint: false },

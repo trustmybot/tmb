@@ -6,7 +6,9 @@ import {
   type Answers,
   checkOnboardAnswer,
   ONBOARD,
+  type OnboardAnswers,
   onboardAnswers,
+  onboardQuestionId,
   onboardQuestionnaire,
   onboardQuestionOf,
   type OnboardRecommended,
@@ -14,18 +16,57 @@ import {
   type Question,
   type Questionnaire,
   sessionQuestions,
+  WORKSPACE_CARD,
+  type WorkflowOverride,
 } from "../../session/index.ts";
 import { mergedRoleModels, sameRoleModel } from "../../team/index.ts";
-import { chooseReviewMode, readSettings, type RoleModels, SettingError, writeSetting } from "../../workspace/index.ts";
+import {
+  chooseReviewMode,
+  readSettings,
+  type RepoPolicies,
+  reviewModeChanges,
+  type RoleModels,
+  SettingError,
+  type Settings,
+  WORKFLOW_PRESETS,
+  type WorkflowPresetId,
+  workingRepos,
+  WORKSPACE_REVIEW_MODE,
+  writeRepos,
+  writeSetting,
+} from "../../workspace/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
-import { type InputSchema, validateInput } from "../input.ts";
+import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
 import { type ProjectSetting, UNATTENDED_REVIEW_MODE, emptySettings } from "./settings.ts";
 
 // --- settings_questions --------------------------------------------------------------------
 
-export const onboardQuestionsSchema: InputSchema = { type: "object", properties: {}, required: [], additionalProperties: false };
+const PRESET_IDS = Object.keys(WORKFLOW_PRESETS) as WorkflowPresetId[];
+
+/** The planner's own recommendation on a workflow card, as settings_questions and settings_answer take it. */
+const RECOMMEND_FIELD = {
+  type: "object",
+  description:
+    "Your own pick for a workflow card, in place of the scan's, after you judged the scan behind it: under the card's id (workflow, or workflow:<repo>), " +
+    `{"preset": one of ${PRESET_IDS.join(", ")}, "why": your reasons, said to the Human}. Give settings_answer the same.`,
+  additionalProperties: {},
+} as const;
+
+export const onboardQuestionsSchema: InputSchema = {
+  type: "object",
+  properties: {
+    repos: {
+      type: "array",
+      description: "In a workspace: the repos the Human named on the repos card; the result then holds each one's workflow card.",
+      items: { type: "string", pattern: NOT_BLANK },
+    },
+    recommend: RECOMMEND_FIELD,
+  },
+  required: [],
+  additionalProperties: false,
+};
 
 export type OnboardQuestionsResult = {
   questionnaire: string;
@@ -39,16 +80,57 @@ export type OnboardQuestionsResult = {
   no_question?: string;
 };
 
-/** The questions a session asks, with the stored answers first. */
-function sessionQuestionnaire(store: Store, context: OperationContext): Questionnaire {
-  return sessionQuestions(onboardQuestionnaire(context.projectDir, readSettings(store), context.modelAdvice));
+/** The repos that get a workflow card of their own: a workspace's, when tmb works in several. */
+function cardRepos(settings: Settings): string[] {
+  const working = settings.repos === null ? [] : workingRepos(settings.repos);
+  return working.length > 1 ? working : [];
+}
+
+/** The planner's recommendations by card, checked: each under a workflow card's id, a known preset and its reasons. */
+function overridesOf(given: Record<string, unknown> | undefined, settings: Settings): Record<string, WorkflowOverride> {
+  const overrides: Record<string, WorkflowOverride> = {};
+  const repos = cardRepos(settings);
+  const cards = [onboardQuestionId("workflow"), ...repos.map((repo) => onboardQuestionId("workflow", repo))];
+  for (const [card, value] of Object.entries(given ?? {})) {
+    if (!cards.includes(card)) throw new HandlerError("invalid_input", `recommend: ${JSON.stringify(card)} is no workflow card; the cards are ${cards.join(", ")}`);
+    const { preset, why } = (typeof value === "object" && value !== null ? value : {}) as { preset?: unknown; why?: unknown };
+    if (typeof preset !== "string" || !PRESET_IDS.includes(preset as WorkflowPresetId)) {
+      throw new HandlerError("invalid_input", `recommend.${card}.preset must be one of ${PRESET_IDS.join(", ")}, got ${JSON.stringify(preset)}`);
+    }
+    if (typeof why !== "string" || why.trim() === "") throw new HandlerError("invalid_input", `recommend.${card}.why must give your reasons for ${preset}, as the Human reads them on the card`);
+    overrides[onboardQuestionOf(card)!.about ?? WORKSPACE_CARD] = { preset: preset as WorkflowPresetId, why: why.trim() };
+  }
+  return overrides;
+}
+
+/** The whole questionnaire as `settings` holds it, the repos scanned once, with the planner's recommendations on its cards. */
+function wholeQuestionnaire(settings: Settings, context: OperationContext, overrides: Record<string, WorkflowOverride>): Questionnaire {
+  return onboardQuestionnaire(context.projectDir, settings, { models: context.modelAdvice, overrides });
 }
 
 export function onboardQuestions(store: Store, _actor: Actor, input: unknown, context: OperationContext): OnboardQuestionsResult {
-  validateInput("settings_questions", onboardQuestionsSchema, input);
+  const { repos: named = [], recommend } = validateInput<{ repos?: string[]; recommend?: Record<string, unknown> }>("settings_questions", onboardQuestionsSchema, input);
   const settings = readSettings(store);
-  const whole = onboardQuestionnaire(context.projectDir, settings, context.modelAdvice);
-  const session = sessionQuestions(whole);
+  const repos = cardRepos(settings);
+  const unknown = named.filter((repo) => !repos.includes(repo));
+  if (unknown.length > 0) {
+    throw new HandlerError(
+      "invalid_input",
+      repos.length === 0
+        ? "repos is for a workspace of several repos, and this project has one workflow card; leave repos out"
+        : `${unknown.map((repo) => JSON.stringify(repo)).join(", ")} is no repo of the repos card; its repos are ${repos.join(", ")}`,
+    );
+  }
+  const whole = wholeQuestionnaire(settings, context, overridesOf(recommend, settings));
+  // A repo's own card is asked only for a repo the Human named on the repos card.
+  const all = sessionQuestions(whole);
+  const session: Questionnaire = {
+    name: all.name,
+    questions: all.questions.filter((question) => {
+      const asked = onboardQuestionOf(question.id)!;
+      return asked.kind !== "workflow" || asked.about === null || named.includes(asked.about);
+    }),
+  };
   const others = emptySettings(settings).filter((name: ProjectSetting) => name !== "review_mode");
   const recommended = onboardRecommended(whole, settings);
   const noQuestion =
@@ -75,7 +157,11 @@ export function onboardQuestions(store: Store, _actor: Actor, input: unknown, co
     ask: context.questionUi === undefined ? session.questions : context.questionUi.layOut(session),
     then:
       "Show the Human every question as it is written, all of them before you store anything, then pass all their answers to settings_answer in one call: " +
-      (context.questionUi === undefined ? "each under its question's id." : "each under its question's text, as the question UI gave it.") +
+      (context.questionUi === undefined ? "each under its question's id" : "each under its question's text, as the question UI gave it") +
+      ", with the same recommend you gave here." +
+      (repos.length > 0 && named.length === 0
+        ? " When the Human names repos on the repos card, call settings_questions again with them in repos, and show those repos' workflow cards before you store anything."
+        : "") +
       " An answer is the Human's own: never answer for them, and leave out a question they did not answer.",
     recommended,
     ...noQuestion,
@@ -94,6 +180,7 @@ export const onboardAnswerSchema: InputSchema = {
         "the value being the option's label they picked, a list of labels where the question takes several, or the text they typed.",
       additionalProperties: {},
     },
+    recommend: RECOMMEND_FIELD,
   },
   required: ["answers"],
   additionalProperties: false,
@@ -110,11 +197,22 @@ export const ONBOARD_ANSWER_ACTIONS: readonly Action[] = ["settings.review-mode"
  * Human through the planner.
  */
 export function onboardAnswer(store: Store, actor: Actor, input: unknown, context: OperationContext): OnboardAnswerResult {
-  const { answers: given } = validateInput<{ answers: Record<string, unknown> }>("settings_answer", onboardAnswerSchema, input);
+  const { answers: given, recommend } = validateInput<{ answers: Record<string, unknown>; recommend?: Record<string, unknown> }>("settings_answer", onboardAnswerSchema, input);
   if (Object.keys(given).length === 0) throw new HandlerError("invalid_input", "settings_answer needs at least one answer; settings_questions gives the questions");
-  const questionnaire = sessionQuestionnaire(store, context);
+  // The workflow card replaced the review-mode question: its old id is named, with the new one.
+  const retired = Object.keys(given).find((key) => key === "review_mode" || key.startsWith("review_mode:"));
+  if (retired !== undefined) {
+    const card = onboardQuestionId("workflow", retired.includes(":") ? retired.slice(retired.indexOf(":") + 1) : null);
+    throw new HandlerError(
+      "invalid_input",
+      `${JSON.stringify(retired)} is no question now: the workflow card replaced it. Answer under ${JSON.stringify(card)} with a preset, one of ${PRESET_IDS.join(", ")}, and tmb stores the review mode it maps to. Nothing was stored.`,
+    );
+  }
+  const settings = readSettings(store);
+  const questionnaire = sessionQuestions(wholeQuestionnaire(settings, context, overridesOf(recommend, settings)));
   const byId = new Map<string, Question>(questionnaire.questions.map((question) => [question.id, question]));
   const checked: Answers = {};
+  let answers: OnboardAnswers;
   try {
     const read: Record<string, unknown> = context.questionUi === undefined ? given : context.questionUi.readAnswers(questionnaire, given);
     for (const [id, answer] of Object.entries(read)) {
@@ -124,17 +222,20 @@ export function onboardAnswer(store: Store, actor: Actor, input: unknown, contex
       }
       checked[id] = checkOnboardAnswer(question, answer);
     }
+    answers = onboardAnswers(checked);
+    // A repo's own card counts only for a repo the repos card names, when it is answered too.
+    const unnamed = Object.keys(answers.repos).filter((repo) => answers.repo_modes !== undefined && !answers.repo_modes.includes(repo));
+    if (unnamed.length > 0) {
+      throw new AnswerError(`the workflow card of ${unnamed.join(", ")} is answered, but the repos card does not name ${unnamed.length === 1 ? "it" : "them"}; a repo has its own workflow only when the Human names it there.`);
+    }
   } catch (error) {
     if (error instanceof AnswerError) throw new HandlerError("invalid_input", `${error.message} Nothing was stored.`);
     throw error;
   }
-  const answers = onboardAnswers(checked);
-  // With no one to ask, no one chose: the planner never picks the review mode for the Human.
-  if (context.unattended === true && answers.review_mode !== undefined && answers.review_mode !== readSettings(store).review_mode) {
-    throw new HandlerError(
-      "refused",
-      UNATTENDED_REVIEW_MODE,
-    );
+  const repoModes = answers.repo_modes !== undefined || Object.keys(answers.repos).length > 0;
+  // With no one to ask, no one chose: the planner never picks a workflow for the Human.
+  if (context.unattended === true && ((answers.review_mode !== undefined && answers.review_mode !== settings.review_mode) || repoModes)) {
+    throw new HandlerError("refused", UNATTENDED_REVIEW_MODE);
   }
   const stored: string[] = [];
   const unchanged: string[] = [];
@@ -150,16 +251,22 @@ export function onboardAnswer(store: Store, actor: Actor, input: unknown, contex
         const now = after?.[role];
         return before === null || (was === undefined ? now !== undefined : now === undefined || !sameRoleModel(was, now));
       };
+      const reposBefore = readSettings(store).repos;
+      const changedRepos = repoModes && reposBefore !== null ? repoModeChanges(store, actor, reposBefore, answers) : [];
       for (const id of Object.keys(checked)) {
         const question = onboardQuestionOf(id)!;
         const wrote =
-          id === "review_mode"
-            ? chooseReviewMode(store, actor, answers.review_mode, "planner")
-            : id === "issue_sync"
-              ? writeSetting(store, actor, "issue_sync", answers.issue_sync)
-              : question.kind === "role_model"
-                ? roleChanged(question.about!)
-                : false;
+          question.kind === "workflow"
+            ? question.about === null
+              ? chooseReviewMode(store, actor, answers.review_mode, "planner")
+              : changedRepos.includes(question.about)
+            : question.kind === "repo_modes"
+              ? changedRepos.some((repo) => answers.repos[repo] === undefined)
+              : id === "issue_sync"
+                ? writeSetting(store, actor, "issue_sync", answers.issue_sync)
+                : question.kind === "role_model"
+                  ? roleChanged(question.about!)
+                  : false;
         (wrote ? stored : unchanged).push(byId.get(id)!.topic);
       }
     });
@@ -168,4 +275,22 @@ export function onboardAnswer(store: Store, actor: Actor, input: unknown, contex
     throw error;
   }
   return { stored, unchanged };
+}
+
+/**
+ * Writes each repo's own review mode as the answers give it: a repo's card sets its own, or takes
+ * it away for the workspace's; a repo the repos card does not name follows the workspace's. Returns
+ * the repos whose own mode changed.
+ */
+function repoModeChanges(store: Store, actor: Actor, before: RepoPolicies, answers: OnboardAnswers): string[] {
+  const next: RepoPolicies = { ...before };
+  for (const repo of workingRepos(before)) {
+    const { review_mode: own, ...rest } = before[repo]!;
+    const answered = answers.repos[repo]?.review_mode;
+    const followsWorkspace = answered === WORKSPACE_REVIEW_MODE || (answered === undefined && answers.repo_modes !== undefined && !answers.repo_modes.includes(repo));
+    const mode = followsWorkspace ? undefined : (answered ?? own);
+    next[repo] = mode === undefined ? rest : { ...rest, review_mode: mode };
+  }
+  if (!writeRepos(store, actor, next, "planner")) return [];
+  return reviewModeChanges(before, readSettings(store).repos!);
 }

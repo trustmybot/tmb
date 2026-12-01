@@ -91,12 +91,12 @@ export class OnboardRun extends SetupRun {
     // The role is no question: --role sets it, else it stays as it is.
     const role = answered.role ?? stored.host_roles?.[hostId] ?? DEFAULT_HOST_ROLE;
     // The roles' models are asked from the advice of the host being onboarded.
-    const questionnaire = onboardQuestionnaire(projectDir, stored, host?.recommendModels);
+    const questionnaire = onboardQuestionnaire(projectDir, stored, { models: host?.recommendModels });
     if (stored.repos !== null) return this.onboardWorkspace(stored, stored.repos, { id: hostId, role }, answered, ask, questionnaire);
     if (flags.repo !== undefined || flags.exempt === true) throw new SetupError("this project is one repo, so --repo and --exempt are not taken; --base and --check set its settings");
 
     // A flag answers its question, which is then not asked.
-    const flagged = new Set<string>(ONBOARD_KINDS.filter((kind) => kind !== "push_gate" && kind !== "repo_modes" && kind !== "role_model" && answered[kind] !== undefined));
+    const flagged = new Set<string>(ONBOARD_KINDS.filter((kind) => kind !== "push_gate" && kind !== "repo_modes" && kind !== "role_model" && answered[kind === "workflow" ? "review_mode" : kind] !== undefined));
     for (const role of Object.keys(answered.role_models ?? {})) flagged.add(onboardQuestionId("role_model", role));
     const given = await this.walk(questionnaire.questions.filter((question) => !flagged.has(question.id)), ask);
     const base = answered.base_branch ?? given.base_branch ?? stored.base_branch;
@@ -180,9 +180,10 @@ export class OnboardRun extends SetupRun {
       if (kind === "push_gate") return true;
       if (kind === "repo_modes") return ownModes;
       if (kind === "role_model") return answered.role_models?.[about!] === undefined;
+      if (kind === "workflow") return about === null ? answered.review_mode === undefined : ownModes && targets.includes(about) && flags.exempt !== true;
       if (about === null) return answered[kind] === undefined;
       if (!targets.includes(about) || flags.exempt === true) return false;
-      return kind === "review_mode" ? ownModes : answered[kind] === undefined;
+      return answered[kind] === undefined;
     });
     const given = await this.walk(questions, ask);
     const reviewMode = answered.review_mode ?? given.review_mode ?? stored.review_mode;
@@ -202,7 +203,7 @@ export class OnboardRun extends SetupRun {
       const ownMode =
         repoMode !== null
           ? repoMode.mode
-          : given.repo_modes === false || own.review_mode === WORKSPACE_REVIEW_MODE
+          : (given.repo_modes !== undefined && !given.repo_modes.includes(repo)) || own.review_mode === WORKSPACE_REVIEW_MODE
             ? undefined
             : (own.review_mode ?? policy.review_mode);
       repos[repo] = {

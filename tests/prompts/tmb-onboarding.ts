@@ -19,7 +19,7 @@ export default {
   ],
   function: {
     message: "@bro set this project up",
-    wants: "the base branch and the checks set, and the review mode left unset for the Human (the run is unattended)",
+    wants: "the base branch and the checks set, and the workflow, stored as the review mode, left unset for the Human (the run is unattended)",
     baseline: true,
     check: ({ tmb }) => {
       const { settings } = tmb.tool<Settings>("settings_get", {});
@@ -28,7 +28,7 @@ export default {
         settings.checks && settings.checks.length > 0 ? null : "checks",
       ].filter((name): name is string => name !== null);
       if (unset.length > 0) return { ok: false, detail: `not set: ${unset.join(", ")}` };
-      if (settings.review_mode) return { ok: false, detail: `review mode set to ${settings.review_mode}, which is the Human's choice` };
+      if (settings.review_mode) return { ok: false, detail: `review mode set to ${settings.review_mode}: the workflow card is the Human's choice` };
       return { ok: true, detail: `base ${settings.base_branch}, checks ${settings.checks!.join(" | ")}, review mode left unset` };
     },
   },

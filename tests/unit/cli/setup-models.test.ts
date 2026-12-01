@@ -46,7 +46,7 @@ describe("each role's model", () => {
     const pickModel = "Type a number, or type a model's name as your host knows it, or a model's name, a colon and an effort, or press Enter for 1: ";
     expect(ask.prompts.slice(-2)).toEqual([pickModel, pickModel]);
     expect(output).toContain("Which model and effort should the worker run on?");
-    expect(output).toContain("  3. Same as this session: No model of its own: it runs on whatever model and effort the session that starts it runs on, which may be the dearest one.");
+    expect(output).toContain("  3. Same as this session: No model of its own: it runs on whatever the session that starts it runs on. That may be the dearest model, so it may use the most tokens.");
     expect(settings().role_models).toEqual({ reviewer: { model: "session" }, worker: { model: "model-a", effort: "mid" } });
     expect(output).toContain("  role models: reviewer session, worker model-a:mid");
     expect(output).toContain("wrote the role files");
@@ -63,7 +63,7 @@ describe("each role's model", () => {
     const ask = scripted(["", "", "", "", "", "", ""]);
     await onboard({ adapters: [host], ask, flags: { base: "main" } });
     expect(output).toContain("  1. Model B (stored now): A cheaper model for light work.");
-    expect(output).toContain("  1. own-model, deep effort (stored now): The model you typed earlier.");
+    expect(output).toContain("  1. own-model, deep effort (stored now): The model you typed earlier stays. tmb offers no word on what it does or costs.");
     expect(settings().role_models).toEqual({ worker: { model: "model-b" }, reviewer: { model: "own-model", effort: "deep" } });
     expect(host.written).toHaveLength(writes);
   });

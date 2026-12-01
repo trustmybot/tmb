@@ -41,11 +41,11 @@ describe("the questions", () => {
     const ask = scripted(["trunk", "", "cargo clippy", "1", "", "target", "", "2"]);
     await initAndOnboardOutsideGit({ ask });
     expect(ask.prompts).toEqual([TYPE_BRANCH, PICK_ONE, PICK_CHECKS, ANOTHER, ANOTHER, PICK_FOLDERS, ANOTHER, PICK_ONE]);
-    expect(output).toContain("How often should changes be reviewed?");
-    expect(output).toContain("  2. Every task (truest): A review of every task before its push; more tokens, as every task is reviewed.");
+    expect(output).toContain("Which workflow should tmb follow?");
+    expect(output).toContain("  3. One per task: A branch per task, its pull request opened when the task's review passes. Every task is reviewed and gets its own small pull request. A review for every task uses more tokens.");
     expect(output).toContain("tmb found: the command `cargo test`.");
     expect(output).toContain("  1. cargo test (recommended): A command the project's own files name. Recommended because the project already runs it.");
-    expect(output).toContain("  2. All issues: Open and closed issues; a big repo with thousands of closed issues takes longer and makes a bigger record.");
+    expect(output).toContain("  2. All issues: Your agents see closed issues too, with their past decisions. A repo with thousands of closed issues takes longer and makes a bigger record.");
     expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: "trunk", review_mode: "agile", checks: ["cargo clippy", "cargo test"], shared_folders: ["target"], graph_resolution: null, repos: null, issue_sync: "all", role_models: null, labels: null });
   });
 
@@ -67,10 +67,11 @@ describe("the questions", () => {
   });
 
   test("refuse an answer that is no option, and ask again", async () => {
-    const ask = scripted(["main", "strict", "9", "2", ""]);
+    // One per task is the workflow card's third preset.
+    const ask = scripted(["main", "strict", "12", "3", ""]);
     await initAndOnboard({ ask });
-    expect(output).toContain("Answer with a number from the list, 1 to 2.");
-    expect(output).toContain("9 is not a number in the list; the numbers are 1 to 2.");
+    expect(output).toContain("Answer with a number from the list, 1 to 9.");
+    expect(output).toContain("12 is not a number in the list; the numbers are 1 to 9.");
     expect(settings().review_mode).toBe("truest");
   });
 

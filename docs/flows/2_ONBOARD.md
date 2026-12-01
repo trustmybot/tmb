@@ -35,7 +35,7 @@ Each step, who takes it and what it leaves in the record.
 | The remote | No question. tmb reads each repo's remote when it needs it. With none, nothing is pushed and no pull request opens ([3_GIT.md](3_GIT.md)). | engine | nothing |
 | The base branch | Per repo: origin's default branch, else the current branch, else `main`. The review mode decides the branches ([3_WORKFLOW.md](3_WORKFLOW.md)). | init in a multi-repo workspace, else the planner | each repo's base branch |
 | Bug reports | The feedback program ([1_INSTALL.md](1_INSTALL.md#bug-reports)): on with a notice on dev and rc; on stable the planner asks once per machine. | init's last lines, or the planner | the person's setting, per machine and channel |
-| The review mode | [The workflow card](#the-workflow-card), the Human's choice. In a multi-repo workspace: the workspace's card once, then once whether any repo takes its own. | the planner's card | the review mode, and how it was chosen |
+| The review mode | [The workflow card](#the-workflow-card), the Human's choice. In a multi-repo workspace: the workspace's card once, then the repos card, which names the repos that take their own. | the planner's card | the review mode, and how it was chosen |
 | The push gate | No switch. Init installs the hook. Where a repo's pre-push hook is another tool's, init leaves it alone unless it runs with `--add-push-gate`, which adds tmb's one line first in it. A repo marked exempt gets none ([3_GIT.md](3_GIT.md)). | init | git's pre-push hook per repo |
 | The checks | Found in the project and stored as a setting, not as a file in the repo ([The repo's checks](#the-repos-checks)). | the planner | the checks, per repo in a multi-repo workspace |
 | The shared folders | No detection. The planner names the folders the repo's install step fills, such as `node_modules`, then installs the dependencies in the main folder ([CONFIG.md](../architecture/CONFIG.md#shared-folders-are-linked-not-installed)). | the planner | the shared folders, per repo in a multi-repo workspace |
@@ -128,6 +128,8 @@ flowchart TD
 - **The card.** "Recommended: GitFlow, because `develop` and `main` both exist and the last 20 merged pull requests went into `develop`." The other presets follow as options, each with its one-line meaning from [the presets](3_WORKFLOW.md#workflows).
 - **Two presets are built today.** One per topic stores the review mode `agile`, one per task stores `truest`. A preset not built yet is shown as planned, and the card recommends the nearest built one: one per topic in place of GitHub Flow, GitFlow, GitLab Flow, release branches and forking; one per task in place of trunk-based and stacked pull requests. A workflow setting of its own comes with the presets ([3_WORKFLOW.md](3_WORKFLOW.md#workflows)).
 - **Nothing more is asked.** The preset sets every axis. An axis is changed later, through settings, never on the card.
+- **The planner's own pick.** After it reads the scan with `settings_workflow_scan`, the planner may recommend another preset: it passes `recommend`, the card's id with the preset and its reasons, to `settings_questions`. The card then marks that preset recommended, with the planner's reasons and the preset the scan pointed to. The planner passes the same `recommend` to `settings_answer`, which reads the answers against the same card.
+- **A workspace of several repos.** The workspace's card weighs every repo's scan. After it, the repos card asks which repos take a workflow of their own; the planner then calls `settings_questions` again with those repos in `repos`, and each one gets its own card from its own scan, with "Same as the workspace" as an option. A repo the repos card does not name follows the workspace's.
 
 - **Example 1.** A repo has `develop`, `main` and `release/2.3`. The scan points to GitFlow and names those three branches. GitFlow is not built yet, so the card recommends one per topic and says why.
 - **Example 2.** A folder held no repo, so init ran `git init`. There is no history, so the card says so and recommends from the project alone.
@@ -185,17 +187,17 @@ flowchart TD
 
 - **Example 1.** The workflow card: one option per preset with its one-line meaning, the scan's recommendation first with its facts.
 - **Example 2.** Issue sync and each role's model get a card, with the recommended option first. The base branch, the checks and the areas get none.
-- **Example 3.** In a multi-repo workspace, after the workspace's card, one card asks whether any repo takes its own mode, and each repo named gets its own workflow card. A project of one repo takes the project's mode.
+- **Example 3.** In a multi-repo workspace, after the workspace's card, the repos card asks which repos take a workflow of their own, and each repo named gets its own workflow card. A project of one repo takes the project's mode.
 - **Edge case 1.** A card that asks for consent recommends nothing.
 
 **tmb writes the card, not the planner.** Onboarding's questions are one set: `settings_questions` gives them, with tmb's recommendation for each, and `settings_answer` stores the answers, all or none ([the reference](../reference/README.md#onboarding-by-itself)). The questions also list the values tmb recommends for the settings that get no card; the planner applies and shows them ([The planner onboards by itself](#the-planner-onboards-by-itself)).
 
-Planned (trustmybot/tmb#441):
+Every card follows these rules (trustmybot/tmb#441), each held by a unit test:
 
 - **The feature comes first.** The question opens by saying what tmb does here, in one or two sentences, and then asks.
-- **tmb's own names.** A card uses the name tmb uses everywhere, such as docs task or review mode, and says what it means.
-- **Each option says its benefit and its risk or cost**, in one short line.
-- **The card shows the actual values.** Commands and branch names appear on the card, shortened with a count when the list is long.
+- **tmb's own names.** A card uses the name tmb uses everywhere, such as workflow or issue sync, and says once what it means.
+- **Each option says its benefit and its risk or cost**, one short line each.
+- **The card shows the actual values.** Branch names, repos and the GitHub repo appear on the card, shortened with a count when the list is long: five shown, then "and 3 more".
 - **Plain, short sentences.** Setting names and file formats stay off the card.
 
 ## Settings live in the config file

@@ -37,27 +37,32 @@ describe("tmb onboard in a workspace", () => {
     await expect(runOnboard(setupOptions({ reviewMode: "workspace", yes: true }))).rejects.toThrow("review mode must be agile or truest");
   });
 
-  const OFFER = "Should any repo be reviewed more or less often than the rest of the workspace?";
+  const OFFER = "Which repos should have a workflow of their own?";
+  const WORKFLOW = "Which workflow should tmb follow?";
+  const OWN = "Which workflow should tmb follow in ";
 
-  test("on a terminal it asks the workspace's mode once, offers a mode per repo once, and on a yes asks each repo's own among that repo's questions", async () => {
+  test("on a terminal it asks the workspace's workflow once, the repos card once, and each named repo's own workflow among that repo's questions", async () => {
     const prompts: string[] = [];
     output = [];
-    // The workspace's mode, the offer, then per repo: base, checks, shared folders, its own mode. b has a mode of its
-    // own, so yes is the offer's first choice. For a, truest is the third choice; b has truest of its own, stored and
-    // so first, and the workspace's is its second.
-    const answers = ["", "1", "", "", "", "3", "", "", "", "2"];
+    // The workspace's workflow, the repos card, then per repo: base, checks, shared folders, and its own workflow when
+    // the repos card names it; issue sync last. The repos card lists b first, as it has a workflow of its own, then
+    // None, then a: 3 names a alone. On a's own card, One per task is the fourth: after the stored Same as the
+    // workspace, the recommended One per topic and GitHub Flow, which the scan pointed to.
+    const answers = ["", "3", "", "", "", "4", "", "", "", ""];
     await runOnboard(setupOptions({}, scripted(answers, prompts)));
-    expect(output.filter((line) => line === "How often should changes be reviewed?")).toHaveLength(1);
+    expect(prompts).toHaveLength(10);
+    expect(output.filter((line) => line === WORKFLOW)).toHaveLength(1);
     expect(output.filter((line) => line === OFFER)).toHaveLength(1);
-    expect(output.indexOf("How often should changes be reviewed?")).toBeLessThan(output.indexOf(OFFER));
+    expect(output.indexOf(WORKFLOW)).toBeLessThan(output.indexOf(OFFER));
     expect(output.indexOf(OFFER)).toBeLessThan(output.findIndex((line) => line.startsWith("a base.")));
-    expect(output).toContain("  1. Yes, ask me for each repo (stored now): tmb asks about each repo in turn, and each one keeps the workspace's answer or takes its own.");
-    expect(output.filter((line) => line === "How often should changes in a be reviewed?")).toHaveLength(1);
-    expect(output).toContain("  1. Same as the workspace (stored now, recommended): It follows the answer you gave for the whole workspace, now and when that changes. Recommended because one answer for every repo is the simplest to follow.");
+    expect(output).toContain("  1. b (stored now): It gets a workflow that fits how it works. You answer one more question, for that repo.");
+    expect(output.filter((line) => line === `${OWN}a?`)).toHaveLength(1);
+    expect(output.some((line) => line === `${OWN}b?`)).toBe(false);
+    expect(output).toContain("  1. Same as the workspace (stored now): One workflow for every repo is the simplest to follow. This repo follows it, even where it works differently.");
     expect(withStore((store) => readSettings(store).repos)).toEqual({ a: { base_branch: "dev", checks: [], review_mode: "truest" }, b: { base_branch: "main", checks: [] } });
-    // On a second run a's own mode is its first choice, and the workspace's takes it away again.
-    await runOnboard(setupOptions({}, scripted(["", "", "", "", "", "2", "", "", "", ""], prompts)));
-    expect(output).toContain("  1. Every task (truest) (stored now): A review of every task before its push; more tokens, as every task is reviewed.");
+    // On a second run a's own workflow is its first choice, and the workspace's takes it away again.
+    await runOnboard(setupOptions({}, scripted(["", "", "", "", "", "4", "", "", "", ""], prompts)));
+    expect(output).toContain("  1. One per task (stored now): A branch per task, its pull request opened when the task's review passes. Every task is reviewed and gets its own small pull request. A review for every task uses more tokens.");
     expect(withStore((store) => readSettings(store).repos)).toEqual({ a: { base_branch: "dev", checks: [] }, b: { base_branch: "main", checks: [] } });
   });
 
@@ -98,27 +103,29 @@ describe("tmb onboard in a workspace", () => {
     expect(said(NO_MODE)).toBe(false);
   });
 
-  test("Enter at the offer is yes while a repo has a mode of its own, and Enter at each repo's own mode keeps what is stored", async () => {
+  test("Enter at the repos card keeps the repos that have a workflow of their own, and Enter at each one's card keeps what is stored", async () => {
     const prompts: string[] = [];
     await runOnboard(setupOptions({}, scripted(["", "", "", "", "", "", "", "", "", ""], prompts)));
-    expect(output.filter((line) => line.startsWith("How often should changes in "))).toHaveLength(2);
+    expect(output.filter((line) => line.startsWith(OWN))).toEqual([`${OWN}b?`]);
     expect(withStore((store) => readSettings(store).repos)).toEqual({ a: { base_branch: "dev", checks: [] }, b: { base_branch: "main", checks: [], review_mode: "truest" } });
   });
 
-  test("answering no to the offer asks no repo's mode, and each repo follows the workspace's", async () => {
+  test("naming no repo on the repos card asks no repo's workflow, and each repo follows the workspace's", async () => {
     const prompts: string[] = [];
     output = [];
-    // The workspace's mode, no to the offer (its second choice while b has a mode of its own), then per repo: base, checks, shared folders; issue sync.
+    // The workspace's workflow, None on the repos card (its second choice while b has a workflow of its own), then per repo: base, checks, shared folders; issue sync.
     await runOnboard(setupOptions({}, scripted(["", "2", "", "", "", "", "", "", ""], prompts)));
     expect(output.filter((line) => line === OFFER)).toHaveLength(1);
-    expect(output.some((line) => line.startsWith("How often should changes in "))).toBe(false);
+    expect(output.some((line) => line.startsWith(OWN))).toBe(false);
     expect(prompts).toHaveLength(9);
     expect(withStore((store) => readSettings(store).repos)).toEqual({ a: { base_branch: "dev", checks: [] }, b: { base_branch: "main", checks: [] } });
-    // With no repo's own mode left, no is the offer's first choice, and Enter takes it.
+    // With no repo's own workflow left, None is the first choice, and Enter takes it.
     output = [];
     await runOnboard(setupOptions({}, scripted(["", "", "", "", "", "", "", "", ""], prompts)));
-    expect(output).toContain("  1. No, one answer for every repo (stored now, recommended): Every repo follows the workspace's answer, and a repo that has its own now gives it up. Recommended because one answer for every repo is the simplest to follow.");
-    expect(output.some((line) => line.startsWith("How often should changes in "))).toBe(false);
+    expect(output).toContain(
+      "  1. None, all follow the workspace (stored now, recommended): One workflow for every repo is the simplest to follow. A repo that has one of its own now gives it up. Recommended because one workflow for every repo is the simplest to follow.",
+    );
+    expect(output.some((line) => line.startsWith(OWN))).toBe(false);
     expect(withStore((store) => readSettings(store).repos)).toEqual({ a: { base_branch: "dev", checks: [] }, b: { base_branch: "main", checks: [] } });
   });
 

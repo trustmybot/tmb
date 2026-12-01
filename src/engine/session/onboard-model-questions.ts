@@ -2,7 +2,7 @@
 // adapter offers them.
 import type { Question, QuestionOption } from "./questionnaire.ts";
 import { onboardQuestionId } from "./onboard-question-ids.ts";
-import { inOrder } from "./onboard-options.ts";
+import { inOrder, tradeOff } from "./onboard-options.ts";
 import { isSessionModel, type ModelAdvice, SESSION_MODEL, sameRoleModel } from "../team/index.ts";
 import { SUBAGENT_ROLES } from "../team/index.ts";
 import { type RoleModel, roleModelText, type RoleModels } from "../workspace/index.ts";
@@ -25,25 +25,25 @@ function roleModelQuestion(role: string, advice: ModelAdvice, stored: RoleModel 
   const options: QuestionOption[] = choices.map((choice, at) => ({
     value: roleModelText(choice),
     label: choice.label,
-    detail: choice.detail,
+    ...(choice.benefit !== undefined && choice.cost !== undefined ? tradeOff(choice.benefit, choice.cost) : { detail: choice.detail }),
     ...(at === 0 ? { recommended: true as const, reason: choice.reason ?? "it is the pair your host recommends for this work" } : {}),
     ...(stored !== undefined && sameRoleModel(choice, stored) ? { stored: true as const } : {}),
   }));
   const onSession = stored !== undefined && isSessionModel(stored);
   // A pair the Human typed, which the host does not offer, is offered too, so Enter keeps it.
   if (stored !== undefined && !onSession && !choices.some((choice) => sameRoleModel(choice, stored))) {
-    options.push({ value: roleModelText(stored), label: stored.effort === undefined ? stored.model : `${stored.model}, ${stored.effort} effort`, detail: "The model you typed earlier.", stored: true });
+    options.push({ value: roleModelText(stored), label: stored.effort === undefined ? stored.model : `${stored.model}, ${stored.effort} effort`, ...tradeOff("The model you typed earlier stays.", "tmb offers no word on what it does or costs."), stored: true });
   }
   options.push({
     value: SESSION_MODEL,
     label: "Same as this session",
-    detail: "No model of its own: it runs on whatever model and effort the session that starts it runs on, which may be the dearest one.",
+    ...tradeOff("No model of its own: it runs on whatever the session that starts it runs on.", "That may be the dearest model, so it may use the most tokens."),
     ...(onSession ? { stored: true as const } : {}),
   });
   return {
     id: onboardQuestionId("role_model", role),
     topic: work.topic,
-    leadIn: `${work.does} It can run on an AI model and an effort of its own, whatever this session runs on: a stronger model or a higher effort does harder work and uses more tokens.`,
+    leadIn: `${work.does} It can run on a model and effort of its own: a stronger one does harder work and uses more tokens.`,
     question: `Which model and effort should the ${role} run on?`,
     kind: "pick_one",
     options: inOrder(options),

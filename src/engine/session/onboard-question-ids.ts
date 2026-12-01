@@ -2,7 +2,7 @@
 // each question takes from its kind and the repo or folder it is about.
 /** The questionnaire's name, and the kinds of question it holds: a question's id is its kind, or `<kind>:<repo or folder>`. */
 export const ONBOARD = "onboard";
-export const ONBOARD_KINDS = ["review_mode", "repo_modes", "issue_sync", "role_model", "base_branch", "checks", "shared_folders", "push_gate"] as const;
+export const ONBOARD_KINDS = ["workflow", "repo_modes", "issue_sync", "role_model", "base_branch", "checks", "shared_folders", "push_gate"] as const;
 export type OnboardKind = (typeof ONBOARD_KINDS)[number];
 
 /** A question's id: its kind, and the repo or folder it is about when it is not about the whole project. */

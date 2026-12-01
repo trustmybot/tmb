@@ -216,8 +216,8 @@ describe("tmb onboard", () => {
     // Three settings; the review mode's change names which way it was chosen.
     expect(auditCount()).toBe(before + 3);
     expect(chosenVia()).toBe("onboard");
-    // Enter keeps the stored base branch; the stored mode is 1 now, so truest is 2; a typed check, and Enter to finish the list.
-    await onboard({ ask: scripted(["", "2", "make test", ""]) });
+    // Enter keeps the stored base branch; the stored One per topic is 1 now and GitHub Flow, which the scan points to, 2, so One per task is 3; a typed check, and Enter to finish the list.
+    await onboard({ ask: scripted(["", "3", "make test", ""]) });
     expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: "release", review_mode: "truest", checks: ["make test"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
     expect(auditCount()).toBe(before + 5);
   });

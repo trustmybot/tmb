@@ -16,4 +16,4 @@ export { hostRole, issueSyncOf, issueSyncOn, readSettings, reviewModeOf, sharedF
 export { SharedFolders } from "./shared-folders.ts";
 export { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "./task-repos.ts";
 export { collectWorkflowEvidence, type GithubQuery, MERGED_PULL_REQUESTS_READ, scanWorkflow, TAGS_LISTED } from "./workflow-evidence.ts";
-export { builtPresetOf, type BuiltPresetId, ENVIRONMENT_BRANCH_NAMES, type MatchedRow, type MergedPullRequest, recommendWorkflow, type WorkflowEvidence, WORKFLOW_PRESETS, type WorkflowPreset, type WorkflowPresetId, type WorkflowRecommendation } from "./workflow-presets.ts";
+export { branchNames, builtPresetOf, type BuiltPresetId, ENVIRONMENT_BRANCH_NAMES, type MatchedRow, type MergedPullRequest, recommendWorkflow, type WorkflowEvidence, WORKFLOW_PRESETS, type WorkflowPreset, type WorkflowPresetId, type WorkflowRecommendation } from "./workflow-presets.ts";
