@@ -133,7 +133,7 @@ describe("the first run", () => {
 
   test("what the planner does with the first-run section is the feedback skill's", () => {
     const skill = SKILLS.find((one) => one.name === "tmb-feedback")!;
-    expect(skill.description).toContain("at its first session");
+    expect(skill.description).toContain("a question at each session start until they answer");
     expect(skill.description).toContain(FEEDBACK_HEADING.replace(/^## /, ""));
     expect(skill.prompt).toContain("tell the Human once");
     expect(skill.prompt).toContain("ask whether to join");
