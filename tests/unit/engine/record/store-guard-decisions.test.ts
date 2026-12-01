@@ -92,7 +92,7 @@ describe("a guard decision is asked, then answered once (trustmybot/tmb#445)", (
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 29 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 30 });
       expect(db.query("SELECT * FROM guard_decisions ORDER BY id").all()).toEqual(kept.map((row) => ({ ...row, updated_at: row.created_at, session_id: null, run_id: null })));
       expect(columnsOf(db, "guard_decisions").find((column) => column.name === "reason")?.notnull).toBe(0);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
