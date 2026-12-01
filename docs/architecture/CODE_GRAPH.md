@@ -112,6 +112,7 @@ The code graph is not part of the record. It lives in its own file beside it, on
   - **Edge case 1.** Three tasks of one issue changed the file. The issue is listed once, at its newest task.
   - **Edge case 2.** Git no longer has a task's commit. That task names no file, and its issue is left out.
   - **Edge case 3.** A task changed another function in the same file. Its issue is still listed: the join is by file. A join by the symbol's own lines is a possible later refinement.
+  - **Edge case 4.** One lookup reads only the repo's 200 newest closed tasks that have a commit, so its cost stays bounded. An issue whose tasks on the file all closed before those 200 is left out. Example: a file last changed 300 closed tasks ago names no issue.
 - **Indexing is not trajectory.** The record holds no entry for an index run. The graph file keeps, for each repo, the commit it was built at, when, and what it holds.
 - **It works offline.** Indexing needs no network. Search is by name and by the words in a name; search by meaning is left out ([MEMORY.md](MEMORY.md#search)).
 - **Edge case.** A newer tmb made the graph file. The graph is refused, and the refusal says to update tmb.
