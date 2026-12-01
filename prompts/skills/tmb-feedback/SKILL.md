@@ -32,12 +32,12 @@ Parameters: draft_id (from Step 1, or the newest draft from Step 2), human_answe
 Wait for: the issue's link, or with add_to the comment's link, or the match opened for the Human to add to without gh; give it to the Human. On a no, or no answer, send nothing.
 
 ### Step 4: The feedback program at the first session
-The session start shows the program's section once per program on this machine, with what a report holds and never holds.
+The session start shows the program's section, with what a report holds and never holds: the notice once per program on this machine, the question at each session start until the Human answers.
 
 | The section says | What you do |
 |---|---|
 | The program is on | In your first reply, tell the Human once, in a few lines, that it is on for that channel, what a report holds and never holds, and the commands that turn it on or off |
-| It needs the Human's answer | In your first reply, ask once whether to join, with the same few lines. On a yes, run `tmb feedback on`; on a no, `tmb feedback off`. With no answer, run nothing: it stays off |
+| It needs the Human's answer | In your first reply, ask whether to join, with the same few lines. On a yes, run `tmb feedback on`; on a no, `tmb feedback off`. With no answer, run nothing: it stays off, and the next session start asks again |
 
 ## Examples
 
