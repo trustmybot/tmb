@@ -17,6 +17,7 @@ import { branchHoldsWork, checkoutLeftAlone, removeTaskCheckout } from "./fold-c
 import { validateInput } from "../input.ts";
 import { dropMainFolderSnapshot, snapshotMainFolder } from "./main-folder.ts";
 import { refreshLocalMerges } from "./pull-request-state.ts";
+import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { truestClose } from "./truest.ts";
 import { truestBase } from "./truest-base.ts";
 import { briefOf, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskWorktreePath, worktreeReady } from "./task-brief.ts";
@@ -374,6 +375,9 @@ export class TaskService {
       endTaskRuns(store, actor, id, STOPPED, { cause: "killed", detail: reason.trim() });
     });
     const task = requireTask(store, id);
+    // Abandoning the issue's last unfinished task can leave its work all merged. A mirrored issue
+    // closes on the remote through this door's writer, in the background, so the drop never waits on it.
+    void closeIssuesIfDone(store, lifecycleActor(actor), [task.issueId], this.context?.remoteIssues);
     const leftAlone = checkoutLeftAlone(store, task);
     if (leftAlone !== null) return { brief: briefOf(store, task, this.projectDir()), cleanupProblems: [], cleanedUp: [], keptBranch: null, leftAlone };
     const dir = taskDir(store, this.projectDir(), task);

@@ -46,8 +46,12 @@ export const UNNAMED_AGENT = "unnamed-agent";
 
 export const ACTOR_KINDS = ["human", "agent", "tmb"] as const;
 
-/** The parts of tmb that write as tmb: the syncer, for what it learned from the remote, and an upgrade of the record. */
-export const TMB_SOURCES = ["syncer", "upgrade"] as const;
+/**
+ * The parts of tmb that write as tmb: the syncer, for what it learned from the remote; an upgrade of
+ * the record; and the lifecycle, for a move tmb makes on its own after another one, such as closing
+ * an issue whose work is all merged (trustmybot/tmb#438).
+ */
+export const TMB_SOURCES = ["syncer", "upgrade", "lifecycle"] as const;
 export type TmbSource = (typeof TMB_SOURCES)[number];
 
 /**

@@ -70,7 +70,7 @@ Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
 | `actor_role` | `reviewer` | The agent that judges a branch or a task it did not write |
 | `actor_role` | a created role's name | An agent of a role the project created, in lowercase letters, digits and `-` |
 
-The engine checks it. `runs.role` takes the same values. A `tmb` actor has no role and names its source in `actor_source`: `syncer` or `upgrade`. Only the syncer's events may name a remote account in `actor_remote`, and only an agent's may name its session in `actor_session`.
+The engine checks it. `runs.role` takes the same values. A `tmb` actor has no role and names its source in `actor_source`: `syncer`, `upgrade`, or `lifecycle`, for a move tmb makes on its own after another one, such as closing an issue whose work is all on the base branch. Only the syncer's events may name a remote account in `actor_remote`, and only an agent's may name its session in `actor_session`.
 
 ### `issues.state` — issue lifecycle
 

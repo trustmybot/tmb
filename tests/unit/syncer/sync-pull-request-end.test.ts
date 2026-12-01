@@ -121,6 +121,8 @@ describe("a pull request's end moves its feature branch", () => {
   test("a merged pull request makes its truest task done, with cause merged on the pull request's row, by the syncer naming who merged it", () => {
     withStore((store) => {
       const taskId = truestTask(store, URL);
+      store.updateTask(PLANNER, taskId, { commitSha: "c".repeat(40) });
+      store.appendReview(PLANNER, { taskId, commitSha: "c".repeat(40), verdict: "pass" });
       new Folder(store, ".").fold(prIs("merged"), new Map([["P2", { remoteId: "P2", closedBy: "the-merger" }]]));
       const row = store.mirror.findMirrored("pull_request", "P2");
       expect(row).toMatchObject({ task_id: taskId, feature_id: null, state: "merged" });
@@ -130,6 +132,18 @@ describe("a pull request's end moves its feature branch", () => {
       const events = store.history(taskId).length;
       new Folder(store, ".").fold(prIs("merged"));
       expect(store.history(taskId)).toHaveLength(events);
+    });
+  });
+
+  test("a merged pull request no pass or waiver covered closes its truest task with cause merged_unreviewed, and closes its issue (trustmybot/tmb#438)", () => {
+    withStore((store) => {
+      const taskId = truestTask(store, URL);
+      new Folder(store, ".").fold(prIs("merged"));
+      const row = store.mirror.findMirrored("pull_request", "P2");
+      expect(store.history(taskId).at(-1)).toMatchObject({ data: { state: "closed", cause: "merged_unreviewed", cause_ref: row!.id } });
+      const issueId = store.getTask(taskId)!.issueId;
+      expect(store.getIssue(issueId)!.state).toBe("closed");
+      expect(store.history(issueId).at(-1)).toMatchObject({ actor: { kind: "tmb", source: "syncer" }, data: { state: "closed" } });
     });
   });
 
