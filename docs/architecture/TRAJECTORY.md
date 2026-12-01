@@ -366,7 +366,7 @@ tmb has no watcher and no timer: it runs only when something calls it.
 
 ```mermaid
 flowchart TD
-    A["A session start, or the health check"] --> B["List runs and check runs with a start and no end<br/>and open code tasks with no run"]
+    A["A session start, or the health check"] --> B["List runs, check runs and sessions with a start and no end<br/>and open code tasks with no run"]
     B --> C["Named to the planner in one line, and listed in full by the health check"]
     C --> D{The planner decides}
     D --> E["Leave it: still working"]
@@ -374,7 +374,7 @@ flowchart TD
     D --> G[Drop the task with a reason]
 ```
 
-- **What is listed.** At a session start, and by the health check: runs and check runs with a start and no end, and open code tasks with no run. A docs task has no run, because the planner writes it, so it is not listed. The planner is told in one line, and the health check lists them in full ([1_INSTALL.md](../flows/1_INSTALL.md)).
+- **What is listed.** At a session start, and by the health check: runs and check runs with a start and no end, and open code tasks with no run. A docs task has no run, because the planner writes it, so it is not listed. The planner is told in one line, and the health check lists them in full ([1_INSTALL.md](../flows/1_INSTALL.md)). The health check also lists each session with a start and no end, by its host's session id, role and host. At a session start, an open task's line names the session its run is in.
 - **One rule for "never ended".** A run with a start and no end. The session start, the health check and the planner's list of stale runs all read that one rule, so they never disagree.
 - **The planner decides.** Leave it, because it is still working. Resume it: start a worker on the open task again. Or drop the task with a reason ([3_TASKS.md](../flows/3_TASKS.md#debugging-a-stuck-task)).
 - **Last activity needs no heartbeat.** It is the newest record under the run.

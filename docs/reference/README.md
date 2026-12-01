@@ -268,7 +268,7 @@ For more information, try 'tmb --help'.
 | A project folder that is not a git repo and holds repos the record does not name: the push gate is off there, the repos are not set and no code graph can be built | `tmb init`, run again in the project folder |
 | The program the project is tied to, and any running session that keeps it on an older build | Shown only |
 | Empty settings, and the review mode not chosen | `tmb onboard` |
-| Runs and checks with a start and no end, and open code tasks no agent run is on | Shown only: the planner decides |
+| Runs, check runs and sessions with a start and no end, and open code tasks no agent run is on | Shown only: the planner decides |
 | Worktrees and branches of closed and dropped tasks still on disk | Removes each on your yes, by the same rules as closing a task: a worktree with work nobody committed stays |
 | The code graph behind its base branch, built by an older indexer, or with files not parsed | `tmb index` |
 | GitHub's CLI installed and signed in | `gh auth login` |
