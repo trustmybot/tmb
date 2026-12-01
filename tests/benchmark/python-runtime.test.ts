@@ -16,7 +16,7 @@ import { resolveCommit } from "../../src/engine/graph/git-source.ts";
 import { withGraph } from "./graph.ts";
 import { graphLinks, RUNTIME_UNMAPPED, relationNodes, type RuntimeNode, runtimeCalls, runtimeEndNode, runtimeNodes, scoreRuntime } from "./python.ts";
 import { COLLECTOR, RUNTIME_VERSION, readRuntime, type RuntimeEdge, type RuntimeFile } from "./python_runtime.ts";
-import { runtimeEdgeRecall } from "./score.ts";
+import { runtimeEdgeRecall, runtimeRelationRecall } from "./score.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -364,5 +364,111 @@ describe("runtime recall per relation, rolled up to named symbols", () => {
     // run.py to outer, run.py to make (with the call of `made`), outer to helper; run.py to app.py, app.py to lib.py.
     expect(got.relations).toEqual({ symbols: { n: 3, of: 3 }, filePairs: { n: 2, of: 2 } });
     expect(got.detail).toContain("runtime relation recall: 3 of 3 relations between named symbols, 2 of 2 file pairs");
+  });
+});
+
+// A construction counts once at relation level: `Cart()` reaches the class and `Cart.__init__`, and
+// `Coin()` reaches `Coin.__new__`, yet each is one relation, to the class, on the runtime side and the
+// graph side alike. Per call site nothing changes. The runtime edges are written by hand, as the
+// collector writes them, so these need no Python.
+describe("runtime recall per relation, a construction rolled up to its class", () => {
+  const SOURCES: Record<string, string> = {
+    "shop.py": [
+      "class Cart:", // 1
+      "    def __init__(self):", // 2
+      "        def seed():", // 3
+      "            return []", // 4
+      "        self.items = seed()", // 5
+      "", // 6
+      "    def add(self, x):", // 7
+      "        self.items.append(x)", // 8
+      "", // 9
+      "class Coin:", // 10
+      "    def __new__(cls):", // 11
+      "        return super().__new__(cls)", // 12
+      "",
+    ].join("\n"),
+    "run.py": ["from shop import Cart, Coin", "", "Cart()", "Coin()", ""].join("\n"),
+  };
+  const INIT: RuntimeEdge["caller"] = ["shop.py", 2, "Cart.__init__"];
+  const SEED: RuntimeEdge["caller"] = ["shop.py", 3, "Cart.__init__.<locals>.seed"];
+  const ADD: RuntimeEdge["caller"] = ["shop.py", 7, "Cart.add"];
+  const NEW: RuntimeEdge["caller"] = ["shop.py", 11, "Coin.__new__"];
+  const RUN: RuntimeEdge["caller"] = ["run.py", 1, "<module>"];
+  const construct = (callee: RuntimeEdge["callee"], line: number, cls: string): RuntimeEdge => ({ caller: RUN, callee, line, kind: "explicit", via: "construct", count: 1, class: ["shop.py", cls] });
+  const answer: RuntimeFile = {
+    version: RUNTIME_VERSION,
+    python: "3.12",
+    command: [],
+    tests: { passed: 1, failed: 0, errored: 0, skipped: 0 },
+    faults: 0,
+    errors: [],
+    edges: [
+      // `Cart()`: the class and its `__init__`, one relation, run.py to Cart.
+      construct(INIT, 3, "Cart"),
+      // `Coin()`: the class and its `__new__`, one relation, run.py to Coin.
+      construct(NEW, 4, "Coin"),
+      // `__init__` calling what it holds is Cart calling itself: left out.
+      { caller: INIT, callee: SEED, line: 5, kind: "explicit", via: "call", count: 1 },
+    ],
+  };
+  let dir = "";
+  let commit = "";
+  beforeAll(() => {
+    dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-benchmark-constructions-")));
+    for (const [file, text] of Object.entries(SOURCES)) writeFileSync(path.join(dir, file), text);
+    for (const args of [["init", "-q"], ["add", "."], ["commit", "-q", "-m", "fixture"]]) {
+      const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: dir, encoding: "utf8" });
+      if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    }
+    commit = resolveCommit(dir, "HEAD")!;
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  /** The graph's node of a class, by its name. */
+  const classIn = (nodes: Map<string, RuntimeNode[]>, name: string): number => nodes.get("shop.py")!.find((n) => n.kind === "type" && n.qualified === name)!.id;
+  /** The node of a runtime end in the graph. */
+  const idIn = (nodes: Map<string, RuntimeNode[]>, end: RuntimeEdge["caller"]): number => {
+    const n = runtimeEndNode(end, "callee", nodes);
+    if ("unmapped" in n) throw new Error(`${end.join(":")} maps to no node: ${n.unmapped}`);
+    return n.id;
+  };
+
+  test("a class's __init__ and __new__, and a function nested in __init__, count for the class; another method counts for itself", async () => {
+    const got = await withGraph(dir, commit, {}, (db) => {
+      const nodes = runtimeNodes(db);
+      const held = relationNodes(db);
+      const symbolOf = (end: RuntimeEdge["caller"]) => held.get(idIn(nodes, end))!.symbol;
+      return { init: symbolOf(INIT), seed: symbolOf(SEED), cart: classIn(nodes, "Cart"), add: symbolOf(ADD), addId: idIn(nodes, ADD), coinNew: symbolOf(NEW), coin: classIn(nodes, "Coin") };
+    });
+    expect(got.init).toBe(got.cart);
+    expect(got.seed).toBe(got.cart);
+    expect(got.coinNew).toBe(got.coin);
+    expect(got.add).toBe(got.addId);
+  });
+
+  test("a runtime call to a class and its __init__ from one caller is one relation, found by the graph's link to the class", async () => {
+    const got = await withGraph(dir, commit, {}, (db) => scoreRuntime(db, answer));
+    // Per call site, each of the three calls is scored on its own, as before.
+    expect(got.recall.of).toBe(3);
+    // run.py to Cart and run.py to Coin; the graph links `Cart()` and `Coin()` to their classes.
+    expect(got.relations).toEqual({ symbols: { n: 2, of: 2 }, filePairs: { n: 1, of: 1 } });
+  });
+
+  test("the same relation is found by a graph link to __init__ alone, and missed with no link", async () => {
+    const got = await withGraph(dir, commit, {}, (db) => {
+      const nodes = runtimeNodes(db);
+      const calls = runtimeCalls(answer.edges.slice(0, 1), nodes);
+      const run = nodes.get("run.py")!.find((n) => n.kind === "file")!.id;
+      const toInit = [{ src: run, line: 3, dst: idIn(nodes, INIT) }];
+      return { calls, toInit: runtimeRelationRecall(calls, toInit, relationNodes(db)), none: runtimeRelationRecall(calls, [], relationNodes(db)), edges: runtimeEdgeRecall(calls, toInit) };
+    });
+    // The construction maps to two callees, `Cart.__init__` and `Cart`.
+    expect(got.calls).toHaveLength(1);
+    expect(got.calls[0]).toMatchObject({ callees: [expect.any(Number), expect.any(Number)] });
+    expect(got.toInit).toEqual({ symbols: { n: 1, of: 1 }, filePairs: { n: 1, of: 1 } });
+    expect(got.none).toEqual({ symbols: { n: 0, of: 1 }, filePairs: { n: 0, of: 1 } });
+    // Per call site, the link to `__init__` finds the call, as it did before the roll-up.
+    expect(got.edges.n).toBe(1);
   });
 });

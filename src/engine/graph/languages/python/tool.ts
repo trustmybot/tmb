@@ -15,9 +15,7 @@
 // class, which is what pyright names. Before any call is asked, the fixture module (fixtures.ts)
 // gives pyright, in memory, a copy of each test file whose pytest fixture parameters it can type,
 // and the calls of that file are answered from the copy; a file that imports from or subclasses a
-// copied file is answered with the types pyright infers from the copy. Then the decorator module
-// (decorators.ts) adds to each resolved call the nested defs its decorators make run, from
-// pyright's answers on those same texts.
+// copied file is answered with the types pyright infers from the copy.
 //
 // tmb uses its pinned pyright, installed on ask into its tools folder (load.ts), loaded only when
 // type-based resolution builds a Python graph, with the developer's own Python environment (CODE_GRAPH.md,
@@ -40,7 +38,6 @@ import { spawnSync } from "node:child_process";
 import { type Dirent, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, type Stats, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DecoratorModule } from "./decorators.ts";
 import { fixtureOverlays, type FixtureType, type Overlay, PYTEST_CONFIG_FILES } from "./fixtures.ts";
 import { type Exporting, loadPyright, PYRIGHT_DIR, PYRIGHT_HOLDS, TYPESHED_ROOT } from "./load.ts";
 import type { BuiltWith, FoundCopy, LanguageTool, OpenedTool, ToolAnswer, ToolCall, ToolInput, ToolNode, ToolRelease } from "../contract.ts";
@@ -75,12 +72,6 @@ export const PYRIGHT_PIN: ToolRelease = npmRelease("pyright", "1.1.414", "FPZZb5
  * A test reads them back off a tree pyright parses.
  */
 export const NODE = { Call: 9, Class: 10, Comprehension: 11, ImportFromAs: 26, Function: 31, Lambda: 33, MemberAccess: 35, Module: 36, Name: 38 } as const;
-
-/** pyright's `TypeCategory.Function`, the category of a function's type, as pyright 1.1.414 numbers it. A test reads it back. */
-export const FUNCTION_TYPE = 4;
-
-/** Where pyright reads the standard library's stubs: a declaration under it is the standard library's. */
-const STDLIB_STUBS = `${TYPESHED_ROOT}/stdlib/`;
 
 /** A node of pyright's syntax tree, as far as tool.ts reads it. */
 type ParseNode = { nodeType: number; start: number; length: number; parent?: ParseNode; d: Record<string, any> };
@@ -622,57 +613,6 @@ function answerCalls(
       input.configs,
     );
 
-    // The decorator module adds what decorators make run to pyright's answers, asking pyright on the
-    // texts the fixture module left it reading, so a fixture-typed receiver has its answer.
-    const positionIn = (file: string, offset: number): { uri: Uri; position: Position } | null => {
-      const uri = uriOf(file);
-      const parsed = program.getParseResults(uri);
-      return parsed === undefined ? null : { uri, position: convertOffsetToPosition(offset, parsed.tokenizerOutput.lines) };
-    };
-    /** The standard library's `module.name` a declaration in its stubs is, by the stub's path and the name declared; null for any other. */
-    const stdlibName = (uri: Uri, range: Range): string | null => {
-      const file = uri.getFilePath().split(path.sep).join("/");
-      if (!file.startsWith(STDLIB_STUBS) || !file.endsWith(STUB_EXTENSION)) return null;
-      const parsed = program.getParseResults(uri);
-      const offset = parsed === undefined ? undefined : convertPositionToOffset(range.start, parsed.tokenizerOutput.lines);
-      const name = offset === undefined ? undefined : (findNodeByOffset(parsed.parserOutput.parseTree, offset) as ParseNode | undefined);
-      if (name === undefined || name.nodeType !== NODE.Name || name.start !== offset) return null;
-      const module = file.slice(STDLIB_STUBS.length, -STUB_EXTENSION.length).replace(/\/__init__$/, "").split("/").join(".");
-      return `${module}.${name.d.value as string}`;
-    };
-    const decorators = new DecoratorModule({
-      nodes: input.nodes,
-      tree: (file) => program.getParseResults(uriOf(file))?.parserOutput.parseTree as ParseNode | undefined,
-      declaredAt: (file, offset) => {
-        const at = positionIn(file, offset);
-        return at === null ? [] : nodesOf(at.uri, { start: at.position, end: at.position });
-      },
-      definedAt: (file, offset) => {
-        const at = positionIn(file, offset);
-        return at === null ? [] : [...new Set(definitionsAt(at.uri, at.position).filter((d) => inRepo(d.uri)).flatMap((d) => nodesOf(d.uri, d.range)))];
-      },
-      typeAt: (file, offset) => classAt(file, offset, "type"),
-      baseAt,
-      functionsOf: (file, expr) => {
-        // pyright reads the file's tree before its types are asked.
-        if (program.getParseResults(uriOf(file)) === undefined) return [];
-        const type = program.evaluator?.getType(expr) as { category: number; shared?: { declaration?: { uri: Uri; range: Range } } } | undefined;
-        const declaration = type?.category === FUNCTION_TYPE ? type.shared?.declaration : undefined;
-        return declaration === undefined || !inRepo(declaration.uri) ? [] : nodesOf(declaration.uri, declaration.range);
-      },
-      stdlibAt: (file, offset) => {
-        const at = positionIn(file, offset);
-        if (at === null) return null;
-        const names = new Set<string>();
-        for (const { uri, range } of definitionsAt(at.uri, at.position)) {
-          const name = stdlibName(uri, range);
-          if (name === null) return null;
-          names.add(name);
-        }
-        return names.size === 1 ? [...names][0]! : null;
-      },
-    });
-
     /**
      * The names a call written at a name may be recorded by: that name, and the name an import
      * under a new name brings in under it (`from m import f as g`; `g()` calls `f`).
@@ -710,14 +650,11 @@ function answerCalls(
       const written = name.d.value as string;
       if (call.name !== written && originalsOf(call.path, parsed.parserOutput.parseTree).get(written) !== call.name) return UNRESOLVED;
       const parent = name.parent;
-      const callee =
-        parent?.nodeType === NODE.Call && parent.d.leftExpr === name
-          ? name
-          : parent?.nodeType === NODE.MemberAccess && parent.d.member === name && parent.parent?.nodeType === NODE.Call && parent.parent.d.leftExpr === parent
-            ? parent
-            : null;
-      if (callee === null) return UNRESOLVED;
-      return decorators.extend(call.path, callee, answerAt(uri, convertOffsetToPosition(pos, parsed.tokenizerOutput.lines)));
+      const called =
+        (parent?.nodeType === NODE.Call && parent.d.leftExpr === name) ||
+        (parent?.nodeType === NODE.MemberAccess && parent.d.member === name && parent.parent?.nodeType === NODE.Call && parent.parent.d.leftExpr === parent);
+      if (!called) return UNRESOLVED;
+      return answerAt(uri, convertOffsetToPosition(pos, parsed.tokenizerOutput.lines));
     };
 
     return input.calls.map(answerOf);

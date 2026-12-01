@@ -448,18 +448,27 @@ export function graphLinks(db: Database, nodes: ReadonlyMap<string, readonly Run
 const ROLLED_FUNCTIONS: ReadonlySet<string> = new Set([NODE_LABELS.function, NODE_LABELS.method]);
 
 /**
+ * The methods a construction runs: `C()` runs `C.__new__` and `C.__init__`, so a call reaching the
+ * class and either method is one relation, to the class.
+ */
+const CONSTRUCTORS: ReadonlySet<string> = new Set(["__init__", "__new__"]);
+
+/**
  * Every node of the graph, with the named symbol it counts for and its file: an unnamed function, or
  * a function nested in another, counts for the nearest node around it that is neither, a top-level
- * function, a method, a type, a global variable or the file; every other node for itself.
+ * function, a method, a type, a global variable or the file; a class's `__init__` or `__new__`, and
+ * what it holds, count for the class; every other node for itself.
  */
 export function relationNodes(db: Database): Map<number, RelationNode> {
-  const rows = db.query("SELECT id, path, kind, parent_id AS parent, unnamed FROM symbols WHERE layer = ?").all(BASE_LAYER) as { id: number; path: string; kind: string; parent: number | null; unnamed: number }[];
+  const rows = db.query("SELECT id, path, kind, name, parent_id AS parent, unnamed FROM symbols WHERE layer = ?").all(BASE_LAYER) as { id: number; path: string; kind: string; name: string; parent: number | null; unnamed: number }[];
   const byId = new Map(rows.map((r) => [r.id, r]));
   const fileOf = new Map(rows.filter((r) => r.kind === NODE_LABELS.file).map((r) => [r.path, r.id]));
   const held = (r: (typeof rows)[number]): boolean => {
     if (r.unnamed === 1) return true;
     const parent = r.parent === null ? undefined : byId.get(r.parent);
-    return ROLLED_FUNCTIONS.has(r.kind) && parent !== undefined && ROLLED_FUNCTIONS.has(parent.kind);
+    if (parent === undefined) return false;
+    if (r.kind === NODE_LABELS.method && parent.kind === NODE_LABELS.type && CONSTRUCTORS.has(r.name)) return true;
+    return ROLLED_FUNCTIONS.has(r.kind) && ROLLED_FUNCTIONS.has(parent.kind);
   };
   const out = new Map<number, RelationNode>();
   for (const r of rows) {
