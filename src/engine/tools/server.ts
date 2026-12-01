@@ -93,16 +93,6 @@ function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/**
- * The host's own id for the session that started this server, from its environment: Claude Code
- * sets CLAUDE_CODE_SESSION_ID in the stdio servers it starts. Null where it is not set, as on
- * another host. It is the id at spawn time: after a /clear the server keeps naming the earlier session.
- */
-export function hostSessionIdOf(env: Record<string, string | undefined>): string | null {
-  const id = env.CLAUDE_CODE_SESSION_ID;
-  return id === undefined || id.trim() === "" ? null : id.trim();
-}
-
 /** Answers tool calls for one project, acting as an agent of the given host. */
 export class ToolSession {
   private store: Store | null = null;
@@ -233,7 +223,7 @@ export async function serveTools(options: {
   questionUi?: QuestionUi;
   modelAdvice?: ModelAdvice;
   skillEvaluator?: SkillEvaluator;
-  /** The host's own id for the session; read from this process's environment once when not given. */
+  /** The host's own id for the session this server serves, which its adapter reads; none when not given. */
   hostSessionId?: string | null;
 }): Promise<void> {
   const session = new ToolSession(
@@ -248,7 +238,7 @@ export async function serveTools(options: {
     options.questionUi,
     options.modelAdvice,
     options.skillEvaluator,
-    options.hostSessionId === undefined ? hostSessionIdOf(process.env) : options.hostSessionId,
+    options.hostSessionId ?? null,
   );
   const server = new Server({ name: SERVER_NAME, version: options.version }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listTools() }));

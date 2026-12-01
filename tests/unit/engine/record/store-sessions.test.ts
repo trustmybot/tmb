@@ -12,7 +12,7 @@ import { newId } from "../../../../src/engine/platform/ids.ts";
 import { version } from "../../../../src/engine/platform/index.ts";
 import { type Actor, ActorError, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
-import { hostSessionIdOf, ToolSession } from "../../../../src/engine/tools/server.ts";
+import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { git } from "../../../lib/git.ts";
 import { HUMAN, PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
@@ -267,7 +267,7 @@ describe("Claude Code's hooks open, use and end the session (trustmybot/tmb#63)"
   });
 });
 
-describe("a tool call under CLAUDE_CODE_SESSION_ID (trustmybot/tmb#63)", () => {
+describe("a tool call under CLAUDE_CODE_SESSION_ID, read through the adapter (trustmybot/tmb#63)", () => {
   let project: string;
   const saved = process.env.CLAUDE_CODE_SESSION_ID;
   beforeEach(() => {
@@ -307,17 +307,9 @@ describe("a tool call under CLAUDE_CODE_SESSION_ID (trustmybot/tmb#63)", () => {
     }
   };
 
-  test("the server reads the id from its environment, and a blank or missing one is none", () => {
-    process.env.CLAUDE_CODE_SESSION_ID = "cc-env";
-    expect(hostSessionIdOf(process.env)).toBe("cc-env");
-    delete process.env.CLAUDE_CODE_SESSION_ID;
-    expect(hostSessionIdOf(process.env)).toBeNull();
-    expect(hostSessionIdOf({ CLAUDE_CODE_SESSION_ID: "  " })).toBeNull();
-  });
-
   test("its events name the session, opened on first use with the host's role, and task_start records tasks.session_id", async () => {
     process.env.CLAUDE_CODE_SESSION_ID = "cc-tools";
-    const tools = toolSession(hostSessionIdOf(process.env));
+    const tools = toolSession(adapter.toolServerSessionId(process.env));
     try {
       const issue = await call(tools, "issue_create", { title: "Goal" });
       await call(tools, "feature_start", { name: "feat/goal" });
@@ -339,7 +331,7 @@ describe("a tool call under CLAUDE_CODE_SESSION_ID (trustmybot/tmb#63)", () => {
 
   test("with no host session id, a tool call stamps nothing", async () => {
     delete process.env.CLAUDE_CODE_SESSION_ID;
-    const tools = toolSession(hostSessionIdOf(process.env));
+    const tools = toolSession(adapter.toolServerSessionId(process.env));
     try {
       const issue = await call(tools, "issue_create", { title: "Goal" });
       expect(issue.id).toBeString();

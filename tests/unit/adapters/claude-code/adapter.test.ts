@@ -85,3 +85,17 @@ describe("cli hook", () => {
     expect(result.stderr).toContain("tmb hook:");
   });
 });
+
+describe("the tool server's host session id (trustmybot/tmb#63)", () => {
+  test("is CLAUDE_CODE_SESSION_ID from the server's environment, trimmed", () => {
+    expect(adapter.toolServerSessionId({ CLAUDE_CODE_SESSION_ID: "cc-env" })).toBe("cc-env");
+    expect(adapter.toolServerSessionId({ CLAUDE_CODE_SESSION_ID: "  cc-env \n" })).toBe("cc-env");
+  });
+
+  test("is none when the variable is unset, empty or blank", () => {
+    expect(adapter.toolServerSessionId({})).toBeNull();
+    expect(adapter.toolServerSessionId({ CLAUDE_CODE_SESSION_ID: undefined })).toBeNull();
+    expect(adapter.toolServerSessionId({ CLAUDE_CODE_SESSION_ID: "" })).toBeNull();
+    expect(adapter.toolServerSessionId({ CLAUDE_CODE_SESSION_ID: "  " })).toBeNull();
+  });
+});
