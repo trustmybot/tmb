@@ -3,8 +3,9 @@ import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { handleEvent, OPEN_WORK_HEADING, OPEN_WORK_MAX, openProjectStore, plannerRole, projectDbPath } from "../../../../src/engine/index.ts";
+import { DOCTOR_HEADING, handleEvent, OPEN_WORK_HEADING, OPEN_WORK_MAX, openProjectStore, plannerRole, projectDbPath } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
+import { namingProgram } from "../../../../src/engine/platform/program.ts";
 import { indexProject } from "../../../../src/engine/workspace/fresh.ts";
 import { graphAreaUpsert } from "../../../../src/engine/tools/handlers/graph-areas.ts";
 import { git } from "../../../lib/git.ts";
@@ -35,6 +36,14 @@ describe("session start", () => {
     expect(text).not.toContain("# You are bro");
     expect(text).toContain("Resume me");
     expect(text).toContain("issue_list, task_list, settings_get and code_graph_map show the rest");
+  });
+
+  // trustmybot/tmb#268: the doctor heading names the program that runs, as the line under it does.
+  test("names the running program in the doctor heading", () => {
+    expect(namingProgram(DOCTOR_HEADING, "tmb-dev")).toBe("## What `tmb-dev doctor` finds");
+    withStore((store) => store.createIssue({ kind: "human" }, { title: "Resume me" }));
+    const text = handleEvent({ type: "session-start", projectDir: project, unattended: false, doctor: () => "1 thing needs a look" }).context;
+    expect(text).toContain(`${namingProgram(DOCTOR_HEADING)}\n\n1 thing needs a look`);
   });
 
   test("gives the role and one line naming the problem when the record cannot be read", () => {

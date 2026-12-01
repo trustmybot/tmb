@@ -49,6 +49,19 @@ describe("the planner's session start", () => {
     expect(answer.context).toContain("2 things need a look");
   });
 
+  // The chain's step 15 (trustmybot/tmb#644): a session started and ended, then the next one starts.
+  // The session start opens its own session before doctor runs, and that session is not stuck.
+  test("does not count the session that is starting as one with no end", () => {
+    const start = (hostSessionId: string) =>
+      handleEvent({ type: "session-start", projectDir: project, unattended: false, host: "claude-code", hostSessionId, doctor: (_dir, session) => sessionStartLine(env(), session) });
+    start("first");
+    handleEvent({ type: "session-end", projectDir: project, host: "claude-code", hostSessionId: "first" });
+    expect(start("next").context).not.toContain(DOCTOR_HEADING);
+    // A session the start did not open, still with no end, is still counted.
+    withStore(project, (store) => store.openSession({ host: "claude-code", hostSessionId: "other", role: "planner" }));
+    expect(start("next").context).toContain("1 thing needs a look");
+  });
+
   test("says nothing when doctor finds nothing", () => {
     expect(sessionStartLine(env())).toBeNull();
     const answer = handleEvent({ type: "session-start", projectDir: project, unattended: false, doctor: () => null });

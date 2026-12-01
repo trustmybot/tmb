@@ -57,13 +57,17 @@ function guardEventType(event: string): string {
 /**
  * Runs, host sessions and check runs with a start and no end, open code tasks no run is on, and guard decisions
  * asked more than ten minutes before `now` and never answered: what may be stuck. A docs task has
- * no run, as the planner writes it itself (trustmybot/tmb#460).
+ * no run, as the planner writes it itself (trustmybot/tmb#460). `startingSession`, the record's id
+ * of a session whose start is asking, is left out: it has just started, so it is not stuck.
  */
-export function unfinishedWork(store: Store, now: Date = new Date()): string[] {
+export function unfinishedWork(store: Store, now: Date = new Date(), startingSession: string | null = null): string[] {
   const withRuns = store.tasksWithRuns();
   const lines = [
     ...store.unendedRuns().map((run) => `run ${run.id} (${run.role}${run.taskId === null ? "" : `, task ${run.taskId}`}) started ${run.startedAt} and has no end`),
-    ...store.unendedSessions().map((session) => `session ${session.hostSessionId} (${session.role}, ${session.host}) started ${session.startedAt} and has no end`),
+    ...store
+      .unendedSessions()
+      .filter((session) => session.id !== startingSession)
+      .map((session) => `session ${session.hostSessionId} (${session.role}, ${session.host}) started ${session.startedAt} and has no end`),
     ...store.unendedCheckRuns().map((check) => `check run ${check.id} (task ${check.taskId}) started ${check.startedAt} and has no end`),
     ...store
       .listTasks("open")
@@ -76,8 +80,8 @@ export function unfinishedWork(store: Store, now: Date = new Date()): string[] {
   return lines;
 }
 
-export function unfinishedCheck(store: Store): Finding {
-  const lines = unfinishedWork(store);
+export function unfinishedCheck(store: Store, startingSession: string | null = null): Finding {
+  const lines = unfinishedWork(store, new Date(), startingSession);
   if (lines.length === 0) return finding("unfinished work", { status: "ok", summary: "every run and session has an end, and every open code task has a run" });
   return finding("unfinished work", {
     status: "warn",
