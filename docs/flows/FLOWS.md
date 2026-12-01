@@ -61,11 +61,11 @@ The complete list. "Steps" links the page that holds every case of the flow.
 |---|---|---|---|---|
 | 1.1 | [Install and session start](#11-install-and-session-start) | The Human installs tmb in one step and runs `tmb init` once per project. Every session start then briefs the planner from the record. | Built | [1_INSTALL.md](1_INSTALL.md) |
 | 1.2 | [Updates and channels](#12-updates-and-channels) | An install follows one channel and updates itself. A running session keeps its build while a task is open. | Built | [1_INSTALL.md](1_INSTALL.md#upgrade) |
-| 2.1 | [First contact](#21-first-contact) | At the first session with the settings not set, the planner applies the base branch and the checks tmb suggests from the repo's files, and asks the Human for the review mode. No task starts before the answer. | Built | [2_ONBOARD.md](2_ONBOARD.md) |
+| 2.1 | [First contact](#21-first-contact) | At the first session with the settings not set, the planner applies the base branch and the checks tmb suggests from the repo's files, and asks the Human for the review mode. No task starts before the answer. Planned (a local issue, not on GitHub yet): one card recommends a workflow from a scan of the repo ([The workflow card](2_ONBOARD.md#the-workflow-card)). | Built | [2_ONBOARD.md](2_ONBOARD.md) |
 | 2.2 | [Index and code-graph refresh](#22-index-and-code-graph-refresh) | `tmb init` or `tmb index` builds a code graph per repo from its base branch. A lookup that finds the graph behind brings it forward first. | Built | [2_CODE_GRAPH.md](2_CODE_GRAPH.md) |
 | 3.1 | [Task](#31-task) | The planner writes the spec, a worker implements, the engine runs the checks at close, the reviewer reviews, and the Human merges. A docs task is the same, written by the planner. | Built | [3_TASKS.md](3_TASKS.md) |
 | 3.5 | [Pull request comment triage](#35-pull-request-comment-triage) | A sync with the remote brings review comments into the record, and the planner sorts them into tasks on the pull request's branch. | Planned (trustmybot/tmb#70) | [3_TASKS.md](3_TASKS.md) |
-| 3.9 | [Agile mode](#39-agile-mode) | Tasks close on their checks and fold into one feature branch per milestone. The branch is reviewed once and merges as one pull request. | Built | [3_WORKFLOW.md](3_WORKFLOW.md) |
+| 3.9 | [Agile mode](#39-agile-mode) | Tasks close on their checks and fold into one feature branch per topic. The branch is reviewed once and merges as one pull request when the topic is done. | Built | [3_WORKFLOW.md](3_WORKFLOW.md) |
 | 3.10 | [Truest mode](#310-truest-mode) | Each task is cut from the base branch, is reviewed after its checks pass, and gets its own pull request. | Built | [3_WORKFLOW.md](3_WORKFLOW.md) |
 | 4.1 | [Cheatcode lifecycle](#41-cheatcode-lifecycle) | The planner finds and vets a published skill, tool server or host plugin for a capability gap, and the Human approves each install. | Planned (trustmybot/tmb#112) | [4_EXTENDING.md](4_EXTENDING.md) |
 | 4.2 | [Creating an agent or a skill](#42-creating-an-agent-or-a-skill) | The planner drafts an agent or a project skill, and the Human approves it. A consultant is such an agent: it advises, and the Human decides. | Planned (trustmybot/tmb#437) | [4_EXTENDING.md](4_EXTENDING.md) |
@@ -146,13 +146,13 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    A["Planner names a milestone's feature branch"] --> B["Engine cuts it from the base branch"]
+    A["Planner names a topic's feature branch"] --> B["Engine cuts it from the base branch"]
     B --> C["Planner starts a task off it"]
     C --> D["Worker implements, or the planner writes docs"]
     D --> E["Checks pass: task closes with no review and folds in"]
     E --> F["Feature branch pushed as a backup, no pull request"]
     F --> C
-    F --> S["Milestone: base branch merged in"]
+    F --> S["Topic done: base branch merged in"]
     S --> G["Reviewer reviews the whole branch"]
     G -- "pass, or Human waiver" --> H["One pull request into the base branch"]
     H --> I["Human merges"]

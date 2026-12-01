@@ -1,4 +1,4 @@
-// Feature branches: the planner names one for the work of a milestone, the engine cuts it
+// Feature branches: the planner names one for the work of a topic, the engine cuts it
 // from the base branch, and each task of that work is cut from its tip and folds back into it.
 import { type Git, gitFailure, SYSTEM_GIT } from "../../platform/index.ts";
 import { refreshLocalMerges, refreshPullRequestStates } from "./pull-request-state.ts";

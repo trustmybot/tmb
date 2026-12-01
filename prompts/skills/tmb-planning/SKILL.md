@@ -104,7 +104,7 @@ Read its answer: a file changed outside the spec → decide whether the task sho
 When the task taught you a flow or a rule across files, or added a folder in no area, follow the tmb-code-graph-knowledge skill.
 
 #### Step 11: Bring the base branch in
-At the milestone, and earlier whenever the base moved:
+When the topic is done, and earlier whenever the base moved:
 Call MCP tool: `feature_update`
 Parameters: feature
 Wait for: the base branch brought in; a conflict changes nothing and names the files (tmb-recovery)
@@ -113,10 +113,10 @@ Wait for: the base branch brought in; a conflict changes nothing and names the f
 Call MCP tool: `feature_brief`
 Parameters: feature
 Wait for: the `feature=<name>` line
-Start the reviewer with that line at the head of its prompt. A fail: one task per blocking finding (back to Phase 1), then review again.
+Start the reviewer with that line at the head of its prompt. A fail: one task per blocking finding (back to Phase 1), then review again. The reviewer may also judge the branch mid-way, before the topic is done.
 
 #### Step 13: Open the pull request
-Once a pass, or a waiver the Human recorded, holds the tip:
+One pull request per topic: when the topic is done and a pass, or a waiver the Human recorded, holds the tip; earlier only when another branch needs this one's code:
 Call MCP tool: `feature_pr`
 Parameters: feature, title, body
 Wait for: the pull request's link, which you give the Human

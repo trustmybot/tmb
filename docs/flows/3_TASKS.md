@@ -26,7 +26,8 @@ tmb checks the outcome at these three checkpoints and watches no step in between
 |---|---|
 | **Issue** | One goal of the Human's, with the notes and decisions that shaped it |
 | **Task** | One change, with a spec: the intent, the files it may touch, the checks that must pass and the success criteria |
-| **Milestone** | A group of issues the Human wants to judge as a whole, such as a first usable build |
+| **Milestone** | A group of issues the Human wants to ship together, such as a first usable build. It can hold several topics |
+| **Topic** | A body of related work one planner session carries from start to end, on one feature branch, reviewed and merged as one pull request |
 
 - **Example 1.** The Human asks for a light and a dark theme. That goal is one issue. The planner splits it into three tasks: the colour tokens, the toggle, and saving the choice.
 - **Example 2.** A task is one of two kinds. A worker implements a **code task** ([3.1](#31-task)). The planner writes a **docs task**, a docs or prompts change, itself ([Docs task](#docs-task)). Both end in the same review, merge gate and retry paths.

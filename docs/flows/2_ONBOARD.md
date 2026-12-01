@@ -35,7 +35,7 @@ Each step, who takes it and what it leaves in the record.
 | The remote | No question. tmb reads each repo's remote when it needs it. With none, nothing is pushed and no pull request opens ([3_GIT.md](3_GIT.md)). | engine | nothing |
 | The base branch | Per repo: origin's default branch, else the current branch, else `main`. The review mode decides the branches ([3_WORKFLOW.md](3_WORKFLOW.md)). | init in a multi-repo workspace, else the planner; or `tmb onboard` | each repo's base branch |
 | Bug reports | The feedback program ([1_INSTALL.md](1_INSTALL.md#bug-reports)): on with a notice on dev and rc; on stable the planner asks once per machine. | init's last lines, or the planner | the person's setting, per machine and channel |
-| The review mode | Agile or truest, [the Human's choice](#the-review-mode-is-the-humans-choice). In a multi-repo workspace: the workspace's mode once, then once whether any repo takes its own. | the planner's question, or `tmb onboard` on a terminal | the review mode, and how it was chosen |
+| The review mode | Agile or truest, [the Human's choice](#the-review-mode-is-the-humans-choice). In a multi-repo workspace: the workspace's mode once, then once whether any repo takes its own. Planned (a local issue, not on GitHub yet): [one workflow card](#the-workflow-card) in its place. | the planner's question, or `tmb onboard` on a terminal | the review mode, and how it was chosen |
 | The push gate | No switch. Init installs the hook. Where a repo's pre-push hook is another tool's, the Human is asked whether tmb adds its one line first in it. A repo marked exempt gets none ([3_GIT.md](3_GIT.md)). | init; `tmb onboard` on a terminal | git's pre-push hook per repo |
 | The checks | Found in the project and stored as a setting, not as a file in the repo ([The repo's checks](#the-repos-checks)). | the planner, or `tmb onboard` | the checks, per repo in a multi-repo workspace |
 | The shared folders | No detection. The planner names the folders the repo's install step fills, such as `node_modules`, then installs the dependencies in the main folder ([CONFIG.md](../architecture/CONFIG.md#shared-folders-are-linked-not-installed)). | the planner, or `tmb onboard` | the shared folders, per repo in a multi-repo workspace |
@@ -89,6 +89,46 @@ Each step, who takes it and what it leaves in the record.
 
 What each mode does, where the mode is kept and the one case where a run with no terminal may set it are in [3_WORKFLOW.md](3_WORKFLOW.md).
 
+## The workflow card
+
+**Planned (a local issue, not on GitHub yet; the Human, 2026-11-30): onboarding asks one question about branches, as one card. The planner reads the repo, local and remote, and recommends one workflow from [the presets](3_WORKFLOW.md#workflows), with the facts it found. The Human takes it or picks another, and is asked nothing more about branches.**
+
+```mermaid
+flowchart TD
+    A["Planner's onboarding"] --> H{"The repo has history?"}
+    H -- "no: init just ran git init, no commit, branch or remote" --> N["Recommend from the project alone: GitHub Flow, or trunk-based for one person"]
+    H -- yes --> S["Read git: branches, remotes, tags"]
+    S --> G{"A GitHub remote, and the Human's gh signed in?"}
+    G -- yes --> P["Read GitHub: merged pull requests, branch protection, contributors"]
+    G -- no --> R
+    P --> R["Planner picks the preset the facts fit best"]
+    N --> C
+    R --> C["One card: the recommendation and its facts first, the other presets as options"]
+    C --> D["The Human's answer is stored as the workflow"]
+```
+
+| What the scan finds | Points to |
+|---|---|
+| A repo with no commit, branch or remote | No history to read. GitHub Flow, or trunk-based development for one person |
+| `develop` or `dev` beside `main` | Two base branches: GitFlow, or another preset with two bases |
+| `release/*` and `hotfix/*` branches | GitFlow |
+| `release/x.y` branches and no `develop` | Release branches |
+| Environment branches, such as `pre-production` or `production`, that `main` is merged into | GitLab Flow |
+| An `upstream` remote, or a GitHub repo that is a fork | Forking |
+| Merged pull requests whose base was another pull request's branch | Stacked pull requests |
+| Small pull requests, merged into `main` within a day or two | Trunk-based development |
+| One pull request per issue, each closing its issue | GitHub Flow |
+| Long-lived branches, each holding many issues' work | One per topic |
+
+- **Facts from tools, the call from the planner.** git and the Human's own `gh` give the facts. Which preset they fit best is the planner's judgement, and the card cites the facts, so the Human can check them.
+- **The card.** "Recommended: GitFlow, because `develop` and `main` both exist and the last 20 merged pull requests went into `develop`." The other presets follow as options, each with its one-line meaning from [the presets](3_WORKFLOW.md#workflows).
+- **Nothing more is asked.** The preset sets every axis. An axis is changed later, through settings, never on the card.
+
+- **Example 1.** A repo has `develop`, `main` and `release/2.3`. The card recommends GitFlow and names those three branches.
+- **Example 2.** A folder held no repo, so init ran `git init`. There is no history, so the card says so and recommends GitHub Flow.
+- **Edge case 1.** The repo has no GitHub remote, or `gh` is not signed in. The planner reads local git only, and the card says which facts it could not read.
+- **Edge case 2.** An unattended run. The workflow stays unset, as the review mode does today, and no task starts until the Human chooses.
+
 ## Issue sync is the Human's choice
 
 **How much of the remote's issues comes into the record is the Human's choice, asked beside the review mode with what each answer costs. Unset, it reads as only the open ones.** A big repo with thousands of closed issues takes longer to bring in and makes a bigger record.
@@ -138,7 +178,7 @@ flowchart TD
 
 **The planner asks through the host's question tool, and only when the Human must choose. A person who has never used tmb must be able to answer from the card alone.**
 
-- **Example 1.** The review mode gets a card: one option per mode with what it costs, agile marked as recommended.
+- **Example 1.** The review mode gets a card: one option per mode with what it costs, agile marked as recommended. Planned (a local issue, not on GitHub yet): [the workflow card](#the-workflow-card) replaces it.
 - **Example 2.** Issue sync and each role's model get a card, with the recommended option first. The base branch, the checks and the areas get none.
 - **Example 3.** A repo's own mode is asked only in a multi-repo workspace, by `tmb onboard` on a terminal. It gets no card. A project of one repo takes the project's mode.
 - **Edge case 1.** A card that asks for consent recommends nothing.
