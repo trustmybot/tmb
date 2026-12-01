@@ -589,6 +589,14 @@ In a dynamic language, the program decides at run time what the source does not 
 - **A module may do three things, each on a documented rule of the language or of a framework:** tell the tool a type it cannot infer, add an edge the tool cannot see, or drop an edge of the tool's that the language's own lookup disproves. It never guesses, and like every rule it names no repo ([Name-based and type-based resolution](#name-based-and-type-based-resolution)).
   - **Example.** pytest passes `def test_index(app)` the fixture named `app`, which returns an `App`. The fixture module tells pyright that `app` is an `App`, and pyright resolves `app.route()` to `App.route`.
   - **Edge case.** The tool types a fixture's value as a class outside the repo, or as no single class. The module tells the tool nothing, and the call keeps the tool's own answer.
+- **A module supplies what the run time decides, never what the tool could infer.** It closes a gap only where the program or a framework decides, by a documented rule, something no type checker models: a framework passing arguments by name, a decorator replacing a function, an attribute lookup the tool's typing hides. Every type a module uses is the tool's own answer about another expression, so the module never re-implements the tool's inference. A gap the tool could close from the code alone is the tool's, and stays unresolved.
+  - **Example.** A fixture `def app(): return App()` gives pyright's own answer, `App`, at `App()`. The fixture module only carries that answer to the parameter `app` pytest fills by name; it never works out a type itself.
+  - **Edge case.** `def total(cart): return cart.sum()` has an unannotated parameter. No framework fills `cart`, so no documented rule says its type, and no module types it: `cart.sum()` stays unresolved.
+- **Out of scope for every module:**
+  - the types of unannotated parameters in general, and inferred return types: pyright's to infer, or no one's;
+  - dynamic dispatch, a call whose callee only the run time picks: that is may edges, a separate goal, not a module;
+  - fixtures from plugins and pytest's built-ins, such as `tmp_path`: their code is outside the repo;
+  - code that runs at import, metaclasses and classes built by a call such as `type(...)`: following them means running or simulating the program.
 - **Only a dynamic language has modules.** In a statically typed language the compiler's answer is the program's own, and the tool's answer stands with no exception.
 - **A module runs no code of the repo and changes no file.** It reads the syntax tree and asks the tool; any text it gives the tool lives in the tool's memory only.
 - **The modules, by language:**
