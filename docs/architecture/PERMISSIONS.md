@@ -23,7 +23,7 @@ flowchart LR
 | `project.remove` | Remove tmb's wiring from a project, keep the record | ✓ | | | |
 | `project.purge` | Remove the wiring and delete the record for good | ✓ | | | |
 | `permissions.manage` | Grant or revoke a role's actions | ✓ | ✓ | | |
-| `settings.review-mode` | Choose or change the review mode | ✓ | ✓ on the Human's ask | | |
+| `settings.review-mode` | Choose or change the review mode | ✓ | ✓ where none is set; a change on the Human's ask | | |
 | `feature.waive`, `task.waive` | Waive a review | ✓ | ✓ on the Human's ask | | |
 | `issue.*`, `feature.start`, `feature.update`, `feature.drop`, `feature.pr`, `settings.set`, `team.role_create`, `team.role_delete`, `feedback.send` | Issues and their notes and decisions, feature branches and their pull requests, other settings, the project's roles, feedback to tmb | ✓ | ✓ | | |
 | `task.start`, `task.drop`, `task.pr`, `code_graph.write` | Start or drop a task, open its pull request, the code graph's knowledge | | ✓ | | |
@@ -55,11 +55,11 @@ flowchart LR
 
 ## 3. The planner takes the Human's steps only when asked
 
-**The planner waives a review or sets the review mode only when the Human asked for it, in the Human's words.** tmb cannot tell the Human's ask from the planner's own decision, so the rule lives in the planner's prompt. Each waiver needs a reason, and the record names who waived.
+**The planner waives a review or changes a review mode already set only when the Human asked for it, in the Human's words.** Where none is set, it applies the workflow it recommends ([2_ONBOARD.md](../flows/2_ONBOARD.md#the-planner-recommends-the-workflow)). tmb cannot tell the Human's ask from the planner's own decision, so the rule lives in the planner's prompt. Each waiver needs a reason, and the record names who waived.
 
 - **Example 1.** Human: "That task only fixes a typo, waive its review." The planner waives it, with the Human's words as the reason.
 - **Example 2.** The reviewer failed a branch, and the planner thinks the finding is wrong. It reports to the Human and waives nothing.
-- **Edge case.** In an unattended run no one can ask, so the planner never sets or changes the review mode there ([ENGINE.md](ENGINE.md#unattended-mode)).
+- **Edge case.** In an unattended run no one can ask, so the planner never changes a review mode already set there ([ENGINE.md](ENGINE.md#unattended-mode)).
 
 **The cost: review no longer gates the planner itself.** A planner that waives can open a pull request no reviewer passed. The record of who waived, and why, is what the Human has.
 

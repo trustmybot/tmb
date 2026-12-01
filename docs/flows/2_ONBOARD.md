@@ -15,11 +15,12 @@ flowchart TD
     D --> E[First session: the engine tells the planner what is empty and what it found]
     E --> F[Planner works out the base branch, the checks and the shared folders, applies them and shows them]
     F --> G{Review mode set?}
-    G -- yes --> J
-    G -- "no, someone can answer" --> H[Planner scans the repo and shows the workflow card, its recommendation first]
-    H --> I[Planner stores the Human's answer, and asks issue sync and each role's model the same way]
-    I --> J[Planner names the project's areas]
-    G -- "no, unattended run" --> X[Stays unset: no task starts until the Human sets it]
+    G -- yes --> I
+    G -- no --> H[Planner scans the repo, applies the workflow it recommends and tells the Human which and why]
+    H --> I{Someone can answer?}
+    I -- yes --> Q[Planner asks issue sync and each role's model on cards]
+    I -- "no, unattended run" --> J
+    Q --> J[Planner names the project's areas]
     J --> K[Session starts say nothing more about settings]
 ```
 
@@ -35,7 +36,7 @@ Each step, who takes it and what it leaves in the record.
 | The remote | No question. tmb reads each repo's remote when it needs it. With none, nothing is pushed and no pull request opens ([3_GIT.md](3_GIT.md)). | engine | nothing |
 | The base branch | Per repo: origin's default branch, else the current branch, else `main`. The review mode decides the branches ([3_WORKFLOW.md](3_WORKFLOW.md)). | init in a multi-repo workspace, else the planner | each repo's base branch |
 | Bug reports | The feedback program ([1_INSTALL.md](1_INSTALL.md#bug-reports)): on with a notice on dev and rc; on stable the planner asks at each session start until the person answers, once per machine. | init's last lines, or the planner | the person's setting, per machine and channel |
-| The review mode | [The workflow card](#the-workflow-card), the Human's choice. In a multi-repo workspace: the workspace's card once, then the repos card, which names the repos that take their own. | the planner's card | the review mode, and how it was chosen |
+| The review mode | No question. The planner applies [the workflow it recommends](#the-planner-recommends-the-workflow) from a scan of the repo and tells the Human which and why. In a multi-repo workspace, each repo whose scan points elsewhere than the workspace's gets its own. | the planner | the review mode, and how it was chosen |
 | The push gate | No switch. Init installs the hook. Where a repo's pre-push hook is another tool's, init leaves it alone unless it runs with `--add-push-gate`, which adds tmb's one line first in it. A repo marked exempt gets none ([3_GIT.md](3_GIT.md)). | init | git's pre-push hook per repo |
 | The checks | Found in the project and stored as a setting, not as a file in the repo ([The repo's checks](#the-repos-checks)). | the planner | the checks, per repo in a multi-repo workspace |
 | The shared folders | No detection. The planner names the folders the repo's install step fills, such as `node_modules`, then installs the dependencies in the main folder ([CONFIG.md](../architecture/CONFIG.md#shared-folders-are-linked-not-installed)). | the planner | the shared folders, per repo in a multi-repo workspace |
@@ -75,29 +76,29 @@ Any of these values the Human can also set by editing `.tmb/config.toml`, or by 
 **When a planner's session starts and the base branch, the review mode or the checks is empty, the engine says so, with what it found. The planner applies what it recommends before other work and shows it.** The engine's section states facts only; the steps are the planner's onboarding skill.
 
 - **Example 1.** The base branch and the checks are empty. The planner works both out, names the shared folders from the repo's toolchain, applies them and shows them. It asks nothing.
-- **Example 2.** The review mode is empty too. The planner shows the workflow card and stores the Human's answer. Then it names the project's areas and writes them.
+- **Example 2.** The review mode is empty too. The planner scans the repo, applies the workflow it recommends and tells the Human which and why. Then it names the project's areas and writes them.
 - **Example 3.** The planner tells the Human it changes any value when asked, and that `.tmb/config.toml` holds them all.
 - **Example 4.** Every setting is stored. Later session starts say nothing more about settings.
-- **Edge case.** The run is unattended. The planner applies its recommendations and names each value in its answer. It never sets the review mode.
+- **Edge case.** The run is unattended. The planner applies its recommendations, the review mode included, and names each value in its answer. It asks no card, so issue sync and the models stay unset.
 
-## The review mode is the Human's choice
+## Changing the review mode is the Human's
 
-**The review mode decides how many tokens a project uses, so the Human chooses it: on the planner's card, or in the config file ([PERMISSIONS.md](../architecture/PERMISSIONS.md)). tmb recommends and never picks. No task starts until it is set.**
+**The planner sets the review mode once, when none is set, to the workflow it recommends (the Human, 2026-12-01: "don't ask user questions, the Planner recommend"). After that the mode changes only when the Human asks the planner in their own words or edits the config file ([PERMISSIONS.md](../architecture/PERMISSIONS.md)). No task starts while it is unset.**
 
-- **Example 1.** The Human answers the planner's workflow card. The change records `planner`.
-- **Example 2.** The Human asks the planner to switch the mode, in their own words. The planner sets it and quotes them.
+- **Example 1.** At the first session the planner applies one per topic and says why. The change records `planner`.
+- **Example 2.** The Human says "switch to a pull request per task". The planner sets `truest` and quotes them.
 - **Example 3.** The Human writes `review_mode = "agile"` in `.tmb/config.toml`. tmb reads it as the Human's: only the Human edits the file outside tmb. A hand edit has no history.
-- **Edge case.** An unattended run leaves the mode unset. The first task is refused, and the refusal says to ask the planner or edit `.tmb/config.toml`. A CI run sets it the same way, by writing the file before the run.
+- **Edge case.** An unattended run finds the mode already set. The planner leaves it as it is: no one asked for a change.
 
 What each mode does and where the mode is kept are in [3_WORKFLOW.md](3_WORKFLOW.md).
 
-## The workflow card
+## The planner recommends the workflow
 
-**Onboarding asks one question about branches, as one card (the Human, 2026-11-30). tmb scans the repo, local and remote, and recommends one workflow from [the presets](3_WORKFLOW.md#workflows), with the facts it found. The planner judges the recommendation and may override it, saying why. The Human takes it or picks another, and is asked nothing more about branches.**
+**Onboarding asks the Human nothing about branches (the Human, 2026-12-01: "don't ask user questions, the Planner recommend"). tmb scans the repo, local and remote, and recommends one workflow from [the presets](3_WORKFLOW.md#workflows), with the facts it found. The planner judges the recommendation, keeps it or picks another, applies it and tells the Human which and why, citing the facts.**
 
 ```mermaid
 flowchart TD
-    A["Planner's onboarding"] --> Q["settings_questions: the workflow card, from the scan"]
+    A["Planner's onboarding"] --> Q["settings_workflow_scan"]
     Q --> H{"The repo has history?"}
     H -- "no: init just ran git init, no commit, branch or remote" --> N["Recommend from the project alone: GitHub Flow, or trunk-based for one person"]
     H -- yes --> S["Read git: branches, remotes, tags"]
@@ -107,8 +108,8 @@ flowchart TD
     P --> R["The scan table picks a preset"]
     N --> J
     R --> J["Planner judges it: keeps it, or overrides with its reasons"]
-    J --> C["One card: the recommendation and its facts first, the other presets as options"]
-    C --> D["settings_answer stores the Human's answer as the review mode"]
+    J --> D["settings_set stores the review mode the preset maps to"]
+    D --> T["The planner tells the Human the preset, why, and that they can ask to change it"]
 ```
 
 | What the scan finds | Points to |
@@ -124,21 +125,21 @@ flowchart TD
 | One pull request per issue, each closing its issue | GitHub Flow |
 | Long-lived branches, each holding many issues' work | One per topic |
 
-- **Facts from a tool, the call from the planner.** The scan is deterministic: the same repo gives the same facts and the same preset. Which preset fits best is the planner's judgement; the card cites the facts, so the Human can check them.
-- **The card.** "Recommended: GitFlow, because `develop` and `main` both exist and the last 20 merged pull requests went into `develop`." The other presets follow as options, each with its one-line meaning from [the presets](3_WORKFLOW.md#workflows).
-- **Two presets are built today.** One per topic stores the review mode `agile`, one per task stores `truest`. A preset not built yet is shown as planned, and the card recommends the nearest built one: one per topic in place of GitHub Flow, GitFlow, GitLab Flow, release branches and forking; one per task in place of trunk-based and stacked pull requests. A workflow setting of its own comes with the presets ([3_WORKFLOW.md](3_WORKFLOW.md#workflows)).
-- **Nothing more is asked.** The preset sets every axis. An axis is changed later, through settings, never on the card.
-- **The planner's own pick.** After it reads the scan with `settings_workflow_scan`, the planner may recommend another preset: it passes `recommend`, the card's id with the preset and its reasons, to `settings_questions`. The card then marks that preset recommended, with the planner's reasons and the preset the scan pointed to. The planner passes the same `recommend` to `settings_answer`, which reads the answers against the same card.
-- **A workspace of several repos.** The workspace's card weighs every repo's scan. After it, the repos card asks which repos take a workflow of their own; the planner then calls `settings_questions` again with those repos in `repos`, and each one gets its own card from its own scan, with "Same as the workspace" as an option. A repo the repos card does not name follows the workspace's.
+- **Facts from a tool, the call from the planner.** The scan is deterministic: the same repo gives the same facts and the same preset. Which preset fits best is the planner's judgement; its message cites the facts, so the Human can check them.
+- **The message.** "I set the workflow to one per topic: `develop` and `main` both exist and the last 20 merged pull requests went into `develop`, which is GitFlow, not built yet. Ask me to change it."
+- **Two presets are built today.** One per topic stores the review mode `agile`, one per task stores `truest`. A preset not built yet is named as planned, and the planner applies the nearest built one: one per topic in place of GitHub Flow, GitFlow, GitLab Flow, release branches and forking; one per task in place of trunk-based and stacked pull requests. A workflow setting of its own comes with the presets ([3_WORKFLOW.md](3_WORKFLOW.md#workflows)).
+- **Nothing is asked.** The preset sets every axis. An axis is changed later, through settings, when the Human asks.
+- **The planner's own pick.** The planner may apply another preset than the scan's when what it knows contradicts the scan, such as the Human's own words on how they work. It names both and says why.
+- **A workspace of several repos.** The planner scans each repo. The workspace's mode is the one most repos point to; a repo whose scan points to another gets its own, with `repos` in `settings_set`. A repo given none follows the workspace's.
 
-- **Example 1.** A repo has `develop`, `main` and `release/2.3`. The scan points to GitFlow and names those three branches. GitFlow is not built yet, so the card recommends one per topic and says why.
-- **Example 2.** A folder held no repo, so init ran `git init`. There is no history, so the card says so and recommends from the project alone.
-- **Edge case 1.** The repo has no GitHub remote, or `gh` is not signed in. The scan reads local git only, and the card says which facts it could not read.
-- **Edge case 2.** An unattended run. The review mode stays unset, and no task starts until the Human chooses.
+- **Example 1.** A repo has `develop`, `main` and `release/2.3`. The scan points to GitFlow and names those three branches. GitFlow is not built yet, so the planner applies one per topic and says why.
+- **Example 2.** A folder held no repo, so init ran `git init`. There is no history, so the planner says so and applies the preset that fits the project alone.
+- **Edge case 1.** The repo has no GitHub remote, or `gh` is not signed in. The scan reads local git only, and the planner says which facts it could not read.
+- **Edge case 2.** An unattended run. The planner applies the scan's preset the same way and names it in its answer.
 
 ## Issue sync is the Human's choice
 
-**How much of the remote's issues comes into the record is the Human's choice, asked beside the workflow card with what each answer costs. Unset, it reads as only the open ones.** A big repo with thousands of closed issues takes longer to bring in and makes a bigger record.
+**How much of the remote's issues comes into the record is the Human's choice, asked on a card with what each answer costs. Unset, it reads as only the open ones.** A big repo with thousands of closed issues takes longer to bring in and makes a bigger record.
 
 | Answer | What comes in | Cost |
 |---|---|---|
@@ -185,9 +186,7 @@ flowchart TD
 
 **The planner asks through the host's question tool, and only when the Human must choose. A person who has never used tmb must be able to answer from the card alone.**
 
-- **Example 1.** The workflow card: one option per preset with its one-line meaning, the scan's recommendation first with its facts.
-- **Example 2.** Issue sync and each role's model get a card, with the recommended option first. The base branch, the checks and the areas get none.
-- **Example 3.** In a multi-repo workspace, after the workspace's card, the repos card asks which repos take a workflow of their own, and each repo named gets its own workflow card. A project of one repo takes the project's mode.
+- **Example 1.** Issue sync and each role's model get a card, with the recommended option first. The workflow, the base branch, the checks and the areas get none.
 - **Edge case 1.** A card that asks for consent recommends nothing.
 
 **tmb writes the card, not the planner.** Onboarding's questions are one set: `settings_questions` gives them, with tmb's recommendation for each, and `settings_answer` stores the answers, all or none ([the reference](../reference/README.md#onboarding-by-itself)). The questions also list the values tmb recommends for the settings that get no card; the planner applies and shows them ([The planner onboards by itself](#the-planner-onboards-by-itself)).
@@ -195,9 +194,9 @@ flowchart TD
 Every card follows these rules (trustmybot/tmb#441), each held by a unit test:
 
 - **The feature comes first.** The question opens by saying what tmb does here, in one or two sentences, and then asks.
-- **tmb's own names.** A card uses the name tmb uses everywhere, such as workflow or issue sync, and says once what it means.
+- **tmb's own names.** A card uses the name tmb uses everywhere, such as issue sync or the reviewer, and says once what it means.
 - **Each option says its benefit and its risk or cost**, one short line each.
-- **The card shows the actual values.** Branch names, repos and the GitHub repo appear on the card, shortened with a count when the list is long: five shown, then "and 3 more".
+- **The card shows the actual values.** Repos and the GitHub repo appear on the card, shortened with a count when the list is long: five shown, then "and 3 more".
 - **Plain, short sentences.** Setting names and file formats stay off the card.
 
 ## Settings live in the config file

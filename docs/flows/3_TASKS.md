@@ -281,7 +281,7 @@ The other symptoms:
 
 | Symptom | Where to look |
 |---|---|
-| No task will start | The review mode is not set: the Human answers the planner's workflow card, or sets `review_mode` in `.tmb/config.toml`. Or the issue is closed |
+| No task will start | The review mode is not set: the planner applies the workflow it recommends, or the Human sets `review_mode` in `.tmb/config.toml`. Or the issue is closed |
 | The worker will not start | Its start prompt must carry the task's id line from the brief, and the task must be open with its worktree present. In a multi-repo workspace tmb reads the repo from the task, wherever the start comes from |
 | The reviewer's verdict is refused | No reviewer run is open, the commit is not the branch's current tip, or the task is not in review at that commit |
 | The pull request will not open | No pass or waiver covers the tip or the commit. The Human waives with `tmb feature waive` or `tmb task waive` |

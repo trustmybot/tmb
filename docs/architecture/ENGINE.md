@@ -31,12 +31,12 @@ tmb has no slash commands: each action is a terminal command or a tool the plann
 
 **Every way in asks one permission check, and the command line checks for a terminal on the Human's rows.** A tool call and a command-line command take an action by name, and the [permission table](PERMISSIONS.md) says which roles may. The command line records every caller as the Human, so it runs an action of the Human's own rows only on a terminal, after the Human types yes.
 
-Those steps are: waiving a review, of a feature branch or of a task; changing a role's actions; removing tmb from a project, or purging its record. An update is not one. The review mode is also the Human's, but no command sets it: the Human answers the planner's card, asks the planner, or edits the config file ([CONFIG.md](CONFIG.md)).
+Those steps are: waiving a review, of a feature branch or of a task; changing a role's actions; removing tmb from a project, or purging its record. An update is not one. Changing the review mode is also the Human's, but no command sets it: the Human asks the planner, or edits the config file ([CONFIG.md](CONFIG.md)). Where none is set, the planner applies the workflow it recommends.
 
 - **Example 1.** The Human waives a review on a terminal and types yes. The command line runs the step.
 - **Example 2.** An agent runs the same command in its shell, which has no terminal. The command line refuses and changes nothing.
 - **Example 3.** The planner waives the same review through tmb's tool, because the Human asked for it. The planner holds that action, so the tool records the waiver under the planner.
-- **Edge case: a run with no one to ask.** In unattended mode, such as CI, nothing of the Human's passes. A CI run that needs a review mode has it written in `.tmb/config.toml` before the run starts.
+- **Edge case: a run with no one to ask.** In unattended mode, such as CI, nothing of the Human's passes. A run with no review mode set gets the planner's recommended one; a set one is not changed.
 - **Edge case: the terminal check is not proof.** An agent that writes a script which opens its own terminal can pass it. tmb reads no shell command and builds no stronger check; the host's own permission prompt shows the Human a command before an agent runs it.
 
 ## Unattended mode

@@ -63,7 +63,7 @@ tmb writes the file whole, through a temp file it renames over the old one: the 
 | `host` | string: a host id | unset until `tmb init`, which stores the host it wired | `tmb init` | The host the project is set up for: Claude Code. |
 | `host_roles` | object: `{"<host id>": "planner" \| "reviewer"}` | unset: a host not in it is the `planner` | `tmb init`, which keeps a host's stored role unless `--role` names another | The role each host's main agent takes in the project, by host id. |
 | `base_branch` | string | unset. Onboarding offers the branch origin names as its default, else the current branch, else `main` | the planner via `settings_set` | The branch pull requests merge into. Not used in a multi-repo workspace, where each repo has its own in `repos`. |
-| `review_mode` | string: `agile` \| `truest` | unset, with no default. tmb recommends `agile` and never picks it | the Human, on the planner's [workflow card](../flows/2_ONBOARD.md#the-workflow-card); the planner on the Human's ask ([who may change it](PERMISSIONS.md)) | `agile`: one review of each feature branch as a whole. `truest`: a review of every task before its pull request. No task starts while it is unset. |
+| `review_mode` | string: `agile` \| `truest` | unset, with no default | the planner, once, to the [workflow it recommends](../flows/2_ONBOARD.md#the-planner-recommends-the-workflow); after that the Human, or the planner on the Human's ask ([who may change it](PERMISSIONS.md)) | `agile`: one review of each feature branch as a whole. `truest`: a review of every task before its pull request. No task starts while it is unset. |
 | `checks` | string[]: shell commands | unset. Onboarding offers the commands it finds in the project | the planner via `settings_set` | The commands that must pass before a task closes. The list given replaces the old one; `[]` means none. Each command gets 10 minutes. Not used in a multi-repo workspace. |
 | `shared_folders` | string[]: folders inside the repo | unset, read as none. tmb detects none | the planner via `settings_set`, named from the repo's toolchain | The folders every task worktree links from the main folder ([Shared folders are linked](#shared-folders-are-linked-not-installed)). The list given replaces the old one. Not used in a multi-repo workspace. |
 | `graph_resolution` | string: `name-based` \| `type-based` | `type-based` | the planner via `settings_set` | Which resolution makes the code graph's edges ([CODE_GRAPH.md](CODE_GRAPH.md#name-based-and-type-based-resolution)). A language with no type-based tool uses `name-based`, and the answer says so. A settings record from before the rename is read under the new names. |
@@ -81,7 +81,7 @@ A repo is named by its path inside the workspace, relative and with forward slas
 | `base_branch` | string | The branch the repo's pull requests merge into. Required unless the repo is exempt. |
 | `checks` | string[] | The checks the repo's tasks run. |
 | `shared_folders` | string[] | The folders the repo's task worktrees link from its main folder. |
-| `review_mode` | `agile` \| `truest` | The repo's own review mode. A repo that names none follows the workspace's `review_mode`. The Human's choice, as the workspace's is. |
+| `review_mode` | `agile` \| `truest` | The repo's own review mode. A repo that names none follows the workspace's `review_mode`. Set and changed as the workspace's is. |
 | `graph_resolution` | `name-based` \| `type-based` | The repo's own resolution for the code graph's edges. A repo that names none follows the workspace's. |
 | `exempt` | `true` | tmb does no work in the repo and wires nothing in it. |
 | `git` | `false` only | The folder is not a repo: tmb records it and leaves it alone. It takes no other field. |
@@ -107,14 +107,14 @@ labels.mapping."Billing Bug" = "area/billing"
 
 **Every key is null until it is first set. Readers treat null as "not set", never as a silent default.**
 
-- **Example 1.** `review_mode` is null. No task starts, and tmb does not pick `agile` for the Human.
-- **Example 2.** A session starts as the planner and `base_branch`, `review_mode` or `checks` is empty. The session start says so, and the planner applies the base branch and checks it recommends ([`2_ONBOARD.md`](../flows/2_ONBOARD.md)).
+- **Example 1.** `review_mode` is null. No task starts, and tmb's engine does not fall back to `agile`.
+- **Example 2.** A session starts as the planner and `base_branch`, `review_mode` or `checks` is empty. The session start says so, and the planner applies the base branch, the checks and the workflow it recommends ([`2_ONBOARD.md`](../flows/2_ONBOARD.md)).
 
 ## The way a review mode was chosen is recorded
 
-**The setting change that sets a review mode also holds the way the Human chose it.** This holds for the workspace's mode and for one repo's own.
+**The setting change that sets a review mode also holds the way it was chosen.** This holds for the workspace's mode and for one repo's own.
 
-- **Example 1.** The Human answers the planner's workflow card at the first session. The change says `planner`.
+- **Example 1.** The planner applies the workflow it recommends at the first session, or changes it on the Human's ask. The change says `planner`.
 - **Example 2.** The Human writes the mode in the config file by hand. No change is recorded, as for any hand edit.
 - **Edge case.** An old record holds `init` or `onboard`, from before onboarding was the planner's alone. It is kept as it is.
 
