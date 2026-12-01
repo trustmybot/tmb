@@ -26,19 +26,56 @@ export function withStore<T>(work: (store: Store) => T): T {
 
 export const eventCount = (): number => withStore((store) => store.recentEventKinds(10_000).length);
 
+/** A recording: what gh printed, an answer as the transport gives it, or one made from the request. */
+export type Recording = string | Answer | ((request: Request) => Answer);
+
 /** Answers each request from the first recording whose key its path contains, and counts the asks. */
-export function recordedAsk(answers: [string, string | Answer][]): { ask: Ask; asked: Request[] } {
+export function recordedAsk(answers: [string, Recording][]): { ask: Ask; asked: Request[] } {
   const asked: Request[] = [];
   const ask: Ask = async (request) => {
     asked.push(request);
     const found = answers.find(([key]) => request.path.includes(key));
     if (found === undefined) throw new Error(`no recording for ${request.path}`);
-    return typeof found[1] === "string" ? readGhOutput(found[1], "") : found[1];
+    return typeof found[1] === "string" ? readGhOutput(found[1], "") : typeof found[1] === "function" ? found[1](request) : found[1];
   };
   return { ask, asked };
 }
 
+/**
+ * The remote's GraphQL endpoint, standing in for GitHub's `nodes(ids:)`: each id asked gets its
+ * node from `nodes`, in GitHub's GraphQL shape, and an id it does not hold gets null beside a
+ * NOT_FOUND error, as GitHub answers for an item it no longer has.
+ */
+export function graphqlStandIn(nodes: Record<string, Record<string, unknown>> = {}): (request: Request) => Answer {
+  return (request) => {
+    const ids = (request.graphql?.variables.ids ?? []) as string[];
+    const answered = ids.map((id) => (id in nodes ? { id, ...nodes[id] } : null));
+    const errors = ids.filter((id) => !(id in nodes)).map((id) => ({ type: "NOT_FOUND", message: `Could not resolve to a node with the global id of '${id}'` }));
+    return { sent: true, status: 200, headers: {}, body: JSON.stringify(errors.length === 0 ? { data: { nodes: answered } } : { data: { nodes: answered }, errors }) };
+  };
+}
+
+/** An issue node as GitHub's GraphQL gives it: closed by `closer`, or open when null. */
+export const issueNode = (closer: string | null) =>
+  closer === null ? { state: "OPEN", timelineItems: { nodes: [] } } : { state: "CLOSED", timelineItems: { nodes: [{ actor: { login: closer } }] } };
+
+/** A pull request node as GitHub's GraphQL gives it. */
+export function pullRequestNode(fields: { state?: "OPEN" | "MERGED" | "CLOSED"; mergedBy?: string | null; closer?: string | null; closes?: number[]; reviewDecision?: string | null; checks?: string | null } = {}) {
+  return {
+    state: fields.state ?? "OPEN",
+    mergedBy: fields.mergedBy === undefined || fields.mergedBy === null ? null : { login: fields.mergedBy },
+    timelineItems: { nodes: fields.closer === undefined || fields.closer === null ? [] : [{ actor: { login: fields.closer } }] },
+    closingIssuesReferences: { nodes: (fields.closes ?? []).map((number) => ({ number })) },
+    reviewDecision: fields.reviewDecision ?? null,
+    commits: { nodes: [{ commit: { statusCheckRollup: fields.checks === undefined || fields.checks === null ? null : { state: fields.checks } } }] },
+  };
+}
+
+/** The batched ask's answer when the remote holds none of the items asked for, as gh prints it. */
+export const noDetails = 'HTTP/2.0 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n\r\n{"data":{"nodes":[]}}';
+
 export const everyList = (): [string, string][] => [
+  ["graphql", noDetails],
   ["/issues/comments", onePage(recorded("comments"))],
   ["/pulls/comments", recorded("review")],
   ["/issues?", onePage(recorded("issues"))],

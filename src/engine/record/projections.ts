@@ -198,8 +198,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   },
   pull_request: {
     table: "pull_requests",
-    columns: ["url", "repo_id", "feature_id", "task_id", "author", "head_remote", "state", "draft", "head_commit", ...REMOTE_COLUMNS],
-    updatable: ["url", "feature_id", "task_id", "state", "draft", "head_commit", "head_remote", ...REMOTE_COLUMNS],
+    columns: ["url", "repo_id", "feature_id", "task_id", "author", "head_remote", "state", "draft", "head_commit", "closes", "review_decision", "checks", ...REMOTE_COLUMNS],
+    updatable: ["url", "feature_id", "task_id", "state", "draft", "head_commit", "head_remote", "closes", "review_decision", "checks", ...REMOTE_COLUMNS],
     hasUpdatedAt: true,
     searchable: false,
     lists: { state: PULL_REQUEST_STATES },

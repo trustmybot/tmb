@@ -527,14 +527,14 @@ In each table an empty last cell means built. In a Planned column, "Goes" marks 
 | `actor_host` | TEXT | nullable |  |  |
 | `actor_source` | TEXT | nullable | Which part of tmb wrote it: `syncer` or `upgrade`. Set only for a `tmb` actor |  |
 | `actor_session` | TEXT | nullable | The `sessions.id` of the session the agent acted in. NULL for the Human at a terminal and for tmb, for an agent whose host gave no session id, and on every event from before version 23. CHECK: set only for an `agent` actor |  |
-| `actor_remote` | TEXT | nullable | On an event the syncer wrote, the remote account that made the change, when the remote says who. Set only for tmb's syncer. Planned (trustmybot/tmb#70): naming who made an update |  |
+| `actor_remote` | TEXT | nullable | On an event the syncer wrote, the remote account that made the change, when the remote says who: the author of a new item, and the account that closed or merged one. Set only for tmb's syncer |  |
 | `at` | TEXT | NOT NULL |  |  |
 
 Table constraint: a `human` actor has no role and no host; an `agent` actor has both; a `tmb` actor has no role and no host, and has a source. A NULL host on an agent, or a NULL source on tmb, is refused.
 
 - **Example.** An upgrade moves a fact to a new record. It writes the event as `tmb`, source `upgrade`.
 - **Example.** A teammate opens an issue on the remote. The syncer writes one `created` event: actor `tmb`, source `syncer`, `actor_remote` the teammate's account.
-- **Edge case, Planned (trustmybot/tmb#70).** A pull request is merged in the browser. A list does not say who merged it, so today the `updated` event names no account.
+- **Edge case.** A pull request is merged in the browser. A list does not say who merged it, so the syncer's batched ask does, and the `updated` event that records the merge names that account. When that ask fails, the next poll asks again and writes one more `updated` event that names the account and changes no state, as events are never rewritten. Any other update from a list names no account.
 - **Edge case 1.** A write with an unknown record kind or role is still refused, by the engine.
 - **Edge case 2.** A tool call or a hook names itself as tmb. The engine refuses it: only the engine's own code writes as tmb. A push hook that names tmb is taken as the Human's.
 
@@ -666,7 +666,7 @@ Planned (trustmybot/tmb#468). **One row per thing a project adds to its team: a 
 
 #### `pull_requests`
 
-One row per pull request, made when tmb opens the pull request, linked to the feature branch or task it opened it for, or made by the syncer for one tmb did not open (trustmybot/tmb#405). A feature branch or task keeps no address of its own: its pull request is the newest row linked to it. The syncer finds tmb's row by `url`, which is unique, and fills in its remote columns; it never makes a second row for it. An upgrade to version 21 made a row, or linked the syncer's, for each address a feature or task kept in its former `pr_url` column. Record kind `pull_request`. Its discussion is the `discussions` rows that name it, oldest first, which search finds with no issue (trustmybot/tmb#411). Planned (trustmybot/tmb#70): `closes`, `review_decision` and `checks` are filled, and the comments on it are mirrored from the remote.
+One row per pull request, made when tmb opens the pull request, linked to the feature branch or task it opened it for, or made by the syncer for one tmb did not open (trustmybot/tmb#405). A feature branch or task keeps no address of its own: its pull request is the newest row linked to it. The syncer finds tmb's row by `url`, which is unique, and fills in its remote columns; it never makes a second row for it. An upgrade to version 21 made a row, or linked the syncer's, for each address a feature or task kept in its former `pr_url` column. Record kind `pull_request`. `closes`, `review_decision` and `checks` come from the syncer's batched ask, for a pull request a list showed as new or changed; a value that did not change writes nothing. Its discussion is the `discussions` rows that name it, oldest first, which search finds with no issue (trustmybot/tmb#411). Planned (trustmybot/tmb#70): the comments on it are mirrored from the remote.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -676,12 +676,12 @@ One row per pull request, made when tmb opens the pull request, linked to the fe
 | `feature_id` | TEXT | nullable | FK → `features.id` |
 | `task_id` | TEXT | nullable | FK → `tasks.id`. At most one of `feature_id` and `task_id` is set; a teammate's pull request has neither |
 | `author` | TEXT | nullable | The remote account that opened it. NULL when tmb opened it |
-| `closes` | TEXT | NOT NULL | A JSON list of the issues it closes. Default `'[]'` |
+| `closes` | TEXT | NOT NULL | A JSON list of the numbers of the issues it closes, such as `[12, 15]`. Default `'[]'` |
 | `head_remote` | TEXT | nullable | The remote repository its branch is in, as text. It differs from `remote` for a fork |
 | `state` | TEXT | NOT NULL | `open`, `merged` or `closed` |
 | `draft` | INTEGER | NOT NULL | 1 while it is a draft. Default 0 |
 | `head_commit` | TEXT | nullable | The commit at its tip when last seen |
-| `review_decision`, `checks` | TEXT | nullable | The remote's review decision and the result of its checks, when last seen |
+| `review_decision`, `checks` | TEXT | nullable | The remote's review decision and the result of the checks on its head commit, when last seen, in the remote's words in lowercase: such as `approved`, `changes_requested` or `review_required`, and `success`, `failure` or `pending`. NULL when the remote gives none |
 | `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns) |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
@@ -935,7 +935,7 @@ One row per remote repository and list. It is not folded from events: a poll tha
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
 | `remote` | TEXT | NOT NULL | FK → `remotes.id`: the remote repository. PK with `list`. A fork has two remotes, so two sets of rows |
-| `list` | TEXT | NOT NULL | Issues, comments, review comments, pull requests or milestones |
+| `list` | TEXT | NOT NULL | Issues, comments, review comments, pull requests or milestones; or `details`, the batched ask's row, whose `resume` holds the items it missed. A remote whose batched ask never missed one has no such row |
 | `tag` | TEXT | nullable | The tag the remote gave last time, sent back to ask "has anything changed?" |
 | `since` | TEXT | nullable | The time the next "what changed?" asks from |
 | `resume` | TEXT | nullable | Where a read that was cut short stopped, as the remote's reader gave it. The next read goes on from there. NULL after a complete read |
@@ -968,10 +968,10 @@ One row per remote repository and list. It is not folded from events: a poll tha
 | `remote_updated_at` | The remote's time of last change, so an unchanged item is skipped |
 | `remote_gone_at` | When the syncer found it deleted or out of reach. NULL while it is there |
 
-- **Example 1.** An issue is closed in the browser. The syncer finds its row by `remote_id` and writes one `updated` event, made by tmb. Planned (trustmybot/tmb#70): naming the account that closed it.
+- **Example 1.** An issue is closed in the browser. The syncer finds its row by `remote_id` and writes one `updated` event, made by tmb's syncer, whose `actor_remote` names the account that closed it.
 - **Example 2.** Nothing changed since the last poll. The syncer sends back the tag it kept in `sync_state`, the remote answers "not modified", and no event is written.
 - **Example 3.** A comment names its issue or pull request by number, not by id. The syncer finds the parent row by its remote and number.
-- **Example 4, Planned (trustmybot/tmb#70).** A list answer leaves out the priority, the links between issues, what a pull request closes, and its review decision and checks. The syncer asks for these in one batched ask, only for the items a list showed as changed.
+- **Example 4.** A list answer leaves out who closed or merged an item, what a pull request closes, and its review decision and checks. Before it folds the lists in, the syncer asks for these in one batched ask, only for the items a list showed as changed: an issue it closes, and a pull request that is new or changed. It asks by the remote's id, at most 100 items an ask, one ask after another, and a poll that changed nothing asks nothing. An ask that fails, or that the remote asks to wait, never holds the fold back: its `sync_state` row keeps the error, the wait and the items it missed, and the next poll asks for them again. Planned (trustmybot/tmb#402): the priority and the links between issues, asked the same way.
 - **Edge case 1.** An issue is transferred to another repo. Where the remote keeps its id, the row is kept and its `remote` and address updated. Planned (trustmybot/tmb#70): where it does not, the old row is marked gone and the new one links to it as a duplicate.
 - **Edge case 2.** An issue is deleted on the remote. The full pass sets `remote_gone_at`; the row and its history stay.
 
