@@ -1,9 +1,10 @@
 // A stand-in for GitHub: a fake `gh` on PATH backed by a JSON file, enough for tmb's mark on a
 // reviewed commit and for the syncer's reads. It keeps the commit statuses tmb sets, but only on
 // a commit the bare origin has (any other gets 422, as on GitHub), answers whether a branch's
-// protection requires a status check, and opens a pull request. It also holds a remote's issues,
-// pull requests, comments and milestones, and answers the REST reads the syncer makes: the lists
-// with state, since, sort, direction and pages, single items, and ETag / If-None-Match → 304.
+// protection requires a status check, and opens a pull request, which the remote holds once a
+// test asks it to. It also holds a remote's issues, pull requests, comments and milestones, and
+// answers the REST reads the syncer makes: the lists with state, since, sort, direction and pages,
+// single items, and ETag / If-None-Match → 304.
 // A project is pointed at it by giving its origin a GitHub address that git rewrites to the bare
 // repository, so pushes still go there.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -16,6 +17,7 @@ type Remote = { clock: number; nextNumber: number; nextCommentId: number; issues
 type State = { statuses: Record<string, Status[]>; protection: Record<string, string[]>; origins: string[]; remote: Remote };
 
 export const GITHUB_URL = "https://github.com/example/project.git";
+/** What `gh pr create` prints unless the remote holds the pull requests it opens. */
 export const PR_URL = "https://github.com/example/project/pull/1";
 /** The remote repository the syncer names for a project pointed at the stand-in. */
 export const REMOTE = "github.com/example/project";
@@ -98,10 +100,30 @@ if (method === "GET" && relative.startsWith(ROOT)) {
 const PROGRAM = `
 const { appendFileSync, existsSync, readFileSync, writeFileSync } = require("node:fs");
 const { spawnSync } = require("node:child_process");
-const [statePath, downPath, offlinePath, logPath, ...args] = process.argv.slice(2);
+const [statePath, downPath, offlinePath, holdPath, logPath, ...args] = process.argv.slice(2);
 appendFileSync(logPath, args.join(" ") + "\\n");
 const fail = (said) => { process.stderr.write(said + "\\n"); process.exit(1); };
-if (args[0] === "pr" && args[1] === "create") { console.log(${JSON.stringify(PR_URL)}); process.exit(0); }
+if (args[0] === "pr" && args[1] === "create" && !existsSync(holdPath)) { console.log(${JSON.stringify(PR_URL)}); process.exit(0); }
+if (args[0] === "pr" && args[1] === "create") {
+  // The remote holds the pull request it opens, numbered on from its issues and pull requests.
+  const state = JSON.parse(readFileSync(statePath, "utf8"));
+  const option = (name) => { const at = args.indexOf(name); return at < 0 ? "" : args[at + 1]; };
+  const remote = state.remote;
+  remote.clock += 1;
+  const at = new Date(Date.UTC(2026, 0, 1) + remote.clock * 1000).toISOString().replace(".000Z", "Z");
+  const number = remote.nextNumber++;
+  const repo = { full_name: "example/project" };
+  const html_url = ${JSON.stringify(PAGE_ROOT)} + "/pull/" + number;
+  remote.pulls.push({
+    url: ${JSON.stringify(API_ROOT)} + "/pulls/" + number, html_url, number, node_id: "PR_" + number, title: option("--title"), body: option("--body"),
+    state: "open", draft: false, merged_at: null, user: { login: ${JSON.stringify(REMOTE_ACCOUNT)} },
+    head: { ref: option("--head"), sha: "0".repeat(40), repo }, base: { ref: option("--base"), sha: "1".repeat(40), repo },
+    labels: [], assignees: [], milestone: null, created_at: at, updated_at: at,
+  });
+  writeFileSync(statePath, JSON.stringify(state));
+  console.log(html_url);
+  process.exit(0);
+}
 if (args[0] === "pr" && args[1] === "list") process.exit(0);
 if (args[0] !== "api") fail("unknown command " + args.join(" "));
 // What gh prints when it cannot reach github.com at all.
@@ -148,13 +170,14 @@ export function githubStandIn(scratch: string, env: Record<string, string>, git:
   const statePath = path.join(folder, "state.json");
   const downPath = path.join(folder, "down");
   const offlinePath = path.join(folder, "offline");
+  const holdPath = path.join(folder, "hold-pull-requests");
   const logPath = path.join(folder, "gh.log");
   const programPath = path.join(folder, "gh.cjs");
   const remote: Remote = { clock: 0, nextNumber: 1, nextCommentId: 1, issues: [], pulls: [], comments: [], reviewComments: [], milestones: [], deleted: [] };
   writeFileSync(statePath, JSON.stringify({ statuses: {}, protection: {}, origins: [], remote } satisfies State));
   writeFileSync(logPath, "");
   writeFileSync(programPath, PROGRAM);
-  writeFileSync(path.join(bin, "gh"), `#!/bin/sh\nexec '${process.execPath}' '${programPath}' '${statePath}' '${downPath}' '${offlinePath}' '${logPath}' "$@"\n`, { mode: 0o755 });
+  writeFileSync(path.join(bin, "gh"), `#!/bin/sh\nexec '${process.execPath}' '${programPath}' '${statePath}' '${downPath}' '${offlinePath}' '${holdPath}' '${logPath}' "$@"\n`, { mode: 0o755 });
   env.PATH = `${bin}${path.delimiter}${env.PATH}`;
 
   const read = (): State => JSON.parse(readFileSync(statePath, "utf8")) as State;
@@ -194,6 +217,14 @@ export function githubStandIn(scratch: string, env: Record<string, string>, git:
     offline(isOffline: boolean): void {
       if (isOffline) writeFileSync(offlinePath, "");
       else if (existsSync(offlinePath)) rmSync(offlinePath);
+    },
+    /**
+     * Has the remote hold each pull request `gh pr create` opens from now on, numbered on from its
+     * issues and pull requests, so the syncer reads it; or goes back to printing PR_URL and holding none.
+     */
+    holdPullRequests(hold: boolean): void {
+      if (hold) writeFileSync(holdPath, "");
+      else if (existsSync(holdPath)) rmSync(holdPath);
     },
     log(): string {
       return readFileSync(logPath, "utf8");
@@ -279,6 +310,14 @@ export function githubStandIn(scratch: string, env: Record<string, string>, git:
           updated_at: at,
         });
         return number;
+      });
+    },
+    /** Merges a pull request on the remote, as its merge button does. */
+    mergePullRequest(number: number): void {
+      onRemote((remote, at) => {
+        const pull = remote.pulls.find((one) => one.number === number);
+        if (pull === undefined) throw new Error(`the stand-in has no pull request ${number}`);
+        Object.assign(pull, { state: "closed", merged_at: at, closed_at: at, updated_at: at });
       });
     },
     /** Gives the project's origin the stand-in's GitHub address; git still pushes to and fetches from the bare repository. */

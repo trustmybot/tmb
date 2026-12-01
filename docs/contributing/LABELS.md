@@ -2,7 +2,7 @@
 
 The issue labels on trustmybot/tmb, tmb's own board, as GitHub holds them (`gh label list --repo trustmybot/tmb`), and how a contributor uses them. The design of fields and labels is in [ISSUES.md](../architecture/ISSUES.md).
 
-Priority is GitHub's Priority field, not a label. Planned (trustmybot/tmb#403): type leaves the labels for GitHub's issue types. Built: `tmb feedback` sends the issue type Bug ([ISSUES.md](../architecture/ISSUES.md) has when it lands).
+Priority is GitHub's Priority field, not a label. Planned (trustmybot/tmb#403): type leaves the labels for GitHub's issue types, a move that waits for the board to gain the issue types Improvement, Docs, Test, Chore and Research, since GitHub has only Task, Bug and Feature today. Built: `tmb feedback` sends the issue type Bug ([ISSUES.md](../architecture/ISSUES.md) has when it lands).
 
 ## Rule: one type, one priority, one area
 
@@ -23,7 +23,7 @@ To add, rename or remove a label, change it on GitHub and change this page in th
 
 ### Type — exactly one
 
-Planned (trustmybot/tmb#403): type moves to GitHub's issue types, one type per label below, and these seven labels go.
+Planned (trustmybot/tmb#403): type moves to GitHub's issue types, one type per label below, and these seven labels go. The move waits for the board to gain the issue types Improvement, Docs, Test, Chore and Research, since GitHub has only Task, Bug and Feature today.
 
 | Label | Means |
 |---|---|
