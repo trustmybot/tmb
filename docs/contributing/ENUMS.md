@@ -45,6 +45,7 @@ A vocabulary is owned in one of three places:
 | `session` | `sessions` |
 | `issue_link` | `issue_links` |
 | `doc` | `docs` |
+| `extension` | `extensions` |
 
 The engine checks it.
 
@@ -53,7 +54,7 @@ The engine checks it.
 | Value | Meaning |
 |---|---|
 | `created` | The record's first event; it makes the projection row |
-| `updated` | A change to the columns the record kind allows to change. A `guard_decision` changes once, from `asked` to its answer. A `session` changes its end and its cost. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `discussion` changes only when it is a mirrored comment |
+| `updated` | A change to the columns the record kind allows to change. A `guard_decision` changes once, from `asked` to its answer. A `session` changes its end and its cost. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `discussion` changes only when it is a mirrored comment |
 
 Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
 
@@ -298,6 +299,27 @@ The engine checks it.
 | `retired` | The document no longer applies. Its row stays, so a task that named it still does, but a new task cannot name it |
 
 Owned by the code (`src/engine/record/values.ts`). The engine checks it (trustmybot/tmb#302).
+
+### `extensions.kind` — what a project adds to its team
+
+| Value | Meaning |
+|---|---|
+| `agent` | A created agent; its runs name its row |
+| `skill` | A project skill |
+| `tool_server` | A tool server, such as an MCP server |
+| `host_plugin` | A plugin of a host |
+
+Owned by the code (`src/engine/record/values.ts`). The engine checks it (trustmybot/tmb#468).
+
+### `extensions.state` — an extension's life
+
+| Value | Meaning |
+|---|---|
+| `installed` | It landed and its wiring worked |
+| `broken` | It landed but its wiring failed; the next session start reports it |
+| `removed` | It was uninstalled. Its row stays, because its runs still point at it |
+
+Owned by the code (`src/engine/record/values.ts`). The engine checks it (trustmybot/tmb#468).
 
 ---
 
