@@ -103,10 +103,12 @@ describe("a plugin project's records carry over", () => {
   test("reviews, agent runs and one import naming the migration carry over; dropped features and other repos do not", () => {
     const db = new Database(path.join(project, ".tmb", "trajectory.db"), { readonly: true });
     try {
-      const reviews = db.query("SELECT target_kind, target, verdict, findings, created_by FROM reviews ORDER BY id").all() as Record<string, string>[];
-      expect(reviews.map((review) => [review.target_kind, review.target, review.verdict])).toEqual([
-        ["commit", "abc000", "fail"],
-        ["commit", "abc123", "pass"],
+      const reviews = db
+        .query("SELECT t.title, r.feature_id, r.commit_sha, r.verdict, r.findings, r.created_by FROM reviews r LEFT JOIN tasks t ON t.id = r.task_id ORDER BY r.id")
+        .all() as Record<string, string | null>[];
+      expect(reviews.map((review) => [review.title, review.feature_id, review.commit_sha, review.verdict])).toEqual([
+        ["Theme variables", null, "abc000", "fail"],
+        ["Theme variables", null, "abc123", "pass"],
       ]);
       const failFindings = JSON.parse(reviews[0]!.findings!) as Record<string, unknown>[];
       expect(failFindings[0]).toMatchObject({ attempt: 1, feedback: "Missing a test." });
@@ -123,7 +125,7 @@ describe("a plugin project's records carry over", () => {
       expect(JSON.parse(runs[0]!.cost as string)).toMatchObject({ tokens_in: 1000, tokens_out: 200 });
 
       // The migration is one import from the plugin.
-      const imports = db.query("SELECT source, repo, detail FROM imports").all() as { source: string; repo: string | null; detail: string }[];
+      const imports = db.query("SELECT source, repos.path AS repo, detail FROM imports LEFT JOIN repos ON repos.id = imports.repo_id").all() as { source: string; repo: string | null; detail: string }[];
       expect(imports.map((entry) => [entry.source, entry.repo])).toEqual([["plugin", "app"]]);
       const detail = JSON.parse(imports[0]!.detail) as {
         repo: string;
@@ -229,12 +231,19 @@ describe("tmb migrate refuses", () => {
     const project = path.join(outer, "app");
     mkdirSync(project);
     t.git(project, "init", "-q", "-b", "main");
-    const refused = t.run(["migrate"], project);
-    expect(refused.status).toBe(1);
-    expect(refused.stderr).toContain(`the nearest tmb record, ${path.join(outer, ".tmb", "trajectory.db")}, belongs to a folder above this repo`);
-    expect(t.tmbJson<{ issues: unknown[] }>(["issue", "list", "--state", "all"], outer).issues).toEqual([]);
-    // Once init has made the repo's own record, the records go there.
-    t.tmb(["init"], project);
-    expect(t.tmb(["migrate"], project)).toContain(`into ${path.join(project, ".tmb", "trajectory.db")}`);
+    // Migrate finds the record above only by the climb, which the test flag turns off.
+    const flag = t.env.TMB_TEST;
+    delete t.env.TMB_TEST;
+    try {
+      const refused = t.run(["migrate"], project);
+      expect(refused.status).toBe(1);
+      expect(refused.stderr).toContain(`the nearest tmb record, ${path.join(outer, ".tmb", "trajectory.db")}, belongs to a folder above this repo`);
+      expect(t.tmbJson<{ issues: unknown[] }>(["issue", "list", "--state", "all"], outer).issues).toEqual([]);
+      // Once init has made the repo's own record, the records go there.
+      t.tmb(["init"], project);
+      expect(t.tmb(["migrate"], project)).toContain(`into ${path.join(project, ".tmb", "trajectory.db")}`);
+    } finally {
+      if (flag !== undefined) t.env.TMB_TEST = flag;
+    }
   });
 });

@@ -7,6 +7,7 @@ import { adapter, settingsFile } from "../../../../src/adapters/claude-code/inde
 import { HOOK_TEXT_CAP, SESSION_TEXT_BUDGET } from "../../../../src/adapters/claude-code/host.ts";
 import { OPEN_WORK_HEADING, openProjectStore, plannerRole, reviewerRole, UNATTENDED_SECTION } from "../../../../src/engine/index.ts";
 import { namingProgram } from "../../../../src/engine/platform/program.ts";
+import { useParentClimb } from "../../../lib/test-flag.ts";
 import { ATTENDED, BINARY, project, tmbHooks, useTempProject } from "./adapter-fixture.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -23,21 +24,26 @@ describe("hook session-start", () => {
     expect(output.hookSpecificOutput.additionalContext).toStartWith("# You are bro, the planner");
   });
 
-  test("takes the project from CLAUDE_PROJECT_DIR, then cwd in the input, looking up from a subfolder", () => {
-    const opened = openProjectStore(project, { create: true });
-    if (!opened.ok) throw opened.error;
-    opened.store.createIssue({ kind: "human" }, { title: "Resume me" });
-    opened.store.close();
-    const sub = path.join(project, "src", "deep");
-    mkdirSync(sub, { recursive: true });
+  describe("from a subfolder of the project", () => {
+    // The record is found from a subfolder, a climb the test flag turns off.
+    useParentClimb();
 
-    const fromCwd = JSON.parse(adapter.answerHook("session-start", JSON.stringify({ cwd: sub }), ATTENDED));
-    expect(fromCwd.hookSpecificOutput.additionalContext).toContain(OPEN_WORK_HEADING);
-    expect(fromCwd.hookSpecificOutput.additionalContext).toContain("Resume me");
+    test("takes the project from CLAUDE_PROJECT_DIR, then cwd in the input, looking up from a subfolder", () => {
+      const opened = openProjectStore(project, { create: true });
+      if (!opened.ok) throw opened.error;
+      opened.store.createIssue({ kind: "human" }, { title: "Resume me" });
+      opened.store.close();
+      const sub = path.join(project, "src", "deep");
+      mkdirSync(sub, { recursive: true });
 
-    process.env.CLAUDE_PROJECT_DIR = sub;
-    const fromEnv = JSON.parse(adapter.answerHook("session-start", JSON.stringify({ cwd: tmpdir() }), ATTENDED));
-    expect(fromEnv.hookSpecificOutput.additionalContext).toContain("Resume me");
+      const fromCwd = JSON.parse(adapter.answerHook("session-start", JSON.stringify({ cwd: sub }), ATTENDED));
+      expect(fromCwd.hookSpecificOutput.additionalContext).toContain(OPEN_WORK_HEADING);
+      expect(fromCwd.hookSpecificOutput.additionalContext).toContain("Resume me");
+
+      process.env.CLAUDE_PROJECT_DIR = sub;
+      const fromEnv = JSON.parse(adapter.answerHook("session-start", JSON.stringify({ cwd: tmpdir() }), ATTENDED));
+      expect(fromEnv.hookSpecificOutput.additionalContext).toContain("Resume me");
+    });
   });
 
   const textOf = (event: string, run = ATTENDED) => {

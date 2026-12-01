@@ -9,7 +9,7 @@ import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from ".
 import { fitted, joined, type ListSizes, listSizes, oneLineText, openWork, projectMapSection, reviewsHere, takeOutsideChanges } from "../session/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
-import { DEFAULT_ISSUE_SYNC, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, readSettings, REVIEW_MODE_COSTS, type ReviewMode } from "../workspace/index.ts";
+import { DEFAULT_ISSUE_SYNC, hostRole, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, readSettings, REVIEW_MODE_COSTS, type ReviewMode } from "../workspace/index.ts";
 import { type Actor, type Store, type Task } from "../record/index.ts";
 
 export const AWAITING_REVIEW_HEADING = "## Feature branches waiting for your review";
@@ -75,14 +75,29 @@ function awaitingReview(store: Store, projectDir: string): string {
   return `${AWAITING_REVIEW_HEADING}\n\nThis host is set up as the project's reviewer; another agent plans and writes.\n\n${list}`;
 }
 
-/** The reviewer host's state: the branches waiting for review. Opens its run, so the verdict it records has one. Never throws. */
-function reviewerState(projectDir: string, host: string): string {
+/**
+ * Opens the host session the start came from (trustmybot/tmb#63), or makes an ended one active
+ * again, and returns its id; null when the host gave no id or the row could not be written, as a
+ * session start must not fail.
+ */
+function startedSession(store: Store, host: string | undefined, hostSessionId: string | undefined): string | null {
+  if (host === undefined || hostSessionId === undefined || hostSessionId.trim() === "") return null;
+  try {
+    return store.openSession({ host, hostSessionId, role: hostRole(store, host) });
+  } catch {
+    return null;
+  }
+}
+
+/** The reviewer host's state: the branches waiting for review. Opens its session and its run, so the verdict it records has one. Never throws. */
+function reviewerState(projectDir: string, host: string, hostSessionId: string | undefined): string {
   const opened = openProjectStore(projectDir, { create: false });
   if (!opened.ok) return `tmb could not read the record: ${oneLine(opened.error)}`;
   try {
+    const session = startedSession(opened.store, host, hostSessionId);
     const state = awaitingReview(opened.store, projectDir);
     // A host may raise a session start again on resume, clear or compact: one run per session.
-    ensureHostReviewerRun(opened.store, host);
+    ensureHostReviewerRun(opened.store, host, session ?? undefined);
     return state;
   } catch (error) {
     return `tmb could not read the record: ${oneLine(error)}`;
@@ -128,8 +143,9 @@ export function sessionStartContext(
   refreshed: string | null = null,
   doctor?: (projectDir: string) => string | null,
   texts: SessionStartTexts = { withRole: true },
+  hostSessionId?: string,
 ): string {
-  return new SessionStart({ projectDir, unattended, host, feedback, refreshed, doctor }).context(texts);
+  return new SessionStart({ projectDir, unattended, host, feedback, refreshed, doctor, hostSessionId }).context(texts);
 }
 
 /** The feedback program's first-run section; never throws, as a session start must not fail. */
@@ -162,8 +178,8 @@ function tidyClosedTasks(store: Store, projectDir: string): void {
  * Reads the pull request of each feature branch in pr_open and moves it to merged or closed once
  * GitHub says so (trustmybot/tmb#131); a section naming those it moved, empty when none. Never throws.
  */
-function endedPullRequests(store: Store, projectDir: string, host?: string): string {
-  const actor: Actor = host === undefined ? { kind: "human" } : { kind: "agent", role: "planner", host };
+function endedPullRequests(store: Store, projectDir: string, host: string | undefined, session: string | null): string {
+  const actor: Actor = host === undefined ? { kind: "human" } : session === null ? { kind: "agent", role: "planner", host } : { kind: "agent", role: "planner", host, session };
   const moved = refreshPullRequestStates(store, actor, projectDir);
   return moved.length === 0 ? "" : `\n\n${PULL_REQUESTS_ENDED_HEADING}\n\n${moved.map((line) => `- ${line}`).join("\n")}`;
 }
@@ -177,6 +193,8 @@ type SessionStartOptions = {
   /** The line on the host files an update refreshed; null when none were. */
   readonly refreshed: string | null;
   readonly doctor: ((projectDir: string) => string | null) | undefined;
+  /** The host's own id for the session that starts, when the host gives one (trustmybot/tmb#63). */
+  readonly hostSessionId: string | undefined;
 };
 
 /** One session start: the texts its host is given, built from the options it was started with. */
@@ -188,7 +206,7 @@ class SessionStart {
     const reviewer = reviewsHere(projectDir, host);
     const head = unattended ? UNATTENDED_SECTION : "";
     const budget = texts.budget === undefined ? undefined : texts.budget - (head === "" ? 0 : head.length + 2);
-    const state = reviewer ? fitted([joined([reviewerState(projectDir, host!), this.hostFilesSection()])], budget) : this.plannerState(budget, texts.hostNote);
+    const state = reviewer ? fitted([joined([reviewerState(projectDir, host!, this.options.hostSessionId), this.hostFilesSection()])], budget) : this.plannerState(budget, texts.hostNote);
     const role = texts.withRole ? namingProgram(reviewer ? reviewerRole : plannerRole) : "";
     return joined([head, role, state]);
   }
@@ -213,12 +231,13 @@ class SessionStart {
 
   /** The record's part of the planner's state at each list size; one line naming the problem when it cannot be read, none when there is no record. */
   private recordStates(sizes: readonly ListSizes[]): string[] {
-    const { projectDir, host } = this.options;
+    const { projectDir, host, hostSessionId } = this.options;
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) return [opened.error.failure === "missing" ? "" : `tmb could not read the record: ${oneLine(opened.error)}`];
     try {
+      const session = startedSession(opened.store, host, hostSessionId);
       tidyClosedTasks(opened.store, projectDir);
-      const ended = endedPullRequests(opened.store, projectDir, host);
+      const ended = endedPullRequests(opened.store, projectDir, host, session);
       const settings = emptySettingsSection(opened.store, projectDir);
       // Last, as it changes most often: what changed outside the chat since the planner was last told.
       const outside = takeOutsideChanges(opened.store);

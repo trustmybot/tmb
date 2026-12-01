@@ -73,7 +73,7 @@ describe("small reads", () => {
     const body = "word ".repeat(500).trim();
     const id = s.createIssue(HUMAN, { title: "Long", body });
     const [summary] = s.listIssues();
-    expect(summary).toEqual({ id, title: "Long", state: "open", milestone: null, snippet: expect.any(String) });
+    expect(summary).toEqual({ id, title: "Long", state: "open", milestone: null, snippet: expect.any(String), priority: null, type: null, labels: [], assignees: [], links: [], blocked: false });
     expect(Array.from(summary!.snippet).length).toBe(SNIPPET_MAX);
     expect(summary!.snippet.endsWith("…")).toBe(true);
     expect(s.getIssue(id)?.body).toBe(body);
@@ -133,7 +133,7 @@ describe("the other records", () => {
     const runId = s.appendRun(WORKER, { taskId, role: "worker", cost: { usd: 0.5 } });
     const plannerRun = s.appendRun(PLANNER, { role: "planner" });
     const checkId = s.appendCheckRun(WORKER, { taskId, commitSha: "deadbeef" });
-    const reviewId = s.appendReview(PLANNER, { target: { kind: "commit", ref: "deadbeef" }, verdict: "fail", findings: [] });
+    const reviewId = s.appendReview(PLANNER, { taskId, commitSha: "deadbeef", verdict: "fail", findings: [] });
     const guardId = s.appendGuardDecision(PLANNER, { event: "edit", decision: "allow", reason: "in scope" });
     const waiverId = s.recordWaiver(HUMAN, { taskId, commitSha: "deadbeef", reason: "a typo" });
 
@@ -150,9 +150,10 @@ describe("the other records", () => {
       expect(db.query("SELECT task_id, cost FROM runs WHERE id = ?").get(runId)).toEqual({ task_id: taskId, cost: '{"usd":0.5}' });
       expect(db.query("SELECT task_id FROM runs WHERE id = ?").get(plannerRun)).toEqual({ task_id: null });
       expect(db.query("SELECT commit_sha, ended_at FROM check_runs").get()).toEqual({ commit_sha: "deadbeef", ended_at: null });
-      expect(db.query("SELECT target_kind, target, verdict, findings FROM reviews").get()).toEqual({
-        target_kind: "commit",
-        target: "deadbeef",
+      expect(db.query("SELECT task_id, feature_id, commit_sha, verdict, findings FROM reviews").get()).toEqual({
+        task_id: taskId,
+        feature_id: null,
+        commit_sha: "deadbeef",
         verdict: "fail",
         findings: "[]",
       });

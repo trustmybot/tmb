@@ -96,6 +96,8 @@ function describe(error: unknown): string {
 /** Answers tool calls for one project, acting as an agent of the given host. */
 export class ToolSession {
   private store: Store | null = null;
+  /** The `sessions` row of `hostSessionId`, once a call has found or opened it. */
+  private sessionId: string | null = null;
 
   constructor(
     readonly projectDir: string,
@@ -115,6 +117,8 @@ export class ToolSession {
     private readonly modelAdvice?: ModelAdvice,
     /** The host's way to evaluate a skill: the command line hands it the adapter's. */
     private readonly skillEvaluator?: SkillEvaluator,
+    /** The host's own id for the session this server serves; each call's actor names its row. Null when the host gave none. */
+    readonly hostSessionId: string | null = null,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -133,6 +137,16 @@ export class ToolSession {
     return this.store;
   }
 
+  /**
+   * The session each call acts in: the row the host's session start opened, or one opened now with
+   * the host's role when no hook has opened it yet (trustmybot/tmb#63). Null with no host session id.
+   */
+  private session(store: Store): string | null {
+    if (this.hostSessionId === null) return null;
+    this.sessionId ??= store.sessionOf(this.host, this.hostSessionId)?.id ?? store.openSession({ host: this.host, hostSessionId: this.hostSessionId, role: hostRole(store, this.host) });
+    return this.sessionId;
+  }
+
   async call(name: string, args: Record<string, unknown> | undefined): Promise<CallToolResult> {
     if (!isOperationName(name)) return textResult(`unknown tool ${name}; the tools are ${Object.keys(OPERATIONS).join(", ")}`, true);
     const { role, ...input } = args ?? {};
@@ -142,7 +156,9 @@ export class ToolSession {
     const settled = RECORD_READ_TOOLS.includes(name) ? await this.recordRead() : true;
     try {
       const store = this.openStore();
-      const actor: Actor = { kind: "agent", role: (role as string | undefined) ?? hostRole(store, this.host), host: this.host };
+      const session = this.session(store);
+      const agent: Actor = { kind: "agent", role: (role as string | undefined) ?? hostRole(store, this.host), host: this.host };
+      const actor: Actor = session === null ? agent : { ...agent, session };
       const modelsBefore = ROLE_MODEL_TOOLS.includes(name) ? JSON.stringify(readSettings(store).role_models) : null;
       const result = await OPERATIONS[name].run(store, actor, input, {
         projectDir: this.projectDir,
@@ -207,6 +223,8 @@ export async function serveTools(options: {
   questionUi?: QuestionUi;
   modelAdvice?: ModelAdvice;
   skillEvaluator?: SkillEvaluator;
+  /** The host's own id for the session this server serves, which its adapter reads; none when not given. */
+  hostSessionId?: string | null;
 }): Promise<void> {
   const session = new ToolSession(
     options.projectDir,
@@ -220,6 +238,7 @@ export async function serveTools(options: {
     options.questionUi,
     options.modelAdvice,
     options.skillEvaluator,
+    options.hostSessionId ?? null,
   );
   const server = new Server({ name: SERVER_NAME, version: options.version }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listTools() }));

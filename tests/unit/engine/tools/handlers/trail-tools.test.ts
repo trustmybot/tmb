@@ -110,10 +110,12 @@ describe("trajectory_runs", () => {
     expect(all.runs.map((run) => run.id)).toEqual([onDropped, reviewer, running, ended]);
     expect(all.runs.at(-1)).toMatchObject({ role: "worker", taskId: open.id, host: "host-a", models: ["model-x"], outcome: "stopped" });
 
-    expect(runList(store, PLANNER, { state: "ended" }).runs.map((run) => run.id)).toEqual([ended]);
-    // Running: no end, and nothing says it is over; a run on a dropped task is not.
+    // Dropping a task ends its open runs as stopped, so the run on the dropped task is ended, not open.
+    const endedRuns = runList(store, PLANNER, { state: "ended" }).runs;
+    expect(endedRuns.map((run) => run.id)).toEqual([onDropped, ended]);
+    expect(endedRuns[0]).toMatchObject({ taskId: other.id, outcome: "stopped" });
     expect(runList(store, PLANNER, { state: "running" }).runs.map((run) => run.id)).toEqual([reviewer, running]);
-    expect(runList(store, PLANNER, { state: "stale" }).runs.map((run) => run.id)).toEqual([onDropped, reviewer, running]);
+    expect(runList(store, PLANNER, { state: "stale" }).runs.map((run) => run.id)).toEqual([reviewer, running]);
     expect(runList(store, PLANNER, { task_id: open.id }).runs.map((run) => run.id)).toEqual([running, ended]);
     expect(runList(store, PLANNER, { run_role: "reviewer" }).runs.map((run) => run.id)).toEqual([reviewer]);
     expect(runList(store, PLANNER, { task_id: open.id, state: "stale" }).runs.map((run) => run.id)).toEqual([running]);
@@ -186,7 +188,7 @@ describe("task_history", () => {
     writeSetting(store, HUMAN, "checks", ["echo project check"]);
     await taskClose(store, WORKER, { id: started.id }, context());
     store.endRun(WORKER, run, { outcome: "finished" });
-    store.appendReview(REVIEWER, { target: { kind: "commit", ref: started.id }, verdict: "pass", commitSha: "abc" });
+    store.appendReview(REVIEWER, { taskId: started.id, verdict: "pass", commitSha: "abc" });
 
     const history = taskHistory(store, WORKER, { id: started.id });
     const kinds = history.trail.map((entry) => entry.what);

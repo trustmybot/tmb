@@ -4,7 +4,7 @@ This page lists every set of allowed values in the record and the code graph, an
 
 The engine, the role prompts and the planner decide what to do from these values, so a typo or an unannounced rename breaks them without a compile error.
 
-**This page lists the values as the schemas and the code define them.** Planned (trustmybot/tmb#440): the [lint guard](#lint-guard) that compares it with the code.
+**This page lists the values as the schemas and the code define them.** The [lint guard](#lint-guard), [tests/lint/enums.test.ts](../../tests/lint/enums.test.ts), compares it with the code.
 
 ## Where a vocabulary is enforced
 
@@ -39,8 +39,12 @@ A vocabulary is owned in one of three places:
 | `role_change` | `role_changes` |
 | `role` | `roles` |
 | `repo` | `repos` |
+| `remote` | `remotes` |
 | `milestone` | `milestones` |
 | `pull_request` | `pull_requests` |
+| `session` | `sessions` |
+| `issue_link` | `issue_links` |
+| `doc` | `docs` |
 
 The engine checks it.
 
@@ -49,7 +53,7 @@ The engine checks it.
 | Value | Meaning |
 |---|---|
 | `created` | The record's first event; it makes the projection row |
-| `updated` | A change to the columns the record kind allows to change. `repo`, `review`, `guard_decision`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `discussion` changes only when it is a mirrored comment |
+| `updated` | A change to the columns the record kind allows to change. A `guard_decision` changes once, from `asked` to its answer. A `session` changes its end and its cost. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `discussion` changes only when it is a mirrored comment |
 
 Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
 
@@ -65,7 +69,7 @@ Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
 | `actor_role` | `reviewer` | The agent that judges a branch or a task it did not write |
 | `actor_role` | a created role's name | An agent of a role the project created, in lowercase letters, digits and `-` |
 
-The engine checks it. `runs.role` takes the same values. A `tmb` actor has no role and names its source in `actor_source`: `syncer` or `upgrade`. Only the syncer's events may name a remote account in `actor_remote`.
+The engine checks it. `runs.role` takes the same values. A `tmb` actor has no role and names its source in `actor_source`: `syncer` or `upgrade`. Only the syncer's events may name a remote account in `actor_remote`, and only an agent's may name its session in `actor_session`.
 
 ### `issues.state` — issue lifecycle
 
@@ -75,6 +79,27 @@ The engine checks it. `runs.role` takes the same values. A `tmb` actor has no ro
 | `closed` | GitHub | Resolved |
 
 These two states deliberately match GitHub's issue states. The engine checks it.
+
+### `issues.priority` — how pressing an issue is
+
+| Value | Source | Meaning |
+|---|---|---|
+| `urgent` | tmb | Comes before everything else |
+| `high` | tmb | Comes next |
+| `medium` | tmb | Comes after high |
+| `low` | tmb | Comes last of the list |
+
+Owned by the code (`src/engine/record/values.ts`). The engine checks it on tmb's own writes. A value outside the list that the syncer mirrors from the remote is kept as it is and ordered after `low`; an issue with no priority comes last. NULL on an issue from before version 26 (trustmybot/tmb#402).
+
+### `issue_links.kind` — how one issue links to another
+
+| Value | Source | Meaning |
+|---|---|---|
+| `parent` | tmb | The target is the issue's parent |
+| `blocked_by` | tmb | The target blocks the issue: while the target is open, the issue reads as blocked. Two issues never block each other |
+| `duplicate_of` | tmb | The issue duplicates the target |
+
+Owned by the code (`src/engine/record/values.ts`). The engine checks it (trustmybot/tmb#402).
 
 ### `discussions.kind` — narrative kind in issue discussions
 
@@ -124,7 +149,7 @@ Owned by the code (`src/engine/tools/handlers/common.ts`); no `CHECK`. [`3_TASKS
 | `code` | The change touches code; a worker writes it |
 | `docs` | The change touches only docs or prompts and no behaviour; the planner writes it itself |
 
-Owned by the code (`src/engine/tools/handlers/tasks.ts`). NULL on a task started before kinds.
+Owned by the code (`TASK_KINDS` in `src/engine/tools/handlers/task-inputs.ts`). NULL on a task started before kinds.
 
 ### `tasks.review_mode` — the mode a task follows
 
@@ -165,16 +190,7 @@ Owned by the code (`src/engine/tools/handlers/common.ts`); no `CHECK`.
 | `pass` | tmb | The commit may go on to its pull request |
 | `fail` | tmb | Blocking findings; a truest task goes back to `open` |
 
-Owned by the code (`src/engine/tools/handlers/reviews.ts`). There is no `escalate`. Each entry of `reviews.findings` is `{text, blocking}`.
-
-### `reviews.target_kind` — what a review judged
-
-| Value | Meaning |
-|---|---|
-| `commit` | One commit |
-| `branch` | A branch at its tip |
-
-The engine checks it.
+Owned by the code (`VERDICTS` in `src/engine/tools/handlers/review-inputs.ts`). There is no `escalate`. Each entry of `reviews.findings` is `{text, blocking}`.
 
 ### `runs.outcome` — how a run ended
 
@@ -184,6 +200,29 @@ The engine checks it.
 | `stopped` | The run ended any other way, including a reviewer host's session that ended before a verdict |
 
 Owned by the code (`src/engine/team/host-runs.ts`). NULL while the run is open.
+
+### `runs.stop_cause` — why a stopped run stopped
+
+| Value | Meaning |
+|---|---|
+| `failed` | The agent failed |
+| `out_of_turns` | The agent ran out of turns |
+| `killed` | Its task was dropped; `stop_detail` holds the drop's reason |
+| `escalated` | The agent handed the work up |
+| `stuck` | The agent made no progress |
+| `not_started` | The host failed to make the agent after the gate allowed its start; `stop_detail` holds the host's words |
+
+Owned by the code (`src/engine/record/values.ts`). The engine checks it, and refuses one on any run that did not end `stopped`. NULL when tmb does not know the cause (trustmybot/tmb#256).
+
+### `runs.usage_source` — where a run's tokens came from
+
+| Value | Meaning |
+|---|---|
+| `transcript` | Read from the host's transcript of the run |
+| `host_report` | Reported by the host some other way |
+| `not_measured` | The stop carried no usage |
+
+Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL on a run that ended with no stop, or from before version 25 (trustmybot/tmb#256).
 
 ### `check_runs.result` — result of a task's checks
 
@@ -199,8 +238,11 @@ Owned by the code (`src/engine/gates/checks.ts`). Each entry of `check_runs.comm
 
 | Value | Meaning |
 |---|---|
+| `asked` | The gate is still at work on the event; `reason` is empty. Written before the gate's work and answered once (trustmybot/tmb#445) |
 | `allow` | The event goes through |
 | `deny` | The event is refused; `reason` says why |
+
+A decision still `asked` ten minutes after it was written is a finding of `tmb doctor`: its hook hung or crashed.
 
 The engine checks it.
 
@@ -220,9 +262,15 @@ The event's `role` is a role above, `main-agent` for the host's main agent, or `
 
 ### `review_marks.kind` and `review_marks.state` — review marks
 
-The engine checks both.
+| Column | Value | Meaning |
+|---|---|---|
+| `kind` | `pass` | The review passed |
+| `kind` | `fail` | The review failed |
+| `kind` | `waiver` | The Human waived the review |
+| `state` | `success` | What GitHub is told for a pass or a waiver, under the status check `tmb/review` |
+| `state` | `failure` | What GitHub is told for a fail |
 
-A review mark's kind is `pass`, `fail` or `waiver`, and its state on GitHub is `success` or `failure`, under the status check `tmb/review`.
+The engine checks both.
 
 ### `role_changes.change` — a grant or a revoke
 
@@ -241,6 +289,15 @@ The engine checks it. The actions themselves are the permission table's ([PERMIS
 | `deleted` | The role was deleted. Its row stays so the records its agent wrote still name it |
 
 The engine checks it.
+
+### `docs.state` — a design document's life
+
+| Value | Meaning |
+|---|---|
+| `current` | The document describes the repo as it is; a task may name it as its design |
+| `retired` | The document no longer applies. Its row stays, so a task that named it still does, but a new task cannot name it |
+
+Owned by the code (`src/engine/record/values.ts`). The engine checks it (trustmybot/tmb#302).
 
 ---
 
@@ -285,11 +342,11 @@ Schema enforces via `CHECK`.
 | `files.lane` | `test`, `product` |
 | `dirs.summary_source` | `readme`, `none` |
 | `files.summary_source` | `header` (a parsed file), `heading` (a file not parsed), `none` |
-| `symbols.kind` | `function`, `method`, `class`, `interface`, `type`, `const`, `sh_function`, `sql_table`, `sql_index`, `sql_trigger`, `module`, `hook`, `runner` |
-| `edges.kind` | `calls`, `imports`, `instantiates`, `sources`, `runs`, `reads_table`, `writes_table`, `indexes`, `triggers_on`, `bundles`, `reads_config`, `covers` |
+| `symbols.kind` | `file`, `type`, `function`, `method`, `field`, `global_variable`, `data_source`: the node labels ([CODE_GRAPH.md](../architecture/CODE_GRAPH.md#node-labels)) |
+| `edges.kind` | `calls`, `imports`, `instantiates`, `sources`, `runs`, `reads_data`, `writes_data`, `triggers_on`, `bundles`, `reads_config`, `covers` |
 | `misses.lookup` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope` |
 
-Symbol and edge kinds are the one contract every language of the code graph meets (`src/engine/graph/languages/contract.ts`).
+Symbol and edge kinds are the one contract every language of the code graph meets (`NODE_LABELS` and `EdgeType` in `src/engine/graph/languages/contract.ts`).
 
 ---
 
@@ -313,7 +370,7 @@ Symbol and edge kinds are the one contract every language of the code graph meet
 
 ## Lint guard
 
-Planned (trustmybot/tmb#440): a lint that compares every table on this page with the code in both directions. A value the code uses must be documented, and a documented value must appear in code. The link lint (`tests/lint/links.ts`) checks only this page's links.
+[tests/lint/enums.test.ts](../../tests/lint/enums.test.ts) compares every value table on this page with its source in code, in both directions: a value the code has must be documented, and a documented value must be in the code. The record's lists come from `values.ts`, `actor.ts` and the record kinds of `projections.ts`; the code graph's from the `CHECK` lists of a fresh graph database. One table in the test maps each section to its source; a section with no single exported list, such as one whose values are a type or separate constants, is skipped there with its reason. A new section needs a row in that table, or the lint fails.
 
 ---
 

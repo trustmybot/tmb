@@ -21,5 +21,6 @@ ${JSON_NOTE}`;
 
 function formatHits(hits: SearchHit[]): string {
   if (hits.length === 0) return "No matches.";
-  return hits.map((hit) => `${hit.issueId}  ${hit.state.padEnd(6)}  ${hit.title}\n  ${hit.kind === "issue" ? "" : `${hit.kind} ${hit.id}: `}${hit.snippet}`).join("\n");
+  // A doc names no issue, so its own id leads its line.
+  return hits.map((hit) => `${hit.issueId ?? hit.id}  ${hit.state.padEnd(6)}  ${hit.title}\n  ${hit.kind === "issue" ? "" : `${hit.kind} ${hit.id}: `}${hit.snippet}`).join("\n");
 }

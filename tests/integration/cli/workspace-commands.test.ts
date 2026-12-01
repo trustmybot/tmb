@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathWithFakeClaude } from "../../lib/fake-host.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
+import { withParentClimb } from "../../lib/test-flag.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -50,8 +51,9 @@ function symbolPaths(args: string[], cwd: string): string[] {
 
 beforeAll(() => {
   scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-workspace-commands-")));
+  // A command run in a repo folder climbs to the workspace's record, which the test flag turns off.
   env = {
-    ...(process.env as Record<string, string>),
+    ...withParentClimb(process.env as Record<string, string>),
     XDG_CONFIG_HOME: path.join(scratch, "no-xdg"),
     GIT_CONFIG_GLOBAL: path.join(scratch, "no-gitconfig"),
     PATH: pathWithFakeClaude(scratch),

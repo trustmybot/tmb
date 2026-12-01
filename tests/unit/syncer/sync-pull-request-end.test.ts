@@ -78,16 +78,10 @@ describe("a pull request's end moves its feature branch", () => {
   test("a row tmb made itself, linked to the feature, moves it the same way", () => {
     withStore((store) => {
       const id = featureAt(store, "pr_open");
-      store.mirror.createMirrored(PLANNER, "pull_request", {
-        url: URL,
-        feature_id: id,
-        state: "open",
-        draft: false,
-        remote: "github.com/trustmybot/tmb",
-        remote_id: "P2",
-        repo_id: store.mirror.repoId(PLANNER, "."),
-      });
+      // Opening the pull request made tmb's row, linked to the feature, with no remote id yet (trustmybot/tmb#405).
+      expect(store.mirror.pullRequestAt(URL)).toMatchObject({ feature_id: id, remote_id: null });
       new Folder(store, ".").fold(prIs("merged"));
+      expect(store.mirror.pullRequestAt(URL)).toMatchObject({ feature_id: id, remote_id: "P2", state: "merged" });
       expect(store.getFeature(id)!.state).toBe("merged");
     });
   });

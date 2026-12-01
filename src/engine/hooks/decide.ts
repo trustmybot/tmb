@@ -5,11 +5,11 @@
 // judges no file write and reads no shell command: git's pre-push hook holds every push, whatever
 // was typed, and a step only the Human may take runs only on a terminal.
 // A record tmb cannot read denies, so nothing runs unguarded in a project whose record is broken.
-import { adoptWorktree, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
+import { adoptWorktree, featureNameInPrompt, reviewTaskIdInPrompt, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { hostRole } from "../workspace/index.ts";
-import { FINISHED, STOPPED, startTaskRun } from "../team/index.ts";
-import { type Actor, MAIN_AGENT, OPEN, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type OpenResult, type Run, type Store, type StoreOpenError } from "../record/index.ts";
+import { FINISHED, type RunStart, STOPPED, startTaskRun } from "../team/index.ts";
+import { type Actor, MAIN_AGENT, OPEN, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource } from "../record/index.ts";
 
 export { MAIN_AGENT, UNNAMED_AGENT };
 
@@ -29,11 +29,26 @@ export type TmbEvent = {
   projectDir: string;
   /** The host's id, as its adapter names it. */
   host: string;
+  /** The host's own id for the session the event came from, when the host gives one (trustmybot/tmb#63). */
+  hostSessionId?: string;
   /** The role of the agent starting or stopping; for any other event, MAIN_AGENT or the subagent the event came from. */
   role: string;
   task?: string;
   /** For an agent stopping: the tokens it used, per model, when its host gives them (trustmybot/tmb#133). */
   cost?: ModelUsage[] | null;
+  /** For an agent stopping: where its cost came from; a cost with none named is the host's own report (trustmybot/tmb#256). */
+  usageSource?: UsageSource;
+  /** For an agent stopping: its tool calls in all, and per tool with the characters of their results, when its host's transcript gave them. */
+  toolCalls?: number;
+  tools?: Record<string, ToolUse>;
+  /** For an agent starting: the effort its host runs it at, when the host says. */
+  effort?: string;
+  /** For an agent starting: the model its host runs it on, when the host says (trustmybot/tmb#411). */
+  model?: string;
+  /** For an agent starting: the name of the configured agent the host starts, when it names one (trustmybot/tmb#411). */
+  runner?: string;
+  /** For an agent whose start failed: the host's words for why. */
+  error?: string;
   /**
    * What is about to happen: the start prompt of an agent starting or of one whose
    * start failed, or the role of one stopping; for a worker naming its task, the folder it works in;
@@ -62,15 +77,52 @@ function unreadableRecord(error: StoreOpenError): Decision {
 /**
  * The actor a decision is recorded under. A subagent that is not a tmb role works inside
  * the planner's session, so its decisions are the planner's; the recorded event keeps the
- * role the host named.
+ * role the host named. It names the session the event came from, when the host gave one.
  */
-function actorOf(event: TmbEvent): Actor {
+function actorOf(event: TmbEvent, session: string | null): Actor {
   const role: Role = (ROLES as readonly string[]).includes(event.role) ? (event.role as Role) : "planner";
-  return { kind: "agent", role, host: event.host };
+  return session === null ? { kind: "agent", role, host: event.host } : { kind: "agent", role, host: event.host, session };
+}
+
+/**
+ * The `sessions` row of the session the event came from: the row the host's session start opened,
+ * or one opened now with the host's role when no start was seen. Null when the host gave no id, or
+ * when finding or opening the row fails: the gate's answer must not hang on the sessions write, so
+ * the event is then decided and recorded as one with no session.
+ */
+export function eventSession(store: Store, host: string, hostSessionId: string | undefined): string | null {
+  if (hostSessionId === undefined || hostSessionId.trim() === "") return null;
+  try {
+    return store.sessionOf(host, hostSessionId)?.id ?? store.openSession({ host, hostSessionId, role: hostRole(store, host) });
+  } catch {
+    return null;
+  }
 }
 
 function recordedEvent(event: TmbEvent): string {
   return JSON.stringify({ type: event.type, role: event.role, task: event.task, action: event.action });
+}
+
+/**
+ * The model a stop's transcript shows did most of its run's work: the one with the most output
+ * tokens, the first by name on a tie. Null when the stop's cost is not from its transcript, or holds no model (trustmybot/tmb#411).
+ */
+function transcriptModel(event: TmbEvent): string | null {
+  if (!event.cost || event.usageSource !== "transcript") return null;
+  let main: ModelUsage | null = null;
+  for (const usage of event.cost) {
+    if (main === null || usage.outputTokens > main.outputTokens || (usage.outputTokens === main.outputTokens && usage.model < main.model)) main = usage;
+  }
+  return main?.model ?? null;
+}
+
+/** What the host said of an agent it starts, for the run the start opens. */
+function runStart(event: TmbEvent): RunStart {
+  return {
+    ...(event.effort === undefined ? {} : { effort: event.effort }),
+    ...(event.model === undefined ? {} : { model: event.model }),
+    ...(event.runner === undefined ? {} : { runner: event.runner }),
+  };
 }
 
 const WORKER: Role = "worker";
@@ -83,12 +135,15 @@ function howToStart(): string {
 /** The rules for one event, read against the record it is recorded in. */
 class EventRules {
   private readonly actor: Actor;
+  /** The run the event started or is about, once a rule knows it; its guard decision names it (trustmybot/tmb#406). */
+  run: string | null = null;
 
   constructor(
     private readonly store: Store,
     private readonly event: TmbEvent,
+    session: string | null,
   ) {
-    this.actor = actorOf(event);
+    this.actor = actorOf(event, session);
   }
 
   /** The decision for the event; with a run to start or end, that run's start or end is recorded too. */
@@ -117,7 +172,8 @@ class EventRules {
     if (!task) return deny(`No task ${taskId} is in the record.`);
     if (task.state !== "open") return deny(`Task ${taskId} is ${task.state}.`);
     if (!worktreeReady(task)) return deny(`Task ${taskId}'s worktree ${task.worktree ?? "(none)"} is missing.`);
-    const runId = startTaskRun(this.store, this.actor, taskId, WORKER);
+    const runId = startTaskRun(this.store, this.actor, taskId, WORKER, runStart(this.event));
+    this.run = runId;
     return { decision: "allow", reason: `worker run ${runId} started on open task ${taskId}` };
   }
 
@@ -131,41 +187,122 @@ class EventRules {
     const { event } = this;
     const taskId = role === WORKER ? taskIdInPrompt(event.action) : null;
     if (role === WORKER && taskId === null) return { decision: "allow", reason: "a worker start whose prompt names no task failed; it opened no run" };
+    // A reviewer's run named what its start prompt names, so the run its failed start opened names the same.
+    const target = role === REVIEWER ? this.reviewTarget() : null;
     const open = this.store
       .openRuns(role, taskId ?? undefined)
-      .filter((run) => run.createdBy.kind === "agent" && run.createdBy.host === event.host && (role !== REVIEWER || run.taskId === null));
+      .filter((run) => run.createdBy.kind === "agent" && run.createdBy.host === event.host)
+      .filter((run) => target === null || (run.taskId === (target.taskId ?? null) && run.featureId === (target.featureId ?? null)));
     const run = open.at(-1);
     const which = taskId === null ? "" : ` on task ${taskId}`;
     if (run === undefined) return { decision: "allow", reason: `a ${role} start${which} failed, and no ${role} run${which} was open to end` };
-    this.store.endRun(this.actor, run.id, { outcome: STOPPED, cost: null });
+    // Nothing ran, so the stop's cause is that it never started, in the host's words when it gave them (trustmybot/tmb#256).
+    const detail = event.error ?? `its start failed, so no ${role} ran`;
+    this.store.endRun(this.actor, run.id, { outcome: STOPPED, cost: null, stopCause: "not_started", stopDetail: detail });
+    this.run = run.id;
     return { decision: "allow", reason: `${role} run ${run.id} ended, stopped: its start failed, so no ${role} ran` };
   }
 
-  /** The reviewer may start on any change; its start is recorded as a run, which a review needs. */
+  /**
+   * The reviewer may start on any change; its start is recorded as a run, which a review needs. The
+   * run names what the start prompt names (trustmybot/tmb#459): the feature branch of its
+   * feature= line, the task of its review_task= or task_id= line, or nothing, as for a name not in the record.
+   */
   private reviewerStart(): Decision {
-    const runId = this.store.appendRun(this.actor, { role: REVIEWER });
-    return { decision: "allow", reason: `reviewer run ${runId} started` };
+    const target = this.reviewTarget();
+    const runId = this.store.appendRun(this.actor, { role: REVIEWER, ...target, ...runStart(this.event) });
+    this.run = runId;
+    const names = target.featureId !== undefined ? ` on feature branch ${target.featureId}` : target.taskId !== undefined ? ` on task ${target.taskId}` : "";
+    return { decision: "allow", reason: `reviewer run ${runId} started${names}` };
+  }
+
+  /** What a reviewer's start prompt names for its run: a feature branch or a task in the record, each by id. */
+  private reviewTarget(): { featureId?: string; taskId?: string } {
+    const prompt = this.event.action;
+    const name = featureNameInPrompt(prompt);
+    const feature = name === null ? null : this.store.findFeature(name);
+    // A truest task's review line names its task as a worker's start line does.
+    const taskId = reviewTaskIdInPrompt(prompt) ?? taskIdInPrompt(prompt);
+    const task = taskId === null ? null : this.store.getTask(taskId);
+    return { ...(feature ? { featureId: feature.id } : {}), ...(task ? { taskId: task.id } : {}) };
   }
 
   /**
    * Ends a worker's or the reviewer's run. Without a task to match on, it ends a run only when
    * exactly one run of the role is open: guessing among several would record a false end, and a
-   * start left without an end is shown as a finding instead.
+   * start left without an end is shown as a finding instead. A run its task's close or drop ended
+   * while that one was open makes the stop as unsure (trustmybot/tmb#459): it may be that run's
+   * agent stopping, not the open run's.
    */
   private runStop(role: Role): Decision {
     const { event } = this;
+    const ownHost = (run: Run) => run.createdBy.kind === "agent" && run.createdBy.host === event.host;
     // A stop ends only a run its own host started: another host's run is not this host's to end.
-    const open = this.store.openRuns(role, event.task).filter((run) => run.createdBy.kind === "agent" && run.createdBy.host === event.host);
+    const open = this.store.openRuns(role, event.task).filter(ownHost);
+    if (open.length === 0) return this.lateCost(role);
     if (open.length !== 1) {
-      const which = event.task === undefined ? "" : ` on task ${event.task}`;
-      const reason =
-        open.length === 0 ? `no open ${role} run${which} to end` : `${open.length} ${role} runs are open and the stop names no task, so none was ended`;
-      return { decision: "allow", reason };
+      return { decision: "allow", reason: `${open.length} ${role} runs are open and the stop names no task, so none was ended` };
     }
     const run = open[0]!;
+    if (event.task === undefined) {
+      const endedWithTask = this.store
+        .runsEndedSince(role, run.startedAt)
+        .find((other) => ownHost(other) && other.taskId !== null && this.store.getTask(other.taskId)?.state !== OPEN);
+      if (endedWithTask !== undefined) {
+        return {
+          decision: "allow",
+          reason: `${role} run ${endedWithTask.id} ended with its task while run ${run.id} was open, and the stop names no task, so none was ended${event.cost ? " and its cost was written to no run" : ""}`,
+        };
+      }
+    }
     const outcome = this.outcomeOf(run);
-    this.store.endRun(this.actor, run.id, { outcome, cost: event.cost ?? null });
+    // A model the start did not name comes from the stop's transcript; one already set stays (trustmybot/tmb#411).
+    this.store.endRun(this.actor, run.id, { outcome, cost: event.cost ?? null, usage: this.stopUsage(), model: transcriptModel(event) });
+    this.run = run.id;
     return { decision: "allow", reason: `${role} run ${run.id} ended, ${outcome}` };
+  }
+
+  /**
+   * A stop that found no open run to end: its agent's run may have ended with its task, closed or
+   * dropped before the agent stopped, and the stop is the only event that carries the agent's cost
+   * (trustmybot/tmb#133). The cost goes onto that ended run, which keeps its end and outcome: a run
+   * of this host and role, on the task the stop names when it names one, that ended with its task,
+   * carries no cost, and ended no earlier than the newest such run started, so an older run whose
+   * stop never came is not taken for it. With several such runs nothing tells them apart, and the
+   * cost is written to none: never onto another agent's run.
+   */
+  private lateCost(role: Role): Decision {
+    const { event } = this;
+    const which = event.task === undefined ? "" : ` on task ${event.task}`;
+    const none = `no open ${role} run${which} to end`;
+    if (!event.cost) return { decision: "allow", reason: none };
+    const newest = this.store.latestHostRun(role, event.host, event.task);
+    if (newest === null) return { decision: "allow", reason: none };
+    const candidates = this.store
+      .runsEndedSince(role, newest.startedAt)
+      .filter((run) => run.createdBy.kind === "agent" && run.createdBy.host === event.host)
+      .filter((run) => event.task === undefined || run.taskId === event.task)
+      .filter((run) => run.cost === null && run.taskId !== null && this.store.getTask(run.taskId)?.state !== OPEN);
+    if (candidates.length === 0) return { decision: "allow", reason: none };
+    if (candidates.length > 1) {
+      const ids = candidates.map((run) => run.id).join(", ");
+      return { decision: "allow", reason: `${none}, and ${role} runs ${ids} each ended with their task without a cost, so the stop's cost was written to none of them` };
+    }
+    const run = candidates[0]!;
+    this.store.setRunCost(this.actor, run.id, event.cost, this.stopUsage(), transcriptModel(event));
+    this.run = run.id;
+    return { decision: "allow", reason: `${role} run ${run.id} had ended with its task, so the stop's cost was written to it` };
+  }
+
+  /**
+   * What the stop says of its run's usage (trustmybot/tmb#256): the source the host named for its cost,
+   * the host's own report for a cost with none named, not measured when it carried no cost; and its
+   * tool calls when the host counted them.
+   */
+  private stopUsage(): RunUsage {
+    const { event } = this;
+    const usageSource: UsageSource = event.cost ? (event.usageSource ?? "host_report") : "not_measured";
+    return { usageSource, ...(event.toolCalls === undefined ? {} : { toolCalls: event.toolCalls }), ...(event.tools === undefined ? {} : { tools: event.tools }) };
   }
 
   /**
@@ -192,26 +329,45 @@ class EventRules {
 /**
  * Allows or denies a host event. With no record in the project it allows and records
  * nothing; a record it cannot read, or one a newer tmb made, denies with the cause. With a
- * readable record each decision is recorded as a guard decision, together with the run it
- * starts or ends.
+ * readable record the event is first written as a guard decision `asked`, under the session the
+ * event came from, committed before the
+ * rules run, so a hook that hangs or crashes leaves a record (trustmybot/tmb#445); the rules then
+ * answer it once, together with the run they start or end, which the decision names. Rules that throw answer `deny` with the
+ * error, in a write of its own; when that write fails too the decision stays `asked`.
  */
 export function decide(event: TmbEvent, openRecord: OpenRecord = openProjectStore): Decision {
   const opened = openRecord(event.projectDir, { create: false });
   if (!opened.ok) return opened.error.failure === "missing" ? { decision: "allow" } : unreadableRecord(opened.error);
   const store = opened.store;
   try {
-    return store.transaction(() => {
-      if (event.role === MAIN_AGENT) event = { ...event, role: hostRole(store, event.host) };
-      const decision = new EventRules(store, event).decide();
-      store.appendGuardDecision(actorOf(event), {
-        event: recordedEvent(event),
-        decision: decision.decision,
-        reason: decision.reason ?? NO_RULE_DENIES,
+    let asked: string;
+    let session: string | null = null;
+    try {
+      asked = store.transaction(() => {
+        if (event.role === MAIN_AGENT) event = { ...event, role: hostRole(store, event.host) };
+        session = eventSession(store, event.host, event.hostSessionId);
+        return store.askGuardDecision(actorOf(event, session), recordedEvent(event));
       });
-      return decision;
-    });
-  } catch (error) {
-    return { decision: "deny", reason: `tmb could not record its decision in the project's record, so it allows nothing: ${message(error)}.` };
+    } catch (error) {
+      return { decision: "deny", reason: `tmb could not record its decision in the project's record, so it allows nothing: ${message(error)}.` };
+    }
+    const actor = actorOf(event, session);
+    try {
+      return store.transaction(() => {
+        const rules = new EventRules(store, event, session);
+        const decision = rules.decide();
+        store.answerGuardDecision(actor, asked, decision.decision, decision.reason ?? NO_RULE_DENIES, rules.run);
+        return decision;
+      });
+    } catch (error) {
+      const reason = `tmb could not decide or record its decision in the project's record, so it allows nothing: ${message(error)}.`;
+      try {
+        store.answerGuardDecision(actor, asked, "deny", reason);
+      } catch {
+        // The decision stays `asked`; tmb doctor names it once its hook is long over.
+      }
+      return { decision: "deny", reason };
+    }
   } finally {
     opened.store.close();
   }

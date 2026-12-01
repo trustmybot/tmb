@@ -8,17 +8,40 @@ export const CLOSED = "closed";
 export const MERGED = "merged";
 
 export const ISSUE_STATES = ["open", "closed"] as const;
+/**
+ * An issue's priority, most pressing first (trustmybot/tmb#402). It binds tmb's own writes; a value
+ * outside it that the syncer mirrors from the remote is kept as it is, and ordered after `low`.
+ */
+export const ISSUE_PRIORITIES = ["urgent", "high", "medium", "low"] as const;
+export type IssuePriority = (typeof ISSUE_PRIORITIES)[number];
+/** How an issue links to another (trustmybot/tmb#402): the other is its parent, blocks it, or is the issue it duplicates. */
+export const ISSUE_LINK_KINDS = ["parent", "blocked_by", "duplicate_of"] as const;
+export type IssueLinkKind = (typeof ISSUE_LINK_KINDS)[number];
+/** A design document is current, or retired and kept (trustmybot/tmb#302). */
+export const DOC_STATES = ["current", "retired"] as const;
+export type DocState = (typeof DOC_STATES)[number];
 /** A note and a decision are local; a comment is mirrored from the remote. */
 export const DISCUSSION_KINDS = ["note", "decision", "comment"] as const;
 /** A milestone on the remote is open or closed. */
 export const MILESTONE_STATES = ["open", "closed"] as const;
 /** A pull request on the remote: open, merged, or closed without a merge. */
 export const PULL_REQUEST_STATES = ["open", "merged", "closed"] as const;
-export const REVIEW_TARGET_KINDS = ["commit", "branch"] as const;
-export const GUARD_DECISIONS = ["allow", "deny"] as const;
+export type PullRequestState = (typeof PULL_REQUEST_STATES)[number];
+/** A guard decision is `asked` from the moment the gate starts its work until it is answered once (trustmybot/tmb#445). */
+export const GUARD_DECISIONS = ["asked", "allow", "deny"] as const;
 /** What a review mark is for, and what the remote is told (trustmybot/tmb#408). */
 export const MARK_KINDS = ["pass", "fail", "waiver"] as const;
 export const MARK_STATES = ["success", "failure"] as const;
+/**
+ * Why a run stopped, when tmb knows (trustmybot/tmb#256): it failed, ran out of turns, was killed (its
+ * task dropped), was escalated, got stuck, or never started (its host's start failed). Only a stopped
+ * run has one; a finished run never does.
+ */
+export const STOP_CAUSES = ["failed", "out_of_turns", "killed", "escalated", "stuck", "not_started"] as const;
+export type StopCause = (typeof STOP_CAUSES)[number];
+/** Where a run's tokens came from (trustmybot/tmb#256): the host's transcript, the host's own report, or nowhere. */
+export const USAGE_SOURCES = ["transcript", "host_report", "not_measured"] as const;
+export type UsageSource = (typeof USAGE_SOURCES)[number];
 /** What a project did to one of a role's actions. */
 export const ROLE_CHANGE_KINDS = ["grant", "revoke"] as const;
 /** Whether a role the project created is in use or was deleted. */

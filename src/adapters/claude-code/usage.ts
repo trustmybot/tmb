@@ -1,9 +1,11 @@
 // A Claude Code subagent's cost: the tokens in the transcript its stop hook names, per model
 // (trustmybot/tmb#133). Claude Code writes the transcript as JSON lines, and one message can span
-// several lines that each repeat its usage, so each message is counted once, by its id. The
-// format is Claude Code's own and may change: anything unreadable gives no cost, never an error.
+// several lines that each repeat its usage, so each message is counted once, by its id. The same
+// transcript gives the run's tool calls, per tool with the characters of their results
+// (trustmybot/tmb#256), each counted once by its block's id. The format is Claude Code's own and
+// may change: anything unreadable gives no cost and no count, never an error.
 import { readFileSync } from "node:fs";
-import type { ModelUsage } from "../../engine/index.ts";
+import type { ModelUsage, ToolUse } from "../../engine/index.ts";
 import { isObject } from "../common/index.ts";
 
 type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number };
@@ -12,10 +14,9 @@ function count(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
 }
 
-/** The tokens per model in a transcript's text, or null when it holds no usage tmb can read. */
-export function usageOfTranscript(text: string): ModelUsage[] | null {
-  // The last line of a message carries its final usage, so a later line replaces an earlier one.
-  const messages = new Map<string, { model: string; usage: Usage }>();
+/** Each message a transcript's text holds, one per readable line; a line that is no JSON message is skipped. */
+function messagesOf(text: string): Record<string, unknown>[] {
+  const messages: Record<string, unknown>[] = [];
   for (const line of text.split("\n")) {
     if (line.trim() === "") continue;
     let entry: unknown;
@@ -24,8 +25,17 @@ export function usageOfTranscript(text: string): ModelUsage[] | null {
     } catch {
       continue;
     }
-    if (!isObject(entry) || !isObject(entry.message)) continue;
-    const { id, model, usage } = entry.message;
+    if (isObject(entry) && isObject(entry.message)) messages.push(entry.message);
+  }
+  return messages;
+}
+
+/** The tokens per model in a transcript's text, or null when it holds no usage tmb can read. */
+export function usageOfTranscript(text: string): ModelUsage[] | null {
+  // The last line of a message carries its final usage, so a later line replaces an earlier one.
+  const messages = new Map<string, { model: string; usage: Usage }>();
+  for (const message of messagesOf(text)) {
+    const { id, model, usage } = message;
     if (typeof id !== "string" || typeof model !== "string" || !isObject(usage)) continue;
     messages.set(id, {
       model,
@@ -48,6 +58,52 @@ export function usageOfTranscript(text: string): ModelUsage[] | null {
     perModel.set(model, sum);
   }
   return [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model));
+}
+
+/** A run's tool calls in all, and per tool name its calls and the characters its results held. */
+export type ToolCounts = { toolCalls: number; tools: Record<string, ToolUse> };
+
+/** The characters of a tool result's text: its content as text, or the text blocks it holds; an image counts none. */
+function resultChars(content: unknown): number {
+  if (typeof content === "string") return content.length;
+  if (!Array.isArray(content)) return 0;
+  return content.reduce((sum: number, block: unknown) => sum + (isObject(block) && typeof block.text === "string" ? block.text.length : 0), 0);
+}
+
+/**
+ * The tool calls in a transcript's text: each tool_use block once, by its id, under its tool's name,
+ * and the characters of the tool_result that answers it. A result whose call is not in the
+ * transcript counts for no tool. Null when the text holds no message tmb can read.
+ */
+export function toolsOfTranscript(text: string): ToolCounts | null {
+  const messages = messagesOf(text);
+  if (messages.length === 0) return null;
+  const blocks = messages.flatMap((message) => (Array.isArray(message.content) ? message.content.filter(isObject) : []));
+  const nameOfCall = new Map<string, string>();
+  for (const block of blocks) {
+    if (block.type === "tool_use" && typeof block.id === "string" && typeof block.name === "string") nameOfCall.set(block.id, block.name);
+  }
+  const charsOfCall = new Map<string, number>();
+  for (const block of blocks) {
+    if (block.type === "tool_result" && typeof block.tool_use_id === "string" && nameOfCall.has(block.tool_use_id)) charsOfCall.set(block.tool_use_id, resultChars(block.content));
+  }
+  const tools: Record<string, ToolUse> = {};
+  for (const [call, name] of nameOfCall) {
+    const tool = (tools[name] ??= { calls: 0, resultChars: 0 });
+    tool.calls += 1;
+    tool.resultChars += charsOfCall.get(call) ?? 0;
+  }
+  return { toolCalls: nameOfCall.size, tools };
+}
+
+/** The tool calls in the transcript at `file`, or null when it cannot be read. */
+export function toolsOfTranscriptFile(file: string | undefined): ToolCounts | null {
+  if (file === undefined) return null;
+  try {
+    return toolsOfTranscript(readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
 }
 
 /** The tokens per model in the transcript at `file`, or null when it cannot be read. */

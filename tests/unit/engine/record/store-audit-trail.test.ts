@@ -112,12 +112,12 @@ describe("the audit trail goes; each entry moves to its own table (trustmybot/tm
     fresh.store.close();
     expect(shape(dbPath)).toEqual(shape(path.join(dir, "fresh.db")));
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 18 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 28 });
       expect(db.query("SELECT name FROM sqlite_master WHERE name = 'audit'").all()).toEqual([]);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
       const all = db.query("SELECT * FROM events ORDER BY id").all();
-      // Version 16 gives every event a remote account, empty on the ones before it.
-      expect(all.slice(0, oldEvents.length)).toEqual(oldEvents.map((event) => ({ ...(event as object), actor_remote: null })));
+      // Version 16 gives every event a remote account and version 23 a session, empty on the ones before each.
+      expect(all.slice(0, oldEvents.length)).toEqual(oldEvents.map((event) => ({ ...(event as object), actor_remote: null, actor_session: null })));
     });
   });
 
@@ -144,9 +144,9 @@ describe("the audit trail goes; each entry moves to its own table (trustmybot/tm
     // Each new event keeps the time of the entry it moves.
     const times = new Map(seeded.entries.map((entry, n) => [entry.id, at(n + 1)]));
     for (const event of moved) {
-      const data = JSON.parse(event.data) as { audit_id?: string; repo_id?: string };
-      // Version 18's events set repo_id and move no entry.
-      if (event.record_kind === "repo" || data.repo_id !== undefined) continue;
+      const data = JSON.parse(event.data) as { audit_id?: string; repo_id?: string; task_id?: string };
+      // Version 18 and 19 events set repo_id, and version 24's a review's task, and move no entry.
+      if (event.record_kind === "repo" || data.repo_id !== undefined || (event.record_kind === "review" && data.audit_id === undefined)) continue;
       if (event.record_kind !== "feature") expect(event.at).toBe(times.get(data.audit_id!)!);
     }
   });
@@ -183,8 +183,8 @@ describe("the audit trail goes; each entry moves to its own table (trustmybot/tm
       [seeded.task, null, "c4", "a typo", waivers[0]!.id],
     ]);
     expect(waivers[2]!.createdBy).toEqual(TMB);
-    const carried = peek((db) => db.query("SELECT target_kind, target, verdict, findings, commit_sha, carried_from FROM reviews WHERE carried_from IS NOT NULL").all());
-    expect(carried).toEqual([{ target_kind: "commit", target: seeded.task, verdict: "pass", findings: '[{"id":"F1"}]', commit_sha: "c3", carried_from: seeded.taskReview }]);
+    const carried = peek((db) => db.query("SELECT task_id, feature_id, verdict, findings, commit_sha, carried_from FROM reviews WHERE carried_from IS NOT NULL").all());
+    expect(carried).toEqual([{ task_id: seeded.task, feature_id: null, verdict: "pass", findings: '[{"id":"F1"}]', commit_sha: "c3", carried_from: seeded.taskReview }]);
 
     // Marks: each names its task or feature branch; the one sent later is sent.
     expect(s.listReviewMarks().map((m) => [m.taskId, m.featureId, m.commitSha, m.kind, m.state, m.sentAt !== null])).toEqual([

@@ -48,16 +48,21 @@ export function clampLimit(raw: string | null): number {
 }
 
 const ISSUE_LIST_SQL = `
-SELECT i.id, i.title, i.state, i.milestone, i.created_by, i.created_at, i.updated_at, i.remote, i.remote_url, i.remote_created_at,
+SELECT i.id, i.title, i.state, i.milestone, i.created_by, i.created_at, i.updated_at, r.url AS remote, i.remote_url, i.remote_created_at,
   COALESCE(i.remote_created_at, i.created_at) AS opened_at,
   (SELECT count(*) FROM tasks t WHERE t.issue_id = i.id) AS task_count,
   (SELECT count(*) FROM tasks t WHERE t.issue_id = i.id AND t.state = 'closed') AS tasks_done,
   (SELECT count(*) FROM discussions d WHERE d.issue_id = i.id) AS discussion_count
-FROM issues i ORDER BY i.id`;
+FROM issues i LEFT JOIN remotes r ON r.id = i.remote ORDER BY i.id`;
+
+// A mirrored row's `remote` holds its remotes id (trustmybot/tmb#467); readers show the remote's
+// host/owner/name instead. The joined `remote` comes after `*`, so it replaces the stored id.
+const ISSUE_SQL = "SELECT i.*, r.url AS remote FROM issues i LEFT JOIN remotes r ON r.id = i.remote";
+const DISCUSSION_SQL = "SELECT d.*, r.url AS remote FROM discussions d LEFT JOIN remotes r ON r.id = d.remote";
 
 const TASK_SQL = `
 SELECT t.id, t.issue_id, i.title AS issue_title, t.title, t.spec, t.state, t.kind, t.branch, t.worktree,
-  t.base_commit, t.commit_sha, t.feature_id, f.name AS feature_name, f.state AS feature_state, f.pr_url AS feature_pr_url, t.review_mode, t.push_result,
+  t.base_commit, t.commit_sha, t.feature_id, f.name AS feature_name, f.state AS feature_state, (SELECT p.url FROM pull_requests p WHERE p.feature_id = f.id ORDER BY p.id DESC LIMIT 1) AS feature_pr_url, t.review_mode, t.push_result,
   t.push_detail, t.created_by, t.created_at, t.updated_at,
   (SELECT c.result FROM check_runs c WHERE c.task_id = t.id ORDER BY c.id DESC LIMIT 1) AS last_check
 FROM tasks t
@@ -95,9 +100,9 @@ export class RecordQueries {
   }
 
   issueDetail(id: string): Row | null {
-    const issue = this.db.query("SELECT * FROM issues WHERE id = ?").get(id) as Row | null;
+    const issue = this.db.query(`${ISSUE_SQL} WHERE i.id = ?`).get(id) as Row | null;
     if (!issue) return null;
-    const discussions = this.all("SELECT * FROM discussions WHERE issue_id = ? ORDER BY id", id).map((r) => shape(r));
+    const discussions = this.all(`${DISCUSSION_SQL} WHERE d.issue_id = ? ORDER BY d.id`, id).map((r) => shape(r));
     const decision = [...discussions].reverse().find((d) => d.kind === "decision") ?? null;
     return {
       issue: shape(issue),
@@ -124,6 +129,7 @@ export class RecordQueries {
 
   features(): Row[] {
     return this.all(`SELECT f.*,
+         (SELECT p.url FROM pull_requests p WHERE p.feature_id = f.id ORDER BY p.id DESC LIMIT 1) AS pr_url,
          (SELECT count(*) FROM tasks t WHERE t.feature_id = f.id) AS task_count,
          (SELECT count(*) FROM tasks t WHERE t.feature_id = f.id AND t.state <> 'closed') AS open_task_count
        FROM features f ORDER BY f.id`,
@@ -147,13 +153,13 @@ export class RecordQueries {
    * waivers, review marks, freezes, feedback reports and imports, newest first, each as what and detail.
    */
   audit(limit: number): Row[] {
-    return this.all(`SELECT id, created_by, created_at, 'setting:' || key || coalesce(' (' || repo || ')', '') AS what,
-              coalesce(new_value, '') || coalesce(' via ' || how, '') AS detail FROM setting_changes
+    return this.all(`SELECT s.id AS id, s.created_by AS created_by, s.created_at AS created_at, 'setting:' || s.key || coalesce(' (' || r.path || ')', '') AS what,
+              coalesce(s.new_value, '') || coalesce(' via ' || s.how, '') AS detail FROM setting_changes s LEFT JOIN repos r ON r.id = s.repo_id
        UNION ALL SELECT id, created_by, created_at, 'waiver', commit_sha || ': ' || reason FROM waivers
        UNION ALL SELECT id, created_by, created_at, 'review_mark', kind || ' ' || state || ' on ' || commit_sha || CASE WHEN sent_at IS NULL THEN ', not sent' ELSE '' END FROM review_marks
        UNION ALL SELECT id, created_by, created_at, 'freeze', reason || CASE WHEN lifted_at IS NULL THEN '' ELSE ', lifted' END FROM freezes
        UNION ALL SELECT id, created_by, created_at, 'feedback', route || coalesce(' ' || url, '') FROM feedback_reports
-       UNION ALL SELECT id, created_by, created_at, 'import', source || coalesce(' ' || repo, '') FROM imports
+       UNION ALL SELECT i.id, i.created_by, i.created_at, 'import', i.source || coalesce(' ' || r.path, '') FROM imports i LEFT JOIN repos r ON r.id = i.repo_id
        ORDER BY id DESC LIMIT ?`,
       limit,
     ).map((r) => shape(r));

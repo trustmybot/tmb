@@ -1,6 +1,7 @@
 // Reviews and what stands beside them: the Human's waivers, and the marks tmb set on commits.
 import type { Actor } from "./actor.ts";
 import { type EntryDetail, type EventLog, actorOf } from "./event-log.ts";
+import { ValueError } from "./values.ts";
 
 /** A Human waiver of a review at one commit, of one task or one feature branch; or one a rebase carried. */
 export type NewWaiver = { taskId?: string | null; featureId?: string | null; commitSha: string; reason: string; carriedFrom?: string | null; detail?: EntryDetail };
@@ -38,28 +39,32 @@ export type ReviewMark = {
   createdBy: Actor;
   createdAt: string;
 };
+/** A review names exactly one of the task or the feature branch it judged, and the commit it judged it at (trustmybot/tmb#406). */
 export type NewReview = {
   id?: string;
-  target: { kind: "commit" | "branch"; ref: string };
+  taskId?: string | null;
+  featureId?: string | null;
+  commitSha: string;
   verdict: string;
   findings?: unknown[];
-  /** The feature branch a branch review judged, and the commit it judged it at. */
-  featureId?: string | null;
-  commitSha?: string | null;
   /** The reviewer run that wrote it. */
   runId?: string | null;
   /** The review a rebase carried to this commit. */
   carriedFrom?: string | null;
   detail?: EntryDetail;
 };
+/**
+ * A recorded review. It names its task or its feature branch; a review from before version 24 of a
+ * commit no task held names neither. Its commit is the empty text only on a review from before
+ * version 24 that named none.
+ */
 export type Review = {
   id: string;
-  targetKind: "commit" | "branch";
-  target: string;
   verdict: string;
   findings: unknown[];
+  taskId: string | null;
   featureId: string | null;
-  commitSha: string | null;
+  commitSha: string;
   runId: string | null;
   carriedFrom: string | null;
   createdBy: Actor;
@@ -90,12 +95,11 @@ type ReviewMarkRow = {
 };
 type ReviewRow = {
   id: string;
-  target_kind: "commit" | "branch";
-  target: string;
   verdict: string;
   findings: string;
+  task_id: string | null;
   feature_id: string | null;
-  commit_sha: string | null;
+  commit_sha: string;
   run_id: string | null;
   carried_from?: string | null;
   created_by: string;
@@ -134,10 +138,9 @@ function toReviewMark(row: ReviewMarkRow): ReviewMark {
 function toReview(row: ReviewRow): Review {
   return {
     id: row.id,
-    targetKind: row.target_kind,
-    target: row.target,
     verdict: row.verdict,
     findings: JSON.parse(row.findings) as unknown[],
+    taskId: row.task_id,
     featureId: row.feature_id,
     commitSha: row.commit_sha,
     runId: row.run_id,
@@ -150,14 +153,22 @@ function toReview(row: ReviewRow): Review {
 export class ReviewRepository {
   constructor(private readonly log: EventLog) {}
 
+  /** Records a review; one that names neither or both of a task and a feature branch, or no commit, is refused. */
   appendReview(actor: Actor, review: NewReview): string {
+    const taskId = review.taskId ?? null;
+    const featureId = review.featureId ?? null;
+    if ((taskId === null) === (featureId === null)) {
+      throw new ValueError(`a review names exactly one of its task and its feature branch, got ${taskId === null ? "neither" : `task ${taskId} and feature branch ${featureId}`}`);
+    }
+    if (typeof review.commitSha !== "string" || review.commitSha.trim() === "") {
+      throw new ValueError(`a review names the commit it judged, got ${JSON.stringify(review.commitSha)}`);
+    }
     return this.log.create(actor, "review", {
-      target_kind: review.target.kind,
-      target: review.target.ref,
+      task_id: taskId,
+      feature_id: featureId,
+      commit_sha: review.commitSha,
       verdict: review.verdict,
       findings: review.findings ?? [],
-      feature_id: review.featureId ?? null,
-      commit_sha: review.commitSha ?? null,
       run_id: review.runId ?? null,
       ...(review.carriedFrom === undefined || review.carriedFrom === null ? {} : { carried_from: review.carriedFrom }),
       ...review.detail,
@@ -178,7 +189,7 @@ export class ReviewRepository {
 
   /** The reviews of one task's commits (truest mode), oldest first. */
   listTaskReviews(taskId: string): Review[] {
-    const rows = this.log.db.query("SELECT * FROM reviews WHERE target_kind = 'commit' AND target = ? ORDER BY id").all(taskId) as ReviewRow[];
+    const rows = this.log.db.query("SELECT * FROM reviews WHERE task_id = ? ORDER BY id").all(taskId) as ReviewRow[];
     return rows.map(toReview);
   }
 
