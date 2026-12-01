@@ -100,9 +100,9 @@ export function roleChange(store: Store, actor: Actor, input: unknown, _context?
 export const roleCreateSchema: InputSchema = {
   type: "object",
   properties: {
-    name: { type: "string", description: "Lowercase letters, digits and -, as designer; also its agent's name." },
-    purpose: { type: "string", description: "What it is for and when to start it, in one line." },
-    prompt: { type: "string", description: "Who it is, what it does, its boundaries and how it reports." },
+    name: { type: "string", description: "Lowercase letters, digits and -, as designer; its agent's name too." },
+    purpose: { type: "string", description: "Its use and when to start it, one line." },
+    prompt: { type: "string", description: "Who it is, what it does, its limits and how it reports." },
     actions: {
       type: "array",
       items: { type: "string" },

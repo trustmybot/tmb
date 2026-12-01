@@ -389,6 +389,7 @@ Schema enforces via `CHECK`.
 | `files.lane` | `test`, `product` |
 | `dirs.summary_source` | `readme`, `none` |
 | `files.summary_source` | `header` (a parsed file), `heading` (a file not parsed), `none` |
+| `files.language_type` | `programming`, `data`, `markup`, `prose`: Linguist's types, null for a file with no language |
 | `symbols.kind` | `file`, `type`, `function`, `method`, `field`, `global_variable`, `data_source`: the node labels ([CODE_GRAPH.md](../architecture/CODE_GRAPH.md#node-labels)) |
 | `edges.kind` | `calls`, `imports`, `instantiates`, `sources`, `runs`, `reads_data`, `writes_data`, `triggers_on`, `bundles`, `reads_config`, `covers` |
 | `misses.lookup` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope` |

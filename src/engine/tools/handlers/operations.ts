@@ -137,7 +137,7 @@ export const discussionAppendSchema: InputSchema = {
   type: "object",
   properties: {
     issue_id: { type: "string", description: "The issue's id.", pattern: RECORD_ID },
-    body: { type: "string", description: "The note or the decision, in full.", pattern: NOT_BLANK },
+    body: { type: "string", description: "The note or decision, in full.", pattern: NOT_BLANK },
     kind: { type: "string", description: "decision: what was settled.", enum: DISCUSSION_KINDS },
   },
   required: ["issue_id", "body", "kind"],

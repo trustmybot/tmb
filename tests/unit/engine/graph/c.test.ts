@@ -194,7 +194,7 @@ describe("a .h file's language", () => {
 });
 
 describe("nodes", () => {
-  test("each function definition, type with a body and global variable is a node; a prototype, an extern declaration, a field and an enumerator are none", async () => {
+  test("each function definition, type with a body, field and global variable is a node; a prototype, an extern declaration and an enumerator are none", async () => {
     const db = await built();
     try {
       const file = "pantry/shelf.c";
@@ -206,6 +206,10 @@ describe("nodes", () => {
         { kind: "type", qualified_name: "jar", start_line: 7, end_line: 10, parent: file },
         { kind: "type", qualified_name: "row", start_line: 12, end_line: 14, parent: file },
         { kind: "type", qualified_name: "lid", start_line: 16, end_line: 16, parent: file },
+        // Each member of a structure or union is a field of its type (C11 6.7.2.1), a function pointer included.
+        { kind: "field", qualified_name: "jar.size", start_line: 8, end_line: 8, parent: "jar" },
+        { kind: "field", qualified_name: "jar.open", start_line: 9, end_line: 9, parent: "jar" },
+        { kind: "field", qualified_name: "row.count", start_line: 13, end_line: 13, parent: "row" },
         // A variable declared at file scope is a global variable (6.9.2), one node per name.
         { kind: "global_variable", qualified_name: "capacity", start_line: 18, end_line: 18, parent: file },
         { kind: "global_variable", qualified_name: "filled", start_line: 19, end_line: 19, parent: file },
@@ -234,6 +238,7 @@ describe("nodes", () => {
       const header = symbols(db, "a").filter((r) => r.path === "pantry/shelf.h");
       expect(header.map(({ kind, qualified_name, start_line, end_line }) => ({ kind, qualified_name, start_line, end_line }))).toEqual([
         { kind: "type", qualified_name: "shelf_info", start_line: 3, end_line: 3 },
+        { kind: "field", qualified_name: "shelf_info.rows", start_line: 3, end_line: 3 },
         { kind: "function", qualified_name: "twice", start_line: 5, end_line: 5 },
       ]);
     } finally {

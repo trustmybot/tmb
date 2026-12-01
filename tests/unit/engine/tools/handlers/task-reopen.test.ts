@@ -83,6 +83,9 @@ describe("task_start with reopen: the move", () => {
     const own = refusal(() => reopen(started.id, { issue_id: started.brief.issueId, kind: "docs" }));
     expect(own.code).toBe("invalid_input");
     expect(own.message).toContain("issue_id, kind");
+    const doc = refusal(() => reopen(started.id, { doc: "01KA0000000000000000000000" }));
+    expect(doc.code).toBe("invalid_input");
+    expect(doc.message).toContain("own doc");
     expect(refusal(() => taskStart(store, PLANNER, spec({ note: "why" }), context())).message).toContain("pass it with reopen");
     expect(refusal(() => reopen("01KA0000000000000000000000")).code).toBe("not_found");
   });
