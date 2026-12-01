@@ -1,6 +1,6 @@
 // The feedback program's setting (trustmybot/tmb#122). It belongs to the person, not the
 // project: it is kept with the program's machine-wide state, one per channel's program, so it
-// is asked once per machine. On dev and rc it is on unless turned off, on stable off unless
+// is settled once per machine. On dev and rc it is on unless turned off, on stable off unless
 // turned on; TMB_NO_FEEDBACK=1 and DO_NOT_TRACK=1 turn it off whatever it says.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -83,7 +83,7 @@ export function setFeedback(stateDir: string, channel: Channel, setting: Feedbac
   return next;
 }
 
-/** Notes that the first run told or asked the person, so it is never said again. */
+/** Notes that the first run told the person (the dev and rc notice), so it is never said again; the stable question is settled by setFeedback. */
 export function markFirstRun(stateDir: string, channel: Channel, now: Date = new Date()): void {
   const state = readFeedbackState(stateDir);
   if (state.firstRun !== null) return;
