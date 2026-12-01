@@ -85,7 +85,7 @@ tmb is set up for Claude Code. Next:
 | `tmb role list` | Lists each role's actions in this project. A role the project changed is marked, a granted action with `+` and a revoked one with `-` ([Roles and their actions](#roles-and-their-actions)). | None |
 | `tmb role grant <role> <action>`, `tmb role revoke <role> <action>` | Lets a role take an action, or takes one away ([Roles and their actions](#roles-and-their-actions)). | Yes, a typed yes |
 
-At the first session the planner fills the settings init left empty ([Onboarding by itself](#onboarding-by-itself)) and asks you to choose a workflow ([The review mode is yours](#the-review-mode-is-yours)). To set a value yourself, ask the planner, or edit `.tmb/config.toml` ([CONFIG.md](../architecture/CONFIG.md)).
+At the first session the planner fills the settings init left empty ([Onboarding by itself](#onboarding-by-itself)) and applies the workflow it recommends, telling you which and why ([Changing the review mode is yours](#changing-the-review-mode-is-yours)). To set a value yourself, ask the planner, or edit `.tmb/config.toml` ([CONFIG.md](../architecture/CONFIG.md)).
 
 ### init
 
@@ -99,7 +99,7 @@ At the first session the planner fills the settings init left empty ([Onboarding
   |---|---|
   | `--add-push-gate` | Adds tmb's one line first in a pre-push hook another tool owns. Without it tmb leaves that hook alone, prints the line to add, and the push gate is off in that repo. |
   | `--role <planner\|reviewer>` | The role this host's main agent takes in the project. Without it, a host keeps its stored role, and a new one is the planner. |
-- **It ends by printing the settings and the next steps:** the command that starts Claude Code in this folder and what to send first. The last line says which settings are still empty and how they get filled, or, with every setting stored, how to change them: ask the planner, or edit `.tmb/config.toml`. With no review mode stored, it says that none is chosen, that the planner asks you at the first session, and that no task starts until it is. The commands are coloured as in [Help and mistyped commands](#help-and-mistyped-commands).
+- **It ends by printing the settings and the next steps:** the command that starts Claude Code in this folder and what to send first. The last line says which settings are still empty and how they get filled, or, with every setting stored, how to change them: ask the planner, or edit `.tmb/config.toml`. With no review mode stored, it says that none is set, that the planner applies one at the first session, and that no task starts until it is. The commands are coloured as in [Help and mistyped commands](#help-and-mistyped-commands).
 - **Run again, it replaces what an earlier tmb wrote** and takes out what this version no longer uses: tmb's role files for roles that no longer exist, and tmb's hooks under an event they no longer use. Your own entries stay.
 - **It keeps a tmb file you edited, and then exits 1.** It writes everything else, and `.tmb/init-conflicts.log` names each such file, one line each: its path, whether this version still ships it, and how to settle it. Delete the file and run `tmb init` again to take tmb's version back, or delete tmb's marker line to keep it as yours; tmb then never touches it. The last line names the log, which the planner reads and asks you about. The session start names the files too, while the log holds any. With no such file, init exits 0 and deletes the log ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
 
@@ -136,26 +136,26 @@ Each repo's policy is set by the planner, or in `.tmb/config.toml` under `repos`
 When a planner's session starts and the base branch, the review mode or the checks is empty, the session start lists them with what tmb found, and the planner fills them before other work, following its onboarding skill ([2_ONBOARD.md](../flows/2_ONBOARD.md)):
 
 - **It applies the base branch and the checks it recommends** and shows them. It tells you it changes a value when you ask, and that `.tmb/config.toml` holds them all. In an unattended run it names each value it applied.
-- **It never applies the review mode.** It shows you one workflow card with the host's question tool (AskUserQuestion in Claude Code) and stores your answer ([The workflow card](../flows/2_ONBOARD.md#the-workflow-card)).
+- **It applies the workflow it recommends** from `settings_workflow_scan`, as the review mode, and tells you which preset and why, citing what the scan found ([The planner recommends the workflow](../flows/2_ONBOARD.md#the-planner-recommends-the-workflow)). It asks nothing about it.
+- **It asks you issue sync and each role's model** on cards, with the host's question tool (AskUserQuestion in Claude Code).
 
 | Tool | Does |
 |---|---|
-| `settings_questions` | The onboarding questions as one document: the workflow card, issue sync and each role's model, with tmb's recommendation for each, and the values it recommends for the settings that get no card |
-| `settings_workflow_scan` | Reads the repo and recommends a workflow preset, with the facts: local branches, remotes and tags from git, and merged pull requests from GitHub when `gh` is signed in. It names each source it could not read. It only reads, and the same repo gives the same answer. `settings_questions` builds the workflow card from it |
+| `settings_questions` | The onboarding questions as one document: issue sync and each role's model, with tmb's recommendation for each, and the values it recommends for the settings that get no card |
+| `settings_workflow_scan` | Reads the repo and recommends a workflow preset, with the facts: local branches, remotes and tags from git, and merged pull requests from GitHub when `gh` is signed in. It names each source it could not read. It only reads, and the same repo gives the same answer. The planner applies the preset it picks with `settings_set` |
 | `settings_answer` | Stores your answers, all or none |
 | `settings_get`, `settings_set` | Read the settings and what tmb found; set one, the planner's alone |
 
 The checks tmb finds in a project, to suggest: the `lint`, `typecheck` and `test` scripts of `package.json`, run with bun, npm, pnpm or yarn as the lockfile shows; `pytest` for a Python project; `cargo test` for Rust; `go test ./...` for Go. The base branch it suggests is the one origin names as its default, else the current branch, else `main`. For each role's model it suggests the pair recommended for your host: in Claude Code, Opus at medium effort for both.
 
-### The review mode is yours
+### Changing the review mode is yours
 
-The review mode decides how many tokens a project uses, so tmb recommends one and never picks it. While none is set, tmb refuses to start a task and says how to choose. There are three ways:
+At the first session the planner sets the review mode to the workflow it recommends and tells you which and why. After that it changes only when you say so:
 
-- answer the planner's workflow card at the first session. It stores your answer;
 - ask the planner to change it, in your own words, which it quotes;
 - set `review_mode` in `.tmb/config.toml` yourself.
 
-In an unattended run nobody can answer, so the task start is refused, the refusal says how to choose, and the planner cannot set or change the mode. Set it before the run, in the config file. The record keeps which way the mode was chosen when the planner set it; a hand edit has no history.
+While none is set, tmb refuses to start a task. In an unattended run the planner applies its recommendation the same way, but never changes a mode already set. The record keeps which way the mode was chosen when the planner set it; a hand edit has no history.
 
 ### Settings
 
@@ -194,7 +194,7 @@ Once the project is set up:
 When no one can answer during a run, such as in CI, a scheduled job or an agent test, start it with `TMB_UNATTENDED=1` set, for example `TMB_UNATTENDED=1 claude -p "<prompt>"`. Only the value `1` turns this on. The rules are in [ENGINE.md](../architecture/ENGINE.md).
 
 - **The planner applies its defaults and names each one it used.** A recommended answer counts as the answer: the planner records it as a decision on the issue and goes on to start the feature branch and its first task. It stops only when no default is safe, and says why.
-- **The review mode is never a default.** With none set, the run's first task is refused ([The review mode is yours](#the-review-mode-is-yours)).
+- **The review mode is set only where none is.** With none set, the planner applies the workflow it recommends; one already set is never changed ([Changing the review mode is yours](#changing-the-review-mode-is-yours)).
 - **Nothing is stored in the project,** so your next session is a normal one. tmb allows and refuses actions exactly as in a normal session.
 
 ## Help and mistyped commands
@@ -441,8 +441,8 @@ Each role takes the actions in tmb's [permission table](../architecture/PERMISSI
 
 ## Steps only you may take
 
-Some commands are rows of yours in the [permission table](../architecture/PERMISSIONS.md): `tmb feature waive`, `tmb task waive`, `tmb role grant`, `tmb role revoke`, `tmb remove` and `tmb purge`. `tmb update` is not one. The planner may also waive and set the review mode through tmb's tools, when you ask it to; the record names who waived. The rule is in [ENGINE.md](../architecture/ENGINE.md#ways-into-the-engine).
+Some commands are rows of yours in the [permission table](../architecture/PERMISSIONS.md): `tmb feature waive`, `tmb task waive`, `tmb role grant`, `tmb role revoke`, `tmb remove` and `tmb purge`. `tmb update` is not one. The planner may also waive and change the review mode through tmb's tools, when you ask it to; the record names who waived. The rule is in [ENGINE.md](../architecture/ENGINE.md#ways-into-the-engine).
 
 - Each runs only on a terminal, and asks you to type yes first. Anything else changes nothing.
 - Without a terminal, as in an agent's shell, it is refused, does nothing and records nothing.
-- The review mode is yours too, but no command sets it: you answer the planner's card, ask the planner, or edit `.tmb/config.toml`. A run that is yours with no terminal, such as CI, writes it in that file before the run.
+- Changing the review mode is yours too, but no command sets it: you ask the planner, or edit `.tmb/config.toml`. The planner sets it by itself only where none is set.
