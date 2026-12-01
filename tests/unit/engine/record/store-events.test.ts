@@ -93,6 +93,9 @@ describe("events", () => {
     s.linkIssues(issueId, "blocked_by", other, PLANNER);
     s.linkIssues(issueId, "parent", mirrored, PLANNER);
     s.unlinkIssues(issueId, "parent", mirrored, HUMAN);
+    const docId = s.addDoc(PLANNER, { repoId, location: "docs/design.md", title: "Design", purpose: "How the store works" });
+    s.updateDoc(HUMAN, docId, { body: "kept in the record" });
+    s.appendTask(PLANNER, { issueId, title: "Build the design", docId });
 
     const before = peek(snapshot);
     for (const table of PROJECTION_TABLES) expect(before[table]!.length).toBeGreaterThan(0);

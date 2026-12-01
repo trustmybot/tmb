@@ -3,7 +3,7 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import { type Actor, ROLES } from "./actor.ts";
 import type { ProjectionTable } from "./schema.ts";
-import { DISCUSSION_KINDS, GUARD_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, USAGE_SOURCES, ValueError, assertOneOf } from "./values.ts";
+import { DISCUSSION_KINDS, DOC_STATES, GUARD_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, USAGE_SOURCES, ValueError, assertOneOf } from "./values.ts";
 
 export const RECORD_KINDS = [
   "issue",
@@ -28,6 +28,7 @@ export const RECORD_KINDS = [
   "pull_request",
   "session",
   "issue_link",
+  "doc",
 ] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
@@ -109,7 +110,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   },
   task: {
     table: "tasks",
-    columns: ["issue_id", "title", "spec", "state", "branch", "commit_sha", "worktree", "base_commit", "feature_id", "kind", "main_snapshot", "repo_id", "replaces", "session_id"],
+    // The doc it implements is named when it is made (trustmybot/tmb#302).
+    columns: ["issue_id", "title", "spec", "state", "branch", "commit_sha", "worktree", "base_commit", "feature_id", "kind", "main_snapshot", "repo_id", "replaces", "session_id", "doc_id"],
     updatable: ["state", "commit_sha", "review_mode", "push_result", "push_detail", "base_commit", "worktree", "drop_reason", "repo_id"],
     // Before version 18 a task named its repo by path; an update that set only that changes nothing now.
     // Before version 21 it kept its pull request's address, now a pull_requests row (trustmybot/tmb#405).
@@ -207,6 +209,17 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     hasUpdatedAt: true,
     searchable: false,
   },
+  // One design document of a repo (trustmybot/tmb#302): retiring it sets its state and keeps its row.
+  doc: {
+    table: "docs",
+    columns: ["repo_id", "location", "body", "title", "purpose"],
+    updatable: ["location", "body", "title", "purpose", "state"],
+    initial: { state: "current" },
+    hasUpdatedAt: true,
+    // Its title, purpose and body are searched.
+    searchable: true,
+    lists: { state: DOC_STATES },
+  },
   role: {
     table: "roles",
     columns: ["name", "purpose", "prompt"],
@@ -290,8 +303,19 @@ function applyUpdated(db: Database, shape: RecordShape, event: StoredEvent): voi
   if (result.changes !== 1) throw new Error(`no ${event.recordKind} ${event.recordId}`);
 }
 
-/** Keeps the full-text index in step with the issue, discussion or task the event changed. */
+/** Keeps the full-text index in step with the issue, discussion, task or doc the event changed. */
 function syncSearch(db: Database, event: StoredEvent): void {
+  if (event.recordKind === "doc") {
+    // A doc names no issue; its purpose and body are searched as one text.
+    const doc = db.query("SELECT title, purpose, body FROM docs WHERE id = ?").get(event.recordId) as { title: string; purpose: string; body: string | null };
+    const body = doc.body === null ? doc.purpose : `${doc.purpose}\n\n${doc.body}`;
+    if (event.type === "created") {
+      db.query("INSERT INTO search (record_kind, record_id, issue_id, title, body) VALUES ('doc', ?, NULL, ?, ?)").run(event.recordId, doc.title, body);
+    } else {
+      db.query("UPDATE search SET title = ?, body = ? WHERE record_kind = 'doc' AND record_id = ?").run(doc.title, body, event.recordId);
+    }
+    return;
+  }
   if (event.recordKind === "task") {
     // A task's title and spec are set when it is made and never change.
     if (event.type !== "created") return;

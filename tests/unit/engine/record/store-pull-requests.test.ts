@@ -84,7 +84,7 @@ describe("a pull request is a pull_requests row linked to its feature branch or 
     const s = (store = result.store);
 
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 26 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 27 });
       expect(columnsOf(db, "features")).not.toContain("pr_url");
       expect(columnsOf(db, "tasks")).not.toContain("pr_url");
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);

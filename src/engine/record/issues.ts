@@ -1,7 +1,7 @@
 // Issues, their discussions, and the word search over them and their tasks.
 import type { Actor } from "./actor.ts";
 import { type EventLog, actorOf } from "./event-log.ts";
-import { ISSUE_LINK_KINDS, ISSUE_PRIORITIES, type IssueLinkKind, ValueError, assertOneOf } from "./values.ts";
+import { type DocState, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, type IssueLinkKind, ValueError, assertOneOf } from "./values.ts";
 
 export const SNIPPET_MAX = 200;
 export const SEARCH_LIMIT_MAX = 50;
@@ -69,7 +69,7 @@ export type Discussion = {
 };
 
 /** A hit names its issue: the issue itself, a discussion on it, or a task of it, by title or spec (trustmybot/tmb#406). */
-export type SearchHit = {
+export type IssueSearchHit = {
   kind: "issue" | "discussion" | "task";
   id: string;
   issueId: string;
@@ -77,6 +77,16 @@ export type SearchHit = {
   state: IssueState;
   snippet: string;
 };
+/** A design document found by its title, purpose or body (trustmybot/tmb#302): it names no issue, and its title and state are its own. */
+export type DocSearchHit = {
+  kind: "doc";
+  id: string;
+  issueId: null;
+  title: string;
+  state: DocState;
+  snippet: string;
+};
+export type SearchHit = IssueSearchHit | DocSearchHit;
 
 /** `id` is for a record copied from elsewhere, such as a migration, that keeps an id made for it beforehand. */
 /** The facts the record sets on an issue as well as the remote (trustmybot/tmb#402); null clears one. */
@@ -353,7 +363,7 @@ export class IssueRepository {
     return row ? toDiscussion(row) : null;
   }
 
-  /** Ranked snippets from issue titles and bodies, discussion bodies, and task titles and specs. */
+  /** Ranked snippets from issue titles and bodies, discussion bodies, task titles and specs, and doc titles, purposes and bodies. */
   search(query: string, limit = SEARCH_LIMIT_DEFAULT): SearchHit[] {
     if (!Number.isInteger(limit) || limit < 1 || limit > SEARCH_LIMIT_MAX) {
       throw new RangeError(`search limit must be an integer from 1 to ${SEARCH_LIMIT_MAX}, got ${limit}`);
@@ -363,8 +373,10 @@ export class IssueRepository {
     const rows = this.log.db
       .query(
         `SELECT search.record_kind AS kind, search.record_id AS id, search.issue_id AS issueId,
-                issues.title AS title, issues.state AS state, snippet(search, -1, '', '', '…', 32) AS snippet
-           FROM search JOIN issues ON issues.id = search.issue_id
+                coalesce(issues.title, docs.title) AS title, coalesce(issues.state, docs.state) AS state,
+                snippet(search, -1, '', '', '…', 32) AS snippet
+           FROM search LEFT JOIN issues ON issues.id = search.issue_id
+                LEFT JOIN docs ON search.record_kind = 'doc' AND docs.id = search.record_id
           WHERE search MATCH ? ORDER BY rank LIMIT ?`,
       )
       .all(match, limit) as SearchHit[];

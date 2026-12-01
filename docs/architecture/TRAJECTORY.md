@@ -194,7 +194,7 @@ flowchart TD
 | Review | A reviewer's verdict on a commit or a feature branch, its findings, and the run that wrote it |
 | Guard decision | Each allow and deny the gate gave at a checkpoint, and why |
 | Waiver, review mark, setting change | Each Human waiver, each mark sent to the remote and each change to a setting is its own record, as are a feedback report and an import |
-| Doc | **Planned** (trustmybot/tmb#302). One design document: where it lives, in a repo or outside it such as a wiki, what it is for, and its repo |
+| Doc | One design document: where it lives, in a repo or outside it such as a wiki, what it is for, and its repo |
 | Session | One host session, with its role, its start, its end and its own cost |
 | Pull request | One pull request, its state on the remote, and the feature branch or task that opened it. **Planned** (trustmybot/tmb#70): the issues it closes, its review decision and its checks |
 | Milestone | One milestone, open or closed, matched to the remote's |
@@ -425,14 +425,14 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 26` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 27` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. Planned (trustmybot/tmb#440): a generator with a freshness test that fails when it drifts.
 
 The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of truth for workflow state. Its tables fall into four groups:
 
 - **Events** — `events`, the one append-only table. Every write to the record is one event; nothing else is the source of truth.
-- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `discussions`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `guard_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`. Planned: `extensions`, `docs`.
+- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `discussions`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `guard_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`. Planned: `extensions`.
 - **Search** — `search`, one full-text index.
 - **Not folded from events** — `meta`, the record's own facts, and `sync_state`, where each poll of the remote stopped.
 
@@ -477,7 +477,7 @@ erDiagram
     repos ||..o{ milestones : "holds"
     repos |o--o{ issues : "holds"
     repos ||..o{ pull_requests : "holds"
-    repos ||..o{ docs : "describes"
+    repos ||--o{ docs : "describes"
     repos |o--o{ features : "cut in"
     repos |o--o{ tasks : "cut in"
     repos |o..o{ setting_changes : "set for"
@@ -499,7 +499,7 @@ erDiagram
     sessions |o--o{ guard_decisions : "asked in"
     runs |o..o{ runs : "resumed from"
     runs |o--o{ guard_decisions : "about"
-    docs |o..o{ tasks : "implemented by"
+    docs |o--o{ tasks : "implemented by"
     tasks |o--o{ waivers : "waived"
     features |o--o{ waivers : "waived"
     features |o--o{ review_marks : "marked"
@@ -713,7 +713,7 @@ One row per pull request, made when tmb opens the pull request, linked to the fe
 | `feature_id` | TEXT | nullable | FK → `features.id` |  |
 | `replaces` | TEXT | nullable | FK → `tasks.id`. The dropped task it replaces |  |
 | `session_id` | TEXT | nullable | FK → `sessions.id`. The session that started it. NULL on a task from before version 23 or started where the host gave no session id |  |
-| `doc_id` | TEXT | nullable | FK → `docs.id`. The design it implements | trustmybot/tmb#302 |
+| `doc_id` | TEXT | nullable | FK → `docs.id`. The design it implements: a `current` doc when the task is made. NULL on a task from before version 27 or that names none |  |
 | `title` | TEXT | NOT NULL | CHECK `length(trim(title)) > 0` |  |
 | `spec` | TEXT | NOT NULL | Default `''` |  |
 | `state` | TEXT | NOT NULL |  |  |
@@ -911,7 +911,7 @@ Each of the seven tables also has `id` (PK), `created_by` and `created_at`. Each
 
 #### `docs`
 
-Planned (trustmybot/tmb#302). One row per design document, so the planner finds the design whether it lives in the repo, outside it such as on a wiki, or in the record itself. Record kind `doc`.
+One row per design document, so the planner finds the design whether it lives in the repo, outside it such as on a wiki, or in the record itself (trustmybot/tmb#302). The upgrade to version 27 made the table empty. Record kind `doc`.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -1008,7 +1008,7 @@ One FTS5 virtual table.
 |---|---|---|---|
 | `search` | `title`, `body` | `record_kind`, `record_id`, `issue_id` | `porter unicode61 remove_diacritics 2` |
 
-It covers issues, discussions, and a task's title and spec, with the task's issue in `issue_id`; the upgrade to version 24 indexed every task it found. Planned: a doc's title, purpose and body (trustmybot/tmb#302). A mirrored comment is searched like any discussion. There are no embedding tables: search is ranked word search plus the code graph.
+It covers issues, discussions, and a task's title and spec, with the task's issue in `issue_id`; the upgrade to version 24 indexed every task it found. A doc's title is its `title` and its purpose and body its `body`, with `issue_id` NULL (trustmybot/tmb#302). A mirrored comment is searched like any discussion. There are no embedding tables: search is ranked word search plus the code graph.
 
 ### Indexes
 
@@ -1027,6 +1027,7 @@ It covers issues, discussions, and a task's title and spec, with the task's issu
 | `idx_runs_open` | `runs` | `role, ended_at, id` | no |
 | `idx_runs_task` | `runs` | `task_id, id` | no |
 | `idx_tasks_session`, `idx_runs_session` | `tasks`, `runs` | `session_id, id` | no |
+| `idx_tasks_doc` | `tasks` | `doc_id, id` | no |
 | `idx_check_runs_task` | `check_runs` | `task_id, id` | no |
 | `idx_reviews_feature`, `idx_reviews_task` | `reviews` | the column, then `id` | no |
 | `idx_guard_decisions_session`, `idx_guard_decisions_run` | `guard_decisions` | the column, then `id` | no |

@@ -1,5 +1,5 @@
 export { type Actor, ActorError, sessionOfActor, assertActor, HUMAN_ROLE, isRoleName, isShippedRole, MAIN_AGENT, ROLES, type Role, type RoleName, SHIPPED_ROLES, type ShippedRole, TMB_SOURCES, type TmbSource, UNNAMED_AGENT } from "./actor.ts";
-export { CLOSED, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, type IssueLinkKind, type IssuePriority, MERGED, OPEN, STOP_CAUSES, type StopCause, USAGE_SOURCES, type UsageSource, ValueError } from "./values.ts";
+export { CLOSED, DOC_STATES, type DocState, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, type IssueLinkKind, type IssuePriority, MERGED, OPEN, STOP_CAUSES, type StopCause, USAGE_SOURCES, type UsageSource, ValueError } from "./values.ts";
 export { type OpenResult, StoreOpenError, type StoreOpenFailure, currentWriter, openStore, peekOpenTask } from "./open.ts";
 export { type RecordKind, type StoredEvent } from "./projections.ts";
 export { SCHEMA_VERSION } from "./schema.ts";
@@ -27,6 +27,8 @@ export {
   type SyncRow,
   emptySyncRow,
   type CheckRunEnd,
+  type Doc,
+  type DocChanges,
   type Discussion,
   type DiscussionKind,
   type Feature,
@@ -45,6 +47,7 @@ export {
   ISSUE_PAGE_DEFAULT,
   ISSUE_PAGE_MAX,
   type NewCheckRun,
+  type NewDoc,
   type NewDiscussion,
   type NewGuardDecision,
   type NewIssue,

@@ -68,7 +68,7 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 26 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 27 });
       expect(columnsOf(db, "sessions").map((column) => column.name)).toEqual([
         "id", "host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "tmb_version", "created_by", "created_at", "updated_at",
       ]);
@@ -76,7 +76,7 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
       for (const [table, column] of [["events", "actor_session"], ["tasks", "session_id"], ["runs", "session_id"], ["freezes", "session_id"]] as const) {
         expect(columnsOf(db, table).find((each) => each.name === column)?.notnull).toBe(0);
       }
-      expect(db.query("SELECT * FROM tasks").all()).toEqual(oldTasks.map((row) => ({ ...row, session_id: null })));
+      expect(db.query("SELECT * FROM tasks").all()).toEqual(oldTasks.map((row) => ({ ...row, session_id: null, doc_id: null })));
       expect(db.query("SELECT * FROM runs").all()).toEqual(oldRuns.map((row) => ({ ...row, session_id: null, tmb_version: null, ...RUN_MEASURES_V25 })));
       // The freeze that named no session row is cleared; the other is kept as it was.
       expect(db.query("SELECT * FROM freezes ORDER BY id").all()).toEqual(oldFreezes.map((row) => ({ ...row, session_id: null })));

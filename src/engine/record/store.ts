@@ -22,6 +22,7 @@ import {
   type SettingChange,
   SettingChangeRepository,
 } from "./audit.ts";
+import { type Doc, type DocChanges, DocRepository, type NewDoc } from "./docs.ts";
 import { type EntryDetail, EventLog } from "./event-log.ts";
 import { type Feature, type FeatureChanges, FeatureRepository, type NewFeature } from "./features.ts";
 import {
@@ -48,6 +49,7 @@ import { type NewTask, type Task, type TaskChanges, TaskRepository } from "./tas
 
 export type { EntryDetail } from "./event-log.ts";
 export * from "./audit.ts";
+export * from "./docs.ts";
 export * from "./features.ts";
 export * from "./issues.ts";
 export * from "./mirror.ts";
@@ -79,6 +81,8 @@ export class Store {
   readonly mirror: MirrorRepository;
   /** Host sessions, opened and ended by the host's session hooks (trustmybot/tmb#63). */
   readonly sessions: SessionRepository;
+  /** A repo's design documents (trustmybot/tmb#302). */
+  readonly docs: DocRepository;
 
   /** Use openStore; it checks the file and its schema version first. */
   constructor(private readonly db: Database) {
@@ -94,6 +98,7 @@ export class Store {
     this.audit = new AuditRepository(this.log);
     this.mirror = new MirrorRepository(this.log);
     this.sessions = new SessionRepository(this.log);
+    this.docs = new DocRepository(this.log);
   }
 
   close(): void {
@@ -155,6 +160,14 @@ export class Store {
 
   /** The repo row for a repo by its workspace name, or null for the project folder; made when it has none (trustmybot/tmb#466). */
   registerRepo(actor: Actor, name: string | null): string { return repoIdOfName(this.log, actor, name); }
+
+  // --- design documents -------------------------------------------------------------------
+
+  addDoc(actor: Actor, doc: NewDoc): string { return this.docs.addDoc(actor, doc); }
+  updateDoc(actor: Actor, id: string, changes: DocChanges): void { this.docs.updateDoc(actor, id, changes); }
+  retireDoc(actor: Actor, id: string): void { this.docs.retireDoc(actor, id); }
+  getDoc(id: string): Doc | null { return this.docs.getDoc(id); }
+  listDocs(repoId: string, options: { retired?: boolean } = {}): Doc[] { return this.docs.listDocs(repoId, options); }
 
   // --- host sessions --------------------------------------------------------------------
 

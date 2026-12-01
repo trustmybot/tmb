@@ -1,10 +1,11 @@
 // The trajectory schema: one append-only events table, the projections of current state
-// derived from it, and a full-text index over issues, discussions and tasks. Version 1 is the
+// derived from it, and a full-text index over issues, discussions, tasks and docs. Version 1 is the
 // baseline; each later version is one step on top of the one before, so a new database
 // and an upgraded one end up with the same tables.
 
 import type { Database } from "bun:sqlite";
 import { upgradeAudit } from "./upgrade-audit.ts";
+import { upgradeDocs } from "./upgrade-docs.ts";
 import { upgradeGuardDecisions } from "./upgrade-guard-decisions.ts";
 import { upgradeIssueLinks } from "./upgrade-issue-links.ts";
 import { upgradePullRequests } from "./upgrade-pull-requests.ts";
@@ -39,6 +40,7 @@ export const PROJECTION_TABLES = [
   "runs",
   "guard_decisions",
   "tasks",
+  "docs",
   "sessions",
   "features",
   "issues",
@@ -68,12 +70,14 @@ export type ProjectionTable = (typeof PROJECTION_TABLES)[number];
 // tokens came from and its tool calls, all NULL on older runs (trustmybot/tmb#256); upgrade-run-measures.ts.
 // Version 26: an issue has a priority and names its repo, both NULL on older issues, and an `issue_links`
 // table links one issue to another (trustmybot/tmb#402); upgrade-issue-links.ts.
+// Version 27: a `docs` table, one row per design document of a repo, and a task names the doc it
+// implements in `doc_id`, NULL on older tasks (trustmybot/tmb#302); upgrade-docs.ts.
 
 /** One step: SQL, or code for a step SQL alone cannot take. A step's code is frozen with it and never reads today's projections. */
 export type SchemaStep = string | ((db: Database) => void);
 
 /** The step to each version, in order: the step at index i takes a database from version i to version i + 1. */
-export const SCHEMA_STEPS: readonly SchemaStep[] = [SCHEMA_SQL, VERSION_2_SQL, VERSION_3_SQL, VERSION_4_SQL, VERSION_5_SQL, VERSION_6_SQL, VERSION_7_SQL, VERSION_8_SQL, VERSION_9_SQL, VERSION_10_SQL, VERSION_11_SQL, VERSION_12_SQL, (db) => upgradeAudit(db, VERSION_13_SQL), VERSION_14_SQL, VERSION_15_SQL, VERSION_16_SQL, VERSION_17_SQL, upgradeRepoId, upgradeSettingImportRepo, upgradeRemotes, upgradePullRequests, upgradeGuardDecisions, upgradeSessions, upgradeReviewLinks, upgradeRunMeasures, upgradeIssueLinks];
+export const SCHEMA_STEPS: readonly SchemaStep[] = [SCHEMA_SQL, VERSION_2_SQL, VERSION_3_SQL, VERSION_4_SQL, VERSION_5_SQL, VERSION_6_SQL, VERSION_7_SQL, VERSION_8_SQL, VERSION_9_SQL, VERSION_10_SQL, VERSION_11_SQL, VERSION_12_SQL, (db) => upgradeAudit(db, VERSION_13_SQL), VERSION_14_SQL, VERSION_15_SQL, VERSION_16_SQL, VERSION_17_SQL, upgradeRepoId, upgradeSettingImportRepo, upgradeRemotes, upgradePullRequests, upgradeGuardDecisions, upgradeSessions, upgradeReviewLinks, upgradeRunMeasures, upgradeIssueLinks, upgradeDocs];
 
 /** Runs one schema step on `db`. */
 export function runStep(db: Database, step: SchemaStep): void {
