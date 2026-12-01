@@ -3,7 +3,7 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import { type Actor, ROLES } from "./actor.ts";
 import type { ProjectionTable } from "./schema.ts";
-import { DISCUSSION_KINDS, DOC_STATES, GUARD_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, USAGE_SOURCES, ValueError, assertOneOf } from "./values.ts";
+import { DISCUSSION_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GUARD_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, USAGE_SOURCES, ValueError, assertOneOf } from "./values.ts";
 
 export const RECORD_KINDS = [
   "issue",
@@ -29,6 +29,7 @@ export const RECORD_KINDS = [
   "session",
   "issue_link",
   "doc",
+  "extension",
 ] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
@@ -123,8 +124,9 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   },
   run: {
     table: "runs",
-    // The configured agent that ran it, and its model when the host names it at the start (trustmybot/tmb#411).
-    columns: ["task_id", "role", "started_at", "ended_at", "outcome", "cost", "feature_id", "session_id", "tmb_version", "resumed_from", "host", "effort", "model", "runner"],
+    // The configured agent that ran it, and its model when the host names it at the start (trustmybot/tmb#411);
+    // the installed agent extension that agent is, when it is one (trustmybot/tmb#468).
+    columns: ["task_id", "role", "started_at", "ended_at", "outcome", "cost", "feature_id", "session_id", "tmb_version", "resumed_from", "host", "effort", "model", "runner", "extension_id"],
     // A stop's cause and its usage are set when the run ends, or when a late stop brings its usage (trustmybot/tmb#256);
     // a model the start did not name is read from the stop's transcript (trustmybot/tmb#411).
     updatable: ["ended_at", "outcome", "cost", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools", "model"],
@@ -222,6 +224,15 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     // Its title, purpose and body are searched.
     searchable: true,
     lists: { state: DOC_STATES },
+  },
+  // One thing a project adds to its team (trustmybot/tmb#468): an uninstall sets its state to removed and keeps its row.
+  extension: {
+    table: "extensions",
+    columns: ["kind", "name", "source", "state", "attachments"],
+    updatable: ["state", "attachments"],
+    hasUpdatedAt: true,
+    searchable: false,
+    lists: { kind: EXTENSION_KINDS, state: EXTENSION_STATES },
   },
   role: {
     table: "roles",
