@@ -86,11 +86,17 @@ function actorOf(event: TmbEvent, session: string | null): Actor {
 
 /**
  * The `sessions` row of the session the event came from: the row the host's session start opened,
- * or one opened now with the host's role when no start was seen. Null when the host gave no id.
+ * or one opened now with the host's role when no start was seen. Null when the host gave no id, or
+ * when finding or opening the row fails: the gate's answer must not hang on the sessions write, so
+ * the event is then decided and recorded as one with no session.
  */
 export function eventSession(store: Store, host: string, hostSessionId: string | undefined): string | null {
   if (hostSessionId === undefined || hostSessionId.trim() === "") return null;
-  return store.sessionOf(host, hostSessionId)?.id ?? store.openSession({ host, hostSessionId, role: hostRole(store, host) });
+  try {
+    return store.sessionOf(host, hostSessionId)?.id ?? store.openSession({ host, hostSessionId, role: hostRole(store, host) });
+  } catch {
+    return null;
+  }
 }
 
 function recordedEvent(event: TmbEvent): string {

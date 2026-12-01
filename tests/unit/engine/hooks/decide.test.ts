@@ -4,7 +4,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { decide, PROJECT_DIR_NAME, projectDbPath, projectRootOf } from "../../../../src/engine/index.ts";
+import { decide, openProjectStore, PROJECT_DIR_NAME, projectDbPath, projectRootOf } from "../../../../src/engine/index.ts";
 import { project, useDecideProject, event, createRecord, guardDecisions } from "./decide-fixtures.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
 
@@ -67,6 +67,41 @@ describe("decide", () => {
     const [recorded] = guardDecisions();
     expect(recorded!.createdBy).toEqual({ kind: "agent", role: "planner", host: "host-a" });
     expect(JSON.parse(recorded!.event)).toMatchObject({ type: "before-agent-start", role: "Explore", action: "general-purpose" });
+  });
+
+  test("names the sessions row of the host's session id in the actor", () => {
+    createRecord();
+    expect(decide(event({ hostSessionId: "s-1" }))).toEqual({ decision: "allow" });
+    const opened = openProjectStore(project, { create: false });
+    if (!opened.ok) throw opened.error;
+    const session = opened.store.sessionOf("host-a", "s-1")?.id;
+    opened.store.close();
+    expect(session).toEqual(expect.any(String));
+    expect(guardDecisions()[0]!.createdBy).toEqual({ kind: "agent", role: "planner", host: "host-a", session });
+  });
+
+  test("decides an event whose session row cannot be opened as one with no session id, not a deny", () => {
+    createRecord();
+    const stop = { type: "after-agent-stop", role: "worker", task: "T1", action: "worker" } as const;
+    const withoutSession = decide(event(stop));
+    const failingSessions = (dir: string, options: { create: boolean }) => {
+      const opened = openProjectStore(dir, options);
+      if (opened.ok) {
+        opened.store.sessionOf = () => null;
+        opened.store.openSession = () => {
+          throw new Error("disk I/O error");
+        };
+      }
+      return opened;
+    };
+    const answer = decide(event({ ...stop, hostSessionId: "s-1" }), failingSessions);
+    expect(answer).toEqual(withoutSession);
+    expect(answer.decision).toBe("allow");
+
+    const recorded = guardDecisions();
+    expect(recorded).toHaveLength(2);
+    expect(recorded[1]).toMatchObject({ decision: withoutSession.decision, reason: withoutSession.reason });
+    expect(recorded[1]!.createdBy).toEqual({ kind: "agent", role: "worker", host: "host-a" });
   });
 
   test("denies when the decision cannot be recorded", () => {
