@@ -185,10 +185,10 @@ Installing loads a cheatcode; attachment decides which role can use it. A skill,
 
 ### The record is checked against the disk
 
-At each session start and each index, the reconcile checks the `extensions` rows against what is on disk and records drift.
+At each session start and in `tmb doctor`, the `extensions` rows are checked against what is on disk. A session start marks broken an installed project skill whose `SKILL.md` is gone, once. `tmb doctor`, and so the session start's doctor line, names every broken row with its detail and each file the record does not hold, with what settles it. Unlike the rest of this section, this check ships for project skills and agent files; it reads host plugins and tool servers once cheatcodes ship (trustmybot/tmb#112).
 
-- **Example 1.** An install left an entry recorded as broken. The next reconcile reports it.
-- **Example 2.** The project already has a capability tmb does not track yet: a local skill, an enabled host plugin or a configured tool server. `tmb doctor` names it, and no work is routed to it until the Human installs it ([the rule](#nothing-is-written-without-the-humans-approval)).
+- **Example 1.** An install left an entry recorded as broken. The next session start's doctor line and `tmb doctor` report it.
+- **Example 2.** The project already has a capability tmb does not track yet: a local skill with no tmb mark, or an agent file tmb did not write and no created role names. `tmb doctor` names it, and no work is routed to it until the Human installs it ([the rule](#nothing-is-written-without-the-humans-approval)). Planned (trustmybot/tmb#112): an enabled host plugin or a configured tool server.
 
 ### Teardown
 

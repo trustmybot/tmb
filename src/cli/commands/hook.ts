@@ -3,7 +3,7 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { adapterById, conflictLogLine, DEFAULT_HOST_ID, type HostAdapter } from "../../adapters/index.ts";
-import { openProjectStore, pushGateOffLine } from "../../engine/index.ts";
+import { hostRole, markMissingProjectSkills, openProjectStore, pushGateOffLine, runningName } from "../../engine/index.ts";
 import { type BriefSync, syncBriefly, type SyncOutcome } from "../../syncer/index.ts";
 import { unusedBuildsLine, type Updater } from "../updates/index.ts";
 import { HIDDEN, ParsedCommand, type Runtime } from "../program/index.ts";
@@ -102,7 +102,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
   private sessionStartLines(projectDir: string, adapter: HostAdapter, stdinText: string, sync: BriefSync | null): string | null {
     // A repo whose pre-push hook is another tool's has no push gate: said at every start until it has (trustmybot/tmb#184).
     // A file of tmb's the Human edited is named at every start while the conflict log, written after the refresh, holds it (trustmybot/tmb#461).
-    const lines = [this.runtime.hostFileRefresh(projectDir), conflictLogLine(projectDir), pushGateOffLine(projectDir), unreadRemoteLine(projectDir, sync)];
+    const lines = [this.runtime.hostFileRefresh(projectDir), missingSkillsLine(projectDir, adapter), conflictLogLine(projectDir), pushGateOffLine(projectDir), unreadRemoteLine(projectDir, sync)];
     try {
       const updater = this.runtime.updater();
       if (updater.tracksSessions) {
@@ -139,6 +139,29 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     } catch {
       return null;
     }
+  }
+}
+
+/**
+ * At a session start, marks broken each installed project skill whose skill file is gone
+ * (trustmybot/tmb#437), as the session's own role on the host, and returns the line saying so; null
+ * when none was marked, the host reads no project skills, or there is no record. Never throws.
+ */
+export function missingSkillsLine(projectDir: string, adapter: HostAdapter): string | null {
+  if (adapter.projectSkills === undefined) return null;
+  try {
+    const opened = openProjectStore(projectDir, { create: false });
+    if (!opened.ok) return null;
+    try {
+      const actor = { kind: "agent", role: hostRole(opened.store, adapter.id), host: adapter.id } as const;
+      const marked = markMissingProjectSkills(opened.store, projectDir, adapter.projectSkills, actor);
+      if (marked.length === 0) return null;
+      return `Marked the project skill${marked.length === 1 ? "" : "s"} ${marked.join(", ")} broken: ${marked.length === 1 ? "its skill file is" : "their skill files are"} missing; \`${runningName()} doctor\` says what settles it.`;
+    } finally {
+      opened.store.close();
+    }
+  } catch {
+    return null;
   }
 }
 

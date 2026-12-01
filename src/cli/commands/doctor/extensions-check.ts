@@ -1,0 +1,36 @@
+// The record's extensions checked against the disk (trustmybot/tmb#437): broken rows, installed
+// project skills whose skill file is gone, and skill folders or agent files the record does not
+// hold, which no work is routed to. It reads only and is a warning at most.
+import path from "node:path";
+import { extensionDrift, type ExtensionDiskHost, noDrift, type Settings, type Store } from "../../../engine/index.ts";
+import type { DoctorEnv, Finding } from "./types.ts";
+import { finding, plural } from "./use.ts";
+
+const CHECK = "extensions";
+
+/** The project's host's skill and agent folders, when its adapter knows both; null otherwise. */
+function diskHostOf(env: DoctorEnv, settings: Settings): ExtensionDiskHost | null {
+  const adapter = env.adapters.find((candidate) => candidate.id === settings.host);
+  if (adapter?.projectSkills === undefined || adapter.teamFiles === undefined) return null;
+  return { skills: adapter.projectSkills, files: adapter.teamFiles };
+}
+
+/** Names each place the record and the disk disagree, with what settles it; ok when they agree. */
+export function extensionsCheck(env: DoctorEnv, projectDir: string, store: Store, settings: Settings): Finding {
+  const drift = extensionDrift(store, projectDir, diskHostOf(env, settings));
+  if (noDrift(drift)) return finding(CHECK, { status: "ok", summary: "the record's extensions and the files on disk agree" });
+  const tmb = env.program.name;
+  const shown = (file: string) => path.relative(projectDir, file);
+  const details = [
+    ...drift.missingSkills.map(({ name, file }) => `project skill ${name} is installed but ${shown(file)} is missing: restore the folder, or run \`${tmb} skill remove ${name}\``),
+    ...drift.broken.map(({ kind, name, detail }) => `${kind.replace("_", " ")} ${name} is recorded as broken${detail === null ? "" : `: ${detail}`}${kind === "skill" ? `; restore it and run \`${tmb} skill install ${name} --role <role>\`, or run \`${tmb} skill remove ${name}\`` : ""}`),
+    ...drift.untrackedSkills.map(({ name, file }) => `${shown(file)} is a project skill the record does not hold, so no work is routed to it: run \`${tmb} skill install ${name} --role <role>\`, or delete the folder`),
+    ...drift.untrackedAgents.map(({ name, file }) => `${shown(file)} is an agent file tmb did not write and no created role names, so no work is routed to it: have the planner create the ${name} role with team_role_create, or delete the file`),
+  ];
+  return finding(CHECK, {
+    status: "warn",
+    summary: `${plural(details.length, "place")} where the record's extensions and the files on disk disagree`,
+    details,
+    fix: { say: "each line says what settles it; tmb changes none of these files itself" },
+  });
+}
