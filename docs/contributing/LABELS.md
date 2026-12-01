@@ -11,9 +11,12 @@ Every issue carries exactly **one area label**, a value in **the Priority field*
 ```mermaid
 flowchart LR
     F["issue form"] --> L["issue type + status/needs-triage"]
-    T["tmb feedback, through GitHub's CLI, sends the type Bug (#622)"] --> W["feedback-labels workflow"]
-    W --> L
+    T["tmb feedback, through GitHub's CLI"] --> B["issue type Bug (#622)"]
+    T --> W["feedback-labels workflow"]
+    W --> S["status/needs-triage"]
     L --> M["maintainer sets the Priority field and area/"]
+    B --> M
+    S --> M
     M --> D["removes status/needs-triage, sets the milestone"]
 ```
 
