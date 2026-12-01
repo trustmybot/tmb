@@ -122,6 +122,19 @@ describe("code_graph_symbol names the issues that changed the symbol's file", ()
     expect((await issuesOfCharge()).map((issue) => issue.id)).toEqual([kept]);
   });
 
+  test("a task whose commit's file names pass 1 MB of git output still names its issue", async () => {
+    // About 3000 paths of over 400 bytes each: more file names than spawnSync's default buffer holds.
+    const longDir = path.join("a".repeat(200), "b".repeat(200));
+    const files: Record<string, string> = { [CHARGE]: "export function chargeCard(cents: number): number {\n  return cents;\n}\n" };
+    for (let n = 0; n < 3000; n++) files[path.join(longDir, `file-${n}.txt`)] = "";
+    const wide = newIssue("Rename every fixture");
+    // git log names each changed file on its own line.
+    expect(Object.keys(files).reduce((bytes, file) => bytes + file.length + 1, 0)).toBeGreaterThan(1024 * 1024);
+    const head = commit(files);
+    taskOn(wide, head);
+    expect((await issuesOfCharge()).map((issue) => issue.id)).toEqual([wide]);
+  });
+
   test("only closed tasks count", async () => {
     const open = newIssue("Still open");
     taskOn(open, changeFile(CHARGE), "open");

@@ -12,6 +12,11 @@ export const FILE_ISSUES_TASKS_MAX = 200;
 
 export type FileIssue = { id: string; title: string; state: string };
 
+// The names of the files FILE_ISSUES_TASKS_MAX commits changed can pass spawnSync's default of about
+// 1 MB, and a call over its buffer fails with ENOBUFS and names no issue at all; 64 MB leaves room for
+// commits that touched thousands of long paths each.
+const CHANGED_FILES_MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
+
 // A commit as the record holds it; anything else, such as text git would read as an option, is skipped.
 const COMMIT_SHA = /^[0-9a-f]{4,64}$/i;
 
@@ -45,7 +50,7 @@ export function issuesOfFiles(store: Store, repo: Repo, paths: readonly string[]
  * keep every sha a revision, never an option or a path filter.
  */
 function changedFiles(git: Git, dir: string, shas: string[]): Map<string, Set<string>> {
-  const result = git.run(dir, ["-c", "core.quotePath=false", "log", "--no-walk=unsorted", "--ignore-missing", "--diff-merges=first-parent", "--name-only", "--relative", "--format=%x00%H", "--end-of-options", ...shas, "--"]);
+  const result = git.run(dir, ["-c", "core.quotePath=false", "log", "--no-walk=unsorted", "--ignore-missing", "--diff-merges=first-parent", "--name-only", "--relative", "--format=%x00%H", "--end-of-options", ...shas, "--"], undefined, { maxOutputBytes: CHANGED_FILES_MAX_OUTPUT_BYTES });
   const changed = new Map<string, Set<string>>();
   if (!result.ok) return changed;
   for (const entry of result.stdout.split("\0")) {
