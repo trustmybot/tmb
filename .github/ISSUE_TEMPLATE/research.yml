@@ -1,6 +1,7 @@
 name: Research
 description: A question to look into before anything is built
-labels: ["type/research", "status/needs-triage"]
+type: Research
+labels: ["status/needs-triage"]
 body:
   - type: markdown
     attributes:
