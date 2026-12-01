@@ -61,7 +61,7 @@ const DEFINITIONS = {
   issue_list: {
     action: "record.read",
     description:
-      "List the record's issues, newest first. Use it when the Human asks what work is open, and before planning.",
+      "List the record's issues, newest first or by priority. Use it when the Human asks what work is open, and before planning.",
     inputSchema: op.issueListSchema,
     run: op.issueList,
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -77,7 +77,7 @@ const DEFINITIONS = {
   issue_update: {
     action: "issue.update",
     description:
-      "Change an issue: close or reopen it, or change its title, body or milestone. Only the fields you pass change.",
+      "Change an issue: close or reopen it, change its fields or labels, or link it to other issues. Only the fields you pass change.",
     inputSchema: op.issueUpdateSchema,
     run: op.issueUpdate,
     annotations: { readOnlyHint: false, openWorldHint: true },
