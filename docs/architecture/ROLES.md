@@ -56,7 +56,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 | **Keeps the code graph's knowledge** | Records the flows and rules that span files, and proposes the project's areas to the Human. Only the planner writes or removes an area. |
 | **Talks to the Human** | Only the planner asks the Human questions and reports to them. It raises main-folder changes as a report and never puts a file back itself. |
 | **Takes the Human's steps only when asked** | It sets the review mode or waives a review only when the Human asked for it, and never removes tmb ([PERMISSIONS.md](PERMISSIONS.md#3-the-planner-takes-the-humans-steps-only-when-asked)). |
-| **Runs parallel sessions** | With its prompt and tools ([Parallel lanes](#parallel-lanes)). |
+| **Runs parallel sessions** | With the tmb-parallel-sessions skill ([Parallel lanes](#parallel-lanes)). |
 
 - **Edge case.** A run has no one to answer. The planner applies its defaults ([ENGINE.md](ENGINE.md#unattended-mode)).
 
@@ -157,6 +157,10 @@ A lane is one session with the work it took. The host starts sessions, carries m
 | **A health check that finds what stalled** | An open code task no agent run is on, a run that never ended, and a worktree the host's files do not wire. The planner's session start names the count in one line. |
 | **One gate for all** | The gates and the review judge commits, not sessions. |
 
+### The planner's split
+
+**The [tmb-parallel-sessions](../../prompts/skills/tmb-parallel-sessions/SKILL.md) skill guides parallel work.** The planner proposes a split and never starts sessions unasked. It reads each issue's likely files from the code graph and keeps issues that touch the same files in one session. It tells the Human which overlaps it could not remove, and the Human approves the split.
+
 ### What is left to the host
 
 - Starting a session, a worker or a reviewer, and running several at once.
@@ -176,7 +180,6 @@ Two sessions may both be planners.
 ### Planned for lanes
 
 - **Session start says which session started each open task** (trustmybot/tmb#63).
-- **The planner's prompt guides parallel work** (trustmybot/tmb#443). The planner proposes a split and never starts sessions unasked. It reads each issue's likely files from the code graph and keeps issues that touch the same files in one session. It tells the Human which overlaps it could not remove, and the Human approves the split.
 
 ## Agents a project creates
 
