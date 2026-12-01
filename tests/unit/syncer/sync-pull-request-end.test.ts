@@ -1,6 +1,6 @@
 // A merge or a close the syncer learns of moves the feature branch whose pull request it is
-// (trustmybot/tmb#70), by the same rule `tmb feature list` applies; a merge closes the truest task
-// whose pull request it is, naming who merged it, and a close without one leaves it in review (trustmybot/tmb#458).
+// (trustmybot/tmb#70), by the same rule `tmb feature list` applies; a merge makes the truest task
+// whose pull request it is done, naming who merged it, and a close without one leaves it in review (trustmybot/tmb#458).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Actor, Store } from "../../../src/engine/index.ts";
 import { Folder } from "../../../src/syncer/index.ts";
@@ -118,7 +118,7 @@ describe("a pull request's end moves its feature branch", () => {
     return taskId;
   }
 
-  test("a merged pull request closes its truest task, with cause merged on the pull request's row, by the syncer naming who merged it", () => {
+  test("a merged pull request makes its truest task done, with cause merged on the pull request's row, by the syncer naming who merged it", () => {
     withStore((store) => {
       const taskId = truestTask(store, URL);
       new Folder(store, ".").fold(prIs("merged"), new Map([["P2", { remoteId: "P2", closedBy: "the-merger" }]]));

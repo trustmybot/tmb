@@ -201,7 +201,7 @@ function truestTask(prUrl: string | null, worktree: string | null = null, fields
 }
 
 describe("the rule a pull request's end applies to its truest task (trustmybot/tmb#458)", () => {
-  test("a merge closes the task in review, with cause merged resting on the pull request's row, as the actor", () => {
+  test("a merge makes the task in review done, with cause merged resting on the pull request's row, as the actor", () => {
     const id = truestTask(TASK_PR);
     expect(settleTaskByPullRequest(store, MERGER, id, TASK_PR, "merged")).toBe(true);
     expect(store.getTask(id)!.state).toBe("closed");
@@ -228,7 +228,7 @@ describe("the rule a pull request's end applies to its truest task (trustmybot/t
     expect(settleTaskByPullRequest(store, MERGER, "no-such-task", TASK_PR, "merged")).toBe(false);
   });
 
-  test("closing on the merge removes the task's worktree and keeps its branch", () => {
+  test("being done on the merge removes the task's worktree and keeps its branch", () => {
     gitRepo(project, { ".gitignore": RECORD_IGNORE, "a.txt": "a\n" });
     const worktree = path.join(project, "..", `${path.basename(project)}-wt`);
     git(project, "worktree", "add", "-q", "-b", "tmb/t1", worktree);
@@ -242,7 +242,7 @@ describe("the rule a pull request's end applies to its truest task (trustmybot/t
     }
   });
 
-  test("a worktree that cannot be removed is kept as a note on the task's issue, and the task still closes", () => {
+  test("a worktree that cannot be removed is kept as a note on the task's issue, and the task is still done", () => {
     gitRepo(project, { ".gitignore": RECORD_IGNORE, "a.txt": "a\n" });
     const worktree = path.join(project, "..", `${path.basename(project)}-wt`);
     git(project, "worktree", "add", "-q", "-b", "tmb/t1", worktree);
@@ -253,7 +253,7 @@ describe("the rule a pull request's end applies to its truest task (trustmybot/t
       expect(store.getTask(id)!.state).toBe("closed");
       expect(existsSync(worktree)).toBe(true);
       const notes = store.listDiscussions(store.getTask(id)!.issueId).filter((each) => each.kind === "note");
-      expect(notes.at(-1)!.body).toContain(`Task ${id} closed when its pull request merged, but not cleaned up`);
+      expect(notes.at(-1)!.body).toContain(`Task ${id} is done: its pull request merged, but it was not cleaned up`);
     } finally {
       rmSync(worktree, { recursive: true, force: true });
     }
@@ -285,7 +285,7 @@ describe("refreshLocalMerges with issue sync off (trustmybot/tmb#458)", () => {
     rmSync(worktree, { recursive: true, force: true });
   });
 
-  test("closes the task once the fetched base branch holds its commit, cause merged resting on the commit", () => {
+  test("the task is done once the fetched base branch holds its commit, cause merged resting on the commit", () => {
     const { id, commit } = taskWithPullRequest();
     writeSetting(store, HUMAN, "issue_sync", "off");
     expect(refreshLocalMerges(store, HUMAN, project)).toEqual([]);

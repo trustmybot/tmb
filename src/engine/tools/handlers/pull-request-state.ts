@@ -6,7 +6,7 @@
 // with no remote there is no pull request: a ready feature or truest task moves on once the local
 // base branch holds its tip (trustmybot/tmb#183), or the work of it, after a squash or a rebase
 // merge by hand (trustmybot/tmb#214). A truest task stays in review while its pull request is
-// open and closes when it merges (trustmybot/tmb#458): the syncer folds the merge, or, with issue
+// open and is done when it merges (trustmybot/tmb#458): the syncer folds the merge, or, with issue
 // sync off, the fetched base branch holds the task's commit.
 import { spawnSync } from "node:child_process";
 import path from "node:path";
@@ -87,7 +87,7 @@ function repoOfWorktree(worktree: string): string | null {
 }
 
 /**
- * Closes the truest task `task` as merged, as `actor`, the move resting on `causeRef` (the pull
+ * Marks the truest task `task` done as merged (CLOSED), as `actor`, the move resting on `causeRef` (the pull
  * request's row, or the commit the base branch holds). Its worktree goes, as when it closed at
  * task_pr before; its branch stays. A removal that fails is kept as a note on the task's issue and
  * never fails the caller.
@@ -103,7 +103,7 @@ function closeMergedTask(store: Store, actor: Actor, task: Task, causeRef: strin
     problems = [`the worktree ${task.worktree} was not removed: ${error instanceof Error ? error.message : String(error)}`];
   }
   if (problems.length > 0) {
-    store.appendDiscussion(actor, { issueId: task.issueId, kind: "note", body: `Task ${task.id} closed when its pull request merged, but not cleaned up: ${problems.join("; ")}.` });
+    store.appendDiscussion(actor, { issueId: task.issueId, kind: "note", body: `Task ${task.id} is done: its pull request merged, but it was not cleaned up: ${problems.join("; ")}.` });
   }
 }
 
@@ -198,7 +198,7 @@ function refHolds(dir: string, base: string, commit: string | null, from: string
 /**
  * In a repo with no remote (trustmybot/tmb#183) the Human merges a ready feature branch, or a ready
  * truest task, locally. Once the local base branch holds its work, a feature moves to merged and a
- * task to closed. With issue sync off, an in-review truest task with a pull request closes once
+ * task to closed. With issue sync off, an in-review truest task with a pull request is done once
  * the fetched base branch holds its commit (trustmybot/tmb#458). Never throws; returns one line per
  * one it moved, and a note when git is too old to see a squash or a rebase merge while something is
  * still ready.
