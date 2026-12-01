@@ -21,6 +21,7 @@ import { removeTaskCheckout } from "./fold-checkout-cleanup.ts";
 import { validateInput } from "../input.ts";
 import { markRequiredOn, markReviewed, trySendPendingMarks, waivedLine } from "./marks.ts";
 import { type Finding, summaryOf } from "./review-inputs.ts";
+import { requireUntouchedReview } from "./review-tree.ts";
 import { GH_PULL_REQUESTS, type PullRequests } from "./review-pull-requests.ts";
 import {
   type CheckRunOutcome,
@@ -100,6 +101,10 @@ export class TruestService {
         `task ${task.id} is in review at ${task.commitSha}, not at the commit reviewed (${given.commit}); read task_brief again and review the task at that commit`,
       );
     }
+    // The reviewer edits nothing (trustmybot/tmb#303): the task's worktree is clean and at the commit reviewed.
+    // With the worktree gone, the repo's folder, where the reviewer runs, must be clean; it holds another branch.
+    if (worktreeReady({ ...task, state: OPEN })) requireUntouchedReview(task.worktree!, task.commitSha!);
+    else requireUntouchedReview(dir, null);
     const findings: Finding[] = [...blocking.map((text) => ({ text, blocking: true })), ...notes.map((text) => ({ text, blocking: false }))];
     // The review names the run that wrote it: this host's open reviewer run naming the task, else one naming nothing; failing those, any host's by the same rule.
     const target = { taskId: task.id };

@@ -14,6 +14,7 @@ import { featureDir, featureTip } from "./feature-branches.ts";
 import { hasOrigin, pushFeature } from "./fold.ts";
 import { markRequiredOn, markReviewed, trySendPendingMarks, waivedLine } from "./marks.ts";
 import { featureBriefOf, reviewLine } from "./review-brief.ts";
+import { featureReviewFolder, requireTipTmbMade, requireUntouchedReview } from "./review-tree.ts";
 import {
   type FeatureBrief,
   featureBriefSchema,
@@ -77,6 +78,10 @@ export class FeatureReviewService {
         `the feature branch ${feature.name} is at ${tip}, not at the commit reviewed (${given.commit}); read feature_brief again and review the branch at its tip`,
       );
     }
+    // The reviewer edits nothing (trustmybot/tmb#303): its folder is clean and at the tip, and the tip is the one tmb made.
+    const underReview = featureReviewFolder(dir, feature, tip);
+    requireUntouchedReview(underReview.folder, underReview.tip);
+    requireTipTmbMade(store, feature, tip);
 
     const findings: Finding[] = [...blocking.map((text) => ({ text, blocking: true })), ...notes.map((text) => ({ text, blocking: false }))];
     // The review names the run that wrote it: the open run naming this feature branch, else one naming nothing, which then
