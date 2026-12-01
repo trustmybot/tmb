@@ -156,6 +156,24 @@ describe("tmb feedback", () => {
     expect(skipped.out).toContain("The search of the open issues on GitHub was skipped: GitHub's search failed: rate limited.");
     expect(skipped.out.at(-1)).toBe("Nothing was sent.");
   });
+
+  test("no to adding to the picked match goes on to offer a new report", async () => {
+    keepLastError(stateDir, { at: "2026-11-20T09:30:00Z", command: "task list", message: "Error: boom", stack: null });
+    const env = fakeEnv({ github: fakeGithub(true, [ISSUE]) });
+    const run = io(["It broke.", "1", "n", "y"]);
+    expect(await runFeedbackCommand([], env, run.io)).toBe(0);
+    expect(run.out).toContain("Not added to the match; going on to a new report.");
+    expect(run.out.at(-1)).toBe("Filed: https://github.com/trustmybot/tmb/issues/901");
+    expect(env.github.comments).toHaveLength(0);
+    expect(env.github.issues).toHaveLength(1);
+    // A no to the new report too sends nothing at all.
+    const none = fakeEnv({ github: fakeGithub(true, [ISSUE]) });
+    const both = io(["It broke.", "1", "n", "n"]);
+    expect(await runFeedbackCommand([], none, both.io)).toBe(0);
+    expect(both.out.at(-1)).toBe("Nothing was sent.");
+    expect(none.github.comments).toHaveLength(0);
+    expect(none.github.issues).toHaveLength(0);
+  });
 });
 
 describe("the tmb-feedback skill", () => {

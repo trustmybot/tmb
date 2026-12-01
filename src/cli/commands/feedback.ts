@@ -154,7 +154,8 @@ function printMatches(draft: Draft, io: FeedbackIo): void {
 
 /**
  * Lets the Human add the report to a match with a link instead of sending a new one. The exit
- * code once it is added, or null to go on to a new report.
+ * code once it is added, or null to go on to a new report: Enter, a number with no link, or a
+ * no to adding to the picked match.
  */
 async function offerMatches(draft: Draft & { file: string }, env: FeedbackEnv, io: FeedbackIo & { ask: NonNullable<FeedbackIo["ask"]> }, store: Store | null): Promise<number | null> {
   const addable = draft.matches.flatMap((match, index) => (match.url === null ? [] : [index + 1]));
@@ -170,8 +171,8 @@ async function offerMatches(draft: Draft & { file: string }, env: FeedbackEnv, i
   const how = env.github.signedIn() ? "It becomes a public comment there, from your GitHub account." : "It opens the match in your browser, where you add the report's details.";
   const answer = await io.ask(`Add this report to ${match.url}? ${how} yes confirms you read it and it holds no secrets, private code or personal paths. [y/N] `);
   if (answer === null || !YES.test(answer)) {
-    io.out("Nothing was sent.");
-    return 0;
+    io.out("Not added to the match; going on to a new report.");
+    return null;
   }
   let result;
   try {
