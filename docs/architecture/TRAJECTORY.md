@@ -55,11 +55,11 @@ A person working with agents needs a memory that a remote has no place for: whic
 | Comments, milestones, pull requests | Notes and decisions, in the record | Mirrored from the remote |
 | Tasks, runs, check runs, reviews, guard decisions | In the record | In the record only, never on the remote |
 | Which side is the truth | The record | The remote for what it holds, the record for the rest |
-| What tmb sends to the remote | Nothing | A branch pushed as a backup, a pull request, a review mark on a commit, a change to a mirrored issue's title, body, milestone or state, and an issue the Human publishes |
+| What tmb sends to the remote | Nothing | A branch pushed as a backup, a pull request, a review mark on a commit, a change to a mirrored issue's title, body, milestone or state, and an issue, a note or a decision the Human publishes |
 
 - **A poll only reads.** It never writes to the remote, and it never changes a local issue.
 - **A row with no remote id is local.** Publishing an issue gives it one: the record fills its remote, remote id and address once, and refuses an issue that has a remote id already. The Human publishes one with `tmb issue publish <id>` (trustmybot/tmb#409).
-- **Teammates see only what is on the remote.** A note or a decision is local. Planned (trustmybot/tmb#409): the Human may publish one as a comment, as the Human publishes an issue.
+- **Teammates see only what is on the remote.** A note or a decision is local until the Human publishes it with `tmb issue publish --note <id>`, as a comment on its issue once that issue is published (trustmybot/tmb#409). The record fills its remote and remote id once, keeps the comment's address in that event, and keeps it a note or a decision. The record's text stands: the syncer finds the comment by its id and folds in no edit made on the remote.
 
 ### A list of issues is one page of the open ones
 
@@ -134,7 +134,7 @@ flowchart LR
 - **Edge case 1.** The network is down, `gh` is missing or not signed in, the account has no write access, the remote's rate limit is reached, or the issue is gone. The close is refused and says which, and the issue stays open in the record.
 - **Edge case 2.** The milestone named is not one the record holds from that remote. The change is refused before anything is sent: a milestone is made on the remote first.
 - **Edge case 3.** Issue sync is off. Off stops the polls only, so a change to a mirrored issue is still written to the remote first.
-- **Not sent.** A note or a decision stays local on every issue. Planned (trustmybot/tmb#409): the Human may publish one as a comment.
+- **Not sent.** A note or a decision stays local on every issue, unless the Human publishes it as a comment with `tmb issue publish --note <id>` (trustmybot/tmb#409). Its text in the record stands after that, whatever the remote's comment becomes.
 
 ### Every kind of repo
 

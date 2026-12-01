@@ -183,6 +183,7 @@ export class Store {
   linkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor): string { return this.issues.linkIssues(issueId, kind, targetId, actor); }
   unlinkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor): void { this.issues.unlinkIssues(issueId, kind, targetId, actor); }
   publishIssue(actor: Actor, id: string, published: PublishedIssue): void { this.mirror.publishIssue(actor, id, published); }
+  publishDiscussion(actor: Actor, id: string, published: PublishedIssue): void { this.mirror.publishDiscussion(actor, id, published); }
   appendDiscussion(actor: Actor, discussion: NewDiscussion): string { return this.issues.appendDiscussion(actor, discussion); }
   listDiscussions(issueId: string): Discussion[] { return this.issues.listDiscussions(issueId); }
   listPullRequestDiscussions(pullRequestId: string): Discussion[] { return this.issues.listPullRequestDiscussions(pullRequestId); }

@@ -323,6 +323,7 @@ The planner records work through tmb's tools: issues and notes, feature branches
 | `tmb issue list [--state open\|closed\|all] [--limit <n>] [--offset <n>]` | List the open issues, newest first, or the closed ones or all, one page at a time. When more remain, the last line says how many and the `--offset` that reads them. |
 | `tmb issue show <id>` | Show an issue with its notes and decisions |
 | `tmb issue publish <id> [--json]` | Publish a local issue to its repo's remote: `gh` creates it on the GitHub repository that origin names, with its title, body and milestone when that milestone is on the remote, and the record keeps its address, so the syncer follows it from then on. It prints the address, or with `--json` the issue. An issue is published once. The Human only, on a terminal: it asks you to type yes. |
+| `tmb issue publish --note <id> [--json]` | Publish a note or a decision as a comment on its issue, once that issue is published: `gh` posts its body unchanged, and the record keeps the comment's address while the note stays a note and its text stands, whatever the comment on the remote becomes. It prints the comment's address, or with `--json` the discussion. A note is published once; a comment from the remote is there already. The Human only, on a terminal: it asks you to type yes. |
 | `tmb search <query>` | Search issues, notes and decisions |
 | `tmb history <id>` | Show every recorded change to an issue or note |
 | `tmb sync` | Bring each repo's remote into the record now, without waiting two minutes since the last poll; another poll's claim or the remote's own wait still holds it back ([When the syncer runs](../architecture/TRAJECTORY.md#when-the-syncer-runs)). It prints one line per repo: changed or unchanged with its counts, held until when, or why it was not read; it exits 1 when a repo's remote could not be read, and 0 for an origin not on GitHub, which has nothing to sync. It takes no `--json`. |
@@ -461,7 +462,7 @@ Each role takes the actions in tmb's [permission table](../architecture/PERMISSI
 
 ## Steps only you may take
 
-Some commands are rows of yours in the [permission table](../architecture/PERMISSIONS.md): `tmb feature waive`, `tmb task waive`, setting the review mode with `tmb onboard --review-mode`, `tmb role grant`, `tmb role revoke`, `tmb issue publish`, `tmb remove` and `tmb purge`. `tmb update` is not one. The planner may also waive and set the review mode through tmb's tools, when you ask it to; the record names who waived. The rule is in [ENGINE.md](../architecture/ENGINE.md#ways-into-the-engine).
+Some commands are rows of yours in the [permission table](../architecture/PERMISSIONS.md): `tmb feature waive`, `tmb task waive`, setting the review mode with `tmb onboard --review-mode`, `tmb role grant`, `tmb role revoke`, `tmb issue publish`, with or without `--note`, `tmb remove` and `tmb purge`. `tmb update` is not one. The planner may also waive and set the review mode through tmb's tools, when you ask it to; the record names who waived. The rule is in [ENGINE.md](../architecture/ENGINE.md#ways-into-the-engine).
 
 - Each runs only on a terminal, and asks you to type yes first. Anything else changes nothing.
 - Without a terminal, as in an agent's shell, it is refused, does nothing and records nothing.

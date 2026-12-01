@@ -1,8 +1,8 @@
-// `tmb issue`: list and show issues, and publish a local one to its repo's remote. The planner
-// records and changes them, with its tools; publishing is the Human's own step, with no tool
-// (trustmybot/tmb#409).
+// `tmb issue`: list and show issues, and publish a local one to its repo's remote, or a note or a
+// decision as a comment on its published issue. The planner records and changes them, with its
+// tools; publishing is the Human's own step, with no tool (trustmybot/tmb#409).
 import { type Discussion, githubRepoOf, type Issue, type IssueDetail, type IssueList, type IssueSummary, openProjectStore, projectRootOf, repoDirOf, type Store } from "../../engine/index.ts";
-import { type Ask, askThroughGh, createIssue, type Send, sendThroughGh } from "../../syncer/index.ts";
+import { type Ask, askThroughGh, createComment, createIssue, type Send, sendThroughGh } from "../../syncer/index.ts";
 import { HUMAN, listed, only, parseWithJson, UsageError } from "../program/index.ts";
 import { cannotOpenLine, JSON_NOTE, RecordCommand, type RecordContext, type RecordRequest, who } from "./record.ts";
 
@@ -31,17 +31,25 @@ export class IssueCommand extends RecordCommand {
   tmb issue show <id>       Show an issue with its notes and decisions
   tmb issue publish <id>    Publish a local issue to its repo's remote and print its address
                             (the Human only, on a terminal)
+  tmb issue publish --note <id>
+                            Publish a note or a decision as a comment on its published issue
+                            and print the comment's address (the Human only, on a terminal)
 ${JSON_NOTE}`;
   }
 
   /** `publish` writes to the remote, so it runs here rather than as one of the tools' operations. */
   override async run(args: readonly string[]): Promise<number> {
     if (args[0] !== "publish") return super.run(args);
-    const { values, positionals } = parseWithJson(args.slice(1), {});
-    return this.publish(only(positionals, "issue id"), values.json === true);
+    const { values, positionals } = parseWithJson(args.slice(1), { note: { type: "string" } });
+    const json = values.json === true;
+    if (values.note === undefined) return this.publish((store, projectDir) => publishIssueAnswer(store, projectDir, only(positionals, "issue id"), this.ghFor, json));
+    if (positionals.length > 0) throw new UsageError("tmb issue publish takes an issue id or --note <id>, not both");
+    const noteId = values.note;
+    return this.publish((store, projectDir) => publishNoteAnswer(store, projectDir, noteId, this.ghFor, json));
   }
 
-  private async publish(id: string, json: boolean): Promise<number> {
+  /** Runs one publish on the project's record and prints its answer, or its refusal on stderr. */
+  private async publish(work: (store: Store, projectDir: string) => Promise<{ ok: true; text: string } | { ok: false; why: string }>): Promise<number> {
     const { output } = this.context;
     const projectDir = projectRootOf(this.context.cwd());
     const opened = openProjectStore(projectDir, { create: false });
@@ -50,14 +58,12 @@ ${JSON_NOTE}`;
       return 1;
     }
     try {
-      const result = await publishIssue(opened.store, projectDir, id, this.ghFor);
+      const result = await work(opened.store, projectDir);
       if (!result.ok) {
         output.err(`tmb issue publish: ${result.why}`);
         return 1;
       }
-      const lines = [`Published issue ${id} as ${result.issue.remoteUrl}`];
-      if (result.milestoneLeftOff !== null) lines.push(`Its milestone ${result.milestoneLeftOff} is not on the remote, so the issue there has none.`);
-      output.out(json ? JSON.stringify(result.issue, null, 2) : lines.join("\n"));
+      output.out(result.text);
       return 0;
     } finally {
       opened.store.close();
@@ -167,4 +173,65 @@ export async function publishIssue(store: Store, projectDir: string, id: string,
     };
   }
   return { ok: true, issue: store.getIssue(id)!, milestoneLeftOff };
+}
+
+/** A publish of an issue as the command prints it: its address, or with --json the issue. */
+async function publishIssueAnswer(store: Store, projectDir: string, id: string, ghFor: GhFor, json: boolean): Promise<{ ok: true; text: string } | { ok: false; why: string }> {
+  const result = await publishIssue(store, projectDir, id, ghFor);
+  if (!result.ok) return result;
+  const lines = [`Published issue ${id} as ${result.issue.remoteUrl}`];
+  if (result.milestoneLeftOff !== null) lines.push(`Its milestone ${result.milestoneLeftOff} is not on the remote, so the issue there has none.`);
+  return { ok: true, text: json ? JSON.stringify(result.issue, null, 2) : lines.join("\n") };
+}
+
+/** A publish of a note or a decision as the command prints it: the comment's address, or with --json the discussion. */
+async function publishNoteAnswer(store: Store, projectDir: string, id: string, ghFor: GhFor, json: boolean): Promise<{ ok: true; text: string } | { ok: false; why: string }> {
+  const result = await publishDiscussion(store, projectDir, id, ghFor);
+  if (!result.ok) return result;
+  const { discussion } = result;
+  return { ok: true, text: json ? JSON.stringify(discussion, null, 2) : `Published ${discussion.kind} ${id} as ${discussion.remoteUrl}` };
+}
+
+/** A note or a decision as the record holds it once published: with its remote, its remote id and the comment's address. */
+export type PublishedDiscussion = Discussion & { remote: string; remoteId: string; remoteUrl: string };
+
+/** A publish of a note or a decision: the discussion as the record holds it after; or why nothing was published. */
+export type PublishDiscussionResult = { ok: true; discussion: PublishedDiscussion } | { ok: false; why: string };
+
+/**
+ * Publishes note or decision `id` as a comment on its published issue, as the Human: gh posts its
+ * body unchanged, then the record takes the comment's remote, remote id and address once and keeps
+ * its kind, so the record's text stands. A refusal changes nothing on the remote or in the record,
+ * except when gh created the comment and the record then could not take it: the refusal says so,
+ * with the comment's address.
+ */
+export async function publishDiscussion(store: Store, projectDir: string, id: string, ghFor: GhFor): Promise<PublishDiscussionResult> {
+  const row = store.mirror.rowOf("discussion", id);
+  if (row === null) return { ok: false, why: `no note or decision ${id} in the record; \`tmb issue show <issue id>\` lists an issue's notes and decisions with their ids` };
+  if (row.kind === "comment") return { ok: false, why: `${id} is a comment mirrored from the remote, so it is on the remote already: only a note or a decision is published` };
+  if (row.remote_id !== null) return { ok: false, why: `the ${row.kind} ${id} is published already, as ${store.mirror.discussionUrl(id) ?? row.remote_id}: it is published once` };
+  if (row.issue_id === null) return { ok: false, why: `the ${row.kind} ${id} is on a pull request: only a note or a decision on an issue is published` };
+  const issueId = String(row.issue_id);
+  const issueRow = store.mirror.rowOf("issue", issueId)!;
+  if (issueRow.remote_id === null || issueRow.remote === null) {
+    return { ok: false, why: `the ${row.kind} ${id} is on issue ${issueId}, which is local: run \`tmb issue publish ${issueId}\` first` };
+  }
+  const repoPath = repoPathOf(store, issueRow.repo_id === null ? null : String(issueRow.repo_id));
+  const dir = repoDirOf(projectDir, repoPath === "." ? null : repoPath);
+  const { send } = ghFor(dir);
+  const remoteUrlOfIssue = issueRow.remote_url === null ? null : String(issueRow.remote_url);
+  const created = await createComment({ send, target: { remote: String(issueRow.remote), url: remoteUrlOfIssue }, body: String(row.body) });
+  if (!created.ok) return { ok: false, why: `the ${row.kind} ${id} was not published: ${created.why}. Nothing changed on the remote or in the record.` };
+  const { remote, remoteId, remoteUrl } = created.published;
+  try {
+    store.publishDiscussion(HUMAN, id, { remote, remoteId, remoteUrl });
+  } catch (error) {
+    const said = error instanceof Error ? error.message : String(error);
+    return {
+      ok: false,
+      why: `gh created the comment at ${remoteUrl}, but the record could not take it (${said}), so the record still holds the ${row.kind} ${id} as local. Publishing again would post a second comment; delete the one on the remote first.`,
+    };
+  }
+  const discussion = store.listDiscussions(issueId).find((held) => held.id === id)!;
+  return { ok: true, discussion: { ...discussion, remote, remoteId, remoteUrl } };
 }

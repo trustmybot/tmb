@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HandlerError, OPERATIONS, openProjectStore, type RemoteIssueWriter, type Store, takeOutsideChanges } from "../../../src/engine/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
-import { type Answer, type Ask, type Change, type Changes, createIssue, Folder, type Send, writeIssue } from "../../../src/syncer/index.ts";
+import { type Answer, type Ask, type Change, type Changes, createIssue, Folder, type Send, writeIssue, createComment } from "../../../src/syncer/index.ts";
 import { ghSendArgs, readGhOutput } from "../../../src/syncer/transport.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -312,5 +312,43 @@ describe("creating a local issue on its remote (trustmybot/tmb#409)", () => {
 
   test("sends the fields as JSON on stdin with POST, never as flags", () => {
     expect(ghSendArgs({ host: "github.com", path: "repos/o/r/issues", method: "POST", fields: { title: "-f x" } })).toEqual(["api", "--include", "--hostname", "github.com", "--method", "POST", "--input", "-", "repos/o/r/issues"]);
+  });
+});
+
+describe("posting a note or a decision as a comment on its published issue (trustmybot/tmb#409)", () => {
+  const now = new Date("2026-12-01T00:00:00Z");
+  const COMMENT_URL = `${URL1}#issuecomment-42`;
+  const post = (send: Send, url: string | null = URL1, remote = REMOTE) => createComment({ send, target: { remote, url }, body: "**the** note\n\nas written", now });
+
+  test("POSTs the body unchanged to the issue's comments, and answers the comment's node id and url", async () => {
+    const sent: Change[] = [];
+    const answer = await post(async (change) => (sent.push(change), printed(201, { node_id: "IC_42", html_url: COMMENT_URL })));
+    expect(sent).toEqual([{ host: "github.com", path: "repos/trustmybot/tmb/issues/1/comments", method: "POST", fields: { body: "**the** note\n\nas written" } }]);
+    expect(answer).toEqual({ ok: true, published: { remote: REMOTE, remoteId: "IC_42", remoteUrl: COMMENT_URL } });
+  });
+
+  test("an issue with no address on the remote sends nothing", async () => {
+    const sent: Change[] = [];
+    const send: Send = async (change) => (sent.push(change), printed(201, {}));
+    expect(await post(send, null)).toEqual({ ok: false, why: "the record holds no address for its issue on the remote" });
+    expect(await post(send, URL1, "not-a-remote")).toEqual({ ok: false, why: "the record holds no address for its issue on the remote" });
+    expect(sent).toEqual([]);
+  });
+
+  test("a refusal names its cause: no gh, no sign-in, a deleted issue, no write access, a throw", async () => {
+    expect(await post(async () => ({ sent: false, why: "no_client", said: "" }))).toMatchObject({ ok: false, why: expect.stringContaining("is not installed") });
+    expect(await post(async () => ({ sent: false, why: "no_sign_in", said: "" }))).toMatchObject({ ok: false, why: expect.stringContaining("not signed in") });
+    expect(await post(async () => printed(404, { message: "Not Found" }))).toMatchObject({ ok: false, why: expect.stringContaining("does not show this issue to your account") });
+    expect(await post(async () => printed(403, { message: "Forbidden" }))).toMatchObject({ ok: false, why: expect.stringContaining("no write access") });
+    expect(await post(async () => printed(410, { message: "Gone" }))).toEqual({ ok: false, why: "the issue was deleted on GitHub" });
+    expect(
+      await post(async () => {
+        throw new Error("spawn failed");
+      }),
+    ).toEqual({ ok: false, why: "gh failed: spawn failed" });
+  });
+
+  test("an answer that names no comment says the comment may be on the remote already", async () => {
+    expect(await post(async () => printed(201, { message: "odd" }))).toMatchObject({ ok: false, why: expect.stringContaining("may have been created on trustmybot/tmb#1") });
   });
 });

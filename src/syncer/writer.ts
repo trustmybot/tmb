@@ -1,9 +1,9 @@
 // A change to a mirrored issue, written to its remote before the record takes it (trustmybot/tmb#70).
 // The engine asks for it whoever holds the issue action, the Human on the dashboard or the planner
 // through its tool. The answer is what the remote holds afterwards, or why it did not take the
-// change, in plain words. Notes and decisions are never sent. The Human's `tmb issue publish` also
-// creates a local issue on its repo's remote here, before the record takes its address
-// (trustmybot/tmb#409).
+// change, in plain words. The Human's `tmb issue publish` also creates a local issue on its repo's
+// remote here, or a note or a decision as a comment on its published issue, before the record takes
+// its address (trustmybot/tmb#409); nothing else sends a note or a decision.
 import type { RemoteIssueAnswer, RemoteIssueEdit, RemoteIssueTarget, RemoteIssueWriter } from "../engine/index.ts";
 import { numberInUrl } from "./fold.ts";
 import { type Repo, remoteName, toIssue } from "./github.ts";
@@ -147,6 +147,38 @@ export async function createIssue(options: { ask: Ask; send: Send; repo: Repo; i
     return { ok: true, published: { remote: remoteName(repo), remoteId: created.node_id, remoteUrl: created.html_url, number: created.number } };
   } catch {
     return { ok: false, why: `GitHub's answer could not be read; the issue may have been created on ${repo.owner}/${repo.name}, so look there before publishing again` };
+  }
+}
+
+/** The comment the remote created, as the record keeps its address; or why none was created, in plain words. */
+export type CreateCommentAnswer = { ok: true; published: { remote: string; remoteId: string; remoteUrl: string } } | { ok: false; why: string };
+
+/**
+ * Posts `body`, unchanged, as a comment on the published issue `target`, for a note or a decision
+ * the Human publishes (trustmybot/tmb#409). Never throws. A refusal names what failed; an answer gh
+ * got but could not read says the comment may be on the remote already, so the Human looks before
+ * trying again.
+ */
+export async function createComment(options: { send: Send; target: { remote: string; url: string | null }; body: string; now?: Date }): Promise<CreateCommentAnswer> {
+  const { send, target, body } = options;
+  const now = options.now ?? new Date();
+  const repo = repoOf(target.remote);
+  const number = numberInUrl(target.url);
+  if (repo === null || number === null) return { ok: false, why: "the record holds no address for its issue on the remote" };
+  let answer: Answer;
+  try {
+    answer = await send({ host: repo.host, path: `repos/${repo.owner}/${repo.name}/issues/${number}/comments`, method: "POST", fields: { body } });
+  } catch (error) {
+    return { ok: false, why: `gh failed: ${error instanceof Error ? error.message : String(error)}` };
+  }
+  const refused = refusalOf(answer, repo, now);
+  if (refused !== null) return { ok: false, why: refused };
+  try {
+    const created = JSON.parse((answer as Sent).body) as { node_id?: unknown; html_url?: unknown };
+    if (typeof created.node_id !== "string" || typeof created.html_url !== "string") throw new Error("no comment in the answer");
+    return { ok: true, published: { remote: remoteName(repo), remoteId: created.node_id, remoteUrl: created.html_url } };
+  } catch {
+    return { ok: false, why: `GitHub's answer could not be read; the comment may have been created on ${repo.owner}/${repo.name}#${number}, so look there before publishing again` };
   }
 }
 

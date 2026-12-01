@@ -1,7 +1,7 @@
 // The one place the syncer talks to the remote, through the user's own `gh`, as the engine's GitHub
 // client does: tmb reads no token and holds no login. A poll only asks: with GET, or with one POST
 // to GraphQL that holds a query, which reads; the writes, a change to a mirrored issue and the
-// Human's publish of a local one, are sent apart from it.
+// Human's publish of a local issue or of a note or decision, are sent apart from it.
 import { execFile } from "node:child_process";
 
 const GH_TIMEOUT_MS = 30_000;
@@ -39,7 +39,7 @@ export function askThroughGh(cwd: string, stop?: AbortSignal): Ask {
   return (request) => runGh(cwd, ghArgs(request), request.graphql === undefined ? undefined : JSON.stringify(request.graphql), stop);
 }
 
-/** One change sent to the remote: the fields of one item, as JSON; POST creates an item, as a published issue. */
+/** One change sent to the remote: the fields of one item, as JSON; POST creates an item, as a published issue or comment. */
 export type Change = { host: string; path: string; method: "PATCH" | "POST"; fields: Record<string, unknown> };
 
 /** Sends one change to the remote. Tests pass their own, which answers from recordings. */
