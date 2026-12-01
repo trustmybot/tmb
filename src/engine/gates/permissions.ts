@@ -22,6 +22,7 @@ export const ACTIONS = {
   "issue.create": "record an issue",
   "issue.update": "change an issue",
   "issue.note": "add a note to an issue",
+  "issue.publish": "publish a local issue to its repo's remote",
   "feature.start": "start a feature branch",
   "feature.update": "bring the base branch into a feature branch",
   "feature.drop": "drop a feature branch",
@@ -49,7 +50,7 @@ export const EVERY_ROLE: readonly Action[] = ["record.read", "code_graph.read"];
 /**
  * The command-line steps with no tool: the Human's alone, and no role may be granted one.
  */
-export const FIXED_HUMAN_ACTIONS: readonly Action[] = ["tmb.uninstall", "project.remove", "project.purge"];
+export const FIXED_HUMAN_ACTIONS: readonly Action[] = ["tmb.uninstall", "project.remove", "project.purge", "issue.publish"];
 
 /** The Human's own steps: the command line runs each only on a terminal, after the Human types yes. */
 const HUMAN_STEPS: readonly Action[] = [...FIXED_HUMAN_ACTIONS, "permissions.manage", "settings.review-mode", "feature.waive", "task.waive"];

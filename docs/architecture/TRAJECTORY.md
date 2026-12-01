@@ -55,10 +55,10 @@ A person working with agents needs a memory that a remote has no place for: whic
 | Comments, milestones, pull requests | Notes and decisions, in the record | Mirrored from the remote |
 | Tasks, runs, check runs, reviews, guard decisions | In the record | In the record only, never on the remote |
 | Which side is the truth | The record | The remote for what it holds, the record for the rest |
-| What tmb sends to the remote | Nothing | A branch pushed as a backup, a pull request, a review mark on a commit, and a change to a mirrored issue's title, body, milestone or state. Planned (trustmybot/tmb#409): an issue the Human publishes |
+| What tmb sends to the remote | Nothing | A branch pushed as a backup, a pull request, a review mark on a commit, a change to a mirrored issue's title, body, milestone or state, and an issue the Human publishes |
 
 - **A poll only reads.** It never writes to the remote, and it never changes a local issue.
-- **A row with no remote id is local.** Publishing an issue gives it one: the record fills its remote, remote id and address once, and refuses an issue that has a remote id already. Planned (trustmybot/tmb#409): the command that publishes it.
+- **A row with no remote id is local.** Publishing an issue gives it one: the record fills its remote, remote id and address once, and refuses an issue that has a remote id already. The Human publishes one with `tmb issue publish <id>` (trustmybot/tmb#409).
 - **Teammates see only what is on the remote.** A note or a decision is local. Planned (trustmybot/tmb#409): the Human may publish one as a comment, as the Human publishes an issue.
 
 ### A list of issues is one page of the open ones
@@ -214,7 +214,7 @@ flowchart TD
 | Work | In the record | On the remote |
 |---|---|---|
 | A remote issue | Issue and tasks | Read into the record. A change to its title, body, milestone or state is written to the remote first |
-| A local issue | Issue and tasks | Nothing, until the Human publishes it. Planned (trustmybot/tmb#409) |
+| A local issue | Issue and tasks | Nothing, until the Human publishes it with `tmb issue publish` (trustmybot/tmb#409) |
 | Ad hoc work in the chat | Nothing | Nothing |
 
 ## 2. A start and an end are two events

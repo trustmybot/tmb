@@ -1,10 +1,12 @@
 // A change to a mirrored issue, written to its remote before the record takes it (trustmybot/tmb#70).
 // The engine asks for it whoever holds the issue action, the Human on the dashboard or the planner
 // through its tool. The answer is what the remote holds afterwards, or why it did not take the
-// change, in plain words. Notes and decisions are never sent.
+// change, in plain words. Notes and decisions are never sent. The Human's `tmb issue publish` also
+// creates a local issue on its repo's remote here, before the record takes its address
+// (trustmybot/tmb#409).
 import type { RemoteIssueAnswer, RemoteIssueEdit, RemoteIssueTarget, RemoteIssueWriter } from "../engine/index.ts";
 import { numberInUrl } from "./fold.ts";
-import { type Repo, toIssue } from "./github.ts";
+import { type Repo, remoteName, toIssue } from "./github.ts";
 import { type Answer, type Ask, askThroughGh, nextPage, type Send, sendThroughGh, waitAsked } from "./transport.ts";
 
 type Sent = Extract<Answer, { sent: true }>;
@@ -106,6 +108,45 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
     };
   } catch {
     return { ok: false, why: "GitHub's answer could not be read; the change may have reached GitHub, and the next sync brings in what it holds" };
+  }
+}
+
+/** A local issue as it is created on the remote: its milestone by the remote's own id, only when that milestone is mirrored. */
+export type IssueToCreate = { title: string; body: string; milestone: { remoteId: string } | null };
+
+/** The issue the remote created, as the record keeps its address; or why none was created, in plain words. */
+export type CreateIssueAnswer = { ok: true; published: { remote: string; remoteId: string; remoteUrl: string; number: number } } | { ok: false; why: string };
+
+/**
+ * Creates `issue` on `repo` with its title, body and milestone, and no labels, type or assignees.
+ * Never throws. A refusal names what failed; an answer gh got but could not read says the issue may
+ * be on the remote already, so the Human looks before trying again.
+ */
+export async function createIssue(options: { ask: Ask; send: Send; repo: Repo; issue: IssueToCreate; now?: Date }): Promise<CreateIssueAnswer> {
+  const { ask, send, repo, issue } = options;
+  const now = options.now ?? new Date();
+  const fields: Record<string, unknown> = { title: issue.title, body: issue.body };
+  if (issue.milestone !== null) {
+    const found = await milestoneNumber(ask, repo, issue.milestone.remoteId, now);
+    if ("why" in found) return { ok: false, why: found.why };
+    fields.milestone = found.number;
+  }
+  let answer: Answer;
+  try {
+    answer = await send({ host: repo.host, path: `repos/${repo.owner}/${repo.name}/issues`, method: "POST", fields });
+  } catch (error) {
+    return { ok: false, why: `gh failed: ${error instanceof Error ? error.message : String(error)}` };
+  }
+  if (answer.sent && answer.status === 404) return { ok: false, why: `GitHub does not show ${repo.owner}/${repo.name} to your account: the repository is gone, or your account cannot see it` };
+  if (answer.sent && answer.status === 410) return { ok: false, why: `issues are turned off in ${repo.owner}/${repo.name} on GitHub` };
+  const refused = refusalOf(answer, repo, now);
+  if (refused !== null) return { ok: false, why: refused };
+  try {
+    const created = JSON.parse((answer as Sent).body) as { node_id?: unknown; html_url?: unknown; number?: unknown };
+    if (typeof created.node_id !== "string" || typeof created.html_url !== "string" || typeof created.number !== "number") throw new Error("no issue in the answer");
+    return { ok: true, published: { remote: remoteName(repo), remoteId: created.node_id, remoteUrl: created.html_url, number: created.number } };
+  } catch {
+    return { ok: false, why: `GitHub's answer could not be read; the issue may have been created on ${repo.owner}/${repo.name}, so look there before publishing again` };
   }
 }
 

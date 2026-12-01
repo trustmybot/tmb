@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HandlerError, OPERATIONS, openProjectStore, type RemoteIssueWriter, type Store, takeOutsideChanges } from "../../../src/engine/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
-import { type Answer, type Ask, type Change, type Changes, Folder, type Send, writeIssue } from "../../../src/syncer/index.ts";
+import { type Answer, type Ask, type Change, type Changes, createIssue, Folder, type Send, writeIssue } from "../../../src/syncer/index.ts";
 import { ghSendArgs, readGhOutput } from "../../../src/syncer/transport.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -266,5 +266,51 @@ describe("the write through gh", () => {
       "-",
       "repos/o/r/issues/1",
     ]);
+  });
+});
+
+describe("creating a local issue on its remote (trustmybot/tmb#409)", () => {
+  const repo = { host: "github.com", owner: "trustmybot", name: "tmb" };
+  const now = new Date("2026-11-28T00:00:00Z");
+  const create = (send: Send, ask: Ask = async () => printed(200, []), milestone: { remoteId: string } | null = null) =>
+    createIssue({ ask, send, repo, issue: { title: "Publish me", body: "the body", milestone }, now });
+
+  test("POSTs the title and body only, and answers the new issue's node id, number and url", async () => {
+    const sent: Change[] = [];
+    const answer = await create(async (change) => (sent.push(change), printed(201, { node_id: "I_9", number: 9, html_url: "https://github.com/trustmybot/tmb/issues/9" })));
+    expect(sent).toEqual([{ host: "github.com", path: "repos/trustmybot/tmb/issues", method: "POST", fields: { title: "Publish me", body: "the body" } }]);
+    expect(answer).toEqual({ ok: true, published: { remote: REMOTE, remoteId: "I_9", remoteUrl: "https://github.com/trustmybot/tmb/issues/9", number: 9 } });
+  });
+
+  test("a milestone is sent by its number, found by its id; one gone from the remote stops the create", async () => {
+    const sent: Change[] = [];
+    const ask: Ask = async () => printed(200, [{ node_id: "M2", number: 2 }]);
+    const send: Send = async (change) => (sent.push(change), printed(201, { node_id: "I_9", number: 9, html_url: "u" }));
+    expect((await create(send, ask, { remoteId: "M2" })).ok).toBe(true);
+    expect(sent[0]?.fields).toEqual({ title: "Publish me", body: "the body", milestone: 2 });
+    expect(await create(send, ask, { remoteId: "M9" })).toEqual({ ok: false, why: "the milestone is gone from GitHub; the next sync brings that in" });
+    expect(sent).toHaveLength(1);
+  });
+
+  test("a refusal names its cause: no gh, no sign-in, no repository, no write access, a throw", async () => {
+    expect(await create(async () => ({ sent: false, why: "no_client", said: "" }))).toMatchObject({ ok: false, why: expect.stringContaining("is not installed") });
+    expect(await create(async () => ({ sent: false, why: "no_sign_in", said: "" }))).toMatchObject({ ok: false, why: expect.stringContaining("not signed in") });
+    expect(await create(async () => printed(404, { message: "Not Found" }))).toMatchObject({ ok: false, why: expect.stringContaining("does not show trustmybot/tmb to your account") });
+    expect(await create(async () => printed(403, { message: "Forbidden" }))).toMatchObject({ ok: false, why: expect.stringContaining("no write access") });
+    expect(await create(async () => printed(410, { message: "Issues are disabled" }))).toMatchObject({ ok: false, why: "issues are turned off in trustmybot/tmb on GitHub" });
+    expect(
+      await create(async () => {
+        throw new Error("spawn failed");
+      }),
+    ).toEqual({ ok: false, why: "gh failed: spawn failed" });
+  });
+
+  test("an answer that names no issue says the issue may be on the remote already", async () => {
+    const answer = await create(async () => printed(201, { message: "odd" }));
+    expect(answer).toMatchObject({ ok: false, why: expect.stringContaining("may have been created on trustmybot/tmb") });
+  });
+
+  test("sends the fields as JSON on stdin with POST, never as flags", () => {
+    expect(ghSendArgs({ host: "github.com", path: "repos/o/r/issues", method: "POST", fields: { title: "-f x" } })).toEqual(["api", "--include", "--hostname", "github.com", "--method", "POST", "--input", "-", "repos/o/r/issues"]);
   });
 });
