@@ -105,7 +105,7 @@ export { emptySettings } from "./tools/handlers/index.ts";
 export { ACTIONS, type Action, DEFAULT_ROLES, defaultActions, effectiveActions, EVERY_ROLE, FIXED_HUMAN_ACTIONS, HUMAN_ROLE, isAction, isHumanStep, mayTake, requirePermission, type RoleActionChange, roleChangeRefusal, type RoleName } from "./gates/index.ts";
 export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal, unattendedChangeRefusal } from "./gates/index.ts";
 export { createIdFactory } from "./platform/index.ts";
-export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, programName, programOf, programStateDir, runningName, runningProgram } from "./platform/index.ts";
+export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, programName, programOf, programStateDir, runningName, runningProgram, runningProgramOf } from "./platform/index.ts";
 export { INIT_CONFLICTS_LOG_NAME, PROJECT_DIR_NAME } from "./platform/index.ts";
 export { configFilePath, readProjectSettings } from "./workspace/index.ts";
 export { type PullRequestReader, refreshPullRequestStates } from "./tools/handlers/index.ts";

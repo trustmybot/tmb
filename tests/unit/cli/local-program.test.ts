@@ -7,10 +7,11 @@ import path from "node:path";
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
 import { runChecks } from "../../../src/cli/commands/doctor/index.ts";
 import { installStep, programCheck } from "../../../src/cli/commands/doctor/program-checks.ts";
+import { wiredCommand } from "../../../src/cli/commands/doctor/wiring-checks.ts";
 import { Updater } from "../../../src/cli/updates/updater.ts";
 import { updaterOptions } from "../../../src/cli/updates/updater-options.ts";
-import { channelOf, programName, programOf, programStateDir, tieProgram } from "../../../src/engine/index.ts";
-import { describeProgram, upgradeAdvice } from "../../../src/engine/platform/program.ts";
+import { channelOf, programName, programOf, programStateDir, readProjectSettings, tieProgram } from "../../../src/engine/index.ts";
+import { describeProgram, runningProgramOf, upgradeAdvice } from "../../../src/engine/platform/program.ts";
 import { binDir, env, HUMAN, of, project, setUpEachTest, withStore } from "./doctor-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -29,9 +30,25 @@ describe("the local program", () => {
     expect(programOf("C:\\Users\\me\\.local\\bin\\tmb-local.exe", LOCAL_VERSION)).toEqual({ name: "tmb-local", channel: null });
   });
 
-  test("a local build's version is tmb-local under any file name, dirty or not", () => {
-    expect(programOf("/usr/local/bin/tmb", LOCAL_VERSION)).toEqual({ name: "tmb-local", channel: null });
-    expect(programOf("/usr/local/bin/tmb-dev", `${LOCAL_VERSION}.dirty`)).toEqual({ name: "tmb-local", channel: null });
+  test("the running local build is tmb-local under any file name, dirty or not, and from source", () => {
+    expect(runningProgramOf("/usr/local/bin/tmb", LOCAL_VERSION)).toEqual({ name: "tmb-local", channel: null });
+    expect(runningProgramOf("/usr/local/bin/tmb-dev", `${LOCAL_VERSION}.dirty`)).toEqual({ name: "tmb-local", channel: null });
+    expect(runningProgramOf(null, LOCAL_VERSION)).toEqual({ name: "tmb-local", channel: null });
+    expect(programOf(null, LOCAL_VERSION)).toEqual({ name: "tmb-local", channel: null });
+  });
+
+  test("a local build's version never renames another file: a wired file is named by its file name", () => {
+    // Review 01M8QM7JHDQM63ZYTRBVNEPEDR: while tmb-local runs, a project wired to tmb or tmb-dev is tied to that program.
+    expect(programOf("/x/tmb-dev", "0.5.0-local.abc1234")).toEqual({ name: "tmb-dev", channel: "dev" });
+    expect(programOf("/x/tmb", "0.5.0-local.abc1234").name).toBe("tmb");
+    expect(programOf("/x/tmb-1.2.0", "0.5.0-local.abc1234")).toEqual({ name: "tmb-1.2.0", channel: null });
+  });
+
+  test("the updater of a local build names it tmb-local whatever its file is called", () => {
+    const options = updaterOptions(LOCAL_VERSION, true, { HOME: "/home/me", TMB_UPDATE_FILE: "/home/me/.local/bin/tmb" });
+    expect(options.program).toEqual({ name: "tmb-local", channel: null });
+    expect(options.stateDir).toBe(programStateDir("tmb-local", { HOME: "/home/me" }));
+    expect(new Updater({ ...options, program: undefined }).program).toEqual({ name: "tmb-local", channel: null });
   });
 
   test("channelOf never takes a local build for stable", () => {
@@ -71,6 +88,19 @@ describe("tmb doctor and tmb-local", () => {
     const [tie] = of(runChecks(env()), "program tie");
     expect(tie!.summary).toContain(`tied to tmb-local ${LOCAL_VERSION}`);
     expect(tie!.fix!.say).toContain("`tmb-local doctor`");
+  });
+
+  test("tmb-local running reads a project wired to tmb or tmb-dev as tied to that program, and doctor --fix keeps its wiring", () => {
+    const local = env({ program: { name: "tmb-local", channel: null }, version: "0.5.0-local.abc1234", tmbCommand: ["/home/me/.local/bin/tmb-local"] });
+    for (const name of ["tmb", "tmb-dev"]) {
+      const file = path.join("/x", name);
+      claudeCode.setup(project, [file]);
+      withStore(project, (store) => tieProgram(store, HUMAN, { program: name, version: "1.2.0", command: [file] }));
+      const [tie] = of(runChecks(local), "program tie");
+      expect(tie!.status).toBe("warn");
+      expect(tie!.summary).toContain(`this project is tied to ${name} 1.2.0, not to tmb-local`);
+      expect(wiredCommand(local, project, readProjectSettings(project))).toEqual([file]);
+    }
   });
 
   test("tmb-local on the PATH is listed among the other programs", () => {

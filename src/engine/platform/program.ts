@@ -47,15 +47,17 @@ export function programName(channel: Channel | "local", pinnedVersion?: string):
 
 /**
  * The program an installed file is, from its name. `tmb-rc` and `tmb-dev` follow the channel
- * they name and `tmb-<version>` none. A file named tmb-local, or a local build's version under
- * any name, is tmb-local, which follows none. Plain `tmb`, and a name tmb does not know, follow the
- * channel their version names: a stable build for `tmb` as installed, and the channel a build
- * installed as `tmb` before the names were split was on.
+ * they name and `tmb-<version>` none. A file named tmb-local is tmb-local, which follows none.
+ * Plain `tmb`, and a name tmb does not know, follow the channel their version names: a stable
+ * build for `tmb` as installed, and the channel a build installed as `tmb` before the names were
+ * split was on. With no file, run from source, a local build's version is tmb-local. The version
+ * never renames a file: a file the wiring calls is the program its name says, whichever program
+ * is running (`runningProgramOf` names the running one).
  */
 export function programOf(file: string | null, version: string): Program {
-  if (isLocalVersion(version)) return { name: LOCAL_PROGRAM, channel: null };
-  if (file === null) return { name: "tmb", channel: channelOf(version) };
-  const name = path.basename(file).replace(/\.exe$/i, "");
+  if (file === null) return isLocalVersion(version) ? { name: LOCAL_PROGRAM, channel: null } : { name: "tmb", channel: channelOf(version) };
+  // win32 splits on both slashes, so a Windows path names its file wherever it is read.
+  const name = path.win32.basename(file).replace(/\.exe$/i, "");
   if (name === LOCAL_PROGRAM) return { name, channel: null };
   if (name === "tmb-rc") return { name, channel: "rc" };
   if (name === "tmb-dev") return { name, channel: "dev" };
@@ -71,9 +73,17 @@ export function isCompiledEntry(main: string): boolean {
   return /^(?:\/\$bunfs\/|[A-Z]:[\\/]~BUN[\\/])/i.test(main);
 }
 
+/**
+ * The running program, from its own file: as `programOf`, except that a local build's version is
+ * tmb-local under any file name, since that version is this very build's.
+ */
+export function runningProgramOf(file: string | null, version: string): Program {
+  return isLocalVersion(version) ? { name: LOCAL_PROGRAM, channel: null } : programOf(file, version);
+}
+
 /** The program that is running: the installed file's, or plain tmb when run from source. */
 export function runningProgram(version: string): Program {
-  return programOf(isCompiledEntry(Bun.main) ? process.execPath : null, version);
+  return runningProgramOf(isCompiledEntry(Bun.main) ? process.execPath : null, version);
 }
 
 let runningNameCache: string | null = null;

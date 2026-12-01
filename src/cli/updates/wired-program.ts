@@ -4,7 +4,7 @@
 import { statSync } from "node:fs";
 import path from "node:path";
 import type { HostAdapter } from "../../adapters/index.ts";
-import { PROJECT_DIR_NAME, programOf, readProjectSettings, type Settings, version } from "../../engine/index.ts";
+import { PROJECT_DIR_NAME, programName, programOf, readProjectSettings, type Settings, version } from "../../engine/index.ts";
 
 /** The program the project's wiring calls, by name, and the command it runs it with. */
 export type WiredProgram = { program: string; command: string[] };
@@ -12,10 +12,14 @@ export type WiredProgram = { program: string; command: string[] };
 /** The name every tmb program's file starts with; another first word, such as `bun` from source, is plain tmb. */
 const PROGRAM_PREFIX = "tmb";
 
-/** The program a wired command runs: its first word's program, or plain tmb when that word is no tmb program. */
+/**
+ * The program a wired command runs: its first word's program, named by its file name alone, or plain
+ * tmb when that word is no tmb program. Never by the running tmb's version: under tmb-local, a
+ * project wired to tmb is still tied to tmb.
+ */
 function programNameOf(command: readonly string[]): string {
   const file = command[0]!;
-  return path.basename(file).startsWith(PROGRAM_PREFIX) ? programOf(file, version).name : programOf(null, version).name;
+  return path.basename(file).startsWith(PROGRAM_PREFIX) ? programOf(file, version).name : programName("stable");
 }
 
 /**
