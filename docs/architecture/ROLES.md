@@ -190,7 +190,7 @@ Two sessions may both be planners.
 - **Edge case.** The name is one of tmb's own, such as planner, bro, worker or reviewer. The create is refused: it would shadow the workflow's backbone.
 - **Runs.** A created agent's runs are recorded like a worker's, each naming its role and the agent extension that ran it. Planned (trustmybot/tmb#437): its skills are recorded with it.
 
-A consultant is one kind of created agent. Planned (trustmybot/tmb#437). It keeps three rules:
+A consultant is one kind of created agent, created with `team_role_create`'s `consultant` flag. It keeps three rules:
 
 - **Cannot write workflow state.** Its task, status, verdict and decision writes are refused, by a mark the engine keeps in the record, not by its prompt ([Consultants](../flows/4_EXTENDING.md#consultants)).
 - **Writes analyses** as notes on the issue.

@@ -232,7 +232,7 @@ flowchart TD
 
 ## Consultants
 
-**Planned (trustmybot/tmb#437).** Flow 4.2. A consultant is one kind of created agent: it advises, and never decides or writes workflow state ([ROLES.md](../architecture/ROLES.md)).
+Flow 4.2. A consultant is one kind of created agent: it advises, and never decides or writes workflow state ([ROLES.md](../architecture/ROLES.md)).
 
 ```mermaid
 flowchart TD
@@ -250,6 +250,6 @@ flowchart TD
 
 **A consultant holds no workflow state.** Its run and its analysis are recorded; it starts no task, closes none, records no verdict and records no decision. It writes its analysis as a note on the issue.
 
-**The engine marks a consultant, never its text.** The planner creates it with the consultant flag, and tmb writes the mark into the agent's `extensions` row, which only tmb writes ([TRAJECTORY.md](../architecture/TRAJECTORY.md#extensions)). The engine reads that row: a consultant's task, status, verdict and decision writes are refused, and no change grants it those actions. A prompt that calls itself a consultant changes nothing.
+**The engine marks a consultant, never its text.** The planner creates it with `team_role_create`'s `consultant` flag, and tmb writes the mark into the agent's `extensions` row, which only tmb writes ([TRAJECTORY.md](../architecture/TRAJECTORY.md#extensions)). The engine reads that row: a consultant's task, status, verdict and decision writes are refused, and no change grants it those actions. A prompt that calls itself a consultant changes nothing.
 
 **The planner judges when a question fits a consultant.** tmb's hooks are checkpoints, so nothing injects a routing hint on each prompt.

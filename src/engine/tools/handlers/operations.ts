@@ -17,6 +17,7 @@ import {
   type Store,
   type StoredEvent,
 } from "../../record/index.ts";
+import { isConsultant } from "../../record/extensions.ts";
 import type { OperationContext, RemoteIssueEdit, RemoteIssueWriter } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
@@ -211,6 +212,9 @@ export class IssueService {
 
   appendDiscussion(input: unknown): Discussion {
     const { issue_id: issueId, body, kind } = validateInput<{ issue_id: string; body: string; kind: (typeof DISCUSSION_KINDS)[number] }>("issue_note", discussionAppendSchema, input);
+    if (kind === "decision" && this.actor.kind === "agent" && isConsultant(this.store, this.actor.role)) {
+      throw new HandlerError("refused", `the ${this.actor.role} is a consultant, so it records no decision: it writes its analysis as a note (kind note), and the planner decides`);
+    }
     this.requireIssue(issueId);
     const id = this.store.appendDiscussion(this.actor, { issueId, kind, body });
     return this.store.listDiscussions(issueId).find((discussion) => discussion.id === id)!;

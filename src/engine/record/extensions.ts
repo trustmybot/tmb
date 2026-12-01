@@ -174,3 +174,15 @@ export function installedAgentOf(log: EventLog, runner: string | null | undefine
   const row = log.db.query("SELECT id FROM extensions WHERE kind = 'agent' AND state = 'installed' AND name = ? ORDER BY id LIMIT 1").get(runner) as { id: string } | null;
   return row?.id ?? null;
 }
+
+/**
+ * True when `role` is a consultant: its agent row, still in force, carries the mark tmb wrote at
+ * team_role_create (`attachments: [{role, consultant: true}]`). Only that row counts, never a
+ * prompt's text; a shipped role, or one whose agent row is removed or missing, is no consultant.
+ */
+export function isConsultant(extensions: Pick<ExtensionRepository, "findExtension">, role: string): boolean {
+  if (isShippedRole(role)) return false;
+  const agent = extensions.findExtension("agent", role, null);
+  if (agent === null || agent.state === "removed") return false;
+  return agent.attachments.some((entry) => typeof entry === "object" && entry !== null && (entry as { role?: unknown }).role === role && (entry as { consultant?: unknown }).consultant === true);
+}
