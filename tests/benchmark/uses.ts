@@ -1,15 +1,16 @@
-// H3's outcome measure, first cut (CODE_GRAPH.md, "Outcome measures"): the same "what uses X"
-// question asked of two text searches, one for the name as a whole word and one for the name written
-// as a call, and of the code graph, each answer scored for
-// precision and recall against the language's own answer key. For TypeScript and JavaScript the key
-// is the compiler's calls and constructions, rolled up to named symbols. The scoring is a pure
-// function over plain data, so another language's key can feed it later.
+// H3's outcome measure (CODE_GRAPH.md, "Outcome measures"): the same "what uses X" question asked
+// of two text searches, one for the name as a whole word and one for the name written as a call,
+// and of the code graph, each answer scored for precision and recall against an answer key. For
+// TypeScript and JavaScript the key is the compiler's calls and constructions, rolled up to named
+// symbols. For Python it is the calls seen while the repo's own tests run, for every arm, and
+// precision is judged on the lines the tests ran, with the graph built by each resolution.
 //
-//   bun tests/benchmark/uses.ts [repo]   every TypeScript repo of the set that is present, or one
+//   bun tests/benchmark/uses.ts [repo]   every TypeScript repo of the set that is present, or the
+//                                        TypeScript or Python repo named
 //
 // Shown, not enforced: nothing here is stored in scores.json.
 import type { Database } from "bun:sqlite";
-import { NAME_BASED_FALLBACK } from "../../src/engine/graph/build.ts";
+import { type BuildOptions, NAME_BASED_FALLBACK } from "../../src/engine/graph/build.ts";
 import { BASE_LAYER, layerRow } from "../../src/engine/graph/database/db.ts";
 import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
@@ -18,8 +19,11 @@ import { coveredLanguage } from "../../src/engine/graph/languages/typescript/cov
 import { typescriptCompiler } from "../../src/engine/graph/languages/typescript/tool.ts";
 import { findCopy, machinePlaces } from "../../src/engine/graph/tooling/tool-copy.ts";
 import { languageTexts, parsedFiles, withGraph } from "./graph.ts";
+import { CONSTRUCTORS as PYTHON_CONSTRUCTORS, type RuntimeNode, runtimeCallee, runtimeEndNode, runtimeNodes } from "./python.ts";
+import { seededSample } from "./python-extras.ts";
+import { type RuntimeEdge, type RuntimeFile, readRuntime } from "./python_runtime.ts";
 import { BENCH_REPOS, type BenchRepo, locate } from "./repos.ts";
-import { format, type Ratio } from "./score.ts";
+import { format, type Language, type Ratio, STRATEGIES, type Strategy } from "./score.ts";
 import { compilerProgram, commitTexts } from "./typescript_edges.ts";
 import { declaresANode, GROUND_TRUTH } from "./typescript.ts";
 
@@ -305,16 +309,22 @@ export function usesTable(title: string, scores: UsesScores): string {
   const rows: [string, UsesGroup][] = [["all", scores.pooled], ...SPLITS.map((s): [string, UsesGroup] => [`name shared by ${s.label}`, scores.bySharing[s.label]])];
   const head = ["questions", ...ARMS.flatMap((a) => [`${a} precision`, `${a} recall`])];
   const cells = rows.map(([label, g]) => [label, String(g.questions), ...ARMS.flatMap((a) => [format(g.arms[a].precision), format(g.arms[a].recall)])]);
-  const widths = [0, ...head.map((h) => h.length)].map((w, i) => Math.max(w, ...cells.map((c) => c[i]!.length)));
-  const line = (c: string[]) => c.map((v, i) => v.padEnd(widths[i]!)).join("  ").trimEnd();
-  const legend = ARMS.map((a) => `${a}: ${ARM_LABELS[a]}`).join("; ");
-  return [title, legend, line(["", ...head]), ...cells.map(line)].join("\n");
+  return [title, ARM_LEGEND, ...columns([["", ...head], ...cells])].join("\n");
+}
+
+/** What each arm is, on one line. */
+const ARM_LEGEND = ARMS.map((a) => `${a}: ${ARM_LABELS[a]}`).join("; ");
+
+/** Rows of cells as lines of aligned columns, two spaces apart. */
+function columns(rows: readonly string[][]): string[] {
+  const widths = rows[0]!.map((_, i) => Math.max(...rows.map((c) => c[i]!.length)));
+  return rows.map((c) => c.map((v, i) => v.padEnd(widths[i]!)).join("  ").trimEnd());
 }
 
 const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["typescript", "tsx", "javascript"]);
 
 /** The graph's nodes as plain data. */
-function symbolRows(db: Database): SymbolRow[] {
+export function symbolRows(db: Database): SymbolRow[] {
   const rows = db.query("SELECT id, path, kind, name, parent_id AS parent, named_id AS named, unnamed, start_line AS start, end_line AS end FROM symbols WHERE layer = ?").all(BASE_LAYER) as {
     id: number;
     path: string;
@@ -399,20 +409,23 @@ export async function measureUses(repoDir: string, sha: string): Promise<UsesMea
   });
 }
 
-/** The TypeScript repos to measure: the one named, or every one of the set; or why the name is no such repo. */
+/** The languages "what uses X" measures. */
+const MEASURED: ReadonlySet<string> = new Set(["typescript", "python"]);
+
+/** The repos to measure: the TypeScript or Python repo named, or every TypeScript one of the set; or why the name is no such repo. */
 export function usesRepos(name: string | undefined): BenchRepo[] | { error: string } {
-  const typescript = BENCH_REPOS.filter((r) => r.language === "typescript");
-  if (name === undefined) return typescript;
-  const found = typescript.find((r) => r.repo === name);
-  return found === undefined ? { error: `no TypeScript repo of the benchmark is named '${name}'; one of ${typescript.map((r) => r.repo).join(", ")}` } : [found];
+  if (name === undefined) return BENCH_REPOS.filter((r) => r.language === "typescript");
+  const measured = BENCH_REPOS.filter((r) => MEASURED.has(r.language));
+  const found = measured.find((r) => r.repo === name);
+  return found === undefined ? { error: `no TypeScript or Python repo of the benchmark is named '${name}'; one of ${measured.map((r) => r.repo).join(", ")}` } : [found];
 }
 
 /**
  * Where each repo to measure is, at its pinned commit; a repo that is not there is named with why
  * and the command that fetches it, and is never fetched.
  */
-export function usesTargets(repos: readonly BenchRepo[]): { present: { repo: string; folder: string; sha: string }[]; missing: string[] } {
-  const present: { repo: string; folder: string; sha: string }[] = [];
+export function usesTargets(repos: readonly BenchRepo[]): { present: { repo: string; language: Language; folder: string; sha: string }[]; missing: string[] } {
+  const present: { repo: string; language: Language; folder: string; sha: string }[] = [];
   const missing: string[] = [];
   for (const r of repos) {
     const where = locate(r);
@@ -422,9 +435,598 @@ export function usesTargets(repos: readonly BenchRepo[]): { present: { repo: str
     }
     const sha = resolveCommit(where.folder, where.ref);
     if (sha === null) missing.push(`${r.repo}: ${where.folder} has no commit ${where.ref}`);
-    else present.push({ repo: r.repo, folder: where.folder, sha });
+    else present.push({ repo: r.repo, language: r.language, folder: where.folder, sha });
   }
   return { present, missing };
+}
+
+// Python (CODE_GRAPH.md, "H3 for Python judges precision too against the calls seen at runtime,
+// only on call lines the tests ran"): the answer key of every arm is the calls the repo's own tests
+// made (python_runtime.ts), never pyright, whose answers would be agreement with the graph's own
+// source. Each arm answers with uses, a file and a line; a use is judged on its line alone.
+
+/** A use of X: the file and line it is written at, and, for a call that spans lines, its first and last. */
+export type Use = { file: string; line: number; lines?: readonly [first: number, last: number] };
+
+/**
+ * A call seen at runtime, mapped to the graph: where it is written, whether it was written as a
+ * call, the nodes it reached (none when its callee maps to no node), when its caller maps to one,
+ * the node that made it, and the nodes it may have reached, which the runtime cannot tell apart
+ * (`throughDecorators`).
+ */
+export type SeenCall = Use & { explicit: boolean; callees: readonly number[]; caller?: number; unsure?: readonly number[] };
+
+/**
+ * Every call the runtime answer holds, explicit and implicit, mapped to the graph's nodes. The callee
+ * is mapped on its own, the way runtime edge recall maps one (`runtimeCallee`), so a call whose
+ * caller maps to no node, such as one from a comprehension's caller that has none, still reaches its
+ * callee on its line. A call whose callee maps to no node keeps its line, with no node reached: its
+ * line was still run.
+ *
+ * A construction counts for the class constructed on its line: the `__init__` or `__new__` it starts
+ * is replaced by that class, so a subclass that inherits its parent's `__init__` is what the line
+ * reached, and the parent is not. When the class constructed maps to no node, the method started is
+ * kept if its own class is the one constructed, and dropped otherwise, as no node stands for the
+ * class constructed.
+ */
+export function seenCalls(edges: readonly RuntimeEdge[], nodes: ReadonlyMap<string, readonly RuntimeNode[]>): SeenCall[] {
+  const calleeOf = runtimeCallee(nodes);
+  return edges.map((e) => {
+    const caller = runtimeEndNode(e.caller, "caller", nodes);
+    const callee = calleeOf(e);
+    return {
+      file: e.caller[0],
+      line: e.line,
+      ...(e.lines === undefined ? {} : { lines: e.lines }),
+      explicit: e.kind === "explicit",
+      callees: "unmapped" in callee ? [] : constructionCallees(e, callee),
+      ...("unmapped" in caller ? {} : { caller: caller.id }),
+    };
+  });
+}
+
+/** The nodes a call reached, a construction's method replaced by the class constructed (`seenCalls`). */
+function constructionCallees(e: RuntimeEdge, callee: { started: RuntimeNode; constructed?: RuntimeNode }): number[] {
+  const { started, constructed } = callee;
+  if (e.class === undefined || !PYTHON_CONSTRUCTORS.has(started.name)) return constructed === undefined ? [started.id] : [started.id, constructed.id];
+  if (constructed !== undefined) return [constructed.id];
+  const [file, qualname] = e.class;
+  const ownClass = e.callee[2].slice(0, Math.max(0, e.callee[2].lastIndexOf(".")));
+  return ownClass === qualname && (file === null || file === e.callee[0]) ? [started.id] : [];
+}
+
+/** A decorator written above a definition: the last name of its expression, `d` for `@pkg.d(...)`, and its first and last lines. */
+export type Decorator = { name: string; first: number; last: number };
+
+/**
+ * The decorators written above the definition whose lines start at `start` (1-based) of a text, as
+ * a decorated node's lines start at its first decorator: each line starting with `@` begins one,
+ * which runs until the next one or the `def` or `class` line. A decorator that is no dotted name,
+ * `@(lambda f: f)`, has no name and is left out.
+ */
+export function decoratorsAt(text: string, start: number): Decorator[] {
+  const lines = text.split("\n");
+  const out: Decorator[] = [];
+  let current: Decorator | undefined;
+  for (let n = start; n <= lines.length; n++) {
+    const s = lines[n - 1]!.trim();
+    if (/^(async\s+def|def|class)\b/.test(s)) break;
+    if (s.startsWith("@")) {
+      const name = /^@\s*([A-Za-z_][\w.]*)/.exec(s)?.[1];
+      current = name === undefined ? undefined : { name: name.slice(name.lastIndexOf(".") + 1), first: n, last: n };
+      if (current !== undefined) out.push(current);
+    } else if (n === start) break;
+    else if (current !== undefined) current.last = n;
+  }
+  return out;
+}
+
+/** The prefixes a Python string literal may carry, any case: `r"..."`, `rb'...'`, `f"""..."""`. */
+const STRING_PREFIX = /^(r|u|b|f|br|rb|fr|rf)$/i;
+const NAME_CHAR = /[\p{L}\p{N}_]/u;
+
+/**
+ * The 1-based lines of a Python text that are a bare decorator: a line that starts a statement
+ * with `@` and writes no call on that line, as `@cache`, `@obj.x` or `@items[0].x`, a comment after
+ * it allowed (CODE_GRAPH.md, "What a call site is": `@cache` is a use, `@cache()` a written call).
+ * Read from the tokens, so a line inside a string, such as a docstring's `@app.x` example, or text
+ * in a comment, is never one. A call is a `(` right after a name, a closing bracket or a string;
+ * a `(` after an operator only groups, as `@(lambda f: f)`. A decorator whose brackets run past
+ * its line, or a line ended by a backslash, is no bare decorator: it stays a line with a call. The
+ * nested quotes Python 3.12 allows inside an f-string's braces are not read.
+ */
+export function bareDecoratorLines(text: string): Set<number> {
+  const out = new Set<number>();
+  let line = 1;
+  let depth = 0;
+  let quote: string | null = null;
+  let continued = false;
+  let lineStart = true;
+  let prev: "atom" | "op" = "op";
+  let deco: { line: number; call: boolean; named: boolean } | undefined;
+  for (let i = 0; i < text.length; ) {
+    const ch = text[i]!;
+    if (quote !== null) {
+      if (ch === "\\") {
+        if (text[i + 1] === "\n") line++;
+        i += 2;
+      } else if (text.startsWith(quote, i)) {
+        i += quote.length;
+        quote = null;
+        prev = "atom";
+      } else {
+        // A newline ends a one-quote string, written or not; a triple-quoted one runs on.
+        if (ch === "\n") {
+          if (quote.length === 1) quote = null;
+          line++;
+        }
+        i++;
+      }
+      continue;
+    }
+    if (ch === "\n") {
+      if (deco !== undefined && deco.line === line && depth === 0 && !deco.call && deco.named) out.add(line);
+      deco = undefined;
+      line++;
+      lineStart = depth === 0 && !continued;
+      continued = false;
+      prev = "op";
+      i++;
+      continue;
+    }
+    if (ch === " " || ch === "\t" || ch === "\f" || ch === "\r") {
+      i++;
+      continue;
+    }
+    if (ch === "#") {
+      while (i < text.length && text[i] !== "\n") i++;
+      continue;
+    }
+    if (ch === "\\" && text[i + 1] === "\n") {
+      continued = true;
+      if (deco !== undefined) deco.call = true;
+      line++;
+      i += 2;
+      continue;
+    }
+    const startsStatement = lineStart;
+    lineStart = false;
+    if (startsStatement && ch === "@") {
+      deco = { line, call: false, named: false };
+      prev = "op";
+      i++;
+      continue;
+    }
+    if (NAME_CHAR.test(ch)) {
+      let end = i;
+      while (end < text.length && NAME_CHAR.test(text[end]!)) end++;
+      const word = text.slice(i, end);
+      if ((text[end] === '"' || text[end] === "'") && STRING_PREFIX.test(word)) {
+        i = end;
+        continue;
+      }
+      if (deco !== undefined) deco.named = true;
+      prev = "atom";
+      i = end;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = text.startsWith(ch.repeat(3), i) ? ch.repeat(3) : ch;
+      i += quote.length;
+      continue;
+    }
+    if (ch === "(") {
+      if (deco !== undefined && prev === "atom") deco.call = true;
+      depth++;
+      prev = "op";
+    } else if (ch === "[" || ch === "{") {
+      depth++;
+      prev = "op";
+    } else if (ch === ")" || ch === "]" || ch === "}") {
+      depth = Math.max(0, depth - 1);
+      prev = "atom";
+    } else prev = "op";
+    i++;
+  }
+  if (deco !== undefined && depth === 0 && !deco.call && deco.named) out.add(deco.line);
+  return out;
+}
+
+/** Whether a file's line is a bare decorator (`bareDecoratorLines`), each file read once. */
+export function noCallLines(texts: ReadonlyMap<string, string>): (file: string, line: number) => boolean {
+  const byFile = new Map<string, Set<number>>();
+  return (file, line) => {
+    let lines = byFile.get(file);
+    if (lines === undefined) {
+      const text = texts.get(file);
+      lines = text === undefined ? new Set() : bareDecoratorLines(text);
+      byFile.set(file, lines);
+    }
+    return lines.has(line);
+  };
+}
+
+/**
+ * Calls of a decorated symbol, followed through its decorator's closure. `@d` above `def x` makes
+ * the name `x` the closure `d` returns, so a call `x()` starts that closure, nested in `d`, which
+ * calls the original `x`; the runtime records the call as reaching the closure, which rolls up to
+ * `d`. A call that reached a function W nested in a function D (at any depth, so the closure of a
+ * decorator factory `@d(...)` counts) reaches X instead, and not D, when:
+ *
+ * - X is written under a decorator of D's name, resolved to D by a call the tests ran on that
+ *   decorator's lines reaching D (applying `@d`, or calling the factory `@d(...)`);
+ * - the runtime records W calling X;
+ * - X's name is written as called on the call's line, or a line of its span: `x(` or `obj.x (`.
+ *   A bare decorator `@obj.x` writes no call, and is no call use at all (`bareDecoratorLines`).
+ *   The runtime keeps edges summed over the run, with no
+ *   call stack, so a closure that forwarded to several decorated symbols cannot say which one this
+ *   call reached; the name written is how `x()` reaches the closure.
+ *
+ * When several symbols the closure forwarded to pass those tests with one name, such as two
+ * classes' methods of one name under the same decorator, the call may have reached any of them: each
+ * is unsure, and the line is neither a use of it in the key nor judged for it (`lineJudge`); the
+ * closure call still counts for no D. A closure call these tests do not follow keeps its roll-up to D.
+ *
+ * The key and the judge both read the calls this returns, so precision and recall agree. This is an
+ * approximation: the closure is known to have called X at some time in the run, not from this call.
+ */
+export function throughDecorators(seen: readonly SeenCall[], rows: readonly SymbolRow[], rolled: ReadonlyMap<number, number>, texts: ReadonlyMap<string, string>): SeenCall[] {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const reachedAt = new Map<string, Set<number>>();
+  const forwards = new Map<number, Set<number>>();
+  for (const c of seen) {
+    for (const l of linesOf(c)) {
+      const at = `${c.file}:${l}`;
+      reachedAt.set(at, new Set([...(reachedAt.get(at) ?? []), ...c.callees]));
+    }
+    if (c.caller !== undefined) forwards.set(c.caller, new Set([...(forwards.get(c.caller) ?? []), ...c.callees.map((id) => rolled.get(id) ?? id)]));
+  }
+  const decoratedBy = new Map<number, Set<number>>();
+  /** The functions X's decorators resolve to: of each decorator's name, reached by a run call on its lines. */
+  const resolved = (x: SymbolRow): Set<number> => {
+    const known = decoratedBy.get(x.id);
+    if (known !== undefined) return known;
+    const out = new Set<number>();
+    const text = texts.get(x.path);
+    for (const d of text === undefined ? [] : decoratorsAt(text, x.start)) {
+      for (let l = d.first; l <= d.last; l++) {
+        for (const id of reachedAt.get(`${x.path}:${l}`) ?? []) {
+          const r = byId.get(id);
+          if (r !== undefined && FUNCTIONS.has(r.kind) && r.name === d.name) out.add(id);
+        }
+      }
+    }
+    decoratedBy.set(x.id, out);
+    return out;
+  };
+  const wraps = new Map<number, SymbolRow[]>();
+  for (const [w, xs] of forwards) {
+    const enclosing = new Set<number>();
+    for (let up = byId.get(w)?.parent; up != null; up = byId.get(up)?.parent) {
+      const r = byId.get(up);
+      if (r === undefined || !FUNCTIONS.has(r.kind)) break;
+      enclosing.add(r.id);
+    }
+    if (enclosing.size === 0 || !FUNCTIONS.has(byId.get(w)?.kind ?? "")) continue;
+    const found = [...xs].flatMap((id) => {
+      const x = byId.get(id);
+      return x !== undefined && [...resolved(x)].some((d) => enclosing.has(d)) ? [x] : [];
+    });
+    if (found.length > 0) wraps.set(w, found);
+  }
+  if (wraps.size === 0) return [...seen];
+  const linesOfFile = new Map<string, string[]>();
+  const says = (c: SeenCall, name: string): boolean => {
+    let lines = linesOfFile.get(c.file);
+    if (lines === undefined) {
+      lines = (texts.get(c.file) ?? "").split("\n");
+      linesOfFile.set(c.file, lines);
+    }
+    const called = new RegExp(`(?<![${WORD}])${escaped(name)}[ \\t]*\\(`);
+    return linesOf(c).some((l) => called.test(lines[l - 1] ?? ""));
+  };
+  return seen.map((c) => {
+    const named = new Map<string, Set<number>>();
+    const followed = new Set<number>();
+    for (const id of c.callees) {
+      for (const x of wraps.get(id) ?? []) {
+        if (c.callees.includes(x.id) || !says(c, x.name)) continue;
+        named.set(x.name, (named.get(x.name) ?? new Set()).add(x.id));
+        followed.add(id);
+      }
+    }
+    if (followed.size === 0) return c;
+    const groups = [...named.values()];
+    const reached = groups.filter((g) => g.size === 1).flatMap((g) => [...g]);
+    const unsure = groups.filter((g) => g.size > 1).flatMap((g) => [...g]);
+    // The closure call counts for X alone, never for the decorator it rolls up to, even when X is unsure.
+    return { ...c, callees: [...c.callees.filter((id) => !followed.has(id)), ...reached], ...(unsure.length === 0 ? {} : { unsure }) };
+  });
+}
+
+/** The lines a use stands on: its line and, for a call that spans lines, every line of its span. */
+function linesOf(u: Use): number[] {
+  if (u.lines === undefined) return [u.line];
+  const out = new Set([u.line]);
+  for (let l = u.lines[0]; l <= u.lines[1]; l++) out.add(l);
+  return [...out];
+}
+
+/**
+ * A use's verdict: a call the tests ran on its line reached X, none did, no test ran a call on its
+ * line, or its line writes no call, a bare decorator (`bareDecoratorLines`).
+ */
+export type Verdict = "right" | "wrong" | "unjudged" | "no call";
+
+/**
+ * Judges a use of X on its line, against every call seen there, explicit or implicit: a call
+ * Python makes with no call written, such as a property's getter, counts as a call on that line.
+ * No call when the line is a bare decorator (`noCall`): this measure is of calls, and applying `@d`
+ * is a use that is no call, so it is neither right nor wrong. Otherwise right when any call reached
+ * X, after the roll-up; unjudged when none did but one may have (a call's `unsure` nodes) or when
+ * no test ran a call there; wrong when the tests ran calls there and none reached X.
+ */
+export function lineJudge(calls: readonly SeenCall[], rolled: ReadonlyMap<number, number>, noCall: (file: string, line: number) => boolean = () => false): (use: Use, x: number) => Verdict {
+  const reached = new Map<string, Set<number>>();
+  const unsure = new Set<string>();
+  for (const c of calls) {
+    for (const l of linesOf(c)) {
+      const at = `${c.file}:${l}`;
+      const here = reached.get(at) ?? new Set<number>();
+      for (const id of c.callees) here.add(rolled.get(id) ?? id);
+      reached.set(at, here);
+      for (const id of c.unsure ?? []) unsure.add(`${at}:${rolled.get(id) ?? id}`);
+    }
+  }
+  return (use, x) => {
+    if (noCall(use.file, use.line)) return "no call";
+    const at = `${use.file}:${use.line}`;
+    const here = reached.get(at);
+    if (here === undefined) return "unjudged";
+    if (here.has(x)) return "right";
+    return unsure.has(`${at}:${x}`) ? "unjudged" : "wrong";
+  };
+}
+
+/** The lines of every file that `lines` finds for a name, as uses, the line where X is declared left out. */
+function textUses(lines: (text: string, name: string) => number[], name: string, texts: ReadonlyMap<string, string>, declaration: Use): Use[] {
+  const out: Use[] = [];
+  for (const [file, text] of texts) for (const line of lines(text, name)) if (file !== declaration.file || line !== declaration.line) out.push({ file, line });
+  return out;
+}
+
+/** A call of the graph as a use: the file and line it is written at, and the node it reaches. */
+export type GraphUse = Use & { dst: number };
+
+/** One Python "what uses X" question: X, its file, how many named symbols share its name, the runtime's uses of X, and each arm's. */
+export type PythonQuestion = { symbol: number; name: string; file: string; sharing: number; key: readonly Use[]; answers: Record<Arm, readonly Use[]> };
+
+/** How many questions of each split the sample takes, and the seed it is drawn with. */
+export const PYTHON_SAMPLE = { perSplit: 50, seed: 3 } as const;
+
+/**
+ * The questions of a Python repo, sampled. The candidates are the callable named symbols (a
+ * function, a method or a class) that an explicit call seen at runtime reaches from another named
+ * symbol; the runtime's uses of X are those calls. They are ordered by file, first line and name,
+ * split by how many named symbols share X's simple name (`SPLITS`), and `sample.perSplit` of each
+ * split are drawn with `sample.seed`, so names many symbols share are always asked. A call whose
+ * every line is a bare decorator (`noCallLines`) writes no call, so it is no use in the key.
+ */
+export function pythonQuestions(input: {
+  rows: readonly SymbolRow[];
+  rolled: ReadonlyMap<number, number>;
+  at: Locator;
+  seen: readonly SeenCall[];
+  graph: readonly GraphUse[];
+  texts: ReadonlyMap<string, string>;
+  sample?: { perSplit: number; seed: number };
+}): { questions: PythonQuestion[]; candidates: number } {
+  const sample = input.sample ?? PYTHON_SAMPLE;
+  const byId = new Map(input.rows.map((r) => [r.id, r]));
+  const sharing = nameSharing(
+    input.rows.filter((r) => input.texts.has(r.path)),
+    input.rolled,
+  );
+  const key = new Map<number, Use[]>();
+  const noCall = noCallLines(input.texts);
+  for (const c of input.seen) {
+    if (!c.explicit || linesOf(c).every((l) => noCall(c.file, l))) continue;
+    const use: Use = { file: c.file, line: c.line, ...(c.lines === undefined ? {} : { lines: c.lines }) };
+    for (const x of new Set(c.callees.map((id) => input.rolled.get(id) ?? id))) key.set(x, [...(key.get(x) ?? []), use]);
+  }
+  const candidates = [...key]
+    .flatMap(([symbol, uses]) => {
+      const x = byId.get(symbol);
+      if (x === undefined || !CALLABLE.has(x.kind) || !input.texts.has(x.path) || input.rolled.get(symbol) !== symbol) return [];
+      if (!uses.some((u) => ![undefined, symbol].includes(input.at(u.file, u.line)))) return [];
+      return [{ x, uses }];
+    })
+    .sort((a, b) => (a.x.path < b.x.path ? -1 : a.x.path > b.x.path ? 1 : a.x.start - b.x.start || (a.x.name < b.x.name ? -1 : a.x.name > b.x.name ? 1 : 0)));
+  const drawn = SPLITS.flatMap((split) => {
+    const inSplit = candidates.filter((c) => {
+      const n = sharing.get(c.x.name) ?? 1;
+      return n >= split.min && n <= split.max;
+    });
+    return seededSample(inSplit, sample.perSplit, sample.seed);
+  });
+  const graphOf = new Map<number, Use[]>();
+  for (const g of input.graph) {
+    const dst = input.rolled.get(g.dst) ?? g.dst;
+    graphOf.set(dst, [...(graphOf.get(dst) ?? []), { file: g.file, line: g.line }]);
+  }
+  const questions = drawn.map(({ x, uses }): PythonQuestion => {
+    const declaration = { file: x.path, line: x.start };
+    return {
+      symbol: x.id,
+      name: x.name,
+      file: x.path,
+      sharing: sharing.get(x.name) ?? 1,
+      key: uses,
+      answers: { "text-word": textUses(wordLines, x.name, input.texts, declaration), "text-call": textUses(callLines, x.name, input.texts, declaration), graph: graphOf.get(x.id) ?? [] },
+    };
+  });
+  return { questions, candidates: candidates.length };
+}
+
+/** One arm's scores where precision is judged on run lines: precision, recall, the answers left unjudged, and those that are no call. */
+export type JudgedScores = ArmScores & { unjudged: number; noCall: number };
+export type JudgedGroup = { questions: number; arms: Record<Arm, JudgedScores> };
+/**
+ * A Python repo's scores: at the named-symbol level, pooled and split by how many symbols share X's
+ * name; at the file level, pooled; and the runtime uses the graph misses at the named-symbol level,
+ * those it reported as unresolved at that caller, and those neither returned nor reported.
+ */
+export type PythonScores = { symbols: { pooled: JudgedGroup; bySharing: Record<SplitLabel, JudgedGroup> }; files: JudgedGroup; missed: { n: number; reported: number; silent: number } };
+
+/**
+ * Scores the Python questions. At each level a use counts for a unit, the named symbol around its
+ * line (`at`) or its file, and X's own unit is left out of the key and of every answer. An answer
+ * is right when any of its uses is right (`judge`), wrong when none is right and one is wrong, and
+ * unjudged, out of precision and counted apart, when none is right or wrong and one stands on a
+ * line no test ran a call on; and no call, out of precision and counted apart too, when every use
+ * is on a bare decorator line.
+ * Recall: the key's units an arm answers, of all of them. A question whose key at the named-symbol
+ * level is empty is no question. A runtime use the graph misses is reported when one of its lines
+ * is an unresolved call site of the graph (`unresolved`) inside that same caller.
+ */
+export function scorePython(questions: readonly PythonQuestion[], at: Locator, judge: (use: Use, x: number) => Verdict, unresolved: (file: string, line: number) => boolean): PythonScores {
+  const empty = (): JudgedGroup => ({ questions: 0, arms: Object.fromEntries(ARMS.map((a) => [a, { precision: { n: 0, of: 0 }, recall: { n: 0, of: 0 }, unjudged: 0, noCall: 0 }])) as Record<Arm, JudgedScores> });
+  const scores: PythonScores = { symbols: { pooled: empty(), bySharing: Object.fromEntries(SPLITS.map((s) => [s.label, empty()])) as Record<SplitLabel, JudgedGroup> }, files: empty(), missed: { n: 0, reported: 0, silent: 0 } };
+  const symbolOf = (u: Use): string | undefined => at(u.file, u.line)?.toString();
+  const fileOf = (u: Use): string => u.file;
+  /** The uses of a list grouped by unit, X's own unit and a use in no unit left out. */
+  const byUnit = (uses: readonly Use[], unit: (u: Use) => string | undefined, own: string): Map<string, Use[]> => {
+    const out = new Map<string, Use[]>();
+    for (const u of uses) {
+      const k = unit(u);
+      if (k !== undefined && k !== own) out.set(k, [...(out.get(k) ?? []), u]);
+    }
+    return out;
+  };
+  const add = (groups: readonly JudgedGroup[], q: PythonQuestion, unit: (u: Use) => string | undefined, own: string): Map<string, Use[]> => {
+    const key = byUnit(q.key, unit, own);
+    for (const g of groups) g.questions++;
+    for (const arm of ARMS) {
+      const answers = byUnit(q.answers[arm], unit, own);
+      let right = 0;
+      let wrong = 0;
+      let noCall = 0;
+      for (const uses of answers.values()) {
+        const verdicts = uses.map((u) => judge(u, q.symbol));
+        if (verdicts.includes("right")) right++;
+        else if (verdicts.includes("wrong")) wrong++;
+        else if (verdicts.every((v) => v === "no call")) noCall++;
+      }
+      const found = [...key.keys()].filter((k) => answers.has(k)).length;
+      for (const g of groups) {
+        const s = g.arms[arm];
+        s.precision = { n: s.precision.n + right, of: s.precision.of + right + wrong };
+        s.recall = { n: s.recall.n + found, of: s.recall.of + key.size };
+        s.unjudged += answers.size - right - wrong - noCall;
+        s.noCall += noCall;
+      }
+    }
+    return key;
+  };
+  for (const q of questions) {
+    const own = String(q.symbol);
+    if (byUnit(q.key, symbolOf, own).size === 0) continue;
+    const split = SPLITS.find((s) => q.sharing >= s.min && q.sharing <= s.max);
+    const key = add(split === undefined ? [scores.symbols.pooled] : [scores.symbols.pooled, scores.symbols.bySharing[split.label]], q, symbolOf, own);
+    add([scores.files], q, fileOf, q.file);
+    const answered = new Set([...byUnit(q.answers.graph, symbolOf, own).keys()]);
+    for (const [caller, uses] of key) {
+      if (answered.has(caller)) continue;
+      scores.missed.n++;
+      if (uses.some((u) => linesOf(u).some((l) => unresolved(u.file, l) && symbolOf({ file: u.file, line: l }) === caller))) scores.missed.reported++;
+      else scores.missed.silent++;
+    }
+  }
+  return scores;
+}
+
+const NO_CALL_LEGEND = "no call: answers whose every line is a bare decorator, as @d or @obj.x, a use that is no call, left out of precision and of the recall key";
+
+/** A Python repo's scores as a table for a reader, with a line naming what each arm is and one for the graph's misses. */
+export function pythonTable(title: string, scores: PythonScores): string {
+  const rows: [string, JudgedGroup][] = [
+    ["named symbols, all", scores.symbols.pooled],
+    ...SPLITS.map((s): [string, JudgedGroup] => [`named symbols, name shared by ${s.label}`, scores.symbols.bySharing[s.label]]),
+    ["files, all", scores.files],
+  ];
+  const head = ["questions", ...ARMS.flatMap((a) => [`${a} precision`, `${a} recall`, `${a} unjudged`, `${a} no call`])];
+  const cells = rows.map(([label, g]) => [label, String(g.questions), ...ARMS.flatMap((a) => [format(g.arms[a].precision), format(g.arms[a].recall), String(g.arms[a].unjudged), String(g.arms[a].noCall)])]);
+  const m = scores.missed;
+  const misses = `graph, named symbols: ${m.n} runtime uses missed, reported as unresolved ${format({ n: m.reported, of: m.n })}, neither returned nor reported ${m.silent}`;
+  return [title, ARM_LEGEND, "unjudged: answers on lines where no test ran a call, left out of precision", NO_CALL_LEGEND, ...columns([["", ...head], ...cells]), misses].join("\n");
+}
+
+/** The graph's calls as uses: every edge that is a call (`callLinks`), from the given files, at its line. */
+function graphCallUses(db: Database, files: ReadonlySet<string>): GraphUse[] {
+  const rows = db
+    .query(
+      `SELECT s.path AS path, e.line AS line, e.dst_id AS dst, e.call_state AS callState FROM edges e JOIN symbols s ON s.id = e.src_id WHERE e.layer = ? AND e.kind IN ('calls', 'instantiates') AND e.dst_id IS NOT NULL AND e.line IS NOT NULL`,
+    )
+    .all(BASE_LAYER) as { path: string; line: number; dst: number; callState: string | null }[];
+  return rows.filter((r) => r.callState !== null && files.has(r.path)).map((r) => ({ file: r.path, line: r.line, dst: r.dst }));
+}
+
+/** The graph's unresolved call sites, `file:line`. */
+function unresolvedSites(db: Database): Set<string> {
+  const rows = db
+    .query("SELECT s.path AS path, e.line AS line FROM edges e JOIN symbols s ON s.id = e.src_id WHERE e.layer = ? AND e.call_state = 'unresolved' AND e.line IS NOT NULL")
+    .all(BASE_LAYER) as { path: string; line: number }[];
+  return new Set(rows.map((r) => `${r.path}:${r.line}`));
+}
+
+const PYTHON: ReadonlySet<SourceLanguage> = new Set(["python"]);
+const RESOLUTIONS: Record<Strategy, { build: BuildOptions; label: string }> = {
+  nameBased: { build: { strategy: "name-based" }, label: "name-based resolution" },
+  typeBased: { build: { strategy: "type-based" }, label: "type-based resolution" },
+};
+
+export type PythonMeasure = { scores: PythonScores; questions: PythonQuestion[]; candidates: number; seen: number; unmapped: number };
+
+/** Measures one Python repo at `sha`, its graph built by one resolution, against the runtime calls of its tests. */
+export async function measurePythonUses(repoDir: string, sha: string, strategy: Strategy, runtime: RuntimeFile, sample: { perSplit: number; seed: number } = PYTHON_SAMPLE): Promise<PythonMeasure> {
+  return withGraph(repoDir, sha, RESOLUTIONS[strategy].build, (db) => {
+    const note = (layerRow(db, BASE_LAYER)?.strategy_note ?? "")
+      .split("; ")
+      .find((part) => part.endsWith(NAME_BASED_FALLBACK) && part.split(":")[0]!.split(", ").some((lang) => PYTHON.has(lang as SourceLanguage)));
+    if (strategy === "typeBased" && note !== undefined) throw new Error(`type-based resolution was not built: ${note}`);
+    const rows = symbolRows(db);
+    const rolled = rollUp(rows, PYTHON_CONSTRUCTORS);
+    const at = locator(rows, rolled);
+    const texts = languageTexts(repoDir, sha, PYTHON);
+    const read = new Set([...parsedFiles(db)].filter((f) => texts.has(f)));
+    const seen = throughDecorators(seenCalls(runtime.edges, runtimeNodes(db)), rows, rolled, texts);
+    const { questions, candidates } = pythonQuestions({ rows, rolled, at, seen, graph: graphCallUses(db, read), texts, sample });
+    const sites = unresolvedSites(db);
+    const scores = scorePython(questions, at, lineJudge(seen, rolled, noCallLines(texts)), (file, line) => sites.has(`${file}:${line}`));
+    return { scores, questions, candidates, seen: seen.length, unmapped: seen.filter((c) => c.callees.length === 0).length };
+  });
+}
+
+/** Measures a Python repo by each resolution and prints a table per resolution; false when a resolution could not be measured. */
+export async function printPythonUses(r: { repo: string; folder: string; sha: string }): Promise<boolean> {
+  const runtime = readRuntime(r.repo, r.sha);
+  if ("error" in runtime) {
+    console.error(runtime.error);
+    return false;
+  }
+  let ok = true;
+  for (const strategy of STRATEGIES) {
+    try {
+      const m = await measurePythonUses(r.folder, r.sha, strategy, runtime);
+      const title = `${r.repo} at ${r.sha.slice(0, 7)}, ${RESOLUTIONS[strategy].label}, against the calls of its tests under Python ${runtime.python}: ${m.seen} calls seen, ${m.unmapped} of them to no node; ${m.questions.length} questions sampled of ${m.candidates} (${PYTHON_SAMPLE.perSplit} per split, seed ${PYTHON_SAMPLE.seed})`;
+      console.log(pythonTable(title, m.scores));
+    } catch (e) {
+      console.error(`${r.repo}, ${RESOLUTIONS[strategy].label}: ${e instanceof Error ? e.message : String(e)}`);
+      ok = false;
+    }
+    console.log("");
+  }
+  return ok;
 }
 
 async function main(args: string[]): Promise<number> {
@@ -436,19 +1038,23 @@ async function main(args: string[]): Promise<number> {
   const { present, missing } = usesTargets(repos);
   for (const m of missing) console.error(m);
   if (present.length === 0) return 1;
+  let failed = false;
+  for (const r of present.filter((p) => p.language === "python")) if (!(await printPythonUses(r))) failed = true;
+  const typescript = present.filter((p) => p.language === "typescript");
+  if (typescript.length === 0) return failed || missing.length > 0 ? 1 : 0;
   // The compiler type-based resolution loads: reported when missing, never installed here.
   const tool = findCopy(typescriptCompiler.copy, machinePlaces());
   if ("missing" in tool) {
     console.error(tool.missing);
     return 1;
   }
-  for (const r of present) {
+  for (const r of typescript) {
     const m = await measureUses(r.folder, r.sha);
     console.log(usesTable(`${r.repo} at ${r.sha.slice(0, 7)}, against the ${GROUND_TRUTH}: ${m.keyCalls} calls in the key, ${m.unmapped} of them to no node`, m.scores));
     console.log("");
   }
   // A repo named and missing fails the run; with none named, the repos present are measured.
-  return missing.length > 0 && args[0] !== undefined ? 1 : 0;
+  return failed || (missing.length > 0 && args[0] !== undefined) ? 1 : 0;
 }
 
 if (import.meta.main) process.exit(await main(process.argv.slice(2)));
