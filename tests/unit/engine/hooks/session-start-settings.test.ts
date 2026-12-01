@@ -106,12 +106,12 @@ describe("empty settings", () => {
     // The skill's meaning, not its wording: what the planner applies, what it shows, and what stays the Human's.
     expect(onboarding.prompt).toContain("`recommended`");
     expect(onboarding.prompt).toContain("Call MCP tool: `settings_set`");
-    expect(onboarding.prompt).toContain("Show the Human what you applied");
-    expect(onboarding.prompt).toContain("you change a value when they ask");
+    expect(onboarding.prompt).toContain("Tell the Human what you applied");
+    expect(onboarding.prompt).toContain("Say you change any value when they ask");
     expect(onboarding.prompt).toContain("In an unattended run, name each value");
     expect(onboarding.prompt).toContain("Call MCP tool: `settings_answer`");
     expect(onboarding.prompt).toContain("Ask nothing and store no answer");
-    expect(onboarding.prompt).toContain("`task_start` is refused until the Human chooses the workflow");
+    expect(onboarding.prompt).toContain("only the Human changes it");
     expect(onboarding.prompt).not.toContain("tmb onboard");
     expect(onboarding.prompt).not.toContain("?");
   });
