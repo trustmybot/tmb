@@ -20,6 +20,10 @@ import {
   notBuilt,
   type GroundTruthCall,
   rises,
+  type RelationNode,
+  type RuntimeCall,
+  runtimeEdgeRecall,
+  runtimeRelationRecall,
   SCORE_NAMES,
   scoreOf,
   type Stored,
@@ -167,6 +171,61 @@ const scored = (n: number, of: number): StrategyScores => ({
 });
 const NOT_BUILT = "not built (a reason)";
 const stored = (a: StrategyScores): Stored => ({ command: "test", entries: [entry({ repo: "r", language: "typescript", commit: "c", groundTruth: "ref" }, { nameBased: a, typeBased: notBuilt(NOT_BUILT) })] });
+
+describe("runtime recall per relation", () => {
+  // "`checkout` calls `Cart.total` at three lines, and a callback inside `checkout` calls it once
+  // more. That is four call sites, one relation between named symbols, and one file pair."
+  const CHECKOUT = 1;
+  const CALLBACK = 2;
+  const TOTAL = 10;
+  const nodes = new Map<number, RelationNode>([
+    [CHECKOUT, { symbol: CHECKOUT, file: "checkout.ts" }],
+    [CALLBACK, { symbol: CHECKOUT, file: "checkout.ts" }],
+    [TOTAL, { symbol: TOTAL, file: "cart.ts" }],
+  ]);
+  const fourSites: RuntimeCall[] = [
+    { caller: CHECKOUT, line: 3, callees: [TOTAL] },
+    { caller: CHECKOUT, line: 4, callees: [TOTAL] },
+    { caller: CHECKOUT, line: 5, callees: [TOTAL] },
+    { caller: CALLBACK, line: 7, callees: [TOTAL] },
+  ];
+
+  test("the page's example: four call sites are one relation between named symbols and one file pair, found by the graph's one call site", () => {
+    const graph = [{ src: CALLBACK, line: 7, dst: TOTAL }];
+    expect(runtimeRelationRecall(fourSites, graph, nodes)).toEqual({ symbols: { n: 1, of: 1 }, filePairs: { n: 1, of: 1 } });
+    // Per call site, the same graph finds one of the four: that score stays as it was.
+    expect(runtimeEdgeRecall(fourSites, graph)).toEqual({ n: 1, of: 4, unmapped: {}, otherLine: 0 });
+  });
+
+  test("a relation the graph has no link of is missed at both levels", () => {
+    expect(runtimeRelationRecall(fourSites, [], nodes)).toEqual({ symbols: { n: 0, of: 1 }, filePairs: { n: 0, of: 1 } });
+  });
+
+  test("a link to another symbol in the same file finds the file pair and not the relation", () => {
+    const other = new Map(nodes).set(11, { symbol: 11, file: "cart.ts" });
+    expect(runtimeRelationRecall(fourSites, [{ src: CHECKOUT, line: 3, dst: 11 }], other)).toEqual({ symbols: { n: 0, of: 1 }, filePairs: { n: 1, of: 1 } });
+  });
+
+  test("a call with several callees is one relation per callee", () => {
+    const withInit = new Map(nodes).set(12, { symbol: 12, file: "cart.ts" });
+    const construct: RuntimeCall[] = [{ caller: CHECKOUT, line: 3, callees: [12, TOTAL] }];
+    expect(runtimeRelationRecall(construct, [{ src: CHECKOUT, line: 3, dst: TOTAL }], withInit)).toEqual({ symbols: { n: 1, of: 2 }, filePairs: { n: 1, of: 1 } });
+  });
+
+  test("a symbol calling itself after roll-up, and a file calling itself, are left out; an unmapped call is not scored", () => {
+    const local: RuntimeCall[] = [{ caller: CHECKOUT, line: 6, callees: [CALLBACK] }, { unmapped: "no node starts on its line" }];
+    expect(runtimeRelationRecall(local, [], nodes)).toEqual({ symbols: { n: 0, of: 0 }, filePairs: { n: 0, of: 0 } });
+    const sameFile = new Map(nodes).set(3, { symbol: 3, file: "checkout.ts" });
+    expect(runtimeRelationRecall([{ caller: CHECKOUT, line: 6, callees: [3] }], [{ src: CALLBACK, line: 9, dst: 3 }], sameFile)).toEqual({ symbols: { n: 1, of: 1 }, filePairs: { n: 0, of: 0 } });
+  });
+
+  test("the relation scores are shown, not enforced", () => {
+    expect(SCORE_NAMES).toContain("runtimeSymbolRecall");
+    expect(SCORE_NAMES).toContain("runtimeFilePairRecall");
+    expect(ENFORCED).not.toContain("runtimeSymbolRecall");
+    expect(ENFORCED).not.toContain("runtimeFilePairRecall");
+  });
+});
 
 describe("a fall fails", () => {
   test("a score lower than the stored one is a fall, named by repo, strategy and score", () => {

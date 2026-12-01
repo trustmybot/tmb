@@ -17,7 +17,7 @@ import { graphCallCounts, graphFileNodes, graphFunctionLines, graphTypeLines, la
 import { CHECKER_VERSION, checkerDeclarations, type Declaration, type LspPosition } from "./python_checker.ts";
 import { JUDGE, judgeDeclarations, NOT_WRITTEN, type NotWritten } from "./python_judge.ts";
 import type { RuntimeEdge, RuntimeEnd, RuntimeFile } from "./python_runtime.ts";
-import { type Causes, classifiedCallSites, fileRecall, functionRecall, type GraphCall, type GraphLink, edgeRecall, resolvedCallSites, type GroundTruthCall, type RuntimeCall, runtimeEdgeRecall, sortCauses, typeRecall, type Strategy, type StrategyScores } from "./score.ts";
+import { type Causes, classifiedCallSites, fileRecall, functionRecall, type GraphCall, type GraphLink, edgeRecall, resolvedCallSites, type GroundTruthCall, type RelationNode, type RuntimeCall, runtimeEdgeRecall, runtimeRelationRecall, sortCauses, typeRecall, type Strategy, type StrategyScores } from "./score.ts";
 import type { Measured } from "./typescript.ts";
 
 const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["python"]);
@@ -444,10 +444,43 @@ export function graphLinks(db: Database, nodes: ReadonlyMap<string, readonly Run
   return rows.map((r) => ({ src: owner(r), line: r.line, dst: r.dst }));
 }
 
-/** Runtime edge recall of a graph against a runtime answer, with the lines that explain it. */
-export function scoreRuntime(db: Database, runtime: RuntimeFile): { recall: ReturnType<typeof runtimeEdgeRecall>; detail: string[] } {
+/** The function labels whose nesting in one another is rolled up (CODE_GRAPH.md, "Named-symbol level"). */
+const ROLLED_FUNCTIONS: ReadonlySet<string> = new Set([NODE_LABELS.function, NODE_LABELS.method]);
+
+/**
+ * Every node of the graph, with the named symbol it counts for and its file: an unnamed function, or
+ * a function nested in another, counts for the nearest node around it that is neither, a top-level
+ * function, a method, a type, a global variable or the file; every other node for itself.
+ */
+export function relationNodes(db: Database): Map<number, RelationNode> {
+  const rows = db.query("SELECT id, path, kind, parent_id AS parent, unnamed FROM symbols WHERE layer = ?").all(BASE_LAYER) as { id: number; path: string; kind: string; parent: number | null; unnamed: number }[];
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const fileOf = new Map(rows.filter((r) => r.kind === NODE_LABELS.file).map((r) => [r.path, r.id]));
+  const held = (r: (typeof rows)[number]): boolean => {
+    if (r.unnamed === 1) return true;
+    const parent = r.parent === null ? undefined : byId.get(r.parent);
+    return ROLLED_FUNCTIONS.has(r.kind) && parent !== undefined && ROLLED_FUNCTIONS.has(parent.kind);
+  };
+  const out = new Map<number, RelationNode>();
+  for (const r of rows) {
+    let at = r;
+    while (held(at)) {
+      const up = (at.parent === null ? undefined : byId.get(at.parent)) ?? byId.get(fileOf.get(at.path) ?? -1);
+      if (up === undefined || up.id === at.id) break;
+      at = up;
+    }
+    out.set(r.id, { symbol: at.id, file: r.path });
+  }
+  return out;
+}
+
+/** Runtime edge recall of a graph against a runtime answer, per call site and per relation, with the lines that explain it. */
+export function scoreRuntime(db: Database, runtime: RuntimeFile): { recall: ReturnType<typeof runtimeEdgeRecall>; relations: ReturnType<typeof runtimeRelationRecall>; detail: string[] } {
   const nodes = runtimeNodes(db);
-  const recall = runtimeEdgeRecall(runtimeCalls(runtime.edges, nodes), graphLinks(db, nodes));
+  const calls = runtimeCalls(runtime.edges, nodes);
+  const links = graphLinks(db, nodes);
+  const recall = runtimeEdgeRecall(calls, links);
+  const relations = runtimeRelationRecall(calls, links, relationNodes(db));
   const explicit = runtime.edges.filter((e) => e.kind === "explicit");
   const implicit: Causes = {};
   for (const e of runtime.edges) if (e.kind === "implicit") implicit[e.via] = (implicit[e.via] ?? 0) + 1;
@@ -455,10 +488,11 @@ export function scoreRuntime(db: Database, runtime: RuntimeFile): { recall: Retu
   const detail = [
     `runtime: Python ${runtime.python}, tests ${t.passed} passed, ${t.failed} failed, ${t.errored} errored, ${t.skipped} skipped; ${explicit.length} explicit edges, ${runtime.edges.length - explicit.length} implicit (not scored); ${runtime.faults} collector faults`,
     `runtime edge recall: ${recall.n} of ${recall.of} explicit edges that map to nodes, ${recall.otherLine} missed whose two nodes the graph links at another line`,
+    `runtime relation recall: ${relations.symbols.n} of ${relations.symbols.of} relations between named symbols, ${relations.filePairs.n} of ${relations.filePairs.of} file pairs`,
     ...Object.entries(sortCauses(implicit)).map(([via, n]) => `runtime implicit edges, by ${via}: ${n}`),
     ...Object.entries(recall.unmapped).map(([cause, n]) => `runtime edges unmapped, ${cause}: ${n}`),
   ];
-  return { recall, detail };
+  return { recall, relations, detail };
 }
 
 /** Why runtime edge recall has no value when the measure is given no runtime answer. */
@@ -547,6 +581,8 @@ export async function measurePython(repoDir: string, sha: string, strategy: Stra
       resolvedCallSites: resolvedCallSites(graph),
       edgeRecall: { n: byGroundTruth.n, of: byGroundTruth.of },
       runtimeEdgeRecall: byRuntime === null ? { notScored: NO_RUNTIME } : { n: byRuntime.recall.n, of: byRuntime.recall.of },
+      runtimeSymbolRecall: byRuntime === null ? { notScored: NO_RUNTIME } : byRuntime.relations.symbols,
+      runtimeFilePairRecall: byRuntime === null ? { notScored: NO_RUNTIME } : byRuntime.relations.filePairs,
       classifiedCallSites: classifiedCallSites(calls, scoredGraph.byFunction),
       falseNegativesByCause: byGroundTruth.misses,
       runtimeUnmappedByCause: byRuntime === null ? { notScored: NO_RUNTIME } : byRuntime.recall.unmapped,

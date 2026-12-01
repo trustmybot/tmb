@@ -14,17 +14,20 @@ export type Score = Ratio | NotScored;
 /**
  * The scores: node recall by label (file, type and function recall), edge precision, edge recall three ways
  * (from the call states, against the ground truth, and against the calls seen while the repo's own
- * tests run), and classified call sites.
+ * tests run), the runtime calls rolled up to relations between named symbols and between files, and
+ * classified call sites.
  */
-export const SCORE_NAMES = ["fileRecall", "typeRecall", "functionRecall", "edgePrecision", "resolvedCallSites", "edgeRecall", "runtimeEdgeRecall", "classifiedCallSites"] as const;
+export const SCORE_NAMES = ["fileRecall", "typeRecall", "functionRecall", "edgePrecision", "resolvedCallSites", "edgeRecall", "runtimeEdgeRecall", "runtimeSymbolRecall", "runtimeFilePairRecall", "classifiedCallSites"] as const;
 export type ScoreName = (typeof SCORE_NAMES)[number];
 
 /**
  * The scores that may not fall. Edge recall is scored against the ground truth (CODE_GRAPH.md,
  * Benchmark); resolved call sites is shown beside it and never enforced, because
- * some unresolved calls reach outside the repo. Runtime edge recall is shown, not yet enforced.
+ * some unresolved calls reach outside the repo. Runtime edge recall, per call site and per relation, is
+ * shown, not yet enforced.
  */
-export const ENFORCED: readonly ScoreName[] = SCORE_NAMES.filter((name) => name !== "resolvedCallSites" && name !== "runtimeEdgeRecall");
+const SHOWN: readonly ScoreName[] = ["resolvedCallSites", "runtimeEdgeRecall", "runtimeSymbolRecall", "runtimeFilePairRecall"];
+export const ENFORCED: readonly ScoreName[] = SCORE_NAMES.filter((name) => !SHOWN.includes(name));
 
 /** The false negatives against the ground truth, counted by the kind of code that hides them. */
 export type Causes = Record<string, number>;
@@ -36,7 +39,7 @@ export type Causes = Record<string, number>;
  */
 export const KIND_SCORES = ["fileRecall", "typeRecall"] as const;
 /** The scores only some languages' measures have: the kinds above, and recall against the calls seen at runtime (Python's alone). */
-type OptionalScore = (typeof KIND_SCORES)[number] | "runtimeEdgeRecall";
+type OptionalScore = (typeof KIND_SCORES)[number] | "runtimeEdgeRecall" | "runtimeSymbolRecall" | "runtimeFilePairRecall";
 
 export type StrategyScores = Record<Exclude<ScoreName, OptionalScore>, Score> &
   Partial<Record<OptionalScore, Score>> & { falseNegativesByCause: Causes | NotScored; runtimeUnmappedByCause?: Causes | NotScored };
@@ -226,6 +229,43 @@ export function runtimeEdgeRecall(calls: readonly RuntimeCall[], graph: readonly
     else if (c.callees.some((dst) => pairs.has(`${c.caller}:${dst}`))) otherLine++;
   }
   return { n, of: seen.size, unmapped: sortCauses(unmapped), otherLine };
+}
+
+/** Where a node counts for relations: the named symbol that holds it, after roll-up, and its file. */
+export type RelationNode = { symbol: number; file: string };
+
+/**
+ * Runtime recall per relation (CODE_GRAPH.md, "The graph's own scores": an edge is scored as a
+ * relation, not as a call site), rolled up from the same mapped calls and graph links as
+ * {@link runtimeEdgeRecall}. At the named-symbol level, one relation per pair of caller and callee,
+ * each the named symbol that holds it; at the file-pair level, one relation per pair of their files.
+ * A call with several callees gives one relation per callee. A relation is recalled when the graph
+ * links it at any call site. A relation of a symbol with itself, or of a file with itself, is left
+ * out: a thing does not depend on itself. A node `nodes` does not hold counts as its own symbol, in
+ * a file of its own.
+ */
+export function runtimeRelationRecall(calls: readonly RuntimeCall[], graph: readonly GraphLink[], nodes: ReadonlyMap<number, RelationNode>): { symbols: Ratio; filePairs: Ratio } {
+  const of = (id: number): RelationNode => nodes.get(id) ?? { symbol: id, file: `node ${id}` };
+  const linkedSymbols = new Set<string>();
+  const linkedFiles = new Set<string>();
+  for (const g of graph) {
+    const [src, dst] = [of(g.src), of(g.dst)];
+    linkedSymbols.add(`${src.symbol}>${dst.symbol}`);
+    linkedFiles.add(JSON.stringify([src.file, dst.file]));
+  }
+  const symbols = new Set<string>();
+  const files = new Set<string>();
+  for (const c of calls) {
+    if ("unmapped" in c) continue;
+    const caller = of(c.caller);
+    for (const id of c.callees) {
+      const callee = of(id);
+      if (caller.symbol !== callee.symbol) symbols.add(`${caller.symbol}>${callee.symbol}`);
+      if (caller.file !== callee.file) files.add(JSON.stringify([caller.file, callee.file]));
+    }
+  }
+  const found = (wanted: ReadonlySet<string>, linked: ReadonlySet<string>): Ratio => ({ n: [...wanted].filter((r) => linked.has(r)).length, of: wanted.size });
+  return { symbols: found(symbols, linkedSymbols), filePairs: found(files, linkedFiles) };
 }
 
 /** Causes, largest first, so the next fix is chosen by size. */

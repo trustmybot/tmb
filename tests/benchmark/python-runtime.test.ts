@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
 import { withGraph } from "./graph.ts";
-import { graphLinks, RUNTIME_UNMAPPED, type RuntimeNode, runtimeCalls, runtimeEndNode, runtimeNodes, scoreRuntime } from "./python.ts";
+import { graphLinks, RUNTIME_UNMAPPED, relationNodes, type RuntimeNode, runtimeCalls, runtimeEndNode, runtimeNodes, scoreRuntime } from "./python.ts";
 import { COLLECTOR, RUNTIME_VERSION, readRuntime, type RuntimeEdge, type RuntimeFile } from "./python_runtime.ts";
 import { runtimeEdgeRecall } from "./score.ts";
 
@@ -270,5 +270,99 @@ describe("runtime edges mapped to the graph", () => {
     expect(got.recall).toEqual({ n: 10, of: 13, unmapped: {}, otherLine: 0 });
     // The exit is implicit, via with, under any Python; `__enter__` is too under 3.14 alone.
     expect(got.detail.filter((line) => line.startsWith("runtime implicit edges, by with: "))).toHaveLength(1);
+  });
+});
+
+// CODE_GRAPH.md, "Named-symbol level": a call inside an unnamed function, or inside a function
+// nested in another, counts for the named symbol that holds it; a call to a nested function counts
+// for the symbol that holds that function. The runtime edges are written by hand, as the collector
+// writes them, so these need no Python.
+describe("runtime recall per relation, rolled up to named symbols", () => {
+  const SOURCES: Record<string, string> = {
+    "lib.py": ["def helper(x):", "    return x", ""].join("\n"),
+    "app.py": [
+      "from lib import helper", // 1
+      "", // 2
+      "def outer(a):", // 3
+      "    def inner(b):", // 4
+      "        return helper(b)", // 5
+      "    f = lambda: helper(2)", // 6
+      "    return inner(a) + f()", // 7
+      "", // 8
+      "def make():", // 9
+      "    def made(y):", // 10
+      "        return y", // 11
+      "    return made", // 12
+      "",
+    ].join("\n"),
+    "run.py": ["from app import outer, make", "", "outer(1)", "make()(2)", ""].join("\n"),
+  };
+  const edge = (caller: RuntimeEdge["caller"], callee: RuntimeEdge["callee"], line: number): RuntimeEdge => ({ caller, callee, line, kind: "explicit", via: "call", count: 1 });
+  const OUTER: RuntimeEdge["caller"] = ["app.py", 3, "outer"];
+  const INNER: RuntimeEdge["caller"] = ["app.py", 4, "outer.<locals>.inner"];
+  const LAMBDA: RuntimeEdge["caller"] = ["app.py", 6, "outer.<locals>.<lambda>"];
+  const MAKE: RuntimeEdge["caller"] = ["app.py", 9, "make"];
+  const MADE: RuntimeEdge["caller"] = ["app.py", 10, "make.<locals>.made"];
+  const HELPER: RuntimeEdge["caller"] = ["lib.py", 1, "helper"];
+  const RUN: RuntimeEdge["caller"] = ["run.py", 1, "<module>"];
+  const answer: RuntimeFile = {
+    version: RUNTIME_VERSION,
+    python: "3.12",
+    command: [],
+    tests: { passed: 1, failed: 0, errored: 0, skipped: 0 },
+    faults: 0,
+    errors: [],
+    edges: [
+      edge(RUN, OUTER, 3),
+      edge(RUN, MAKE, 4),
+      // The function `make` returns, nested in it, called from the module: a relation to `make`.
+      edge(RUN, MADE, 4),
+      // Two calls of `helper`, from a nested function and from a lambda: one relation, `outer` to `helper`.
+      edge(INNER, HELPER, 5),
+      edge(LAMBDA, HELPER, 6),
+      // `outer` calling what it holds is `outer` calling itself: left out.
+      edge(OUTER, INNER, 7),
+      edge(OUTER, LAMBDA, 7),
+    ],
+  };
+  let dir = "";
+  let commit = "";
+  beforeAll(() => {
+    dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-benchmark-relations-")));
+    for (const [file, text] of Object.entries(SOURCES)) writeFileSync(path.join(dir, file), text);
+    for (const args of [["init", "-q"], ["add", "."], ["commit", "-q", "-m", "fixture"]]) {
+      const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: dir, encoding: "utf8" });
+      if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    }
+    commit = resolveCommit(dir, "HEAD")!;
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  test("an unnamed function and a function nested in another count for the named symbol around them; a method, a type and a top-level function for themselves", async () => {
+    const got = await withGraph(dir, commit, {}, (db) => {
+      const nodes = runtimeNodes(db);
+      const id = (end: RuntimeEdge["caller"]) => {
+        const n = runtimeEndNode(end, "callee", nodes);
+        if ("unmapped" in n) throw new Error(`${end.join(":")} maps to no node: ${n.unmapped}`);
+        return n.id;
+      };
+      const held = relationNodes(db);
+      const symbolOf = (end: RuntimeEdge["caller"]) => held.get(id(end))!.symbol;
+      return { inner: symbolOf(INNER), lambda: symbolOf(LAMBDA), made: symbolOf(MADE), outer: id(OUTER), make: id(MAKE), helper: symbolOf(HELPER), helperId: id(HELPER), file: held.get(id(MADE))!.file };
+    });
+    expect(got.inner).toBe(got.outer);
+    expect(got.lambda).toBe(got.outer);
+    expect(got.made).toBe(got.make);
+    expect(got.helper).toBe(got.helperId);
+    expect(got.file).toBe("app.py");
+  });
+
+  test("the calls roll up to three relations between named symbols and two file pairs, each found by any one of its call sites", async () => {
+    const got = await withGraph(dir, commit, {}, (db) => scoreRuntime(db, answer));
+    // Per call site, each of the seven calls is scored on its own.
+    expect(got.recall.of).toBe(7);
+    // run.py to outer, run.py to make (with the call of `made`), outer to helper; run.py to app.py, app.py to lib.py.
+    expect(got.relations).toEqual({ symbols: { n: 3, of: 3 }, filePairs: { n: 2, of: 2 } });
+    expect(got.detail).toContain("runtime relation recall: 3 of 3 relations between named symbols, 2 of 2 file pairs");
   });
 });

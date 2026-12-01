@@ -132,7 +132,7 @@ The hypotheses need named symbols: a type, a function, a method, a field, a glob
   - **Edge case.** The design's rule is about one method, "only an admin calls `deleteUser`". No file-level graph can check it, so H2 needs the method.
 - **A method's edges need the type of the thing it is called on.** `user.save()` and `order.save()` are told apart only by type, which is why the language's own tool makes the edges ([Name-based and type-based resolution](#name-based-and-type-based-resolution)).
 - **Nothing lower is a node.** A local cannot be reached from another callable, so no question across the code needs it ([Node labels](#node-labels)).
-- **The scores follow the same levels.** Planned: an edge is scored as a relation between two named symbols, and between two files ([Benchmark](#benchmark)). Today it is scored per call site.
+- **The scores follow the same levels.** An edge is scored as a relation between two named symbols, and between two files ([Benchmark](#benchmark)): built for Python's runtime recall; Planned for the compiler's ground truth and the other languages, which are scored per call site.
 
 ### Node labels
 
@@ -408,7 +408,7 @@ There are two kinds of measure, and both are kept: a graph can be right about ev
 | Kind | Question | State |
 |---|---|---|
 | Outcome measures | Does the graph do what each [hypothesis](#hypotheses) says? | Planned |
-| The graph's own scores | Is what the graph says right, against each language's own tool? | Built, per call site. Planned: per relation between named symbols and per file pair |
+| The graph's own scores | Is what the graph says right, against each language's own tool? | Built, per call site, and for Python's runtime recall per relation between named symbols and per file pair. Planned: per relation for the compiler's ground truth and the other languages |
 
 ### Outcome measures
 
@@ -441,7 +441,7 @@ The graph is measured against each language's own tool, on tmb's own repo and on
 | Resolved, external and unresolved call sites | The three counts add up to every call site | A test: in every function, the three counts add up to the call sites the compiler finds, and no call site counted as external is one the compiler declares in the repo |
 
 - **Recall of edges has no 100% target.** No static analysis reaches it on a dynamic language: PyCG, a published Python call-graph tool, reports about 70% ([References](#references)). The hypotheses need the relations between named symbols and an honest count of what is unresolved, not every call site.
-- **Planned: an edge is scored as a relation, not as a call site.** The planner asks what depends on X, and one caller is one answer however often it calls. Each score is rolled up twice from the call sites, with no new run:
+- **An edge is scored as a relation, not as a call site.** Built for Python's runtime recall ([the benchmark README](../../tests/benchmark/README.md#runtime-edge-recall)); Planned ([Planned](#planned)) for the compiler's ground truth and the other languages. The planner asks what depends on X, and one caller is one answer however often it calls. Each score is rolled up twice from the call sites, with no new run:
   - **Named-symbol level.** One relation per pair of caller and callee. A call inside an unnamed function, or inside a function nested in another, counts for the named symbol that holds it; a call to a nested function counts for the symbol that holds that function.
   - **File-pair level.** One relation per pair of files.
   - **Example.** `checkout` calls `Cart.total` at three lines, and a callback inside `checkout` calls it once more. That is four call sites, one relation between named symbols, and one file pair, `checkout.ts` to `cart.ts`.
@@ -1318,6 +1318,6 @@ The research and tools the edge labels and the [Benchmark](#benchmark) rest on.
 | The planner keeps concepts and areas written: a rule for when it writes them, and a view of the code not yet placed | trustmybot/tmb#310 |
 | The benchmark scores files and types found, as it scores functions | A local issue, not on GitHub yet |
 | The outcome measures of H1, H2 and H3 ([Outcome measures](#outcome-measures)) | A local issue, not on GitHub yet |
-| Edge scores rolled up to relations between named symbols and between files ([The graph's own scores](#the-graphs-own-scores)) | A local issue, not on GitHub yet |
+| Edge scores rolled up to relations between named symbols and between files for the compiler's ground truth and the other languages; Python's runtime recall has them ([The graph's own scores](#the-graphs-own-scores)) | A local issue, not on GitHub yet |
 | A concept's check reads a flow's order, a rule's guard and an area's dependencies, and follows a rename ([Concepts](#concepts)) | A local issue, not on GitHub yet |
 | A concept names the design page it carries out | trustmybot/tmb#471 |
