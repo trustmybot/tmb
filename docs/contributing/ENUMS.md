@@ -42,6 +42,7 @@ A vocabulary is owned in one of three places:
 | `remote` | `remotes` |
 | `milestone` | `milestones` |
 | `pull_request` | `pull_requests` |
+| `session` | `sessions` |
 
 The engine checks it.
 
@@ -50,7 +51,7 @@ The engine checks it.
 | Value | Meaning |
 |---|---|
 | `created` | The record's first event; it makes the projection row |
-| `updated` | A change to the columns the record kind allows to change. A `guard_decision` changes once, from `asked` to its answer. `repo`, `review`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `discussion` changes only when it is a mirrored comment |
+| `updated` | A change to the columns the record kind allows to change. A `guard_decision` changes once, from `asked` to its answer. A `session` changes its end and its cost. `repo`, `review`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `discussion` changes only when it is a mirrored comment |
 
 Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
 
@@ -66,7 +67,7 @@ Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
 | `actor_role` | `reviewer` | The agent that judges a branch or a task it did not write |
 | `actor_role` | a created role's name | An agent of a role the project created, in lowercase letters, digits and `-` |
 
-The engine checks it. `runs.role` takes the same values. A `tmb` actor has no role and names its source in `actor_source`: `syncer` or `upgrade`. Only the syncer's events may name a remote account in `actor_remote`.
+The engine checks it. `runs.role` takes the same values. A `tmb` actor has no role and names its source in `actor_source`: `syncer` or `upgrade`. Only the syncer's events may name a remote account in `actor_remote`, and only an agent's may name its session in `actor_session`.
 
 ### `issues.state` — issue lifecycle
 

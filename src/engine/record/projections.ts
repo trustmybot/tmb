@@ -26,6 +26,7 @@ export const RECORD_KINDS = [
   "remote",
   "milestone",
   "pull_request",
+  "session",
 ] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
@@ -86,7 +87,7 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   },
   task: {
     table: "tasks",
-    columns: ["issue_id", "title", "spec", "state", "branch", "commit_sha", "worktree", "base_commit", "feature_id", "kind", "main_snapshot", "repo_id", "replaces"],
+    columns: ["issue_id", "title", "spec", "state", "branch", "commit_sha", "worktree", "base_commit", "feature_id", "kind", "main_snapshot", "repo_id", "replaces", "session_id"],
     updatable: ["state", "commit_sha", "review_mode", "push_result", "push_detail", "base_commit", "worktree", "drop_reason", "repo_id"],
     // Before version 18 a task named its repo by path; an update that set only that changes nothing now.
     // Before version 21 it kept its pull request's address, now a pull_requests row (trustmybot/tmb#405).
@@ -96,7 +97,7 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   },
   run: {
     table: "runs",
-    columns: ["task_id", "role", "started_at", "ended_at", "outcome", "cost", "feature_id"],
+    columns: ["task_id", "role", "started_at", "ended_at", "outcome", "cost", "feature_id", "session_id"],
     updatable: ["ended_at", "outcome", "cost", "feature_id"],
     hasUpdatedAt: false,
     searchable: false,
@@ -148,7 +149,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   },
   // Before version 19 a setting change and an import named their repo by name; the upgrade's update sets repo_id.
   setting_change: { table: "setting_changes", columns: ["key", "repo_id", "old_value", "new_value", "how"], updatable: ["repo_id"], retired: ["repo"], hasUpdatedAt: false, searchable: false },
-  freeze: { table: "freezes", columns: ["reason", "session_id"], updatable: ["lifted_by", "lifted_at"], hasUpdatedAt: false, searchable: false },
+  // A session_id no session row matched was cleared by the upgrade to version 23 (trustmybot/tmb#63).
+  freeze: { table: "freezes", columns: ["reason", "session_id"], updatable: ["lifted_by", "lifted_at", "session_id"], hasUpdatedAt: false, searchable: false },
   feedback_report: { table: "feedback_reports", columns: ["route", "url", "issue_id"], updatable: [], hasUpdatedAt: false, searchable: false },
   import: { table: "imports", columns: ["source", "repo_id", "detail"], updatable: ["repo_id"], retired: ["repo"], hasUpdatedAt: false, searchable: false },
   role_change: { table: "role_changes", columns: ["role", "action", "change"], updatable: [], hasUpdatedAt: false, searchable: false, lists: { change: ROLE_CHANGE_KINDS } },
@@ -170,6 +172,14 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     hasUpdatedAt: true,
     searchable: false,
     lists: { state: PULL_REQUEST_STATES },
+  },
+  // One host session (trustmybot/tmb#63): it ends when the host says so, and a resume clears its end.
+  session: {
+    table: "sessions",
+    columns: ["host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "tmb_version"],
+    updatable: ["ended_at", "cost"],
+    hasUpdatedAt: true,
+    searchable: false,
   },
   role: {
     table: "roles",

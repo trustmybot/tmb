@@ -1,5 +1,5 @@
 // Agent runs and check runs: what ran, when, and how it ended.
-import type { Actor, Role } from "./actor.ts";
+import { type Actor, type Role, sessionOfActor } from "./actor.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 
 /** Tokens one model used in a run, as the host reported them; never money (trustmybot/tmb#133). */
@@ -119,8 +119,11 @@ function toCheckRun(row: CheckRunRow): CheckRun {
 export class RunRepository {
   constructor(private readonly log: EventLog) {}
 
+  /** Opens a run; it names the session its starter acted in, when there is one (trustmybot/tmb#63). */
   appendRun(actor: Actor, run: NewRun): string {
+    const session = sessionOfActor(actor);
     return this.log.create(actor, "run", {
+      ...(session === null ? {} : { session_id: session }),
       task_id: run.taskId ?? null,
       role: run.role,
       started_at: run.startedAt ?? nowIso(),

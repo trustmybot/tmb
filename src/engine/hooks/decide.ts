@@ -29,6 +29,8 @@ export type TmbEvent = {
   projectDir: string;
   /** The host's id, as its adapter names it. */
   host: string;
+  /** The host's own id for the session the event came from, when the host gives one (trustmybot/tmb#63). */
+  hostSessionId?: string;
   /** The role of the agent starting or stopping; for any other event, MAIN_AGENT or the subagent the event came from. */
   role: string;
   task?: string;
@@ -62,11 +64,20 @@ function unreadableRecord(error: StoreOpenError): Decision {
 /**
  * The actor a decision is recorded under. A subagent that is not a tmb role works inside
  * the planner's session, so its decisions are the planner's; the recorded event keeps the
- * role the host named.
+ * role the host named. It names the session the event came from, when the host gave one.
  */
-function actorOf(event: TmbEvent): Actor {
+function actorOf(event: TmbEvent, session: string | null): Actor {
   const role: Role = (ROLES as readonly string[]).includes(event.role) ? (event.role as Role) : "planner";
-  return { kind: "agent", role, host: event.host };
+  return session === null ? { kind: "agent", role, host: event.host } : { kind: "agent", role, host: event.host, session };
+}
+
+/**
+ * The `sessions` row of the session the event came from: the row the host's session start opened,
+ * or one opened now with the host's role when no start was seen. Null when the host gave no id.
+ */
+export function eventSession(store: Store, host: string, hostSessionId: string | undefined): string | null {
+  if (hostSessionId === undefined || hostSessionId.trim() === "") return null;
+  return store.sessionOf(host, hostSessionId)?.id ?? store.openSession({ host, hostSessionId, role: hostRole(store, host) });
 }
 
 function recordedEvent(event: TmbEvent): string {
@@ -87,8 +98,9 @@ class EventRules {
   constructor(
     private readonly store: Store,
     private readonly event: TmbEvent,
+    session: string | null,
   ) {
-    this.actor = actorOf(event);
+    this.actor = actorOf(event, session);
   }
 
   /** The decision for the event; with a run to start or end, that run's start or end is recorded too. */
@@ -255,7 +267,8 @@ class EventRules {
 /**
  * Allows or denies a host event. With no record in the project it allows and records
  * nothing; a record it cannot read, or one a newer tmb made, denies with the cause. With a
- * readable record the event is first written as a guard decision `asked`, committed before the
+ * readable record the event is first written as a guard decision `asked`, under the session the
+ * event came from, committed before the
  * rules run, so a hook that hangs or crashes leaves a record (trustmybot/tmb#445); the rules then
  * answer it once, together with the run they start or end. Rules that throw answer `deny` with the
  * error, in a write of its own; when that write fails too the decision stays `asked`.
@@ -266,18 +279,20 @@ export function decide(event: TmbEvent, openRecord: OpenRecord = openProjectStor
   const store = opened.store;
   try {
     let asked: string;
+    let session: string | null = null;
     try {
       asked = store.transaction(() => {
         if (event.role === MAIN_AGENT) event = { ...event, role: hostRole(store, event.host) };
-        return store.askGuardDecision(actorOf(event), recordedEvent(event));
+        session = eventSession(store, event.host, event.hostSessionId);
+        return store.askGuardDecision(actorOf(event, session), recordedEvent(event));
       });
     } catch (error) {
       return { decision: "deny", reason: `tmb could not record its decision in the project's record, so it allows nothing: ${message(error)}.` };
     }
-    const actor = actorOf(event);
+    const actor = actorOf(event, session);
     try {
       return store.transaction(() => {
-        const decision = new EventRules(store, event).decide();
+        const decision = new EventRules(store, event, session).decide();
         store.answerGuardDecision(actor, asked, decision.decision, decision.reason ?? NO_RULE_DENIES);
         return decision;
       });

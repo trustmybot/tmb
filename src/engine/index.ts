@@ -10,23 +10,35 @@ import { plannerTurnContext } from "./session/index.ts";
  * answered as the planner's. A session start answers with the project's state, and the role too
  * unless `texts` says the host takes it apart, from `session-role`, which only reads. Before the
  * main agent's turn, `planner-turn` answers with what changed outside its chat, or nothing.
+ * `hostSessionId` is the host's own id for the session, when it gives one: a session start opens
+ * its `sessions` row, or makes an ended one active again, and a session end ends it (trustmybot/tmb#63).
  */
 export type EngineEvent =
-  | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string) => string | null; texts?: SessionStartTexts }
+  | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string) => string | null; texts?: SessionStartTexts; hostSessionId?: string }
   | { type: "session-role"; projectDir: string; host?: string }
   | { type: "planner-turn"; projectDir: string; host?: string }
-  | { type: "session-end"; projectDir: string; host: string };
+  | { type: "session-end"; projectDir: string; host: string; hostSessionId?: string };
 
 export type EngineAnswer = { context: string };
 
-/** A reviewer host's session that ends before its verdict ends its run with none. Never throws. */
-function sessionEnd(projectDir: string, host: string): void {
+/**
+ * A session's end: its `sessions` row ends, and a reviewer host's session that ends before its
+ * verdict ends its run with none, under that session. Never throws.
+ */
+function sessionEnd(projectDir: string, host: string, hostSessionId: string | undefined): void {
   const opened = openProjectStore(projectDir, { create: false });
   if (!opened.ok) return;
+  const { store } = opened;
   try {
-    if (isReviewerHost(opened.store, host)) endHostReviewerRun(opened.store, host, NO_VERDICT);
+    const session = hostSessionId === undefined ? null : store.sessionOf(host, hostSessionId);
+    try {
+      if (isReviewerHost(store, host)) endHostReviewerRun(store, host, NO_VERDICT, undefined, session?.id);
+    } catch {
+      // A session's end must never fail the host; the run stays open, and an open run is a finding.
+    }
+    if (hostSessionId !== undefined) store.endSession(host, hostSessionId);
   } catch {
-    // A session's end must never fail the host; the run stays open, and an open run is a finding.
+    // The session stays without an end, which a later start or resume of it clears.
   } finally {
     opened.store.close();
   }
@@ -35,13 +47,13 @@ function sessionEnd(projectDir: string, host: string): void {
 export function handleEvent(event: EngineEvent): EngineAnswer {
   switch (event.type) {
     case "session-start":
-      return { context: sessionStartContext(event.projectDir, event.unattended, event.host, event.feedback, event.refreshed ?? null, event.doctor, event.texts) };
+      return { context: sessionStartContext(event.projectDir, event.unattended, event.host, event.feedback, event.refreshed ?? null, event.doctor, event.texts, event.hostSessionId) };
     case "session-role":
       return { context: sessionRole(event.projectDir, event.host) };
     case "planner-turn":
       return { context: plannerTurnContext(event.projectDir, event.host) };
     case "session-end":
-      sessionEnd(event.projectDir, event.host);
+      sessionEnd(event.projectDir, event.host, event.hostSessionId);
       return { context: "" };
   }
 }

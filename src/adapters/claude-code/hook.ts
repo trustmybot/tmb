@@ -35,8 +35,14 @@ function roleOf(input: JsonObject): string {
   return stringField(input, "agent_type") ?? MAIN_AGENT;
 }
 
+/** Claude Code's own id for the session a hook came from; a subagent's hooks carry its main session's. */
+function hostSessionIdOf(input: JsonObject): string | undefined {
+  return stringField(input, "session_id");
+}
+
 function eventOf(input: JsonObject, type: TmbEventType, action: string, role: string = roleOf(input)): TmbEvent {
-  return { type, projectDir: projectDirOf(input), host: HOST_ID, role, action };
+  const hostSessionId = hostSessionIdOf(input);
+  return { type, projectDir: projectDirOf(input), host: HOST_ID, role, action, ...(hostSessionId === undefined ? {} : { hostSessionId }) };
 }
 
 /** Claude Code's answer adding one text to the session at `hookEventName`; empty when there is no text. */
@@ -73,7 +79,7 @@ export class HookTranslator {
     const withRole = !this.settings.wiresHook(projectDir, "session-start-role");
     const refreshed = run.refresh?.(projectDir) ?? null;
     const texts = { withRole, budget: SESSION_TEXT_BUDGET, hostNote: START_ON_ANOTHER_MODEL };
-    const answer = handleEvent({ type: "session-start", projectDir, unattended: run.unattended, host: HOST_ID, feedback: run.feedback, refreshed, doctor: run.doctor, texts });
+    const answer = handleEvent({ type: "session-start", projectDir, unattended: run.unattended, host: HOST_ID, feedback: run.feedback, refreshed, doctor: run.doctor, texts, hostSessionId: hostSessionIdOf(input) });
     return addedText(answer.context);
   }
 
@@ -149,9 +155,9 @@ export class HookTranslator {
     return addedText(handleEvent({ type: "planner-turn", projectDir: projectDirOf(input), host: HOST_ID }).context, "UserPromptSubmit");
   }
 
-  /** Claude Code takes no answer to a session's end; a reviewer host's run without a verdict ends with it. */
+  /** Claude Code takes no answer to a session's end; the session's row ends, and a reviewer host's run without a verdict ends with it. */
   private sessionEnd(input: JsonObject): string {
-    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID });
+    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input) });
     return "";
   }
 

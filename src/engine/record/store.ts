@@ -41,6 +41,7 @@ import { repoIdOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
 import { type CheckRun, type CheckRunEnd, type ModelUsage, type NewCheckRun, type NewRun, type Run, type RunEnd, type RunFilter, type RunPage, RunRepository } from "./runs.ts";
+import { type NewSession, type Session, SessionRepository } from "./sessions.ts";
 import { type NewTask, type Task, type TaskChanges, TaskRepository } from "./tasks.ts";
 
 export type { EntryDetail } from "./event-log.ts";
@@ -50,6 +51,7 @@ export * from "./issues.ts";
 export * from "./mirror.ts";
 export * from "./reviews.ts";
 export * from "./runs.ts";
+export * from "./sessions.ts";
 export * from "./tasks.ts";
 
 /** The key under which the record names the tmb that wrote its shape. */
@@ -73,6 +75,8 @@ export class Store {
   readonly audit: AuditRepository;
   /** The rows mirrored from the remote and where each poll stopped: the syncer writes them, and a change tmb first made on the remote. */
   readonly mirror: MirrorRepository;
+  /** Host sessions, opened and ended by the host's session hooks (trustmybot/tmb#63). */
+  readonly sessions: SessionRepository;
 
   /** Use openStore; it checks the file and its schema version first. */
   constructor(private readonly db: Database) {
@@ -87,6 +91,7 @@ export class Store {
     this.projectRoles = new ProjectRoleRepository(this.log);
     this.audit = new AuditRepository(this.log);
     this.mirror = new MirrorRepository(this.log);
+    this.sessions = new SessionRepository(this.log);
   }
 
   close(): void {
@@ -145,6 +150,12 @@ export class Store {
 
   /** The repo row for a repo by its workspace name, or null for the project folder; made when it has none (trustmybot/tmb#466). */
   registerRepo(actor: Actor, name: string | null): string { return repoIdOfName(this.log, actor, name); }
+
+  // --- host sessions --------------------------------------------------------------------
+
+  openSession(session: NewSession): string { return this.sessions.openSession(session); }
+  endSession(host: string, hostSessionId: string): boolean { return this.sessions.endSession(host, hostSessionId); }
+  sessionOf(host: string, hostSessionId: string): Session | null { return this.sessions.sessionOf(host, hostSessionId); }
 
   // --- tasks and feature branches -------------------------------------------------------
 

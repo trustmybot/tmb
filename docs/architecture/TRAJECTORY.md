@@ -195,7 +195,7 @@ flowchart TD
 | Guard decision | Each allow and deny the gate gave at a checkpoint, and why |
 | Waiver, review mark, setting change | Each Human waiver, each mark sent to the remote and each change to a setting is its own record, as are a feedback report and an import |
 | Doc | **Planned** (trustmybot/tmb#302). One design document: where it lives, in a repo or outside it such as a wiki, what it is for, and its repo |
-| Session | **Planned** (trustmybot/tmb#63, trustmybot/tmb#254). One host session, with its start, its end and its own cost |
+| Session | One host session, with its role, its start and its end. **Planned** (trustmybot/tmb#254): its own cost |
 | Pull request | One pull request, its state on the remote, and the feature branch or task that opened it. **Planned** (trustmybot/tmb#70): the issues it closes, its review decision and its checks |
 | Milestone | One milestone, open or closed, matched to the remote's |
 
@@ -225,11 +225,11 @@ A run and a check run each write their start before any work. The end is a secon
 
 ## 3. Every record names what it belongs to and who made it
 
-Each record points at its parent, so the work forms a tree. Each record also names its maker: the Human, or the role and host that acted. tmb itself is the maker of a write no person or agent made, such as an upgrade. Planned: the session that acted (trustmybot/tmb#63).
+Each record points at its parent, so the work forms a tree. Each record also names its maker: the Human, or the role and host that acted. tmb itself is the maker of a write no person or agent made, such as an upgrade. An agent also names the host session it acted in, when its host gives one (trustmybot/tmb#63).
 
 ```mermaid
 flowchart TD
-    S1["Session: the Human's (Planned)"] --> R1["Run: a worker on a task"]
+    S1["Session: the Human's"] --> R1["Run: a worker on a task"]
     S1 --> R2["Run: the reviewer on a branch"]
     R1 --> H1["Guard decision: start allowed"]
     R1 --> V1["Check run at close, no end yet"]
@@ -238,11 +238,11 @@ flowchart TD
 
 | Record | Names |
 |---|---|
-| Run | Its task, or its feature branch for a branch review |
+| Run | Its task, or its feature branch for a branch review, and the session that started it |
 | Review | The run that wrote it |
 | Check run | Its task and its commit |
 
-To find what is stuck, follow the records with no end downward: the lowest one is where the work stopped. The tree starts at the run. Planned (trustmybot/tmb#63): the session level and the link from a run to its session.
+To find what is stuck, follow the records with no end downward: the lowest one is where the work stopped. The tree starts at the session: a run, and a task, names the session that started it. One started before the session record names none.
 
 - **Example.** A push tmb makes for an agent is that agent's. A push typed by hand is the Human's.
 - **Edge case.** Every command-line call is the Human's ([ENGINE.md](ENGINE.md#ways-into-the-engine)).
@@ -280,7 +280,7 @@ stateDiagram-v2
 - **A reviewer run names its target from the start prompt.** A `feature=` line names the feature branch, a `task_id=` line names the task, and a prompt naming neither, or a name not in the record, names nothing. A verdict attaches to the reviewer's open run that names the branch or task it judges; only when none does, to the oldest run naming nothing.
 - **Edge case 1.** The gate allows a start and the host then fails to make the agent. No agent ran, so no stop would come to end the run. The run is stopped.
 - **A denied start opens no run.** It is recorded as a guard decision with its reason, so "why did the worker never start?" has a record.
-- **The planner's own turns are not a run.** They belong to the session record, which is Planned (trustmybot/tmb#63).
+- **The planner's own turns are not a run.** They belong to the session record ([§8](#8-a-session-holds-the-runs)).
 - **A reviewer that is a host's main agent** is in [ADAPTERS.md](ADAPTERS.md).
 
 **Cost is tokens, per model:** input, output, cache read and cache write, given by the host's adapter.
@@ -329,21 +329,23 @@ stateDiagram-v2
 
 ## 8. A session holds the runs
 
-Planned (trustmybot/tmb#63, trustmybot/tmb#254). A record names the role and host, not the session. The session record is what tells the work of two sessions on one project apart.
+One host session is one `sessions` row (trustmybot/tmb#63). The host's session start opens it with the role the host was set up in, and the host's session end ends it. Every event an agent writes in it names it in `actor_session`, and a task or run started in it names it in `session_id`, so the work of two sessions on one project is told apart. The Human at a terminal and tmb name no session.
 
 ```mermaid
 stateDiagram-v2
     [*] --> active: session starts
-    active --> active: compacted, cleared or resumed
+    active --> active: compacted or resumed
     active --> ended: the host reports the session ended
     ended --> active: the Human resumes it
     ended --> [*]
 ```
 
-- **One stable id** across a compaction, a clear and a resume. The session stays active through each.
-- **A session ends** when the host reports it ended. The Human's resume makes it active again.
-- **A session with a start and no end is a finding,** like a run.
-- **A session's own tokens** are recorded with the same four counts as a run's, apart from its runs' counts, so a total counts nothing twice.
+- **One row per host session id.** A compaction and a resume keep the host's id, so they keep the row. A Claude Code `/clear` starts a new session with a new id: a new row, with no link to the one before.
+- **A session ends** when the host reports it ended, once. The Human's resume makes it active again: its end is cleared.
+- **A tool call names its session too.** tmb's tool server reads the host's session id once, when the host starts it; Claude Code gives it as `CLAUDE_CODE_SESSION_ID`. A call that comes before any session start was seen opens the row with the host's role. A host that gives no id has nothing stamped.
+- **Edge case.** After a Claude Code `/clear`, the tool server started before it keeps the id it was started with, so its calls name the earlier session's row while the hooks name the new one.
+- **Planned (trustmybot/tmb#63). A session with a start and no end is a finding,** like a run.
+- **Planned (trustmybot/tmb#254). A session's own tokens** are recorded with the same four counts as a run's, apart from its runs' counts, so a total counts nothing twice.
 - **tmb starts no session and assigns no work between sessions.** [ROLES.md](ROLES.md#parallel-lanes) covers parallel sessions.
 
 ## 9. Nothing is skipped silently
@@ -413,20 +415,20 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 | What did this task cost? | The cost on its runs, in tokens per model |
 | Why three re-runs of this task? | The task's trail: its events in order, with its check runs, runs and reviews ([3_TASKS.md](../flows/3_TASKS.md#task-lifecycle)) |
 | Will this check pass before the task starts? | A dry run of the checks on the branch tip the task will be cut from |
-| Why does this session never end? | Planned (trustmybot/tmb#63), with the session record |
+| Why does this session never end? | Its `sessions` row: a start and no `ended_at`, as the host never reported its end. Planned (trustmybot/tmb#63): `tmb doctor` names it |
 
 ## Details: schema
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 22` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 23` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. Planned (trustmybot/tmb#440): a generator with a freshness test that fails when it drifts.
 
 The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of truth for workflow state. Its tables fall into four groups:
 
 - **Events** — `events`, the one append-only table. Every write to the record is one event; nothing else is the source of truth.
-- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `discussions`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `guard_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`. Planned: `sessions`, `extensions`, `issue_links`, `docs`.
+- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `discussions`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `guard_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`. Planned: `extensions`, `issue_links`, `docs`.
 - **Search** — `search`, one full-text index.
 - **Not folded from events** — `meta`, the record's own facts, and `sync_state`, where each poll of the remote stopped.
 
@@ -452,7 +454,7 @@ Every table, and every change to one, meets these requirements.
 
 ### Diagram
 
-A solid line is built and a dashed line is Planned. Every foreign key refuses the delete of a row that another row points at (`ON DELETE NO ACTION`), and the record opens with `foreign_keys = ON`. The links to `remotes` are checked when their transaction ends rather than at each statement: a rebuild replays an event from before version 20 that named the remote by its text, then the upgrade's event that points it at its row.
+A solid line is built and a dashed line is Planned. Every foreign key refuses the delete of a row that another row points at (`ON DELETE NO ACTION`), and the record opens with `foreign_keys = ON`. The links to `remotes` are checked when their transaction ends rather than at each statement: a rebuild replays an event from before version 20 that named the remote by its text, then the upgrade's event that points it at its row. The links to `sessions` are checked the same way: a rebuild replays a freeze from before version 23 that named a session by a text no row matches, then the upgrade's event that clears it.
 
 ```mermaid
 erDiagram
@@ -487,9 +489,9 @@ erDiagram
     pull_requests |o..o{ discussions : "has"
     features |o--o{ pull_requests : "carried by"
     tasks |o--o{ pull_requests : "carried by"
-    sessions |o..o{ sessions : "started"
-    sessions ||..o{ runs : "started"
-    sessions |o..o{ tasks : "started"
+    sessions |o--o{ sessions : "started"
+    sessions |o--o{ runs : "started"
+    sessions |o--o{ tasks : "started"
     sessions |o..o{ guard_decisions : "asked in"
     runs |o..o{ runs : "resumed from"
     runs |o..o{ guard_decisions : "about"
@@ -499,7 +501,7 @@ erDiagram
     features |o--o{ review_marks : "marked"
     tasks |o--o{ review_marks : "marked"
     waivers |o--o{ waivers : "carried from"
-    sessions |o..o{ freezes : "asked in"
+    sessions |o--o{ freezes : "asked in"
     issues |o--o{ feedback_reports : "filed as"
 ```
 
@@ -512,7 +514,7 @@ In each table an empty last cell means built.
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|
 | `id` | TEXT | PK | A ULID |  |
-| `record_kind` | TEXT | NOT NULL | One of `issue`, `discussion`, `task`, `run`, `check_run`, `review`, `guard_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `milestone`, `pull_request`, checked by the engine | Gains one kind per planned projection. Old `audit` events stay and the fold skips them |
+| `record_kind` | TEXT | NOT NULL | One of `issue`, `discussion`, `task`, `run`, `check_run`, `review`, `guard_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, checked by the engine | Gains one kind per planned projection. Old `audit` events stay and the fold skips them |
 | `record_id` | TEXT | NOT NULL |  |  |
 | `type` | TEXT | NOT NULL | `created` or `updated` |  |
 | `data` | TEXT | NOT NULL | CHECK `json_valid(data)` |  |
@@ -520,7 +522,7 @@ In each table an empty last cell means built.
 | `actor_role` | TEXT | nullable | `planner`, `worker`, `reviewer` or a role the project created, checked by the engine |  |
 | `actor_host` | TEXT | nullable |  |  |
 | `actor_source` | TEXT | nullable | Which part of tmb wrote it: `syncer` or `upgrade`. Set only for a `tmb` actor |  |
-| `actor_session` | TEXT | nullable | The session that acted. NULL for the Human at a terminal and for tmb | trustmybot/tmb#63 |
+| `actor_session` | TEXT | nullable | The `sessions.id` of the session the agent acted in. NULL for the Human at a terminal and for tmb, for an agent whose host gave no session id, and on every event from before version 23. CHECK: set only for an `agent` actor |  |
 | `actor_remote` | TEXT | nullable | On an event the syncer wrote, the remote account that made the change, when the remote says who. Set only for tmb's syncer | Naming who made an update (trustmybot/tmb#70) |
 | `at` | TEXT | NOT NULL |  |  |
 
@@ -706,7 +708,7 @@ One row per pull request, made when tmb opens the pull request, linked to the fe
 | `issue_id` | TEXT | NOT NULL | FK → `issues.id`. No task lives without an issue |  |
 | `feature_id` | TEXT | nullable | FK → `features.id` |  |
 | `replaces` | TEXT | nullable | FK → `tasks.id`. The dropped task it replaces |  |
-| `session_id` | TEXT | nullable | FK → `sessions.id`. The session that started it | trustmybot/tmb#63 |
+| `session_id` | TEXT | nullable | FK → `sessions.id`. The session that started it. NULL on a task from before version 23 or started where the host gave no session id |  |
 | `doc_id` | TEXT | nullable | FK → `docs.id`. The design it implements | trustmybot/tmb#302 |
 | `title` | TEXT | NOT NULL | CHECK `length(trim(title)) > 0` |  |
 | `spec` | TEXT | NOT NULL | Default `''` |  |
@@ -728,23 +730,24 @@ One row per pull request, made when tmb opens the pull request, linked to the fe
 
 #### `sessions`
 
-Planned (trustmybot/tmb#63, trustmybot/tmb#254). One row per host session. Record kind `session`.
+One row per host session, by the host's own id for it (trustmybot/tmb#63). The host's session start opens it, or makes an ended one active again, and its session end ends it; a tool call opens it when no session start was seen. Record kind `session`. Planned (trustmybot/tmb#254): `cost` is filled.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
-| `id` | TEXT | PK | A ULID, stable across a compaction, a clear and a resume |
+| `id` | TEXT | PK | A ULID, stable across a compaction and a resume |
 | `host` | TEXT | NOT NULL | The host's id |
 | `host_session_id` | TEXT | NOT NULL | The host's own id for the session, an opaque text. UNIQUE with `host` |
-| `role` | TEXT | NOT NULL | The role the host's main agent took |
-| `parent_id` | TEXT | nullable | FK → `sessions.id`. The session that started this one |
+| `role` | TEXT | NOT NULL | The role the host's main agent took: the host's role in the settings when the row was made |
+| `parent_id` | TEXT | nullable | FK → `sessions.id`. The session that started this one. NULL on Claude Code, which names no parent |
 | `started_at` | TEXT | NOT NULL |  |
 | `ended_at` | TEXT | nullable | NULL while active. A resume clears it |
-| `cost` | TEXT | nullable | Tokens per model, the session's own, without its runs' |
+| `cost` | TEXT | nullable | Tokens per model, the session's own, without its runs'. Not filled yet (trustmybot/tmb#254) |
 | `tmb_version` | TEXT | NOT NULL | The tmb program that served it |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
 - **Example.** One session plans and a second session reviews. That is two rows with two roles, in one record.
-- **Edge case.** A planner starts another planner. The second row names the first in `parent_id`.
+- **Edge case.** A planner starts another planner. The second row names the first in `parent_id` when its host says so.
+- **Edge case.** A Claude Code `/clear` gives the session a new id, so it is a new row with no link to the one before.
 - **No lanes table.** A lane is a session; what it holds is the tasks and runs that name it.
 
 #### `runs`
@@ -754,7 +757,7 @@ Planned (trustmybot/tmb#63, trustmybot/tmb#254). One row per host session. Recor
 | `id` | TEXT | PK |  |  |
 | `task_id` | TEXT | nullable | FK → `tasks.id` |  |
 | `feature_id` | TEXT | nullable | FK → `features.id`, for a branch review |  |
-| `session_id` | TEXT | nullable | FK → `sessions.id`. The session that started the run. NULL only on a run older than the session record | trustmybot/tmb#63 |
+| `session_id` | TEXT | nullable | FK → `sessions.id`. The session that started the run. NULL on a run older than the session record, or started where the host gave no session id |  |
 | `resumed_from` | TEXT | nullable | FK → `runs.id` | trustmybot/tmb#256 |
 | `role` | TEXT | NOT NULL | `planner`, `worker` or `reviewer`, checked by the engine |  |
 | `host` | TEXT | nullable | The host that ran the agent. It can differ from the host of the session that started it | trustmybot/tmb#256 |
@@ -874,7 +877,7 @@ Each of the seven tables also has `id` (PK), `created_by` and `created_at`. Each
 | | `old_value`, `new_value` | TEXT | nullable | JSON |
 | | `how` | TEXT | nullable | The way the Human chose a review mode: `init`, `onboard` or `planner`. NULL for every other key |
 | `freezes` | `reason` | TEXT | NOT NULL | Only the Human's request writes a freeze |
-| | `session_id` | TEXT | nullable | FK → `sessions.id`. The session it was asked in |
+| | `session_id` | TEXT | nullable | FK → `sessions.id`. The session it was asked in. The upgrade to version 23 cleared a value no session matched |
 | | `lifted_by` | TEXT | nullable | The JSON actor that lifted it |
 | | `lifted_at` | TEXT | nullable | NULL while frozen |
 | `feedback_reports` | `route` | TEXT | NOT NULL | How it was sent |
@@ -1018,6 +1021,7 @@ It covers issues and discussions. Planned: a task's title and spec (trustmybot/t
 | `idx_runs_feature` | `runs` | `feature_id, id` | no |
 | `idx_runs_open` | `runs` | `role, ended_at, id` | no |
 | `idx_runs_task` | `runs` | `task_id, id` | no |
+| `idx_tasks_session`, `idx_runs_session` | `tasks`, `runs` | `session_id, id` | no |
 | `idx_check_runs_task` | `check_runs` | `task_id, id` | no |
 | `idx_reviews_feature` | `reviews` | `feature_id, id` | no |
 | `idx_role_changes_role` | `role_changes` | `role, id` | no |

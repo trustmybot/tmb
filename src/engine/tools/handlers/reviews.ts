@@ -43,7 +43,7 @@ export class FeatureReviewService {
     const { feature } = validateInput<{ feature: string }>("feature_brief", featureBriefSchema, input);
     const brief = featureBriefOf(store, this.context.projectDir, this.requireFeature(feature));
     // A reviewer host that already gave a verdict in this session reviews again in a new run.
-    if (actor.kind === "agent" && actor.role === "reviewer") ensureHostReviewerRun(store, actor.host);
+    if (actor.kind === "agent" && actor.role === "reviewer") ensureHostReviewerRun(store, actor.host, actor.session);
     return brief;
   }
 
@@ -93,7 +93,7 @@ export class FeatureReviewService {
       return written;
     });
     const review = summaryOf(store.listFeatureReviews(feature.id).find((each) => each.id === id)!);
-    if (isReviewerHost(store, actor.host)) endHostReviewerRun(store, actor.host, FINISHED, run.id);
+    if (isReviewerHost(store, actor.host)) endHostReviewerRun(store, actor.host, FINISHED, run.id, actor.session);
     const mark = markReviewed(store, actor, dir, { featureId: feature.id }, tip, given.verdict, blocking.length);
     const covered = given.verdict === "pass";
     const next = covered

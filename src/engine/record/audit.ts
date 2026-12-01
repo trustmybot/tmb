@@ -1,6 +1,6 @@
 // What the audit trail held, each in its own table (trustmybot/tmb#408): setting changes,
 // freezes, feedback reports, imports and guard decisions.
-import type { Actor } from "./actor.ts";
+import { type Actor, sessionOfActor } from "./actor.ts";
 import { type EntryDetail, type EventLog, actorOf } from "./event-log.ts";
 import { repoIdOfNamed, selectWithRepoPath } from "./repos.ts";
 import { ValueError } from "./values.ts";
@@ -137,9 +137,9 @@ function toGuardDecision(row: GuardDecisionRow): GuardDecision {
 export class AuditRepository {
   constructor(private readonly log: EventLog) {}
 
-  /** A freeze of agent work, with why; a session may name it (trustmybot/tmb#408). */
+  /** A freeze of agent work, with why; it names the session given, or else the one its writer acted in (trustmybot/tmb#408, trustmybot/tmb#63). */
   recordFreeze(actor: Actor, freeze: { reason: string; sessionId?: string | null }): string {
-    return this.log.create(actor, "freeze", { reason: freeze.reason, session_id: freeze.sessionId ?? null });
+    return this.log.create(actor, "freeze", { reason: freeze.reason, session_id: freeze.sessionId ?? sessionOfActor(actor) });
   }
 
   /** Lifts a freeze: who lifted it and when. */

@@ -1,5 +1,7 @@
 // Who made a record: the Human, an agent named by its role and the host it ran on, or tmb itself,
 // named by the part of tmb that wrote it, for a write no person or agent made (trustmybot/tmb#404).
+// An agent also names the host session it acted in, when its host gives one (trustmybot/tmb#63).
+import { isId } from "../platform/index.ts";
 
 /** The agent roles tmb ships. A project may create more, each a row in the record. */
 export const ROLES = ["planner", "worker", "reviewer"] as const;
@@ -48,9 +50,12 @@ export const ACTOR_KINDS = ["human", "agent", "tmb"] as const;
 export const TMB_SOURCES = ["syncer", "upgrade"] as const;
 export type TmbSource = (typeof TMB_SOURCES)[number];
 
-/** An agent's role: one tmb ships, or one the project created. Never the Human's. */
-/** tmb's syncer also names the remote account that made the change, when the remote says. */
-export type Actor = { kind: "human" } | { kind: "agent"; role: string; host: string } | { kind: "tmb"; source: TmbSource; remote?: string | null };
+/**
+ * An agent's role: one tmb ships, or one the project created. Never the Human's. An agent names the
+ * `sessions` row of the host session it acted in when its host gives one; the Human and tmb never do.
+ * tmb's syncer also names the remote account that made the change, when the remote says.
+ */
+export type Actor = { kind: "human" } | { kind: "agent"; role: string; host: string; session?: string } | { kind: "tmb"; source: TmbSource; remote?: string | null };
 
 export class ActorError extends Error {
   override name = "ActorError";
@@ -71,11 +76,14 @@ export function assertActor(actor: unknown): asserts actor is Actor {
 export function assertWriter(actor: unknown): asserts actor is Actor {
   if (actor === undefined || actor === null) throw new ActorError("a write needs an actor: the Human, or a role and a host");
   if (typeof actor !== "object") throw new ActorError(`actor must be an object, got ${typeof actor}`);
-  const { kind, role, host, source, remote } = actor as Record<string, unknown>;
+  const { kind, role, host, source, remote, session } = actor as Record<string, unknown>;
   if (!ACTOR_KINDS.includes(kind as (typeof ACTOR_KINDS)[number])) throw new ActorError(`actor kind must be one of ${ACTOR_KINDS.join(", ")}, got ${JSON.stringify(kind)}`);
   if (kind !== "tmb" && source !== undefined && source !== null) throw new ActorError("only tmb carries a source");
   if (remote !== undefined && remote !== null && (kind !== "tmb" || source !== "syncer" || typeof remote !== "string" || remote.trim() === "")) {
     throw new ActorError("only tmb's syncer names a remote account, as a non-empty text");
+  }
+  if (session !== undefined && session !== null && (kind !== "agent" || typeof session !== "string" || !isId(session))) {
+    throw new ActorError("only an agent names a session, by its sessions row's id");
   }
   if (kind === "human") {
     if ((role !== undefined && role !== null) || (host !== undefined && host !== null)) throw new ActorError("the Human carries no role or host");
@@ -92,12 +100,12 @@ export function assertWriter(actor: unknown): asserts actor is Actor {
   if (typeof host !== "string" || host.trim() === "") throw new ActorError("an agent actor needs a host");
 }
 
-export type ActorColumns = { actor_kind: string; actor_role: string | null; actor_host: string | null; actor_source: string | null; actor_remote?: string | null };
+export type ActorColumns = { actor_kind: string; actor_role: string | null; actor_host: string | null; actor_source: string | null; actor_remote?: string | null; actor_session?: string | null };
 
 export function actorColumns(actor: Actor): ActorColumns {
   if (actor.kind === "human") return { actor_kind: "human", actor_role: null, actor_host: null, actor_source: null };
   if (actor.kind === "tmb") return { actor_kind: "tmb", actor_role: null, actor_host: null, actor_source: actor.source, actor_remote: actor.remote ?? null };
-  return { actor_kind: "agent", actor_role: actor.role, actor_host: actor.host, actor_source: null };
+  return { actor_kind: "agent", actor_role: actor.role, actor_host: actor.host, actor_source: null, actor_session: actor.session ?? null };
 }
 
 export function actorFromColumns(columns: ActorColumns): Actor {
@@ -106,5 +114,12 @@ export function actorFromColumns(columns: ActorColumns): Actor {
     const remote = columns.actor_remote ?? null;
     return remote === null ? { kind: "tmb", source: columns.actor_source as TmbSource } : { kind: "tmb", source: columns.actor_source as TmbSource, remote };
   }
-  return { kind: "agent", role: columns.actor_role ?? "", host: columns.actor_host ?? "" };
+  const session = columns.actor_session ?? null;
+  const agent = { kind: "agent" as const, role: columns.actor_role ?? "", host: columns.actor_host ?? "" };
+  return session === null ? agent : { ...agent, session };
+}
+
+/** The `sessions` row an actor acted in; null for the Human, tmb, and an agent whose host gave none. */
+export function sessionOfActor(actor: Actor): string | null {
+  return actor.kind === "agent" ? (actor.session ?? null) : null;
 }

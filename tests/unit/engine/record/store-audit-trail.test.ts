@@ -112,12 +112,12 @@ describe("the audit trail goes; each entry moves to its own table (trustmybot/tm
     fresh.store.close();
     expect(shape(dbPath)).toEqual(shape(path.join(dir, "fresh.db")));
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 22 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 23 });
       expect(db.query("SELECT name FROM sqlite_master WHERE name = 'audit'").all()).toEqual([]);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
       const all = db.query("SELECT * FROM events ORDER BY id").all();
-      // Version 16 gives every event a remote account, empty on the ones before it.
-      expect(all.slice(0, oldEvents.length)).toEqual(oldEvents.map((event) => ({ ...(event as object), actor_remote: null })));
+      // Version 16 gives every event a remote account and version 23 a session, empty on the ones before each.
+      expect(all.slice(0, oldEvents.length)).toEqual(oldEvents.map((event) => ({ ...(event as object), actor_remote: null, actor_session: null })));
     });
   });
 

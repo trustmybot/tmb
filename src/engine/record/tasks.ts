@@ -1,5 +1,5 @@
 // Tasks: the unit of work a worker or the planner does on its own branch.
-import type { Actor } from "./actor.ts";
+import { type Actor, sessionOfActor } from "./actor.ts";
 import { type EventLog, actorOf } from "./event-log.ts";
 import { linkedPullRequestUrl, recordOpenedPullRequest } from "./pull-requests.ts";
 import { repoIdOfName, selectWithRepoName } from "./repos.ts";
@@ -133,8 +133,11 @@ const TASK_SELECT = selectWithRepoName("tasks", `${linkedPullRequestUrl("tasks")
 export class TaskRepository {
   constructor(private readonly log: EventLog) {}
 
+  /** Makes a task; it names the session its maker acted in, when there is one (trustmybot/tmb#63). */
   appendTask(actor: Actor, task: NewTask): string {
+    const session = sessionOfActor(actor);
     return this.log.transaction(() => this.log.create(actor, "task", {
+      ...(session === null ? {} : { session_id: session }),
       issue_id: task.issueId,
       title: task.title,
       spec: task.spec ?? "",

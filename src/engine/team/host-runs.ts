@@ -16,8 +16,9 @@ export function isReviewerHost(store: Store, host: string): boolean {
   return hostRole(store, host) === "reviewer";
 }
 
-function reviewerActor(host: string): Actor {
-  return { kind: "agent", role: "reviewer", host };
+/** The reviewer host's main agent, in the host session it acts in when one is known (trustmybot/tmb#63). */
+function reviewerActor(host: string, session?: string): Actor {
+  return session === undefined ? { kind: "agent", role: "reviewer", host } : { kind: "agent", role: "reviewer", host, session };
 }
 
 /** The host's open reviewer runs, oldest first; the oldest is the one a verdict from that host is written by. */
@@ -25,14 +26,14 @@ export function openRunsOf(store: Store, host: string): Run[] {
   return store.openRuns("reviewer").filter((run) => run.createdBy.kind === "agent" && run.createdBy.host === host);
 }
 
-/** Opens a run for the reviewer host's main agent; returns its id. */
-export function openHostReviewerRun(store: Store, host: string): string {
-  return store.appendRun(reviewerActor(host), { role: "reviewer" });
+/** Opens a run for the reviewer host's main agent, in its session when one is known; returns its id. */
+export function openHostReviewerRun(store: Store, host: string, session?: string): string {
+  return store.appendRun(reviewerActor(host, session), { role: "reviewer" });
 }
 
 /** Opens a run for the reviewer host unless one is open already. */
-export function ensureHostReviewerRun(store: Store, host: string): void {
-  if (isReviewerHost(store, host) && openRunsOf(store, host).length === 0) openHostReviewerRun(store, host);
+export function ensureHostReviewerRun(store: Store, host: string, session?: string): void {
+  if (isReviewerHost(store, host) && openRunsOf(store, host).length === 0) openHostReviewerRun(store, host, session);
 }
 
 /**
@@ -40,11 +41,11 @@ export function ensureHostReviewerRun(store: Store, host: string): void {
  * one of them, such as the run a verdict was written by; otherwise the oldest. Returns its id, or
  * null when no such run was open.
  */
-export function endHostReviewerRun(store: Store, host: string, outcome: string, runId?: string): string | null {
+export function endHostReviewerRun(store: Store, host: string, outcome: string, runId?: string, session?: string): string | null {
   const open = openRunsOf(store, host);
   const run = runId === undefined ? open[0] : open.find((each) => each.id === runId);
   if (!run) return null;
-  store.endRun(reviewerActor(host), run.id, { outcome });
+  store.endRun(reviewerActor(host, session), run.id, { outcome });
   return run.id;
 }
 
