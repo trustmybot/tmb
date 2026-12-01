@@ -281,9 +281,9 @@ A truest task stays in review while its pull request is open, with its worktree,
 
 **Planned moves and stops:**
 
-- **Planned (trustmybot/tmb#438):** closing an issue in tmb is refused while a task on it is open, in review, ready or failed, and the refusal names those tasks: drop or finish them first, as with `feature_drop`. A close on GitHub cannot be refused, so it leaves the tasks as they are, and the session start names them.
+- Closing an issue in tmb is refused while a task on it is open, in review, ready or failed, and the refusal names those tasks: abandon them with `task_drop` or finish them first, as with `feature_drop`. A close on GitHub cannot be refused, so it leaves the tasks as they are.
   - **Example.** An issue has one task in review. Closing it in tmb is refused and names the task; once its pull request merges, the close goes through.
-  - **Edge case.** The issue is closed on GitHub while its task is open. The task stays open, and the next session start lists it under the closed issue.
+  - **Edge case. Planned (trustmybot/tmb#438):** the issue is closed on GitHub while its task is open. The task stays open, and the next session start lists it under the closed issue.
 - **Planned: freeze** (trustmybot/tmb#64). The Human stops all work in a project with one request: task and agent starts, closes and pull requests are denied until it is lifted. Reads stay allowed.
 
 ### Reopening a task
