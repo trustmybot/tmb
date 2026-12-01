@@ -12,6 +12,7 @@ import codeGraphKnowledge from "../../../prompts/skills/tmb-code-graph-knowledge
 import docs from "../../../prompts/skills/tmb-docs/SKILL.md" with { type: "text" };
 import feedback from "../../../prompts/skills/tmb-feedback/SKILL.md" with { type: "text" };
 import onboarding from "../../../prompts/skills/tmb-onboarding/SKILL.md" with { type: "text" };
+import parallelSessions from "../../../prompts/skills/tmb-parallel-sessions/SKILL.md" with { type: "text" };
 import planning from "../../../prompts/skills/tmb-planning/SKILL.md" with { type: "text" };
 import programming from "../../../prompts/skills/tmb-programming/SKILL.md" with { type: "text" };
 import recovery from "../../../prompts/skills/tmb-recovery/SKILL.md" with { type: "text" };
@@ -73,6 +74,7 @@ const SKILL_SOURCES: readonly FolderSource[] = [
   { name: "tmb-feedback", main: feedback, references: {} },
   { name: "tmb-onboarding", main: onboarding, references: {} },
   { name: "tmb-programming", main: programming, references: {} },
+  { name: "tmb-parallel-sessions", main: parallelSessions, references: {} },
   {
     name: "tmb-skill-creator",
     main: skillCreator,

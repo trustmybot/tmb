@@ -294,7 +294,7 @@ When tmb itself goes wrong, a bug report can reach tmb's maintainers as a public
 | `tmb feedback status` | Shows whether the program is on, and why. |
 
 - **On or off only decides whether the planner offers a report.** With the program on, the planner may draft one when tmb breaks, and shows it to you first. `tmb feedback` works either way.
-- **The default follows the channel.** On dev and rc the program is on, and the first run says so once. On stable it is off, and the first run asks once whether to join; no answer means off. The notice comes at the end of `tmb init` on a terminal, else at the planner's first session; the question on stable is always the planner's, as init asks nothing.
+- **The default follows the channel.** On dev and rc the program is on, and the first run says so once. On stable it is off, and the planner asks whether to join at each session start until you answer; until then it stays off ([1_INSTALL.md](../flows/1_INSTALL.md#bug-reports)). The notice comes at the end of `tmb init` on a terminal, else at the planner's first session; the question on stable is always the planner's, as init asks nothing.
 - **The setting is yours, not the project's.** It is kept once per machine for each channel's program.
 - **How a report is sent.** With GitHub's CLI signed in, tmb files the issue after your yes and prints its link. Otherwise it opens the repo's bug form in your browser, filled in, and you press submit there; with no browser it prints the link. A report too long for a link is saved to a file, and the form asks you to attach it.
 - **Without a terminal** the draft is only saved to a file, and nothing is sent.

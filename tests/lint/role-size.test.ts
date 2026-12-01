@@ -6,6 +6,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { plannerRole, reviewerRole, SKILLS, SUBAGENT_ROLES } from "../../src/engine/index.ts";
+import { LOCAL_PROGRAM, namingProgram, programName } from "../../src/engine/platform/program.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -17,6 +18,13 @@ const ROLE_BUDGET = 8_000;
 const SKILL_LINES_MAX = 500;
 /** Anthropic's target for an always-loaded instruction file, for all rule files together. */
 const RULES_LINES_MAX = 200;
+
+/**
+ * Every program name tmb runs as: namingProgram writes it into each role's commands at session start,
+ * so a longer name makes a longer role. A pinned tmb-<version> is left out: its version, prerelease
+ * suffix included, has no bound on its length.
+ */
+const PROGRAM_NAMES = ["tmb", programName("rc"), programName("dev"), LOCAL_PROGRAM];
 
 const lineCount = (text: string) => text.trimEnd().split("\n").length;
 
@@ -33,8 +41,10 @@ describe("role size", () => {
     expect(roles.map(([name]) => name)).toEqual(expect.arrayContaining(["planner", "reviewer", "worker"]));
   });
 
-  test(`every role, with the rules, is at most ${ROLE_BUDGET} characters`, () => {
-    const over = roles.filter(([, text]) => text.length > ROLE_BUDGET).map(([name, text]) => `prompts/roles/${name}: ${text.length} characters`);
+  test(`every role, with the rules, is at most ${ROLE_BUDGET} characters under each program name`, () => {
+    const over = PROGRAM_NAMES.flatMap((program) =>
+      roles.map(([name, text]): [string, number] => [`prompts/roles/${name} under ${program}`, namingProgram(text, program).length]).filter(([, length]) => length > ROLE_BUDGET),
+    ).map(([where, length]) => `${where}: ${length} characters`);
     expect(over).toEqual([]);
   });
 

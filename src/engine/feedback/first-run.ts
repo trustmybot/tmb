@@ -1,5 +1,6 @@
-// The first run of a program tells the person about the feedback program once: on dev and rc
-// a notice that it is on, on stable a question whether to join, where no answer means off. The
+// The first run of a program tells the person about the feedback program: on dev and rc a
+// notice that it is on, said once; on stable a question whether to join, asked at each session
+// start until the person answers, where no answer means off. The
 // notice is the end of `tmb init` on a terminal, else the planner at the first session; the
 // question is always the planner's, as init asks nothing (trustmybot/tmb#162). In a run where
 // no one can answer, nothing is said and nothing is marked.
@@ -41,11 +42,13 @@ export function firstRunAtInit(env: FeedbackEnv, out: (line: string) => void): v
 export const FEEDBACK_HEADING = "## tmb's feedback program";
 
 /**
- * The planner's first session, when init did not tell or ask on a terminal: that this is the first
- * session of the program on this machine, whether the feedback program is on or waits for the
- * Human's answer, what it does, and the commands. Facts only; what the planner does with them is
- * the feedback skill's. Marks the first run as done, so it is said once per program on this
- * machine. Empty when nothing is pending.
+ * The planner's session start, when init did not tell on a terminal. On dev and rc: that this is
+ * the first session of the program on this machine, that the feedback program is on, what it does
+ * and the commands; it marks the first run as done, so the notice is said once per program on this
+ * machine. On stable: that the program is off until the Human answers, with the same lines; it
+ * marks nothing, so every session start asks again until `tmb feedback on|off` stores an answer
+ * through `setFeedback` (trustmybot/tmb#462). Facts only; what the planner does with them is the
+ * feedback skill's. Empty when nothing is pending.
  */
 export function firstRunSection(env: FeedbackEnv): string {
   const pending = pendingFirstRun(env);
@@ -53,10 +56,10 @@ export function firstRunSection(env: FeedbackEnv): string {
   const channel = channelFor(env);
   const name = env.program.name;
   const explained = feedbackExplanation(env).join(" ");
-  const state =
-    pending === "notice"
-      ? `tmb's feedback program is on for the ${channel} channel.`
-      : `tmb's feedback program is off on the ${channel} channel until the Human joins: it needs their answer. \`${name} feedback on\` joins and \`${name} feedback off\` declines; no answer leaves it off.`;
-  markFirstRun(env.stateDir, channel, env.now());
-  return `${FEEDBACK_HEADING}\n\nThis is the first session of ${name} on this machine. ${state} ${explained}`;
+  if (pending === "notice") {
+    markFirstRun(env.stateDir, channel, env.now());
+    return `${FEEDBACK_HEADING}\n\nThis is the first session of ${name} on this machine. tmb's feedback program is on for the ${channel} channel. ${explained}`;
+  }
+  const question = `tmb's feedback program is off on the ${channel} channel until the Human joins: it needs their answer. \`${name} feedback on\` joins and \`${name} feedback off\` declines; no answer leaves it off, and the next session start asks again.`;
+  return `${FEEDBACK_HEADING}\n\nThe Human has not yet answered whether to join for ${name} on this machine. ${question} ${explained}`;
 }
