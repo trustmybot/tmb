@@ -361,14 +361,14 @@ const DEFINITIONS = {
   code_graph_concept_set: {
     action: "code_graph.write",
     description:
-      "Record a flow or a rule in the code graph, anchored to the files and symbols carrying it out, so later sessions find the design. Anchors must exist on the base branch.",
+      "Record a flow or a rule in the code graph, anchored to the files and symbols carrying it out, and optionally to its design page, so later sessions find the design. Anchors and the page must exist on the base branch.",
     inputSchema: graphConcepts.graphConceptUpsertSchema,
     run: graphConcepts.graphConceptUpsert,
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
   code_graph_concepts: {
     action: "code_graph.read",
-    description: "List the code graph's concepts, or read one by name, with its anchors and whether its code still exists.",
+    description: "List the code graph's concepts, or read one by name, with its anchors, its design page and whether they still exist.",
     inputSchema: graphConcepts.graphConceptsSchema,
     run: graphConcepts.graphConcepts,
     annotations: { readOnlyHint: true, openWorldHint: false },
