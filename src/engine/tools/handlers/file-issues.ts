@@ -38,9 +38,14 @@ export function issuesOfFiles(store: Store, repo: Repo, paths: readonly string[]
   return answer;
 }
 
-/** The files each commit changed against its first parent, by its full sha, in one git call; missing commits are left out. */
+/**
+ * The files each commit changed against its first parent, by its full sha, in one git call; missing
+ * commits are left out. Paths are relative to `dir`, as the graph's are, so a project folder below its
+ * repo's top still matches; files outside `dir` are not listed. `--end-of-options` and the closing `--`
+ * keep every sha a revision, never an option or a path filter.
+ */
 function changedFiles(git: Git, dir: string, shas: string[]): Map<string, Set<string>> {
-  const result = git.run(dir, ["-c", "core.quotePath=false", "log", "--no-walk=unsorted", "--ignore-missing", "--diff-merges=first-parent", "--name-only", "--format=%x00%H", ...shas]);
+  const result = git.run(dir, ["-c", "core.quotePath=false", "log", "--no-walk=unsorted", "--ignore-missing", "--diff-merges=first-parent", "--name-only", "--relative", "--format=%x00%H", "--end-of-options", ...shas, "--"]);
   const changed = new Map<string, Set<string>>();
   if (!result.ok) return changed;
   for (const entry of result.stdout.split("\0")) {

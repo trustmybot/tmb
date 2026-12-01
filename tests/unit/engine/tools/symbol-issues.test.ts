@@ -166,3 +166,49 @@ describe("the other lookups and the graph database do not change", () => {
     expect(snapshot()).toEqual(before);
   });
 });
+
+describe("a project folder below its repo's top", () => {
+  // The graph's paths are relative to the project folder; git log's are relative to the repo's top
+  // unless asked otherwise, so the join must make them comparable (trustmybot/tmb#470).
+  let repoTop: string;
+
+  beforeEach(() => {
+    store.close();
+    rmSync(project, { recursive: true, force: true });
+    edits = 0;
+    repoTop = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-symbol-issues-mono-")));
+    project = path.join(repoTop, "packages", "pay");
+    mkdirSync(project, { recursive: true });
+    git(repoTop, "init", "-q", "-b", "main");
+    git(repoTop, "config", "user.name", "t");
+    git(repoTop, "config", "user.email", "t@example.com");
+    commit({ ".gitignore": ".tmb/\n", "README.md": "# Pay\n" });
+    changeFile(CHARGE);
+    changeFile(OTHER);
+    const opened = openProjectStore(project, { create: true });
+    if (!opened.ok) throw opened.error;
+    store = opened.store;
+    writeSetting(store, HUMAN, "base_branch", "main");
+    writeSetting(store, HUMAN, "review_mode", "agile");
+    writeSetting(store, HUMAN, "checks", ["true"]);
+  });
+
+  afterEach(() => {
+    rmSync(repoTop, { recursive: true, force: true });
+  });
+
+  test("a symbol's answer names the issues whose tasks changed its file", async () => {
+    const retry = newIssue("Retry a declined card");
+    const elsewhere = newIssue("Refunds only");
+    taskOn(retry, changeFile(CHARGE));
+    taskOn(elsewhere, changeFile(OTHER));
+    expect((await issuesOfCharge()).map((issue) => issue.id)).toEqual([retry]);
+  });
+
+  test("a task that changed only a file outside the project folder names no issue", async () => {
+    const outside = newIssue("Docs at the repo's top");
+    writeFileSync(path.join(repoTop, "CHANGELOG.md"), "# Changes\n");
+    taskOn(outside, commit({}));
+    expect(await issuesOfCharge()).toEqual([]);
+  });
+});
