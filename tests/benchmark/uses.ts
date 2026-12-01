@@ -19,7 +19,7 @@ import { coveredLanguage } from "../../src/engine/graph/languages/typescript/cov
 import { typescriptCompiler } from "../../src/engine/graph/languages/typescript/tool.ts";
 import { findCopy, machinePlaces } from "../../src/engine/graph/tooling/tool-copy.ts";
 import { languageTexts, parsedFiles, withGraph } from "./graph.ts";
-import { CONSTRUCTORS as PYTHON_CONSTRUCTORS, type RuntimeNode, runtimeCalls, runtimeNodes } from "./python.ts";
+import { CONSTRUCTORS as PYTHON_CONSTRUCTORS, type RuntimeNode, runtimeCallee, runtimeEndNode, runtimeNodes } from "./python.ts";
 import { seededSample } from "./python-extras.ts";
 import { type RuntimeEdge, type RuntimeFile, readRuntime } from "./python_runtime.ts";
 import { BENCH_REPOS, type BenchRepo, locate } from "./repos.ts";
@@ -448,19 +448,164 @@ export function usesTargets(repos: readonly BenchRepo[]): { present: { repo: str
 /** A use of X: the file and line it is written at, and, for a call that spans lines, its first and last. */
 export type Use = { file: string; line: number; lines?: readonly [first: number, last: number] };
 
-/** A call seen at runtime, mapped to the graph: where it is written, whether it was written as a call, and the nodes it reached; none when its callee maps to no node. */
-export type SeenCall = Use & { explicit: boolean; callees: readonly number[] };
+/**
+ * A call seen at runtime, mapped to the graph: where it is written, whether it was written as a
+ * call, the nodes it reached (none when its callee maps to no node), when its caller maps to one,
+ * the node that made it, and the nodes it may have reached, which the runtime cannot tell apart
+ * (`throughDecorators`).
+ */
+export type SeenCall = Use & { explicit: boolean; callees: readonly number[]; caller?: number; unsure?: readonly number[] };
 
 /**
- * Every call the runtime answer holds, explicit and implicit, mapped to the graph's nodes the way
- * runtime edge recall maps them (`runtimeCalls`). A call whose callee or caller maps to no node keeps
- * its line, with no node reached: its line was still run.
+ * Every call the runtime answer holds, explicit and implicit, mapped to the graph's nodes. The callee
+ * is mapped on its own, the way runtime edge recall maps one (`runtimeCallee`), so a call whose
+ * caller maps to no node, such as one from a comprehension's caller that has none, still reaches its
+ * callee on its line. A call whose callee maps to no node keeps its line, with no node reached: its
+ * line was still run.
+ *
+ * A construction counts for the class constructed on its line: the `__init__` or `__new__` it starts
+ * is replaced by that class, so a subclass that inherits its parent's `__init__` is what the line
+ * reached, and the parent is not. When the class constructed maps to no node, the method started is
+ * kept if its own class is the one constructed, and dropped otherwise, as no node stands for the
+ * class constructed.
  */
 export function seenCalls(edges: readonly RuntimeEdge[], nodes: ReadonlyMap<string, readonly RuntimeNode[]>): SeenCall[] {
-  const mapped = runtimeCalls(edges, nodes, new Set(["explicit", "implicit"]));
-  return edges.map((e, i) => {
-    const m = mapped[i]!;
-    return { file: e.caller[0], line: e.line, ...(e.lines === undefined ? {} : { lines: e.lines }), explicit: e.kind === "explicit", callees: "unmapped" in m ? [] : m.callees };
+  const calleeOf = runtimeCallee(nodes);
+  return edges.map((e) => {
+    const caller = runtimeEndNode(e.caller, "caller", nodes);
+    const callee = calleeOf(e);
+    return {
+      file: e.caller[0],
+      line: e.line,
+      ...(e.lines === undefined ? {} : { lines: e.lines }),
+      explicit: e.kind === "explicit",
+      callees: "unmapped" in callee ? [] : constructionCallees(e, callee),
+      ...("unmapped" in caller ? {} : { caller: caller.id }),
+    };
+  });
+}
+
+/** The nodes a call reached, a construction's method replaced by the class constructed (`seenCalls`). */
+function constructionCallees(e: RuntimeEdge, callee: { started: RuntimeNode; constructed?: RuntimeNode }): number[] {
+  const { started, constructed } = callee;
+  if (e.class === undefined || !PYTHON_CONSTRUCTORS.has(started.name)) return constructed === undefined ? [started.id] : [started.id, constructed.id];
+  if (constructed !== undefined) return [constructed.id];
+  const [file, qualname] = e.class;
+  const ownClass = e.callee[2].slice(0, Math.max(0, e.callee[2].lastIndexOf(".")));
+  return ownClass === qualname && (file === null || file === e.callee[0]) ? [started.id] : [];
+}
+
+/** A decorator written above a definition: the last name of its expression, `d` for `@pkg.d(...)`, and its first and last lines. */
+export type Decorator = { name: string; first: number; last: number };
+
+/**
+ * The decorators written above the definition whose lines start at `start` (1-based) of a text, as
+ * a decorated node's lines start at its first decorator: each line starting with `@` begins one,
+ * which runs until the next one or the `def` or `class` line. A decorator that is no dotted name,
+ * `@(lambda f: f)`, has no name and is left out.
+ */
+export function decoratorsAt(text: string, start: number): Decorator[] {
+  const lines = text.split("\n");
+  const out: Decorator[] = [];
+  let current: Decorator | undefined;
+  for (let n = start; n <= lines.length; n++) {
+    const s = lines[n - 1]!.trim();
+    if (/^(async\s+def|def|class)\b/.test(s)) break;
+    if (s.startsWith("@")) {
+      const name = /^@\s*([A-Za-z_][\w.]*)/.exec(s)?.[1];
+      current = name === undefined ? undefined : { name: name.slice(name.lastIndexOf(".") + 1), first: n, last: n };
+      if (current !== undefined) out.push(current);
+    } else if (n === start) break;
+    else if (current !== undefined) current.last = n;
+  }
+  return out;
+}
+
+/**
+ * Calls of a decorated symbol, followed through its decorator's closure. `@d` above `def x` makes
+ * the name `x` the closure `d` returns, so a call `x()` starts that closure, nested in `d`, which
+ * calls the original `x`; the runtime records the call as reaching the closure, which rolls up to
+ * `d`. A call that reached a function W nested in a function D (at any depth, so the closure of a
+ * decorator factory `@d(...)` counts) also reaches X when:
+ *
+ * - X is written under a decorator of D's name, resolved to D by a call the tests ran on that
+ *   decorator's lines reaching D (applying `@d`, or calling the factory `@d(...)`);
+ * - the runtime records W calling X;
+ * - X's name is written as called on the call's line, or a line of its span: `x(` or `obj.x (`, or
+ *   a decorator line `@obj.x`, which calls it. The runtime keeps edges summed over the run, with no
+ *   call stack, so a closure that forwarded to several decorated symbols cannot say which one this
+ *   call reached; the name written is how `x()` reaches the closure.
+ *
+ * When several symbols the closure forwarded to pass those tests with one name, such as two
+ * classes' methods of one name under the same decorator, the call may have reached any of them: each
+ * is unsure, and the line is neither a use of it in the key nor judged for it (`lineJudge`).
+ *
+ * The key and the judge both read the calls this returns, so precision and recall agree. This is an
+ * approximation: the closure is known to have called X at some time in the run, not from this call.
+ */
+export function throughDecorators(seen: readonly SeenCall[], rows: readonly SymbolRow[], rolled: ReadonlyMap<number, number>, texts: ReadonlyMap<string, string>): SeenCall[] {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const reachedAt = new Map<string, Set<number>>();
+  const forwards = new Map<number, Set<number>>();
+  for (const c of seen) {
+    for (const l of linesOf(c)) {
+      const at = `${c.file}:${l}`;
+      reachedAt.set(at, new Set([...(reachedAt.get(at) ?? []), ...c.callees]));
+    }
+    if (c.caller !== undefined) forwards.set(c.caller, new Set([...(forwards.get(c.caller) ?? []), ...c.callees.map((id) => rolled.get(id) ?? id)]));
+  }
+  const decoratedBy = new Map<number, Set<number>>();
+  /** The functions X's decorators resolve to: of each decorator's name, reached by a run call on its lines. */
+  const resolved = (x: SymbolRow): Set<number> => {
+    const known = decoratedBy.get(x.id);
+    if (known !== undefined) return known;
+    const out = new Set<number>();
+    const text = texts.get(x.path);
+    for (const d of text === undefined ? [] : decoratorsAt(text, x.start)) {
+      for (let l = d.first; l <= d.last; l++) {
+        for (const id of reachedAt.get(`${x.path}:${l}`) ?? []) {
+          const r = byId.get(id);
+          if (r !== undefined && FUNCTIONS.has(r.kind) && r.name === d.name) out.add(id);
+        }
+      }
+    }
+    decoratedBy.set(x.id, out);
+    return out;
+  };
+  const wraps = new Map<number, SymbolRow[]>();
+  for (const [w, xs] of forwards) {
+    const enclosing = new Set<number>();
+    for (let up = byId.get(w)?.parent; up != null; up = byId.get(up)?.parent) {
+      const r = byId.get(up);
+      if (r === undefined || !FUNCTIONS.has(r.kind)) break;
+      enclosing.add(r.id);
+    }
+    if (enclosing.size === 0 || !FUNCTIONS.has(byId.get(w)?.kind ?? "")) continue;
+    const found = [...xs].flatMap((id) => {
+      const x = byId.get(id);
+      return x !== undefined && [...resolved(x)].some((d) => enclosing.has(d)) ? [x] : [];
+    });
+    if (found.length > 0) wraps.set(w, found);
+  }
+  if (wraps.size === 0) return [...seen];
+  const linesOfFile = new Map<string, string[]>();
+  const says = (c: SeenCall, name: string): boolean => {
+    let lines = linesOfFile.get(c.file);
+    if (lines === undefined) {
+      lines = (texts.get(c.file) ?? "").split("\n");
+      linesOfFile.set(c.file, lines);
+    }
+    const called = new RegExp(`(?<![${WORD}])${escaped(name)}[ \\t]*\\(|^\\s*@\\s*([${WORD}.]*\\.)?${escaped(name)}(?![${WORD}])`);
+    return linesOf(c).some((l) => called.test(lines[l - 1] ?? ""));
+  };
+  return seen.map((c) => {
+    const named = new Map<string, Set<number>>();
+    for (const id of c.callees) for (const x of wraps.get(id) ?? []) if (!c.callees.includes(x.id) && says(c, x.name)) named.set(x.name, (named.get(x.name) ?? new Set()).add(x.id));
+    const groups = [...named.values()];
+    const reached = groups.filter((g) => g.size === 1).flatMap((g) => [...g]);
+    const unsure = groups.filter((g) => g.size > 1).flatMap((g) => [...g]);
+    if (reached.length === 0 && unsure.length === 0) return c;
+    return { ...c, callees: [...c.callees, ...reached], ...(unsure.length === 0 ? {} : { unsure }) };
   });
 }
 
@@ -478,23 +623,27 @@ export type Verdict = "right" | "wrong" | "unjudged";
 /**
  * Judges a use of X on its line, against every call seen there, explicit or implicit: a call with
  * no call written on the line, such as a decorator's, counts as a call on that line. Right when any
- * of them reached X, after the roll-up; wrong when the tests ran calls there and none reached X;
- * unjudged when no test ran a call there.
+ * of them reached X, after the roll-up; unjudged when none did but one may have (a call's `unsure`
+ * nodes) or when no test ran a call there; wrong when the tests ran calls there and none reached X.
  */
 export function lineJudge(calls: readonly SeenCall[], rolled: ReadonlyMap<number, number>): (use: Use, x: number) => Verdict {
   const reached = new Map<string, Set<number>>();
+  const unsure = new Set<string>();
   for (const c of calls) {
     for (const l of linesOf(c)) {
       const at = `${c.file}:${l}`;
       const here = reached.get(at) ?? new Set<number>();
       for (const id of c.callees) here.add(rolled.get(id) ?? id);
       reached.set(at, here);
+      for (const id of c.unsure ?? []) unsure.add(`${at}:${rolled.get(id) ?? id}`);
     }
   }
   return (use, x) => {
-    const here = reached.get(`${use.file}:${use.line}`);
+    const at = `${use.file}:${use.line}`;
+    const here = reached.get(at);
     if (here === undefined) return "unjudged";
-    return here.has(x) ? "right" : "wrong";
+    if (here.has(x)) return "right";
+    return unsure.has(`${at}:${x}`) ? "unjudged" : "wrong";
   };
 }
 
@@ -700,7 +849,7 @@ export async function measurePythonUses(repoDir: string, sha: string, strategy: 
     const at = locator(rows, rolled);
     const texts = languageTexts(repoDir, sha, PYTHON);
     const read = new Set([...parsedFiles(db)].filter((f) => texts.has(f)));
-    const seen = seenCalls(runtime.edges, runtimeNodes(db));
+    const seen = throughDecorators(seenCalls(runtime.edges, runtimeNodes(db)), rows, rolled, texts);
     const { questions, candidates } = pythonQuestions({ rows, rolled, at, seen, graph: graphCallUses(db, read), texts, sample });
     const sites = unresolvedSites(db);
     const scores = scorePython(questions, at, lineJudge(seen, rolled), (file, line) => sites.has(`${file}:${line}`));

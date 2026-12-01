@@ -8,10 +8,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
 import { NODE_LABELS } from "../../src/engine/graph/languages/contract.ts";
-import type { RuntimeFile } from "./python_runtime.ts";
+import type { RuntimeNode } from "./python.ts";
+import type { RuntimeEdge, RuntimeFile } from "./python_runtime.ts";
 import { BENCH_REPOS } from "./repos.ts";
 import {
+  decoratorsAt,
   lineJudge,
+  seenCalls,
+  throughDecorators,
   measurePythonUses,
   printPythonUses,
   type PythonQuestion,
@@ -543,13 +547,14 @@ describe("Python: a use judged on its line against the calls the tests ran", () 
 // is counted by hand from the fixture's lines.
 describe("Python: what uses X on a fixture package", () => {
   const FIXTURE = path.join(import.meta.dir, "..", "fixtures", "benchmark-uses");
+  const RULES = path.join(FIXTURE, "rules");
   let repo = "";
   let sha = "";
   const runtime = JSON.parse(readFileSync(path.join(FIXTURE, "runtime.json"), "utf8")) as RuntimeFile;
 
   beforeAll(() => {
     repo = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-benchmark-uses-")));
-    cpSync(FIXTURE, repo, { recursive: true });
+    cpSync(FIXTURE, repo, { recursive: true, filter: (from) => !from.startsWith(RULES) });
     for (const args of [["init", "-q"], ["add", "."], ["commit", "-q", "-m", "fixture"]]) {
       const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo, encoding: "utf8" });
       if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
@@ -584,5 +589,227 @@ describe("Python: what uses X on a fixture package", () => {
     // whose `relay` the tests rebound to b's while the graph links a's: silent. Runner.go is missed at
     // two unresolved calls.
     expect(s.missed).toEqual({ n: 6, reported: 5, silent: 1 });
+  });
+});
+
+// The three rules that read a Python call as Python runs it, on plain data. One file, `d.py`:
+// `logged` (id 1) holds the closure `wrapper` (id 2); `tagged` (id 3) holds `apply` (id 4), which
+// holds `inner` (id 5). `pay` (id 6) is written under `@logged`, `ship` (id 7) under `@tagged(...)`,
+// `refund` (id 8) under no decorator; `Box.pay` (id 9) and `Bag.pay` (id 12) share a name, both under
+// `@logged`. The callers are `checkout` (id 20) and `other` (id 21).
+describe("Python: a call to a decorated symbol, followed through its decorator's closure", () => {
+  const TEXT = [
+    "def logged(f):", //  1
+    "    def wrapper(*a):", //  2
+    "        return f(*a)", //  3
+    "    return wrapper", //  4
+    "def tagged(label):", //  5
+    "    def apply(f):", //  6
+    "        def inner(*a):", //  7
+    "            return f(*a)", //  8
+    "        return inner", //  9
+    "    return apply", // 10
+    "@logged", // 11
+    "def pay(x):", // 12
+    "    return x", // 13
+    "@tagged(", // 14
+    "    'slow',", // 15
+    ")", // 16
+    "def ship(x):", // 17
+    "    return x", // 18
+    "def refund(x):", // 19
+    "    return x", // 20
+    "class Box:", // 21
+    "    @logged", // 22
+    "    def pay(self):", // 23
+    "        return 1", // 24
+    "class Bag:", // 25
+    "    @logged", // 26
+    "    def pay(self):", // 27
+    "        return 2", // 28
+    "def checkout(box):", // 29
+    "    a = pay(1)", // 30
+    "    b = ship(2)", // 31
+    "    c = logged(refund)(3)", // 32
+    "    d = box.pay()", // 33
+    "    e = run(pay=4)", // 34
+    "def other():", // 35
+    "    return 0", // 36
+  ].join("\n");
+  const ROWS = [
+    row(100, "d.py", NODE_LABELS.file, "d.py", null, 1, 36),
+    row(1, "d.py", NODE_LABELS.function, "logged", 100, 1, 4),
+    row(2, "d.py", NODE_LABELS.function, "wrapper", 1, 2, 3),
+    row(3, "d.py", NODE_LABELS.function, "tagged", 100, 5, 10),
+    row(4, "d.py", NODE_LABELS.function, "apply", 3, 6, 9),
+    row(5, "d.py", NODE_LABELS.function, "inner", 4, 7, 8),
+    row(6, "d.py", NODE_LABELS.function, "pay", 100, 11, 13),
+    row(7, "d.py", NODE_LABELS.function, "ship", 100, 14, 18),
+    row(8, "d.py", NODE_LABELS.function, "refund", 100, 19, 20),
+    row(10, "d.py", NODE_LABELS.type, "Box", 100, 21, 24),
+    row(9, "d.py", NODE_LABELS.method, "pay", 10, 22, 24),
+    row(11, "d.py", NODE_LABELS.type, "Bag", 100, 25, 28),
+    row(12, "d.py", NODE_LABELS.method, "pay", 11, 26, 28),
+    row(20, "d.py", NODE_LABELS.function, "checkout", 100, 29, 34),
+    row(21, "d.py", NODE_LABELS.function, "other", 100, 35, 36),
+  ];
+  const texts = new Map([["d.py", TEXT]]);
+  const rolled = rollUp(ROWS, new Set(["__init__"]));
+  const call = (line: number, callees: number[], caller?: number): SeenCall => ({ file: "d.py", line, callees, explicit: true, ...(caller === undefined ? {} : { caller }) });
+  // Applying each decorator, as the tests load the file: `@logged` reaches logged, `@tagged(...)` tagged and its `apply`.
+  const LOADED = [call(11, [1], 100), call(14, [3], 100), call(14, [4], 100), call(22, [1], 10), call(26, [1], 10)];
+  const reached = (seen: readonly SeenCall[], line: number) => seen.filter((c) => c.line === line).flatMap((c) => c.callees);
+
+  test("a decorator's name is the last of its dotted name, over all its lines, up to the def; one that is no name is left out", () => {
+    expect(decoratorsAt(TEXT, 11)).toEqual([{ name: "logged", first: 11, last: 11 }]);
+    expect(decoratorsAt(TEXT, 14)).toEqual([{ name: "tagged", first: 14, last: 16 }]);
+    expect(decoratorsAt(TEXT, 19)).toEqual([]);
+    expect(decoratorsAt(["@pkg.cache", "@(lambda f: f)", "@ app.route('/')", "async def f():", "    pass"].join("\n"), 1)).toEqual([
+      { name: "cache", first: 1, last: 1 },
+      { name: "route", first: 3, last: 3 },
+    ]);
+  });
+
+  test("a call that ran only the decorator's closure, which calls X, reaches X, in the judge and the key", () => {
+    const seen = throughDecorators([...LOADED, call(30, [2], 20), call(3, [6], 2)], ROWS, rolled, texts);
+    expect(reached(seen, 30)).toEqual([2, 6]);
+    expect(lineJudge(seen, rolled)({ file: "d.py", line: 30 }, 6)).toBe("right");
+    const at = locator(ROWS, rolled);
+    const { questions } = pythonQuestions({ rows: ROWS, rolled, at, seen, graph: [], texts });
+    expect(questions.find((q) => q.symbol === 6)?.key).toContainEqual({ file: "d.py", line: 30 });
+  });
+
+  test("a decorator factory's closure, nested twice in it, counts too", () => {
+    const seen = throughDecorators([...LOADED, call(31, [5], 20), call(8, [7], 5)], ROWS, rolled, texts);
+    expect(reached(seen, 31)).toEqual([5, 7]);
+  });
+
+  test("a closure of a decorator X is not written under stays as before: the call reaches the decorator alone", () => {
+    // `logged(refund)(3)` runs wrapper, which calls refund; refund is written under no decorator.
+    const seen = throughDecorators([...LOADED, call(32, [1], 20), call(32, [2], 20), call(3, [8], 2)], ROWS, rolled, texts);
+    expect(reached(seen, 32)).toEqual([1, 2]);
+    expect(lineJudge(seen, rolled)({ file: "d.py", line: 32 }, 8)).toBe("wrong");
+  });
+
+  test("the decorator must resolve to the closure's function: a decorator never seen applied counts for nothing", () => {
+    const seen = throughDecorators([call(30, [2], 20), call(3, [6], 2)], ROWS, rolled, texts);
+    expect(reached(seen, 30)).toEqual([2]);
+  });
+
+  test("X's name must be written as called on the line: a keyword of its name is no call of it", () => {
+    const seen = throughDecorators([...LOADED, call(34, [2], 20), call(3, [6], 2)], ROWS, rolled, texts);
+    expect(reached(seen, 34)).toEqual([2]);
+  });
+
+  test("two symbols of one name the closure forwarded to: the call may have reached either, so neither is a use nor judged", () => {
+    const seen = throughDecorators([...LOADED, call(33, [2], 20), call(3, [9], 2), call(3, [12], 2)], ROWS, rolled, texts);
+    expect(reached(seen, 33)).toEqual([2]);
+    expect(seen.find((c) => c.line === 33)?.unsure).toEqual([9, 12]);
+    const judge = lineJudge(seen, rolled);
+    expect(judge({ file: "d.py", line: 33 }, 9)).toBe("unjudged");
+    expect(judge({ file: "d.py", line: 33 }, 8)).toBe("wrong");
+  });
+});
+
+// The runtime edges mapped to the graph's nodes, on plain nodes: `shop.py` holds `Account` (id 2),
+// its `__init__` (id 3), `Savings(Account)` (id 4), which inherits it, and the callers `run` (id 5)
+// and `make` (id 6).
+describe("Python: the calls seen, mapped as Python runs them", () => {
+  const node = (id: number, kind: string, qualified: string, start: number, end: number, unnamed = false): RuntimeNode => ({ id, path: "shop.py", kind, name: qualified.slice(qualified.lastIndexOf(".") + 1), qualified, start, end, unnamed });
+  const NODES = new Map([
+    [
+      "shop.py",
+      [
+        node(1, NODE_LABELS.file, "shop", 1, 40),
+        node(2, NODE_LABELS.type, "Account", 1, 3),
+        node(3, NODE_LABELS.method, "Account.__init__", 2, 3),
+        node(4, NODE_LABELS.type, "Savings", 5, 6),
+        node(5, NODE_LABELS.function, "run", 10, 20),
+        node(6, NODE_LABELS.function, "make", 21, 30),
+        node(7, NODE_LABELS.function, "pick", 31, 32, true),
+        node(8, NODE_LABELS.function, "pick", 31, 32, true),
+      ],
+    ],
+  ]);
+  const init: RuntimeEdge["callee"] = ["shop.py", 2, "Account.__init__"];
+  const edge = (line: number, cls?: [string | null, string], caller: RuntimeEdge["caller"] = ["shop.py", 10, "run"]): RuntimeEdge => ({
+    caller,
+    callee: init,
+    line,
+    kind: "explicit",
+    via: cls === undefined ? "call" : "construct",
+    count: 1,
+    ...(cls === undefined ? {} : { class: cls }),
+  });
+
+  test("constructing a subclass that inherits __init__ reaches the subclass, not the class that defines __init__", () => {
+    expect(seenCalls([edge(11, ["shop.py", "Savings"])], NODES)[0]!.callees).toEqual([4]);
+  });
+
+  test("constructing the class that defines __init__ reaches that class; a call of __init__ that is no construction stays the method's", () => {
+    const [own, plain] = seenCalls([edge(12, ["shop.py", "Account"]), edge(13)], NODES);
+    expect(own!.callees).toEqual([2]);
+    expect(rollUp([row(1, "shop.py", NODE_LABELS.file, "shop.py", null, 1, 40), row(2, "shop.py", NODE_LABELS.type, "Account", 1, 1, 3), row(3, "shop.py", NODE_LABELS.method, "__init__", 2, 2, 3)], new Set(["__init__"])).get(plain!.callees[0]!)).toBe(2);
+  });
+
+  test("a class constructed that maps to no node: its inherited __init__ counts for no class; its own __init__ for its class", () => {
+    const [other, same] = seenCalls([edge(14, ["shop.py", "test_open.<locals>.Local"]), edge(15, [null, "Account"])], new Map([["shop.py", NODES.get("shop.py")!.filter((n) => n.id !== 2)]]));
+    expect(other!.callees).toEqual([]);
+    expect(same!.callees).toEqual([3]);
+  });
+
+  test("a call whose caller maps to no node still reaches its callee on its line", () => {
+    // Two lambdas start on line 31: the caller is one of several, which maps to no node.
+    const [c] = seenCalls([{ caller: ["shop.py", 31, "<lambda>"], callee: ["shop.py", 21, "make"], line: 31, kind: "explicit", via: "call", count: 1 }], NODES);
+    expect(c).toEqual({ file: "shop.py", line: 31, explicit: true, callees: [6] });
+    expect(lineJudge([c!], new Map())({ file: "shop.py", line: 31 }, 6)).toBe("right");
+  });
+});
+
+// The three rules on a small Python package, tests/fixtures/benchmark-uses/rules, against the
+// runtime file python_runtime.py wrote for it. pkg/deco.py holds `logged` and the factory `tagged`;
+// pkg/shop.py writes `pay` under `@logged` and `ship` under `@tagged("slow")`, and `Savings`
+// inherits `Account.__init__`; pkg/app.py calls them, and `refund` from two lambdas on one line.
+describe("Python: the three rules on a fixture package", () => {
+  const RULES = path.join(import.meta.dir, "..", "fixtures", "benchmark-uses", "rules");
+  let repo = "";
+  let sha = "";
+  const runtime = JSON.parse(readFileSync(path.join(RULES, "runtime.json"), "utf8")) as RuntimeFile;
+
+  beforeAll(() => {
+    repo = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-benchmark-uses-rules-")));
+    cpSync(RULES, repo, { recursive: true });
+    for (const args of [["init", "-q"], ["add", "."], ["commit", "-q", "-m", "fixture"]]) {
+      const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo, encoding: "utf8" });
+      if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    }
+    sha = resolveCommit(repo, "HEAD")!;
+  });
+  afterAll(() => rmSync(repo, { recursive: true, force: true }));
+
+  test("each rule's use is in the key, and its negative is not", async () => {
+    const m = await measurePythonUses(repo, sha, "nameBased", runtime);
+    const keyOf = (name: string) => m.questions.find((q) => q.name === name)!.key.map((u) => `${u.file}:${u.line}`).sort();
+    // `pay(1)` and `ship("box")` ran only the decorators' closures; `logged(refund)(2)` at app.py:14
+    // ran logged's closure, which called refund, written under no decorator.
+    expect(keyOf("pay")).toEqual(["pkg/app.py:6", "pkg/deco.py:3"]);
+    expect(keyOf("ship")).toEqual(["pkg/app.py:10", "pkg/deco.py:11"]);
+    expect(keyOf("refund")).not.toContain("pkg/app.py:14");
+    // `Savings("ana")` is a use of Savings alone; `Account("bo")` of Account.
+    expect(keyOf("Savings")).toEqual(["pkg/app.py:18"]);
+    expect(keyOf("Account")).toEqual(["pkg/app.py:22"]);
+    // The lambdas on app.py:26 map to no node, and their call of refund still counts.
+    expect(keyOf("refund")).toContain("pkg/app.py:26");
+  });
+
+  test("the uses each rule confirms are judged right, and the negatives wrong", async () => {
+    const m = await measurePythonUses(repo, sha, "nameBased", runtime);
+    expect(m.questions.map((q) => q.name).sort()).toEqual(["Account", "Savings", "logged", "pay", "refund", "ship", "tagged"]);
+    // Of text-word's ten judged answers, two are wrong: refund at `wrapped_refund` (app.py:14) and
+    // Account at `class Savings(Account)` (shop.py:23), whose line ran Savings' class body alone.
+    // The eight import lines are unjudged.
+    expect(m.scores.symbols.pooled.arms["text-word"]).toEqual({ precision: { n: 8, of: 10 }, recall: { n: 8, of: 13 }, unjudged: 8 });
+    expect(m.scores.symbols.pooled.arms["text-call"]).toEqual({ precision: { n: 7, of: 7 }, recall: { n: 7, of: 13 }, unjudged: 0 });
+    expect(m.scores.symbols.pooled.arms.graph.precision).toEqual({ n: 7, of: 7 });
   });
 });
