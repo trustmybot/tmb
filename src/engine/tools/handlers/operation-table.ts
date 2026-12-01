@@ -4,6 +4,7 @@
 import { runningName } from "../../platform/index.ts";
 import { type Action, requirePermission } from "../../gates/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
+import * as docs from "./docs.ts";
 import * as feature from "./features.ts";
 import * as featureInputs from "./feature-inputs.ts";
 import * as feedback from "./feedback.ts";
@@ -105,6 +106,15 @@ const DEFINITIONS = {
     inputSchema: op.historySchema,
     run: op.history,
     annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  doc: {
+    action: docs.docActions,
+    possibleActions: docs.DOC_POSSIBLE_ACTIONS,
+    description:
+      "Record the project's design docs: add, update or retire one, or list them. Each says where a design lives and what it is for. Use it when a design is written, moves or ends; task_start's doc names the one a task implements.",
+    inputSchema: docs.docSchema,
+    run: docs.doc,
+    annotations: { readOnlyHint: false, openWorldHint: false },
   },
   feature_start: {
     action: "feature.start",

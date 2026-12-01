@@ -71,6 +71,7 @@ export const taskStartSchema: InputSchema = {
       description: "A dropped task whose work this one redoes another way.",
       pattern: RECORD_ID,
     },
+    doc: { type: "string", description: "The current design doc it implements.", pattern: RECORD_ID },
   },
   required: ["issue_id", "kind", "intent", "files", "criteria"],
   additionalProperties: false,

@@ -26,6 +26,7 @@ flowchart LR
 | `settings.review-mode` | Choose or change the review mode | ✓ | ✓ on the Human's ask | | |
 | `feature.waive`, `task.waive` | Waive a review | ✓ | ✓ on the Human's ask | | |
 | `issue.*`, `feature.start`, `feature.update`, `feature.drop`, `feature.pr`, `settings.set`, `team.role_create`, `team.role_delete`, `feedback.send` | Issues and their notes and decisions, feature branches and their pull requests, other settings, the project's roles, feedback to tmb | ✓ | ✓ | | |
+| `doc.manage` | Add, update or retire a design doc with the `doc` tool; listing the docs is `record.read` | ✓ | ✓ | | |
 | `task.start`, `task.drop`, `task.pr`, `code_graph.write` | Start or drop a task, open its pull request, the code graph's knowledge | | ✓ | | |
 | `task.close` | Close a task | | ✓ any task | ✓ its own | |
 | `review.record` | Record a review verdict | | | | ✓ |
