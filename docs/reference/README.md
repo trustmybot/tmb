@@ -425,6 +425,8 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 | `skill_` | `skill_eval`, `skill_eval_report` |
 | `feedback_` | `feedback_draft`, `feedback_send` |
 
+**The issue tools carry an issue's fields.** `issue_create` and `issue_update` set its priority, type, labels and assignees, checked against the project's labels; `issue_update` also adds and removes links between issues; `issue_list` lists newest first or by priority. The rules are in [ISSUES.md](../architecture/ISSUES.md#how-fields-and-labels-are-applied).
+
 **Former names**, for reading older transcripts: `discussion_append` is `issue_note`; `search` and `history` are `issue_search` and `issue_history`; `review_record` and `task_review` are `review_feature` and `review_task`; `run_list` is `trajectory_runs`; `onboard_questions` and `onboard_answer` are `settings_questions` and `settings_answer`; `role_list` is `team_roles`, and `role_create`, `role_change` and `role_delete` take the `team_` prefix; each `graph_` tool takes the `code_graph_` prefix, with `graph_area_upsert` and `graph_concept_upsert` now `code_graph_area_set` and `code_graph_concept_set`. The actions `graph.read` and `graph.write` are `code_graph.read` and `code_graph.write`, and `role.create` and `role.delete` are `team.role_create` and `team.role_delete`. A grant or revoke recorded under a former action name still applies.
 
 Open, for the Human (trustmybot/tmb#566): whether `feature_pr` and `task_pr` keep "pr".
