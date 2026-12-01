@@ -2,7 +2,25 @@
 // or no to sending it; `tmb feedback on|off|status` changes or shows the setting. Without a
 // terminal a report is only written to a file. The command works whether the program is on or
 // off: off only stops the planner from offering one.
-import { channelFor, draftReport, draftText, type FeedbackEnv, feedbackExplanation, openProjectStore, projectRootOf, recentLastError, routeLine, sendDraft, setFeedback, statusOf, type Store } from "../../engine/index.ts";
+import {
+  addToMatch,
+  channelFor,
+  type Draft,
+  draftReport,
+  draftText,
+  type FeedbackEnv,
+  feedbackExplanation,
+  matchLine,
+  openProjectStore,
+  projectRootOf,
+  recentLastError,
+  routeLine,
+  sendDraft,
+  setFeedback,
+  skippedLine,
+  statusOf,
+  type Store,
+} from "../../engine/index.ts";
 import { asksHelp, type Command, HUMAN, listed, type Runtime } from "../program/index.ts";
 
 export const FEEDBACK_USAGE = `  tmb feedback [<text>]     Draft a bug report about tmb itself, show it whole and ask before
@@ -86,16 +104,19 @@ async function draftAndAsk(given: string, env: FeedbackEnv, io: FeedbackIo): Pro
         command: lastError === null ? null : `tmb ${lastError.command}`,
         error: lastError === null ? null : [`The last error tmb gave on this machine, at ${lastError.at}:`, lastError.message, lastError.stack ?? ""].filter((part) => part !== "").join("\n"),
       },
-      { store, projectDir },
+      { store, projectDir, signatureFrom: lastError === null ? undefined : { command: `tmb ${lastError.command}`, error: lastError.message } },
     );
     io.out(draftText(draft));
     io.out("");
     if (draft.form.source === "built-in copy") io.out(`tmb could not read the bug form from ${env.repo.owner}/${env.repo.name} (${draft.form.fallbackReason}); it used the copy built into it.`);
     io.out(`The draft is saved at ${draft.file}.`);
+    printMatches(draft, io);
     if (io.ask === null) {
       io.out(`No terminal to ask on, so nothing was sent. Run ${env.program.name} feedback on a terminal to send a report.`);
       return 0;
     }
+    const added = await offerMatches(draft, env, { ...io, ask: io.ask }, store);
+    if (added !== null) return added;
     io.out(routeLine(env).line);
     const answer = await io.ask("Send this report? It becomes public; yes confirms you read it and it holds no secrets, private code or personal paths. [y/N] ");
     if (answer === null || !YES.test(answer)) {
@@ -119,6 +140,50 @@ async function draftAndAsk(given: string, env: FeedbackEnv, io: FeedbackIo): Pro
   } finally {
     store?.close();
   }
+}
+
+/** The earlier or matching reports the search found, and the searches that were skipped. */
+function printMatches(draft: Draft, io: FeedbackIo): void {
+  if (draft.matches.length > 0) {
+    io.out("");
+    io.out(`This may already be reported (${draft.matches.length} match${draft.matches.length === 1 ? "" : "es"}):`);
+    draft.matches.forEach((match, index) => io.out(`  ${index + 1}. ${matchLine(match)}`));
+  }
+  for (const skipped of draft.searchSkipped) io.out(skippedLine(skipped));
+}
+
+/**
+ * Lets the Human add the report to a match with a link instead of sending a new one. The exit
+ * code once it is added, or null to go on to a new report: Enter, a number with no link, or a
+ * no to adding to the picked match.
+ */
+async function offerMatches(draft: Draft & { file: string }, env: FeedbackEnv, io: FeedbackIo & { ask: NonNullable<FeedbackIo["ask"]> }, store: Store | null): Promise<number | null> {
+  const addable = draft.matches.flatMap((match, index) => (match.url === null ? [] : [index + 1]));
+  if (addable.length === 0) return null;
+  const choice = ((await io.ask(`Add this report to a match instead of sending a new one? Enter its number (${addable.join(", ")}), or press Enter for a new report: `)) ?? "").trim();
+  if (choice === "") return null;
+  const number = Number(choice);
+  if (!addable.includes(number)) {
+    io.out(`${choice} is not a match with a link; going on to a new report.`);
+    return null;
+  }
+  const match = draft.matches[number - 1]!;
+  const how = env.github.signedIn() ? "It becomes a public comment there, from your GitHub account." : "It opens the match in your browser, where you add the report's details.";
+  const answer = await io.ask(`Add this report to ${match.url}? ${how} yes confirms you read it and it holds no secrets, private code or personal paths. [y/N] `);
+  if (answer === null || !YES.test(answer)) {
+    io.out("Not added to the match; going on to a new report.");
+    return null;
+  }
+  let result;
+  try {
+    result = addToMatch(env, draft, match.url!, store === null ? null : { store, actor: HUMAN });
+  } catch (error) {
+    io.err(`GitHub did not take the comment: ${error instanceof Error ? error.message : String(error)}. The draft is kept at ${draft.file}.`);
+    return 1;
+  }
+  if (result.route === "comment") io.out(`Added: ${result.url}`);
+  else io.out(result.opened ? `The match is open in your browser: add the report's details there, from ${draft.file}.` : `Open this link and add the report's details there, from ${draft.file}:\n${result.url}`);
+  return 0;
 }
 
 /** `tmb feedback`: asks only when a person is at both ends. */

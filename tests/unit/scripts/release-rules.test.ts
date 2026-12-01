@@ -1,0 +1,251 @@
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import {
+  checkStable,
+  fallbackNote,
+  main,
+  moveMain,
+  previousTag,
+  releaseNotes,
+  RELEASES_REPO,
+  type RunResult,
+  type Runner,
+} from "../../../scripts/release-rules.ts";
+import { REPO_ROOT } from "../../lib/paths.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const SHA = "a".repeat(40);
+const OTHER = "b".repeat(40);
+
+type Call = { program: string; args: readonly string[] };
+
+/** A stub for git and gh: each call is answered by the first handler that returns a result. */
+function stub(handlers: ((call: Call) => RunResult | undefined)[]): { run: Runner; calls: Call[] } {
+  const calls: Call[] = [];
+  const run: Runner = (program, args) => {
+    const call = { program, args };
+    calls.push(call);
+    for (const handler of handlers) {
+      const result = handler(call);
+      if (result) return result;
+    }
+    return { status: 1, stdout: "", stderr: `unexpected ${program} ${args.join(" ")}` };
+  };
+  return { run, calls };
+}
+
+const ok = (stdout = ""): RunResult => ({ status: 0, stdout, stderr: "" });
+const fail = (stderr: string, status = 1): RunResult => ({ status, stdout: "", stderr });
+
+/** A repo with tags pointing at commits, and the prereleases published in the release repo. */
+function repo(tags: Record<string, string>, published: string[]): ((call: Call) => RunResult | undefined)[] {
+  return [
+    ({ program, args }) => {
+      if (program !== "git" || args[0] !== "tag" || args[1] !== "--list") return undefined;
+      const pattern = new RegExp(`^${args[2]!.replace(/[.]/g, "\\.").replace(/\*/g, ".*")}$`);
+      return ok(Object.keys(tags).filter((t) => pattern.test(t)).join("\n") + "\n");
+    },
+    ({ program, args }) => {
+      if (program !== "git" || args[0] !== "rev-list") return undefined;
+      const commit = tags[args[3]!];
+      return commit ? ok(`${commit}\n`) : fail(`unknown revision ${args[3]}`, 128);
+    },
+    ({ program, args }) => {
+      if (program !== "gh" || args[0] !== "release" || args[1] !== "view") return undefined;
+      expect(args).toContain(RELEASES_REPO);
+      return published.includes(args[2]!) ? ok("true\n") : fail("release not found");
+    },
+  ];
+}
+
+describe("check-stable", () => {
+  test("passes a stable tag whose commit an rc of the same version passed", () => {
+    const { run } = stub(repo({ "v1.2.0-rc.1": OTHER, "v1.2.0-rc.2": SHA }, ["v1.2.0-rc.1", "v1.2.0-rc.2"]));
+    const verdict = checkStable("v1.2.0", SHA, run);
+    expect(verdict).toEqual({ ok: true, message: `v1.2.0 on ${SHA} passed as v1.2.0-rc.2` });
+  });
+
+  test("refuses a stable tag with no rc of its version", () => {
+    const { run } = stub(repo({ "v1.1.0-rc.1": SHA }, ["v1.1.0-rc.1"]));
+    const verdict = checkStable("v1.2.0", SHA, run);
+    expect(verdict.ok).toBe(false);
+    expect(verdict.message).toContain("no rc tag v1.2.0-rc.N exists");
+  });
+
+  test("refuses a stable tag when the rc of the same version is on another commit", () => {
+    const { run } = stub(repo({ "v1.2.0-rc.1": OTHER }, ["v1.2.0-rc.1"]));
+    const verdict = checkStable("v1.2.0", SHA, run);
+    expect(verdict.ok).toBe(false);
+    expect(verdict.message).toContain(`no rc tag of v1.2.0 points at ${SHA}`);
+    expect(verdict.message).toContain("v1.2.0-rc.1");
+  });
+
+  test("refuses a stable tag whose rc on the same commit has no published prerelease", () => {
+    const { run } = stub(repo({ "v1.2.0-rc.1": SHA }, []));
+    const verdict = checkStable("v1.2.0", SHA, run);
+    expect(verdict.ok).toBe(false);
+    expect(verdict.message).toContain(`has no published prerelease in ${RELEASES_REPO}`);
+  });
+
+  test("does not take an rc of another version on the same commit", () => {
+    const { run } = stub(repo({ "v1.2.1-rc.1": SHA, "v1.2.0-rc.1": OTHER }, ["v1.2.1-rc.1", "v1.2.0-rc.1"]));
+    expect(checkStable("v1.2.0", SHA, run).ok).toBe(false);
+  });
+
+  test("always passes an rc tag, without asking git or gh", () => {
+    const { run, calls } = stub([]);
+    expect(checkStable("v1.2.0-rc.3", SHA, run).ok).toBe(true);
+    expect(calls).toEqual([]);
+  });
+
+  test("refuses a tag of any other shape", () => {
+    const { run } = stub([]);
+    expect(checkStable("v1.2", SHA, run)).toEqual({ ok: false, message: "v1.2 is neither vX.Y.Z nor vX.Y.Z-rc.N" });
+  });
+
+  test("the command exits non-zero on a refusal and zero on a pass", () => {
+    const refused = stub(repo({}, []));
+    expect(main(["check-stable", "v1.2.0", SHA], refused.run)).toBe(1);
+    const passed = stub(repo({ "v1.2.0-rc.1": SHA }, ["v1.2.0-rc.1"]));
+    expect(main(["check-stable", "v1.2.0", SHA], passed.run)).toBe(0);
+  });
+});
+
+describe("previousTag", () => {
+  const tags = ["v1.0.0", "v1.0.0-rc.1", "v1.1.0-rc.1", "v1.1.0-rc.2", "v1.1.0", "v1.2.0-rc.1", "v0.9.0", "not-a-tag", "v1.10.0-rc.1"];
+
+  test("a stable tag's previous tag is the newest earlier stable tag", () => {
+    expect(previousTag("v1.2.0", tags)).toBe("v1.1.0");
+    expect(previousTag("v1.1.0", tags)).toBe("v1.0.0");
+  });
+
+  test("an rc tag's previous tag is the newest earlier rc tag, of any version", () => {
+    expect(previousTag("v1.2.0-rc.2", tags)).toBe("v1.2.0-rc.1");
+    expect(previousTag("v1.2.0-rc.1", tags)).toBe("v1.1.0-rc.2");
+  });
+
+  test("versions compare by number, not by text", () => {
+    expect(previousTag("v1.10.0-rc.2", tags)).toBe("v1.10.0-rc.1");
+    expect(previousTag("v1.9.0-rc.1", tags)).toBe("v1.2.0-rc.1");
+  });
+
+  test("the first tag of its kind has none", () => {
+    expect(previousTag("v0.9.0", tags)).toBeUndefined();
+    expect(previousTag("v1.0.0-rc.1", tags)).toBeUndefined();
+  });
+});
+
+describe("notes", () => {
+  const tags = { "v1.1.0": OTHER, "v1.2.0-rc.1": SHA, "v1.2.0": SHA };
+
+  test("asks GitHub for the notes since the previous tag of the same kind", () => {
+    const { run, calls } = stub([
+      ...repo(tags, []),
+      ({ program, args }) => (program === "gh" && args[0] === "api" ? ok("## What's Changed\n* a change\n") : undefined),
+    ]);
+    expect(releaseNotes("v1.2.0", SHA, run)).toEqual({ notes: "## What's Changed\n* a change", generated: true });
+    const api = calls.find((c) => c.program === "gh")!;
+    expect(api.args).toEqual([
+      "api",
+      "repos/trustmybot/tmb/releases/generate-notes",
+      "-f",
+      "tag_name=v1.2.0",
+      "-f",
+      "previous_tag_name=v1.1.0",
+      "-q",
+      ".body",
+    ]);
+  });
+
+  test("leaves the previous tag out when there is none", () => {
+    const { run, calls } = stub([...repo({ "v1.2.0-rc.1": SHA }, []), ({ program }) => (program === "gh" ? ok("notes") : undefined)]);
+    releaseNotes("v1.2.0-rc.1", SHA, run);
+    expect(calls.find((c) => c.program === "gh")!.args.some((a) => a.startsWith("previous_tag_name="))).toBe(false);
+  });
+
+  test("falls back to the one-line note when the API fails", () => {
+    const { run } = stub([...repo(tags, []), ({ program }) => (program === "gh" ? fail("HTTP 403") : undefined)]);
+    const result = releaseNotes("v1.2.0", SHA, run);
+    expect(result.generated).toBe(false);
+    expect(result.notes).toBe(`tmb 1.2.0 (stable) from trustmybot/tmb@${SHA}.`);
+    expect(result.warning).toContain("HTTP 403");
+  });
+
+  test("falls back when the API returns no notes", () => {
+    const { run } = stub([...repo(tags, []), ({ program }) => (program === "gh" ? ok("\n") : undefined)]);
+    expect(releaseNotes("v1.2.0-rc.1", SHA, run).notes).toBe(fallbackNote("v1.2.0-rc.1", SHA));
+    expect(fallbackNote("v1.2.0-rc.1", SHA)).toBe(`tmb 1.2.0-rc.1 (rc) from trustmybot/tmb@${SHA}.`);
+  });
+
+  test("the command prints the notes and exits zero even on the fallback", () => {
+    const { run } = stub([...repo(tags, []), ({ program }) => (program === "gh" ? fail("down") : undefined)]);
+    expect(main(["notes", "v1.2.0"], run, { GITHUB_SHA: SHA })).toBe(0);
+  });
+});
+
+describe("move-main", () => {
+  function gitRepo(ancestor: RunResult, push: RunResult = ok()) {
+    return stub([
+      ({ program, args }) => (program === "git" && args[0] === "fetch" ? ok() : undefined),
+      ({ program, args }) => (program === "git" && args[0] === "merge-base" ? ancestor : undefined),
+      ({ program, args }) => (program === "git" && args[0] === "push" ? push : undefined),
+    ]);
+  }
+
+  test("fast-forwards main to the tag's commit", () => {
+    const { run, calls } = gitRepo(ok());
+    expect(moveMain(SHA, run)).toEqual({ ok: true, message: `main moved to ${SHA}` });
+    expect(calls.map((c) => [c.program, ...c.args].join(" "))).toEqual([
+      "git fetch origin main",
+      `git merge-base --is-ancestor FETCH_HEAD ${SHA}`,
+      `git push origin ${SHA}:refs/heads/main`,
+    ]);
+  });
+
+  test("refuses, and pushes nothing, when main is not an ancestor of the commit", () => {
+    const { run, calls } = gitRepo({ status: 1, stdout: "", stderr: "" });
+    const verdict = moveMain(SHA, run);
+    expect(verdict.ok).toBe(false);
+    expect(verdict.message).toContain(`main cannot fast-forward to ${SHA}`);
+    expect(calls.some((c) => c.args[0] === "push")).toBe(false);
+    expect(main(["move-main", SHA], run)).toBe(1);
+  });
+
+  test("fails with git's message when the push is refused", () => {
+    const { run } = gitRepo(ok(), fail("protected branch hook declined"));
+    const verdict = moveMain(SHA, run);
+    expect(verdict.ok).toBe(false);
+    expect(verdict.message).toContain("protected branch hook declined");
+  });
+});
+
+describe("release.yml", () => {
+  const workflow = readFileSync(path.join(REPO_ROOT, ".github/workflows/release.yml"), "utf8");
+
+  test("no step reads package.json's version: the version comes from the tag only", () => {
+    expect(workflow).not.toMatch(/package\.json|npm_package_version|\.version\b(?!\.outputs)/);
+    expect(workflow).toContain('version="${GITHUB_REF_NAME#v}"');
+    // Each TMB_VERSION a step sets is the version job's, which the tag gives.
+    const settings = [...workflow.matchAll(/TMB_VERSION:\s*(.+)/g)].map((m) => m[1]!.trim());
+    expect(settings.length).toBeGreaterThan(0);
+    for (const value of settings) expect(value).toBe("${{ needs.version.outputs.tmb_version }}");
+  });
+
+  test("the version job checks a stable tag before anything builds", () => {
+    const versionJob = workflow.slice(workflow.indexOf("  version:"), workflow.indexOf("  build:"));
+    expect(versionJob).toContain('bun scripts/release-rules.ts check-stable "$GITHUB_REF_NAME" "$GITHUB_SHA"');
+    expect(workflow).toMatch(/ {2}build:\n {4}needs: version/);
+  });
+
+  test("the release takes its notes from the notes command, and main moves only after a stable publish", () => {
+    expect(workflow).toContain("bun scripts/release-rules.ts notes");
+    expect(workflow).toContain("--notes-file");
+    const moveJob = workflow.slice(workflow.indexOf("  move-main:"));
+    expect(moveJob).toMatch(/needs: \[version, publish\]\n {4}if: needs\.version\.outputs\.channel == 'stable'/);
+    expect(moveJob).toMatch(/permissions:\n {6}contents: write/);
+    expect(moveJob).toContain('bun scripts/release-rules.ts move-main "$GITHUB_SHA"');
+  });
+});

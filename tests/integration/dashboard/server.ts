@@ -65,8 +65,21 @@ export async function startServer(): Promise<void> {
   base = await startDashboard(scratch);
 }
 
+/**
+ * Removes happy-dom from the globals once the page's own work has stopped. Happy-dom's pending
+ * timers and requests are aborted first: unregister takes `window` away before it closes the
+ * window, so a task left pending would otherwise run without it. Callers unmount React and clear
+ * their queries before this, so nothing schedules new work after it.
+ */
+export async function stopDom(): Promise<void> {
+  if (!GlobalRegistrator.isRegistered) return;
+  const happyDOM = (globalThis as unknown as { happyDOM?: { abort(): Promise<void> } }).happyDOM;
+  await happyDOM?.abort();
+  await GlobalRegistrator.unregister();
+}
+
 export async function stopServer(): Promise<void> {
-  if (GlobalRegistrator.isRegistered) await GlobalRegistrator.unregister();
+  await stopDom();
   globalThis.fetch = realFetch;
   child?.kill("SIGTERM");
   rmSync(scratch, { recursive: true, force: true });

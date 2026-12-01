@@ -6,7 +6,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { SEED } from "./record.ts";
-import { WEB, api, base, ids, post, realFetch, startServer, stopServer, token } from "./server.ts";
+import { WEB, api, base, ids, post, realFetch, startServer, stopDom, stopServer, token } from "./server.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -89,22 +89,56 @@ describe("every page shows its data", () => {
   type Node = { textContent: string | null; appendChild(child: Node): void };
   const dom = () => globalThis as unknown as { document: { body: Node; createElement(tag: string): Node }; window: { location: { hash: string } } };
   let root: Node;
+  // Kept so teardown can stop them before happy-dom goes: a React update or a query still live
+  // after the DOM is unregistered throws "window is not defined" (trustmybot/tmb#377).
+  let reactRoot: { unmount(): void } | undefined;
+  let client: { cancelQueries(): Promise<void>; clear(): void } | undefined;
+  let act: (callback: () => void | Promise<void>) => Promise<void>;
+
+  /** Tears the page down in the order that leaves no work behind: React, then queries, then the DOM. */
+  async function stopPages(): Promise<void> {
+    if (reactRoot) {
+      const unmounting = reactRoot;
+      reactRoot = undefined;
+      const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+      env.IS_REACT_ACT_ENVIRONMENT = true;
+      try {
+        await act(() => unmounting.unmount());
+      } finally {
+        env.IS_REACT_ACT_ENVIRONMENT = false;
+      }
+    }
+    if (client) {
+      await client.cancelQueries();
+      client.clear();
+      client = undefined;
+    }
+    await stopDom();
+  }
 
   beforeAll(async () => {
     GlobalRegistrator.register({ url: base });
     // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
     const app = path.join(WEB, "App.tsx");
-    const [{ App }, { createRoot }, { QueryClient, QueryClientProvider }, { createElement }] = await Promise.all([
+    const [{ App }, { createRoot }, { QueryClient, QueryClientProvider }, react] = await Promise.all([
       import(app),
       import("react-dom/client"),
       import("@tanstack/react-query"),
       import("react"),
     ]);
+    act = react.act;
     root = dom().document.createElement("div");
     dom().document.body.appendChild(root);
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-    createRoot(root).render(createElement(QueryClientProvider, { client }, createElement(App)));
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    client = queryClient;
+    const page = createRoot(root);
+    reactRoot = page;
+    page.render(react.createElement(QueryClientProvider, { client: queryClient }, react.createElement(App)));
   });
+
+  // Runs before the file's stopServer, so happy-dom is never unregistered under a live page,
+  // even when a test fails before the teardown test below.
+  afterAll(stopPages);
 
   async function show(hash: string, ...texts: string[]): Promise<void> {
     dom().window.location.hash = hash;
@@ -159,5 +193,23 @@ describe("every page shows its data", () => {
     const theme = await api("graph/file?path=src/theme.ts");
     const pick = theme.symbols.find((s: any) => s.qualifiedName === "pick");
     await show(`#/code?fn=${pick.id}`, "Callers", "toggleTheme", "lines 5–7");
+  });
+
+  // Last in the file's order: the pages are done once it runs.
+  test("tearing the pages down leaves no update to run after the DOM is gone", async () => {
+    const errors: unknown[] = [];
+    const record = (error: unknown) => errors.push(error);
+    process.on("uncaughtException", record);
+    process.on("unhandledRejection", record);
+    try {
+      await stopPages();
+      expect(GlobalRegistrator.isRegistered).toBe(false);
+      // Let timers, React's scheduler and the microtask queue run as they would after the file ends.
+      for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    } finally {
+      process.off("uncaughtException", record);
+      process.off("unhandledRejection", record);
+    }
+    expect(errors).toEqual([]);
   });
 });

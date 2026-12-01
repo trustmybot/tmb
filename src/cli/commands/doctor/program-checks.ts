@@ -53,6 +53,8 @@ export function whichOn(name: string, searchPath: string, platform: NodeJS.Platf
 
 /** The step that installs this program again, so the one on the PATH is it. */
 export function installStep(env: DoctorEnv): string {
+  // tmb-local is built from a checkout; no installer makes it.
+  if (env.program.name === programName("local")) return "`bun run install:local` in the tmb checkout it was built from";
   const pinned = env.program.channel === null ? env.version : null;
   const channel = env.program.channel ?? "stable";
   if (env.platform === "win32") {
@@ -65,7 +67,7 @@ export function installStep(env: DoctorEnv): string {
 
 export function programCheck(env: DoctorEnv): Finding {
   const name = env.program.name;
-  const follows = env.program.channel === null ? "pinned to this version" : `on the ${env.program.channel} channel`;
+  const follows = env.program.channel !== null ? `on the ${env.program.channel} channel` : name === programName("local") ? "built on this machine, on no channel" : "pinned to this version";
   if (env.installed === null) return finding("program", { status: "ok", summary: `${name} ${env.version}, ${follows}, runs from source` });
   const where = `${name} ${env.version}, ${follows}, installed at ${env.installed}`;
   const onPath = whichOn(name, env.path, env.platform);
@@ -99,7 +101,8 @@ export function programCheck(env: DoctorEnv): Finding {
 const PINNED = /^tmb-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?(?:\.exe)?$/i;
 
 export function otherProgramsCheck(env: DoctorEnv): Finding {
-  const names = new Set(CHANNELS.map((channel) => programName(channel)));
+  // Every channel's program and tmb-local, the program built on this machine, are looked up by name.
+  const names = new Set([...CHANNELS.map((channel) => programName(channel)), programName("local")]);
   for (const dir of env.path.split(path.delimiter).filter((part) => part !== "")) {
     for (const entry of readdirSafe(dir)) if (PINNED.test(entry)) names.add(entry.replace(/\.exe$/i, ""));
   }
