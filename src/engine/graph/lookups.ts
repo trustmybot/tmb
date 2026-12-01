@@ -565,3 +565,42 @@ export function scope(db: Database, layer: string, input: { objective: string; a
   const concepts = conceptsOn(db, files.map((f) => f.path)).map((c) => ({ name: c.name, kind: c.kind, status: c.status, statusReason: c.statusReason }));
   return { files, tests, unresolvedAnchors, concepts, draft: { files: files.map((f) => f.path), tests: tests.map((f) => f.path) } };
 }
+
+/** A named symbol of one file, with its span: what a change to the file can touch. */
+export type SpanSymbol = { id: number; qualifiedName: string; kind: string; path: string; startLine: number | null; endLine: number | null };
+
+/** A file that calls or imports a symbol, and the test files that call or import that file's code. */
+export type CallerFile = { path: string; tests: string[] };
+
+/** The named symbols defined in `path`, in line order; the file itself and unnamed functions left out. */
+export function symbolsInFile(db: Database, layer: string, path: string): SpanSymbol[] {
+  const rows = db
+    .query(
+      `SELECT ${SYMBOL_COLUMNS} FROM symbols s WHERE s.layer = ? AND s.path = ? AND s.kind <> '${NODE_LABELS.file}' AND s.unnamed = 0 ORDER BY s.start_line, s.qualified_name`,
+    )
+    .all(layer, path) as SymbolRow[];
+  return rows.map((row) => ({ id: row.id, qualifiedName: row.qualified_name, kind: row.kind, path: row.path, startLine: row.start_line, endLine: row.end_line }));
+}
+
+/**
+ * The files outside `excluded` whose code calls, instantiates, runs, sources or imports the symbol,
+ * by path, each with the test files that call or import that file's code. A caller that is itself a
+ * test lists no tests of its own.
+ */
+export function callerFiles(db: Database, layer: string, id: number, excluded: ReadonlySet<string>): CallerFile[] {
+  const byPath = new Map<string, number[]>();
+  for (const ref of refsInto(db, [id], [...CALL_EDGES, "imports"])) {
+    if (excluded.has(ref.path)) continue;
+    byPath.set(ref.path, [...(byPath.get(ref.path) ?? []), ref.id]);
+  }
+  return [...byPath]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([path, ids]) => {
+      if (isTestFile(db, layer, path)) return { path, tests: [] };
+      // The file's own node too, so a test that imports the file covers it.
+      const module = moduleOf(db, layer, path);
+      const reached = refsInto(db, module === null ? ids : [...ids, module.id], [...CALL_EDGES, "imports"]);
+      const tests = new Set(reached.filter((ref) => ref.path !== path && isTestFile(db, layer, ref.path)).map((ref) => ref.path));
+      return { path, tests: [...tests].sort() };
+    });
+}

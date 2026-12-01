@@ -5,7 +5,7 @@ import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { basename, posix } from "node:path";
 import { GITATTRIBUTES, GitAttributes } from "../linguist/index.ts";
-import { HEURISTICS_CONSIDER } from "../linguist/index.ts";
+import { HEURISTICS_CONSIDER, linguist } from "../linguist/index.ts";
 import { type ExtractedExport, type ExtractedSymbol, type Extraction, extractFile, fileLanguages, languageOf, leftOutRule, moduleOfLanguages, NODE_LABELS, NODE_MODULES_RULE, type SourceLanguage, splitWords, symbolTerms } from "./extract.ts";
 import { BASE_LAYER, dropLayer, layerRow, NAME_BASED, type ResolutionStrategy, TYPE_BASED } from "./database/index.ts";
 import { commitReader, listTree, readBlobs, type TreeEntry } from "./git-source.ts";
@@ -482,7 +482,7 @@ function applyLayer(
   }
 
   const insertFile = db.prepare(
-    "INSERT INTO files (layer, path, dir, lang, blob, size, lane, summary, summary_source, parse_error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO files (layer, path, dir, lang, blob, size, lane, summary, summary_source, parse_error, language, language_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   );
   const insertFileFts = db.prepare("INSERT INTO files_fts (layer, path, terms, summary) VALUES (?, ?, ?, ?)");
   type Pending = { file: string; symbolIndex: number; edge: Extraction["edges"][number] };
@@ -494,7 +494,10 @@ function applyLayer(
   for (const plan of plans) {
     const file = plan.entry.path;
     const source = plan.summary === "" ? "none" : plan.extraction ? "header" : "heading";
-    insertFile.run(layer, file, dirOf(file), plan.lang, plan.entry.blob, plan.entry.size, laneOf(file), plan.summary, source, plan.error);
+    // A file Linguist's rules leave as one of several languages has none: it is never guessed.
+    const language = plan.languages.length === 1 ? (plan.languages[0] as string) : null;
+    const languageType = language === null ? null : (linguist().languages.get(language)?.type ?? null);
+    insertFile.run(layer, file, dirOf(file), plan.lang, plan.entry.blob, plan.entry.size, laneOf(file), plan.summary, source, plan.error, language, languageType);
     insertFileFts.run(layer, file, `${splitWords(file)} ${splitWords(basename(file))}`, plan.summary);
     if (!plan.extraction) continue;
     if (plan.extraction.exports) exports.set(file, plan.extraction.exports);

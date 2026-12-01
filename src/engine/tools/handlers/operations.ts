@@ -13,6 +13,7 @@ import {
   type IssueState,
   ISSUE_PAGE_DEFAULT,
   ISSUE_PAGE_MAX,
+  isConsultant,
   type IssueSummary,
   type MirroredRow,
   SEARCH_LIMIT_DEFAULT,
@@ -71,7 +72,7 @@ export const issueCreateSchema: InputSchema = {
   type: "object",
   properties: {
     title: { type: "string", description: "A short title.", pattern: NOT_BLANK },
-    body: { type: "string", description: "The goal and any context." },
+    body: { type: "string", description: "Goal and context." },
     milestone: { type: "string", description: "Its milestone, if any." },
     priority: { type: "string", description: "Its priority.", enum: ISSUE_PRIORITIES },
     type: { type: "string", description: "Such as bug or feature.", pattern: NOT_BLANK },
@@ -115,7 +116,7 @@ export const issueUpdateSchema: InputSchema = {
   type: "object",
   properties: {
     id: { type: "string", description: "The issue's id.", pattern: RECORD_ID },
-    state: { type: "string", description: "closed when its work is done or dropped, or open.", enum: ISSUE_STATES },
+    state: { type: "string", description: "closed when done or dropped, or open.", enum: ISSUE_STATES },
     title: { type: "string", description: "A new title.", pattern: NOT_BLANK },
     body: { type: "string", description: "A new body." },
     milestone: { type: "string", description: "A new milestone; \"\" clears it." },
@@ -134,7 +135,7 @@ export const discussionAppendSchema: InputSchema = {
   type: "object",
   properties: {
     issue_id: { type: "string", description: "The issue's id.", pattern: RECORD_ID },
-    body: { type: "string", description: "The note or the decision, in full.", pattern: NOT_BLANK },
+    body: { type: "string", description: "The note or decision, in full.", pattern: NOT_BLANK },
     kind: { type: "string", description: "decision: what was settled.", enum: DISCUSSION_KINDS },
   },
   required: ["issue_id", "body", "kind"],
@@ -144,7 +145,7 @@ export const discussionAppendSchema: InputSchema = {
 export const searchSchema: InputSchema = {
   type: "object",
   properties: {
-    query: { type: "string", description: "The words to look for; every word must match.", pattern: NOT_BLANK },
+    query: { type: "string", description: "Words that must all match.", pattern: NOT_BLANK },
     limit: { type: "integer", description: `At most this many hits; ${SEARCH_LIMIT_DEFAULT} when left out.`, minimum: 1, maximum: SEARCH_LIMIT_MAX },
   },
   required: ["query"],
@@ -321,6 +322,9 @@ export class IssueService {
 
   appendDiscussion(input: unknown): Discussion {
     const { issue_id: issueId, body, kind } = validateInput<{ issue_id: string; body: string; kind: (typeof DISCUSSION_KINDS)[number] }>("issue_note", discussionAppendSchema, input);
+    if (kind === "decision" && this.actor.kind === "agent" && isConsultant(this.store, this.actor.role)) {
+      throw new HandlerError("refused", `the ${this.actor.role} is a consultant, so it records no decision: it writes its analysis as a note (kind note), and the planner decides`);
+    }
     this.requireIssue(issueId);
     const id = this.store.appendDiscussion(this.actor, { issueId, kind, body });
     return this.store.listDiscussions(issueId).find((discussion) => discussion.id === id)!;

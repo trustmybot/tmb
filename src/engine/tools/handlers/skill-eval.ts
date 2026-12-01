@@ -109,9 +109,9 @@ export function checkSkillFolder(projectDir: string, skillDir: string): string {
 export const skillEvalSchema: InputSchema = {
   type: "object",
   properties: {
-    skill_dir: { type: "string", description: "The skill's folder, as a path from the project's root, such as skills/my-skill.", pattern: NOT_BLANK },
-    runs: { type: "integer", description: "How many times each case runs with the skill and without it; the host's default when left out.", minimum: 1, maximum: 100 },
-    model: { type: "string", description: "The model that runs every case, with the skill and without it; the host's default when left out.", pattern: NOT_BLANK },
+    skill_dir: { type: "string", description: "The skill's folder from the project's root, as skills/my-skill.", pattern: NOT_BLANK },
+    runs: { type: "integer", description: "Times each case runs with and without the skill; the host's default if left out.", minimum: 1, maximum: 100 },
+    model: { type: "string", description: "The model that runs every case, with and without the skill; the host's default if left out.", pattern: NOT_BLANK },
   },
   required: ["skill_dir"],
   additionalProperties: false,

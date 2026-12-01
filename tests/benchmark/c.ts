@@ -1,6 +1,6 @@
 // The benchmark's measure of a C or C++ repo (trustmybot/tmb#355): name-based resolution's graph against the
 // compiler's own answer, clang's, read through libclang (c_ground_truth.py), for the functions, the
-// calls and the edges. The compiler reads the repo as its compile database says, so the database is
+// calls and the edges; the ground truth also lists the fields. The compiler reads the repo as its compile database says, so the database is
 // required: without it there is no answer to measure against (CODE_GRAPH.md, "C and C++ without the
 // project's compile database"). Type-based resolution is clangd (languages/c/clangd.ts), which reads the database
 // at the repo's own place, so the benchmark measures it only when the ground truth's database is that
@@ -32,14 +32,15 @@ export const SAME_COMPILER = "clang, the compiler clangd is built on, is the gro
 /**
  * The version of the C and C++ ground truth, raised when the ground truth changes what it counts.
  * 2: a lambda that is a file-level name's value is paired with that declaration (trustmybot/tmb#321).
+ * 3: each file gives its fields (trustmybot/tmb#312).
  */
-export const GROUND_TRUTH_VERSION = 2;
+export const GROUND_TRUTH_VERSION = 3;
 
 const PROGRAM = path.join(import.meta.dir, "c_ground_truth.py");
 
 type Span = { file: string; start: number; end: number };
 type RefCall = { file: string; line: number; col: number; name: string; owner: string; construction: boolean; targets: Span[] };
-export type CGroundTruth = { version: string; units: { file: string; errors: number; first: string[] }[]; functions: Record<string, string[]>; calls: RefCall[] };
+export type CGroundTruth = { version: string; units: { file: string; errors: number; first: string[] }[]; functions: Record<string, string[]>; fields: Record<string, string[]>; calls: RefCall[] };
 
 /**
  * The compile database the ground truth reads for a repo: the file the variable `<env>_COMPILE_DATABASE`

@@ -55,7 +55,12 @@ export type TaskBrief = {
   replaces: string | null;
   /** The tasks started to replace this one, oldest first. */
   replacedBy: string[];
+  /** The design doc the task implements; absent when it names none. */
+  doc?: TaskDoc;
 };
+
+/** The design doc a task names, as its brief shows it. */
+export type TaskDoc = { id: string; title: string; location: string };
 
 /** The line that names a task to the gate when a worker starts on it. */
 export function taskStartLine(id: string): string {
@@ -173,7 +178,14 @@ export function briefOf(store: Store, task: Task, projectDir: string | null): Ta
     dropReason: task.dropReason,
     replaces: task.replaces,
     replacedBy: store.listTasks().filter((other) => other.replaces === task.id).map((other) => other.id),
+    ...docOf(store, task),
   };
+}
+
+/** The brief's `doc` field: the design doc the task names, or nothing when it names none. */
+function docOf(store: Store, task: Task): { doc?: TaskDoc } {
+  const doc = task.docId === null ? null : store.getDoc(task.docId);
+  return doc === null ? {} : { doc: { id: doc.id, title: doc.title, location: doc.location } };
 }
 
 /**

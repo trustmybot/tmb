@@ -176,7 +176,7 @@ The graph uses one set of node labels for every language. Each language module m
 | Constructor | The method that runs when an object is made | Yes, as a method |
 | Accessor | A method that is called like a field: a getter or a setter | Yes, as a method |
 | Unnamed function | A callable written as a value with no name | Yes, hidden: a function or a method, marked unnamed |
-| Field | Data stored on a type or on each of its objects | TypeScript, JavaScript, Python, Java and Go. Planned (trustmybot/tmb#312): the other languages, and read and write edges |
+| Field | Data stored on a type or on each of its objects | TypeScript, JavaScript, Python, Java, Go, C and C++. Planned (trustmybot/tmb#312): the other languages, and read and write edges |
 | Global variable | A constant or variable declared outside any type or function, each name a destructuring binds included | Yes |
 | Data source | A place the code reads or writes data: a table, a bucket, a collection, a queue ([Data sources](#data-sources)) | A table, a database and a queue. Planned (trustmybot/tmb#398): a bucket and a collection |
 | Local | A variable, a parameter or a statement inside a callable; a name bound by a block, a loop or a catch at file level, when the language's scope rule hides it from the rest of the file | No |
@@ -537,6 +537,11 @@ flowchart TD
 - **Edge case 3.** An empty file has no first line and nothing for a rule to match. Its name and ending decide: an empty `__init__.py` is Python.
 - **Edge case 4.** A rule names another language for a file tmb would read: a `.ts` file that holds `<TS` is XML to Linguist. Linguist's answer stands, as it does on GitHub.
 - **The repo's `.gitattributes` wins.** A `linguist-language` line there sets the language, the same line that fixes it on GitHub. It is the way out of edge case 4.
+- **Each file also stores its language's type**, as Linguist names it: programming, data, markup or prose (trustmybot/tmb#389). A file with no language has no type. The file's row keeps Linguist's name for its language in `language` and the type in `language_type`; `lang` names the module that reads it.
+- **An index shows the files per language** (trustmybot/tmb#389). Every file the graph keeps is counted, read or not, most files first, ties by name. Files with no language are counted together, last, as "no language". The dashboard's Code page shows the same counts at its top folder, one bar per language for its share of the files; they are the whole repo's, so a folder below the top does not show them.
+  - **Example.** `tmb index` prints "TypeScript 412, Markdown 96, JSON 31, YAML 12, no language 4".
+  - **Edge case 1.** A `.vue` file is counted as Vue, and also under the languages not read: the two counts answer different questions.
+  - **Edge case 2.** A file Linguist's rules leave as one of several languages, such as an `.inc` file, has no language and no type, and is counted under no language.
 - **A dialect keeps its module.** Linguist names a `.sql` file SQL, PLpgSQL, TSQL, PLSQL or SQLPL. The SQL module reads it under any of the five names.
 - **What is left out by rule does not change.** Linguist's longer list of vendored paths is not applied: it would drop files the graph reads now.
 - **Checked against Linguist's own samples.** tmb's copy of the rules must name no sample a language other than Linguist's. Where a rule cannot run in tmb, it gives no answer, never a different one.
@@ -579,6 +584,15 @@ The cases of [Node labels](#node-labels). How two languages write each node labe
     - **Edge case 3.** A struct type with no name, as in `Pos struct{ X, Y int }` inside `Cart`. `Cart.Pos` is a field; `X` and `Y` are no nodes, since no type node can hold them.
     - **Edge case 4.** A field of function type, `OnChange func()`. A struct type gives a field no value, so it stays a field and is no callable node.
     - **Edge case 5.** An interface has no fields. Its methods are method nodes, and an interface it embeds is no member.
+  - **A C or C++ field is a name a data member declaration declares** in a class, a struct or a union. It is held by the type and named through it. A member function is a method, never a field.
+    - **Example.** `struct Cart { int count, limit; };` gives `Cart.count` and `Cart.limit`.
+    - **Edge case 1.** A static data member, `static int total;`, is a field. Its definition outside the class, `int Cart::total = 0;`, is no second node.
+    - **Edge case 2.** A bit-field, `unsigned paid : 1;`, is a field. One with no name, `int : 4;`, is no node.
+    - **Edge case 3.** A member that is a struct or a union with no name and no declarator, `union { int id; float key; };` in `Cart`. Its members are members of the type around it, as C and C++ define them, so `Cart.id` and `Cart.key` are fields. With a declarator, `struct { int x; } pos;`, `Cart.pos` is the field and `x` is no node, since no type node can hold it.
+    - **Edge case 4.** A member of function-pointer or callable type, `void (*on_change)();` or `std::function<void()> on_change;`. It stays a field and is no callable node, with or without an initial value. A lambda in its initial value is an unnamed function.
+    - **Edge case 5.** A variable of a named C++ namespace, `namespace shop { int open; }`. A namespace is a type node, so `shop.open` is a field. An `extern` declaration with no initial value is no node. A variable at file level, or in an unnamed namespace at file level, stays a global variable. A lambda in a namespace variable's initial value is an unnamed function, as for a member.
+    - **Edge case 6.** No field: an enumerator, a type or an alias declared in the class (`typedef`, `using`), a friend and a using-declaration.
+    - **Edge case 7.** A type declared inside a function, `int f() { struct node { int v; } n; }`, is a node, but it has no field nodes: inside a function every name but a function's or a type's is a local.
   - **Edge case 3.** A method written outside its type's body, as Go's `func (c Cart) Total()` or a C++ `Cart::total` in another file. It is still named through its type, `Cart.Total`. It is held by the type when the same file declares the type, else by its file.
   - **Edge case 4.** A method listed in a type that has no name, as Go's `func f(x interface{ M() })`. No type node can hold it, so it is no node.
 - **A C or C++ conditional is read as the compiler reads it: one group.** Name-based resolution runs no preprocessor and does not know which group is live. Where an `#if` cuts a construct in two, it reads its first group and skips the others, so the function around it is still a node.
@@ -886,7 +900,7 @@ Where an area shows:
 
 The cases of [Consumers](#consumers).
 
-- **The dashboard has a Code page**: folders, then files, then functions, one level at a time, and a view of one function with its callers and what it calls. It never draws every function at once. In a multi-repo workspace it opens on the list of repos, and the page's address names the repo, so a link to one repo's graph can be shared.
+- **The dashboard has a Code page**: folders, then files, then functions, one level at a time, and a view of one function with its callers and what it calls. It never draws every function at once. In a multi-repo workspace it opens on the list of repos, and the page's address names the repo, so a link to one repo's graph can be shared. Its top folder shows the repo's files per language ([What is not read, and a file's language](#what-is-not-read-and-a-files-language)).
 - **Each caller and each callee is listed once, with its lines**, in the tools' answers, on the command line and on the dashboard. A row shows at most 10 lines and counts the rest. The cap of 50 counts distinct rows, and the answer says how many were cut.
   - **Example.** A test file full of unnamed callbacks is one caller with many lines, not one row per call.
   - **Edge case.** A call and a construction of the same target are two rows.
@@ -1042,6 +1056,8 @@ erDiagram
         TEXT summary "NOT NULL"
         TEXT summary_source "NOT NULL"
         TEXT parse_error
+        TEXT language
+        TEXT language_type
     }
     symbols {
         INTEGER id PK
@@ -1181,6 +1197,8 @@ Table constraints:
 | `summary` | TEXT | NOT NULL | `''` |  |
 | `summary_source` | TEXT | NOT NULL | `'none'` |  |
 | `parse_error` | TEXT | nullable |  |  |
+| `language` | TEXT | nullable |  |  |
+| `language_type` | TEXT | nullable |  |  |
 
 Table constraints:
 

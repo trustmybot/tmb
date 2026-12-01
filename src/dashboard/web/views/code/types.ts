@@ -11,7 +11,10 @@ export type TreeData = Base & {
   children: TreeChild[];
   edges: { from: string; to: string; calls: number; imports: number }[];
   areas: TreeArea[];
+  /** The whole repo's files per language, most first, no language (null) last; filled at the top folder only. */
+  languages: LanguageCount[];
 };
+export type LanguageCount = { language: string | null; files: number };
 
 export type FileSymbol = {
   id: number;

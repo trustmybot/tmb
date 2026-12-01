@@ -40,17 +40,17 @@ export const taskStartSchema: InputSchema = {
     issue_id: { type: "string", description: "The open issue the task serves.", pattern: RECORD_ID },
     kind: {
       type: "string",
-      description: "code, which a worker writes; docs, only docs or prompts and no behaviour, which you write.",
+      description: "code: a worker writes it; docs: only docs or prompts, no behaviour, and you write it.",
       enum: TASK_KINDS,
     },
     feature: {
       type: "string",
-      description: "The feature branch to cut it from; omit when only one is open, and in truest mode.",
+      description: "The feature branch to cut from; omit when only one is open, and in truest mode.",
       pattern: NOT_BLANK,
     },
     repo: {
       type: "string",
-      description: "The repo, in a workspace; agile mode takes the feature branch's.",
+      description: "The repo, in a workspace; agile takes the feature branch's.",
       pattern: NOT_BLANK,
     },
     intent: { type: "string", description: "What it changes and why, in full.", pattern: NOT_BLANK },
@@ -68,9 +68,10 @@ export const taskStartSchema: InputSchema = {
     },
     replaces: {
       type: "string",
-      description: "A dropped task whose work this one redoes another way.",
+      description: "A dropped task it redoes another way.",
       pattern: RECORD_ID,
     },
+    doc: { type: "string", description: "The current design doc it implements.", pattern: RECORD_ID },
   },
   required: ["issue_id", "kind", "intent", "files", "criteria"],
   additionalProperties: false,
@@ -101,7 +102,7 @@ export type TaskListState = (typeof TASK_LIST_STATES)[number];
 export const taskListSchema: InputSchema = {
   type: "object",
   properties: {
-    state: { type: "string", description: "open by default; in_review: truest tasks awaiting review or a pull request; ready: a local merge.", enum: TASK_LIST_STATES },
+    state: { type: "string", description: "open by default; in_review: truest tasks awaiting review or a pull request; ready: local merge.", enum: TASK_LIST_STATES },
   },
   required: [],
   additionalProperties: false,
