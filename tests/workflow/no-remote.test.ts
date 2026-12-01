@@ -51,7 +51,7 @@ describe("a project with no remote ends with a local merge by the Human", () => 
 
       // 2. The reviewer's pass says no pull request opens.
       expect(startSubagent(project, "reviewer", `${brief.reviewLine}\nReview the branch.`)).toBeNull();
-      const passed = await callJson(client, "review_record", { feature: "feat/greet", commit: brief.tip, verdict: "pass", role: "reviewer" });
+      const passed = await callJson(client, "review_feature", { feature: "feat/greet", commit: brief.tip, verdict: "pass", role: "reviewer" });
       stopSubagent(project, "reviewer");
       expect(passed.next).toContain("no remote");
       expect(passed.next).not.toContain("pull request may open");
@@ -97,7 +97,7 @@ describe("a project with no remote ends with a local merge by the Human", () => 
 
       // 1. The reviewer's pass says no pull request opens.
       expect(startSubagent(project, "reviewer", `review_task=${task.id}`)).toBeNull();
-      const passed = await callJson(client, "task_review", { id: task.id, commit, verdict: "pass", role: "reviewer" });
+      const passed = await callJson(client, "review_task", { id: task.id, commit, verdict: "pass", role: "reviewer" });
       stopSubagent(project, "reviewer");
       expect(passed.next).toContain("no remote");
 

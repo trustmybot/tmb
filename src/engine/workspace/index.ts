@@ -1,13 +1,16 @@
 // The door to the project on disk: its folder, repos and settings. Other engine folders import this folder only through this file.
+export { CONFIG_FILE_HEADER, configFilePath, readProjectSettings } from "./config-file.ts";
 export { detectBaseBranch, detectBaseBranchWithEvidence, FALLBACK_BASE_BRANCH } from "./base-branch.ts";
 export { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile } from "./docs-files.ts";
 export { type Freshness, type GraphView, indexProject, openView, type ViewTarget } from "./fresh.ts";
 export { openProjectStore, projectDbPath, projectHasOpenTask, projectRootOf } from "./project.ts";
 export { inGitWorkTree, isManaged, type Repo, repoChecks, repoDirOf, repoOf, repoOfRow, resolveRepo, type Scan, scanRepos, scanWorkspace, unnamedRepos, unnamedReposFix, workingRepos, workspaceRepos } from "./repos.ts";
 export { chooseReviewMode, noReviewMode, RECOMMENDED_REVIEW_MODE, REVIEW_MODE_COSTS, reviewModeChanges, reviewModeChosenVia, WORKSPACE_REVIEW_MODE, writeRepos } from "./review-mode-choice.ts";
-export { repoPolicyLine, roleModelText, settingLines } from "./setting-lines.ts";
+export { AREA_GROUP, checkIssueLabels, type IssueLabelFacts, type LabelCheck } from "./label-check.ts";
+export { DEFAULT_LABEL_LIST, labelListInForce, type LabelListInForce, labelListOf } from "./label-list.ts";
+export { labelListText, repoPolicyLine, roleModelText, settingLines } from "./setting-lines.ts";
 export { renamedHint } from "./setting-renames.ts";
-export { AVAILABLE_REVIEW_MODES, DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, HOST_ROLES, type HostRole, type HostRoles, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, type IssueSync, type RepoPolicies, type RepoPolicy, REVIEW_MODES, type ReviewMode, type ReviewModeChooser, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./setting-types.ts";
+export { AVAILABLE_REVIEW_MODES, DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, HOST_ROLES, type HostRole, type HostRoles, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, type IssueSync, type LabelGroup, type LabelList, type RepoPolicies, type RepoPolicy, REVIEW_MODES, type ReviewMode, type ReviewModeChooser, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./setting-types.ts";
 export { SettingError, validateHostRole, validateRepoName, validateSetting } from "./setting-validation.ts";
 export { hostRole, issueSyncOf, issueSyncOn, readSettings, reviewModeOf, sharedFoldersOf, writeSetting } from "./settings.ts";
 export { SharedFolders } from "./shared-folders.ts";

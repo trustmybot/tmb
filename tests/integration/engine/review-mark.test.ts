@@ -40,7 +40,7 @@ async function closedTask(client: Client, issue: string, file: string): Promise<
 async function review(client: Client, project: string, task: Closed, verdict: "pass" | "fail") {
   expect(startSubagent(project, "reviewer", `review_task=${task.id}`)).toBeNull();
   const blocking = verdict === "fail" ? { blocking: ["x.txt:1 wrong"] } : {};
-  const result = await callJson(client, "task_review", { id: task.id, commit: task.sha, verdict, role: "reviewer", ...blocking });
+  const result = await callJson(client, "review_task", { id: task.id, commit: task.sha, verdict, role: "reviewer", ...blocking });
   stopSubagent(project, "reviewer");
   return result;
 }
@@ -171,7 +171,7 @@ describe("the mark on GitHub, in agile mode", () => {
       const tip = commitFile(task.worktree, "src/a.txt", "a\n", "add a");
       await callJson(client, "task_close", { id: task.id, role: "worker" });
       expect(startSubagent(project, "reviewer", "feature=feat/mark")).toBeNull();
-      const passed = await callJson(client, "review_record", { feature: "feat/mark", commit: tip, verdict: "pass", role: "reviewer" });
+      const passed = await callJson(client, "review_feature", { feature: "feat/mark", commit: tip, verdict: "pass", role: "reviewer" });
       stopSubagent(project, "reviewer");
       expect(passed.mark).toMatchObject({ commit: tip, state: "success", sent: true });
       expect(github.statuses(tip)).toEqual([PASSED]);
@@ -186,7 +186,7 @@ describe("the mark on GitHub, in agile mode", () => {
       await callJson(client, "task_close", { id: late.id, role: "worker" });
       github.down(true);
       expect(startSubagent(project, "reviewer", "feature=feat/late")).toBeNull();
-      const failed = await callJson(client, "review_record", { feature: "feat/late", commit: lateTip, verdict: "fail", blocking: ["lib/b.txt:1 b"], role: "reviewer" });
+      const failed = await callJson(client, "review_feature", { feature: "feat/late", commit: lateTip, verdict: "fail", blocking: ["lib/b.txt:1 b"], role: "reviewer" });
       stopSubagent(project, "reviewer");
       expect(failed.mark).toMatchObject({ state: "failure", sent: false });
       expect(human(["feature", "waive", "feat/late", "--reason", "The Human read it"], project)).toContain("The mark on GitHub was not sent");

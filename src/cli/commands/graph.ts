@@ -41,12 +41,12 @@ ${JSON_NOTE}`;
         if (positionals.length > 1) throw new UsageError(`graph map takes at most one directory, got ${positionals.length}`);
         const depth = values.depth === undefined ? undefined : Number(values.depth);
         if (depth !== undefined && !Number.isInteger(depth)) throw new UsageError(`--depth must be a whole number, got ${values.depth}`);
-        return { operation: "graph_map", input: { path: positionals[0], depth, task_id: values.task, feature: values.feature, repo: values.repo }, json: values.json === true, format: formatMap };
+        return { operation: "code_graph_map", input: { path: positionals[0], depth, task_id: values.task, feature: values.feature, repo: values.repo }, json: values.json === true, format: formatMap };
       }
       case "find": {
         const { values, positionals } = parseWithJson(rest, { ...VIEW_OPTIONS, ...AREA_OPTIONS });
         return {
-          operation: "graph_find",
+          operation: "code_graph_find",
           input: { query: words(positionals, "search words"), area: values.area, skip_areas: values["skip-area"], task_id: values.task, feature: values.feature, repo: values.repo },
           json: values.json === true,
           format: formatFind,
@@ -55,7 +55,7 @@ ${JSON_NOTE}`;
       case "symbol": {
         const { values, positionals } = parseWithJson(rest, { path: { type: "string" }, ...VIEW_OPTIONS });
         return {
-          operation: "graph_symbol",
+          operation: "code_graph_symbol",
           input: { name: only(positionals, "symbol name or file path"), path: values.path, task_id: values.task, feature: values.feature, repo: values.repo },
           json: values.json === true,
           format: formatSymbol,
@@ -64,7 +64,7 @@ ${JSON_NOTE}`;
       case "scope": {
         const { values, positionals } = parseWithJson(rest, { anchor: { type: "string", multiple: true }, ...VIEW_OPTIONS, ...AREA_OPTIONS });
         return {
-          operation: "graph_scope",
+          operation: "code_graph_scope",
           input: { objective: positionals.join(" "), anchors: values.anchor, area: values.area, skip_areas: values["skip-area"], task_id: values.task, feature: values.feature, repo: values.repo },
           json: values.json === true,
           format: formatScope,
@@ -73,7 +73,7 @@ ${JSON_NOTE}`;
       case "concepts": {
         const { values, positionals } = parseWithJson(rest, REPO_OPTION);
         return {
-          operation: "graph_concepts",
+          operation: "code_graph_concepts",
           input: { query: positionals.length === 0 ? undefined : positionals.join(" "), repo: values.repo },
           json: values.json === true,
           format: formatConcepts,
@@ -82,7 +82,7 @@ ${JSON_NOTE}`;
       case "areas": {
         const { values, positionals } = parseWithJson(rest, REPO_OPTION);
         if (positionals.length > 0) throw new UsageError("graph areas takes no arguments");
-        return { operation: "graph_areas", input: { repo: values.repo }, json: values.json === true, format: formatAreas };
+        return { operation: "code_graph_areas", input: { repo: values.repo }, json: values.json === true, format: formatAreas };
       }
       default:
         throw this.actionError(action);

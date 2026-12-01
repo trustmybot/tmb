@@ -25,7 +25,7 @@ import { HandlerError } from "../errors.ts";
 import { type InputSchema, validateInput } from "../input.ts";
 import { type ProjectSetting, emptySettings } from "./settings.ts";
 
-// --- onboard_questions --------------------------------------------------------------------
+// --- settings_questions --------------------------------------------------------------------
 
 export const onboardQuestionsSchema: InputSchema = { type: "object", properties: {}, required: [], additionalProperties: false };
 
@@ -47,7 +47,7 @@ function sessionQuestionnaire(store: Store, context: OperationContext): Question
 }
 
 export function onboardQuestions(store: Store, _actor: Actor, input: unknown, context: OperationContext): OnboardQuestionsResult {
-  validateInput("onboard_questions", onboardQuestionsSchema, input);
+  validateInput("settings_questions", onboardQuestionsSchema, input);
   const settings = readSettings(store);
   const whole = onboardQuestionnaire(context.projectDir, settings, context.modelAdvice);
   const session = sessionQuestions(whole);
@@ -76,7 +76,7 @@ export function onboardQuestions(store: Store, _actor: Actor, input: unknown, co
     questionnaire: ONBOARD,
     ask: context.questionUi === undefined ? session.questions : context.questionUi.layOut(session),
     then:
-      "Show the Human every question as it is written, all of them before you store anything, then pass all their answers to onboard_answer in one call: " +
+      "Show the Human every question as it is written, all of them before you store anything, then pass all their answers to settings_answer in one call: " +
       (context.questionUi === undefined ? "each under its question's id." : "each under its question's text, as the question UI gave it.") +
       " An answer is the Human's own: never answer for them, and leave out a question they did not answer.",
     recommended,
@@ -84,7 +84,7 @@ export function onboardQuestions(store: Store, _actor: Actor, input: unknown, co
   };
 }
 
-// --- onboard_answer -----------------------------------------------------------------------
+// --- settings_answer -----------------------------------------------------------------------
 
 export const onboardAnswerSchema: InputSchema = {
   type: "object",
@@ -92,7 +92,7 @@ export const onboardAnswerSchema: InputSchema = {
     answers: {
       type: "object",
       description:
-        "Every answer the Human gave to onboard_questions' questions, in one call: each under its question's text as shown to them (or the question's id), " +
+        "Every answer the Human gave to settings_questions' questions, in one call: each under its question's text as shown to them (or the question's id), " +
         "the value being the option's label they picked, a list of labels where the question takes several, or the text they typed.",
       additionalProperties: {},
     },
@@ -112,8 +112,8 @@ export const ONBOARD_ANSWER_ACTIONS: readonly Action[] = ["settings.review-mode"
  * Human through the planner.
  */
 export function onboardAnswer(store: Store, actor: Actor, input: unknown, context: OperationContext): OnboardAnswerResult {
-  const { answers: given } = validateInput<{ answers: Record<string, unknown> }>("onboard_answer", onboardAnswerSchema, input);
-  if (Object.keys(given).length === 0) throw new HandlerError("invalid_input", "onboard_answer needs at least one answer; onboard_questions gives the questions");
+  const { answers: given } = validateInput<{ answers: Record<string, unknown> }>("settings_answer", onboardAnswerSchema, input);
+  if (Object.keys(given).length === 0) throw new HandlerError("invalid_input", "settings_answer needs at least one answer; settings_questions gives the questions");
   const questionnaire = sessionQuestionnaire(store, context);
   const byId = new Map<string, Question>(questionnaire.questions.map((question) => [question.id, question]));
   const checked: Answers = {};
@@ -122,7 +122,7 @@ export function onboardAnswer(store: Store, actor: Actor, input: unknown, contex
     for (const [id, answer] of Object.entries(read)) {
       const question = byId.get(id);
       if (question === undefined) {
-        throw new AnswerError(`${JSON.stringify(id)} is not one of the questions onboard_questions gave; they are ${[...byId.keys()].join(", ")}`);
+        throw new AnswerError(`${JSON.stringify(id)} is not one of the questions settings_questions gave; they are ${[...byId.keys()].join(", ")}`);
       }
       checked[id] = checkOnboardAnswer(question, answer);
     }

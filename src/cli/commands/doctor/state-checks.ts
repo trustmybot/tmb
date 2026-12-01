@@ -3,7 +3,8 @@
 // runs only after the Human's yes.
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
-import { BASE_LAYER, baseCommit, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, githubRepoOf, graphDbPath, issueSyncOn, keptCheckouts, MINIFIED, removeTaskCheckout, repoDirOf, reviewModeOf, type Settings, type Store, type SyncRow, type Task, tasksToCleanUp, unnamedRepos, workingRepos } from "../../../engine/index.ts";
+import path from "node:path";
+import { BASE_LAYER, baseCommit, configFilePath, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, githubRepoOf, graphDbPath, issueSyncOn, keptCheckouts, labelListInForce, MINIFIED, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewModeOf, type Settings, type Store, type SyncRow, type Task, tasksToCleanUp, unnamedRepos, workingRepos } from "../../../engine/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { unnamedFix, unnamedSummary } from "./wiring-checks.ts";
@@ -26,6 +27,14 @@ export function settingsCheck(env: DoctorEnv, projectDir: string, settings: Sett
   if (unnamed.length > 0) findings.push(finding("settings", { status: "warn", summary: unnamedSummary("the repos are not set", unnamed), details: unnamed, fix: unnamedFix(env) }));
   const others = empty.filter((name) => name !== "review_mode");
   if (others.length > 0) findings.push(finding("settings", { status: "warn", summary: `not set yet: ${others.map((name) => SETTING_LABELS[name] ?? name).join(", ")}`, fix: onboard }));
+  const labels = labelListInForce(settings);
+  if (labels.problem !== null) {
+    findings.push(finding("settings", {
+      status: "warn",
+      summary: `the labels in the config file fail the rules, so tmb uses its default list: ${labels.problem}`,
+      fix: { say: `fix labels in ${configFilePath(path.join(projectDir, PROJECT_DIR_NAME))}, or ask the Human to` },
+    }));
+  }
   if (empty.includes("review_mode")) findings.push(finding("settings", { status: "warn", summary: "the review mode is not chosen, so no task starts", fix: onboard }));
   if (findings.length === 0) findings.push(finding("settings", { status: "ok", summary: `every setting is set, the review mode included${repoModes(settings)}` }));
   return findings;

@@ -25,23 +25,23 @@ Decide whether something maintained already does the work.
 | What you find | What you do |
 |---|---|
 | A package the project can depend on covers it | Still a build: the spec depends on that package and says so in its assumptions |
-| The project already has code that does most of it | Build on it: name that code in the intent, from `graph_find` or `graph_symbol` |
+| The project already has code that does most of it | Build on it: name that code in the intent, from `code_graph_find` or `code_graph_symbol` |
 | Nothing fits | Build it from scratch |
 
-Look with `graph_find` for the project's own code and with the project's dependency file for packages; stop at the first row that fits, or after one search each finds nothing.
-Call MCP tool: `discussion_append`
+Look with `code_graph_find` for the project's own code and with the project's dependency file for packages; stop at the first row that fits, or after one search each finds nothing.
+Call MCP tool: `issue_note`
 Parameters: issue_id (from Step 1), kind `decision`, body (the call and one line of why)
 Wait for: the decision on the issue
 
 #### Step 3: A defect: reproduce it first
 Reproduce it on the tip the fix lands on, the open feature branch or else the base branch, before `issue_create` or `task_start`.
-Call MCP tool: `discussion_append`
+Call MCP tool: `issue_note`
 Parameters: issue_id, kind `note`, body (the command and its output, or that it no longer happens and at which commit)
 A defect you cannot reproduce gets no fix task: ask the reporter for the missing step.
 
 #### Step 4: Scope from the code graph
 Load tmb's graph tools first if they are not loaded yet.
-Call MCP tool: `graph_scope`
+Call MCP tool: `code_graph_scope`
 Parameters: objective, anchors (the symbols or files it is about), area or skip_areas such as `["tests"]`
 Wait for: a draft of the files in scope, why each is there, and the tests that cover them. It reads the open feature branch.
 
@@ -49,16 +49,16 @@ Fill each gap the draft leaves with one lookup, passing `feature` to read the op
 
 | To learn | Call MCP tool |
 |---|---|
-| The project's layout | `graph_map` |
-| Where a thing lives | `graph_find` |
-| What calls, imports and tests a symbol or file | `graph_symbol` |
+| The project's layout | `code_graph_map` |
+| Where a thing lives | `code_graph_find` |
+| What calls, imports and tests a symbol or file | `code_graph_symbol` |
 
 Read a file only to settle what the graph cannot answer. For each miss or wrong answer:
-Call MCP tool: `graph_miss`
+Call MCP tool: `code_graph_miss`
 Parameters: lookup, query, detail (what was wrong)
 Wait for: the miss recorded
 
-When the task adds a module, a file or a folder, say in the intent which existing folder it belongs to and why, from `graph_map`'s layout: the worker follows the project's layout and does not invent one.
+When the task adds a module, a file or a folder, say in the intent which existing folder it belongs to and why, from `code_graph_map`'s layout: the worker follows the project's layout and does not invent one.
 
 #### Step 5: Write the spec
 
@@ -89,7 +89,7 @@ A code task: start the worker with the brief's `task_id=<id>` line at the head o
 Call MCP tool: `task_brief`
 Parameters: id (from Step 7)
 Wait for: the task's state and its commit, if any.
-Call MCP tool: `run_list`
+Call MCP tool: `trajectory_runs`
 Parameters: task_id (from Step 7)
 Wait for: the task's runs and whether each is still running
 A run still going: wait for the worker's report; a close it is still fixing is the worker's. No run going and the task still open: the tmb-recovery skill. Never read the worker's files by hand.
@@ -126,7 +126,7 @@ Wait for: the pull request's link, which you give the Human
 Example 1: a feature
 User says: "add a CSV download to the orders report"
 Actions:
-1. Phase 1: `issue_get` → `graph_find` shows the project already depends on a CSV library → `discussion_append` decision "build on the CSV library" → `graph_scope` drafts `src/reports/orders/` and its tests → dry-run the checks → `task_start` → worker.
+1. Phase 1: `issue_get` → `code_graph_find` shows the project already depends on a CSV library → `issue_note` decision "build on the CSV library" → `code_graph_scope` drafts `src/reports/orders/` and its tests → dry-run the checks → `task_start` → worker.
 2. Phase 2: `task_brief` shows the task open with no commit yet: wait.
 3. Phase 3: the close passes → `feature_update` → reviewer → `feature_pr`.
 Result: one pull request with the button and its tests, from this spec:
@@ -147,12 +147,12 @@ checks:
 
 Example 2: a defect that will not reproduce
 User says: "login is broken on Safari"
-Actions: the login test run on the feature branch's tip passes in every browser it covers → `discussion_append` note with the run → no task.
+Actions: the login test run on the feature branch's tip passes in every browser it covers → `issue_note` note with the run → no task.
 Result: you ask the Human for the steps and the Safari version that fail.
 
 Example 3: checking on a worker
 User says: "is the export task done yet?"
-Actions: `task_brief` shows the task open with no commit; `run_list` shows its worker's run still going.
+Actions: `task_brief` shows the task open with no commit; `trajectory_runs` shows its worker's run still going.
 Result: you tell the Human it is in progress; no action yet.
 
 ## Troubleshooting

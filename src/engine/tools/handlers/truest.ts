@@ -76,7 +76,7 @@ export class TruestService {
 
   review(input: unknown): TaskReviewResult {
     const { store, actor } = this;
-    const given = validateInput<TaskReviewInput>("task_review", taskReviewSchema, input);
+    const given = validateInput<TaskReviewInput>("review_task", taskReviewSchema, input);
     // The permission table lets only the reviewer, an agent, record a review.
     if (actor.kind !== "agent") {
       throw new HandlerError("refused", `only the reviewer records a review; the Human waives one instead, with \`${runningName()} task waive <id> --reason <text>\``);

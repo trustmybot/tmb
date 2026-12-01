@@ -1,6 +1,6 @@
 ---
 name: tmb-code-graph-knowledge
-description: Writes the code graph's areas, the named parts of the project such as login or billing, and records concepts, the flows and rules that span files. Use when onboarding has built the code graph, when graph_areas shows files in no area or an area marked broken or for review, when the Human asks to change the project's parts ("split billing out", "add an area for the admin pages"), and whenever you learn a flow or a rule that spans files. Not for scoping one task from the graph - that is the tmb-planning skill.
+description: Writes the code graph's areas, the named parts of the project such as login or billing, and records concepts, the flows and rules that span files. Use when onboarding has built the code graph, when code_graph_areas shows files in no area or an area marked broken or for review, when the Human asks to change the project's parts ("split billing out", "add an area for the admin pages"), and whenever you learn a flow or a rule that spans files. Not for scoping one task from the graph - that is the tmb-planning skill.
 metadata:
   mcp-server: tmb
 ---
@@ -12,40 +12,40 @@ An area is a logical part of the project, a named group of files by path pattern
 ## Instructions
 
 ### Step 1: Propose areas
-Call MCP tool: `graph_map`
+Call MCP tool: `code_graph_map`
 Parameters: none
 Wait for: the project's layout.
 Show the Human the areas you propose, one row each (name, patterns, purpose), and wait for the ones they keep.
 
 ### Step 2: Write the ones they keep
-Call MCP tool: `graph_area_upsert`
+Call MCP tool: `code_graph_area_set`
 Parameters: name, purpose, include (the path patterns, from Step 1), exclude where needed; one call per area
 Wait for: every file and symbol card names its areas.
 
 ### Step 3: Keep them current
-Call MCP tool: `graph_areas`
+Call MCP tool: `code_graph_areas`
 Parameters: none
 Wait for: the areas, the files in no area, and each area marked broken or for review.
 - Files in no area: add them to an area that fits (Step 2), or propose a new one (Step 1).
 - An area marked broken or for review: fix its patterns (Step 2).
-- An area that no longer fits: after the Human's yes, Call MCP tool: `graph_area_remove`, Parameters: name.
+- An area that no longer fits: after the Human's yes, Call MCP tool: `code_graph_area_remove`, Parameters: name.
 
 ### Step 4: Record a concept
 When you learn a flow or a rule that spans files, look for one by that name first.
-Call MCP tool: `graph_concepts`
+Call MCP tool: `code_graph_concepts`
 Parameters: name
 Wait for: the concept, or none.
-Call MCP tool: `graph_concept_upsert`
+Call MCP tool: `code_graph_concept_set`
 Parameters: name, kind (`flow` or `rule`), body (a few sentences), anchors (the files and symbols that carry it out, in order)
-When `graph_concepts` marks a concept whose code is gone, rewrite its anchors from the current code, or record it again under the design that replaced it.
+When `code_graph_concepts` marks a concept whose code is gone, rewrite its anchors from the current code, or record it again under the design that replaced it.
 
 ## Examples
 
 Example 1: onboarding a web shop
 User says: "the code graph is built, set up the areas"
 Actions:
-1. `graph_map` → propose the three areas below → the Human keeps all three.
-2. `graph_area_upsert` ×3.
+1. `code_graph_map` → propose the three areas below → the Human keeps all three.
+2. `code_graph_area_set` ×3.
 Result:
 
 | Area | Patterns | Purpose |
@@ -56,14 +56,14 @@ Result:
 
 Example 2: a flow learned while scoping
 User says: "why does a refund send two emails?"
-Actions: you learn that a refund runs payment, then stock, then the email → `graph_concepts` finds none named "refund" → `graph_concept_upsert` anchored to the three handlers in that order.
+Actions: you learn that a refund runs payment, then stock, then the email → `code_graph_concepts` finds none named "refund" → `code_graph_concept_set` anchored to the three handlers in that order.
 Result: a later session finds the refund flow without reading the files.
 
 ## Troubleshooting
 
-Error: `graph_area_upsert` refuses a pattern
+Error: `code_graph_area_set` refuses a pattern
 Cause: it matches no file.
-Solution: correct it from `graph_map` and write it again.
+Solution: correct it from `code_graph_map` and write it again.
 
 Error: a new folder shows in no area
 Cause: nobody wrote it yet.

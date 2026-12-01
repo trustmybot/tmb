@@ -15,7 +15,7 @@ ${JSON_NOTE}`;
 
   protected parse(args: readonly string[]): RecordRequest {
     const { values, positionals } = parseWithJson(args, {});
-    return { operation: "history", input: { id: only(positionals, "record id") }, json: values.json === true, format: formatHistory };
+    return { operation: "issue_history", input: { id: only(positionals, "record id") }, json: values.json === true, format: formatHistory };
   }
 }
 

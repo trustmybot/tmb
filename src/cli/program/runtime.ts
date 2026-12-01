@@ -5,10 +5,11 @@ import { spawnSync } from "node:child_process";
 import { HOST_ADAPTERS, type HookRun, type HostAdapter } from "../../adapters/index.ts";
 import { type FeedbackEnv, feedbackEnv, GH_FEEDBACK_GITHUB, type Program, runningProgram, UNATTENDED_VARIABLE, version, versionLine } from "../../engine/index.ts";
 import type { Output } from "./command.ts";
-import { ancestorsOf, HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, isCompiledEntry, isProcessRunning, refreshProject, Updater, type UpdaterOptions, updaterOptions } from "../updates/index.ts";
+import { ancestorsOf, HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, isCompiledEntry, isProcessRunning, refreshProject, Updater, type UpdaterOptions, updaterOptions, type WiredProgram, wiredProgramAt } from "../updates/index.ts";
 import type { DoctorEnv } from "./doctor-env.ts";
 import { mergedPullsByGh } from "./github.ts";
 import { colourOn, Paint } from "./help.ts";
+import { projectAt } from "./project-home.ts";
 import { TerminalPrompt } from "./terminal.ts";
 
 /** How long doctor waits for another tmb program's `--version`. */
@@ -150,6 +151,16 @@ export class Runtime {
   /** Brings a project's host files to this tmb after an update (trustmybot/tmb#128). Never throws. */
   hostFileRefresh(projectDir: string): string | null {
     return refreshProject({ projectDir, program: this.runningProgram(), tmbCommand: this.tmbCommand(), adapters: HOST_ADAPTERS });
+  }
+
+  /** The program the wiring of the project this run is in calls; null outside a project, with no wiring, or on any error. Never throws. */
+  projectProgram(): WiredProgram | null {
+    try {
+      const project = projectAt(this.cwd());
+      return project === null ? null : wiredProgramAt(project, HOST_ADAPTERS);
+    } catch {
+      return null;
+    }
   }
 
   /** What `tmb doctor` works with, for this tmb in `cwd`. */

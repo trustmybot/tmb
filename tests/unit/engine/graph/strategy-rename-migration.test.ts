@@ -78,7 +78,7 @@ describe("opening a schema-14 graph", () => {
     const db = openGraphDb(project, null);
     try {
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: GRAPH_SCHEMA_VERSION });
-      expect(GRAPH_SCHEMA_VERSION).toBe(15);
+      expect(GRAPH_SCHEMA_VERSION).toBeGreaterThanOrEqual(15);
       expect(db.query("SELECT layer, src_id, dst_id, dst_name, kind, resolution, line, pos, hint, call_state, strategy FROM edges ORDER BY rowid").all()).toEqual([
         { layer: "base", src_id: 1, dst_id: 2, dst_name: "ping", kind: "calls", resolution: "exact", line: 3, pos: 7, hint: "h", call_state: "resolved", strategy: "type-based" },
         { layer: "base", src_id: 1, dst_id: null, dst_name: "parseInt", kind: "calls", resolution: "unresolved", line: 3, pos: 7, hint: "h", call_state: "external", strategy: "name-based" },

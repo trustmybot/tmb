@@ -31,7 +31,7 @@ describe("a new commit has no mark until it is reviewed", () => {
     };
     const pass = async (commit: string) => {
       expect(startSubagent(project, "reviewer", "feature=feat/greet")).toBeNull();
-      await callJson(client, "review_record", { feature: "feat/greet", commit, verdict: "pass", role: "reviewer" });
+      await callJson(client, "review_feature", { feature: "feat/greet", commit, verdict: "pass", role: "reviewer" });
       stopSubagent(project, "reviewer");
     };
     try {
@@ -61,7 +61,7 @@ describe("a new commit has no mark until it is reviewed", () => {
     const client = await connect(project);
     const reviewAt = async (id: string, commit: string, verdict: "pass" | "fail") => {
       expect(startSubagent(project, "reviewer", `review_task=${id}`)).toBeNull();
-      await callJson(client, "task_review", { id, commit, verdict, role: "reviewer", ...(verdict === "fail" ? { blocking: ["a.txt:1 shouts"] } : {}) });
+      await callJson(client, "review_task", { id, commit, verdict, role: "reviewer", ...(verdict === "fail" ? { blocking: ["a.txt:1 shouts"] } : {}) });
       stopSubagent(project, "reviewer");
     };
     try {

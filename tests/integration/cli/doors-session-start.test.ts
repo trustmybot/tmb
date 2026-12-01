@@ -18,7 +18,7 @@ describe("session start", () => {
     let created: any;
     try {
       created = await callJson(client, "issue_create", { title: "Resume this next session" });
-      await callJson(client, "discussion_append", { issue_id: created.id, kind: "decision", body: "Start with the doors" });
+      await callJson(client, "issue_note", { issue_id: created.id, kind: "decision", body: "Start with the doors" });
     } finally {
       await client.close();
     }

@@ -40,6 +40,7 @@ export abstract class RecordCommand extends ParsedCommand<RecordRequest> {
       const input = this.inputIn(opened.store, projectDir, cwd, request.input);
       const result = await OPERATIONS[request.operation].run(opened.store, HUMAN, input, { projectDir, remoteIssues: remoteIssueWriter(projectDir) });
       output.out(request.json ? JSON.stringify(result, null, 2) : request.format(result as never));
+      this.afterRun(opened.store, projectDir, request, result);
       return 0;
     } catch (error) {
       if (!(error instanceof HandlerError)) throw error;
@@ -50,6 +51,9 @@ export abstract class RecordCommand extends ParsedCommand<RecordRequest> {
       opened.store.close();
     }
   }
+
+  /** What a command does once its operation is recorded and its result printed; nothing unless a command adds to it. */
+  protected afterRun(_store: Store, _projectDir: string, _request: RecordRequest, _result: unknown): void {}
 
   /** The input as the operation gets it, once the record is open; as parsed unless a command adds to it. */
   protected inputIn(_store: Store, _projectDir: string, _cwd: string, input: Record<string, unknown>): Record<string, unknown> {

@@ -1,8 +1,8 @@
-// The tmb program a project is tied to: the one whose init last wired it. Its hooks, its tool
-// server and git's push hook call that program, so a project initialised with tmb-dev always
-// runs dev (trustmybot/tmb#89). The tie is kept in the record like a setting, under the key
-// `program`, so every move from one program to another is recorded; each row holds the whole tie,
-// so the newest is the tie in force (trustmybot/tmb#408).
+// The history of what wired a project: the program, version and command of each init or refresh
+// that wired it (trustmybot/tmb#89). Which program a project runs is read from its wiring, never
+// from here (docs/architecture/ENGINE.md rule 1); the record keeps the history, like a setting,
+// under the key `program`, so every move from one program to another is recorded, and the newest
+// row names the version that last wired the project, which a refresh starts from (trustmybot/tmb#408).
 import type { Actor } from "./actor.ts";
 import type { EntryDetail, Store } from "./store.ts";
 
@@ -11,7 +11,11 @@ const KEY = "program";
 /** A project's program: its name, the version that tied it, and the command its wiring runs. */
 export type ProgramTie = { program: string; version: string; command: string[] };
 
-/** The program the project is tied to; null for a project wired before ties were recorded. */
+/**
+ * The last wiring's history: the program, version and command the newest `program` row holds. Use
+ * it for the version that last wired the project; the program the project runs is its wiring's.
+ * Null for a project wired before the rows were recorded.
+ */
 export function tiedProgram(store: Store): ProgramTie | null {
   const change = store.newestSettingChange(KEY, null, true);
   if (change === null) return null;
