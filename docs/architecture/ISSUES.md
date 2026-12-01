@@ -6,15 +6,15 @@ How a project's issue board stays searchable when agents file most of its issues
 
 An issue in tmb's record is a goal with a title, a body, a state of open or closed, one optional milestone, and a type, a priority, labels and assignees, each optional. It carries notes and decisions, and ranked word search finds it by its words ([MEMORY.md](MEMORY.md#search)).
 
-**Built:** the label list as a setting, tmb's default list, and the check of an issue's labels against it (trustmybot/tmb#417). **Built:** the record keeps type, priority, labels and assignees, and the syncer mirrors the type, labels and assignees. **Planned:** the planner setting them through issue_create and issue_update, and the syncer reading the priority (trustmybot/tmb#402), and applying the check when an issue is filed or changed (trustmybot/tmb#417). The syncer already reads the remote's issues, with their type, labels and milestone, into the record ([TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs)), and a change to a mirrored issue goes to the remote first ([TRAJECTORY.md](TRAJECTORY.md#a-change-to-a-mirrored-issue-goes-to-the-remote-first)).
+**Built:** the label list as a setting, tmb's default list, and the check of an issue's labels against it (trustmybot/tmb#417). **Built** (trustmybot/tmb#402): type, priority, labels, assignees and links on an issue, set through issue_create and issue_update, with the label check on both ([how fields and labels are applied](#how-fields-and-labels-are-applied)), and the syncer mirrors the type, labels and assignees. **Planned:** the syncer reading the priority (trustmybot/tmb#402). The syncer already reads the remote's issues, with their type, labels and milestone, into the record ([TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs)), and a change to a mirrored issue goes to the remote first ([TRAJECTORY.md](TRAJECTORY.md#a-change-to-a-mirrored-issue-goes-to-the-remote-first)).
 
 ```mermaid
 flowchart LR
     I[Issue] --> T["Title, body, open or closed"]
     I --> M["One milestone, optional"]
     I --> N["Notes and decisions"]
-    I --> F["Type and priority: fields (Planned)"]
-    I --> L["Labels from the project's list (Planned)"]
+    I --> F["Type and priority: fields (built)"]
+    I --> L["Labels from the project's list (built)"]
     C["The project's config file: the list of labels (built)"] -->|"the list of labels"| L
     F --> H["The remote's own fields"]
     L --> H2["The remote's labels"]
@@ -36,7 +36,7 @@ flowchart LR
 - **Edge case 1.** The remote has no such field, such as a repo with no issue types. The record still keeps the type and the priority, and a search through tmb still uses them. tmb makes no label to stand in for the field.
 - **Edge case 2.** The remote's field has a value outside tmb's four priorities. The record keeps it as it is and orders it last.
 
-**Planned** (trustmybot/tmb#403): tmb's own board moves its type labels to issue types. Its priority is already the field. **Built:** `tmb feedback` sends its report with the issue type Bug, and files it without a type when the repo refuses it, so a report is never lost. The type lands only when the sender can write to the repo ([bug reports, edge case 1](../flows/1_INSTALL.md#bug-reports)). The planner's issue_create setting the type is Planned (trustmybot/tmb#409).
+**Planned** (trustmybot/tmb#403): tmb's own board moves its type labels to issue types. Its priority is already the field. **Built:** `tmb feedback` sends its report with the issue type Bug, and files it without a type when the repo refuses it, so a report is never lost. The type lands only when the sender can write to the repo ([bug reports, edge case 1](../flows/1_INSTALL.md#bug-reports)). The planner's issue_create sets the type in the record (trustmybot/tmb#402); filing the issue on the remote with it is Planned (trustmybot/tmb#409).
 
 ## The label groups
 
@@ -69,7 +69,7 @@ A search is only as good as the labels, so the list is small and closed, with on
 
 **The project's labels are set in its config file, not in tmb.** The file names the groups, the labels in each with a description, and how many of a group one issue may carry: the `labels` key ([CONFIG.md](CONFIG.md#the-labels-list)). tmb ships a default list, so a new project can file and find issues from its first session.
 
-**Built** (trustmybot/tmb#417): the `labels` setting, its rules on every write, the shipped default while it is unset, and one check of an issue's labels against the list. `settings_get` and `tmb config` show the list in force, marked as the default when unset. A hand-edited list that fails the rules is read as the default, and `tmb doctor` names it with the rule. **Planned:** applying the check when an issue is filed or changed, and type, priority and labels on an issue (trustmybot/tmb#402, trustmybot/tmb#409).
+**Built** (trustmybot/tmb#417): the `labels` setting, its rules on every write, the shipped default while it is unset, and one check of an issue's labels against the list. `settings_get` and `tmb config` show the list in force, marked as the default when unset. A hand-edited list that fails the rules is read as the default, and `tmb doctor` names it with the rule. **Built** (trustmybot/tmb#402): the check runs on issue_create and issue_update ([how fields and labels are applied](#how-fields-and-labels-are-applied)).
 
 | Group | Shipped default |
 |---|---|
@@ -122,6 +122,12 @@ flowchart TD
 - **Unsure means unset.** An agent that cannot tell the type or the area leaves it off, and the issue stays marked for triage. A wrong value hides an issue from every later search; a missing one is found.
 - **A new label needs the Human.** The planner proposes it and the Human adds it to the list.
 - **Edge case.** A label arrives from the remote that is not in the list. The record keeps it, since the remote is the truth for what it holds, and the rules ignore it.
+
+**Built** (trustmybot/tmb#402): issue_create and issue_update take a priority (urgent, high, medium or low), a type, labels and assignees; on issue_update `""` clears a priority or a type, and a list of labels or assignees replaces the whole list. The label check runs on both tools, on the labels given: any refusal fails the call with every reason, and nothing is written. The triage mark is not applied yet.
+
+- **Links.** issue_update's `link` and `unlink` add and remove a parent, blocked_by or duplicate_of link to another issue. An issue blocked by an open issue reads as blocked in issue_get and issue_list, and both issues list the link. A link to itself, or two issues blocking each other, is refused. One call's fields and links are written together or not at all.
+- **Order.** issue_list lists newest first, or by priority, urgent first and none last.
+- **Edge case.** The issue is mirrored from a remote. tmb cannot write its priority, type, labels or assignees there yet (trustmybot/tmb#70), so a change to them is refused and the record is unchanged, even when the call also changes its title. Links stay in the record and are allowed on any issue.
 
 ## One board, two authors
 
