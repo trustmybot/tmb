@@ -104,7 +104,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 |---|---|
 | Started only when its prompt names an open task whose worktree is ready | 2 |
 | A role's model and effort written into its role file; no effort per task | 3 |
-| Rework after a failed review | 1 in truest mode (a fail reopens the task); 6 only in agile mode. Escalation after repeated fails: Planned (trustmybot/tmb#400) |
+| Rework after a failed review | 1 in truest mode (a fail reopens the task); 6 only in agile mode. Escalation after two fails since the last pass: 2 in truest mode (trustmybot/tmb#400) |
 | Runs in the task's own worktree, which tmb cut or adopted from the host | 1 + 2 |
 | Its start and stop recorded as a run | 2 |
 | Cannot create branches | 6 only |

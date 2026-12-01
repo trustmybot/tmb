@@ -165,7 +165,7 @@ Open, for the Human (trustmybot/tmb#306): should the acceptance test be written 
 
 **Nothing waits on the Human** except what the Human decides: a waiver, the review mode, the merge.
 
-**Rework is bounded** (Planned, trustmybot/tmb#400). The number of runs alone never blocks a run; two fails since the last pass do, until the cause is recorded. In truest mode, the worker gate counts the task's fail reviews since its newest pass. At two, no worker starts on the task until the planner records the root cause as a decision on the task's issue, newer than the latest fail. A pass resets the count. In agile mode each fix is a new task, so the rule never fires there.
+**Rework is bounded** (trustmybot/tmb#400). The number of runs alone never blocks a run; two fails since the last pass do, until the cause is recorded. In truest mode, the worker gate counts the task's fail reviews since its newest pass. At two, no worker starts on the task until the planner records the root cause as a decision on the task's issue, newer than the latest fail. A pass resets the count. In agile mode each fix is a new task, so the rule never fires there.
 
 Every failure and its path, in the order a task meets them:
 
@@ -180,7 +180,7 @@ Every failure and its path, in the order a task meets them:
 | Fold or rebase conflict | The step is undone and names the files; the task stays open until settled |
 | Review fail, truest | The review is recorded with its blocking findings and the task reopens in the same worktree. A worker reworks it and closes again for a new review |
 | Review fail, feature branch | The planner starts a fix task per blocking finding on the branch; the new tip is reviewed again |
-| Two review fails in a row, truest | **Planned** (trustmybot/tmb#400): no worker starts on the task until the planner records the root cause as a decision on its issue, newer than the latest fail |
+| Two review fails since the last pass, truest | The worker gate denies the start, naming the count; the guard decision is recorded (trustmybot/tmb#400). No worker starts on the task until the planner records the root cause as a decision on its issue, newer than the latest fail |
 | Base branch moved under a feature branch | The engine merges it in before the review; a conflict changes nothing and is settled in a task |
 | Checks fail after a truest rebase | The rebase is undone and the task is open again; the worker fixes and closes again |
 | Rebased truest commit whose change differs | The task stays in review: one new review of the rebased commit |
