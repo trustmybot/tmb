@@ -222,7 +222,7 @@ describe("refreshing a project's host files after an update", () => {
     expect(wiredFiles(dir)).toEqual(before);
     expect(refreshes(dir)).toHaveLength(0);
 
-    withStore(dir, (store) => store.updateTask(PLANNER, taskId, { state: "closed" }));
+    withStore(dir, (store) => store.updateTask(PLANNER, taskId, { state: "closed", move: { cause: "folded", causeRef: null } }));
     expect(refresh(dir)).toContain("tmb refreshed");
     expect(refreshes(dir)).toHaveLength(1);
   });
@@ -234,7 +234,7 @@ describe("refreshing a project's host files after an update", () => {
     withStore(dir, (store) => {
       const issueId = store.createIssue(HUMAN, { title: "work" });
       const taskId = store.appendTask(PLANNER, { issueId, title: "a task", state: "open" });
-      store.updateTask(PLANNER, taskId, { state: "dropped", dropReason: "the approach is wrong" });
+      store.updateTask(PLANNER, taskId, { state: "dropped", move: { cause: "dropped", causeRef: null, note: "the approach is wrong" }, dropReason: "the approach is wrong" });
     });
     expect(refresh(dir)).toContain("tmb refreshed");
     expect(refreshes(dir)).toHaveLength(1);

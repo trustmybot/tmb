@@ -1,6 +1,6 @@
 // The task operations' input schemas and the results they return: task_start, task_brief,
 // task_list, task_close and task_drop.
-import { CLOSED, DROPPED, IN_REVIEW, OPEN, READY } from "./common.ts";
+import { CLOSED, DROPPED, FAILED, FAILURE_CAUSES, IN_REVIEW, OPEN, READY } from "./common.ts";
 import { type InputSchema, NOT_BLANK, RECORD_ID } from "../input.ts";
 import type { SharedFile, TaskBrief } from "./task-brief.ts";
 
@@ -95,7 +95,7 @@ export const taskBriefSchema: InputSchema = {
 
 // --- task_list ----------------------------------------------------------------------------
 
-export const TASK_LIST_STATES = [OPEN, IN_REVIEW, READY, CLOSED, DROPPED, "all"] as const;
+export const TASK_LIST_STATES = [OPEN, IN_REVIEW, READY, FAILED, CLOSED, DROPPED, "all"] as const;
 export type TaskListState = (typeof TASK_LIST_STATES)[number];
 
 export const taskListSchema: InputSchema = {
@@ -114,6 +114,8 @@ export const taskCloseSchema: InputSchema = {
   properties: {
     id: { type: "string", description: "The task's id.", pattern: RECORD_ID },
     reason: { type: "string", description: "Why; the planner must give it for a worker's task." },
+    failed: { type: "string", description: "Mark the task failed instead: no check runs, the worktree stays.", enum: FAILURE_CAUSES },
+    detail: { type: "string", description: "What failed; required with failed.", pattern: NOT_BLANK },
   },
   required: ["id"],
   additionalProperties: false,
@@ -130,6 +132,9 @@ export const taskDropSchema: InputSchema = {
   required: ["id", "reason"],
   additionalProperties: false,
 };
+
+/** task_close with failed: the task as it is now, failed, with the cause and the detail its move carries. */
+export type TaskFailResult = { brief: TaskBrief; failed: string; detail: string };
 
 export type TaskDropResult = {
   brief: TaskBrief;

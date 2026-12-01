@@ -190,9 +190,9 @@ const DEFINITIONS = {
   task_close: {
     action: "task.close",
     description:
-      "Close a task once its work is committed: tmb runs the project's and the task's checks on the commit and refuses on a failure. On a pass it folds the commit into the feature branch (rebasing and rechecking if it moved), removes the worktree and pushes; in truest mode it leaves the task in review. The worker closes its own task; the planner its docs tasks, or a worker's with a reason.",
+      "Close a task once its work is committed: tmb runs the project's and the task's checks on the commit and refuses on a failure. On a pass it folds the commit into the feature branch (rebasing and rechecking if it moved), removes the worktree and pushes; in truest mode it leaves the task in review. With failed and detail it marks an open task failed instead. The worker closes its own task; the planner its docs tasks, or a worker's with a reason.",
     inputSchema: taskInputs.taskCloseSchema,
-    run: task.taskClose,
+    run: task.taskCloseOrFail,
     annotations: { readOnlyHint: false, openWorldHint: true },
   },
   review_task: {
@@ -223,7 +223,7 @@ const DEFINITIONS = {
   task_drop: {
     action: "task.drop",
     description:
-      "Drop an open or in-review task whose approach is wrong or that nobody will finish, with the reason. tmb removes its worktree unless it holds uncommitted work, and keeps a branch with commits. For the planner.",
+      "Drop an open, in-review or failed task whose approach is wrong or that nobody will finish, with the reason. tmb removes its worktree unless it holds uncommitted work, and keeps a branch with commits. For the planner.",
     inputSchema: taskInputs.taskDropSchema,
     run: task.taskDrop,
     annotations: { readOnlyHint: false, openWorldHint: false },

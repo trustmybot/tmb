@@ -164,7 +164,7 @@ export function refreshLocalMerges(store: Store, actor: Actor, projectDir: strin
         stillReady = true;
         continue;
       }
-      store.updateTask(actor, task.id, { state: CLOSED });
+      store.updateTask(actor, task.id, { state: CLOSED, move: { cause: "merged_locally", causeRef: task.commitSha } });
       moved.push(`task ${task.id}: the base branch ${repo.baseBranch} holds the work of its commit ${task.commitSha}, so the task is ${CLOSED}`);
     }
     if (stillReady && !gitWritesMergeTrees(projectDir)) moved.push(oldGitNote());

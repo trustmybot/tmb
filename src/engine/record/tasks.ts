@@ -4,6 +4,7 @@ import { type EventLog, actorOf } from "./event-log.ts";
 import { assertCurrentDoc } from "./docs.ts";
 import { linkedPullRequestUrl, recordOpenedPullRequest } from "./pull-requests.ts";
 import { repoIdOfName, selectWithRepoName } from "./repos.ts";
+import { assertOneOf, NOTED_MOVE_CAUSES, TASK_MOVE_CAUSES, type TaskMoveCause, ValueError } from "./values.ts";
 
 /** The state a task is recorded in when its start names none. */
 export const NEW_TASK_STATE = "pending";
@@ -61,8 +62,16 @@ export type Task = {
   createdAt: string;
   updatedAt: string;
 };
-export type TaskChanges = {
-  state?: string;
+/**
+ * Why a task moves to a new state (trustmybot/tmb#438): the cause, the id of the record it rests on
+ * (null where the cause rests on none), and the note a move by hand carries.
+ */
+export type TaskMove = { cause: TaskMoveCause; causeRef: string | null; note?: string | null };
+
+/** A new state comes with its move, saying why; a change that keeps the state names neither. */
+export type TaskChanges = ({ state: string; move: TaskMove } | { state?: undefined; move?: undefined }) & TaskFields;
+
+type TaskFields = {
   commitSha?: string | null;
   reviewMode?: string | null;
   pushResult?: string | null;
@@ -135,6 +144,23 @@ function toTask(row: TaskRow): Task {
   };
 }
 
+/** The event data a state change carries: its cause, the record it rests on and its note; refuses a move that names none. */
+function moveData(changes: TaskChanges): Record<string, unknown> {
+  const { state, move } = changes;
+  if (state === undefined) {
+    if (move !== undefined) throw new ValueError("a task move's cause goes with the new state it moves to");
+    return {};
+  }
+  if (move === undefined) throw new ValueError(`a task's move to ${state} must name its cause, one of ${TASK_MOVE_CAUSES.join(", ")}`);
+  assertOneOf("a task move's cause", TASK_MOVE_CAUSES, move.cause);
+  if (move.causeRef !== null && (typeof move.causeRef !== "string" || move.causeRef.trim() === "")) {
+    throw new ValueError(`a task move's cause_ref must be the id of the record it rests on, or null, got ${JSON.stringify(move.causeRef)}`);
+  }
+  const note = move.note?.trim() ?? "";
+  if (NOTED_MOVE_CAUSES.includes(move.cause) && note === "") throw new ValueError(`a task move with cause ${move.cause} must carry a note saying why`);
+  return { cause: move.cause, cause_ref: move.causeRef, ...(note === "" ? {} : { note }) };
+}
+
 const TASK_SELECT = selectWithRepoName("tasks", `${linkedPullRequestUrl("tasks")} AS pr_url`);
 
 export class TaskRepository {
@@ -156,6 +182,9 @@ export class TaskRepository {
         title: task.title,
         spec: task.spec ?? "",
         state: task.state ?? NEW_TASK_STATE,
+        // Every task starts on its issue (trustmybot/tmb#438).
+        cause: "started",
+        cause_ref: task.issueId,
         branch: task.branch ?? null,
         commit_sha: task.commitSha ?? null,
         worktree: task.worktree ?? null,
@@ -169,9 +198,23 @@ export class TaskRepository {
     });
   }
 
+  /**
+   * Changes a task; a change of state is refused unless its move names a cause on the list (trustmybot/tmb#438).
+   * A pull request it records is written first, so a move that names no record rests on that pull request.
+   */
   updateTask(actor: Actor, id: string, changes: TaskChanges): void {
+    const move = moveData(changes);
     this.log.transaction(() => {
+      const prUrl = changes.prUrl ?? null;
+      if (prUrl !== null) {
+        const row = this.log.db.query("SELECT repo_id FROM tasks WHERE id = ?").get(id) as { repo_id: string | null } | null;
+        if (row === null) throw new Error(`no task ${id}`);
+        const repoId = row.repo_id ?? repoIdOfName(this.log, actor, null);
+        const pullRequestId = recordOpenedPullRequest(this.log, actor, { taskId: id, repoId }, prUrl, changes.prHeadCommit ?? null);
+        if (move.cause_ref === null) move.cause_ref = pullRequestId;
+      }
       const columns = {
+        ...move,
         state: changes.state,
         commit_sha: changes.commitSha,
         review_mode: changes.reviewMode,
@@ -182,13 +225,7 @@ export class TaskRepository {
         drop_reason: changes.dropReason,
         repo_id: changes.repo === undefined ? undefined : repoIdOfName(this.log, actor, changes.repo),
       };
-      const prUrl = changes.prUrl ?? null;
       if (prUrl === null || Object.values(columns).some((value) => value !== undefined)) this.log.update(actor, "task", id, columns);
-      if (prUrl === null) return;
-      const row = this.log.db.query("SELECT repo_id FROM tasks WHERE id = ?").get(id) as { repo_id: string | null } | null;
-      if (row === null) throw new Error(`no task ${id}`);
-      const repoId = row.repo_id ?? repoIdOfName(this.log, actor, null);
-      recordOpenedPullRequest(this.log, actor, { taskId: id, repoId }, prUrl, changes.prHeadCommit ?? null);
     });
   }
 

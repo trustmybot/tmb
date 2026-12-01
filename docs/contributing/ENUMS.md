@@ -140,13 +140,13 @@ The engine checks it.
 | `ready` | tmb | A truest task in a repo with no remote whose review passed or was waived; the Human merges it locally |
 | `closed` | tmb | Done |
 | `dropped` | tmb | Ended by the planner or the Human without its work; `drop_reason` says why |
-| `failed` | tmb | Planned (trustmybot/tmb#438). Its worker stopped on a broken environment or a contradictory spec; the planner reopens it or drops it |
+| `failed` | tmb | Its worker stopped on a broken environment or a contradictory spec; the planner reopens it or drops it |
 
 Owned by the code (`src/engine/tools/handlers/common.ts`); no `CHECK`. [`3_TASKS.md`](../flows/3_TASKS.md) holds the lifecycle. `task_list` also takes `all` as a filter; it is not a state.
 
 ### Task move causes
 
-Planned (trustmybot/tmb#438). Each move of a task's state names one cause and the id of the record it rests on. They are kept in the task event's data as `cause` and `cause_ref`, with `note` for a move by hand; there is no column. The engine refuses a move without them.
+Each move of a task's state names one cause and the id of the record it rests on. They are kept in the task event's data as `cause` and `cause_ref`, with `note` for a move by hand; there is no column. The engine refuses a move without them.
 
 | Value | Move | Rests on |
 |---|---|---|
@@ -166,7 +166,7 @@ Planned (trustmybot/tmb#438). Each move of a task's state names one cause and th
 | `reopened` | `failed` or `open` to `open`, by a reopen | the discussion or run it answers |
 | `dropped` | to `dropped` | the replacing task, or none; `drop_reason` is its note |
 
-Owned by the code. [`3_TASKS.md`](../flows/3_TASKS.md#task-lifecycle) holds the moves.
+Owned by the code (`TASK_MOVE_CAUSES` in `src/engine/record/values.ts`). [`3_TASKS.md`](../flows/3_TASKS.md#task-lifecycle) holds the moves.
 
 ### `tasks.kind` — who writes the task
 

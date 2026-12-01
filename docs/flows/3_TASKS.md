@@ -176,7 +176,7 @@ Every failure and its path, in the order a task meets them:
 | A worker start names no open task | The start is denied, with what would be allowed; the guard decision is recorded |
 | The host fails to make the worker | The run ends as stopped, in the record |
 | Worker runs out of turns | **Planned (trustmybot/tmb#438):** it commits a checkpoint in its worktree and hands back, and its run ends `out_of_turns`. The brief lists the commits since the base, so the next run resumes |
-| Broken environment or contradictory spec | The worker stops and reports. **Planned (trustmybot/tmb#438):** the worker marks the task failed with `task_close`, naming the cause; no check runs. The planner reopens it, with a new spec when the spec was wrong, or drops it |
+| Broken environment or contradictory spec | The worker stops and marks the task failed with `task_close`, naming the cause and what failed; no check runs and the worktree stays. The planner drops it, or, **Planned (trustmybot/tmb#438):** reopens it, with a new spec when the spec was wrong |
 | A check fails at close | The close is refused and names the check, and the failing check run is recorded. The task stays open; the worker fixes and closes again |
 | Uncommitted work at close | The close is refused and names the files; then as for a failed check |
 | Fold or rebase conflict | The step is undone and names the files; the task stays open until settled |
@@ -246,7 +246,7 @@ stateDiagram-v2
 | ready | Covered by a pass or a waiver in a repo with no remote, waiting for the Human's local merge |
 | closed | Final. An agile task is folded, with its mode recorded; the review or waiver is on the feature branch. A truest task's pull request merged |
 | dropped | Final, with a reason. The task that replaces it names it |
-| failed | **Planned (trustmybot/tmb#438).** Its worker marked it failed on a broken environment or a contradictory spec ([Retry and escalation](#retry-and-escalation)). Not final: the planner reopens it or drops it |
+| failed | Its worker marked it failed on a broken environment or a contradictory spec ([Retry and escalation](#retry-and-escalation)). Not final: the planner reopens it or drops it |
 
 **Planned (trustmybot/tmb#458).** A truest task stays in review while its pull request is open, with its worktree, and a fix reopens the same task on the same branch. The sync with the remote closes it when its pull request merges and names who merged it.
 
@@ -267,10 +267,13 @@ stateDiagram-v2
 
 - **Example.** A task went from in_review back to open. Its events give the move, and the review joined to it gives the blocking findings.
 
+**Each move names its cause.**
+
+- Each move names a cause from a fixed list ([ENUMS.md](../contributing/ENUMS.md#task-move-causes)) and the record it rests on, and the record refuses a move without it.
+- A move the planner takes by hand, a reopen or a drop, carries a note saying why, so no bypass is silent.
+
 **Planned moves and stops:**
 
-- **Planned (trustmybot/tmb#438):** each move names a cause from a fixed list ([ENUMS.md](../contributing/ENUMS.md#task-move-causes)) and the record it rests on, and the record refuses a move without it.
-- **Planned (trustmybot/tmb#438):** a move the planner takes by hand, a reopen or a drop, carries a note saying why, so no bypass is silent.
 - **Planned (trustmybot/tmb#438):** closing an issue in tmb is refused while a task on it is open, in review, ready or failed, and the refusal names those tasks: drop or finish them first, as with `feature_drop`. A close on GitHub cannot be refused, so it leaves the tasks as they are, and the session start names them.
   - **Example.** An issue has one task in review. Closing it in tmb is refused and names the task; once its pull request merges, the close goes through.
   - **Edge case.** The issue is closed on GitHub while its task is open. The task stays open, and the next session start lists it under the closed issue.

@@ -45,6 +45,31 @@ export const MARK_STATES = ["success", "failure"] as const;
  */
 export const STOP_CAUSES = ["failed", "out_of_turns", "killed", "escalated", "stuck", "not_started"] as const;
 export type StopCause = (typeof STOP_CAUSES)[number];
+/**
+ * Why a task moved to its new state (trustmybot/tmb#438). Each move names one, and the id of the
+ * record it rests on, in the task event's data as `cause` and `cause_ref`; a move by hand adds `note`.
+ */
+export const TASK_MOVE_CAUSES = [
+  "started",
+  "folded",
+  "checks_passed",
+  "review_failed",
+  "rebase_conflict",
+  "rebase_checks_failed",
+  "pull_request_fix",
+  "passed_no_remote",
+  "merged",
+  "merged_unreviewed",
+  "merged_locally",
+  "base_holds_change",
+  "environment_broken",
+  "spec_contradictory",
+  "reopened",
+  "dropped",
+] as const;
+export type TaskMoveCause = (typeof TASK_MOVE_CAUSES)[number];
+/** The causes of a move by hand, or a worker's stop, which carry a note saying why. */
+export const NOTED_MOVE_CAUSES: readonly TaskMoveCause[] = ["environment_broken", "spec_contradictory", "reopened", "dropped"];
 /** Where a run's tokens came from (trustmybot/tmb#256): the host's transcript, the host's own report, or nowhere. */
 export const USAGE_SOURCES = ["transcript", "host_report", "not_measured"] as const;
 export type UsageSource = (typeof USAGE_SOURCES)[number];

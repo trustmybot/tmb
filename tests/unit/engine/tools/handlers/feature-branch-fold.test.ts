@@ -298,7 +298,7 @@ describe("folding a closed task into its feature branch", () => {
     expect(existsSync(started.worktree)).toBe(true);
 
     git(project, "worktree", "remove", other.worktree);
-    store.updateTask(HUMAN, other.id, { state: "closed" });
+    store.updateTask(HUMAN, other.id, { state: "closed", move: { cause: "folded", causeRef: null } });
     sessionStartContext(project, false);
     expect(existsSync(started.worktree)).toBe(false);
     expect(branches()).toEqual([FEATURE, "main"]);
