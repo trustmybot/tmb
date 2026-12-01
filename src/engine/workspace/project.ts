@@ -1,10 +1,12 @@
-// Where a project's record lives: one database file inside the project's folder.
+// Where a project's record lives: one database file inside the project's folder, beside its config file.
 import { mkdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { PROJECT_DIR_NAME } from "../platform/index.ts";
 import { type OpenResult, openStore, peekOpenTask } from "../record/index.ts";
 
 const DB_FILE_NAME = "trajectory.db";
+/** The project's settings, beside the record in the same folder (trustmybot/tmb#305). */
+export const CONFIG_FILE_NAME = "config.toml";
 
 export function projectDbPath(projectDir: string): string {
   return path.join(projectDir, PROJECT_DIR_NAME, DB_FILE_NAME);

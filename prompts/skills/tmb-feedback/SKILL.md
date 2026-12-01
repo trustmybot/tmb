@@ -36,7 +36,7 @@ The session start shows the program's section once per program on this machine, 
 ## Examples
 
 Example 1: a crash in a tmb tool
-User says: "graph_scope just crashed, report it"
+User says: "code_graph_scope just crashed, report it"
 Actions:
 1. `feedback_draft` with what_happened "scoping a task from the code graph" and the error.
 2. Show the draft; the Human says yes.

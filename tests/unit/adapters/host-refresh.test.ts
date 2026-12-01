@@ -66,12 +66,16 @@ function withStore<T>(dir: string, use: (store: Store) => T): T {
   }
 }
 
+/** The command a program installed beside COMMAND's tmb runs. */
+const commandOf = (program: string): string[] => (program === "tmb" ? COMMAND : [path.join(path.dirname(COMMAND[0]!), program)]);
+
 /** What `tmb init` of `program` at `version` leaves: the host's wiring, git's push hook, the tie and the host setting. */
 function wire(dir: string, version: string, program = "tmb"): void {
-  claudeCode.setup(dir, COMMAND);
-  installPushGate(dir, COMMAND);
+  const command = commandOf(program);
+  claudeCode.setup(dir, command);
+  installPushGate(dir, command);
   withStore(dir, (store) => {
-    tieProgram(store, HUMAN, { program, version, command: COMMAND });
+    tieProgram(store, HUMAN, { program, version, command });
     writeSetting(store, HUMAN, "host", "claude-code");
     writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner" });
   });
@@ -244,6 +248,29 @@ describe("refreshing a project's host files after an update", () => {
     expect(refresh(dir)).toBeNull();
     expect(wiredFiles(dir)).toEqual(before);
     expect(withStore(dir, tiedProgram)?.program).toBe("tmb-dev");
+  });
+
+  test("the wiring names the program, not the record: a row naming another program does not stop the refresh", () => {
+    const dir = newProject("p");
+    wire(dir, A);
+    withStore(dir, (store) => tieProgram(store, HUMAN, { program: "tmb-dev", version: A, command: commandOf("tmb-dev") }));
+    expect(refresh(dir)).toContain(`from tmb ${A} to ${B}`);
+  });
+
+  test("a project wired by another program is left alone even when the record's newest row names this one", () => {
+    const dir = newProject("p");
+    wire(dir, A, "tmb-dev");
+    withStore(dir, (store) => tieProgram(store, HUMAN, { program: "tmb", version: A, command: COMMAND }));
+    const before = wiredFiles(dir);
+    expect(refresh(dir)).toBeNull();
+    expect(wiredFiles(dir)).toEqual(before);
+  });
+
+  test("a project with no wiring is left alone", () => {
+    const dir = newProject("p");
+    wire(dir, A);
+    claudeCode.remove(dir);
+    expect(refresh(dir)).toBeNull();
   });
 
   test("an older program refreshes a project a newer one wired", () => {

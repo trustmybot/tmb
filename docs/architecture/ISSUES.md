@@ -6,7 +6,7 @@ How a project's issue board stays searchable when agents file most of its issues
 
 An issue in tmb's record is a goal with a title, a body, a state of open or closed, and one optional milestone. It carries notes and decisions, and ranked word search finds it by its words ([MEMORY.md](MEMORY.md#search)).
 
-**Planned:** type, priority and labels on an issue (trustmybot/tmb#402), and the label list as a setting and its rules (trustmybot/tmb#417). The syncer already reads the remote's issues, with their type, labels and milestone, into the record ([TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs)), and a change to a mirrored issue goes to the remote first ([TRAJECTORY.md](TRAJECTORY.md#a-change-to-a-mirrored-issue-goes-to-the-remote-first)).
+**Built:** the label list as a setting, tmb's default list, and the check of an issue's labels against it (trustmybot/tmb#417). **Planned:** type, priority and labels on an issue (trustmybot/tmb#402), and applying the check when an issue is filed or changed (trustmybot/tmb#417). The syncer already reads the remote's issues, with their type, labels and milestone, into the record ([TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs)), and a change to a mirrored issue goes to the remote first ([TRAJECTORY.md](TRAJECTORY.md#a-change-to-a-mirrored-issue-goes-to-the-remote-first)).
 
 ```mermaid
 flowchart LR
@@ -15,7 +15,7 @@ flowchart LR
     I --> N["Notes and decisions"]
     I --> F["Type and priority: fields (Planned)"]
     I --> L["Labels from the project's list (Planned)"]
-    C["The project's config file"] -->|"the list of labels"| L
+    C["The project's config file: the list of labels (built)"] -->|"the list of labels"| L
     F --> H["The remote's own fields"]
     L --> H2["The remote's labels"]
 ```
@@ -67,7 +67,9 @@ A search is only as good as the labels, so the list is small and closed, with on
 
 ## The list is a setting
 
-**The project's labels are set in its config file, not in tmb.** The file names the groups, the labels in each with a description, and how many of a group one issue may carry ([CONFIG.md](CONFIG.md#planned-more-in-the-config-file)). tmb ships a default list, so a new project can file and find issues from its first session.
+**The project's labels are set in its config file, not in tmb.** The file names the groups, the labels in each with a description, and how many of a group one issue may carry: the `labels` key ([CONFIG.md](CONFIG.md#the-labels-list)). tmb ships a default list, so a new project can file and find issues from its first session.
+
+**Built** (trustmybot/tmb#417): the `labels` setting, its rules on every write, the shipped default while it is unset, and one check of an issue's labels against the list. `settings_get` and `tmb config` show the list in force, marked as the default when unset. A hand-edited list that fails the rules is read as the default, and `tmb doctor` names it with the rule. **Planned:** applying the check when an issue is filed or changed, and type, priority and labels on an issue (trustmybot/tmb#402, trustmybot/tmb#409).
 
 | Group | Shipped default |
 |---|---|

@@ -54,7 +54,7 @@ Parameters: id
 Read the ticket the issue links to.
 
 ### Phase 3: Record what was found (tmb)
-Call MCP tool: `discussion_append`
+Call MCP tool: `issue_note`
 Parameters: issue_id (from Phase 1), kind `note`, body (the ticket's acceptance criteria, from Phase 2)
 Wait for: the note on the issue
 ```
@@ -102,7 +102,7 @@ Holds: the rule before the action, the decision recorded, an audit trail.
 
 ```markdown
 ### Step 1: Scope check
-Call MCP tool: `graph_scope`
+Call MCP tool: `code_graph_scope`
 Parameters: objective, anchors
 Wait for: the draft files and the tests that cover them
 
@@ -115,7 +115,7 @@ Parameters: intent, files and criteria (from Step 2)
 Wait for: the task id
 
 ### Step 4: Record why
-Call MCP tool: `discussion_append`
+Call MCP tool: `issue_note`
 Parameters: issue_id, kind `decision`, body (why these files were chosen)
 Wait for: the decision on the issue
 ```
@@ -125,4 +125,4 @@ Wait for: the decision on the issue
 | Framing | User says | The skill gives |
 |---|---|---|
 | Problem-first | "Ship this topic." | The calls, in order |
-| Tool-first | "How should I use graph_scope?" | When each field matters, and the best order |
+| Tool-first | "How should I use code_graph_scope?" | When each field matters, and the best order |

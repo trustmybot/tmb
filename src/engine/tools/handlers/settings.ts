@@ -11,6 +11,8 @@ import {
   AVAILABLE_REVIEW_MODES,
   chooseReviewMode,
   ISSUE_SYNC_MODES,
+  labelListInForce,
+  type LabelListInForce,
   readSettings,
   renamedHint,
   type RepoPolicies,
@@ -75,7 +77,8 @@ export function detectedSettings(projectDir: string): Detected {
 
 export const settingsGetSchema: InputSchema = { type: "object", properties: {}, required: [], additionalProperties: false };
 
-export type SettingsView = { settings: Settings; empty: ProjectSetting[]; detected: Detected };
+/** The settings as stored, the empty ones, what tmb detects, and the label list in force, marked as tmb's default when unset. */
+export type SettingsView = { settings: Settings; empty: ProjectSetting[]; detected: Detected; labels: LabelListInForce };
 
 // --- settings_set -------------------------------------------------------------------------
 
@@ -115,13 +118,20 @@ export const settingsSetSchema: InputSchema = {
       type: "object",
       description:
         "Only the Human's answer: the model and effort each subagent role runs on, by role (worker, reviewer or a role the project created), with the names the host uses. " +
-        "Replaces the stored pairs; a role left out runs on the model and effort its role header names. onboard_questions offers the host's choices.",
+        "Replaces the stored pairs; a role left out runs on the model and effort its role header names. settings_questions offers the host's choices.",
       additionalProperties: {
         type: "object",
         properties: { model: { type: "string", pattern: NOT_BLANK }, effort: { type: "string", pattern: NOT_BLANK } },
         required: ["model"],
         additionalProperties: false,
       },
+    },
+    labels: {
+      type: "object",
+      description:
+        "Only on the Human's word: the project's issue labels, replacing the list. groups maps each group's name to {at_most?: a positive integer, left out for any number; labels: {\"<group>/<value>\": description}}; " +
+        "names are lower case with no spaces, and every label has a description. mapping, optional, maps a label the project already has to a label in the list. Unset, tmb's default list is in force.",
+      additionalProperties: { type: "object" },
     },
     repos: {
       type: "object",
@@ -153,8 +163,8 @@ export const settingsSetSchema: InputSchema = {
   additionalProperties: false,
 };
 
-type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "issue_sync" | "role_models";
-const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models"];
+type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "issue_sync" | "role_models" | "labels";
+const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels"];
 
 export type SettingsSetResult = SettingsView & { changed: SetName[] };
 
@@ -223,7 +233,7 @@ export class SettingsService {
   get(input: unknown): SettingsView {
     validateInput("settings_get", settingsGetSchema, input);
     const settings = readSettings(this.store);
-    return { settings, empty: emptySettings(settings), detected: detectedSettings(this.context.projectDir) };
+    return { settings, empty: emptySettings(settings), detected: detectedSettings(this.context.projectDir), labels: labelListInForce(settings) };
   }
 
   set(input: unknown): SettingsSetResult {

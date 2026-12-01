@@ -22,7 +22,7 @@ describe("the questions", () => {
   test("without a terminal, take the defaults but never choose the review mode, and print each value stored", async () => {
     writeFileSync(path.join(project, "go.mod"), "module x\n");
     await initAndOnboardOutsideGit();
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: null, review_mode: null, checks: ["go test ./..."], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null });
+    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: null, review_mode: null, checks: ["go test ./..."], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
     expect(output).toContain(
       "There is no terminal to ask on, so each question takes its default, except the review mode, which is yours to choose, and issue sync and each role's model, which stay as they are; --role, --base, --review-mode, --issue-sync, --check, --shared-folder and --role-model set them.",
     );
@@ -46,7 +46,7 @@ describe("the questions", () => {
     expect(output).toContain("tmb found: the command `cargo test`.");
     expect(output).toContain("  1. cargo test (recommended): A command the project's own files name. Recommended because the project already runs it.");
     expect(output).toContain("  2. All issues: Open and closed issues; a big repo with thousands of closed issues takes longer and makes a bigger record.");
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: "trunk", review_mode: "agile", checks: ["cargo clippy", "cargo test"], shared_folders: ["target"], graph_resolution: null, repos: null, issue_sync: "all", role_models: null });
+    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: "trunk", review_mode: "agile", checks: ["cargo clippy", "cargo test"], shared_folders: ["target"], graph_resolution: null, repos: null, issue_sync: "all", role_models: null, labels: null });
   });
 
   // The role is no question: --role sets it, and it keeps its default or what is stored.
@@ -152,5 +152,15 @@ describe("the program the project is tied to (trustmybot/tmb#89)", () => {
     await init({ program: { name: "tmb", version: "1.0.0" }, tmbCommand: ["/bin/tmb"] });
     expect(output).toContain("Moved this project from tmb-dev 1.0.0-dev.4 to tmb 1.0.0.");
     expect(output).toContain("This project runs tmb: its hooks and tool server call /bin/tmb.");
+  });
+
+  test("onboard names the program the wiring calls, not the record's, in the line for another tool's push hook", async () => {
+    const wired: HostAdapter = { ...A, wiredCommand: () => ["/opt/bin/tmb-rc"] };
+    await init({ adapters: [wired], program: { name: "tmb-dev", version: "1.0.0-dev.3" }, tmbCommand: ["/bin/tmb-dev"] });
+    writeFileSync(path.join(project, ".git", "hooks", "pre-push"), "#!/usr/bin/env python3\nprint('mine')\n", { mode: 0o755 });
+    output = [];
+    await runOnboard(optionsOf({ adapters: [wired], flags: { yes: true } }));
+    const line = output.find((said) => said.startsWith("The push gate stays off in"));
+    expect(line).toContain("`'tmb-rc' 'pre-push'");
   });
 });

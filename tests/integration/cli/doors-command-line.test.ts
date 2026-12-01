@@ -1,7 +1,11 @@
 // The command line reads the record an agent writes through the tool server, and keeps no
 // command that writes an issue: one record, two doors. Run as separate processes.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { callJson, connect, newGitProject, openScratch, removeScratch, run, tmb, tmbJson } from "./doors-harness.ts";
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { callJson, connect, human, newGitProject, openScratch, removeScratch, run, tmb, tmbJson } from "./doors-harness.ts";
+import { CHECKSUM_LINE_PREFIX } from "../../../src/adapters/claude-code/host.ts";
+import { withTmbChecksum } from "../../../src/adapters/claude-code/role-files.ts";
 import { runningName } from "../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -20,7 +24,7 @@ describe("command line", () => {
     let id: string;
     try {
       id = (await callJson(client, "issue_create", { title: "Command line issue", body: "Written by the planner", milestone: "Level 1" })).id;
-      await callJson(client, "discussion_append", { issue_id: id, kind: "decision", body: "Pick the plain way" });
+      await callJson(client, "issue_note", { issue_id: id, kind: "decision", body: "Pick the plain way" });
     } finally {
       await client.close();
     }
@@ -61,6 +65,33 @@ describe("command line", () => {
   });
 });
 
+describe("tmb role grant and revoke", () => {
+  test("rewrite the agent files at once, leave them as they are when nothing changed, and name a former action's new name", () => {
+    const project = newGitProject();
+    tmb(["init"], project);
+    tmb(["onboard", "--yes"], project);
+    const workerFile = path.join(project, ".claude", "agents", "worker.md");
+    const denied = () => readFileSync(workerFile, "utf8").split("\n").find((line) => line.startsWith("disallowedTools:")) ?? "";
+    expect(denied()).toContain("mcp__tmb__task_drop");
+
+    expect(human(["role", "grant", "worker", "task.drop"], project)).toContain("Granted task.drop to worker.");
+    expect(denied()).not.toContain("mcp__tmb__task_drop");
+
+    // tmb keeps an agent file the Human edited, so the file is made stale instead: text tmb no longer
+    // writes, under a checksum that matches it, which any rewrite would replace.
+    const unchecked = readFileSync(workerFile, "utf8").split("\n").filter((line) => !line.startsWith(CHECKSUM_LINE_PREFIX)).join("\n");
+    const stale = withTmbChecksum(`${unchecked}\nText tmb no longer writes.\n`);
+    writeFileSync(workerFile, stale);
+    expect(human(["role", "grant", "worker", "task.drop"], project)).toContain("worker already holds task.drop; nothing was recorded.");
+    expect(readFileSync(workerFile, "utf8")).toBe(stale);
+
+    expect(human(["role", "revoke", "worker", "task.drop"], project)).toContain("Revoked task.drop from worker.");
+    expect(denied()).toContain("mcp__tmb__task_drop");
+
+    expect(() => human(["role", "grant", "worker", "graph.write"], project)).toThrow("graph.write is now code_graph.write");
+  }, 90_000);
+});
+
 describe("one record, two doors", () => {
   test("a record written through one door reads back through the other", async () => {
     const project = newGitProject();
@@ -73,7 +104,7 @@ describe("one record, two doors", () => {
       created = await callJson(client, "issue_create", { title: "Written by an agent" });
       const detail = await callJson(client, "issue_get", { id: created.id });
       expect(detail.issue).toMatchObject({ title: "Written by an agent", createdBy: { kind: "agent", role: "planner" } });
-      agentNote = await callJson(client, "discussion_append", { issue_id: created.id, kind: "note", body: "Written by an agent", role: "planner" });
+      agentNote = await callJson(client, "issue_note", { issue_id: created.id, kind: "note", body: "Written by an agent", role: "planner" });
     } finally {
       await client.close();
     }

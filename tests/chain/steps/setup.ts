@@ -172,10 +172,10 @@ export const index: Step = {
       checks.ok(`${repo}: languages tmb does not read are counted: ${want.notRead || "none"} (trustmybot/tmb#234)`, notRead === want.notRead, line);
     }
     const [handle, plan, addItem, bundle] = await callTools(world, [
-      { name: "graph_symbol", args: { name: "handle", path: "src/server.ts", repo: "api" } },
-      { name: "graph_symbol", args: { name: "planRelease", repo: "api" } },
-      { name: "graph_symbol", args: { name: "add_item", path: "todo_cli.py", repo: "tools" } },
-      { name: "graph_map", args: { path: "lib", repo: "api" } },
+      { name: "code_graph_symbol", args: { name: "handle", path: "src/server.ts", repo: "api" } },
+      { name: "code_graph_symbol", args: { name: "planRelease", repo: "api" } },
+      { name: "code_graph_symbol", args: { name: "add_item", path: "todo_cli.py", repo: "tools" } },
+      { name: "code_graph_map", args: { path: "lib", repo: "api" } },
     ]);
     type Card = { symbol: { path: string }; callees: { name: string; resolution: string; target: { path: string } | null }[] };
     const callee = (answer: typeof handle, name: string) => ((answer?.json as { cards?: Card[] } | null)?.cards?.[0]?.callees ?? []).find((each) => each.name === name);

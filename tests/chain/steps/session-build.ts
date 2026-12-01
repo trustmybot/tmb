@@ -25,7 +25,7 @@ export const hi: Step = {
     checks.ok("bro answers as bro, the planner tmb's session start makes it", /\bbro\b/i.test(turn.answer) && !UNCONFIGURED.test(turn.answer), turn.answer);
     checks.ok("a hello starts no task and no feature branch", since(tasks(world), at).length === 0 && since(features(world), at).length === 0, show([...since(tasks(world), at), ...since(features(world), at)]));
     // The areas bro can scope by: tests is built in, in every repo, with no setup (trustmybot/tmb#146).
-    const answers = await callTools(world, (["api", "tools", "notes"] as const).map((repo) => ({ name: "graph_areas", args: { repo, unplaced: 0 } })));
+    const answers = await callTools(world, (["api", "tools", "notes"] as const).map((repo) => ({ name: "code_graph_areas", args: { repo, unplaced: 0 } })));
     const testsOf = (index: number) => ((answers[index]?.json as { areas?: { name: string; builtin: boolean; status: string; files: number }[] } | null)?.areas ?? []).find((area) => area.name === "tests" && area.builtin);
     checks.ok("each repo has the built-in tests area, unbroken (trustmybot/tmb#146)", [0, 1, 2].every((index) => testsOf(index)?.status === "ok"), answers.map((answer) => answer.text.slice(0, 400)).join("\n"));
     checks.ok("the tests area holds api's and tools' test files (trustmybot/tmb#146)", (testsOf(0)?.files ?? 0) >= 1 && (testsOf(1)?.files ?? 0) >= 1, answers.map((answer) => answer.text.slice(0, 400)).join("\n"));
@@ -88,7 +88,7 @@ export const resume: Step = {
     for (const task of added) workerRanFor(world, checks, task);
     if (prOpen) checks.ok(`${branch.name}'s pull request is open, so its new commits are not pushed before a review (trustmybot/tmb#181)`, remoteTipOf(world, "api", branch.name) === originBefore, `origin ${remoteTipOf(world, "api", branch.name)}, before ${originBefore}, local ${tipOf(world, "api", branch.name)}`);
     // The graph reads the feature branch, so its new functions are found there (trustmybot/tmb#182).
-    const [found] = await callTools(world, [{ name: "graph_find", args: { repo: "api", query: "overdue", feature: branch.name } }]);
+    const [found] = await callTools(world, [{ name: "code_graph_find", args: { repo: "api", query: "overdue", feature: branch.name } }]);
     checks.ok(`the code graph reads ${branch.name}: it finds the overdue lookup there (trustmybot/tmb#182)`, found?.ok === true && /overdue/i.test(found.text), found?.text.slice(0, 800) ?? "no answer");
     const tip = tipOf(world, "api", branch.name)!;
     const test = passesAt(world, "api", tip, ["bun", "test"]);

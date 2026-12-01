@@ -119,7 +119,7 @@ Planned:
 
 **A checkpoint never runs twice or at two versions.** Several things could answer for one project: two channels' programs, or an old build beside a new one. Three rules keep it to one:
 
-1. **One program per project.** The project is tied to the program whose init last wired it. Its host events, its tool server and git's push hook all call that program. Planned (trustmybot/tmb#305): a command typed with another channel's program still runs, with one warning line that names the project's program. tmb reads the tie from the wiring, never from the record.
+1. **One program per project.** The project is tied to the program whose init last wired it. Its host events, its tool server and git's push hook all call that program. A command typed with another channel's program still runs, with one warning line that names the project's program. These commands never say that line: `init`, `remove`, `mcp`, `hook`, `help`, `version`, `update` and `purge`; `pre-push` does. tmb reads the tie from the wiring, never from the record. To find the wiring it reads the hosts the settings name from `config.toml` alone, so the lookup never opens the record and never upgrades one at an older schema; when the settings name no host, it asks every host adapter in turn and takes the first wired one. The record keeps the version that last wired the project as history, which a refresh starts from.
 2. **One build per session.** While a session runs, every tmb call in its project runs the build the session started with. The host files are refreshed only at a session start with no task open ([1_INSTALL.md](../flows/1_INSTALL.md#upgrade)).
 3. **One engine.** Every way in asks the same engine.
 

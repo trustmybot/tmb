@@ -34,7 +34,7 @@ describe("session start", () => {
     expect(text.length).toBeLessThanOrEqual(budget);
     expect(text).not.toContain("# You are bro");
     expect(text).toContain("Resume me");
-    expect(text).toContain("issue_list, task_list, settings_get and graph_map show the rest");
+    expect(text).toContain("issue_list, task_list, settings_get and code_graph_map show the rest");
   });
 
   test("gives the role and one line naming the problem when the record cannot be read", () => {
@@ -152,7 +152,7 @@ describe("the session start's area line", () => {
   test("names the count of files in no area and the tools to place them", () => {
     const line = areaLineOf(context());
     expect(line).toContain("4 files are in no area");
-    expect(line).toContain("graph_area_upsert");
+    expect(line).toContain("code_graph_area_set");
     expect(line).not.toContain("broken");
   });
 

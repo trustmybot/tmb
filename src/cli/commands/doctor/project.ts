@@ -29,7 +29,7 @@ export function runEach<Context>(checks: readonly Check<Context>[], scope: Findi
 /** The checks that read the project's record, in the order they print. */
 const RECORD_CHECKS: readonly Check<RecordContext>[] = [
   { name: "host files", run: ({ env, projectDir, store, settings }) => hostFilesChecks(env, projectDir, { store, settings }) },
-  { name: "program tie", run: ({ env, projectDir, store }) => programTieCheck(env, projectDir, store) },
+  { name: "program tie", run: ({ env, projectDir, store, settings }) => programTieCheck(env, projectDir, store, settings) },
   { name: "settings", run: ({ env, projectDir, settings }) => settingsCheck(env, projectDir, settings) },
   { name: "unfinished work", run: ({ store }) => unfinishedCheck(store) },
   { name: "closed tasks", run: ({ env, projectDir, store }) => checkoutChecks(env, projectDir, store) },
@@ -40,7 +40,7 @@ const RECORD_CHECKS: readonly Check<RecordContext>[] = [
   { name: "plugin history", run: ({ env, projectDir, store, settings }) => pluginHistoryCheck(env, projectDir, store, settings) },
   { name: "run costs", run: ({ store }) => costCheck(store) },
   { name: "task repos", run: ({ env, store, settings }) => repoOfTasksCheck(env, store, settings) },
-  { name: "unwired sessions", run: ({ env, projectDir, store, settings }) => unwiredWorktreesCheck(env, projectDir, store, settings, wiredCommand(env, store)) },
+  { name: "unwired sessions", run: ({ env, projectDir, store, settings }) => unwiredWorktreesCheck(env, projectDir, store, settings, wiredCommand(env, projectDir, settings)) },
 ];
 
 /** The project's checks that need no record, after the record's. */

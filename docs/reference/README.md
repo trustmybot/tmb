@@ -166,7 +166,7 @@ When a planner's session starts and the base branch, the review mode or the chec
 - **It applies the base branch and the checks it recommends** and shows them. It reminds you that `tmb onboard` can be run again and that it can change a value when you ask. In an unattended run it names each value it applied.
 - **It never applies the review mode.** It asks you with the host's question tool (AskUserQuestion in Claude Code), showing each mode with what it costs and marking agile as recommended, and stores your answer.
 
-`onboard_questions` gives the planner the questions as one document, and `onboard_answer` stores your answers, all or none. `settings_get` reads the settings and what tmb found; `settings_set` is the planner's alone.
+`settings_questions` gives the planner the questions as one document, and `settings_answer` stores your answers, all or none. `settings_get` reads the settings and what tmb found; `settings_set` is the planner's alone.
 
 ### The review mode is yours
 
@@ -417,6 +417,38 @@ It keeps the record in `.tmb/`, because that is your data. It does not remove th
 **`tmb purge <project-name>` also deletes the record, for good.** It does what `tmb remove` does for every host, then deletes `.tmb/`. Its question says the record cannot be recovered: the trajectory of every issue, task and review goes with it. If the removal fails, the record is kept.
 
 **Removing tmb from the machine** is Planned (trustmybot/tmb#498). Until then, delete the program from `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`) and its state folder ([Channels and updates](#channels-and-updates)).
+
+## Tools
+
+The agents work through tmb's tool server, registered as `tmb`. Each call is gated by the caller's role and its [actions](#roles-and-their-actions).
+
+**A subagent role is offered only the tools its actions allow.** Its agent file denies every tmb tool it can never call, read from the same permission table as the gate. Example: the worker keeps `task_brief`, `task_close` and the `code_graph_` lookups, and does not see `feature_pr` or `review_feature`. The planner is the session itself, so it sees every tool, and the gate still decides each call. Edge cases:
+- A tool whose action depends on its input, such as `settings_set`, stays listed when the role holds any action it can need.
+- A grant or revoke rewrites the agent files at once, through `team_role_change` or `tmb role grant` and `tmb role revoke`. A grant or revoke that changes nothing leaves them as they are.
+
+**Each tool carries two MCP annotations.** `readOnlyHint` is true for a tool that only reads. A read that records bookkeeping still counts, such as a code graph lookup recording a miss. `openWorldHint` is true for a tool that may reach GitHub, git's remote or a model, such as `feature_pr`, `task_close` (it pushes) or `issue_get` (it waits on a poll of the remote's issues).
+
+**A tool's name starts with the thing it acts on, in full words.** `issue_note` adds a note to an issue, and `code_graph_scope` reads the code graph. Edge cases:
+- A tool that only reads still takes its object's prefix: `trajectory_runs` lists runs and changes nothing.
+- Whether a tool reaches GitHub is not in its name, because a setting such as remote issue tracking can change it. Each tool's MCP annotations say it instead: `openWorldHint` for a tool that may reach GitHub, `readOnlyHint` for one that only reads.
+
+| Prefix | Tools |
+|---|---|
+| `issue_` | `issue_create`, `issue_get`, `issue_list`, `issue_update`, `issue_note`, `issue_search`, `issue_history` |
+| `feature_` | `feature_start`, `feature_list`, `feature_brief`, `feature_update`, `feature_drop`, `feature_waive`, `feature_pr` |
+| `task_` | `task_start`, `task_brief`, `task_list`, `task_close`, `task_drop`, `task_waive`, `task_pr`, `task_history` |
+| `review_` | `review_feature`, `review_task` |
+| `trajectory_` | `trajectory_runs` |
+| `check_` | `check_dry_run` |
+| `settings_` | `settings_get`, `settings_set`, `settings_questions`, `settings_answer` |
+| `team_` | `team_roles`, `team_role_create`, `team_role_change`, `team_role_delete` |
+| `code_graph_` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`, `code_graph_miss`, `code_graph_areas`, `code_graph_area_remove`, `code_graph_area_set`, `code_graph_concepts`, `code_graph_concept_set` |
+| `skill_` | `skill_eval`, `skill_eval_report` |
+| `feedback_` | `feedback_draft`, `feedback_send` |
+
+**Former names**, for reading older transcripts: `discussion_append` is `issue_note`; `search` and `history` are `issue_search` and `issue_history`; `review_record` and `task_review` are `review_feature` and `review_task`; `run_list` is `trajectory_runs`; `onboard_questions` and `onboard_answer` are `settings_questions` and `settings_answer`; `role_list` is `team_roles`, and `role_create`, `role_change` and `role_delete` take the `team_` prefix; each `graph_` tool takes the `code_graph_` prefix, with `graph_area_upsert` and `graph_concept_upsert` now `code_graph_area_set` and `code_graph_concept_set`. The actions `graph.read` and `graph.write` are `code_graph.read` and `code_graph.write`, and `role.create` and `role.delete` are `team.role_create` and `team.role_delete`. A grant or revoke recorded under a former action name still applies.
+
+Open, for the Human (trustmybot/tmb#566): whether `feature_pr` and `task_pr` keep "pr".
 
 ## Roles and their actions
 

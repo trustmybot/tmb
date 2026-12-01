@@ -40,20 +40,20 @@ describe("the review of a feature branch", () => {
 
       // Only a reviewer the host started records a verdict.
       const verdict = { feature: "feat/greet", commit: firstTip, verdict: "fail", blocking: ["src/greet.ts:1 greet(undefined) says 'hi undefined'"] };
-      expect(await callRefused(client, "review_record", { ...verdict, role: "reviewer" })).toContain("no reviewer run is open");
-      expect(await callRefused(client, "review_record", { ...verdict, role: "planner" })).toContain("the planner may not record a review verdict");
+      expect(await callRefused(client, "review_feature", { ...verdict, role: "reviewer" })).toContain("no reviewer run is open");
+      expect(await callRefused(client, "review_feature", { ...verdict, role: "planner" })).toContain("the planner may not record a review verdict");
       const shownBrief = tmb(["feature", "brief", "feat/greet"], project);
       expect(shownBrief).toContain("Covered at the tip: not yet");
 
       // 2. The reviewer fails the tip.
       expect(startSubagent(project, "reviewer", `${brief.reviewLine}\nReview the branch.`)).toBeNull();
-      expect(await callRefused(client, "review_record", { feature: "feat/greet", commit: firstTip, verdict: "fail", role: "reviewer" })).toContain(
+      expect(await callRefused(client, "review_feature", { feature: "feat/greet", commit: firstTip, verdict: "fail", role: "reviewer" })).toContain(
         "at least one blocking finding",
       );
       expect(
-        await callRefused(client, "review_record", { feature: "feat/greet", commit: firstTip, verdict: "pass", blocking: ["x"], role: "reviewer" }),
+        await callRefused(client, "review_feature", { feature: "feat/greet", commit: firstTip, verdict: "pass", blocking: ["x"], role: "reviewer" }),
       ).toContain("names no blocking finding");
-      const failed = await callJson(client, "review_record", { ...verdict, notes: ["consider a default name"], role: "reviewer" });
+      const failed = await callJson(client, "review_feature", { ...verdict, notes: ["consider a default name"], role: "reviewer" });
       expect(failed).toMatchObject({ covered: false, review: { verdict: "fail", commit: firstTip } });
       expect(failed.review.findings).toEqual([
         { text: verdict.blocking[0], blocking: true },
@@ -73,10 +73,10 @@ describe("the review of a feature branch", () => {
 
       // 4. A new reviewer passes the new tip; a verdict on the old one is refused.
       expect(startSubagent(project, "reviewer", brief.reviewLine)).toBeNull();
-      expect(await callRefused(client, "review_record", { feature: "feat/greet", commit: firstTip, verdict: "pass", role: "reviewer" })).toContain(
+      expect(await callRefused(client, "review_feature", { feature: "feat/greet", commit: firstTip, verdict: "pass", role: "reviewer" })).toContain(
         `is at ${reworkTip}`,
       );
-      const passed = await callJson(client, "review_record", { feature: "feat/greet", commit: reworkTip.slice(0, 10), verdict: "pass", role: "reviewer" });
+      const passed = await callJson(client, "review_feature", { feature: "feat/greet", commit: reworkTip.slice(0, 10), verdict: "pass", role: "reviewer" });
       expect(passed).toMatchObject({ covered: true, review: { verdict: "pass", commit: reworkTip } });
       stopSubagent(project, "reviewer");
       expect(await callJson(client, "feature_brief", { feature: "feat/greet" })).toMatchObject({ covered: true, coveredBy: "review" });

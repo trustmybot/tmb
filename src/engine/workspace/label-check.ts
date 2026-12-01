@@ -1,0 +1,53 @@
+// The rules an issue's labels follow (ISSUES.md, "How fields and labels are applied";
+// trustmybot/tmb#417): every label in the list, no group over its limit, and a type, a priority and
+// an area, else the issue needs triage. Pure: the caller brings the list and the issue's facts.
+import type { LabelList } from "./setting-types.ts";
+
+/** The group whose labels say which part of the project an issue is about; one is required. */
+export const AREA_GROUP = "area";
+
+/** What the check reads of one issue; `fromRemote` names the labels that came from the remote. */
+export type IssueLabelFacts = { labels: readonly string[]; hasType: boolean; hasPriority: boolean; fromRemote: readonly string[] };
+
+/** Why the labels are refused, one line each, and whether the issue needs triage. */
+export type LabelCheck = { refusals: string[]; needsTriage: boolean };
+
+function groupValues(list: LabelList, group: string): string {
+  const labels = Object.keys(list.groups[group]!.labels);
+  return labels.length === 0 ? "no labels yet" : labels.join(", ");
+}
+
+/**
+ * Checks an issue's labels against the project's list. A mapped label counts as its target. A
+ * label from the remote that is outside the list is not refused, and the rules ignore it.
+ */
+export function checkIssueLabels(list: LabelList, issue: IssueLabelFacts): LabelCheck {
+  const known = new Map(Object.entries(list.groups).flatMap(([group, { labels }]) => Object.keys(labels).map((label) => [label, group] as const)));
+  const remote = new Set(issue.fromRemote);
+  const refusals: string[] = [];
+  const byGroup = new Map<string, Set<string>>();
+  for (const label of issue.labels) {
+    const counted = list.mapping?.[label] ?? label;
+    const group = known.get(counted);
+    if (group !== undefined) {
+      byGroup.set(group, (byGroup.get(group) ?? new Set()).add(counted));
+      continue;
+    }
+    if (remote.has(label)) continue;
+    const named = counted.split("/")[0]!;
+    if (counted.includes("/") && Object.hasOwn(list.groups, named)) {
+      refusals.push(`the label ${label} is not in the project's list; the group ${named} allows ${groupValues(list, named)}`);
+    } else {
+      const groups = Object.keys(list.groups).map((name) => `${name} (${groupValues(list, name)})`);
+      refusals.push(`the label ${label} names no group in the project's list; the groups are ${groups.length === 0 ? "none" : groups.join("; ")}`);
+    }
+  }
+  for (const [group, labels] of byGroup) {
+    const limit = list.groups[group]!.at_most;
+    if (limit !== undefined && labels.size > limit) {
+      refusals.push(`${labels.size} labels of the group ${group} (${[...labels].join(", ")}), which allows at most ${limit}`);
+    }
+  }
+  const needsTriage = !issue.hasType || !issue.hasPriority || (byGroup.get(AREA_GROUP)?.size ?? 0) === 0;
+  return { refusals, needsTriage };
+}

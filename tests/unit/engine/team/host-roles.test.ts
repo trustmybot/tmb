@@ -132,7 +132,7 @@ describe("host roles", () => {
     const session = new ToolSession(project, "host-a", false, undefined, undefined, (_dir, roles) => told.push(roles.map((role) => role.name)));
     const text = (result: Awaited<ReturnType<ToolSession["call"]>>) => (result.content[0] as { text: string }).text;
     try {
-      const created = await session.call("role_create", { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", actions: ["issue.create"] });
+      const created = await session.call("team_role_create", { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", actions: ["issue.create"] });
       expect(created.isError).toBeFalsy();
       expect(told).toEqual([["worker", "reviewer", "designer"]]);
       const made = await session.call("issue_create", { title: "From the designer", role: "designer" });
@@ -143,7 +143,7 @@ describe("host roles", () => {
       const human = await session.call("issue_list", { role: "human" });
       expect(human.isError).toBe(true);
       expect(text(human)).toContain("role must be");
-      await session.call("role_delete", { name: "designer" });
+      await session.call("team_role_delete", { name: "designer" });
       expect(told.at(-1)).toEqual(["worker", "reviewer"]);
     } finally {
       session.close();

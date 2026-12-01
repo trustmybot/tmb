@@ -15,8 +15,8 @@ export const ACTIONS = {
   "project.remove": "remove tmb's wiring from this project, keeping its record",
   "project.purge": "remove tmb's wiring from this project and delete its record for good, so its trajectory cannot be recovered",
   "permissions.manage": "grant or revoke a role's actions",
-  "role.create": "create a role, with its prompt and its actions",
-  "role.delete": "delete a role the project created",
+  "team.role_create": "create a role, with its prompt and its actions",
+  "team.role_delete": "delete a role the project created",
   "settings.review-mode": "set the review mode",
   "settings.set": "set the project's other settings",
   "issue.create": "record an issue",
@@ -34,17 +34,17 @@ export const ACTIONS = {
   "task.waive": "waive a task's review",
   "review.record": "record a review verdict",
   "checks.dry-run": "run the checks on a branch tip in a throwaway worktree, without closing a task",
-  "graph.write": "record concepts and areas in the code graph",
+  "code_graph.write": "record concepts and areas in the code graph",
   "feedback.send": "draft and send feedback to tmb",
   "skill.eval": "evaluate a skill and read its evaluation",
   "record.read": "read the record",
-  "graph.read": "read the code graph",
+  "code_graph.read": "read the code graph",
 } as const;
 
 export type Action = keyof typeof ACTIONS;
 
 /** What every role may do, a role with no row included. */
-export const EVERY_ROLE: readonly Action[] = ["record.read", "graph.read"];
+export const EVERY_ROLE: readonly Action[] = ["record.read", "code_graph.read"];
 
 /**
  * The command-line steps with no tool: the Human's alone, and no role may be granted one.
@@ -71,8 +71,8 @@ const SHARED_WITH_PLANNER: readonly Action[] = [
   "task.waive",
   "settings.set",
   "settings.review-mode",
-  "role.create",
-  "role.delete",
+  "team.role_create",
+  "team.role_delete",
   "permissions.manage",
   "feedback.send",
 ];
@@ -82,7 +82,7 @@ const SHARED_WITH_PLANNER: readonly Action[] = [
  * knowledge. The Human holds none of these, and none is granted to the Human: an edit there would
  * change work under an agent that does not know of it, so the Human asks the planner instead.
  */
-const PLANNER_AND_AGENTS: readonly Action[] = ["task.start", "task.close", "task.drop", "task.pr", "graph.write"];
+const PLANNER_AND_AGENTS: readonly Action[] = ["task.start", "task.close", "task.drop", "task.pr", "code_graph.write"];
 
 /** The actions tmb gives each role it ships, on top of what every role may do: one entry for each of the record's SHIPPED_ROLES, which isShippedRole reads. */
 export const DEFAULT_ROLES: Readonly<Record<RoleName, readonly Action[]>> = {
@@ -114,10 +114,28 @@ export function defaultActions(role: RoleName): ReadonlySet<Action> {
 /** A project's grant or revoke of one action for one role, oldest first in a list. */
 export type RoleActionChange = { role: RoleName; action: string; change: "grant" | "revoke" };
 
+/**
+ * The actions renamed since a project could record them, old name to new. The record keeps a
+ * grant or revoke under the name it was made with, so a row stored before the rename is read
+ * under its new name here.
+ */
+const RENAMED_ACTIONS: Readonly<Record<string, Action>> = {
+  "graph.read": "code_graph.read",
+  "graph.write": "code_graph.write",
+  "role.create": "team.role_create",
+  "role.delete": "team.role_delete",
+};
+
+/** The action a stored name stands for today: its new name when it was renamed, else the name itself. */
+function currentActionName(stored: string): string {
+  return Object.hasOwn(RENAMED_ACTIONS, stored) ? RENAMED_ACTIONS[stored]! : stored;
+}
+
 /** The actions `role` may take in a project: its defaults, plus its grants, minus its revokes; the newest change to an action wins. */
 export function effectiveActions(role: RoleName, changes: readonly RoleActionChange[]): ReadonlySet<Action> {
   const actions = new Set(defaultActions(role));
-  for (const { role: changed, action, change } of changes) {
+  for (const { role: changed, action: stored, change } of changes) {
+    const action = currentActionName(stored);
     if (changed !== role || !isAction(action)) continue;
     if (change === "grant") actions.add(action);
     else actions.delete(action);
@@ -139,6 +157,8 @@ export function mayTake(actor: Actor, action: string, changes: readonly RoleActi
  */
 export function roleChangeRefusal(role: string, action: string, change: RoleActionChange["change"]): string | null {
   if (!isRoleName(role)) return `a role is named in lowercase letters, digits and -, got ${JSON.stringify(role)}`;
+  // A former name is refused, not taken: the caller learns the name the action has now.
+  if (Object.hasOwn(RENAMED_ACTIONS, action)) return `${action} is now ${RENAMED_ACTIONS[action]}; give the action as ${RENAMED_ACTIONS[action]}`;
   if (!isAction(action)) return `${JSON.stringify(action)} is no action; the actions are ${Object.keys(ACTIONS).join(", ")}`;
   if (role === HUMAN_ROLE) return "the Human's own actions are not granted or revoked";
   if ((FIXED_HUMAN_ACTIONS as readonly string[]).includes(action)) return `${action} is the Human's alone (to ${ACTIONS[action]}), so no role is granted it`;

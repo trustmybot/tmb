@@ -35,7 +35,7 @@ describe("an issue update: each change is recorded with who made it", () => {
       expect(await callRefused(client, "issue_update", { id })).toContain("issue_update needs at least one of state, title, body, milestone");
       expect((await callJson(client, "issue_update", { id, title: "Rewritten title" })).changed).toEqual([]);
 
-      const events = await callJson<any[]>(client, "history", { id });
+      const events = await callJson<any[]>(client, "issue_history", { id });
       expect(events.map((event) => [event.type, event.data, event.actor])).toEqual([
         ["created", { title: "Original title", body: "Original body.", milestone: "4. Agile mode" }, PLANNER],
         ["updated", { milestone: "5. Code graph" }, PLANNER],
