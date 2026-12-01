@@ -1,7 +1,7 @@
 // The issues whose closed tasks changed a file, joined from the record and git when the symbol
 // lookup answers (trustmybot/tmb#470). Nothing is stored in the graph: a task names its commit and
 // its issue, and git names the files that commit changed.
-import { SYSTEM_GIT, type Git } from "../../platform/git.ts";
+import { SYSTEM_GIT, type Git } from "../../platform/index.ts";
 import type { Store } from "../../record/index.ts";
 import type { Repo } from "../../workspace/index.ts";
 
