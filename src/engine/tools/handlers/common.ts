@@ -1,6 +1,7 @@
 // What the feature and task operations share: where they run, who may call them, and the
 // states and branch names they use.
 import type { FeedbackEnv } from "../../feedback/index.ts";
+import { hasNoCommit } from "../../graph/index.ts";
 import type { QuestionUi } from "../../session/index.ts";
 import type { ModelAdvice } from "../../team/index.ts";
 import { type Actor, CLOSED, MERGED, OPEN, type Role } from "../../record/index.ts";
@@ -13,6 +14,7 @@ import { HandlerError } from "../errors.ts";
 /** `questionUi` is the host's own way to ask the Human, given by the door from the host's adapter; without it a questionnaire goes out as tmb words it. */
 /** `modelAdvice` is the host's advice on the models its subagents run on, given by the door from the host's adapter; without it no role's model is asked. */
 /** `skillEvaluator` runs a skill's evaluation, given by the door from the host's adapter; without it the skill_eval tools refuse. */
+/** `hostOwnFiles` names the files tmb's wiring wrote for the host, from the project folder, given by the door from the host's adapter; without it only tmb's folder and its .gitignore lines are tmb's own at a verdict. */
 export type OperationContext = {
   projectDir: string;
   checkTimeoutMs?: number;
@@ -22,6 +24,7 @@ export type OperationContext = {
   questionUi?: QuestionUi;
   modelAdvice?: ModelAdvice;
   skillEvaluator?: SkillEvaluator;
+  hostOwnFiles?: (projectDir: string) => string[];
 };
 
 /** What a skill evaluation starts with: the project, the skill's folder in it, and the host's options, passed as given. */
@@ -102,3 +105,16 @@ export function endReadyLine(kind: "feature" | "task", name: string): string {
 export const TRUEST = "truest";
 /** Task branches live under this prefix, so no feature branch may take it. */
 export const TASK_BRANCH_PREFIX = "tmb/";
+
+/**
+ * Refuses work in a repo with no commit yet: there is nothing to cut a branch from, and tmb
+ * commits nothing in the Human's repo itself (trustmybot/tmb#464).
+ */
+export function requireFirstCommit(repo: { name: string | null; dir: string }): void {
+  if (!hasNoCommit(repo.dir)) return;
+  const which = repo.name === null ? `the repo at ${repo.dir}` : `the repo ${repo.name}`;
+  throw new HandlerError(
+    "refused",
+    `${which} has no commit yet, so there is no first commit to cut branches from. The Human makes one, for example \`git commit --allow-empty -m "first commit"\`, or a commit of the files there; tmb commits nothing itself. Then start the work again.`,
+  );
+}

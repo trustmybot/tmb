@@ -21,6 +21,8 @@ export type SettingChange = {
   createdBy: Actor;
   createdAt: string;
 };
+/** The freeze in force: who froze the project, when and why. */
+export type ActiveFreeze = { id: string; reason: string; createdBy: Actor; createdAt: string };
 export type NewFeedbackReport = { route: string; url?: string | null; issueId?: string | null; detail?: EntryDetail };
 export type FeedbackReport = { id: string; route: string; url: string | null; issueId: string | null; createdBy: Actor; createdAt: string };
 export type NewImport = { source: string; repo?: string | null; detail: unknown };
@@ -160,6 +162,14 @@ export class AuditRepository {
   /** Lifts a freeze: who lifted it and when. */
   liftFreeze(actor: Actor, id: string, at: string): void {
     this.log.update(actor, "freeze", id, { lifted_by: actor, lifted_at: at });
+  }
+
+  /** The freeze in force, the one not lifted, or null when the project is not frozen. */
+  activeFreeze(): ActiveFreeze | null {
+    const row = this.log.db.query("SELECT id, reason, created_by, created_at FROM freezes WHERE lifted_at IS NULL ORDER BY id DESC LIMIT 1").get() as
+      | { id: string; reason: string; created_by: string; created_at: string }
+      | null;
+    return row === null ? null : { id: row.id, reason: row.reason, createdBy: actorOf(row.created_by), createdAt: row.created_at };
   }
 
   recordFeedbackReport(actor: Actor, report: NewFeedbackReport): string {

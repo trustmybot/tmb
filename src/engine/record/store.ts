@@ -5,6 +5,7 @@ import type { Database } from "bun:sqlite";
 import path from "node:path";
 import type { Actor, Role, RoleName } from "./actor.ts";
 import {
+  type ActiveFreeze,
   AuditRepository,
   type FeedbackReport,
   type GuardAnswer,
@@ -287,6 +288,7 @@ export class Store {
   listRoles(): ProjectRole[] { return this.projectRoles.listRoles(); }
   recordFreeze(actor: Actor, freeze: { reason: string; sessionId?: string | null }): string { return this.audit.recordFreeze(actor, freeze); }
   liftFreeze(actor: Actor, id: string, at: string): void { this.audit.liftFreeze(actor, id, at); }
+  activeFreeze(): ActiveFreeze | null { return this.audit.activeFreeze(); }
   recordFeedbackReport(actor: Actor, report: NewFeedbackReport): string { return this.audit.recordFeedbackReport(actor, report); }
   listFeedbackReports(): FeedbackReport[] { return this.audit.listFeedbackReports(); }
   recordImport(actor: Actor, entry: NewImport): string { return this.audit.recordImport(actor, entry); }

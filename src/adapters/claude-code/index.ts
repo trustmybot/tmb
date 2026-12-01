@@ -1,5 +1,6 @@
 // The Claude Code adapter: one class over small collaborators, each owning one of the host's files
 // or formats. Its names, paths and caps are in host.ts.
+import path from "node:path";
 import { type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, type SkillEvaluator, SKILLS, type SubagentRole, type TeamFilesHost, TMB_EVENT_TYPES } from "../../engine/index.ts";
 import { detectProgram, keptRecordLine, listed, setUpRecord, shown } from "../common/index.ts";
 import type { AskHuman, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, SessionTextLimit } from "../host-adapter.ts";
@@ -122,6 +123,15 @@ export class ClaudeCodeAdapter implements HostAdapter {
   conflicts(projectDir: string): HostFileConflict[] {
     const { roleFiles, skillFiles } = this.parts;
     return [...roleFiles.conflicts(projectDir, projectSubagentRoles(projectDir)), ...skillFiles.conflicts(projectDir, SKILLS)];
+  }
+
+  /** tmb's agent and skill files, its .mcp.json when tmb made it, and the settings file when it wires tmb's hooks. */
+  ownFiles(projectDir: string): string[] {
+    const { toolServer, settings, roleFiles, skillFiles } = this.parts;
+    const files = [...roleFiles.owned(projectDir), ...skillFiles.owned(projectDir)];
+    if (toolServer.tmbMade(projectDir)) files.push(toolServer.path(projectDir));
+    if (settings.wiresTmb(projectDir)) files.push(settings.path(projectDir));
+    return files.map((file) => path.relative(projectDir, file).split(path.sep).join("/"));
   }
 
   writeRoles(projectDir: string, roles: readonly SubagentRole[]): string[] {

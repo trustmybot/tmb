@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { DOCTOR_HEADING, handleEvent, OPEN_WORK_HEADING, OPEN_WORK_MAX, openProjectStore, plannerRole, projectDbPath } from "../../../../src/engine/index.ts";
+import { DOCTOR_HEADING, handleEvent, OPEN_WORK_HEADING, OPEN_WORK_MAX, openProjectStore, plannerRole, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { namingProgram } from "../../../../src/engine/platform/program.ts";
 import { indexProject } from "../../../../src/engine/workspace/fresh.ts";
@@ -24,6 +24,33 @@ setUpEachTest({
 });
 
 describe("session start", () => {
+  test("while a freeze is in force, shows one line naming who froze the project, when, why and tmb unfreeze; with none, nothing new (trustmybot/tmb#64)", () => {
+    withStore(onboarded);
+    const unfrozen = context();
+    expect(unfrozen).not.toContain("frozen");
+
+    let id = "";
+    withStore((store) => {
+      id = store.recordFreeze({ kind: "human" }, { reason: "the release\nis out" });
+    });
+    const text = context();
+    const lines = text.split("\n").filter((line) => line.includes("The project is frozen"));
+    expect(lines).toHaveLength(1);
+    let at = "";
+    withStore((store) => {
+      at = store.activeFreeze()!.createdAt;
+    });
+    expect(lines[0]).toBe(
+      `The project is frozen: the Human froze it at ${at}, because: the release is out. Starting a task, closing one and opening a pull request are refused until the Human lifts the freeze with \`tmb unfreeze\`.`,
+    );
+    // The line comes before the open work, and the rest of the state is as it was.
+    expect(text.indexOf(lines[0]!)).toBeLessThan(text.indexOf(OPEN_WORK_HEADING));
+    expect(text.replace(`${lines[0]}\n\n`, "")).toBe(unfrozen);
+
+    withStore((store) => store.liftFreeze({ kind: "human" }, id, new Date().toISOString()));
+    expect(context()).toBe(unfrozen);
+  });
+
   test("gives the role alone when the project has no record", () => {
     expect(context()).toBe(plannerRole);
   });
@@ -201,5 +228,33 @@ describe("the session start's area line", () => {
       expect(area).toMatchObject({ status: "ok", files: 3, filesWhenWritten: 3 });
     });
     expect(areaLineOf(context())).toBeNull();
+  });
+});
+
+describe("the session start in a repo with no commit (trustmybot/tmb#464)", () => {
+  const NO_COMMIT = "no commit yet; work starts after its first commit";
+
+  test("a single-repo project's map says it has no commit yet", () => {
+    git(project, "init", "-q", "-b", "main");
+    writeFileSync(path.join(project, "a.ts"), "export const a = 1;\n");
+    withStore(onboarded);
+    expect(context()).toContain(`The project's repo has ${NO_COMMIT}`);
+  });
+
+  test("in a workspace only that repo's line changes; the other keeps its graph line", () => {
+    for (const name of ["api", "web"]) {
+      mkdirSync(path.join(project, name));
+      git(path.join(project, name), "init", "-q", "-b", "main");
+      writeFileSync(path.join(project, name, "a.ts"), "export const a = 1;\n");
+    }
+    git(path.join(project, "api"), "add", ".");
+    git(path.join(project, "api"), "commit", "-q", "-m", "first");
+    withStore((store) => {
+      onboarded(store);
+      writeSetting(store, { kind: "human" }, "repos", { api: { base_branch: "main", checks: [] }, web: { base_branch: "main", checks: [] } });
+    });
+    const lines = context().split("\n");
+    expect(lines.find((line) => line.startsWith("- api "))).toEndWith(": not indexed yet");
+    expect(lines.find((line) => line.startsWith("- web "))).toContain(`: ${NO_COMMIT}`);
   });
 });
