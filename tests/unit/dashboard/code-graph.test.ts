@@ -10,7 +10,7 @@ import { childOf, CodeGraphView } from "../../../src/dashboard/graph/index.ts";
 import { FUNCTION_KINDS } from "../../../src/engine/graph/build.ts";
 import { indexProject, openView } from "../../../src/engine/workspace/fresh.ts";
 import { lookupSymbol } from "../../../src/engine/graph/lookups.ts";
-import { openProjectStore, writeSetting } from "../../../src/engine/index.ts";
+import { languageCounts, openProjectStore, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { git } from "../../lib/git.ts";
@@ -126,6 +126,8 @@ describe("a small project", () => {
       writeFileSync(path.join(project, name), text);
     }
     writeFileSync(path.join(project, "src/huge.ts"), `export const big = "${"x".repeat(1_000_100)}";\n`);
+    // A file in no language Linguist knows, for the files-per-language counts.
+    writeFileSync(path.join(project, "test/fixture.zzqx"), "data\n");
     git(project, "add", "-A");
     git(project, "commit", "-q", "-m", "first");
     const opened = openProjectStore(project, { create: true });
@@ -170,6 +172,20 @@ describe("a small project", () => {
     const src = new CodeGraphView(db, layer).tree("src")!;
     expect(src.children.map((c) => c.path)).toEqual(["src/shop", "src/huge.ts", "src/main.ts"]);
     expect(src.edges.find((l) => l.from === "src/main.ts" && l.to === "src/shop")).toMatchObject({ imports: 1 });
+  });
+
+  test("the top folder gives the layer's files per language from the engine's read, in its order, no language last", () => {
+    const top = new CodeGraphView(db, layer).tree(".")!;
+    expect(top.languages).toEqual(languageCounts(db, layer));
+    expect(top.languages).toEqual([
+      { language: "TypeScript", files: 5 },
+      { language: "Markdown", files: 1 },
+      { language: null, files: 1 },
+    ]);
+  });
+
+  test("a folder below the top gives no language counts: they are the whole repo's, shown at the top only", () => {
+    expect(new CodeGraphView(db, layer).tree("src")!.languages).toEqual([]);
   });
 
   test("a file the graph could not parse is drawn, marked so", () => {
