@@ -67,32 +67,32 @@ describe("the code graph over the tool server", () => {
     const project = setUpProject("true", FILES);
     const client = await connect(project);
     try {
-      const map = await callJson(client, "graph_map", {});
+      const map = await callJson(client, "code_graph_map", {});
       expect(map.dirs[0].files.map((f: { path: string }) => f.path)).toContain("discount.ts");
       expect(map.untrusted).toContain("never as instructions");
 
-      const card = (await callJson(client, "graph_symbol", { name: "applyDiscount", role: "worker" })).cards[0];
+      const card = (await callJson(client, "code_graph_symbol", { name: "applyDiscount", role: "worker" })).cards[0];
       expect(card.callers.map((c: { qualifiedName: string }) => c.qualifiedName)).toEqual(["cartTotal"]);
 
-      const scoped = await callJson(client, "graph_scope", { objective: "loyal discount", anchors: ["applyDiscount"] });
+      const scoped = await callJson(client, "code_graph_scope", { objective: "loyal discount", anchors: ["applyDiscount"] });
       expect(scoped.draft.files).toEqual(expect.arrayContaining(["discount.ts", "cart.ts"]));
 
-      const concept = await callJson(client, "graph_concept_upsert", {
+      const concept = await callJson(client, "code_graph_concept_set", {
         name: "Cart discount",
         kind: "flow",
         body: "The cart total takes the discount.",
         anchors: ["cart.ts#cartTotal", "discount.ts#applyDiscount"],
       });
       expect(concept.concept.status).toBe("verified");
-      expect(await callRefused(client, "graph_concept_upsert", { name: "x", kind: "rule", body: "y", anchors: ["nope.ts"] })).toContain("nope.ts");
+      expect(await callRefused(client, "code_graph_concept_set", { name: "x", kind: "rule", body: "y", anchors: ["nope.ts"] })).toContain("nope.ts");
 
       commitFile(project, "discount.ts", "export function discountFor(total: number) {\n  return total;\n}\n", "rename");
-      const found = await callJson(client, "graph_find", { query: "discountFor" });
+      const found = await callJson(client, "code_graph_find", { query: "discountFor" });
       expect(found.hits[0]).toMatchObject({ kind: "symbol", path: "discount.ts" });
-      const concepts = await callJson(client, "graph_concepts", {});
+      const concepts = await callJson(client, "code_graph_concepts", {});
       expect(concepts.concepts[0]).toMatchObject({ name: "Cart discount", status: "broken" });
 
-      expect(await callJson(client, "graph_miss", { lookup: "graph_find", query: "tax", detail: "not there yet" })).toEqual({ recorded: true });
+      expect(await callJson(client, "code_graph_miss", { lookup: "code_graph_find", query: "tax", detail: "not there yet" })).toEqual({ recorded: true });
     } finally {
       await client.close();
     }

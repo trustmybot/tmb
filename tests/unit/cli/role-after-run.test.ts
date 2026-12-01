@@ -1,0 +1,96 @@
+// `tmb role grant/revoke` rewrites each host's agent files once the change is recorded; a failure
+// there, whether reading the settings and roles or one host's rewrite, is reported on stderr and
+// never fails the command, since the change is recorded either way.
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { HostAdapter } from "../../../src/adapters/index.ts";
+import { RoleCommand } from "../../../src/cli/commands/role.ts";
+import type { RecordRequest } from "../../../src/cli/commands/record.ts";
+import { HUMAN } from "../../../src/cli/program/index.ts";
+import { openProjectStore, type Store, writeSetting } from "../../../src/engine/index.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+let project: string;
+
+beforeEach(() => {
+  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-role-after-run-")));
+  const opened = openProjectStore(project, { create: true });
+  if (!opened.ok) throw opened.error;
+  writeSetting(opened.store, HUMAN, "host", "fake-host");
+  opened.store.close();
+});
+
+afterEach(() => {
+  rmSync(project, { recursive: true, force: true });
+});
+
+/** A host the project is set up for, whose writeRoles is the test's. */
+const fakeHost = (writeRoles: () => string[]): HostAdapter => ({ id: "fake-host", name: "Fake Host", writeRoles }) as unknown as HostAdapter;
+
+/** A RoleCommand whose afterRun reads the record through a store whose setting reads throw. */
+class UnreadableSettingsRoleCommand extends RoleCommand {
+  protected override afterRun(store: Store, projectDir: string, request: RecordRequest, result: unknown): void {
+    const unreadable = new Proxy(store, {
+      get(target, key, receiver) {
+        if (key === "newestSettingChange") {
+          return () => {
+            throw new Error("the settings table is unreadable");
+          };
+        }
+        const value = Reflect.get(target, key, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    super.afterRun(unreadable, projectDir, request, result);
+  }
+}
+
+/** Runs `tmb role <args>` in the test's project; returns its exit code and its stdout and stderr lines. */
+async function role(command: new (context: ConstructorParameters<typeof RoleCommand>[0], adapters: readonly HostAdapter[]) => RoleCommand, adapters: readonly HostAdapter[], args: string[]) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await new command({ output: { out: (text) => out.push(text), err: (text) => err.push(text) }, cwd: () => project }, adapters).run(args);
+  return { code, out: out.join("\n"), err };
+}
+
+describe("tmb role grant and revoke, after the change is recorded", () => {
+  test("a throw reading the settings or roles exits 0, prints the change and says the agent files were not rewritten", async () => {
+    let rewrites = 0;
+    const host = fakeHost(() => (rewrites++, []));
+    const granted = await role(UnreadableSettingsRoleCommand, [host], ["grant", "worker", "task.drop"]);
+    expect(granted.code).toBe(0);
+    expect(granted.out).toContain("Granted task.drop to worker.");
+    expect(granted.err).toHaveLength(1);
+    expect(granted.err[0]).toMatch(/^tmb role: the change is recorded, but the agent files were not rewritten: the settings table is unreadable\. Run `\S+ init` to write them again\.$/);
+    expect(rewrites).toBe(0);
+
+    const revoked = await role(UnreadableSettingsRoleCommand, [host], ["revoke", "worker", "task.drop"]);
+    expect(revoked.code).toBe(0);
+    expect(revoked.out).toContain("Revoked task.drop from worker.");
+    expect(revoked.err[0]).toContain("the agent files were not rewritten");
+  });
+
+  test("a host's failed rewrite names the host on stderr and exits 0", async () => {
+    const host = fakeHost(() => {
+      throw new Error("disk full");
+    });
+    const result = await role(RoleCommand, [host], ["grant", "worker", "task.drop"]);
+    expect(result.code).toBe(0);
+    expect(result.out).toContain("Granted task.drop to worker.");
+    expect(result.err).toHaveLength(1);
+    expect(result.err[0]).toMatch(/^tmb role: the change is recorded, but Fake Host's agent files were not rewritten: disk full\. Run `\S+ init` to write them again\.$/);
+  });
+
+  test("a successful rewrite prints the files it rewrote, not the ones that already matched", async () => {
+    const host = fakeHost(() => ["Wrote .fake/agents/worker.md.", ".fake/agents/planner.md: nothing to change."]);
+    const result = await role(RoleCommand, [host], ["grant", "worker", "task.drop"]);
+    expect(result.code).toBe(0);
+    expect(result.err).toEqual([]);
+    expect(result.out).toContain("Wrote .fake/agents/worker.md.");
+    expect(result.out).not.toContain("planner.md");
+  });
+});

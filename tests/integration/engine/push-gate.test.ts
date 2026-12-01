@@ -100,7 +100,7 @@ describe("the push gate", () => {
       ]);
 
       expect(startSubagent(project, "reviewer", "feature=feat/greet")).toBeNull();
-      await callJson(client, "review_record", { feature: "feat/greet", commit: tip, verdict: "pass", role: "reviewer" });
+      await callJson(client, "review_feature", { feature: "feat/greet", commit: tip, verdict: "pass", role: "reviewer" });
       const allowed = push(project, "origin", BASE_BRANCH);
       expect(allowed.stderr).not.toContain("tmb refused");
       expect(allowed.status).toBe(0);
@@ -137,7 +137,7 @@ describe("the push gate", () => {
       expect(push(project, "origin", `:${BASE_BRANCH}`).stderr).toContain("tmb never lets the base branch go");
 
       expect(startSubagent(project, "reviewer", `review_task=${task.id}`)).toBeNull();
-      await callJson(client, "task_review", { id: task.id, commit, verdict: "pass", role: "reviewer" });
+      await callJson(client, "review_task", { id: task.id, commit, verdict: "pass", role: "reviewer" });
       const allowed = push(task.worktree, "origin", `HEAD:refs/heads/${BASE_BRANCH}`);
       expect(allowed.stderr).not.toContain("tmb refused");
       expect(allowed.status).toBe(0);

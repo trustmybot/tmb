@@ -31,7 +31,7 @@ export const REPO: FieldSchema = {
 
 export const AREA: FieldSchema = {
   type: "string",
-  description: "Only files and symbols in this area, or in an area nested in it (graph_areas lists them).",
+  description: "Only files and symbols in this area, or in an area nested in it (code_graph_areas lists them).",
   pattern: NOT_BLANK,
 };
 

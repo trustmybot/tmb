@@ -19,15 +19,15 @@ describe("a difficult task: its questions, answers and decision are on the recor
     const client = await connect(project);
     try {
       const issue = await callJson(client, "issue_create", { title: "Switch us to JWT auth", body: "Touches the auth module across handlers." });
-      const ask = (body: string) => callJson(client, "discussion_append", { issue_id: issue.id, kind: "note", body });
+      const ask = (body: string) => callJson(client, "issue_note", { issue_id: issue.id, kind: "note", body });
       // The Human answers in the chat; the planner records each answer as the Human gave it.
-      const answer = (body: string) => callJson(client, "discussion_append", { issue_id: issue.id, kind: "note", body: `The Human answered: ${body}` });
+      const answer = (body: string) => callJson(client, "issue_note", { issue_id: issue.id, kind: "note", body: `The Human answered: ${body}` });
 
       await ask("Question: sign with HS256 and a shared secret, or RS256 with key rotation?");
       await answer("RS256 with rotation; compliance needs it.");
       await ask("Question: migrate existing sessions, or force a new login at cutover?");
       await answer("Force a new login.");
-      const decision = await callJson(client, "discussion_append", {
+      const decision = await callJson(client, "issue_note", {
         issue_id: issue.id,
         kind: "decision",
         body: "RS256 with key rotation, and a forced new login at cutover.",
@@ -42,7 +42,7 @@ describe("a difficult task: its questions, answers and decision are on the recor
         ["decision", PLANNER, "RS256 with key rotation, and a forced new login at cutover."],
       ]);
       expect(read.newestDecision).toEqual(decision);
-      expect(await callJson(client, "search", { query: "rotation" })).toHaveLength(3);
+      expect(await callJson(client, "issue_search", { query: "rotation" })).toHaveLength(3);
 
       // Only now does the task start, on the issue that carries the decision.
       await callJson(client, "feature_start", { name: "feat/jwt-auth" });

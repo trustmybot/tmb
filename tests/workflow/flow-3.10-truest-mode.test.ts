@@ -106,10 +106,10 @@ describe("Truest mode: every task is reviewed before its own pull request", () =
 
       // 4. Only a reviewer the host started records a verdict; a fail reopens the task.
       const fail = { id: task.id, commit: first, verdict: "fail", blocking: ["src/lines.txt:2 shouts"] };
-      expect(await callRefused(client, "task_review", { ...fail, role: "reviewer" })).toContain("no reviewer run is open");
+      expect(await callRefused(client, "review_task", { ...fail, role: "reviewer" })).toContain("no reviewer run is open");
       expect(startSubagent(project, "reviewer", `${brief.review.reviewLine}\nReview the task.`)).toBeNull();
-      expect(await callRefused(client, "task_review", { ...fail, role: "planner" })).toContain("the planner may not record a review verdict");
-      expect(await callJson(client, "task_review", { ...fail, role: "reviewer" })).toMatchObject({ state: "open", covered: false });
+      expect(await callRefused(client, "review_task", { ...fail, role: "planner" })).toContain("the planner may not record a review verdict");
+      expect(await callJson(client, "review_task", { ...fail, role: "reviewer" })).toMatchObject({ state: "open", covered: false });
       stopSubagent(project, "reviewer");
       expect((await callJson(client, "task_brief", { id: task.id })).state).toBe("open");
       expect(await callRefused(client, "task_pr", { id: task.id, title: "Fix" })).toContain("not in review");
@@ -118,8 +118,8 @@ describe("Truest mode: every task is reviewed before its own pull request", () =
       const second = commitFile(task.worktree, "src/lines.txt", LINES.replace("two", "2"), "fix two quietly");
       await callJson(client, "task_close", { id: task.id, role: "worker" });
       expect(startSubagent(project, "reviewer", brief.review.reviewLine)).toBeNull();
-      expect(await callRefused(client, "task_review", { id: task.id, commit: first, verdict: "pass", role: "reviewer" })).toContain(`in review at ${second}`);
-      expect(await callJson(client, "task_review", { id: task.id, commit: second.slice(0, 10), verdict: "pass", role: "reviewer" })).toMatchObject({
+      expect(await callRefused(client, "review_task", { id: task.id, commit: first, verdict: "pass", role: "reviewer" })).toContain(`in review at ${second}`);
+      expect(await callJson(client, "review_task", { id: task.id, commit: second.slice(0, 10), verdict: "pass", role: "reviewer" })).toMatchObject({
         state: "in_review",
         covered: true,
       });
@@ -151,7 +151,7 @@ describe("Truest mode: every task is reviewed before its own pull request", () =
       callJson(client, "task_start", { issue_id: issue.id, kind: "code", intent, files, criteria: ["SC1: it works"] });
     const passAt = async (id: string, commit: string) => {
       expect(startSubagent(project, "reviewer", `review_task=${id}`)).toBeNull();
-      await callJson(client, "task_review", { id, commit, verdict: "pass", role: "reviewer" });
+      await callJson(client, "review_task", { id, commit, verdict: "pass", role: "reviewer" });
       stopSubagent(project, "reviewer");
     };
     try {

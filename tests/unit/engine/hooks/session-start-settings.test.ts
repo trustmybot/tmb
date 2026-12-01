@@ -98,7 +98,7 @@ describe("empty settings", () => {
     expect(text).toContain("- issue sync: open (only the issues open on the remote, and those that close later; fast, and a small record), or all (");
     expect(text.indexOf(OPEN_WORK_HEADING)).toBeLessThan(text.indexOf(EMPTY_SETTINGS_HEADING));
     // What to do with them is the onboarding skill's: the section tells the planner nothing to do.
-    for (const instruction of ["settings_set", "onboard_questions", "onboard_answer", "Show the Human", "do not set", "remind", "Name each"]) expect(section(text)).not.toContain(instruction);
+    for (const instruction of ["settings_set", "settings_questions", "settings_answer", "Show the Human", "do not set", "remind", "Name each"]) expect(section(text)).not.toContain(instruction);
   });
 
   test("the onboarding skill holds what the planner does, attended and unattended, and words no question", () => {
@@ -109,7 +109,7 @@ describe("empty settings", () => {
     expect(onboarding.prompt).toContain("Show the Human what you applied");
     expect(onboarding.prompt).toContain("`tmb onboard` changes the settings at any time");
     expect(onboarding.prompt).toContain("In an unattended run, name each value");
-    expect(onboarding.prompt).toContain("Call MCP tool: `onboard_answer`");
+    expect(onboarding.prompt).toContain("Call MCP tool: `settings_answer`");
     expect(onboarding.prompt).toContain("Leave both unset");
     expect(onboarding.prompt).toContain("`task_start` is refused until the Human runs `tmb onboard`");
     expect(onboarding.prompt).not.toContain("?");

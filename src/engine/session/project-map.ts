@@ -17,7 +17,7 @@ const shorten = (text: string): string => (text.length <= MAP_SUMMARY_MAX ? text
 
 /**
  * The base branch's directories as the graph last indexed them, without bringing it forward:
- * session start must stay fast, and graph_map answers from the newest commit. Empty when the
+ * session start must stay fast, and code_graph_map answers from the newest commit. Empty when the
  * project has no graph yet or it cannot be read.
  */
 export function projectMapSection(projectDir: string, store: Store, maxDirs: number): string {
@@ -37,11 +37,11 @@ export function projectMapSection(projectDir: string, store: Store, maxDirs: num
         const summary = dir.summary ? `: ${shorten(oneLineText(dir.summary))}` : "";
         return `- ${dir.path === "." ? "./" : `${oneLineText(dir.path)}/`} (${dir.file_count} files)${summary}`;
       });
-      if (total > dirs.length) lines.push(`- …and ${total - dirs.length} more directories; graph_map shows them.`);
+      if (total > dirs.length) lines.push(`- …and ${total - dirs.length} more directories; code_graph_map shows them.`);
       const areas = areaLine(areaFlags(db, BASE_LAYER));
       return (
         `\n\n${PROJECT_MAP_HEADING}\n\nAs indexed at ${layer.commit_sha.slice(0, 12)}: ${layer.files} files, ${layer.symbols} symbols. ` +
-        `graph_map, graph_find, graph_symbol and graph_scope bring the graph to the newest commit first.\n\n${lines.join("\n")}${areas === null ? "" : `\n\n${areas}`}`
+        `code_graph_map, code_graph_find, code_graph_symbol and code_graph_scope bring the graph to the newest commit first.\n\n${lines.join("\n")}${areas === null ? "" : `\n\n${areas}`}`
       );
     } finally {
       db.close();
@@ -62,7 +62,7 @@ export function areaLine(flags: AreaFlags): string | null {
   if (flags.broken.length > 0) parts.push(`broken, matching no file: ${flags.broken.map(oneLineText).join(", ")}`);
   if (flags.review.length > 0) parts.push(`for review, their size moved by more than a quarter: ${flags.review.map(oneLineText).join(", ")}`);
   if (parts.length === 0) return null;
-  return `Areas: ${parts.join("; ")}. Redraw them with graph_area_upsert or graph_area_remove; graph_areas lists them.`;
+  return `Areas: ${parts.join("; ")}. Redraw them with code_graph_area_set or code_graph_area_remove; code_graph_areas lists them.`;
 }
 
 /** A repo's graph as last indexed, in a few words, without bringing it forward. */

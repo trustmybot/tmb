@@ -29,6 +29,6 @@ export function listSizes(): ListSizes[] {
 export function fitted(texts: readonly string[], budget: number | undefined): string {
   const fit = budget === undefined ? texts[0] : texts.find((text) => text.length <= budget);
   if (fit !== undefined || budget === undefined) return fit ?? "";
-  const note = `\n\n…cut to fit tmb's budget of ${budget} characters for this text; issue_list, task_list, settings_get and graph_map show the rest.\n`;
+  const note = `\n\n…cut to fit tmb's budget of ${budget} characters for this text; issue_list, task_list, settings_get and code_graph_map show the rest.\n`;
   return `${texts[0]!.slice(0, Math.max(0, budget - note.length)).trimEnd()}${note}`;
 }

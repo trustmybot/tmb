@@ -140,9 +140,9 @@ The tmb-planning skill, worked through:
 | Its step | Sorted as | Tool, from the tool server | Its role may call it |
 |---|---|---|---|
 | Read the goal | A read of the record | `issue_get` | Planner: `record.read` |
-| Reuse or build | Judgment, then a write | `graph_find`, `graph_symbol`; the call recorded with `discussion_append` | Planner |
-| Reproduce a defect | Judgment, then a write | `discussion_append` with what was seen | Planner |
-| Scope the files | Judgment over reads | `graph_map`, `graph_find`, `graph_symbol`, `graph_scope`; a miss recorded with `graph_miss` | Planner: `graph.read` |
+| Reuse or build | Judgment, then a write | `code_graph_find`, `code_graph_symbol`; the call recorded with `issue_note` | Planner |
+| Reproduce a defect | Judgment, then a write | `issue_note` with what was seen | Planner |
+| Scope the files | Judgment over reads | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`; a miss recorded with `code_graph_miss` | Planner: `code_graph.read` |
 | Check the checks run | A fixed check | `check_dry_run` on the tip the task is cut from | Planner only: `checks.dry-run` |
 | Start the task | A fixed step | `task_start`; each refusal names its cause, such as a missing field or an unknown branch | Planner only: `task.start` |
 

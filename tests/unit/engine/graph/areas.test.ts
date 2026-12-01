@@ -110,7 +110,7 @@ describe("areas", () => {
     const empty = await refusal(graphAreaUpsert(store, PLANNER, { name: "nothing", purpose: "x", include: ["src/billing"], exclude: ["src/**"] }, context()));
     expect(empty.message).toContain("would hold no file");
     // Only the planner writes an area.
-    expect((await refusal((async () => OPERATIONS.graph_area_upsert.run(store, WORKER, { name: "login", purpose: "x", include: ["src/login"] }, context()))())).code).toBe("refused");
+    expect((await refusal((async () => OPERATIONS.code_graph_area_set.run(store, WORKER, { name: "login", purpose: "x", include: ["src/login"] }, context()))())).code).toBe("refused");
     // One level of nesting.
     await graphAreaUpsert(store, PLANNER, { name: "login", purpose: "Sign-in.", include: ["src/login"] }, context());
     await graphAreaUpsert(store, PLANNER, { name: "oauth", purpose: "Sign-in through Google.", include: ["src/login/oauth"], parent: "login" }, context());
@@ -191,7 +191,7 @@ describe("areas", () => {
     await graphAreaUpsert(store, PLANNER, { name: "oauth", purpose: "Google.", include: ["src/login/oauth"], parent: "login" }, context());
     expect((await refusal(graphAreaRemove(store, PLANNER, { name: TESTS_AREA }, context()))).code).toBe("refused");
     expect((await refusal(graphAreaRemove(store, PLANNER, { name: "login" }, context()))).message).toContain("oauth");
-    expect((await refusal((async () => OPERATIONS.graph_area_remove.run(store, WORKER, { name: "oauth" }, context()))())).code).toBe("refused");
+    expect((await refusal((async () => OPERATIONS.code_graph_area_remove.run(store, WORKER, { name: "oauth" }, context()))())).code).toBe("refused");
     expect((await refusal(graphAreaRemove(store, PLANNER, { name: "billing" }, context()))).code).toBe("not_found");
     expect(await graphAreaRemove(store, PLANNER, { name: "oauth" }, context())).toMatchObject({ removed: "oauth" });
     await graphAreaRemove(store, PLANNER, { name: "login" }, context());

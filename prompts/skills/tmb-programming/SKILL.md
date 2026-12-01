@@ -19,7 +19,7 @@ Parameters: id (the `task_id=` line at the head of your prompt)
 Wait for: the intent, the files in scope, the success criteria, the checks and the worktree. Each criterion becomes a unit test in Step 5. A criterion no test could prove: report it before you start.
 
 #### Step 2: Find what already does part of the work
-Call MCP tool: `graph_find`
+Call MCP tool: `code_graph_find`
 Parameters: query (what the change needs, in plain words), task_id (from Step 1)
 Wait for: the symbols and files that already do it, and the tests that cover them
 Read the code around the change and follow its naming, layout, error handling, test runner and libraries. Reuse what exists before you write a helper; stop looking once one search finds nothing.
@@ -54,7 +54,7 @@ A pass exits 0. Fix every failure before you commit. A failure from the environm
 #### Step 7: Commit and check the callers
 Run `git -C <worktree> add -A` then `git -C <worktree> commit -m "<type emoji> <type>: <what changed>"`.
 Then for each symbol or file you changed:
-Call MCP tool: `graph_symbol`
+Call MCP tool: `code_graph_symbol`
 Parameters: name (the symbol or file), task_id (from Step 1)
 Wait for: its callers, importers and tests as your commit leaves them
 Each caller must still work and be covered by a test. The graph links a reference only on proof, so search the code for the unresolved references it counts.
@@ -70,10 +70,10 @@ A refusal is yours: read it (see Troubleshooting), fix, commit and close again. 
 Example 1: a threshold rule
 User says: "Orders over $50 ship free" (the spec); the criterion is "an order over $50 has no shipping cost".
 Actions:
-1. `task_brief`, then `graph_find` "shipping cost" finds the shipping rule and its test file.
+1. `task_brief`, then `code_graph_find` "shipping cost" finds the shipping rule and its test file.
 2. Change the threshold logic.
 3. Unit tests beside the existing ones: $50.01 ships free, $50.00 and $49.99 do not.
-4. Run the checks, commit, `graph_symbol` on the rule shows the invoice calls it and its test still passes, `task_close`.
+4. Run the checks, commit, `code_graph_symbol` on the rule shows the invoice calls it and its test still passes, `task_close`.
 Result: a comparison against the configured threshold, three tests that pin the boundary, and a report that maps the criterion to them.
 
 Example 2: a bug fix
