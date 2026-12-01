@@ -6,6 +6,7 @@ import type { Actor, Role } from "./actor.ts";
 import {
   AuditRepository,
   type FeedbackReport,
+  type GuardAnswer,
   type GuardDecision,
   type ImportEntry,
   type NewFeedbackReport,
@@ -209,6 +210,9 @@ export class Store {
   recordImport(actor: Actor, entry: NewImport): string { return this.audit.recordImport(actor, entry); }
   listImports(source: string): ImportEntry[] { return this.audit.listImports(source); }
   appendGuardDecision(actor: Actor, guard: NewGuardDecision): string { return this.audit.appendGuardDecision(actor, guard); }
+  askGuardDecision(actor: Actor, event: string): string { return this.audit.askGuardDecision(actor, event); }
+  answerGuardDecision(actor: Actor, id: string, decision: GuardAnswer, reason: string): void { this.audit.answerGuardDecision(actor, id, decision, reason); }
+  unansweredGuardDecisions(askedBefore: string): GuardDecision[] { return this.audit.unansweredGuardDecisions(askedBefore); }
   listGuardDecisions(): GuardDecision[] { return this.audit.listGuardDecisions(); }
   guardDenialsNaming(taskId: string): GuardDecision[] { return this.audit.guardDenialsNaming(taskId); }
 }

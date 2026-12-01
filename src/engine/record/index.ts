@@ -31,6 +31,7 @@ export {
   type Feature,
   type FeatureChanges,
   type NewFeature,
+  type GuardAnswer,
   type GuardDecision,
   type Issue,
   type IssueChanges,

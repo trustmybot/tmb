@@ -120,8 +120,9 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   guard_decision: {
     table: "guard_decisions",
     columns: ["event", "decision", "reason"],
-    updatable: [],
-    hasUpdatedAt: false,
+    // Written `asked` before the gate's work, then answered once (trustmybot/tmb#445).
+    updatable: ["decision", "reason"],
+    hasUpdatedAt: true,
     searchable: false,
     lists: { decision: GUARD_DECISIONS },
   },

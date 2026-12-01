@@ -324,7 +324,8 @@ stateDiagram-v2
 
 - **Example.** An allow is recorded with the reason. A deny is recorded with the reason and what would be allowed.
 - **Edge case.** A task's start and close are not events: a refusal there writes no guard decision.
-- **A decision is written once, when it is made.** Planned (trustmybot/tmb#445): a start written before the hook's work, so a hook that hangs or crashes leaves a record.
+- **A decision is asked before the gate's work and answered once.** The event is written `asked` and committed before the hook's work, so a hook that hangs or crashes leaves a record; one updated event then sets the answer and its reason, and a second answer is refused (trustmybot/tmb#445).
+- **Edge case.** Rules that throw answer `deny` with the error. When that write fails too, the decision stays `asked`, and `tmb doctor` names it once it is ten minutes old.
 
 ## 8. A session holds the runs
 
@@ -418,7 +419,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 21` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 22` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. Planned (trustmybot/tmb#440): a generator with a freshness test that fails when it drifts.
 
@@ -814,15 +815,17 @@ Planned (trustmybot/tmb#63, trustmybot/tmb#254). One row per host session. Recor
 |---|---|---|---|---|
 | `id` | TEXT | PK |  |  |
 | `event` | TEXT | NOT NULL |  |  |
-| `decision` | TEXT | NOT NULL | `allow` or `deny` |  |
-| `reason` | TEXT | NOT NULL |  |  |
+| `decision` | TEXT | NOT NULL | `asked`, `allow` or `deny` |  |
+| `reason` | TEXT | nullable | NULL while `asked` |  |
 | `session_id` | TEXT | nullable | FK → `sessions.id` | trustmybot/tmb#406 |
 | `run_id` | TEXT | nullable | FK → `runs.id` | trustmybot/tmb#406 |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
+| `updated_at` | TEXT | NOT NULL | When it was answered; its `created_at` while `asked` |  |
 
 - **Example.** "Why did this worker never start?" is one lookup: the guard decisions of its session.
 - **Edge case.** A push typed by hand has no session and no run. Its guard decision names neither.
+- **Edge case.** An upgrade to version 22 rebuilt the table with every row and its id, `reason` nullable and `updated_at` set to `created_at`; no event was written, as no value changed.
 
 #### The six tables for single kinds of entry
 
@@ -1048,7 +1051,7 @@ Planned, with each table above: one index per new foreign key column, in the sam
 
 - **Events are append-only.** Two triggers refuse any UPDATE or DELETE on `events`.
 - **Current state is a fold.** The live write path and the rebuild apply the same function to each event, so a rebuilt projection matches the live one.
-- **Two event types.** An event is `created` or `updated`. Each record kind lists the columns a created event fills and the columns an updated event may change; `discussions`, `reviews`, `guard_decisions`, `waivers`, `setting_changes`, `feedback_reports`, `imports` and `role_changes` rows never change, except a mirrored comment, the one discussion that may.
+- **Two event types.** An event is `created` or `updated`. Each record kind lists the columns a created event fills and the columns an updated event may change; `discussions`, `reviews`, `waivers`, `setting_changes`, `feedback_reports`, `imports` and `role_changes` rows never change, except a mirrored comment, the one discussion that may. A `guard_decisions` row changes once, from `asked` to its answer.
 - **Every write has an actor.** The Human, or an agent named by its role and host. A human actor carries no role or host; an agent actor carries both. Or tmb, named by its source.
 - **The remote is the truth for what it holds.** A mirrored row changes only by an event the syncer wrote, or by a change tmb first wrote to the remote for whoever holds the issue action ([A change to a mirrored issue goes to the remote first](#a-change-to-a-mirrored-issue-goes-to-the-remote-first)).
 - **Verdicts are append-only.** A new review adds a row. A review names the exact commit it judged, so a later commit is never taken as reviewed.

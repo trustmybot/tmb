@@ -255,26 +255,41 @@ class EventRules {
 /**
  * Allows or denies a host event. With no record in the project it allows and records
  * nothing; a record it cannot read, or one a newer tmb made, denies with the cause. With a
- * readable record each decision is recorded as a guard decision, together with the run it
- * starts or ends.
+ * readable record the event is first written as a guard decision `asked`, committed before the
+ * rules run, so a hook that hangs or crashes leaves a record (trustmybot/tmb#445); the rules then
+ * answer it once, together with the run they start or end. Rules that throw answer `deny` with the
+ * error, in a write of its own; when that write fails too the decision stays `asked`.
  */
 export function decide(event: TmbEvent, openRecord: OpenRecord = openProjectStore): Decision {
   const opened = openRecord(event.projectDir, { create: false });
   if (!opened.ok) return opened.error.failure === "missing" ? { decision: "allow" } : unreadableRecord(opened.error);
   const store = opened.store;
   try {
-    return store.transaction(() => {
-      if (event.role === MAIN_AGENT) event = { ...event, role: hostRole(store, event.host) };
-      const decision = new EventRules(store, event).decide();
-      store.appendGuardDecision(actorOf(event), {
-        event: recordedEvent(event),
-        decision: decision.decision,
-        reason: decision.reason ?? NO_RULE_DENIES,
+    let asked: string;
+    try {
+      asked = store.transaction(() => {
+        if (event.role === MAIN_AGENT) event = { ...event, role: hostRole(store, event.host) };
+        return store.askGuardDecision(actorOf(event), recordedEvent(event));
       });
-      return decision;
-    });
-  } catch (error) {
-    return { decision: "deny", reason: `tmb could not record its decision in the project's record, so it allows nothing: ${message(error)}.` };
+    } catch (error) {
+      return { decision: "deny", reason: `tmb could not record its decision in the project's record, so it allows nothing: ${message(error)}.` };
+    }
+    const actor = actorOf(event);
+    try {
+      return store.transaction(() => {
+        const decision = new EventRules(store, event).decide();
+        store.answerGuardDecision(actor, asked, decision.decision, decision.reason ?? NO_RULE_DENIES);
+        return decision;
+      });
+    } catch (error) {
+      const reason = `tmb could not decide or record its decision in the project's record, so it allows nothing: ${message(error)}.`;
+      try {
+        store.answerGuardDecision(actor, asked, "deny", reason);
+      } catch {
+        // The decision stays `asked`; tmb doctor names it once its hook is long over.
+      }
+      return { decision: "deny", reason };
+    }
   } finally {
     opened.store.close();
   }

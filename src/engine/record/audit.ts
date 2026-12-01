@@ -3,6 +3,7 @@
 import type { Actor } from "./actor.ts";
 import { type EntryDetail, type EventLog, actorOf } from "./event-log.ts";
 import { repoIdOfNamed, selectWithRepoPath } from "./repos.ts";
+import { ValueError } from "./values.ts";
 
 // Reads each row with `repo`, the name its repo_id points at, as the column held before version 19.
 const SETTING_CHANGE_SELECT = selectWithRepoPath("setting_changes");
@@ -24,8 +25,20 @@ export type NewFeedbackReport = { route: string; url?: string | null; issueId?: 
 export type FeedbackReport = { id: string; route: string; url: string | null; issueId: string | null; createdBy: Actor; createdAt: string };
 export type NewImport = { source: string; repo?: string | null; detail: unknown };
 export type ImportEntry = { id: string; source: string; repo: string | null; detail: unknown; createdBy: Actor; createdAt: string };
-export type NewGuardDecision = { event: string; decision: "allow" | "deny"; reason: string };
-export type GuardDecision = NewGuardDecision & { id: string; createdBy: Actor; createdAt: string };
+/** The gate's answer to one event. */
+export type GuardAnswer = "allow" | "deny";
+/** A guard decision made and answered at once. */
+export type NewGuardDecision = { event: string; decision: GuardAnswer; reason: string };
+/** A guard decision is `asked`, with no reason, from before the gate's work until its one answer (trustmybot/tmb#445). */
+export type GuardDecision = {
+  id: string;
+  event: string;
+  decision: GuardAnswer | "asked";
+  reason: string | null;
+  createdBy: Actor;
+  createdAt: string;
+  updatedAt: string;
+};
 
 /** A project's grant or revoke of one action for one role. */
 export type NewRoleChange = { role: string; action: string; change: "grant" | "revoke" };
@@ -48,7 +61,7 @@ type SettingChangeRow = {
 };
 type FeedbackReportRow = { id: string; route: string; url: string | null; issue_id: string | null; created_by: string; created_at: string };
 type ImportRow = { id: string; source: string; repo: string | null; detail: string; created_by: string; created_at: string };
-type GuardDecisionRow = { id: string; event: string; decision: "allow" | "deny"; reason: string; created_by: string; created_at: string };
+type GuardDecisionRow = { id: string; event: string; decision: GuardAnswer | "asked"; reason: string | null; created_by: string; created_at: string; updated_at: string };
 
 function toSettingChange(row: SettingChangeRow): SettingChange {
   return {
@@ -104,8 +117,20 @@ export class SettingChangeRepository {
   }
 }
 
+function assertAnswer(decision: string): void {
+  if (decision !== "allow" && decision !== "deny") throw new ValueError(`a guard decision's answer must be one of allow, deny, got ${JSON.stringify(decision)}`);
+}
+
 function toGuardDecision(row: GuardDecisionRow): GuardDecision {
-  return { id: row.id, event: row.event, decision: row.decision, reason: row.reason, createdBy: actorOf(row.created_by), createdAt: row.created_at };
+  return {
+    id: row.id,
+    event: row.event,
+    decision: row.decision,
+    reason: row.reason,
+    createdBy: actorOf(row.created_by),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
 }
 
 /** Freezes, feedback reports, imports and guard decisions: entries kept for the trail. */
@@ -156,8 +181,35 @@ export class AuditRepository {
     }));
   }
 
+  /** A guard decision made and answered in one write, for a decision no gate work stands between. */
   appendGuardDecision(actor: Actor, guard: NewGuardDecision): string {
+    assertAnswer(guard.decision);
     return this.log.create(actor, "guard_decision", { event: guard.event, decision: guard.decision, reason: guard.reason });
+  }
+
+  /**
+   * Writes a guard decision `asked` for `event`, before the gate's work, so a hook that hangs or
+   * crashes leaves a record (trustmybot/tmb#445). Commit it before the work; answer it once after.
+   */
+  askGuardDecision(actor: Actor, event: string): string {
+    return this.log.create(actor, "guard_decision", { event, decision: "asked", reason: null });
+  }
+
+  /** Answers an `asked` guard decision, once: a decision already answered, or not in the record, is refused. */
+  answerGuardDecision(actor: Actor, id: string, decision: GuardAnswer, reason: string): void {
+    assertAnswer(decision);
+    this.log.transaction(() => {
+      const row = this.log.db.query("SELECT decision FROM guard_decisions WHERE id = ?").get(id) as { decision: string } | null;
+      if (row === null) throw new Error(`no guard decision ${id} to answer`);
+      if (row.decision !== "asked") throw new Error(`guard decision ${id} was already answered ${row.decision}; a guard decision is answered once`);
+      this.log.update(actor, "guard_decision", id, { decision, reason });
+    });
+  }
+
+  /** The guard decisions still `asked` that were asked before `askedBefore`, an ISO time, oldest first. */
+  unansweredGuardDecisions(askedBefore: string): GuardDecision[] {
+    const rows = this.log.db.query("SELECT * FROM guard_decisions WHERE decision = 'asked' AND created_at < ? ORDER BY id").all(askedBefore) as GuardDecisionRow[];
+    return rows.map(toGuardDecision);
   }
 
   /** Every guard decision, oldest first. */

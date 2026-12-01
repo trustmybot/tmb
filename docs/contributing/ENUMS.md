@@ -50,7 +50,7 @@ The engine checks it.
 | Value | Meaning |
 |---|---|
 | `created` | The record's first event; it makes the projection row |
-| `updated` | A change to the columns the record kind allows to change. `repo`, `review`, `guard_decision`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `discussion` changes only when it is a mirrored comment |
+| `updated` | A change to the columns the record kind allows to change. A `guard_decision` changes once, from `asked` to its answer. `repo`, `review`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `discussion` changes only when it is a mirrored comment |
 
 Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
 
@@ -200,8 +200,11 @@ Owned by the code (`src/engine/gates/checks.ts`). Each entry of `check_runs.comm
 
 | Value | Meaning |
 |---|---|
+| `asked` | The gate is still at work on the event; `reason` is empty. Written before the gate's work and answered once (trustmybot/tmb#445) |
 | `allow` | The event goes through |
 | `deny` | The event is refused; `reason` says why |
+
+A decision still `asked` ten minutes after it was written is a finding of `tmb doctor`: its hook hung or crashed.
 
 The engine checks it.
 

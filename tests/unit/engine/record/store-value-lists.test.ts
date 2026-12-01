@@ -155,7 +155,7 @@ describe("value lists in the engine, and tmb as an actor (trustmybot/tmb#404)", 
       db.query("INSERT INTO issues (id, title, state, created_by, created_at, updated_at) VALUES (?, 't', 'triaged', ?, ?, ?)").run(issue, by, at, at);
       db.query("INSERT INTO discussions (id, issue_id, kind, body, created_by, created_at) VALUES (?, ?, 'comment', 'b', ?, ?)").run(newId(), issue, by, at);
       db.query("INSERT INTO runs (id, role, started_at, created_by, created_at) VALUES (?, 'architect', ?, ?, ?)").run(newId(), at, by, at);
-      db.query("INSERT INTO guard_decisions (id, event, decision, reason, created_by, created_at) VALUES (?, '{}', 'ask', 'r', ?, ?)").run(newId(), by, at);
+      db.query("INSERT INTO guard_decisions (id, event, decision, reason, created_by, created_at, updated_at) VALUES (?, '{}', 'ask', 'r', ?, ?, ?)").run(newId(), by, at, at);
       // Shape still holds: which actor columns go together, JSON, and text that is not blank.
       const actorRow = (kind: string, role: string | null, host: string | null, source: string | null) =>
         db.query("INSERT INTO events (id, record_kind, record_id, type, data, actor_kind, actor_role, actor_host, actor_source, at) VALUES (?, 'issue', ?, 'created', '{}', ?, ?, ?, ?, ?)").run(newId(), newId(), kind, role, host, source, at);

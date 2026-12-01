@@ -5,6 +5,7 @@
 
 import type { Database } from "bun:sqlite";
 import { upgradeAudit } from "./upgrade-audit.ts";
+import { upgradeGuardDecisions } from "./upgrade-guard-decisions.ts";
 import { upgradePullRequests } from "./upgrade-pull-requests.ts";
 import { upgradeRemotes } from "./upgrade-remotes.ts";
 import { upgradeRepoId } from "./upgrade-repo-id.ts";
@@ -50,12 +51,14 @@ export type ProjectionTable = (typeof PROJECTION_TABLES)[number];
 // foreign key to it in the `remote` column (trustmybot/tmb#467); upgrade-remotes.ts moves each row over.
 // Version 21: a feature's or task's pull request is a `pull_requests` row linked to it, and the
 // `pr_url` columns go (trustmybot/tmb#405); upgrade-pull-requests.ts makes or links each row.
+// Version 22: a guard decision is written `asked` before the gate's work and answered once, so its
+// `reason` is nullable and it has an `updated_at` (trustmybot/tmb#445); upgrade-guard-decisions.ts.
 
 /** One step: SQL, or code for a step SQL alone cannot take. A step's code is frozen with it and never reads today's projections. */
 export type SchemaStep = string | ((db: Database) => void);
 
 /** The step to each version, in order: the step at index i takes a database from version i to version i + 1. */
-export const SCHEMA_STEPS: readonly SchemaStep[] = [SCHEMA_SQL, VERSION_2_SQL, VERSION_3_SQL, VERSION_4_SQL, VERSION_5_SQL, VERSION_6_SQL, VERSION_7_SQL, VERSION_8_SQL, VERSION_9_SQL, VERSION_10_SQL, VERSION_11_SQL, VERSION_12_SQL, (db) => upgradeAudit(db, VERSION_13_SQL), VERSION_14_SQL, VERSION_15_SQL, VERSION_16_SQL, VERSION_17_SQL, upgradeRepoId, upgradeSettingImportRepo, upgradeRemotes, upgradePullRequests];
+export const SCHEMA_STEPS: readonly SchemaStep[] = [SCHEMA_SQL, VERSION_2_SQL, VERSION_3_SQL, VERSION_4_SQL, VERSION_5_SQL, VERSION_6_SQL, VERSION_7_SQL, VERSION_8_SQL, VERSION_9_SQL, VERSION_10_SQL, VERSION_11_SQL, VERSION_12_SQL, (db) => upgradeAudit(db, VERSION_13_SQL), VERSION_14_SQL, VERSION_15_SQL, VERSION_16_SQL, VERSION_17_SQL, upgradeRepoId, upgradeSettingImportRepo, upgradeRemotes, upgradePullRequests, upgradeGuardDecisions];
 
 /** Runs one schema step on `db`. */
 export function runStep(db: Database, step: SchemaStep): void {

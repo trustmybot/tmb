@@ -113,31 +113,35 @@ export function judgePush(projectDir: string, remote: string, stdin: string, pus
   const store = opened.store;
   try {
     const refs = parsePushRefs(stdin);
-    const settings = readSettings(store);
     const repo = repoOf(store, projectDir, pushDir);
-    const base = repo?.baseBranch ?? null;
-    // Each repo's push asks for what its own review mode requires (trustmybot/tmb#216).
-    const truest = repo !== null && reviewModeOf(settings, repo.name) === TRUEST;
+    // Written `asked` before the push is judged, so a hook that hangs or crashes leaves a record (trustmybot/tmb#445).
+    const asked = store.askGuardDecision(pusher, JSON.stringify({ type: "before-push", raisedBy: "git", remote, ...(repo?.name ? { repo: repo.name } : {}), refs: refs ?? stdin }));
     let decision: Decision;
-    if (refs === null) decision = denied(remote, "git passed the hook a line that is not `<local-ref> <local-sha> <remote-ref> <remote-sha>`");
-    else if (repo === null) decision = { decision: "allow", reason: "the push is from a repo this workspace does not register, or registers as exempt, so tmb has no policy for it" };
-    else if (base === null) decision = { decision: "allow", reason: "no base branch is set, so no push is judged" };
-    else {
-      const judge = new PushJudge(store, repo.dir, remote, base, truest);
-      const why = refs.map((ref) => judge.judge(ref)).find((reason) => reason !== null);
-      decision = why === undefined ? { decision: "allow", reason: `no ref of the push brings unreviewed commits onto ${base}` } : denied(remote, why);
+    try {
+      decision = judgeRefs(store, remote, refs, repo);
+    } catch (error) {
+      decision = denied(remote, `tmb could not judge or record the push: ${error instanceof Error ? error.message : String(error)}`);
     }
-    store.appendGuardDecision(pusher, {
-      event: JSON.stringify({ type: "before-push", raisedBy: "git", remote, ...(repo?.name ? { repo: repo.name } : {}), refs: refs ?? stdin }),
-      decision: decision.decision,
-      reason: decision.reason ?? "no rule denies it",
-    });
+    store.answerGuardDecision(pusher, asked, decision.decision, decision.reason ?? "no rule denies it");
     return decision;
   } catch (error) {
     return denied(remote, `tmb could not judge or record the push: ${error instanceof Error ? error.message : String(error)}`);
   } finally {
     store.close();
   }
+}
+
+/** The push gate's answer to the ref lines git passed, by the repo's base branch and review mode. */
+function judgeRefs(store: Store, remote: string, refs: ReturnType<typeof parsePushRefs>, repo: ReturnType<typeof repoOf>): Decision {
+  const base = repo?.baseBranch ?? null;
+  // Each repo's push asks for what its own review mode requires (trustmybot/tmb#216).
+  const truest = repo !== null && reviewModeOf(readSettings(store), repo.name) === TRUEST;
+  if (refs === null) return denied(remote, "git passed the hook a line that is not `<local-ref> <local-sha> <remote-ref> <remote-sha>`");
+  if (repo === null) return { decision: "allow", reason: "the push is from a repo this workspace does not register, or registers as exempt, so tmb has no policy for it" };
+  if (base === null) return { decision: "allow", reason: "no base branch is set, so no push is judged" };
+  const judge = new PushJudge(store, repo.dir, remote, base, truest);
+  const why = refs.map((ref) => judge.judge(ref)).find((reason) => reason !== null);
+  return why === undefined ? { decision: "allow", reason: `no ref of the push brings unreviewed commits onto ${base}` } : denied(remote, why);
 }
 
 /** How a push the gate could not judge, for want of a record, begins: the hook says it, never passes in silence. */
