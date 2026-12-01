@@ -18,7 +18,7 @@ import { type Actor, ROLES, type Store } from "../record/index.ts";
 export const SERVER_NAME = "tmb";
 const ROLE_FIELD = {
   type: "string",
-  description: "Your role; a subagent must pass it.",
+  description: "A subagent passes its role.",
 } as const;
 
 export function listTools(): Tool[] {

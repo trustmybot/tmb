@@ -54,7 +54,7 @@ const DEFINITIONS = {
   issue_create: {
     action: "issue.create",
     description:
-      "Record a new issue when the Human asks to note, file or track work, or you find work that should not be lost.",
+      "Record an issue when the Human asks to note, file or track work, or you find work not to lose.",
     inputSchema: op.issueCreateSchema,
     run: op.issueCreate,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -62,7 +62,7 @@ const DEFINITIONS = {
   issue_list: {
     action: "record.read",
     description:
-      "List the record's issues, newest first or by priority. Use it when the Human asks what work is open, and before planning.",
+      "List the issues, newest first or by priority. Use it when the Human asks what is open, and before planning.",
     inputSchema: op.issueListSchema,
     run: op.issueList,
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -70,7 +70,7 @@ const DEFINITIONS = {
   issue_get: {
     action: "record.read",
     description:
-      "Read one issue with all its notes and decisions; the newest decision is in force. Use it before working on it.",
+      "Read an issue with its notes and decisions; the newest decision is in force. Use it before working on it.",
     inputSchema: op.issueGetSchema,
     run: op.issueGet,
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -78,7 +78,7 @@ const DEFINITIONS = {
   issue_update: {
     action: "issue.update",
     description:
-      "Change an issue: close or reopen it, change its fields or labels, or link it to other issues. Only the fields you pass change.",
+      "Close, reopen, edit, label or link an issue; only the fields you pass change.",
     inputSchema: op.issueUpdateSchema,
     run: op.issueUpdate,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -86,7 +86,7 @@ const DEFINITIONS = {
   issue_note: {
     action: "issue.note",
     description:
-      "Add a note or a decision to an issue: a decision whenever the Human and you settle how something is done; the newest is in force.",
+      "Add a note or decision to an issue: a decision whenever you and the Human settle how to do something; the newest is in force.",
     inputSchema: op.discussionAppendSchema,
     run: op.discussionAppend,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -94,7 +94,7 @@ const DEFINITIONS = {
   issue_search: {
     action: "record.read",
     description:
-      "Search the record's issues, notes, decisions, tasks and design docs by words, for ranked snippets. Use it to find earlier work or a decision before asking the Human.",
+      "Search issues, notes, decisions, tasks and design docs by words, for ranked snippets. Use it to find earlier work or a decision before asking the Human.",
     inputSchema: op.searchSchema,
     run: op.search,
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -102,7 +102,7 @@ const DEFINITIONS = {
   issue_history: {
     action: "record.read",
     description:
-      "Show every recorded change to one issue or discussion entry, oldest first, with who made each.",
+      "Show every recorded change to an issue or discussion entry, oldest first, and who made it.",
     inputSchema: op.historySchema,
     run: op.history,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -111,7 +111,7 @@ const DEFINITIONS = {
     action: docs.docActions,
     possibleActions: docs.DOC_POSSIBLE_ACTIONS,
     description:
-      "Record the project's design docs: add, update or retire one, or list them. Each says where a design lives and what it is for. Use it when a design is written, moves or ends; task_start's doc names the one a task implements.",
+      "Record design docs: add, update, retire or list them, each saying where a design lives and what it is for. Use it when a design is written, moves or ends; task_start's doc names the one a task implements.",
     inputSchema: docs.docSchema,
     run: docs.doc,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -119,7 +119,7 @@ const DEFINITIONS = {
   feature_start: {
     action: "feature.start",
     description:
-      "Start a feature branch for one topic, before its first task, cut from the base branch's latest commit. Its tasks fold into it; one pull request when the topic is done, earlier only if another branch needs it. For the planner.",
+      "Start a feature branch for one topic before its first task, from the base branch's latest commit. Its tasks fold into it; one pull request when the topic is done, earlier only if another branch needs it. For the planner.",
     inputSchema: featureInputs.featureStartSchema,
     run: feature.featureStart,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -127,7 +127,7 @@ const DEFINITIONS = {
   feature_update: {
     action: "feature.update",
     description:
-      "Merge the base branch (origin's, or the local one when ahead) into a feature branch by a merge commit, never a rebase, and push it. Call it before the reviewer starts and when the base moved. A conflict changes nothing and names the files: settle it in a task or raise it to the Human. For the planner.",
+      "Merge the base branch (origin's, or the local one when ahead) into a feature branch, never by rebase, and push. Call it before the reviewer starts and when the base moved. A conflict changes nothing and names the files; settle it in a task or tell the Human. For the planner.",
     inputSchema: featureInputs.featureUpdateSchema,
     run: feature.featureUpdate,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -135,7 +135,7 @@ const DEFINITIONS = {
   feature_drop: {
     action: "feature.drop",
     description:
-      "End a feature branch tmb saw no merge of, with the reason; the git branch is kept. Refused while its pull request is open (the Human closes it first) or a task on it is open or in review. For the planner.",
+      "End a feature branch tmb saw no merge of, with the reason; its git branch stays. Refused while its pull request is open (the Human closes it first) or a task on it is open or in review. For the planner.",
     inputSchema: featureInputs.featureDropSchema,
     run: feature.featureDrop,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -143,7 +143,7 @@ const DEFINITIONS = {
   feature_list: {
     action: "record.read",
     description:
-      "List the feature branches with each one's base branch, state and task ids; one whose pull request ended, or that the local base holds, turns merged or closed first. Use it before task_start to pick the branch.",
+      "List feature branches with base branch, state and task ids; one whose pull request ended, or that the local base holds, turns merged or closed first. Use it before task_start to pick one.",
     inputSchema: featureInputs.featureListSchema,
     run: feature.featureList,
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -151,7 +151,7 @@ const DEFINITIONS = {
   feature_brief: {
     action: "record.read",
     description:
-      "Read a feature branch's review brief: its base and tip, each task's commits as review groups, every review and waiver, and whether one covers the tip. The reviewer reads it first; the planner before feature_pr.",
+      "Read a feature branch's review brief: base and tip, each task's commits as review groups, all reviews and waivers, and whether one covers the tip. The reviewer reads it first; the planner before feature_pr.",
     inputSchema: reviewInputs.featureBriefSchema,
     run: review.featureBrief,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -176,7 +176,7 @@ const DEFINITIONS = {
   feature_pr: {
     action: "feature.pr",
     description:
-      "Open a feature branch's one pull request into the base branch: tmb pushes the branch and opens it with gh; with no remote, it records the branch ready and gives the local merge command. Refused unless the reviewer passed the tip or the Human waived its review. For the planner.",
+      "Open a feature branch's one pull request into the base branch: tmb pushes it and opens it with gh, or with no remote records it ready and gives the local merge command. Refused unless the reviewer passed the tip or the Human waived review. For the planner.",
     inputSchema: reviewInputs.featurePrSchema,
     run: review.featurePr,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -184,7 +184,7 @@ const DEFINITIONS = {
   task_start: {
     action: "task.start",
     description:
-      "Start a task on an open issue once its spec is written. tmb cuts its branch from the feature branch's tip (the base branch in truest mode), adds its worktree and returns the brief with the task_id=<id> line for the worker's prompt, and the open tasks sharing its files: a same-line clash reopens the later one. For the planner.",
+      "Start a task on an open issue once its spec is written: tmb branches from the feature branch's tip (the base branch in truest mode), adds a worktree and returns the brief with the task_id=<id> line for the worker's prompt, plus open tasks sharing its files; a same-line clash reopens the later one. For the planner.",
     inputSchema: taskInputs.taskStartSchema,
     run: task.taskStart,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -192,7 +192,7 @@ const DEFINITIONS = {
   task_brief: {
     action: "record.read",
     description:
-      "Read one task's brief: its spec, worktree, branch and project folder, and every check its close runs. A worker reads it first and works only in that folder.",
+      "Read a task's brief: spec, worktree, branch, project folder and every check its close runs. A worker reads it first and works only in that folder.",
     inputSchema: taskInputs.taskBriefSchema,
     run: task.taskBrief,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -200,7 +200,7 @@ const DEFINITIONS = {
   task_close: {
     action: "task.close",
     description:
-      "Close a task once its work is committed: tmb runs the project's and the task's checks on the commit and refuses on a failure. On a pass it folds the commit into the feature branch (rebasing and rechecking if it moved), removes the worktree and pushes; in truest mode it leaves the task in review. The worker closes its own task; the planner its docs tasks, or a worker's with a reason.",
+      "Close a committed task: tmb runs the project's and the task's checks on the commit and refuses on a failure. A pass folds it into the feature branch (rebased and rechecked if that moved), removes the worktree and pushes; in truest mode the task waits for review. The worker closes its own; the planner its docs tasks, or a worker's with a reason.",
     inputSchema: taskInputs.taskCloseSchema,
     run: task.taskClose,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -225,7 +225,7 @@ const DEFINITIONS = {
   task_pr: {
     action: "task.pr",
     description:
-      "Open a truest task's own pull request, once the reviewer passed its commit or the Human waived its review. If the base moved, tmb rebases and checks again first: a changed patch needs a new review, a conflict reopens the task. With no remote, it records the task ready and gives the local merge command. For the planner.",
+      "Open a truest task's own pull request once the reviewer passed its commit or the Human waived review. If the base moved, tmb rebases and rechecks first: a changed patch needs a new review, a conflict reopens the task. With no remote, it records the task ready and gives the local merge command. For the planner.",
     inputSchema: truestSchemas.taskPrSchema,
     run: truest.taskPr,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -233,7 +233,7 @@ const DEFINITIONS = {
   task_drop: {
     action: "task.drop",
     description:
-      "Drop an open or in-review task whose approach is wrong or that nobody will finish, with the reason. tmb removes its worktree unless it holds uncommitted work, and keeps a branch with commits. For the planner.",
+      "Drop an open or in-review task whose approach is wrong or that nobody will finish, with the reason. tmb removes its worktree unless it holds uncommitted work; a branch with commits stays. For the planner.",
     inputSchema: taskInputs.taskDropSchema,
     run: task.taskDrop,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -241,7 +241,7 @@ const DEFINITIONS = {
   task_list: {
     action: "record.read",
     description:
-      "List the tasks, each with its state, branch, worktree, files and, once closed, its commit. Use it before task_start to see which tasks hold the same files.",
+      "List tasks with state, branch, worktree, files and, once closed, commit. Use it before task_start to see which tasks hold the same files.",
     inputSchema: taskInputs.taskListSchema,
     run: task.taskList,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -249,7 +249,7 @@ const DEFINITIONS = {
   trajectory_runs: {
     action: "record.read",
     description:
-      "List the agent runs tmb recorded, newest first, with role, task, times and how each ended. Use it to see what runs or never ended, before you leave, resume or drop it.",
+      "List recorded agent runs, newest first, with role, task, times and how each ended. Use it to see what runs or never ended before you leave, resume or drop it.",
     inputSchema: trail.runListSchema,
     run: trail.runList,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -257,7 +257,7 @@ const DEFINITIONS = {
   task_history: {
     action: "record.read",
     description:
-      "Show one task's whole trail, oldest first: close attempts with check results, pushes, runs, reviews, waivers, gate denials and drop. Use it when a task failed or stalled, to find the cause and spot a repeat.",
+      "Show a task's trail, oldest first: close attempts with check results, pushes, runs, reviews, waivers, gate denials and drop. Use it when a task failed or stalled, to find the cause and spot a repeat.",
     inputSchema: trail.taskHistorySchema,
     run: trail.taskHistory,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -265,7 +265,7 @@ const DEFINITIONS = {
   check_dry_run: {
     action: "checks.dry-run",
     description:
-      "Run the project's checks, and any commands you add, on a feature branch's tip or the base branch in a throwaway worktree; nothing is recorded. Use it before task_start, to see the checks pass where the task is cut. For the planner.",
+      "Run the project's checks, plus any commands you add, on a feature branch's tip or the base branch in a throwaway worktree, recording nothing. Use it before task_start to see the checks pass where the task is cut. For the planner.",
     inputSchema: dryRun.checkDryRunSchema,
     run: dryRun.checkDryRun,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -273,7 +273,7 @@ const DEFINITIONS = {
   settings_get: {
     action: "record.read",
     description:
-      "Read the project's settings and what tmb detects in it, as a start for a recommendation. Use it before settings_set.",
+      "Read the project's settings and what tmb detects, as a start for a recommendation. Use it before settings_set.",
     inputSchema: settings.settingsGetSchema,
     run: settings.settingsGet,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -282,7 +282,7 @@ const DEFINITIONS = {
     action: settings.settingsSetActions,
     possibleActions: ["settings.set", "settings.review-mode"],
     description:
-      "Set the project's settings; only those you pass change. Use it to apply your recommendations while they are empty, and when the Human asks to change one. For the planner.",
+      "Set the project's settings; only those you pass change. Use it to apply your recommendations to empty ones, and when the Human asks for a change. For the planner.",
     inputSchema: settings.settingsSetSchema,
     run: settings.settingsSet,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -290,7 +290,7 @@ const DEFINITIONS = {
   settings_questions: {
     action: "record.read",
     description:
-      "Read onboarding's questions for the Human, laid out for your host's question UI with the stored or recommended option first, and tmb's values for empty settings no question covers. Use it when the review mode is unset or an answer changes; then settings_answer.",
+      "Read onboarding's questions for the Human, for your host's question UI with the stored or recommended option first, plus tmb's values for empty settings no question covers. Use it when the review mode is unset or an answer changes, then settings_answer.",
     inputSchema: onboard.onboardQuestionsSchema,
     run: onboard.onboardQuestions,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -299,7 +299,7 @@ const DEFINITIONS = {
     action: () => onboard.ONBOARD_ANSWER_ACTIONS,
     possibleActions: onboard.ONBOARD_ANSWER_ACTIONS,
     description:
-      "Store the Human's answers to settings_questions in one call; if one is not an answer its question takes, none is stored. Only answers the Human gave, never your own. For the planner.",
+      "Store the Human's answers to settings_questions in one call; if any is not an answer its question takes, none is stored. Only the Human's answers, never your own. For the planner.",
     inputSchema: onboard.onboardAnswerSchema,
     run: onboard.onboardAnswer,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -307,7 +307,7 @@ const DEFINITIONS = {
   team_roles: {
     action: "record.read",
     description:
-      "List each role's actions here: tmb's defaults with the project's changes, and the roles it created. Use it when the Human asks who may do what, and before changing a role.",
+      "List each role's actions: tmb's defaults with the project's changes, and the roles it created. Use it when the Human asks who may do what, and before changing a role.",
     inputSchema: roles.roleListSchema,
     run: roles.roleList,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -315,7 +315,7 @@ const DEFINITIONS = {
   team_role_change: {
     action: "permissions.manage",
     description:
-      "Grant or revoke one action for worker or a role the project created, when the Human asks or a role you created needs it. Refused for the Human's actions, removing tmb, your own role, and an action you do not hold.",
+      "Grant or revoke one action for worker or a project-created role, when the Human asks or a role you created needs it. Refused for the Human's actions, removing tmb, your own role, and an action you do not hold.",
     inputSchema: roles.roleChangeSchema,
     run: roles.roleChange,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -323,7 +323,7 @@ const DEFINITIONS = {
   team_role_create: {
     action: "team.role_create",
     description:
-      "Create a role for an agent the project needs, such as a designer: tmb records it and writes its agent file, so you can start that agent by name. Refused for a name tmb keeps, a role that exists, and an action you may not grant.",
+      "Create a role for an agent the project needs, such as a designer: tmb records it and writes its agent file, so you can start that agent by name. Refused for a name tmb keeps, an existing role, and an action you may not grant.",
     inputSchema: roles.roleCreateSchema,
     run: roles.roleCreate,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -331,7 +331,7 @@ const DEFINITIONS = {
   team_role_delete: {
     action: "team.role_delete",
     description:
-      "Delete a role the project created when its work is over or it was a mistake: tmb revokes its actions and removes its agent file. tmb's own roles stay.",
+      "Delete a project-created role whose work is over or that was a mistake: tmb revokes its actions and removes its agent file. tmb's own roles stay.",
     inputSchema: roles.roleDeleteSchema,
     run: roles.roleDelete,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -339,7 +339,7 @@ const DEFINITIONS = {
   code_graph_map: {
     action: "code_graph.read",
     description:
-      "Show the project's directories and files from the code graph, each with a summary and symbol count. Use it to start planning, instead of listing files.",
+      "Show the project's directories and files from the code graph, each with a summary and symbol count. Use it to start planning instead of listing files.",
     inputSchema: graph.graphMapSchema,
     run: graph.graphMap,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -347,7 +347,7 @@ const DEFINITIONS = {
   code_graph_find: {
     action: "code_graph.read",
     description:
-      "Find where something lives: a symbol by name, a file by path, or words matched against names, docs and summaries; hits are ranked, with paths and lines.",
+      "Find where something lives: a symbol by name, a file by path, or words matched against names, docs and summaries; ranked hits with paths and lines.",
     inputSchema: graph.graphFindSchema,
     run: graph.graphFind,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -355,7 +355,7 @@ const DEFINITIONS = {
   code_graph_symbol: {
     action: "code_graph.read",
     description:
-      "Look up a symbol, or a file by path, in the code graph: its definition, callers or importers, calls and tests. References link only on proof; the rest are listed unresolved. Use it before a change, to see what may break.",
+      "Look up a symbol, or a file by path, in the code graph: definition, callers or importers, calls and tests. References link only on proof; the rest are listed unresolved. Use it before a change to see what may break.",
     inputSchema: graph.graphSymbolSchema,
     run: graph.graphSymbol,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -363,7 +363,7 @@ const DEFINITIONS = {
   code_graph_scope: {
     action: "code_graph.read",
     description:
-      "Draft a task's scope from an objective and anchors: the files and why, their tests, the concepts anchored there and a file list for task_start. With neither task_id nor feature it reads the one open feature branch. For the planner, instead of reading files.",
+      "Draft a task's scope from an objective and anchors: the files and why, their tests, concepts anchored there, and a file list for task_start. Without task_id or feature it reads the one open feature branch. For the planner, instead of reading files.",
     inputSchema: graph.graphScopeSchema,
     run: graph.graphScope,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -371,7 +371,7 @@ const DEFINITIONS = {
   code_graph_concept_set: {
     action: "code_graph.write",
     description:
-      "Record a flow or a rule in the code graph, anchored to the files and symbols carrying it out, so later sessions find the design. Anchors must exist on the base branch.",
+      "Record a flow or rule in the code graph, anchored to the files and symbols carrying it out, so later sessions find the design. Anchors must exist on the base branch.",
     inputSchema: graphConcepts.graphConceptUpsertSchema,
     run: graphConcepts.graphConceptUpsert,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -386,7 +386,7 @@ const DEFINITIONS = {
   code_graph_area_set: {
     action: "code_graph.write",
     description:
-      "Write an area, a part of the project such as billing: the path patterns it holds and leaves out, and a purpose. Cards name it; find and scope filter by it. A pattern matching no file is refused; \"tests\" is built in. For the planner, at onboarding and when the parts change.",
+      "Write an area, a part of the project such as billing: path patterns in and out, and its purpose. Cards name it; find and scope filter by it. A pattern matching no file is refused; \"tests\" is built in. For the planner, at onboarding and when the parts change.",
     inputSchema: graphAreas.graphAreaUpsertSchema,
     run: graphAreas.graphAreaUpsert,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -401,7 +401,7 @@ const DEFINITIONS = {
   code_graph_areas: {
     action: "code_graph.read",
     description:
-      "List the project's areas with their patterns, file counts and whether each still matches, and the files in no area.",
+      "List the areas with their patterns, file counts and whether each still matches, and the files in no area.",
     inputSchema: graphAreas.graphAreasSchema,
     run: graphAreas.graphAreas,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -409,7 +409,7 @@ const DEFINITIONS = {
   code_graph_miss: {
     action: "code_graph.read",
     description:
-      "Report a code graph lookup that answered wrong or missed what you found another way, to measure the graph's value. Lookups that find nothing are recorded already.",
+      "Report a code graph lookup that answered wrong or missed what you found another way, to measure the graph's value. Empty lookups are recorded already.",
     inputSchema: graph.graphMissSchema,
     run: graph.graphMiss,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -417,7 +417,7 @@ const DEFINITIONS = {
   skill_eval: {
     action: "skill.eval",
     description:
-      "Start an evaluation of a skill folder after writing or changing a skill: the host runs each evals/ case with and without the skill and judges both. tmb first checks SKILL.md and the evals/ cases against the skill format, refusing each problem with its fix. Returns a run_id for skill_eval_report. Refused on a host with no skill evaluation. For the planner.",
+      "Start evaluating a skill folder after writing or changing it: the host runs each evals/ case with and without the skill and judges both. tmb first checks SKILL.md and evals/ against the skill format, refusing each problem with its fix. Returns a run_id for skill_eval_report. Refused on a host without skill evaluation. For the planner.",
     inputSchema: skillEval.skillEvalSchema,
     run: skillEval.skillEval,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -425,7 +425,7 @@ const DEFINITIONS = {
   skill_eval_report: {
     action: "skill.eval",
     description:
-      "Read a skill evaluation by its run_id: while it runs, how long so far; once done, each case's scores with and without the skill, the deltas and the report's path, or why it failed. Refused on a host with no skill evaluation. For the planner.",
+      "Read a skill evaluation by run_id: while running, how long so far; once done, each case's scores with and without the skill, the deltas and the report's path, or why it failed. Refused on a host without skill evaluation. For the planner.",
     inputSchema: skillEval.skillEvalReportSchema,
     run: skillEval.skillEvalReport,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -433,7 +433,7 @@ const DEFINITIONS = {
   feedback_draft: {
     action: "feedback.send",
     description:
-      "Draft a bug report when a tmb tool or command failed in what looks like tmb's fault, not the project's. tmb adds its version, OS, host and error, cleans paths and secrets, and returns it unsent. Refused when the feedback program is off. For the planner.",
+      "Draft a bug report when a tmb tool or command failed in what seems tmb's fault, not the project's. tmb adds version, OS, host and error, cleans paths and secrets, and returns it unsent. Refused when the feedback program is off. For the planner.",
     inputSchema: feedback.feedbackDraftSchema,
     run: feedback.feedbackDraft,
     annotations: { readOnlyHint: false, openWorldHint: true },

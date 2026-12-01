@@ -12,11 +12,11 @@ export const graphConceptUpsertSchema: InputSchema = {
   type: "object",
   properties: {
     name: { type: "string", description: "Its name; an existing one is replaced.", pattern: NOT_BLANK },
-    kind: { type: "string", description: "flow: how something moves through the code; rule: what it must always hold.", enum: CONCEPT_KINDS },
-    body: { type: "string", description: "The flow or rule in a few sentences, naming its design page if any.", pattern: NOT_BLANK },
+    kind: { type: "string", description: "flow: how something moves through the code; rule: what must always hold.", enum: CONCEPT_KINDS },
+    body: { type: "string", description: "A few sentences, naming its design page if any.", pattern: NOT_BLANK },
     anchors: {
       type: "array",
-      description: "The files (path) and symbols (path#QualifiedName) that carry it out, in order.",
+      description: "Files (path) and symbols (path#QualifiedName) carrying it out, in order.",
       items: { type: "string", pattern: NOT_BLANK },
       minItems: 1,
     },
@@ -47,7 +47,7 @@ export const graphConceptsSchema: InputSchema = {
   type: "object",
   properties: {
     name: { type: "string", description: "One concept by its name or id." },
-    query: { type: "string", description: "Only concepts holding each of these words in name or body." },
+    query: { type: "string", description: "Only concepts with each word in name or body." },
     repo: REPO,
   },
   required: [],
