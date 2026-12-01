@@ -2,6 +2,7 @@
 import { type Actor, type Role, sessionOfActor } from "./actor.ts";
 import { version } from "../platform/index.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
+import { installedAgentOf } from "./extensions.ts";
 import { type StopCause, type UsageSource, ValueError } from "./values.ts";
 
 /** Tokens one model used in a run, as the host reported them; never money (trustmybot/tmb#133). */
@@ -39,6 +40,8 @@ export type Run = {
   model: string | null;
   /** The name of the configured agent that ran it, as its host named it at its start; null when the host gave none (trustmybot/tmb#411). */
   runner: string | null;
+  /** The installed agent extension its runner names, when it opened; null for a shipped role (trustmybot/tmb#468). */
+  extensionId: string | null;
   createdBy: Actor;
 };
 /** A run's end. A stop cause goes only with the stopped outcome; usage comes from the stop that carried it. */
@@ -121,6 +124,7 @@ type RunRow = {
   tools: string | null;
   model: string | null;
   runner: string | null;
+  extension_id: string | null;
   created_by: string;
 };
 type CheckRunRow = {
@@ -154,6 +158,7 @@ function toRun(row: RunRow): Run {
     tools: row.tools === null ? null : (JSON.parse(row.tools) as Record<string, ToolUse>),
     model: row.model,
     runner: row.runner,
+    extensionId: row.extension_id,
     createdBy: actorOf(row.created_by),
   };
 }
@@ -192,12 +197,15 @@ export class RunRepository {
   /**
    * Opens a run; it names the session its starter acted in, when there is one (trustmybot/tmb#63), the
    * tmb that serves it (trustmybot/tmb#406), its host and effort, the stopped run it resumes (trustmybot/tmb#256),
-   * and the configured agent and model its host named (trustmybot/tmb#411).
+   * and the configured agent and model its host named (trustmybot/tmb#411), with the installed agent
+   * extension that agent is (trustmybot/tmb#468).
    */
   appendRun(actor: Actor, run: NewRun): string {
     assertName("model", run.model);
     assertName("runner", run.runner);
     const session = sessionOfActor(actor);
+    // A created agent's host agent name is its extension's name; a shipped role's runner names none (trustmybot/tmb#468).
+    const extensionId = installedAgentOf(this.log, run.runner);
     const host = run.host ?? (actor.kind === "agent" ? actor.host : null);
     const resumedFrom = run.resumedFrom === undefined ? this.stoppedRunBefore(run.role, run.taskId ?? null, run.featureId ?? null) : run.resumedFrom;
     return this.log.create(actor, "run", {
@@ -205,6 +213,7 @@ export class RunRepository {
       ...(run.effort === undefined || run.effort === null ? {} : { effort: run.effort }),
       ...(run.model === undefined || run.model === null ? {} : { model: run.model }),
       ...(run.runner === undefined || run.runner === null ? {} : { runner: run.runner }),
+      ...(extensionId === null ? {} : { extension_id: extensionId }),
       ...(resumedFrom === null ? {} : { resumed_from: resumedFrom }),
       ...(session === null ? {} : { session_id: session }),
       task_id: run.taskId ?? null,

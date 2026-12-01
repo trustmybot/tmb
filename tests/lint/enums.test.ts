@@ -18,6 +18,8 @@ import { RECORD_KINDS } from "../../src/engine/record/projections.ts";
 import {
   DISCUSSION_KINDS,
   DOC_STATES,
+  EXTENSION_KINDS,
+  EXTENSION_STATES,
   GUARD_DECISIONS,
   ISSUE_LINK_KINDS,
   ISSUE_PRIORITIES,
@@ -83,6 +85,8 @@ const SOURCES: ReadonlyArray<{ section: string; column?: string; source: Source 
   { section: "`role_changes.change` — a grant or a revoke", source: ROLE_CHANGE_KINDS },
   { section: "`roles.state` — a created role's life", source: ROLE_STATES },
   { section: "`docs.state` — a design document's life", source: DOC_STATES },
+  { section: "`extensions.kind` — what a project adds to its team", source: EXTENSION_KINDS },
+  { section: "`extensions.state` — an extension's life", source: EXTENSION_STATES },
   { section: "`edges.resolution`", source: { graphCheck: "edges.resolution" } },
   { section: "`concepts.kind` and `concepts.status`", column: "kind", source: { graphCheck: "concepts.kind" } },
   { section: "`concepts.kind` and `concepts.status`", column: "kind", source: CONCEPT_KINDS },
