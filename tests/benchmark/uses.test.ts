@@ -14,6 +14,8 @@ import { BENCH_REPOS } from "./repos.ts";
 import {
   decoratorsAt,
   lineJudge,
+  noCallLines,
+  bareDecoratorLines,
   seenCalls,
   throughDecorators,
   measurePythonUses,
@@ -445,7 +447,7 @@ describe("Python: a use judged on its line against the calls the tests ran", () 
     expect(judge({ file: "other.py", line: 11 }, 1)).toBe("unjudged");
   });
 
-  test("a use confirmed only by an implicit call on its line, such as a decorator's, is right", () => {
+  test("a use confirmed only by an implicit call on its line, such as a property's getter, is right", () => {
     expect(lineJudge([call(12, [1], false)], rolled)({ file: "m.py", line: 12 }, 1)).toBe("right");
   });
 
@@ -477,9 +479,9 @@ describe("Python: a use judged on its line against the calls the tests ran", () 
     const s = scorePython([q], at, lineJudge(seen, rolled), () => false).symbols.pooled;
     expect(s.questions).toBe(1);
     // text-word: a right, b wrong, c and Y unjudged.
-    expect(s.arms["text-word"]).toEqual({ precision: { n: 1, of: 2 }, recall: { n: 1, of: 1 }, unjudged: 2 });
-    expect(s.arms["text-call"]).toEqual({ precision: { n: 0, of: 1 }, recall: { n: 0, of: 1 }, unjudged: 0 });
-    expect(s.arms.graph).toEqual({ precision: { n: 1, of: 1 }, recall: { n: 1, of: 1 }, unjudged: 1 });
+    expect(s.arms["text-word"]).toEqual({ precision: { n: 1, of: 2 }, recall: { n: 1, of: 1 }, unjudged: 2, noCall: 0 });
+    expect(s.arms["text-call"]).toEqual({ precision: { n: 0, of: 1 }, recall: { n: 0, of: 1 }, unjudged: 0, noCall: 0 });
+    expect(s.arms.graph).toEqual({ precision: { n: 1, of: 1 }, recall: { n: 1, of: 1 }, unjudged: 1, noCall: 0 });
   });
 
   test("an answer with several uses is right when any is right, and X's own uses are left out", () => {
@@ -534,9 +536,10 @@ describe("Python: a use judged on its line against the calls the tests ran", () 
     expect(pythonQuestions(input).questions.map((q) => q.symbol)).toEqual(first.questions.map((q) => q.symbol));
   });
 
-  test("the table names each arm's precision, recall and unjudged answers at both levels, and the graph's misses", () => {
+  test("the table names each arm's precision, recall, unjudged answers and answers that are no call at both levels, and the graph's misses", () => {
     const table = pythonTable("fixture", scorePython([], at, lineJudge([], rolled), () => false));
-    for (const arm of ARMS) for (const head of [`${arm} precision`, `${arm} recall`, `${arm} unjudged`]) expect(table).toContain(head);
+    for (const arm of ARMS) for (const head of [`${arm} precision`, `${arm} recall`, `${arm} unjudged`, `${arm} no call`]) expect(table).toContain(head);
+    expect(table).toContain("no call: answers whose every line is a bare decorator");
     for (const head of ["named symbols, all", "named symbols, name shared by 2 to 4", "files, all", "reported as unresolved", "neither returned nor reported"]) expect(table).toContain(head);
   });
 });
@@ -579,12 +582,13 @@ describe("Python: what uses X on a fixture package", () => {
     expect(m.questions.map((q) => q.name).sort()).toEqual(["deco", "go", "relay", "relay"]);
     const s = m.scores;
     expect(s.symbols.pooled.questions).toBe(4);
-    expect(s.symbols.pooled.arms["text-word"]).toEqual({ precision: { n: 8, of: 12 }, recall: { n: 7, of: 9 }, unjudged: 6 });
-    expect(s.symbols.pooled.arms["text-call"]).toEqual({ precision: { n: 7, of: 11 }, recall: { n: 7, of: 9 }, unjudged: 4 });
-    expect(s.symbols.pooled.arms.graph).toEqual({ precision: { n: 3, of: 4 }, recall: { n: 3, of: 9 }, unjudged: 1 });
+    // text-word's answer for deco at `@deco` (app.py:9), a bare decorator, is a use that is no call.
+    expect(s.symbols.pooled.arms["text-word"]).toEqual({ precision: { n: 7, of: 11 }, recall: { n: 7, of: 9 }, unjudged: 6, noCall: 1 });
+    expect(s.symbols.pooled.arms["text-call"]).toEqual({ precision: { n: 7, of: 11 }, recall: { n: 7, of: 9 }, unjudged: 4, noCall: 0 });
+    expect(s.symbols.pooled.arms.graph).toEqual({ precision: { n: 3, of: 4 }, recall: { n: 3, of: 9 }, unjudged: 1, noCall: 0 });
     expect(s.symbols.bySharing["2 to 4"].questions).toBe(2);
-    expect(s.files.arms["text-word"]).toEqual({ precision: { n: 2, of: 3 }, recall: { n: 2, of: 3 }, unjudged: 1 });
-    expect(s.files.arms.graph).toEqual({ precision: { n: 1, of: 1 }, recall: { n: 1, of: 3 }, unjudged: 0 });
+    expect(s.files.arms["text-word"]).toEqual({ precision: { n: 2, of: 3 }, recall: { n: 2, of: 3 }, unjudged: 1, noCall: 0 });
+    expect(s.files.arms.graph).toEqual({ precision: { n: 1, of: 1 }, recall: { n: 1, of: 3 }, unjudged: 0, noCall: 0 });
     // b's relay is missed at `greet`, `caller_b` and `shadow`, each unresolved there, and at `patched`,
     // whose `relay` the tests rebound to b's while the graph links a's: silent. Runner.go is missed at
     // two unresolved calls.
@@ -670,18 +674,21 @@ describe("Python: a call to a decorated symbol, followed through its decorator's
     ]);
   });
 
-  test("a call that ran only the decorator's closure, which calls X, reaches X, in the judge and the key", () => {
-    const seen = throughDecorators([...LOADED, call(30, [2], 20), call(3, [6], 2)], ROWS, rolled, texts);
-    expect(reached(seen, 30)).toEqual([2, 6]);
-    expect(lineJudge(seen, rolled)({ file: "d.py", line: 30 }, 6)).toBe("right");
+  test("a call that ran only the decorator's closure, which calls X, reaches X and not the decorator, in the judge and the key", () => {
+    const seen = throughDecorators([...LOADED, call(30, [2], 20), call(3, [6], 2), call(32, [1], 20)], ROWS, rolled, texts);
+    expect(reached(seen, 30)).toEqual([6]);
+    const judge = lineJudge(seen, rolled);
+    expect(judge({ file: "d.py", line: 30 }, 6)).toBe("right");
+    expect(judge({ file: "d.py", line: 30 }, 1)).toBe("wrong");
     const at = locator(ROWS, rolled);
     const { questions } = pythonQuestions({ rows: ROWS, rolled, at, seen, graph: [], texts });
     expect(questions.find((q) => q.symbol === 6)?.key).toContainEqual({ file: "d.py", line: 30 });
+    expect(questions.find((q) => q.symbol === 1)?.key).not.toContainEqual({ file: "d.py", line: 30 });
   });
 
-  test("a decorator factory's closure, nested twice in it, counts too", () => {
+  test("a decorator factory's closure, nested twice in it, counts too, and for the factory no more", () => {
     const seen = throughDecorators([...LOADED, call(31, [5], 20), call(8, [7], 5)], ROWS, rolled, texts);
-    expect(reached(seen, 31)).toEqual([5, 7]);
+    expect(reached(seen, 31)).toEqual([7]);
   });
 
   test("a closure of a decorator X is not written under stays as before: the call reaches the decorator alone", () => {
@@ -701,13 +708,68 @@ describe("Python: a call to a decorated symbol, followed through its decorator's
     expect(reached(seen, 34)).toEqual([2]);
   });
 
-  test("two symbols of one name the closure forwarded to: the call may have reached either, so neither is a use nor judged", () => {
+  test("two symbols of one name the closure forwarded to: the call may have reached either, so neither is a use nor judged, and the decorator gets no use either", () => {
     const seen = throughDecorators([...LOADED, call(33, [2], 20), call(3, [9], 2), call(3, [12], 2)], ROWS, rolled, texts);
-    expect(reached(seen, 33)).toEqual([2]);
+    expect(reached(seen, 33)).toEqual([]);
     expect(seen.find((c) => c.line === 33)?.unsure).toEqual([9, 12]);
     const judge = lineJudge(seen, rolled);
     expect(judge({ file: "d.py", line: 33 }, 9)).toBe("unjudged");
     expect(judge({ file: "d.py", line: 33 }, 8)).toBe("wrong");
+    expect(judge({ file: "d.py", line: 33 }, 1)).toBe("wrong");
+  });
+
+  test("a bare decorator `@obj.x` writes no call of x: the closure call on it is not followed to x", () => {
+    // Line 37 of this text is `@box.pay`, a bare decorator above a definition, which ran wrapper.
+    const bare = new Map([["d.py", `${TEXT}\n@box.pay\ndef later():\n    return 0`]]);
+    const seen = throughDecorators([...LOADED, call(37, [2], 100), call(3, [6], 2)], ROWS, rolled, bare);
+    expect(reached(seen, 37)).toEqual([2]);
+    const judge = lineJudge(seen, rolled, noCallLines(bare));
+    expect(judge({ file: "d.py", line: 37 }, 6)).toBe("no call");
+    expect(judge({ file: "d.py", line: 37 }, 1)).toBe("no call");
+  });
+});
+
+// A bare decorator is a use, not a call (CODE_GRAPH.md, "What a call site is"), read from the
+// tokens of its line.
+describe("Python: a bare decorator writes no call", () => {
+  test("`@d`, `@obj.x`, `@items[0].x` and a parenthesized expression with no call are bare, a comment after them allowed", () => {
+    const text = ["@cache", "@ obj.x  # cached", "@items[0].x", "@(lambda f: f)", "def f():", "    pass"].join("\n");
+    expect([...bareDecoratorLines(text)]).toEqual([1, 2, 3, 4]);
+  });
+
+  test("a decorator that writes a call is not bare: `@d(...)`, `@obj.x()`, a call over lines, a call in a subscript, a line ended by a backslash", () => {
+    const text = ["@cache()", "@obj.x()", "@tagged(", "    'slow',", ")", "@hooks[pick()]", "@d \\", "    .x", "def f():", "    pass"].join("\n");
+    expect([...bareDecoratorLines(text)]).toEqual([]);
+  });
+
+  test("text in a string or a comment is never a bare decorator", () => {
+    const text = ["def f():", '    """Use it as:', "", "    @cache", '    """', "    # @cache", "    x = '@cache'", "    y = rb'''", "@cache", "'''", "    return x @ y"].join("\n");
+    expect([...bareDecoratorLines(text)]).toEqual([]);
+  });
+
+  test("a bare decorator's call is no use in the key; `@d(...)` stays a use of d; an answer on the bare line is no call, neither right nor wrong", () => {
+    // `deco` (id 1) is applied bare above `a` (id 10) at line 11, and called as a factory above `b` (id 11) at line 21.
+    const lines = Array.from({ length: 30 }, () => "    pass");
+    lines[0] = "def deco(f=None):";
+    lines[10] = "@deco";
+    lines[11] = "def a():";
+    lines[20] = "@deco()";
+    lines[21] = "def b():";
+    const texts = new Map([["m.py", lines.join("\n")]]);
+    const rows = [row(100, "m.py", NODE_LABELS.file, "m.py", null, 1, 30), row(1, "m.py", NODE_LABELS.function, "deco", 100, 1, 2), row(10, "m.py", NODE_LABELS.function, "a", 100, 11, 19), row(11, "m.py", NODE_LABELS.function, "b", 100, 21, 29)];
+    const rolled = rollUp(rows, new Set(["__init__"]));
+    const at = locator(rows, rolled);
+    const seen: SeenCall[] = [11, 21].map((line) => ({ file: "m.py", line, callees: [1], explicit: true, caller: 100 }));
+    const { questions } = pythonQuestions({ rows, rolled, at, seen, graph: [], texts });
+    const q = questions.find((x) => x.symbol === 1)!;
+    expect(q.key).toEqual([{ file: "m.py", line: 21 }]);
+    const judge = lineJudge(seen, rolled, noCallLines(texts));
+    expect(judge({ file: "m.py", line: 11 }, 1)).toBe("no call");
+    expect(judge({ file: "m.py", line: 21 }, 1)).toBe("right");
+    const answered: PythonQuestion = { ...q, answers: { "text-word": [{ file: "m.py", line: 11 }, { file: "m.py", line: 21 }], "text-call": [{ file: "m.py", line: 21 }], graph: [] } };
+    const s = scorePython([answered], at, judge, () => false).symbols.pooled;
+    expect(s.arms["text-word"]).toEqual({ precision: { n: 1, of: 1 }, recall: { n: 1, of: 1 }, unjudged: 0, noCall: 1 });
+    expect(s.arms["text-call"]).toEqual({ precision: { n: 1, of: 1 }, recall: { n: 1, of: 1 }, unjudged: 0, noCall: 0 });
   });
 });
 
@@ -790,11 +852,19 @@ describe("Python: the three rules on a fixture package", () => {
   test("each rule's use is in the key, and its negative is not", async () => {
     const m = await measurePythonUses(repo, sha, "nameBased", runtime);
     const keyOf = (name: string) => m.questions.find((q) => q.name === name)!.key.map((u) => `${u.file}:${u.line}`).sort();
-    // `pay(1)` and `ship("box")` ran only the decorators' closures; `logged(refund)(2)` at app.py:14
-    // ran logged's closure, which called refund, written under no decorator.
+    // `pay(1)` and `ship("box")` ran only the decorators' closures: the uses are of pay and ship, and
+    // not of logged or tagged. `logged(refund)(2)` at app.py:14 ran logged's closure, which called
+    // refund, written under no decorator: a use of logged, not of refund.
     expect(keyOf("pay")).toEqual(["pkg/app.py:6", "pkg/deco.py:3"]);
     expect(keyOf("ship")).toEqual(["pkg/app.py:10", "pkg/deco.py:11"]);
+    expect(keyOf("logged")).not.toContain("pkg/app.py:6");
+    expect(keyOf("tagged")).not.toContain("pkg/app.py:10");
     expect(keyOf("refund")).not.toContain("pkg/app.py:14");
+    expect(keyOf("logged")).toContain("pkg/app.py:14");
+    // The bare `@logged` at shop.py:4 writes no call, so it is no use of logged; `@tagged("slow")` at
+    // shop.py:9 writes a call of tagged.
+    expect(keyOf("logged")).not.toContain("pkg/shop.py:4");
+    expect(keyOf("tagged")).toContain("pkg/shop.py:9");
     // `Savings("ana")` is a use of Savings alone; `Account("bo")` of Account.
     expect(keyOf("Savings")).toEqual(["pkg/app.py:18"]);
     expect(keyOf("Account")).toEqual(["pkg/app.py:22"]);
@@ -805,11 +875,12 @@ describe("Python: the three rules on a fixture package", () => {
   test("the uses each rule confirms are judged right, and the negatives wrong", async () => {
     const m = await measurePythonUses(repo, sha, "nameBased", runtime);
     expect(m.questions.map((q) => q.name).sort()).toEqual(["Account", "Savings", "logged", "pay", "refund", "ship", "tagged"]);
-    // Of text-word's ten judged answers, two are wrong: refund at `wrapped_refund` (app.py:14) and
+    // Of text-word's nine judged answers, two are wrong: refund at `wrapped_refund` (app.py:14) and
     // Account at `class Savings(Account)` (shop.py:23), whose line ran Savings' class body alone.
-    // The eight import lines are unjudged.
-    expect(m.scores.symbols.pooled.arms["text-word"]).toEqual({ precision: { n: 8, of: 10 }, recall: { n: 8, of: 13 }, unjudged: 8 });
-    expect(m.scores.symbols.pooled.arms["text-call"]).toEqual({ precision: { n: 7, of: 7 }, recall: { n: 7, of: 13 }, unjudged: 0 });
+    // The eight import lines are unjudged, and logged at the bare `@logged` (shop.py:4) is no call.
+    // The key is of ten callers: logged's only caller is wrapped_refund.
+    expect(m.scores.symbols.pooled.arms["text-word"]).toEqual({ precision: { n: 7, of: 9 }, recall: { n: 7, of: 10 }, unjudged: 8, noCall: 1 });
+    expect(m.scores.symbols.pooled.arms["text-call"]).toEqual({ precision: { n: 7, of: 7 }, recall: { n: 7, of: 10 }, unjudged: 0, noCall: 0 });
     expect(m.scores.symbols.pooled.arms.graph.precision).toEqual({ n: 7, of: 7 });
   });
 });
