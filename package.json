@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/dashboard/web",
     "lint:links": "bun tests/lint/links.ts",
     "lint:boundaries": "depcruise src tests scripts probe",
-    "lint:schema": "bun test ./tests/lint/record-schema.test.ts ./tests/lint/enums.test.ts",
+    "lint:schema": "bun test ./tests/lint/record-schema.test.ts ./tests/lint/graph-schema.test.ts ./tests/lint/enums.test.ts",
     "test:install": "bun tests/install/smoke.ts",
     "test:install:update": "bun tests/install/update.ts",
     "test:install:channels": "bun tests/install/channels.ts",
