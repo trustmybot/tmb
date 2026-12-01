@@ -41,7 +41,7 @@ import { type Dirent, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DecoratorModule } from "./decorators.ts";
-import { fixtureOverlays, type FixtureType, type Overlay } from "./fixtures.ts";
+import { fixtureOverlays, type FixtureType, type Overlay, PYTEST_CONFIG_FILES } from "./fixtures.ts";
 import { type Exporting, loadPyright, PYRIGHT_DIR, PYRIGHT_HOLDS, TYPESHED_ROOT } from "./load.ts";
 import type { BuiltWith, FoundCopy, LanguageTool, OpenedTool, ToolAnswer, ToolCall, ToolInput, ToolNode, ToolRelease } from "../contract.ts";
 import { npmRelease } from "../npm.ts";
@@ -56,7 +56,7 @@ const EXTERNAL: ToolAnswer = { state: "external" };
  */
 const ENVIRONMENT_MARK = "pyvenv.cfg";
 
-/** The files of the commit pyright reads besides the `.py` files: the language's stubs and pyright's settings. */
+/** The files of the commit pyright reads besides the `.py` files: the language's stubs, pyright's settings, and pytest's config at the repo's top. */
 export const STUB_EXTENSION = ".pyi";
 const SETTINGS_FILES = new Set(["pyproject.toml", "pyrightconfig.json"]);
 
@@ -603,13 +603,18 @@ function answerCalls(
       if (changed.length > 0) program.markFilesDirty(changed, true);
     };
 
-    // The fixture module gives pyright each pytest fixture parameter's type before any call is asked.
-    const overlays: ReadonlyMap<string, Overlay> = fixtureOverlays(input.files, {
-      tree: (file) => program.getParseResults(uriOf(file))?.parserOutput.parseTree as ParseNode | undefined,
-      show,
-      classAt,
-      baseAt,
-    });
+    // The fixture module gives pyright each pytest fixture parameter's type before any call is asked,
+    // with pytest's discovery settings read from its config among the settings files.
+    const overlays: ReadonlyMap<string, Overlay> = fixtureOverlays(
+      input.files,
+      {
+        tree: (file) => program.getParseResults(uriOf(file))?.parserOutput.parseTree as ParseNode | undefined,
+        show,
+        classAt,
+        baseAt,
+      },
+      input.configs,
+    );
 
     // The decorator module adds what decorators make run to pyright's answers, asking pyright on the
     // texts the fixture module left it reading, so a fixture-typed receiver has its answer.
@@ -691,7 +696,7 @@ export const pyright: LanguageTool = {
   name: "pyright",
   // tmb's pinned copy, in its tools folder, installed on ask; never the user's.
   copy: { library: "pyright", what: "pyright", holds: PYRIGHT_HOLDS, release: PYRIGHT_PIN },
-  reads: (file: string) => file.endsWith(STUB_EXTENSION) || SETTINGS_FILES.has(path.posix.basename(file)),
+  reads: (file: string) => file.endsWith(STUB_EXTENSION) || SETTINGS_FILES.has(path.posix.basename(file)) || PYTEST_CONFIG_FILES.has(file),
   async open(repoDir: string, found: FoundCopy): Promise<OpenedTool> {
     const copy = await pyrightAt(found.path);
     if ("unavailable" in copy) return copy;
