@@ -6,6 +6,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { writeSettings } from "../../lib/config.ts";
 import { githubStandIn, PR_URL } from "../../lib/github-stand-in.ts";
 import { callJson, tmbProcesses } from "../../lib/tmb-processes.ts";
 
@@ -21,7 +22,7 @@ const PASSED = { state: "success", context: "tmb/review", description: "Passed t
 /** A truest project whose origin is the stand-in's repository; returns it and the bare repository behind it. */
 function truestProject(): { project: string; bare: string } {
   const project = setUpProject("true", undefined, { origin: true });
-  human(["onboard", "--base", "main", "--review-mode", "truest", "--check", "true", "--yes"], project);
+  writeSettings(project, { review_mode: "truest" });
   const bare = git(project, "config", "--get", "remote.origin.url");
   github.point(project);
   return { project, bare };

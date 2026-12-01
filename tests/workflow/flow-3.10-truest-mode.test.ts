@@ -8,6 +8,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { writeSettings } from "../lib/config.ts";
 import { callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
 import { fakeGh } from "../lib/fake-gh.ts";
 
@@ -31,7 +32,7 @@ const LINES = "one\ntwo\nthree\nfour\nfive\nsix\nseven\n";
 function truestProject(): string {
   const project = setUpProject("true", { "README.md": "hello\n", "src/lines.txt": LINES }, { origin: true });
   tmb(["init"], project);
-  human(["onboard", "--base", "main", "--review-mode", "truest", "--check", "true", "--yes"], project);
+  writeSettings(project, { review_mode: "truest" });
   return project;
 }
 

@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { CLI, human, newGitProject, openScratch, readJson, removeScratch, tmb } from "./doors-harness.ts";
+import { CLI, human, newGitProject, openScratch, readJson, removeScratch, tmb, writeBaseBranch } from "./doors-harness.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -23,7 +23,7 @@ describe("init and remove", () => {
     writeFileSync(settingsFile, JSON.stringify(originalSettings, null, 2) + "\n");
 
     tmb(["init"], project);
-    tmb(["onboard", "--yes"], project);
+    writeBaseBranch(project);
     expect(existsSync(path.join(project, ".tmb", "trajectory.db"))).toBe(true);
     expect(readJson(mcpFile).mcpServers).toEqual({
       other: otherServer,
@@ -39,7 +39,7 @@ describe("init and remove", () => {
     const files = [mcpFile, settingsFile, path.join(project, ".gitignore")];
     const before = files.map((file) => readFileSync(file, "utf8"));
     tmb(["init"], project);
-    tmb(["onboard", "--yes"], project);
+    writeBaseBranch(project);
     expect(files.map((file) => readFileSync(file, "utf8"))).toEqual(before);
 
     const removed = human(["remove", path.basename(project)], project);
@@ -52,7 +52,7 @@ describe("init and remove", () => {
   test("on a fresh project, remove deletes the files init created", () => {
     const project = newGitProject();
     tmb(["init"], project);
-    tmb(["onboard", "--yes"], project);
+    writeBaseBranch(project);
     expect(readFileSync(path.join(project, ".gitignore"), "utf8")).toBe(".tmb/\n.mcp.json\n.claude/settings.local.json\n");
     human(["remove", path.basename(project)], project);
     expect(existsSync(path.join(project, ".mcp.json"))).toBe(false);

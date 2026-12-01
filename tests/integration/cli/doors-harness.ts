@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathWithFakeClaude } from "../../lib/fake-host.ts";
 import { asHuman } from "../../lib/as-human.ts";
+import { writeSettings } from "../../lib/config.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
 const ROOT = REPO_ROOT;
@@ -26,6 +27,7 @@ export const TOOLS = [
   "settings_set",
   "settings_questions",
   "settings_answer",
+  "settings_workflow_scan",
   "team_roles",
   "team_role_change",
   "team_role_create",
@@ -115,6 +117,13 @@ export function newGitProject(): string {
   const init = spawnSync("git", ["init", "-q"], { cwd: project, env, timeout: 10_000 });
   expect(init.status).toBe(0);
   return project;
+}
+
+/** Sets the project's base branch to the branch it is on, in its config file, as the Human does after init. */
+export function writeBaseBranch(project: string): void {
+  const branch = spawnSync("git", ["symbolic-ref", "--short", "HEAD"], { cwd: project, env, encoding: "utf8", timeout: 10_000 });
+  expect(branch.status).toBe(0);
+  writeSettings(project, { base_branch: branch.stdout.trim() });
 }
 
 export function readJson(file: string): any {

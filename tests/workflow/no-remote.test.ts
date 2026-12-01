@@ -8,6 +8,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { writeSettings } from "../lib/config.ts";
 import { callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
 import { fakeGh } from "../lib/fake-gh.ts";
 
@@ -87,7 +88,7 @@ describe("a project with no remote ends with a local merge by the Human", () => 
 
   test("truest: a passed task is rebased onto the local base, ready, and closed once the Human merges it", async () => {
     const project = setUpProject("true", { "README.md": "hello\n", "src/lines.txt": "one\ntwo\n" });
-    human(["onboard", "--base", "main", "--review-mode", "truest", "--check", "true", "--yes"], project);
+    writeSettings(project, { review_mode: "truest" });
     const issue = tool(project, "issue_create", { title: "Fix the lines" });
     const client = await connect(project, "claude-code");
     try {
@@ -218,7 +219,7 @@ describe("a project with no remote ends with a local merge by the Human", () => 
 
   test("a truest task cherry-picked onto the base branch by hand is closed", async () => {
     const project = setUpProject("true", { "README.md": "hello\n", "src/lines.txt": "one\ntwo\n" });
-    human(["onboard", "--base", "main", "--review-mode", "truest", "--check", "true", "--yes"], project);
+    writeSettings(project, { review_mode: "truest" });
     const issue = tool(project, "issue_create", { title: "Fix the lines" });
     const client = await connect(project, "claude-code");
     try {

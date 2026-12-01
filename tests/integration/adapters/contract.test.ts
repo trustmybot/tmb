@@ -14,6 +14,7 @@ import type { Store } from "../../../src/engine/record/index.ts";
 import { claudeCodeHarness } from "./claude-code.ts";
 import type { ContractEvent, HostHarness } from "./harness.ts";
 import { asHuman } from "../../lib/as-human.ts";
+import { writeSettings } from "../../lib/config.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -120,7 +121,8 @@ for (const harness of HARNESSES) {
 
   function setUp(project: string, role = "planner"): string {
     const init = tmb(["init", "--host", adapter.id, "--role", role], project);
-    return init + tmb(["onboard", "--host", adapter.id, "--base", "main", "--check", "true", "--yes"], project);
+    writeSettings(project, { base_branch: "main", checks: ["true"] });
+    return init;
   }
 
   describe(`${adapter.name} (${adapter.id}): the adapter contract`, () => {

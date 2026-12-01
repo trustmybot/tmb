@@ -7,6 +7,7 @@ import { SettingError } from "../../../src/engine/index.ts";
 import { SetupError, type SetupFlags } from "../../../src/cli/commands/setup.ts";
 import { InitCommand } from "../../../src/cli/commands/init.ts";
 import type { Runtime } from "../../../src/cli/program/index.ts";
+import { writeSettings } from "../../lib/config.ts";
 import { A, auditCount, B, chosenVia, fakeHost, init, MISSING, onboard, output, project, scripted, settings, setUpEachTest, setUpWith } from "./setup-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -108,10 +109,9 @@ describe("tmb init", () => {
     expect(output.join("\n")).not.toContain("\u001b[");
   });
 
-  test("keeps what onboard stored, and a re-run changes nothing", async () => {
+  test("keeps the settings in .tmb/config.toml, and a re-run changes nothing", async () => {
     await init();
-    await onboard({ flags: { base: "trunk", reviewMode: "truest", checks: ["make check"], role: "reviewer" } });
-    expect(chosenVia()).toBe("onboard");
+    writeSettings(project, { host_roles: { a: "reviewer" }, base_branch: "trunk", review_mode: "truest", checks: ["make check"] });
     const recorded = auditCount();
     output.length = 0;
     await init({ ask: scripted(["agile"]) });

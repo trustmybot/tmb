@@ -17,6 +17,7 @@
 import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { CODE_TOOLS, MODEL, Tmb, askClaude, bareOrigin, fail, fixtureProject, preflight, tempDir } from "../lib/driver.ts";
+import { writeSettings } from "../lib/config.ts";
 import { fakeGh } from "../lib/fake-gh.ts";
 import type { Setup, SkillCases, ToolCall, Verdict } from "./cases.ts";
 import codeGraphKnowledge from "./tmb-code-graph-knowledge.ts";
@@ -71,7 +72,7 @@ function prepare(setup: Setup, label: string): Tmb {
     }
   }
   tmb.shown(["init"], `tmb init failed in ${project}`);
-  if (setup !== "fresh") tmb.human(["onboard", "--yes", "--base", BASE, "--review-mode", setup, "--check", CHECK], `tmb onboard failed in ${project}`);
+  if (setup !== "fresh") writeSettings(project, { base_branch: BASE, review_mode: setup, checks: [CHECK] });
   return tmb;
 }
 

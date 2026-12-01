@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { withoutCompileLeftovers } from "../../../scripts/compile-leftovers.ts";
+import { writeSettings } from "../../lib/config.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -105,7 +106,7 @@ describe(`a tmb installed as ${NAME}`, () => {
     expect(run(here, ["init"], `${pathOnlyGit}${path.delimiter}${path.dirname(spawnSync(WINDOWS ? "where" : "which", ["git"], { encoding: "utf8" }).stdout.split(/\r?\n/)[0]!)}`)).toContain(`${NAME} init`);
   });
 
-  test.skipIf(WINDOWS)("init, onboard, doctor and a push the gate refuses name it", () => {
+  test.skipIf(WINDOWS)("init, doctor and a push the gate refuses name it", () => {
     const origin = path.join(root, "origin.git");
     const repo = path.join(root, "repo");
     mkdirSync(repo);
@@ -118,7 +119,7 @@ describe(`a tmb installed as ${NAME}`, () => {
     writeFileSync(path.join(bin, "claude"), '#!/bin/sh\necho "2.1.0 (Claude Code)"\n', { mode: 0o755 });
     const withHost = `${bin}${path.delimiter}${process.env.PATH}`;
     expect(run(repo, ["init"], withHost)).toContain(`This project runs ${NAME}:`);
-    run(repo, ["onboard", "--base", "main", "--check", "true", "--yes"], withHost);
+    writeSettings(repo, { base_branch: "main", checks: ["true"] });
     run(repo, ["doctor"], withHost);
     run(repo, ["task", "waive", "--help"], withHost);
     writeFileSync(path.join(repo, "f"), "x");
