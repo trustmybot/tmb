@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OPERATIONS, openProjectStore, type Store } from "../../../src/engine/index.ts";
-import { IssueCommand, type GhFor } from "../../../src/cli/commands/issue.ts";
+import { IssueCommand, type GhFor, publishIssue } from "../../../src/cli/commands/issue.ts";
 import { HumanGate } from "../../../src/cli/dispatch/human-gate.ts";
 import type { Runtime } from "../../../src/cli/program/index.ts";
 import { type Answer, type Ask, type Change, type Changes, Folder, type Send } from "../../../src/syncer/index.ts";
@@ -45,15 +45,20 @@ afterEach(() => {
 /** What `gh api --include` prints for one answer. */
 const printed = (status: number, body: unknown): Answer => readGhOutput(`HTTP/2.0 ${status} X\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(body)}`, "");
 
-/** A remote that creates every issue it is sent as number 7, or answers `refuse` instead; it records what it was sent and in which folder. */
-function remote(refuse?: Answer): { ghFor: GhFor; sent: Change[]; asked: string[]; dirs: string[] } {
+/**
+ * A remote that creates every issue it is sent as number 7, or answers `refuse` instead; it records
+ * what it was sent and in which folder. Its answer shows the labels and assignees sent, as GitHub
+ * does, less those named in `drops`.
+ */
+function remote(refuse?: Answer, drops: string[] = []): { ghFor: GhFor; sent: Change[]; asked: string[]; dirs: string[] } {
   const sent: Change[] = [];
   const asked: string[] = [];
   const dirs: string[] = [];
   const send: Send = async (change) => {
     sent.push(change);
     if (refuse !== undefined) return refuse;
-    return printed(201, { node_id: "I_7", number: 7, html_url: URL7, ...change.fields });
+    const kept = (key: string): string[] => ((change.fields[key] as string[] | undefined) ?? []).filter((name) => !drops.includes(name));
+    return printed(201, { node_id: "I_7", number: 7, html_url: URL7, ...change.fields, labels: kept("labels").map((name) => ({ name })), assignees: kept("assignees").map((login) => ({ login })) });
   };
   const ask: Ask = async (request) => {
     asked.push(request.path);
@@ -130,6 +135,60 @@ describe("tmb issue publish, once the Human typed yes", () => {
     expect(fake.sent[0]?.fields).toEqual({ title: "Publish me", body: "the body" });
     expect(fake.asked).toEqual([]);
     expect(out.join("\n")).toContain("Its milestone Only here is not on the remote, so the issue there has none.");
+  });
+
+  test("labels and assignees go along, and the syncer's next fold of the remote's issue keeps them", async () => {
+    const id = localIssue({ labels: ["theme/regression", "status/triage"], assignees: ["octocat"] });
+    const fake = remote();
+    const { code, out } = await publish(id, fake.ghFor);
+    expect(code).toBe(0);
+    expect(fake.sent[0]?.fields).toEqual({ title: "Publish me", body: "the body", labels: ["theme/regression", "status/triage"], assignees: ["octocat"] });
+    expect(out.join("\n")).toBe(`Published issue ${id} as ${URL7}`);
+    const at = "2026-12-01T00:00:00Z";
+    const issue = { remote: REMOTE, remoteId: "I_7", remoteUpdatedAt: at, gone: false, url: URL7, author: "octocat", createdAt: at, number: 7, title: "Publish me", body: "the body" };
+    new Folder(store, ".").fold({
+      milestones: [],
+      issues: [{ ...issue, state: "open", stateReason: null, type: null, labels: ["theme/regression", "status/triage"], assignees: ["octocat"], milestoneRemoteId: null }],
+      comments: [],
+      pullRequests: [],
+    });
+    expect(store.getIssue(id)).toMatchObject({ labels: ["theme/regression", "status/triage"], assignees: ["octocat"] });
+  });
+
+  test("a label or assignee the remote's answer does not show is named in the result", async () => {
+    const id = localIssue({ labels: ["theme/regression", "status/triage"], assignees: ["octocat", "ghost"] });
+    const result = await publishIssue(store, dir, id, remote(undefined, ["status/triage", "ghost"]).ghFor);
+    expect(result).toMatchObject({ ok: true, labelsLeftOff: ["status/triage"], assigneesLeftOff: ["ghost"], typeLeftOff: null });
+  });
+
+  test("a label or assignee the remote's answer does not show is named in the command's text", async () => {
+    const id = localIssue({ labels: ["theme/regression", "status/triage"], assignees: ["octocat", "ghost"] });
+    const { code, out } = await publish(id, remote(undefined, ["status/triage", "ghost"]).ghFor);
+    expect(code).toBe(0);
+    expect(out.join("\n")).toContain("The remote does not show its label status/triage, assignee ghost, so the issue there lacks them.");
+  });
+
+  test("a type is never sent, and the result says it was left off", async () => {
+    const id = localIssue({ type: "bug" });
+    const fake = remote();
+    const result = await publishIssue(store, dir, id, fake.ghFor);
+    expect(result).toMatchObject({ ok: true, typeLeftOff: "bug" });
+    expect(fake.sent[0]?.fields).toEqual({ title: "Publish me", body: "the body" });
+  });
+
+  test("a type left off is named in the command's text", async () => {
+    const id = localIssue({ type: "bug" });
+    const { code, out } = await publish(id, remote().ghFor);
+    expect(code).toBe(0);
+    expect(out.join("\n")).toContain("Its type bug is not sent, so the issue on the remote has no type.");
+  });
+
+  test("an issue with no labels, assignees or type leaves nothing off and sends no new keys", async () => {
+    const id = localIssue();
+    const fake = remote();
+    const result = await publishIssue(store, dir, id, fake.ghFor);
+    expect(result).toMatchObject({ ok: true, milestoneLeftOff: null, typeLeftOff: null, labelsLeftOff: [], assigneesLeftOff: [] });
+    expect(Object.keys(fake.sent[0]!.fields).sort()).toEqual(["body", "title"]);
   });
 
   test("an issue of a repo in the workspace is published to that repo's origin, from its folder", async () => {

@@ -117,8 +117,20 @@ function formatDetail({ issue, discussions, newestDecision }: IssueDetail): stri
   return lines.join("\n");
 }
 
-/** A publish: the issue as the record holds it after, and the title of a milestone left off the remote; or why nothing was published. */
-export type PublishResult = { ok: true; issue: Issue; milestoneLeftOff: string | null } | { ok: false; why: string };
+/**
+ * A publish: the issue as the record holds it after, and what of it the remote does not show - the
+ * title of a milestone left off, its type, which is never sent, and each label or assignee sent that
+ * the remote's answer does not show; or why nothing was published.
+ */
+export type PublishResult =
+  | { ok: true; issue: Issue; milestoneLeftOff: string | null; typeLeftOff: string | null; labelsLeftOff: string[]; assigneesLeftOff: string[] }
+  | { ok: false; why: string };
+
+/** Each of `sent` that `shown` lacks; GitHub matches label names and logins whatever their case. */
+function missingFrom(sent: string[], shown: string[]): string[] {
+  const held = new Set(shown.map((name) => name.toLowerCase()));
+  return sent.filter((name) => !held.has(name.toLowerCase()));
+}
 
 /** The workspace path of the repo an issue names, from the event that made its row; `.`, the project folder, when it names none. */
 function repoPathOf(store: Store, repoId: string | null): string {
@@ -156,7 +168,8 @@ export async function publishIssue(store: Store, projectDir: string, id: string,
   }
 
   const { ask, send } = ghFor(dir);
-  const created = await createIssue({ ask, send, repo, issue: { title: issue.title, body: issue.body, milestone } });
+  // The type stays behind: a type the repository does not define makes GitHub refuse the whole create.
+  const created = await createIssue({ ask, send, repo, issue: { title: issue.title, body: issue.body, milestone, labels: issue.labels, assignees: issue.assignees } });
   if (!created.ok) return { ok: false, why: `issue ${id} was not published: ${created.why}. Nothing changed on the remote or in the record.` };
   const { remoteUrl } = created.published;
   try {
@@ -172,7 +185,14 @@ export async function publishIssue(store: Store, projectDir: string, id: string,
       why: `gh created the issue at ${remoteUrl}, but the record could not take it (${said}), so the record still holds issue ${id} as local. Publishing again would create a second issue; tie the two by hand, or close the one on the remote.`,
     };
   }
-  return { ok: true, issue: store.getIssue(id)!, milestoneLeftOff };
+  return {
+    ok: true,
+    issue: store.getIssue(id)!,
+    milestoneLeftOff,
+    typeLeftOff: issue.type,
+    labelsLeftOff: missingFrom(issue.labels, created.published.labels),
+    assigneesLeftOff: missingFrom(issue.assignees, created.published.assignees),
+  };
 }
 
 /** A publish of an issue as the command prints it: its address, or with --json the issue. */
@@ -181,6 +201,9 @@ async function publishIssueAnswer(store: Store, projectDir: string, id: string, 
   if (!result.ok) return result;
   const lines = [`Published issue ${id} as ${result.issue.remoteUrl}`];
   if (result.milestoneLeftOff !== null) lines.push(`Its milestone ${result.milestoneLeftOff} is not on the remote, so the issue there has none.`);
+  if (result.typeLeftOff !== null) lines.push(`Its type ${result.typeLeftOff} is not sent, so the issue on the remote has no type.`);
+  const leftOff = [...result.labelsLeftOff.map((label) => `label ${label}`), ...result.assigneesLeftOff.map((login) => `assignee ${login}`)];
+  if (leftOff.length > 0) lines.push(`The remote does not show its ${leftOff.join(", ")}, so the issue there lacks them.`);
   return { ok: true, text: json ? JSON.stringify(result.issue, null, 2) : lines.join("\n") };
 }
 

@@ -111,14 +111,35 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
   }
 }
 
-/** A local issue as it is created on the remote: its milestone by the remote's own id, only when that milestone is mirrored. */
-export type IssueToCreate = { title: string; body: string; milestone: { remoteId: string } | null };
-
-/** The issue the remote created, as the record keeps its address; or why none was created, in plain words. */
-export type CreateIssueAnswer = { ok: true; published: { remote: string; remoteId: string; remoteUrl: string; number: number } } | { ok: false; why: string };
+/**
+ * A local issue as it is created on the remote: its milestone by the remote's own id, only when that
+ * milestone is mirrored; its labels by name and its assignees by login.
+ */
+export type IssueToCreate = { title: string; body: string; milestone: { remoteId: string } | null; labels: string[]; assignees: string[] };
 
 /**
- * Creates `issue` on `repo` with its title, body and milestone, and no labels, type or assignees.
+ * The issue the remote created, as the record keeps its address, with the label names and assignee
+ * logins the remote's answer shows on it; or why none was created, in plain words.
+ */
+export type CreateIssueAnswer =
+  | { ok: true; published: { remote: string; remoteId: string; remoteUrl: string; number: number; labels: string[]; assignees: string[] } }
+  | { ok: false; why: string };
+
+/** The strings at `key` in each object of `list`, such as each label's name; nothing when the answer holds no list. */
+function namesIn(list: unknown, key: string): string[] {
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((item) => {
+    const value = item !== null && typeof item === "object" ? (item as Record<string, unknown>)[key] : undefined;
+    return typeof value === "string" ? [value] : [];
+  });
+}
+
+/**
+ * Creates `issue` on `repo` with its title, body and milestone, and its labels and assignees when it
+ * has any; never a type, since a type the repository does not define makes GitHub refuse the whole
+ * create. GitHub makes a missing label for an account with push access and drops an assignee it
+ * cannot assign, so the answer carries the labels and assignees the created issue shows, for the
+ * caller to compare with what it sent.
  * Never throws. A refusal names what failed; an answer gh got but could not read says the issue may
  * be on the remote already, so the Human looks before trying again.
  */
@@ -131,6 +152,8 @@ export async function createIssue(options: { ask: Ask; send: Send; repo: Repo; i
     if ("why" in found) return { ok: false, why: found.why };
     fields.milestone = found.number;
   }
+  if (issue.labels.length > 0) fields.labels = issue.labels;
+  if (issue.assignees.length > 0) fields.assignees = issue.assignees;
   let answer: Answer;
   try {
     answer = await send({ host: repo.host, path: `repos/${repo.owner}/${repo.name}/issues`, method: "POST", fields });
@@ -142,9 +165,10 @@ export async function createIssue(options: { ask: Ask; send: Send; repo: Repo; i
   const refused = refusalOf(answer, repo, now);
   if (refused !== null) return { ok: false, why: refused };
   try {
-    const created = JSON.parse((answer as Sent).body) as { node_id?: unknown; html_url?: unknown; number?: unknown };
+    const created = JSON.parse((answer as Sent).body) as { node_id?: unknown; html_url?: unknown; number?: unknown; labels?: unknown; assignees?: unknown };
     if (typeof created.node_id !== "string" || typeof created.html_url !== "string" || typeof created.number !== "number") throw new Error("no issue in the answer");
-    return { ok: true, published: { remote: remoteName(repo), remoteId: created.node_id, remoteUrl: created.html_url, number: created.number } };
+    const published = { remote: remoteName(repo), remoteId: created.node_id, remoteUrl: created.html_url, number: created.number };
+    return { ok: true, published: { ...published, labels: namesIn(created.labels, "name"), assignees: namesIn(created.assignees, "login") } };
   } catch {
     return { ok: false, why: `GitHub's answer could not be read; the issue may have been created on ${repo.owner}/${repo.name}, so look there before publishing again` };
   }

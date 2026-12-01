@@ -272,14 +272,31 @@ describe("the write through gh", () => {
 describe("creating a local issue on its remote (trustmybot/tmb#409)", () => {
   const repo = { host: "github.com", owner: "trustmybot", name: "tmb" };
   const now = new Date("2026-11-28T00:00:00Z");
-  const create = (send: Send, ask: Ask = async () => printed(200, []), milestone: { remoteId: string } | null = null) =>
-    createIssue({ ask, send, repo, issue: { title: "Publish me", body: "the body", milestone }, now });
+  const create = (send: Send, ask: Ask = async () => printed(200, []), milestone: { remoteId: string } | null = null, more: { labels?: string[]; assignees?: string[] } = {}) =>
+    createIssue({ ask, send, repo, issue: { title: "Publish me", body: "the body", milestone, labels: more.labels ?? [], assignees: more.assignees ?? [] }, now });
 
   test("POSTs the title and body only, and answers the new issue's node id, number and url", async () => {
     const sent: Change[] = [];
     const answer = await create(async (change) => (sent.push(change), printed(201, { node_id: "I_9", number: 9, html_url: "https://github.com/trustmybot/tmb/issues/9" })));
     expect(sent).toEqual([{ host: "github.com", path: "repos/trustmybot/tmb/issues", method: "POST", fields: { title: "Publish me", body: "the body" } }]);
-    expect(answer).toEqual({ ok: true, published: { remote: REMOTE, remoteId: "I_9", remoteUrl: "https://github.com/trustmybot/tmb/issues/9", number: 9 } });
+    expect(answer).toEqual({ ok: true, published: { remote: REMOTE, remoteId: "I_9", remoteUrl: "https://github.com/trustmybot/tmb/issues/9", number: 9, labels: [], assignees: [] } });
+  });
+
+  test("labels go by name and assignees by login, and the answer names the ones the created issue shows", async () => {
+    const sent: Change[] = [];
+    const send: Send = async (change) => (
+      sent.push(change), printed(201, { node_id: "I_9", number: 9, html_url: "u", labels: [{ id: 1, name: "bug" }, { id: 2, name: "area/cli" }], assignees: [{ login: "octocat" }] })
+    );
+    const answer = await create(send, undefined, null, { labels: ["bug", "area/cli"], assignees: ["octocat", "ghost"] });
+    expect(sent[0]?.fields).toEqual({ title: "Publish me", body: "the body", labels: ["bug", "area/cli"], assignees: ["octocat", "ghost"] });
+    expect(answer).toEqual({ ok: true, published: { remote: REMOTE, remoteId: "I_9", remoteUrl: "u", number: 9, labels: ["bug", "area/cli"], assignees: ["octocat"] } });
+  });
+
+  test("an answer with no label or assignee lists, or odd entries in them, shows none", async () => {
+    const bare = await create(async () => printed(201, { node_id: "I_9", number: 9, html_url: "u" }), undefined, null, { labels: ["bug"] });
+    expect(bare).toMatchObject({ ok: true, published: { labels: [], assignees: [] } });
+    const odd = await create(async () => printed(201, { node_id: "I_9", number: 9, html_url: "u", labels: ["bug", null, { name: 3 }], assignees: {} }), undefined, null, { labels: ["bug"] });
+    expect(odd).toMatchObject({ ok: true, published: { labels: [], assignees: [] } });
   });
 
   test("a milestone is sent by its number, found by its id; one gone from the remote stops the create", async () => {
