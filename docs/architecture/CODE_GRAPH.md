@@ -105,7 +105,15 @@ The code graph is not part of the record. It lives in its own file beside it, on
 - **It can always be rebuilt.** Everything except concepts and areas is derived from git. A rebuild throws the rest away, builds it again, keeps the concepts and areas and re-checks each against the new graph. One whose code is gone is marked broken, never dropped.
 - **One step per write.** An index reads and parses first, then applies the whole layer at once. A reader sees the old graph or the new one, never a mix.
 - **The commit and the graph are written together.** The commit a repo is indexed at, and the indexer version it was built with, are stored with the graph in one step. So an absent or emptied file always reads as never indexed.
-- **Issues and decisions are not in the graph.** The record already ties a commit to its task and its issue. Planned (trustmybot/tmb#470): a code answer also names the issues that changed that code, joined from the record at read time. A concept may name the design page it carries out, by the doc's path ([Concepts](#concepts)).
+- **Issues and decisions are not in the graph.** The record already ties a commit to its task and its issue. A concept may name the design page it carries out, by the doc's path ([Concepts](#concepts)).
+- **A symbol's answer names the issues that changed its file (trustmybot/tmb#470).** The symbol lookup joins them from the record when it answers, and nothing is stored in the graph. A task's commit names the files it changed, and the task names its issue. The answer lists at most the 5 newest issues, by when the task closed, each once.
+  - **Example.** The planner looks up `chargeCard` in `src/pay/charge.ts`. The answer adds "Retry a declined card" and "Charge in the buyer's currency", the two issues whose tasks changed that file.
+  - **Only the symbol lookup names them.** Search and scope answers hold many files, and the issues of each would pass the answer's cap.
+  - **Edge case 1.** Three tasks of one issue changed the file. The issue is listed once, at its newest task.
+  - **Edge case 2.** Git no longer has a task's commit. That task names no file, and its issue is left out.
+  - **Edge case 3.** A task changed another function in the same file. Its issue is still listed: the join is by file. A join by the symbol's own lines is a possible later refinement.
+  - **Edge case 4.** A task is read at its closing commit, compared with that commit's first parent. A task with several commits names only the files of its last one.
+  - **Edge case 5.** One lookup reads only the repo's 200 newest closed tasks that have a commit, so its cost stays bounded. An issue whose tasks on the file all closed before those 200 is left out. Example: a file last changed 300 closed tasks ago names no issue.
 - **Indexing is not trajectory.** The record holds no entry for an index run. The graph file keeps, for each repo, the commit it was built at, when, and what it holds.
 - **It works offline.** Indexing needs no network. Search is by name and by the words in a name; search by meaning is left out ([MEMORY.md](MEMORY.md#search)).
 - **Edge case.** A newer tmb made the graph file. The graph is refused, and the refusal says to update tmb.

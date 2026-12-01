@@ -3,7 +3,8 @@ import { type Actor, sessionOfActor } from "./actor.ts";
 import { type EventLog, actorOf } from "./event-log.ts";
 import { assertCurrentDoc } from "./docs.ts";
 import { linkedPullRequestUrl, recordOpenedPullRequest } from "./pull-requests.ts";
-import { repoIdOfName, selectWithRepoName } from "./repos.ts";
+import { PROJECT_FOLDER_PATH, repoIdOfName, selectWithRepoName } from "./repos.ts";
+import { CLOSED } from "./values.ts";
 
 /** The state a task is recorded in when its start names none. */
 export const NEW_TASK_STATE = "pending";
@@ -79,6 +80,13 @@ export type TaskChanges = {
   dropReason?: string | null;
   /** The workspace repo of a task made before its project became a workspace (trustmybot/tmb#257). */
   repo?: string | null;
+};
+
+/** A closed task's commit and the issue it worked on, as the code graph's symbol lookup joins them (trustmybot/tmb#470). */
+export type ClosedTaskCommit = {
+  taskId: string;
+  commitSha: string;
+  issue: { id: string; title: string; state: string };
 };
 
 type TaskRow = {
@@ -205,6 +213,27 @@ export class TaskRepository {
         : this.log.db.query(`${TASK_SELECT} WHERE tasks.state = ? ORDER BY tasks.id`).all(state)
     ) as TaskRow[];
     return rows.map(toTask);
+  }
+
+  /**
+   * The newest closed tasks of one repo that name a commit, newest closed first, at most `limit`.
+   * A task's close time is its newest event that set it closed; `repo` null is the project folder.
+   */
+  listClosedTaskCommits(repo: string | null, limit: number): ClosedTaskCommit[] {
+    const rows = this.log.db
+      .query(
+        `SELECT t.id, t.commit_sha, i.id AS issue_id, i.title AS issue_title, i.state AS issue_state,
+                (SELECT max(e.id) FROM events e
+                  WHERE e.record_kind = 'task' AND e.record_id = t.id AND json_extract(e.data, '$.state') = ?) AS closed_by
+           FROM tasks t
+           JOIN issues i ON i.id = t.issue_id
+           LEFT JOIN repos r ON r.id = t.repo_id
+          WHERE t.state = ? AND t.commit_sha IS NOT NULL AND nullif(r.path, ?) IS ?
+          ORDER BY closed_by DESC, t.id DESC
+          LIMIT ?`,
+      )
+      .all(CLOSED, CLOSED, PROJECT_FOLDER_PATH, repo, limit) as { id: string; commit_sha: string; issue_id: string; issue_title: string; issue_state: string }[];
+    return rows.map((row) => ({ taskId: row.id, commitSha: row.commit_sha, issue: { id: row.issue_id, title: row.issue_title, state: row.issue_state } }));
   }
 
   /** A feature branch's tasks, oldest first. */
