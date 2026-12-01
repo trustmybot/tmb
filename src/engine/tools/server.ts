@@ -87,6 +87,11 @@ export async function briefly(work: Promise<void> | void): Promise<boolean> {
 
 /** The tools whose change to the project's roles or their actions reaches the host's agent files. */
 const ROLE_TOOLS: readonly string[] = ["team_role_create", "team_role_delete", "team_role_change"];
+/** The tools whose failed agent-file write marks a role's agent row broken, each naming that role from its input. */
+const AGENT_FILE_TOOLS: Partial<Record<string, (input: Record<string, unknown>) => string | undefined>> = {
+  team_role_create: (input) => (typeof input.name === "string" ? input.name : undefined),
+  team_role_change: (input) => (typeof input.for_role === "string" ? input.for_role : undefined),
+};
 /** The tools that may change a role's model, which reaches the host's agent files too. */
 const ROLE_MODEL_TOOLS: readonly string[] = ["settings_set", "settings_answer"];
 
@@ -182,8 +187,12 @@ export class ToolSession {
       if (rolesChanged || (modelsBefore !== null && modelsBefore !== JSON.stringify(readSettings(store).role_models))) {
         try {
           this.onRoles?.(this.projectDir, subagentRolesOf(store));
-        } catch {
-          // The role is recorded either way; tmb doctor's host-files check names an agent file left behind.
+        } catch (error) {
+          // The role is recorded either way; its agent row turns broken, which the next session start
+          // names, and tmb doctor's host-files check names an agent file left behind.
+          const written = AGENT_FILE_TOOLS[name]?.(input);
+          const agent = written === undefined ? null : store.findExtension("agent", written, null);
+          if (agent !== null && agent.state !== "removed") store.markExtensionBroken(agent.id, describe(error), actor);
         }
       }
       // The cap holds the whole call's text, the sync note included; isError answers are never cut.

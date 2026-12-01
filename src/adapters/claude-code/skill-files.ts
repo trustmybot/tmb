@@ -187,6 +187,16 @@ export class SkillFiles extends MarkedFiles<Skill> {
     return isEditedTmbFile(file);
   }
 
+  /** The name of each folder under the skills folder, whoever wrote it, sorted; none when there is no skills folder. */
+  folderNames(projectDir: string): string[] {
+    const dir = this.dir(projectDir);
+    if (!existsSync(dir)) return [];
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+  }
+
   /** The skill file in each folder under the skills folder that tmb marked as its own. */
   protected override ownedFiles(projectDir: string, only: (file: string) => boolean): string[] {
     const dir = this.dir(projectDir);

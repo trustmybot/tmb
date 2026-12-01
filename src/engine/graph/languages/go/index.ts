@@ -34,6 +34,21 @@ function topDeclaration(spec: Node): Node | null {
 /** Where a spec's node starts: at its declaration's keyword for a lone spec, else at the spec. */
 const specAnchor = (spec: Node, decl: Node): Node => (grouped(decl) ? spec : decl);
 
+/** The type a type declaration gives its name, past any parentheses: `struct{…}` in `type T (struct{…})`. */
+function shapeOf(spec: Node): Node | null {
+  let t = spec.childForFieldName('type');
+  while (t?.type === 'parenthesized_type') t = named(t)[0] ?? null;
+  return t;
+}
+
+/** The name an embedded field takes: its type's name without the package, the `*` or type arguments ("Struct types"). */
+function embeddedName(type: Node | null): string | undefined {
+  let t = type;
+  if (t?.type === 'generic_type') t = t.childForFieldName('type');
+  if (t?.type === 'qualified_type') t = t.childForFieldName('name');
+  return t?.type === 'type_identifier' ? t.text : undefined;
+}
+
 /** The base type a method's receiver names: `T` in `(r *T)`, `(T)` and `(r T[K])` ("Method declarations"). */
 function receiverBase(method: Node): Node | null {
   const receiver = method.childForFieldName('receiver');
@@ -148,7 +163,11 @@ function extractGo(root: Node, src: string, out: Collector, moduleSymbol: number
   const textSignature = (from: Node, to: number): string => clip(oneLine(src.slice(from.startIndex, Math.min(to, from.startIndex + SIGNATURE_TEXT))), SIGNATURE_MAX);
 
   // The package-level types first, so a method finds its type wherever the file declares it ("Type
-  // declarations"). An interface's method specs are methods declared in it, with no body.
+  // declarations"). An interface's method specs are methods declared in it, with no body. Each name
+  // a struct type's field declaration declares is a field of the type ("Struct types"): `a, b int`
+  // is two fields over the declaration's lines, an embedded field takes its type's name, and `_`
+  // declares nothing. A struct type with no name of its own, as a field's `struct{ x int }`, has no
+  // type node to hold its fields, so they are no nodes.
   const types = new Map<string, number>();
   const topData = new Set<string>();
   for (const decl of named(root)) {
@@ -156,12 +175,21 @@ function extractGo(root: Node, src: string, out: Collector, moduleSymbol: number
       for (const spec of named(decl)) {
         const name = spec.type === 'type_spec' || spec.type === 'type_alias' ? spec.childForFieldName('name')?.text : undefined;
         if (!name) continue;
-        const shape = spec.childForFieldName('type');
+        const shape = shapeOf(spec);
         const anchor = specAnchor(spec, decl);
         const type = symbolOf(NODE_LABELS.type, name, spec, anchor, moduleSymbol, textSignature(anchor, spec.endIndex));
         if (!types.has(name)) types.set(name, type);
-        if (shape?.type !== 'interface_type') continue;
-        for (const m of named(shape)) {
+        if (shape?.type === 'struct_type') {
+          for (const field of named(shape).flatMap((list) => named(list).filter((c) => c.type === 'field_declaration'))) {
+            const names = field.childrenForFieldName('name').flatMap((n) => (n ? [n.text] : []));
+            const own = names.length > 0 ? names : [embeddedName(field.childForFieldName('type'))];
+            for (const f of own) if (f !== undefined && f !== BLANK) symbolOf(NODE_LABELS.field, `${name}.${f}`, field, field, type, clip(oneLine(field.text), SIGNATURE_MAX));
+          }
+          continue;
+        }
+        const iface = spec.childForFieldName('type');
+        if (iface?.type !== 'interface_type') continue;
+        for (const m of named(iface)) {
           const own = m.type === 'method_elem' ? m.childForFieldName('name')?.text : undefined;
           if (own) symbolOf('method', `${name}.${own}`, m, m, type, clip(oneLine(m.text), SIGNATURE_MAX));
         }

@@ -632,7 +632,8 @@ One row per milestone, made by the syncer. Record kind `milestone`.
 
 **One row per thing a project adds to its team: a created agent, a project skill or a cheatcode** ([4_EXTENDING.md](../flows/4_EXTENDING.md)). Record kind `extension`.
 
-- **Example.** The Human approves a drafted agent. Its row is made by the Human, and each run of that agent names the row.
+- **Example 1.** The planner creates an agent with `team_role_create`. Its row is made by the planner, with no approval asked, and each run of that agent names the row ([Created agents](../flows/4_EXTENDING.md#created-agents)).
+- **Example 2.** The Human approves a project skill or a cheatcode on a terminal. Its row is made by the Human ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-humans-approval)).
 - **Edge case 1.** An install lands but its wiring fails. The row's state is `broken`, and the next session start reports it.
 - **Edge case 2.** An uninstall keeps the row, as `removed`, because its runs still point at it.
 
@@ -643,7 +644,7 @@ One row per milestone, made by the syncer. Record kind `milestone`.
 | `name` | TEXT | NOT NULL | UNIQUE with `kind` and `source`, a NULL source included |
 | `source` | TEXT | nullable | Where it was published, with its version. NULL when it was written in the project |
 | `state` | TEXT | NOT NULL | `installed`, `broken` or `removed` |
-| `attachments` | TEXT | NOT NULL | A JSON list: each role it is attached to and what was wired, so an uninstall reverses exactly that. Default `'[]'` |
+| `attachments` | TEXT | NOT NULL | A JSON list: each role it is attached to and what was wired, so an uninstall reverses exactly that. On an agent's row, it also marks a consultant; only tmb writes it, so the engine trusts the mark ([Consultants](../flows/4_EXTENDING.md#consultants)). Default `'[]'` |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
 #### `discussions`
@@ -764,7 +765,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `feature_id` | TEXT | nullable | FK → `features.id`, for a branch review |  |
 | `session_id` | TEXT | nullable | FK → `sessions.id`. The session that started the run. NULL on a run older than the session record, or started where the host gave no session id |  |
 | `resumed_from` | TEXT | nullable | FK → `runs.id`, checked when its transaction ends. The latest earlier run of its role on its task, or feature branch, when that one stopped. NULL on a run from before version 25 |  |
-| `role` | TEXT | NOT NULL | `planner`, `worker` or `reviewer`, checked by the engine |  |
+| `role` | TEXT | NOT NULL | `planner`, `worker` or `reviewer`, or a role the project created that is not deleted, checked by the engine. A created role's agent opens its run at its start, never gated, naming the open task of its start prompt's `task_id=` line, if any; its stop or failed start ends the one run of it its host has open |  |
 | `host` | TEXT | nullable | The host that ran the agent, the event's host when the run opens. It can differ from the host of the session that started it. NULL on a run from before version 25 |  |
 | `model`, `runner` | TEXT | nullable | The model that ran, and the name of the configured agent that ran it (trustmybot/tmb#411). Which agent serves which role is a setting; which one ran is a fact of the run. `runner` is set when the run opens; on Claude Code it is the Agent call's `subagent_type`. `model` is set when the run opens from the model the host names for it, such as the Agent call's `model`, else at its stop from its transcript: the model with the most output tokens. A model set already is not overwritten. Both NULL where the host gives neither, and on a run from before version 28 |  |
 | `extension_id` | TEXT | nullable | FK → `extensions.id`. The created agent that ran: the `installed` agent extension whose name is the run's `runner` when it opens. NULL for a shipped role, and on a run from before version 29 |  |
