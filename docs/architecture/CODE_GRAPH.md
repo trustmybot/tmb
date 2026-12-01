@@ -21,7 +21,7 @@ It is the middle of three levels ([README.md](README.md#three-layers-of-knowledg
 
 ## Hypotheses
 
-The graph is worth building if three hypotheses hold. Each is a hypothesis until its measure in [Benchmark](#benchmark) says otherwise, and none is measured yet.
+The graph is worth building if its hypotheses hold. H1 to H3 are the core: they decide how deep the graph goes ([Granularity](#granularity)). H4 to H9 are further gains from the same graph. Each is a hypothesis until its measure in [Benchmark](#benchmark) says otherwise, and none is measured yet.
 
 | | Hypothesis | What it needs from the graph | How it is tested |
 |---|---|---|---|
@@ -29,6 +29,19 @@ The graph is worth building if three hypotheses hold. Each is a hypothesis until
 | H2 | **The graph shows where design and code no longer agree.** When one side moves, the bridge between them breaks, so both stay fresh | A concept tied to its design page, and a check of what the design states: a flow's order, a rule's guard, which area may depend on which | Drift is injected into a repo, and what the graph flags is counted |
 | H3 | **Against a text search, the graph returns fewer irrelevant matches.** A name such as `app` is written in many places and means many symbols; the graph knows which symbol each one means | Names resolved on proof ([Edges on proof](#edges-on-proof)), and every call it could not resolve reported as unresolved | The same "what uses X" questions asked of a text search and of the graph |
 
+| | Hypothesis | Who gains | What it needs from the graph |
+|---|---|---|---|
+| H4 | **Blast radius.** The reviewer sees what a change may break without reading every caller, so fewer regressions pass review | Reviewer | The relations into each changed symbol, and the tests that cover it |
+| H5 | **Test selection.** "Which tests cover X" lets a task run only the affected tests, and shows the code no test covers | Worker, checks | The edges from tests to what they cover |
+| H6 | **Safer parallel work.** Two tasks collide when one changes what the other depends on, even in different files. The graph warns before both start | Planner | The relations between the symbols in each open task's files |
+| H7 | **Reuse.** "Does something already do this?" is answered before a worker builds a duplicate | Planner | Search over names, summaries and concepts ([Substrate](#substrate)) |
+| H8 | **Data impact.** "What reads or writes table X" scopes a schema change | Planner, reviewer | The read and write edges to [data sources](#data-sources) |
+| H9 | **Memory across sessions.** Concepts and areas keep what one session learned, so the next does not relearn the project | Planner | [Concepts](#concepts) and [Areas](#areas), kept with the code they name |
+
+- **H4 to H9 need nothing deeper than H1 to H3.** Each reads named symbols, files and areas, so none changes the graph's depth. Their tests are Planned and not designed yet ([Outcome measures](#outcome-measures)).
+  - **H4, example.** A task changes `Cart.total`. The reviewer's brief lists the 3 named symbols that depend on it and the 2 tests that cover it.
+  - **H6, example.** One open task changes `parseDate` in `dates.ts`; another edits `report.ts`, which calls it. They share no file, and the graph still names the collision.
+  - **Edge case.** A dependency through an unresolved call is not seen, so a warning that is absent is not proof of safety.
 - **Not a hypothesis: the worker still reads code.** The graph narrows what it reads; it does not replace reading.
   - **Example.** A worker is about to change `Cart.total`. A text search for "total" returns every use of the word. The graph returns the callers of that one method, and the worker reads only those.
 - **H1, example.** The design says "an order is charged before it is saved". The planner asks for the concept "Checkout", gets `Cart.total`, `chargeCard`, `saveOrder` and `sendReceipt` in that order, and scopes the task to their files without opening one.
@@ -66,7 +79,7 @@ The high level comes first: what the graph holds, how its parts connect and why.
 | Kind | Holds | Source |
 |---|---|---|
 | Directories and files | Each directory with a summary from its README. Each file with a short summary from its header | Git |
-| Symbols | Each file's definitions and the edges between them: calls, imports, database reads and writes, and which tests cover what. Every function is a node | Git |
+| Symbols | Each file's definitions and the edges between them: calls, imports, database reads and writes, and which tests cover what. The depth is the named symbol ([Granularity](#granularity)) | Git |
 | Concepts | Flows and rules, each an ordered list of anchors to symbols or files. See [Concepts](#concepts) | Agents |
 | Areas | The project's logical parts, such as login or billing. Each is a named group of files; Planned (trustmybot/tmb#308): of functions. See [Areas](#areas) | The planner |
 
@@ -99,7 +112,7 @@ The code graph is not part of the record. It lives in its own file beside it, on
 
 ## Every function
 
-The graph stores code at function level, and no function is left out. It answers at the level a plan needs ([Granularity](#granularity)).
+Today the graph stores code at function level, and no function is left out. The depth it aims for is the named symbol, and what is stored below it today is to be removed ([Granularity](#granularity)).
 
 - **Every function is a node, unnamed ones included**, in every language that has the lookup ([Languages](#languages)). Each symbol has an edge to what contains it: a function, a class or the file.
   - **What an unnamed function is.** A function written as a value with no name: an arrow function or a function expression in TypeScript and JavaScript, a `lambda` in Python. A nested helper that has a name is a named function, not this.
@@ -119,14 +132,22 @@ The graph stores code at function level, and no function is left out. It answers
 
 ### Granularity
 
-The hypotheses need named symbols: a type, a function, a method, a field, a global variable. A plan and a design speak of these, never of a line or a callback.
+**The graph's depth is the named symbol**: a type, a top-level function, a method, a field, a global variable. A plan and a design speak of these, never of a line or a callback. A deeper graph is not a better one: each level below costs indexing time, storage and, in a dynamic language, a parser of its own, and no hypothesis reads it.
 
-| Level | What it is | Why |
+| Part | The rule | Why |
 |---|---|---|
-| Stored | Every function, unnamed and nested ones included, and every call site | Every call has an owner, and the count of functions can be checked one to one against the compiler's list |
-| Answered | Named symbols. An unnamed function shows as the nearest named one around it | What a lookup, a search and a concept's anchor name |
+| Nodes | Named symbols. A function nested in another, and an unnamed function, is not a node; its calls belong to the named symbol around it | What a lookup, a search and a concept's anchor name |
+| Edges | One relation per pair of named symbols, however many call sites make it | The planner asks what depends on X, and one caller is one answer |
+| Unresolved calls | Counted per named symbol ([Edges on proof](#edges-on-proof)) | H3: a miss the graph reports sends the agent to a text search; a silent one does not |
 | Rolled up | Files and areas | The map, a task's scope, and which area depends on which |
 
+- **Example.** `checkout` calls `Cart.total` at three lines, and a callback inside `checkout` calls it once more. The graph holds two nodes and one relation, `checkout` to `Cart.total`.
+  - **Edge case 1.** A helper `retry` is defined inside `chargeCard` and called only there. It is not a node; what `retry` calls is a relation from `chargeCard`.
+  - **Edge case 2.** A decorator returns a wrapper defined inside it. The wrapper is not a node, and no edge leads into it ([The three states of a call site](#the-three-states-of-a-call-site)).
+- **State.** Today every function is a node, nested and unnamed ones included, and they are hidden from answers ([Every function](#every-function)). Planned ([Planned](#planned)): they stop being nodes. Until then nothing new is built on them, and the relation-level scores already leave them out.
+- **The rule for going deeper.** A level below the named symbol, or a new [complementary module](#complementary-modules-for-dynamic-languages), is added only when it improves an [outcome measure](#outcome-measures) of a hypothesis. A higher score per call site is not a reason.
+  - **Example.** A Python module that followed decorators into the wrappers they return was built and retired. On 11 public repos it raised runtime recall by 3.5 points per call site and by about 1 point per relation between named symbols; most of that gain started in test files.
+  - **Edge case.** The fixture module raised recall per relation by 6.5 points on the same repos, since it resolves calls between named symbols. It stays.
 - **File level alone is too coarse.** A graph of which file imports which cannot say which symbol in the file is meant.
   - **Example.** `models.py` holds `User`, `Order` and `Invoice`. At file level a change to `Invoice` reaches every file that imports `models.py`. At symbol level it reaches the code that uses `Invoice`.
   - **Edge case.** The design's rule is about one method, "only an admin calls `deleteUser`". No file-level graph can check it, so H2 needs the method.
@@ -222,6 +243,7 @@ Every call site is in exactly one state, and a function's answer gives the count
 
 - **What a call site is.** A place where the code runs a callable: a call, a construction with `new` or by a class's name, a tagged template, a dynamic import, a call to the parent's constructor, and a decorator written as a call, `@cache()`.
   - **Not a call.** Naming a parent class, a JSX element, and a decorator written as a bare name, `@cache`. They are uses, and belong with what depends on a symbol beyond calls (trustmybot/tmb#148).
+  - **A bare decorator, example.** `@cache` above `def total()` makes Python run `cache(total)` once, when the file loads. `total` never calls `cache`, so there is no call edge; the use, `total` depends on `cache`, arrives with those edges. `@cache()` is a written call to `cache` and resolves like any call. Neither gets an edge into a wrapper that `cache` returns ([Granularity](#granularity)).
 - **A function's answer lists each call with its state.** A resolved call names the file of its definition. Any other call says external or unresolved, as its count does. An external call is never counted as unresolved.
   - **Example.** `return items.reduce(add, 0)` with type-based resolution: the answer lists `reduce  external`, and the count says 1 external.
   - **Two columns say "unresolved".** Every edge's resolution says how its target was found, and "unresolved" there means it has no target node. A call's state says why: an external call also has no target node, but its state is external, not unresolved.
@@ -250,7 +272,7 @@ tmb builds two ways to resolve names, side by side, and the benchmark compares t
   - **Edge case.** The official tool scores worse than an open source one. The open source one is used.
 - **A setting picks the resolution**, per repo ([CONFIG.md](CONFIG.md)). Every edge records the resolution that made it.
 - **When the tool cannot run, name-based resolution builds the graph.** A carried tool cannot run when it fails to load or stops with an error; a tool tmb does not carry cannot run when the repo is not set up for it. Every edge records name-based resolution. The repo's graph records that the language's tool was asked for and why it did not run, and the answer's freshness says so.
-- **The tool's answer stands, and type-based resolution runs no code of the repo.** A dynamic language is the one exception: a complementary module may add to or correct the tool's answer, on documented rules of the language ([Complementary modules for dynamic languages](#complementary-modules-for-dynamic-languages)). How the answer becomes an edge, when a type-based graph is stale, and what each language's tool reads are in [Type-based resolution: from the tool's answer to an edge](#type-based-resolution-from-the-tools-answer-to-an-edge) and [Type-based resolution per language](#type-based-resolution-per-language).
+- **The tool's answer stands, and type-based resolution runs no code of the repo.** A dynamic language is the one exception: a complementary module may tell the tool a type it cannot infer, on a documented rule of the language or of a framework ([Complementary modules for dynamic languages](#complementary-modules-for-dynamic-languages)). How the answer becomes an edge, when a type-based graph is stale, and what each language's tool reads are in [Type-based resolution: from the tool's answer to an edge](#type-based-resolution-from-the-tools-answer-to-an-edge) and [Type-based resolution per language](#type-based-resolution-per-language).
 - **tmb uses only its pinned TypeScript compiler and its pinned pyright.** It never uses the repo's own copy or one on the machine's PATH, so one tmb gives one answer. Each comes with its standard library files, which it needs to know the language's built-ins. A tool is loaded only when type-based resolution builds a graph, so no other command starts slower for it.
 - **tmb installs nothing while it builds a graph.** It never installs a project's dependencies, and it installs a tool only when asked ([where a language's tool comes from](#where-a-languages-tool-comes-from)), and an index is used only for the commit it was made at.
   - **Example.** `const c = makeCart(); c.total()`. Name-based resolution has no written type for `c`, so no edge. Type-based resolution asks the compiler, which knows `makeCart` returns a `Cart`, and resolves the call to `Cart.total`.
@@ -426,6 +448,7 @@ One per hypothesis, on the benchmark's public repos at fixed commits. All three 
   - **Edge case.** `deleteUser` is renamed `removeUser` and nothing else changes. That is a control: a flag here counts against the graph.
 - **H3, example.** "What uses `Flask.route`" in a repo where `route` is also a method of two other classes. A text search for `route` returns the uses of all three. The graph must return the uses of the one.
   - **Edge case.** A use the graph neither has nor reports as unresolved is the worst outcome, and it is counted on its own.
+- **H4 to H9 have no measure designed yet.** Planned ([Planned](#planned)). Each will be an outcome too: regressions that passed review, tests run per task, collisions between tasks, duplicates built, schema changes scoped, and what a new session rereads.
 - **The worker's reading is not measured on its own.** H1's scope measure covers it: the scope is what the worker reads.
 - **What agents record in use is shown beside these.** Every miss or wrong answer an agent reports is kept ([Schema](#schema)). It is a count from real work, not a score.
 
@@ -447,6 +470,7 @@ The graph is measured against each language's own tool, on tmb's own repo and on
   - **Example.** `checkout` calls `Cart.total` at three lines, and a callback inside `checkout` calls it once more. That is four call sites, one relation between named symbols, and one file pair, `checkout.ts` to `cart.ts`.
   - **Edge case 1.** The graph has one of the four call sites. The relation is found: the planner learns that `checkout` depends on `Cart.total`.
   - **Edge case 2.** The per-call-site scores stay, as the detail that says why a relation was missed.
+  - **Edge case 3.** A construction is one relation. `Cart()` runs the class and its `__init__`; both count as the relation to `Cart`, as a construction resolves to the class.
   - **Why.** Per call site, a test file that calls one helper 200 times weighs 200 times as much as a relation between two parts of the design.
 - **Only calls are scored today.** A use that is no call, such as a parent class or a function passed as a value, is part of "what uses X" and joins the scores with those edges (trustmybot/tmb#148).
 - **Recall comes before precision, above the floor.** A change that raises recall passes while precision stays at or above 95% and its new false positives are all may edges.
@@ -668,15 +692,16 @@ The per-language cases of [Name-based and type-based resolution](#name-based-and
 
 ### Complementary modules for dynamic languages
 
-In a dynamic language, the program decides at run time what the source does not state, so a type checker cannot see it. A test framework passes a function its arguments by name, and a decorator swaps a function for another. The calls that depend on it stay unresolved, or resolve to code that does not run. A complementary module closes one such gap, on top of the language's tool. It is the one exception to [the tool's answer stands](#type-based-resolution-per-language).
+In a dynamic language, the program decides at run time what the source does not state, so a type checker cannot see it. A test framework passes a function its arguments by name. The calls that depend on it stay unresolved. A complementary module closes one such gap, on top of the language's tool. It is the one exception to [the tool's answer stands](#type-based-resolution-per-language).
 
-- **A module may do three things, each on a documented rule of the language or of a framework:** tell the tool a type it cannot infer, add an edge the tool cannot see, or drop an edge of the tool's that the language's own lookup disproves. It never guesses, and like every rule it names no repo ([Name-based and type-based resolution](#name-based-and-type-based-resolution)).
+- **A module tells the tool a type it cannot infer, on a documented rule of the language or of a framework.** It never guesses, and like every rule it names no repo ([Name-based and type-based resolution](#name-based-and-type-based-resolution)).
   - **Example.** pytest passes `def test_index(app)` the fixture named `app`, which returns an `App`. The fixture module tells pyright that `app` is an `App`, and pyright resolves `app.route()` to `App.route`.
   - **Edge case.** The tool types a fixture's value as a class outside the repo, or as no single class. The module tells the tool nothing, and the call keeps the tool's own answer.
-- **A module supplies what the run time decides, never what the tool could infer.** It closes a gap only where the program or a framework decides, by a documented rule, something no type checker models: a framework passing arguments by name, a decorator replacing a function, an attribute lookup the tool's typing hides. Every type a module uses is the tool's own answer about another expression, so the module never re-implements the tool's inference. A gap the tool could close from the code alone is the tool's, and stays unresolved.
+- **A module supplies what the run time decides, never what the tool could infer.** It closes a gap only where the program or a framework decides, by a documented rule, something no type checker models: such as a framework passing arguments by name. Every type a module uses is the tool's own answer about another expression, so the module never re-implements the tool's inference. A gap the tool could close from the code alone is the tool's, and stays unresolved.
   - **Example.** A fixture `def app(): return App()` gives pyright's own answer, `App`, at `App()`. The fixture module only carries that answer to the parameter `app` pytest fills by name; it never works out a type itself.
   - **Edge case.** `def total(cart): return cart.sum()` has an unannotated parameter. No framework fills `cart`, so no documented rule says its type, and no module types it: `cart.sum()` stays unresolved.
 - **Out of scope for every module:**
+  - edges into a function nested in another, such as the wrapper a decorator returns: below the graph's depth ([Granularity](#granularity));
   - the types of unannotated parameters in general, and inferred return types: pyright's to infer, or no one's;
   - dynamic dispatch, a call whose callee only the run time picks: that is may edges, a separate goal, not a module;
   - fixtures from plugins and pytest's built-ins, such as `tmp_path`: their code is outside the repo;
@@ -686,7 +711,6 @@ In a dynamic language, the program decides at run time what the source does not 
 - **The modules, by language:**
   - **Python, on pyright.**
     - **Fixture module.** Problem: pytest fills a test's parameters, and a fixture's, with fixtures by name, so no type checker knows a parameter's type and every call on it is unresolved. It finds the fixture pytest gives each such parameter, asks the tool the type of that fixture's value, and tells the tool that type on the parameter. Its rules, the lookup's order among them, are in [the Python module's README](../../src/engine/graph/languages/python/README.md#the-fixture-module).
-    - **Decorator module, with the attribute-lookup rule.** Problem: a decorator runs where the function is defined, and the wrapper it returns runs at each call, yet no call site names either, so neither gets an edge. It adds to a call pyright resolves the nested def a decorator factory returns, and the wrapper the decorated def's decorator returns. The attribute-lookup rule keeps those only when Python's attribute lookup, along the receiver class's method resolution order, finds the def pyright named: the tool can follow a wrapper's typing to a method that is not the one that runs. Its rules are in [the Python module's README](../../src/engine/graph/languages/python/README.md#the-decorator-module).
 
 ### Finding and installing a tool: cases
 
@@ -1317,7 +1341,8 @@ The research and tools the edge labels and the [Benchmark](#benchmark) rest on.
 | A task's scope follows table edges: a function in scope that reads or writes a table brings in the file that defines the table | trustmybot/tmb#309 |
 | The planner keeps concepts and areas written: a rule for when it writes them, and a view of the code not yet placed | trustmybot/tmb#310 |
 | The benchmark scores files and types found, as it scores functions | A local issue, not on GitHub yet |
-| The outcome measures of H1, H2 and H3 ([Outcome measures](#outcome-measures)) | A local issue, not on GitHub yet |
+| The outcome measures of H1, H2 and H3, and a measure designed for each of H4 to H9 ([Outcome measures](#outcome-measures)) | A local issue, not on GitHub yet |
+| Nested and unnamed functions stop being nodes; their calls move to the named symbol around them ([Granularity](#granularity)) | A local issue, not on GitHub yet |
 | Edge scores rolled up to relations between named symbols and between files for the compiler's ground truth and the other languages; Python's runtime recall has them ([The graph's own scores](#the-graphs-own-scores)) | A local issue, not on GitHub yet |
 | A concept's check reads a flow's order, a rule's guard and an area's dependencies, and follows a rename ([Concepts](#concepts)) | A local issue, not on GitHub yet |
 | A concept names the design page it carries out | trustmybot/tmb#471 |
