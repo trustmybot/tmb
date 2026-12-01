@@ -1,6 +1,7 @@
 name: Bug report
 description: tmb did something wrong. You do not need to know how tmb works inside.
-labels: ["type/bug", "status/needs-triage"]
+type: Bug
+labels: ["status/needs-triage"]
 body:
   - type: markdown
     attributes:

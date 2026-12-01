@@ -2,18 +2,21 @@
 
 The issue labels on trustmybot/tmb, tmb's own board, as [`.github/labels.toml`](../../.github/labels.toml) holds them, and how a contributor uses them. The design of fields and labels is in [ISSUES.md](../architecture/ISSUES.md).
 
-Priority is GitHub's Priority field, not a label. Planned (trustmybot/tmb#403): type leaves the labels for GitHub's issue types, a move that waits for the board to gain the issue types Improvement, Docs, Test, Chore and Research, since GitHub has only Task, Bug and Feature today. Built: `tmb feedback` sends the issue type Bug ([ISSUES.md](../architecture/ISSUES.md) has when it lands).
+Neither type nor priority is a label: type is GitHub's issue type (trustmybot/tmb#403) and priority is GitHub's Priority field. `tmb feedback` sends the issue type Bug ([ISSUES.md](../architecture/ISSUES.md) has when it lands).
 
-## Rule: one type, one priority, one area
+## Rule: one area label, the Priority field and the issue type
 
-Every issue carries exactly **one type**, **one priority** and **one area**. Themes are optional. An issue that misses the rule keeps `status/needs-triage` until it is fixed.
+Every issue carries exactly **one area label**, a value in **the Priority field** and **one issue type**. Themes are optional. An issue that misses one of them keeps `status/needs-triage` until it is fixed.
 
 ```mermaid
 flowchart LR
-    F["issue form"] --> L["type/ label + status/needs-triage"]
-    T["tmb feedback, through GitHub's CLI"] --> W["feedback-labels workflow"]
-    W --> L
+    F["issue form"] --> L["issue type + status/needs-triage"]
+    T["tmb feedback, through GitHub's CLI"] --> B["issue type Bug (#622)"]
+    T --> W["feedback-labels workflow"]
+    W --> S["status/needs-triage"]
     L --> M["maintainer sets the Priority field and area/"]
+    B --> M
+    S --> M
     M --> D["removes status/needs-triage, sets the milestone"]
 ```
 
@@ -21,21 +24,20 @@ To add, rename or remove a label, change [`.github/labels.toml`](../../.github/l
 
 ## Canonical list
 
-<!-- labels.toml group=type -->
 ### Type — exactly one
 
-Planned (trustmybot/tmb#403): type moves to GitHub's issue types, one type per label below, and these seven labels go. The move waits for the board to gain the issue types Improvement, Docs, Test, Chore and Research, since GitHub has only Task, Bug and Feature today.
+Type is GitHub's issue type, set on the issue, not a label.
 
-| Label | Means |
+| Issue type | Means |
 |---|---|
-| `type/bug` | Something isn't working |
-| `type/feature` | New feature or request |
-| `type/improvement` | Refactor / polish / quality work |
-| `type/docs` | Documentation-only changes |
-| `type/test` | Test-only changes |
-| `type/chore` | Tooling, deps, release mechanics |
-| `type/research` | Papers, experiments and open design questions |
-<!-- /labels.toml -->
+| Bug | Something isn't working |
+| Feature | New feature or request |
+| Improvement | Refactor / polish / quality work |
+| Docs | Documentation-only changes |
+| Test | Test-only changes |
+| Chore | Tooling, deps, release mechanics |
+| Research | Papers, experiments and open design questions |
+| Task | Work that fits none of the types above |
 
 ### Priority — exactly one
 
@@ -101,17 +103,17 @@ What the planner decided for the Human.
 
 | Piece | What it does |
 |---|---|
-| `.github/ISSUE_TEMPLATE/` | Bug, Improvement, Feature and Research forms. Each sets its `type/` label and `status/needs-triage`. Blank issues are disabled; a security problem goes to the security policy, never an issue. |
+| `.github/ISSUE_TEMPLATE/` | Bug, Improvement, Feature and Research forms. Each sets its issue type and `status/needs-triage`; the Task type has no form. Blank issues are disabled; a security problem goes to the security policy, never an issue. |
 | The bug form's Area answer | Optional, and a guess: Workflow, Record, Code graph, Roles, Host setup, Dashboard, Install and update. The maintainer sets the `area/` label. |
 | `.github/workflows/feedback-labels.yml` | On an issue opened with the marker `tmb feedback` leaves in its body, adds the labels of the form the marker names. A report filed through GitHub's CLI carries no labels of its own. |
 | [`.github/labels.toml`](../../.github/labels.toml) | The one labels file: each group with its count rule, each label with its description and GitHub color, and the bug form's Area answers mapped to `area/` labels. This page's canonical tables and the board's labels are both made from it (trustmybot/tmb#435). |
 | `scripts/labels.ts` | `--write` remakes this page's canonical tables from the file, between their `labels.toml` comment markers. `--check` exits non-zero when the page differs from the file. `--sync` creates and edits GitHub's labels with `gh label create --force` to match the file, and lists the labels GitHub has that the file lacks; it deletes them only with `--prune`. |
 | A workflow that turns the form's Area and Impact answers into labels, and adds or removes `status/needs-triage` by itself | Planned (trustmybot/tmb#435). |
-| `tests/unit/scripts/labels.test.ts` | Fail when this page differs from the file, when a form under `.github/ISSUE_TEMPLATE/` sets a label the file lacks, or when a bug-form Area option maps to no area label; and run `--sync` against a stubbed GitHub CLI. |
+| `tests/unit/scripts/labels.test.ts` | Fail when this page differs from the file, when a form under `.github/ISSUE_TEMPLATE/` sets a label the file lacks or misses its issue type, or when a bug-form Area option maps to no area label; and run `--sync` against a stubbed GitHub CLI. |
 
 ## Filing with labels
 
-Whoever files an issue, a contributor or an agent working on tmb, applies one type label, one area label and the Priority field from the list above ([README.md](README.md#issues) has the forms).
+Whoever files an issue, a contributor or an agent working on tmb, applies one issue type, one area label and the Priority field from the list above ([README.md](README.md#issues) has the forms).
 
 - **No label fits.** Propose a new one in a pull request to this page; never make up a label on the spot.
 - **Edge case.** No label marks an issue as stale: it would only repeat the issue's last-update time. Search by that time instead (`gh issue list --state open --search 'updated:<YYYY-MM-DD>'`).

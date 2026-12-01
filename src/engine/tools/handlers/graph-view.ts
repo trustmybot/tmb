@@ -18,7 +18,7 @@ export const TASK_ID: FieldSchema = {
 
 export const FEATURE: FieldSchema = {
   type: "string",
-  description: "This feature branch's tip; not with task_id.",
+  description: "A feature branch's tip; not with task_id.",
   pattern: NOT_BLANK,
 };
 

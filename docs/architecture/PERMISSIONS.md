@@ -22,10 +22,13 @@ flowchart LR
 | `tmb.uninstall` | Remove tmb from the machine. Planned (trustmybot/tmb#498) | ✓ | | | |
 | `project.remove` | Remove tmb's wiring from a project, keep the record | ✓ | | | |
 | `project.purge` | Remove the wiring and delete the record for good | ✓ | | | |
+| `project.freeze` | Freeze all work in a project, and lift the freeze | ✓ | | | |
 | `permissions.manage` | Grant or revoke a role's actions | ✓ | ✓ | | |
+| `extension.install`, `extension.remove` | Install a project skill or a cheatcode and attach it to roles, or uninstall it ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-humans-approval)). Planned for cheatcodes (trustmybot/tmb#112) | ✓ | | | |
 | `settings.review-mode` | Choose or change the review mode | ✓ | ✓ on the Human's ask | | |
 | `feature.waive`, `task.waive` | Waive a review | ✓ | ✓ on the Human's ask | | |
 | `issue.*`, `feature.start`, `feature.update`, `feature.drop`, `feature.pr`, `settings.set`, `team.role_create`, `team.role_delete`, `feedback.send` | Issues and their notes and decisions, feature branches and their pull requests, other settings, the project's roles, feedback to tmb | ✓ | ✓ | | |
+| `doc.manage` | Add, update or retire a design doc with the `doc` tool; listing the docs is `record.read` | ✓ | ✓ | | |
 | `task.start`, `task.drop`, `task.pr`, `code_graph.write` | Start or drop a task, open its pull request, the code graph's knowledge | | ✓ | | |
 | `task.close` | Close a task | | ✓ any task | ✓ its own | |
 | `review.record` | Record a review verdict | | | | ✓ |

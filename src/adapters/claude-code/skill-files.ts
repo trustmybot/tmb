@@ -137,6 +137,14 @@ export class SkillFiles extends MarkedFiles<Skill> {
     };
   }
 
+  /** Each SKILL.md tmb marked as its own, then the reference files it records that are there. Reads only. */
+  override owned(projectDir: string): string[] {
+    return super.owned(projectDir).flatMap((main) => {
+      const folder = path.dirname(main);
+      return [main, ...recordedReferences(main).filter((ref) => referenceState(folder, ref) === "file").map((ref) => path.join(folder, ref))];
+    });
+  }
+
   /** Deletes each SKILL.md tmb marked, or those `only` keeps, with the reference files it names; a folder goes once it is empty, and the skills folder too. */
   override remove(projectDir: string, only: (file: string) => boolean = () => true): string[] {
     const references = new Map(this.ownedFiles(projectDir, only).map((main) => [main, recordedReferences(main)]));
@@ -185,6 +193,16 @@ export class SkillFiles extends MarkedFiles<Skill> {
 
   protected override isEdited(file: string): boolean {
     return isEditedTmbFile(file);
+  }
+
+  /** The name of each folder under the skills folder, whoever wrote it, sorted; none when there is no skills folder. */
+  folderNames(projectDir: string): string[] {
+    const dir = this.dir(projectDir);
+    if (!existsSync(dir)) return [];
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
   }
 
   /** The skill file in each folder under the skills folder that tmb marked as its own. */

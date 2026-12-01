@@ -48,7 +48,7 @@ flowchart LR
 
 - **Example 1.** A check fails at close. It goes back to the author.
 - **Example 2.** The reviewer records a finding. It goes back to the author. A design misfit goes back to the planner's spec.
-- **Edge case.** A later step or CI catches a cheap check. That is a leak, and it points upstream: the fix is to move the check into the step that owns it. A leak rate per step as the health metric is Planned (trustmybot/tmb#439).
+- **Edge case.** A later step or CI catches a cheap check. That is a leak, and it points upstream: the fix is to move the check into the step that owns it. A leak rate per step as the health metric is Planned (a follow-up of trustmybot/tmb#439): it needs a record of which step caught what, which tmb does not keep yet.
 
 ### Guarding against special-cased code
 
@@ -119,7 +119,14 @@ Open, for the Human (trustmybot/tmb#306): should the acceptance test be written 
 
 **The planner closes the issue.** Planned (trustmybot/tmb#438): it closes itself once all its tasks' commits reach the base branch.
 
-**Planned (trustmybot/tmb#439) at close:** a changelog check, a stale-doc check and a leak check, a probe for each open finding, and a code graph check that no downstream caller breaks.
+**A close reports three more things, and still refuses none of them (trustmybot/tmb#439).**
+
+- **Example 1.** The repo has a CHANGELOG.md at its root, and a code task's commit changes code without touching it. The close says the changelog was not updated. A repo with no changelog file gets no line.
+- **Example 2.** The commit deletes or renames a file, and a Markdown file the commit did not change still names the old path. The close names that doc and the path, found by plain text search.
+- **Example 3.** The commit changes or removes a symbol that a file outside the commit calls. From the code graph at the task's commit, the close lists each such symbol with its callers' files and their covering tests, capped with a count. The reviewer judges whether a caller breaks; the graph cannot prove it, so the close does not claim it.
+- **Edge case.** The code graph has no index for the repo. The callers line says it could not tell, and why.
+
+**Planned (a follow-up of trustmybot/tmb#439):** a leak check and a probe for each open finding at close. Both need a record of findings and of the step that caught each, which tmb does not keep yet.
 
 ## Docs task
 
@@ -165,7 +172,7 @@ Open, for the Human (trustmybot/tmb#306): should the acceptance test be written 
 
 **Nothing waits on the Human** except what the Human decides: a waiver, the review mode, the merge.
 
-**Rework is bounded** (Planned, trustmybot/tmb#400). The number of runs alone never blocks a run; two fails since the last pass do, until the cause is recorded.
+**Rework is bounded** (trustmybot/tmb#400). The number of runs alone never blocks a run; two fails since the last pass do, until the cause is recorded. In truest mode, the worker gate counts the task's fail reviews since its newest pass. At two, no worker starts on the task until the planner records the root cause as a decision on the task's issue, newer than the latest fail. A pass resets the count. In agile mode each fix is a new task, so the rule never fires there.
 
 Every failure and its path, in the order a task meets them:
 
@@ -180,7 +187,7 @@ Every failure and its path, in the order a task meets them:
 | Fold or rebase conflict | The step is undone and names the files; the task stays open until settled |
 | Review fail, truest | The review is recorded with its blocking findings and the task reopens in the same worktree. A worker reworks it and closes again for a new review |
 | Review fail, feature branch | The planner starts a fix task per blocking finding on the branch; the new tip is reviewed again |
-| Two review fails in a row | **Planned** (trustmybot/tmb#400): no worker starts on the task until the planner records the root cause |
+| Two review fails since the last pass, truest | The worker gate denies the start, naming the count; the guard decision is recorded (trustmybot/tmb#400). No worker starts on the task until the planner records the root cause as a decision on its issue, newer than the latest fail |
 | Base branch moved under a feature branch | The engine merges it in before the review; a conflict changes nothing and is settled in a task |
 | Checks fail after a truest rebase | The rebase is undone and the task is open again; the worker fixes and closes again |
 | Rebased truest commit whose change differs | The task stays in review: one new review of the rebased commit |
@@ -267,7 +274,13 @@ stateDiagram-v2
 - **Planned (trustmybot/tmb#438):** each move names a cause from a fixed list and the record it rests on, and the record refuses a move without it.
 - **Planned (trustmybot/tmb#438):** a move the planner takes by hand carries a note saying why, so no bypass is silent.
 - **Planned (trustmybot/tmb#438):** closing an issue ends its open tasks.
-- **Planned: freeze** (trustmybot/tmb#64). The Human stops all work in a project with one request: task and agent starts, closes and pull requests are denied until it is lifted. Reads stay allowed.
+
+**A freeze stops the work until the Human lifts it** (trustmybot/tmb#64). The Human types `tmb freeze --reason <text>` on a terminal, and `tmb unfreeze` to lift it; no agent can freeze. Reads stay allowed.
+
+- **Refused while frozen:** worker and reviewer starts, at the gate as a recorded guard decision, and `task_start`, `task_close`, `task_pr` and `feature_pr`, before they change anything. Each refusal names who froze, when and why, and says the Human lifts it with `tmb unfreeze`.
+- **Allowed while frozen:** reads, issues and their notes and decisions, reviews, waivers, drops, `feature_start` and `feature_update`. The syncer keeps polling.
+- **One freeze is in force at a time**, and the session start names it.
+- **Edge case.** A `task_close` already running when the freeze lands is not interrupted.
 
 ## Debugging a stuck task
 

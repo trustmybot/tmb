@@ -85,6 +85,11 @@ tmb is set up for Claude Code. Next:
 | `tmb purge <project-name>` | Does what remove does, then deletes the record for good ([Remove](#remove)). | Yes, a typed yes |
 | `tmb role list` | Lists each role's actions in this project. A role the project changed is marked, a granted action with `+` and a revoked one with `-` ([Roles and their actions](#roles-and-their-actions)). | None |
 | `tmb role grant <role> <action>`, `tmb role revoke <role> <action>` | Lets a role take an action, or takes one away ([Roles and their actions](#roles-and-their-actions)). | Yes, a typed yes |
+| `tmb freeze --reason <text>` | Freezes all work in the project: worker and reviewer starts, `task_start`, `task_close`, `task_pr` and `feature_pr` are refused, each naming who froze, when and why, until `tmb unfreeze` ([Steps only you may take](#steps-only-you-may-take)). | Yes, a typed yes |
+| `tmb unfreeze` | Lifts the freeze, so the work goes on ([Steps only you may take](#steps-only-you-may-take)). | Yes, a typed yes |
+| `tmb skill list` | Lists the project skills installed and the roles each is attached to ([4_EXTENDING.md](../flows/4_EXTENDING.md#skills)). | None |
+| `tmb skill install <name> --role <role> [--role <role>...]` | Installs the project skill in the host's project skill folder and attaches it to the roles; run again with other roles, it replaces them. Refused with no `SKILL.md`, one of tmb's own skills, no `--role`, or a role the project does not have. | Yes, a typed yes |
+| `tmb skill remove <name>` | Deletes the skill's folder and marks it removed; you commit the deletion. A failed delete marks it broken and says so. | Yes, a typed yes |
 
 At the first session the planner fills the settings init left empty ([Onboarding by itself](#onboarding-by-itself)) and asks you for the review mode ([The review mode is yours](#the-review-mode-is-yours)). `tmb onboard` sets them yourself instead.
 
@@ -445,6 +450,11 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 | `code_graph_` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`, `code_graph_miss`, `code_graph_areas`, `code_graph_area_remove`, `code_graph_area_set`, `code_graph_concepts`, `code_graph_concept_set` |
 | `skill_` | `skill_eval`, `skill_eval_report` |
 | `feedback_` | `feedback_draft`, `feedback_send` |
+| `doc` | `doc`, one tool whose `action` is `add`, `update`, `retire` or `list` |
+
+**The design docs are one tool, `doc`.** Each doc says where a design lives (a path in the repo, a link outside it, or its text kept in the record) and what it is for. The planner and you add, update and retire them, through the action `doc.manage`; every role lists them, which is reading the record. `task_start` takes an optional `doc`, the id of a current doc the task implements, and the task's brief then shows that doc's id, title and location. Edge cases:
+- A retired doc keeps its row and its location, so a new doc cannot take that location; update the retired one instead.
+- `task_start` refuses a doc that is retired or not in the record.
 
 **The issue tools carry an issue's fields.** `issue_create` and `issue_update` set its priority, type, labels and assignees, checked against the project's labels; `issue_update` also adds and removes links between issues; `issue_list` lists newest first or by priority. The rules are in [ISSUES.md](../architecture/ISSUES.md#how-fields-and-labels-are-applied).
 
@@ -457,12 +467,12 @@ Open, for the Human (trustmybot/tmb#566): whether `feature_pr` and `task_pr` kee
 Each role takes the actions in tmb's [permission table](../architecture/PERMISSIONS.md), changed by your grants and revokes. `tmb role grant worker task.drop` lets the worker drop its own task; `tmb role revoke planner task.waive` takes waiving away from the planner. Each change is recorded with who made it.
 
 - The planner creates and deletes the project's own roles. A role with no actions granted holds only reading the record and the code graph, and a grant to a role that does not exist is refused.
-- Refused: granting `tmb.uninstall`, `project.remove` or `project.purge`, which stay yours; revoking reading; changing your own actions; an action tmb does not have.
+- Refused: granting `tmb.uninstall`, `project.remove`, `project.purge` or `project.freeze`, which stay yours; revoking reading; changing your own actions; an action tmb does not have.
 - The planner makes these changes too, through its tool, but never grants its own role an action, nor one it does not hold. Those are yours, with `tmb role grant`.
 
 ## Steps only you may take
 
-Some commands are rows of yours in the [permission table](../architecture/PERMISSIONS.md): `tmb feature waive`, `tmb task waive`, setting the review mode with `tmb onboard --review-mode`, `tmb role grant`, `tmb role revoke`, `tmb remove` and `tmb purge`. `tmb update` is not one. The planner may also waive and set the review mode through tmb's tools, when you ask it to; the record names who waived. The rule is in [ENGINE.md](../architecture/ENGINE.md#ways-into-the-engine).
+Some commands are rows of yours in the [permission table](../architecture/PERMISSIONS.md): `tmb feature waive`, `tmb task waive`, setting the review mode with `tmb onboard --review-mode`, `tmb role grant`, `tmb role revoke`, `tmb skill install`, `tmb skill remove`, `tmb remove`, `tmb purge`, `tmb freeze` and `tmb unfreeze`. `tmb update` is not one. The planner may also waive and set the review mode through tmb's tools, when you ask it to; the record names who waived. The rule is in [ENGINE.md](../architecture/ENGINE.md#ways-into-the-engine).
 
 - Each runs only on a terminal, and asks you to type yes first. Anything else changes nothing.
 - Without a terminal, as in an agent's shell, it is refused, does nothing and records nothing.

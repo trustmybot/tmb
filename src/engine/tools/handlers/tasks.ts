@@ -3,12 +3,13 @@
 // work, folding it into the feature branch and pushing that as a backup. TaskService makes the file long.
 import { existsSync } from "node:fs";
 import { type Git, gitFailure, SYSTEM_GIT } from "../../platform/index.ts";
+import { requireNotFrozen } from "../../gates/index.ts";
 import { newId } from "../../platform/index.ts";
-import { resolveRepo, repoOfRow, workingRepos } from "../../workspace/index.ts";
+import { type Repo, resolveRepo, repoOfRow, workingRepos } from "../../workspace/index.ts";
 import { noReviewMode, readSettings, type ReviewMode, reviewModeOf, type Settings, sharedFoldersOf } from "../../workspace/index.ts";
 import { SharedFolders } from "../../workspace/index.ts";
 import { type Actor, type Feature, type Store, type Task, clip } from "../../record/index.ts";
-import { CLOSED, CLOSED_UNMERGED, DROPPED, IN_REVIEW, OPEN, type OperationContext, READY, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
+import { CLOSED, CLOSED_UNMERGED, DROPPED, IN_REVIEW, OPEN, type OperationContext, READY, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
 import { endTaskRuns, FINISHED, STOPPED } from "../../team/index.ts";
 import { HandlerError } from "../errors.ts";
 import { featureForTask, featureTip, noBaseBranch } from "./feature-branches.ts";
@@ -31,6 +32,16 @@ const DEFAULT_REVIEW_MODE = "agile";
 const PLANNER = "planner";
 
 /** The title a task is listed under: the intent's first line, cut short. */
+/** The repo a call names, or the only one; null when resolveRepo would refuse, which the start then does in its own words. */
+function repoIfOne(store: Store, projectDir: string, named: string | undefined): Repo | null {
+  try {
+    return resolveRepo(store, projectDir, named);
+  } catch (error) {
+    if (error instanceof HandlerError) return null;
+    throw error;
+  }
+}
+
 function titleOf(intent: string): string {
   return clip(intent.trim().split("\n")[0]!);
 }
@@ -57,7 +68,9 @@ export class TaskService {
       criteria: string[];
       checks?: string[];
       replaces?: string;
+      doc?: string;
     }>("task_start", taskStartSchema, input);
+    requireNotFrozen(store, "task_start");
     const spec: TaskSpec = {
       intent: request.intent,
       files: [...new Set(request.files.map(normalizeSpecPath))],
@@ -66,6 +79,7 @@ export class TaskService {
     };
     this.requireOpenIssue(request.issue_id);
     if (request.replaces !== undefined) this.requireDropped(request.replaces);
+    if (request.doc !== undefined) this.requireCurrentDoc(request.doc);
     const settings = readSettings(store);
     // The review mode decides how many tokens the project uses, so no task starts until the Human chose it.
     // In a workspace each repo follows its own mode, or the workspace's (trustmybot/tmb#216).
@@ -78,6 +92,10 @@ export class TaskService {
         `${mode.repo === null ? "the project is" : `the repo ${mode.repo} is`} in truest mode, which has no feature branches: each task is cut from the base branch ${base} and reaches it through its own pull request. Start the task without feature.`,
       );
     }
+    // A repo with no commit refuses before anything is recorded (trustmybot/tmb#464). With several repos and
+    // none named, the repo is the feature branch's, which feature_start cut from a commit.
+    const target = repoIfOne(store, projectDir, request.repo);
+    if (target !== null) requireFirstCommit(target);
     let feature: Feature | null = null;
     let repo;
     if (truest || mode.reviewMode === null) {
@@ -129,6 +147,7 @@ export class TaskService {
           mainSnapshot,
           repo: repo.name,
           replaces: request.replaces ?? null,
+          docId: request.doc ?? null,
         });
         // A task keeps the mode of its start, so a mode change cannot strand it halfway.
         store.updateTask(actor, id, { reviewMode: truest ? TRUEST : DEFAULT_REVIEW_MODE });
@@ -177,6 +196,7 @@ export class TaskService {
   async close(input: unknown): Promise<TaskCloseResult> {
     const { store, actor } = this;
     const { id, reason } = validateInput<{ id: string; reason?: string }>("task_close", taskCloseSchema, input);
+    requireNotFrozen(store, "task_close");
     const recovery = actor.kind === "agent" && actor.role === PLANNER && store.getTask(id)?.kind !== "docs";
     if (recovery && (reason === undefined || reason.trim() === "")) {
       throw new HandlerError("refused", `the planner closes a worker's task only with a reason: pass reason, saying why you close task ${id} and not its worker; tmb keeps it as a note on the task's issue`);
@@ -201,7 +221,7 @@ export class TaskService {
     const commands = closeChecks(store, task);
     const runs = [await checkCommit(store, actor, task, head, commands, context)];
     // Before the fold, which can move the main folder's branch, and on the task's own commit, before any rebase.
-    const findings = closeFindings(task, head, dir);
+    const findings = await closeFindings(store, task, head, dir, context.projectDir);
     // A task with no mode recorded was started before tasks kept one, when agile was the only mode.
     const reviewMode = task.reviewMode ?? DEFAULT_REVIEW_MODE;
 
@@ -316,6 +336,13 @@ export class TaskService {
     if (old.state !== DROPPED) {
       throw new HandlerError("refused", `task ${id} is ${old.state}, not dropped; drop it with task_drop and the reason first, then start the task that replaces it`);
     }
+  }
+
+  /** A task names only a current doc as its design; the record refuses any other, and this names the fix first. */
+  private requireCurrentDoc(id: string): void {
+    const doc = this.store.getDoc(id);
+    if (doc === null) throw new HandlerError("not_found", `no doc ${id} in the record; doc list lists the current docs, and doc add records a new one`);
+    if (doc.state !== "current") throw new HandlerError("refused", `doc ${id} is ${doc.state}, so a task cannot name it as its design; name a current doc from doc list, or start the task without doc`);
   }
 
   /**

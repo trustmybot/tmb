@@ -2,7 +2,7 @@
 // its run. Its run opens at the host's session start, or when it next reads a brief after a
 // verdict, and ends with the verdict it records or, failing that, with the session.
 import { hostRole } from "../workspace/index.ts";
-import { type Actor, type Role, ROLES, type Run, type StopCause, type Store } from "../record/index.ts";
+import { type Actor, type Role, type Run, type StopCause, type Store } from "../record/index.ts";
 
 /** A run that did what it was started for: a worker's task left the open state, a reviewer recorded its verdict (trustmybot/tmb#133). */
 export const FINISHED = "finished";
@@ -88,9 +88,9 @@ export type RunStop = { cause: StopCause; detail: string };
  * it in the transaction that records the task's new state, so the two are written together.
  */
 export function endTaskRuns(store: Store, actor: Actor, taskId: string, outcome: string, stop?: RunStop): void {
-  for (const role of ROLES) {
-    for (const run of store.openRuns(role, taskId)) {
-      store.endRun(actor, run.id, { outcome, cost: null, ...(stop === undefined ? {} : { stopCause: stop.cause, stopDetail: stop.detail }) });
-    }
+  // Every role, a created role's included (trustmybot/tmb#437), not only the shipped ones.
+  for (const run of store.listTaskRuns(taskId)) {
+    if (run.endedAt !== null) continue;
+    store.endRun(actor, run.id, { outcome, cost: null, ...(stop === undefined ? {} : { stopCause: stop.cause, stopDetail: stop.detail }) });
   }
 }

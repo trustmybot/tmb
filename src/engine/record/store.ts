@@ -3,8 +3,9 @@
 // come from the projections and return small pieces.
 import type { Database } from "bun:sqlite";
 import path from "node:path";
-import type { Actor, Role } from "./actor.ts";
+import type { Actor, Role, RoleName } from "./actor.ts";
 import {
+  type ActiveFreeze,
   AuditRepository,
   type FeedbackReport,
   type GuardAnswer,
@@ -212,6 +213,7 @@ export class Store {
   recordExtensionInstall(install: NewExtensionInstall, actor: Actor): Extension { return this.extensions.recordExtensionInstall(install, actor); }
   markExtensionBroken(id: string, detail: string | null | undefined, actor: Actor): void { this.extensions.markExtensionBroken(id, detail, actor); }
   markExtensionRemoved(id: string, actor: Actor): void { this.extensions.markExtensionRemoved(id, actor); }
+  setExtensionAttachments(id: string, attachments: unknown[], actor: Actor): void { this.extensions.setExtensionAttachments(id, attachments, actor); }
   getExtension(id: string): Extension | null { return this.extensions.getExtension(id); }
   findExtension(kind: ExtensionKind, name: string, source: string | null): Extension | null { return this.extensions.findExtension(kind, name, source); }
   listExtensions(filter: ExtensionFilter = {}): Extension[] { return this.extensions.listExtensions(filter); }
@@ -242,11 +244,11 @@ export class Store {
   endRun(actor: Actor, id: string, end: RunEnd = {}): void { this.runs.endRun(actor, id, end); }
   setRunFeature(actor: Actor, id: string, featureId: string): void { this.runs.setRunFeature(actor, id, featureId); }
   getRun(id: string): Run | null { return this.runs.getRun(id); }
-  openRuns(role: Role, taskId?: string): Run[] { return this.runs.openRuns(role, taskId); }
+  openRuns(role: RoleName, taskId?: string): Run[] { return this.runs.openRuns(role, taskId); }
   openSessionRun(role: string, sessionId: string): string | null { return this.runs.openSessionRun(role, sessionId); }
-  runsEndedSince(role: Role, since: string): Run[] { return this.runs.runsEndedSince(role, since); }
+  runsEndedSince(role: RoleName, since: string): Run[] { return this.runs.runsEndedSince(role, since); }
   unendedRuns(): Run[] { return this.runs.unendedRuns(); }
-  latestHostRun(role: Role, host: string, taskId?: string): Run | null { return this.runs.latestHostRun(role, host, taskId); }
+  latestHostRun(role: RoleName, host: string, taskId?: string): Run | null { return this.runs.latestHostRun(role, host, taskId); }
   setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null): void { this.runs.setRunCost(actor, id, cost, usage, model); }
   pageRuns(filter: RunFilter): RunPage { return this.runs.pageRuns(filter); }
   listTaskRuns(taskId: string): Run[] { return this.runs.listTaskRuns(taskId); }
@@ -283,6 +285,7 @@ export class Store {
   listRoles(): ProjectRole[] { return this.projectRoles.listRoles(); }
   recordFreeze(actor: Actor, freeze: { reason: string; sessionId?: string | null }): string { return this.audit.recordFreeze(actor, freeze); }
   liftFreeze(actor: Actor, id: string, at: string): void { this.audit.liftFreeze(actor, id, at); }
+  activeFreeze(): ActiveFreeze | null { return this.audit.activeFreeze(); }
   recordFeedbackReport(actor: Actor, report: NewFeedbackReport): string { return this.audit.recordFeedbackReport(actor, report); }
   listFeedbackReports(): FeedbackReport[] { return this.audit.listFeedbackReports(); }
   recordImport(actor: Actor, entry: NewImport): string { return this.audit.recordImport(actor, entry); }

@@ -33,6 +33,11 @@ export class McpJsonFile {
     return path.join(projectDir, FILES.mcpJsonCreatedMarker);
   }
 
+  /** Whether tmb created the project's .mcp.json, so the file is tmb's own. Reads only. */
+  tmbMade(projectDir: string): boolean {
+    return existsSync(this.markerPath(projectDir)) && existsSync(this.path(projectDir));
+  }
+
   register(projectDir: string, tmbCommand: readonly string[]): RegisterResult {
     const file = this.path(projectDir);
     const created = !existsSync(file);

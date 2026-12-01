@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import type { ElementDefinition } from 'cytoscape';
 import { FileCodeIcon, FileDirectoryIcon } from '@primer/octicons-react';
 import { AREA_TINTS, GraphCanvas } from './GraphCanvas.tsx';
+import { LanguageCounts } from './LanguageCounts.tsx';
 import { COSE, width } from './layout.ts';
 import { Breadcrumb, LINK, open, placeHref, plural } from './navigation.tsx';
 import type { TreeData } from './types.ts';
@@ -49,6 +50,7 @@ export function FolderLevel({ data }: { data: TreeData }) {
           if (kind !== undefined) open(kind === 'dir' ? { dir: id } : { file: id });
         }}
       />
+      {data.path === '.' && <LanguageCounts counts={data.languages} />}
       <ul aria-label="Folder contents" className="divide-y divide-(--borderColor-muted) rounded-md border border-border-default text-sm">
         {data.children.map((c) => (
           <li key={c.path} className="flex items-center gap-2 px-3 py-1.5">
