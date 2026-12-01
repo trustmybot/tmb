@@ -138,11 +138,13 @@ export type RemoteDetails = {
 /**
  * What the batched ask found, by remote id. An item the remote no longer has is answered with
  * nothing. `missed` lists the ids not answered, because an ask failed or the remote asked for a
- * wait, with why; the caller asks for them again at the next read.
+ * wait, with why; the caller asks for them again at the next read. `rejected` lists the ids the
+ * remote refused even alone, with why; they are not asked again.
  */
 export type DetailsAnswer = {
   found: Map<string, RemoteDetails>;
   missed: string[];
   requests: number;
   failure: { cannot: Cannot; why: string; waitUntil: string | null } | null;
+  rejected: { id: string; why: string }[];
 };

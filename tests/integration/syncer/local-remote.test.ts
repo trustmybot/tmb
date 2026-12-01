@@ -3,7 +3,7 @@
 // a GitHub address that git rewrites to a bare repository, so no network is ever reached.
 import { afterAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { openProjectStore, type Store } from "../../../src/engine/index.ts";
-import { syncProject } from "../../../src/syncer/index.ts";
+import { LISTS, syncProject } from "../../../src/syncer/index.ts";
 import { githubStandIn, REMOTE, REMOTE_ACCOUNT } from "../../lib/github-stand-in.ts";
 import { tmbProcesses } from "../../lib/tmb-processes.ts";
 
@@ -66,7 +66,10 @@ describe("the syncer against a local remote", () => {
       for (const issue of issues) expect(store.history(issue.id).map((event) => event.actor)).toEqual([{ kind: "tmb", source: "syncer", remote: REMOTE_ACCOUNT }]);
       const held = issues.find((issue) => issue.title === "Mirror the remote")!;
       expect(store.listDiscussions(held.id).map((discussion) => discussion.body)).toEqual(["first words"]);
-      expect(store.mirror.syncRows(REMOTE).every((row) => row.syncedAt !== null && row.lastError === null && row.tag !== null)).toBe(true);
+      // Every list keeps its tag; the batched ask's own row keeps none.
+      const lists = store.mirror.syncRows(REMOTE).filter((row) => (LISTS as readonly string[]).includes(row.list));
+      expect(lists).toHaveLength(LISTS.length);
+      expect(lists.every((row) => row.syncedAt !== null && row.lastError === null && row.tag !== null)).toBe(true);
     });
 
     const before = eventCount();
