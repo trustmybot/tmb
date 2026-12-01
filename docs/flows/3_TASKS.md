@@ -117,7 +117,9 @@ Open, for the Human (trustmybot/tmb#306): should the acceptance test be written 
 - **Example 1.** A task starts while another open task lists the same file. The engine names that task, as information, and starts the new one.
 - **Edge case 6.** Both tasks change the file. git settles it at the fold, and a clash holds back the later task's close.
 
-**The planner closes the issue.** Planned (trustmybot/tmb#438): it closes itself once all its tasks' commits reach the base branch.
+**The planner closes the issue.** Planned (trustmybot/tmb#438): it closes itself once it has a task, none is open, in review, ready or failed, and every closed task's commit is on the base branch: a truest task's pull request merged, or an agile task's feature branch merged. The record names tmb, and a mirrored issue closes on the remote first.
+
+- **Edge case.** An issue with no task never closes itself.
 
 **Planned (trustmybot/tmb#439) at close:** a changelog check, a stale-doc check and a leak check, a probe for each open finding, and a code graph check that no downstream caller breaks.
 
@@ -173,8 +175,8 @@ Every failure and its path, in the order a task meets them:
 |---|---|
 | A worker start names no open task | The start is denied, with what would be allowed; the guard decision is recorded |
 | The host fails to make the worker | The run ends as stopped, in the record |
-| Worker runs out of turns | **Planned (trustmybot/tmb#438):** it commits a checkpoint and hands back; the next run resumes |
-| Broken environment or contradictory spec | The worker stops and reports. **Planned (trustmybot/tmb#438):** the task is marked failed and the planner reopens it |
+| Worker runs out of turns | **Planned (trustmybot/tmb#438):** it commits a checkpoint in its worktree and hands back, and its run ends `out_of_turns`. The brief lists the commits since the base, so the next run resumes |
+| Broken environment or contradictory spec | The worker stops and reports. **Planned (trustmybot/tmb#438):** the worker marks the task failed with `task_close`, naming the cause; no check runs. The planner reopens it, with a new spec when the spec was wrong, or drops it |
 | A check fails at close | The close is refused and names the check, and the failing check run is recorded. The task stays open; the worker fixes and closes again |
 | Uncommitted work at close | The close is refused and names the files; then as for a failed check |
 | Fold or rebase conflict | The step is undone and names the files; the task stays open until settled |
@@ -185,10 +187,10 @@ Every failure and its path, in the order a task meets them:
 | Checks fail after a truest rebase | The rebase is undone and the task is open again; the worker fixes and closes again |
 | Rebased truest commit whose change differs | The task stays in review: one new review of the rebased commit |
 | A push to the base branch carries a commit no pass or waiver covers | git refuses the push; the guard decision is recorded |
-| A check or a comment fails an open pull request | Agile: the planner starts fix tasks on the branch. Truest, **Planned (trustmybot/tmb#458):** the same task reopens on its branch. The engine updates the pull request once the new commit is reviewed or waived. **Planned (trustmybot/tmb#70):** bringing the comments in ([3.5](#35-pull-request-comment-triage)) |
-| Pull request closed without a merge | The branch is recorded as closed and named at session start; a new pull request or a rework task reopens it |
-| Work merged outside the flow | The push gate refuses an uncovered push to the base branch. A merge the Human makes by hand on GitHub is the Human's own. **Planned (trustmybot/tmb#438):** its open tasks close, each recorded as a bypass when no review passed |
-| Design drift | The planner drops the task and replaces it. **Planned (trustmybot/tmb#438):** the planner amends the spec and reopens |
+| A check or a comment fails an open pull request | Agile: the planner starts fix tasks on the branch. Truest, **Planned (trustmybot/tmb#458):** the planner reopens the same task on its branch ([Reopening a task](#reopening-a-task)). The engine updates the pull request once the new commit is reviewed or waived. **Planned (trustmybot/tmb#70):** bringing the comments in ([3.5](#35-pull-request-comment-triage)) |
+| Pull request closed without a merge | The branch is recorded as closed and named at session start; a new pull request or a rework task reopens it. Truest, **Planned (trustmybot/tmb#458):** the task stays in review and is named at session start; a new pull request, a reopen or a drop takes it up |
+| Work merged outside the flow | The push gate refuses an uncovered push to the base branch. A merge the Human makes by hand on GitHub is the Human's own. **Planned (trustmybot/tmb#438):** when the syncer records the merge, each task on the merged branch that is still open or in review and whose commit the merge holds closes, with cause `merged_unreviewed`, the bypass, when no pass or waiver covered that commit. A task whose commit the merge does not hold stays open and is named at session start |
+| Design drift | The planner drops the task and replaces it. **Planned (trustmybot/tmb#438):** the planner reopens the task with a new spec, and the old spec stays in the record ([Reopening a task](#reopening-a-task)) |
 | Wrong approach, or nobody will finish | The planner or the Human drops the task with a reason; a new task names the one it replaces |
 | Nobody will merge the feature branch | The branch is dropped with a reason and kept in git |
 | A run started and never ended | Named at the next session start and by the health check; the planner decides |
@@ -230,6 +232,9 @@ stateDiagram-v2
     open --> dropped: dropped with a reason
     in_review --> dropped: dropped with a reason
     ready --> dropped: dropped with a reason
+    open --> failed: the worker stops on a broken environment or a contradictory spec
+    failed --> open: the planner reopens it
+    failed --> dropped: dropped with a reason
     closed --> [*]
     dropped --> [*]
 ```
@@ -241,9 +246,9 @@ stateDiagram-v2
 | ready | Covered by a pass or a waiver in a repo with no remote, waiting for the Human's local merge |
 | closed | Final. An agile task is folded, with its mode recorded; the review or waiver is on the feature branch. A truest task's pull request merged |
 | dropped | Final, with a reason. The task that replaces it names it |
-| failed | **Planned (trustmybot/tmb#438).** A task whose worker stopped on a broken environment or a contradictory spec ([Retry and escalation](#retry-and-escalation)) |
+| failed | **Planned (trustmybot/tmb#438).** Its worker marked it failed on a broken environment or a contradictory spec ([Retry and escalation](#retry-and-escalation)). Not final: the planner reopens it or drops it |
 
-**Planned (trustmybot/tmb#458).** A truest task stays in review while its pull request is open, and a fix reopens the same task on the same branch.
+**Planned (trustmybot/tmb#458).** A truest task stays in review while its pull request is open, with its worktree, and a fix reopens the same task on the same branch. The sync with the remote closes it when its pull request merges and names who merged it.
 
 **Closed and dropped are final.**
 
@@ -264,17 +269,28 @@ stateDiagram-v2
 
 **Planned moves and stops:**
 
-- **Planned (trustmybot/tmb#438):** each move names a cause from a fixed list and the record it rests on, and the record refuses a move without it.
-- **Planned (trustmybot/tmb#438):** a move the planner takes by hand carries a note saying why, so no bypass is silent.
+- **Planned (trustmybot/tmb#438):** each move names a cause from a fixed list ([ENUMS.md](../contributing/ENUMS.md#task-move-causes)) and the record it rests on, and the record refuses a move without it.
+- **Planned (trustmybot/tmb#438):** a move the planner takes by hand, a reopen or a drop, carries a note saying why, so no bypass is silent.
 - **Planned (trustmybot/tmb#438):** closing an issue ends its open tasks.
 - **Planned: freeze** (trustmybot/tmb#64). The Human stops all work in a project with one request: task and agent starts, closes and pull requests are denied until it is lifted. Reads stay allowed.
+
+### Reopening a task
+
+**Planned (trustmybot/tmb#458, trustmybot/tmb#438). The planner reopens a task in review, failed or open with `task_start` and `reopen` naming it, and a note saying why. It goes back to open on the same branch, and any spec fields given replace the old ones, which stay in the record.**
+
+- **Example 1.** A check fails on a truest task's open pull request. The planner reopens the task; a worker fixes it and closes it; the new commit is reviewed or waived, and `task_pr` pushes it to the same pull request.
+- **Example 2.** The worker marked a task failed on a contradictory spec. The planner reopens it with the corrected criteria, and the next worker reads the new spec.
+- **Example 3.** An open task's design drifted. The planner reopens it with a new intent; the task stays open.
+- **Edge case 1.** The task's worktree is gone. The reopen adds it again at its path from the task's branch, which a truest task always keeps ([3_GIT.md](3_GIT.md#closing-a-task)). When the branch is gone too, the reopen is refused and names it.
+- **Edge case 2.** A reopen with no note is refused.
 
 ## Debugging a stuck task
 
 **tmb has no watcher, so a stuck task is found at the next session start or by `tmb doctor`** ([TRAJECTORY.md](../architecture/TRAJECTORY.md)).
 
 - **Example 1.** A task is open and nothing works on it. `tmb doctor` lists runs with no end and open code tasks with no run. The planner resumes the task or drops it.
-- **Example 2.** The task will not close. The refusal names the cause: a failing check, uncommitted work, a conflict with the feature branch, no checks set, or, for a docs task, a file that is not a docs type.
+- **Example 2.** **Planned (trustmybot/tmb#69).** The session start checks each task open, in review, ready or failed against its newest run, and gives one line per task where something changed: the base moved (the close rebases it), the worktree or branch is gone (reopen or drop it), or tmb's version or the review mode changed (information). It changes no task.
+- **Example 3.** The task will not close. The refusal names the cause: a failing check, uncommitted work, a conflict with the feature branch, no checks set, or, for a docs task, a file that is not a docs type.
 - **Edge case.** Every command stops. The record is unreadable or from a newer tmb. `tmb doctor` still runs and names the cause.
 
 The other symptoms:

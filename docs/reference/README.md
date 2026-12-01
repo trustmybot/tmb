@@ -382,6 +382,10 @@ What tmb does with a closed task's worktree depends on what is left in it:
 - The main folder is never removed.
 - In truest mode, where a task opens its own pull request, the worktree follows the same rules and the branch is kept for the pull request.
 
+**Planned (trustmybot/tmb#438): a failed task.** `task_close` with `failed` set to `environment_broken` or `spec_contradictory`, and `detail`, marks the task failed instead of closing it. No step above runs, and the worktree stays. The worker marks its own task; the planner any.
+
+**Planned (trustmybot/tmb#458): reopening a task.** `task_start` with `reopen` set to a task in review, failed or open, and `note`, moves it to open on its branch. `intent`, `files`, `criteria` and `checks` are optional there; any given replace the task's. A missing worktree is added again from the branch ([3_TASKS.md](../flows/3_TASKS.md#reopening-a-task)).
+
 ### What a docs task may change
 
 A docs task's close is refused, naming each file, when its change touches a file whose type is not below. A type not listed counts as code, so a change to it goes in a code task.
