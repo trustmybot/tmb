@@ -345,7 +345,7 @@ const DEFINITIONS = {
   code_graph_symbol: {
     action: "code_graph.read",
     description:
-      "Look up a symbol, or a file by path, in the code graph: its definition, callers or importers, calls and tests. References link only on proof; the rest are listed unresolved. Use it before a change, to see what may break.",
+      "Look up a symbol, or a file by path, in the code graph: its definition, callers or importers, calls, tests and the issues whose tasks changed its file. References link only on proof; the rest are listed unresolved. Use it before a change, to see what may break.",
     inputSchema: graph.graphSymbolSchema,
     run: graph.graphSymbol,
     annotations: { readOnlyHint: true, openWorldHint: false },

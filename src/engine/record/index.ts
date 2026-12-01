@@ -78,6 +78,7 @@ export {
   SHAPE_WRITER_KEY,
   type ShapeWriter,
   Store,
+  type ClosedTaskCommit,
   type Task,
   type TaskChanges,
   clip,

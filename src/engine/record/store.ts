@@ -47,7 +47,7 @@ import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type R
 import { type CheckRun, type CheckRunEnd, type ModelUsage, type NewCheckRun, type NewRun, type Run, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage } from "./runs.ts";
 import { type NewSession, type Session, SessionRepository } from "./sessions.ts";
 import type { ExtensionKind, IssueLinkKind } from "./values.ts";
-import { type NewTask, type Task, type TaskChanges, TaskRepository } from "./tasks.ts";
+import { type ClosedTaskCommit, type NewTask, type Task, type TaskChanges, TaskRepository } from "./tasks.ts";
 
 export type { EntryDetail } from "./event-log.ts";
 export * from "./audit.ts";
@@ -229,6 +229,7 @@ export class Store {
   getTask(id: string): Task | null { return this.tasks.getTask(id); }
   listTasks(state?: string): Task[] { return this.tasks.listTasks(state); }
   listFeatureTasks(featureId: string): Task[] { return this.tasks.listFeatureTasks(featureId); }
+  listClosedTaskCommits(repo: string | null, limit: number): ClosedTaskCommit[] { return this.tasks.listClosedTaskCommits(repo, limit); }
   createFeature(actor: Actor, feature: NewFeature): string { return this.features.createFeature(actor, feature); }
   updateFeature(actor: Actor, id: string, changes: FeatureChanges, detail?: EntryDetail): void { this.features.updateFeature(actor, id, changes, detail); }
   getFeature(id: string): Feature | null { return this.features.getFeature(id); }

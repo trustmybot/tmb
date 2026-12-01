@@ -169,7 +169,10 @@ function calleeWhere(c: CalleeRow): string {
   return c.state === "external" ? "external" : "unresolved";
 }
 
-export function formatCard(card: SymbolCard): string {
+/** A symbol card as the symbol lookup answers it: with the issues whose tasks changed its file. */
+type IssuedCard = SymbolCard & { issues?: { id: string; title: string; state: string }[] };
+
+export function formatCard(card: IssuedCard): string {
   const s = card.symbol;
   const lines = [`${s.kind} ${s.qualifiedName}  ${s.path}:${s.startLine ?? "?"}-${s.endLine ?? "?"}`];
   if (s.signature && s.kind !== NODE_LABELS.file) lines.push(`  ${s.signature}`);
@@ -183,10 +186,11 @@ export function formatCard(card: SymbolCard): string {
   if (card.tests.length > 0) lines.push("  tests:", ...card.tests.map((t) => `    ${t}`));
   if (card.unresolved.count > 0) lines.push(`  ${card.unresolved.count} unresolved references name it but are not proven to mean it.`);
   if (card.concepts.length > 0) lines.push(`  concepts: ${card.concepts.map((c) => `${c.name} (${c.status})`).join(", ")}`);
+  if (card.issues !== undefined && card.issues.length > 0) lines.push("  issues that changed its file:", ...card.issues.map((i) => `    ${i.id}  ${i.title}  (${i.state})`));
   return lines.join("\n");
 }
 
-function formatSymbol(answer: GraphAnswer<{ cards: SymbolCard[]; more: number } & NotReadNote>): string {
+function formatSymbol(answer: GraphAnswer<{ cards: IssuedCard[]; more: number } & NotReadNote>): string {
   const lines = [freshnessLine(answer), ...(answer.cards.length === 0 ? [answer.unreadFile ? "No symbols." : "No such symbol or file.", ...notReadLines(answer)] : answer.cards.map(formatCard))];
   if (answer.more > 0) lines.push(`…and ${answer.more} more with that name; pass --path.`);
   return lines.join("\n");
