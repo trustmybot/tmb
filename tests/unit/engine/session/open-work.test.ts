@@ -53,3 +53,36 @@ describe("broken extensions at session start (trustmybot/tmb#468)", () => {
     expect(told).not.toContain("xtension");
   });
 });
+
+describe("truest tasks in review at session start (trustmybot/tmb#71)", () => {
+  const HEADING = "Tasks in review, oldest first";
+  const reviewLines = (told: string) => told.split("\n").filter((line) => line.startsWith("- ") && line.includes(", at "));
+
+  test("lists each task in review, oldest first, with its issue and commit", () => {
+    const issueId = store.createIssue(HUMAN, { title: "Ship it" });
+    const first = store.appendTask(HUMAN, { issueId, title: "first in review", state: "in_review", commitSha: "a".repeat(40) });
+    store.appendTask(HUMAN, { issueId, title: "still open" });
+    const second = store.appendTask(HUMAN, { issueId, title: "second in review", state: "in_review" });
+
+    const told = openWork(store, OPEN_WORK_MAX);
+    expect(told).toContain(`${HEADING} (task_brief shows whether a review covers each; task_pr opens a covered one's pull request):`);
+    expect(reviewLines(told)).toEqual([`- ${first} first in review (issue ${issueId}, at ${"a".repeat(12)})`, `- ${second} second in review (issue ${issueId}, at no commit)`]);
+  });
+
+  test("past the cap, the oldest are listed and the newer ones counted", () => {
+    const issueId = store.createIssue(HUMAN, { title: "Many" });
+    const ids = [0, 1, 2, 3].map((i) => store.appendTask(HUMAN, { issueId, title: `review ${i}`, state: "in_review", commitSha: `${i}`.repeat(40) }));
+
+    const told = openWork(store, 2);
+    const section = told.slice(told.indexOf(HEADING));
+    expect(reviewLines(section).map((line) => line.split(" ")[1])).toEqual(ids.slice(0, 2));
+    expect(section).toContain("- …and 2 newer tasks in review; task_list shows them all.");
+    expect(openWork(store, 4)).not.toContain("newer tasks in review");
+  });
+
+  test("the section is absent when no task is in review", () => {
+    const issueId = store.createIssue(HUMAN, { title: "Quiet" });
+    store.appendTask(HUMAN, { issueId, title: "open only" });
+    expect(openWork(store, OPEN_WORK_MAX)).not.toContain(HEADING);
+  });
+});
