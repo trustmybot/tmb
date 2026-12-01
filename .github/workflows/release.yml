@@ -39,6 +39,18 @@ jobs:
           fi
           echo "tmb_version=$version" >> "$GITHUB_OUTPUT"
           echo "channel=$channel" >> "$GITHUB_OUTPUT"
+      # A stable tag must sit on the commit an rc of the same version passed, before anything
+      # builds (docs/contributing/RELEASE.md, section 8). An rc tag always passes.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4"
+      - name: Check the stable tag has a passed rc
+        env:
+          GH_TOKEN: ${{ secrets.TMB_RELEASES_TOKEN }}
+        run: bun scripts/release-rules.ts check-stable "$GITHUB_REF_NAME" "$GITHUB_SHA"
 
   build:
     needs: version
@@ -81,6 +93,9 @@ jobs:
   publish:
     needs: [version, build]
     runs-on: ubuntu-latest
+    # The generate-notes API needs write access to trustmybot/tmb's contents; nothing here pushes.
+    permissions:
+      contents: write
     env:
       GH_TOKEN: ${{ secrets.TMB_RELEASES_TOKEN }}
       RELEASES_REPO: trustmybot/tmb-releases
@@ -88,6 +103,11 @@ jobs:
       CHANNEL: ${{ needs.version.outputs.channel }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4"
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -102,6 +122,12 @@ jobs:
           done
           sha256sum tmb-* install.sh install.ps1 VERSION > SHA256SUMS
           cat SHA256SUMS
+      # GitHub's generated notes since the previous tag of the same kind; the one-line note when
+      # the API fails.
+      - name: Write the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/release-rules.ts notes "v${TMB_VERSION}" > "$RUNNER_TEMP/notes.md"
       - name: Create the release
         run: |
           # A stable release is marked latest only when it is the highest, so a fix tagged on an
@@ -115,8 +141,25 @@ jobs:
           fi
           # A release is never replaced: a second push of the same tag fails here.
           gh release create "v${TMB_VERSION}" --repo "$RELEASES_REPO" $flags --title "tmb ${TMB_VERSION}" \
-            --notes "tmb ${TMB_VERSION} (${CHANNEL}) from trustmybot/tmb@${GITHUB_SHA}." \
+            --notes-file "$RUNNER_TEMP/notes.md" \
             dist/tmb-* dist/install.sh dist/install.ps1 dist/VERSION dist/SHA256SUMS
+
+  # Fast-forwards main to the stable tag's commit once the release is published. Fails, and
+  # pushes nothing, when main has commits the tag does not.
+  move-main:
+    needs: [version, publish]
+    if: needs.version.outputs.channel == 'stable'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4"
+      - run: bun scripts/release-rules.ts move-main "$GITHUB_SHA"
 
   # Installs the release just published, the way a user does, on every OS. Needs no secret.
   install-test:
