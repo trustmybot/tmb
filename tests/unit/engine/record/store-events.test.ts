@@ -96,6 +96,11 @@ describe("events", () => {
     const docId = s.addDoc(PLANNER, { repoId, location: "docs/design.md", title: "Design", purpose: "How the store works" });
     s.updateDoc(HUMAN, docId, { body: "kept in the record" });
     s.appendTask(PLANNER, { issueId, title: "Build the design", docId });
+    const agent = s.recordExtensionInstall({ kind: "agent", name: "designer-bot", source: null, attachments: [{ role: "worker" }] }, HUMAN);
+    s.appendRun(WORKER, { taskId, role: "worker", runner: "designer-bot" });
+    s.markExtensionBroken(agent.id, "its agent file is missing", PLANNER);
+    s.recordExtensionInstall({ kind: "agent", name: "designer-bot", source: null, attachments: [] }, HUMAN);
+    s.markExtensionRemoved(agent.id, HUMAN);
 
     const before = peek(snapshot);
     for (const table of PROJECTION_TABLES) expect(before[table]!.length).toBeGreaterThan(0);
