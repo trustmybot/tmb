@@ -21,7 +21,7 @@ flowchart LR
 
 ## Nothing is written without the Human's approval
 
-This rule holds for skills and cheatcodes. A created agent is the planner's own call, signed in the record ([Created agents](#created-agents)). The planner drafts or proposes, the Human approves each item, and only then does tmb record it and write it. The approval is the Human's: a command the planner names, run on a terminal with a typed yes, like a waiver. It takes the action `extension.install`, or `extension.remove` to uninstall, which only the Human holds ([PERMISSIONS.md](../architecture/PERMISSIONS.md#1-each-role-holds-a-set-of-actions-and-nothing-else)). Planned (trustmybot/tmb#437, trustmybot/tmb#112): the commands.
+This rule holds for skills and cheatcodes. A created agent is the planner's own call, signed in the record ([Created agents](#created-agents)). The planner drafts or proposes, the Human approves each item, and only then does tmb record it and write it. The approval is the Human's: a command the planner names, run on a terminal with a typed yes, like a waiver. It takes the action `extension.install`, or `extension.remove` to uninstall, which only the Human holds ([PERMISSIONS.md](../architecture/PERMISSIONS.md#1-each-role-holds-a-set-of-actions-and-nothing-else)). A project skill's commands are `tmb skill install` and `tmb skill remove` ([docs/reference](../reference/README.md#set-up-a-project)). Planned (trustmybot/tmb#112): the cheatcode commands.
 
 - **Example 1.** The planner drafts a skill and the Human says yes. The skill lands in the project.
 - **Example 2.** The planner drafts a skill and the Human says no. The draft is discarded and nothing is written.

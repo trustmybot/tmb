@@ -1,6 +1,6 @@
 // The Claude Code adapter: one class over small collaborators, each owning one of the host's files
 // or formats. Its names, paths and caps are in host.ts.
-import { type ModelAdvice, type ModelUsage, projectSubagentRoles, type SkillEvaluator, SKILLS, type SubagentRole, TMB_EVENT_TYPES } from "../../engine/index.ts";
+import { type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, type SkillEvaluator, SKILLS, type SubagentRole, TMB_EVENT_TYPES } from "../../engine/index.ts";
 import { detectProgram, keptRecordLine, listed, setUpRecord, shown } from "../common/index.ts";
 import type { AskHuman, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, SessionTextLimit } from "../host-adapter.ts";
 import { askUserQuestion, inSession } from "./ask-user-question.ts";
@@ -8,7 +8,7 @@ import { HookTranslator } from "./hook.ts";
 import { HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, RECONNECT_TOOL_SERVER, SESSION_TEXT_BUDGET } from "./host.ts";
 import { McpJsonFile } from "./mcp-json.ts";
 import { claudeCodeModels } from "./models.ts";
-import { RoleFiles } from "./role-files.ts";
+import { isTmbFile, RoleFiles } from "./role-files.ts";
 import { SettingsFile } from "./settings.ts";
 import { SkillFiles } from "./skill-files.ts";
 import { PluginEval } from "./skill-eval.ts";
@@ -55,9 +55,12 @@ export class ClaudeCodeAdapter implements HostAdapter {
   readonly askHuman: AskHuman = { ...askUserQuestion, inSession };
   readonly recommendModels: ModelAdvice = claudeCodeModels;
   readonly evaluateSkill: SkillEvaluator;
+  /** A project skill sits where Claude Code reads tmb's own, .claude/skills/<name>/SKILL.md; tmb's mark is its files' marker. */
+  readonly projectSkills: ProjectSkillHost;
 
   constructor(readonly parts: ClaudeCodeParts = defaultParts()) {
     this.evaluateSkill = new PluginEval(parts.toolServer);
+    this.projectSkills = { skillFile: (projectDir, name) => parts.skillFiles.filePath(projectDir, name), isTmbSkill: isTmbFile };
   }
 
   /**

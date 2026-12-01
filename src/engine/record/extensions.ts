@@ -123,6 +123,20 @@ export class ExtensionRepository {
     this.setState(id, "removed", actor, {});
   }
 
+  /**
+   * Replaces the attachments of an extension the record holds, such as a skill's roles when it is
+   * installed again with others. The same attachments write nothing.
+   */
+  setExtensionAttachments(id: string, attachments: unknown[], actor: Actor): void {
+    const replaced = attachmentsOf(attachments);
+    this.log.transaction(() => {
+      const held = this.getExtension(id);
+      if (held === null) throw new ValueError(`no extension ${id} in the record`);
+      if (JSON.stringify(held.attachments) === JSON.stringify(replaced)) return;
+      this.log.update(actor, "extension", id, { attachments: replaced });
+    });
+  }
+
   getExtension(id: string): Extension | null {
     const row = this.log.db.query("SELECT * FROM extensions WHERE id = ?").get(id) as ExtensionRow | null;
     return row === null ? null : toExtension(row);

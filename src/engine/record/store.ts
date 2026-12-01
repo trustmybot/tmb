@@ -212,6 +212,7 @@ export class Store {
   recordExtensionInstall(install: NewExtensionInstall, actor: Actor): Extension { return this.extensions.recordExtensionInstall(install, actor); }
   markExtensionBroken(id: string, detail: string | null | undefined, actor: Actor): void { this.extensions.markExtensionBroken(id, detail, actor); }
   markExtensionRemoved(id: string, actor: Actor): void { this.extensions.markExtensionRemoved(id, actor); }
+  setExtensionAttachments(id: string, attachments: unknown[], actor: Actor): void { this.extensions.setExtensionAttachments(id, attachments, actor); }
   getExtension(id: string): Extension | null { return this.extensions.getExtension(id); }
   findExtension(kind: ExtensionKind, name: string, source: string | null): Extension | null { return this.extensions.findExtension(kind, name, source); }
   listExtensions(filter: ExtensionFilter = {}): Extension[] { return this.extensions.listExtensions(filter); }

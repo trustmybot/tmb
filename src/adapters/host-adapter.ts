@@ -1,6 +1,6 @@
 // What the command line asks of a host, whichever it is. An adapter implements this and keeps its
 // host's files, formats and numbers to itself: nothing outside src/adapters names them.
-import type { FeedbackEnv, ModelAdvice, ModelUsage, QuestionUi, SkillEvaluator, SubagentRole, TmbEventType } from "../engine/index.ts";
+import type { FeedbackEnv, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi, SkillEvaluator, SubagentRole, TmbEventType } from "../engine/index.ts";
 
 /** Whether the host is installed on this machine, and its version when it says. */
 export type HostDetection = { readonly installed: boolean; readonly version?: string };
@@ -95,6 +95,11 @@ export interface HostAdapter {
    * reads where a run stands. Absent when the host has none, and the skill_eval tools then refuse.
    */
   readonly evaluateSkill?: SkillEvaluator;
+  /**
+   * "Project skills": where the host reads a project skill's file from, and whether a file carries
+   * tmb's mark, for `tmb skill install` and `tmb skill remove`. Absent when the host reads no project skills.
+   */
+  readonly projectSkills?: ProjectSkillHost;
   /**
    * The host's own id for the session that started the tool server, from the server process's
    * environment `env`; null when the host set none. Absent when the host passes no session id to its servers.
