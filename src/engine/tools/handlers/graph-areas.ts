@@ -15,7 +15,7 @@ export const graphAreaUpsertSchema: InputSchema = {
     purpose: { type: "string", description: "What this part does, in one line.", pattern: NOT_BLANK },
     include: {
       type: "array",
-      description: "Its path patterns: a folder (src/billing) or a glob (** crosses folders, * does not).",
+      description: "Path patterns: a folder (src/billing) or glob; ** crosses folders, * stays in one.",
       items: { type: "string", pattern: NOT_BLANK },
     },
     exclude: { type: "array", description: "Path patterns to leave out of it.", items: { type: "string", pattern: NOT_BLANK } },
@@ -65,7 +65,7 @@ export async function graphAreaRemove(store: Store, actor: Actor, input: unknown
 export const graphAreasSchema: InputSchema = {
   type: "object",
   properties: {
-    unplaced: { type: "integer", description: "How many files in no area to list; 0 for just the count.", minimum: 0, maximum: 1000 },
+    unplaced: { type: "integer", description: "How many unplaced files to list; 0 for just the count.", minimum: 0, maximum: 1000 },
     repo: REPO,
   },
   required: [],

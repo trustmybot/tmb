@@ -7,6 +7,7 @@ import { type NotReadNote, notReadNote } from "../../graph/index.ts";
 import { TESTS_AREA } from "../../graph/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { type OperationContext } from "./common.ts";
+import { type FileIssue, issuesOfFiles } from "./file-issues.ts";
 import { resolveRepo } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
@@ -17,8 +18,8 @@ import { AREA, FEATURE, filterFor, type GraphAnswer, REPO, SKIP_AREAS, TASK_ID, 
 export const graphMapSchema: InputSchema = {
   type: "object",
   properties: {
-    path: { type: "string", description: "The directory to start from; the whole project when left out." },
-    depth: { type: "integer", description: "How many directory levels to show, the start included.", minimum: 1, maximum: 20 },
+    path: { type: "string", description: "Where to start; the whole project when left out." },
+    depth: { type: "integer", description: "Directory levels to show, the start included.", minimum: 1, maximum: 20 },
     task_id: TASK_ID,
     feature: FEATURE,
     repo: REPO,
@@ -37,7 +38,7 @@ export async function graphMap(store: Store, actor: Actor, input: unknown, conte
 export const graphFindSchema: InputSchema = {
   type: "object",
   properties: {
-    query: { type: "string", description: "A symbol's name, a path, or words for what you seek.", pattern: NOT_BLANK },
+    query: { type: "string", description: "A symbol's name, a path, or words.", pattern: NOT_BLANK },
     k: { type: "integer", description: "How many hits to return.", minimum: 1, maximum: FIND_MAX },
     area: AREA,
     skip_areas: SKIP_AREAS,
@@ -91,15 +92,17 @@ export async function graphSymbol(
   actor: Actor,
   input: unknown,
   context: OperationContext,
-): Promise<GraphAnswer<{ cards: SymbolCard[]; more: number; nearest?: NearName[] } & NotReadNote>> {
+): Promise<GraphAnswer<{ cards: (SymbolCard & { issues: FileIssue[] })[]; more: number; nearest?: NearName[] } & NotReadNote>> {
   const { name, path, task_id, feature, repo } = validateInput<{ name: string; path?: string; task_id?: string; feature?: string; repo?: string }>("code_graph_symbol", graphSymbolSchema, input);
   return withView(store, actor, context, { taskId: task_id, feature, repo }, (view, miss) => {
     const result = lookupSymbol(view.db, view.layer, name, path);
     if (result.cards.length === 0) {
       miss("code_graph_symbol", path === undefined ? name : `${path}#${name}`);
-      return { ...result, ...notReadNote(view.db, view.layer, path ?? name) };
+      return { ...result, cards: [], ...notReadNote(view.db, view.layer, path ?? name) };
     }
-    return result;
+    // Each card names the issues whose closed tasks changed its file, joined from the record and git.
+    const issues = issuesOfFiles(store, view.repo, [...new Set(result.cards.map((card) => card.symbol.path))]);
+    return { ...result, cards: result.cards.map((card) => ({ ...card, issues: issues.get(card.symbol.path) ?? [] })) };
   });
 }
 
@@ -108,10 +111,10 @@ export async function graphSymbol(
 export const graphScopeSchema: InputSchema = {
   type: "object",
   properties: {
-    objective: { type: "string", description: "What the task should achieve, briefly; may be empty given anchors." },
+    objective: { type: "string", description: "What the task should achieve; may be empty given anchors." },
     anchors: {
       type: "array",
-      description: "Symbols (name, Class.method or path#name) or file paths the task is about.",
+      description: "Symbols (name, Class.method or path#name) or file paths it is about.",
       items: { type: "string", pattern: NOT_BLANK },
     },
     k: { type: "integer", description: "How many search hits to seed from.", minimum: 1, maximum: FIND_MAX },

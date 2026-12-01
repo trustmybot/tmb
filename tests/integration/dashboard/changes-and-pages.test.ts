@@ -188,7 +188,16 @@ describe("every page shows its data", () => {
   });
 
   test("code: folders, then a file's functions, then one function", async () => {
-    await show("#/code", "Code Graph", "src/", "3 functions", "From the graph of main");
+    await show("#/code", "Code Graph", "src/", "3 functions", "From the graph of main", "Files per Language");
+    // The tests' types have no DOM library, so the queries used here are typed by hand.
+    type Found = { getAttribute(name: string): string | null; textContent: string | null };
+    const page = root as unknown as { querySelectorAll(selector: string): ArrayLike<Found>; querySelector(selector: string): Found | null };
+    const languages = Array.from(page.querySelectorAll("[data-language]"), (row) => `${row.getAttribute("data-language")}: ${row.textContent}`);
+    expect(languages).toEqual(["TypeScript: TypeScript1", "no language: no language1"]);
+    expect(page.querySelectorAll('[aria-label="Files per language"] [role="progressbar"]').length).toBe(2);
+    // The counts are the whole repo's: a folder below the top does not show them.
+    await show("#/code?dir=src", "theme.ts");
+    expect(page.querySelector("[data-language]")).toBeNull();
     await show("#/code?file=src/theme.ts", "toggleTheme", "pick", "callback of `map`", "3 functions in this file");
     const theme = await api("graph/file?path=src/theme.ts");
     const pick = theme.symbols.find((s: any) => s.qualifiedName === "pick");

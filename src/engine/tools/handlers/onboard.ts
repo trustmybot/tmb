@@ -175,7 +175,7 @@ export const onboardAnswerSchema: InputSchema = {
   properties: {
     answers: {
       type: "object",
-      description: "Each answer by its question's text or id: the label(s) picked, or the text typed.",
+      description: "Each answer under its question's text or id: the label(s) picked or text typed.",
       additionalProperties: {},
     },
     recommend: { type: "object", description: "The recommend you gave settings_questions, if any.", additionalProperties: {} },

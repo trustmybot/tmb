@@ -3,7 +3,8 @@
 // DEFINITIONS, the one constant that holds every operation, is what makes this file long.
 import { runningName } from "../../platform/index.ts";
 import { type Action, requirePermission } from "../../gates/index.ts";
-import type { Actor, Store } from "../../record/index.ts";
+import { type Actor, isConsultant, type Store } from "../../record/index.ts";
+import * as docs from "./docs.ts";
 import * as feature from "./features.ts";
 import * as featureInputs from "./feature-inputs.ts";
 import * as feedback from "./feedback.ts";
@@ -54,7 +55,7 @@ const DEFINITIONS = {
   issue_create: {
     action: "issue.create",
     description:
-      "Record a new issue when the Human asks to note, file or track work, or you find work that should not be lost.",
+      "Record an issue when the Human asks to note, file or track work, or you find work not to lose.",
     inputSchema: op.issueCreateSchema,
     run: op.issueCreate,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -62,7 +63,7 @@ const DEFINITIONS = {
   issue_list: {
     action: "record.read",
     description:
-      "List the record's issues, newest first or by priority. Use it when the Human asks what work is open, and before planning.",
+      "List issues, newest first or by priority. Use it when the Human asks what is open, and before planning.",
     inputSchema: op.issueListSchema,
     run: op.issueList,
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -70,7 +71,7 @@ const DEFINITIONS = {
   issue_get: {
     action: "record.read",
     description:
-      "Read one issue with all its notes and decisions; the newest decision is in force. Use it before working on it.",
+      "Read an issue with its notes and decisions; the newest decision is in force. Use it before working on it.",
     inputSchema: op.issueGetSchema,
     run: op.issueGet,
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -78,7 +79,7 @@ const DEFINITIONS = {
   issue_update: {
     action: "issue.update",
     description:
-      "Change an issue: close or reopen it, change its fields or labels, or link it to other issues. Only the fields you pass change.",
+      "Close, reopen, edit, label or link an issue; only the fields you pass change.",
     inputSchema: op.issueUpdateSchema,
     run: op.issueUpdate,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -86,7 +87,7 @@ const DEFINITIONS = {
   issue_note: {
     action: "issue.note",
     description:
-      "Add a note or a decision to an issue: a decision whenever the Human and you settle how something is done; the newest is in force.",
+      "Add a note or decision to an issue: a decision whenever you and the Human settle how to do something; the newest is in force.",
     inputSchema: op.discussionAppendSchema,
     run: op.discussionAppend,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -94,7 +95,7 @@ const DEFINITIONS = {
   issue_search: {
     action: "record.read",
     description:
-      "Search the record's issues, notes, decisions, tasks and design docs by words, for ranked snippets. Use it to find earlier work or a decision before asking the Human.",
+      "Search issues, notes, decisions, tasks and design docs by words, for ranked snippets. Use it to find earlier work or a decision before asking the Human.",
     inputSchema: op.searchSchema,
     run: op.search,
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -102,10 +103,19 @@ const DEFINITIONS = {
   issue_history: {
     action: "record.read",
     description:
-      "Show every recorded change to one issue or discussion entry, oldest first, with who made each.",
+      "Show every recorded change to an issue or discussion entry, oldest first, and who made it.",
     inputSchema: op.historySchema,
     run: op.history,
     annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  doc: {
+    action: docs.docActions,
+    possibleActions: docs.DOC_POSSIBLE_ACTIONS,
+    description:
+      "Record design docs: add, update, retire or list them, each saying where a design lives and its purpose. Use it when a design is written, moves or ends; task_start's doc names the one a task implements.",
+    inputSchema: docs.docSchema,
+    run: docs.doc,
+    annotations: { readOnlyHint: false, openWorldHint: false },
   },
   feature_start: {
     action: "feature.start",
@@ -183,7 +193,7 @@ const DEFINITIONS = {
   task_brief: {
     action: "record.read",
     description:
-      "Read one task's brief: its spec, worktree, branch and project folder, and every check its close runs. A worker reads it first and works only in that folder.",
+      "Read a task's brief: spec, worktree, branch, project folder and every check its close runs. A worker reads it first and works only in that folder.",
     inputSchema: taskInputs.taskBriefSchema,
     run: task.taskBrief,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -232,7 +242,7 @@ const DEFINITIONS = {
   task_list: {
     action: "record.read",
     description:
-      "List the tasks, each with its state, branch, worktree, files and, once closed, its commit. Use it before task_start to see which tasks hold the same files.",
+      "List tasks with state, branch, worktree, files and, once closed, commit. Use it before task_start to see which tasks hold the same files.",
     inputSchema: taskInputs.taskListSchema,
     run: task.taskList,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -264,7 +274,7 @@ const DEFINITIONS = {
   settings_get: {
     action: "record.read",
     description:
-      "Read the project's settings and what tmb detects in it, as a start for a recommendation. Use it before settings_set.",
+      "Read the project's settings and what tmb detects, as a start for a recommendation. Use it before settings_set.",
     inputSchema: settings.settingsGetSchema,
     run: settings.settingsGet,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -348,7 +358,7 @@ const DEFINITIONS = {
   code_graph_find: {
     action: "code_graph.read",
     description:
-      "Find where something lives: a symbol by name, a file by path, or words matched against names, docs and summaries; hits are ranked, with paths and lines.",
+      "Find where something lives: a symbol by name, a file by path, or words matched against names, docs and summaries; ranked hits with paths, lines.",
     inputSchema: graph.graphFindSchema,
     run: graph.graphFind,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -356,7 +366,7 @@ const DEFINITIONS = {
   code_graph_symbol: {
     action: "code_graph.read",
     description:
-      "Look up a symbol, or a file by path, in the code graph: its definition, callers or importers, calls and tests; references link only on proof. Use it before a change, to see what may break.",
+      "Look up a symbol, or a file by path, in the code graph: its definition, callers or importers, calls, tests and the issues whose tasks changed its file; references link only on proof. Use it before a change, to see what may break.",
     inputSchema: graph.graphSymbolSchema,
     run: graph.graphSymbol,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -372,14 +382,14 @@ const DEFINITIONS = {
   code_graph_concept_set: {
     action: "code_graph.write",
     description:
-      "Record a flow or a rule in the code graph, anchored to the files and symbols carrying it out, and optionally to its design page, so later sessions find the design. Anchors and the page must exist on the base branch.",
+      "Record a flow or rule in the code graph, anchored to the files and symbols carrying it out and optionally its design page, so later sessions find it. Anchors and page must be on the base.",
     inputSchema: graphConcepts.graphConceptUpsertSchema,
     run: graphConcepts.graphConceptUpsert,
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
   code_graph_concepts: {
     action: "code_graph.read",
-    description: "List the code graph's concepts, or read one by name, with its anchors, its design page and whether they still exist.",
+    description: "List the code graph's concepts or read one by name, with anchors, design page and whether they still exist.",
     inputSchema: graphConcepts.graphConceptsSchema,
     run: graphConcepts.graphConcepts,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -402,7 +412,7 @@ const DEFINITIONS = {
   code_graph_areas: {
     action: "code_graph.read",
     description:
-      "List the project's areas with their patterns, file counts and whether each still matches, and the files in no area.",
+      "List the areas with patterns, file counts and whether each still matches, and the files in no area.",
     inputSchema: graphAreas.graphAreasSchema,
     run: graphAreas.graphAreas,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -459,7 +469,8 @@ function guarded(operation: Operation): Operation {
       const actions = typeof operation.action === "function" ? operation.action(input) : [operation.action];
       if (actions.length > 0) {
         const changes = roles.changesInForce(store);
-        for (const action of actions) requirePermission(actor, action, changes);
+        const consultant = actor.kind === "agent" && isConsultant(store, actor.role);
+        for (const action of actions) requirePermission(actor, action, changes, consultant);
       }
       return operation.run(store, actor, input, context);
     },

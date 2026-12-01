@@ -3,7 +3,7 @@
 // and one function with its callers and what it calls. Nothing here draws every function at
 // once, and nothing here writes: the page reads the same graph the agents' lookups read.
 import type { Database } from "bun:sqlite";
-import { areasOf, type CallCounts, type CallState, countsOf, FUNCTION_KINDS, listAreas, NODE_LABELS, symbolCard } from "../../engine/index.ts";
+import { areasOf, type CallCounts, type CallState, countsOf, FUNCTION_KINDS, languageCounts, listAreas, NODE_LABELS, symbolCard } from "../../engine/index.ts";
 import type { FileResult, FileSymbol, FunctionResult, NodeRef, SearchHit, TreeArea, TreeChild, TreeEdge, TreeResult } from "./code-graph-types.ts";
 
 const KIND_LIST = [...FUNCTION_KINDS];
@@ -67,7 +67,7 @@ export class CodeGraphView {
     return module ? null : (file.parse_error ?? "not parsed");
   }
 
-  /** One folder: its subfolders and files, how many functions each holds, and the proven edges between them. */
+  /** One folder: its subfolders and files, how many functions each holds, and the proven edges between them; at the top folder, the files per language too. */
   tree(dir: string): TreeResult | null {
     const { db, layer } = this;
     const path = dir === "" ? "." : dir.replace(/^\.\//, "").replace(/\/+$/, "");
@@ -138,7 +138,7 @@ export class CodeGraphView {
       else edge.calls += e.n;
       drawn.set(key, edge);
     }
-    return { path, functions: total, children, edges: [...drawn.values()], areas };
+    return { path, functions: total, children, edges: [...drawn.values()], areas, languages: path === "." ? languageCounts(db, layer) : [] };
   }
 
   /** One file: its types and functions, each inside its container, with the proven calls between them. */

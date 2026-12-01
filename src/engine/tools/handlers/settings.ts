@@ -107,12 +107,12 @@ export const settingsSetSchema: InputSchema = {
     },
     graph_resolution: {
       type: "string",
-      description: "type-based (default): by the language's compiler where it has one; name-based: by tmb's rules.",
+      description: "type-based (default): by the language's compiler where there is one; name-based: by tmb's rules.",
       enum: RESOLUTION_STRATEGIES,
     },
     issue_sync: {
       type: "string",
-      description: "Only the Human's answer: which remote issues the record takes: open ones and their closes, all, or off.",
+      description: "Only the Human's answer: which remote issues to take: open ones and their closes, all, or off.",
       enum: ISSUE_SYNC_MODES,
     },
     role_models: {
@@ -128,7 +128,7 @@ export const settingsSetSchema: InputSchema = {
     labels: {
       type: "object",
       description:
-        "Only on the Human's word: the issue labels, replacing the list. groups: {<group>: {at_most?: a positive integer; labels: {\"<group>/<value>\": description}}}, lower case, no spaces; mapping?: {<existing label>: <label in the list>}.",
+        "Only on the Human's word; replaces the label list. groups: {<group>: {at_most?: positive integer; labels: {\"<group>/<value>\": description}}}, lower case, no spaces; mapping?: {<existing label>: <listed label>}.",
       additionalProperties: { type: "object" },
     },
     repos: {

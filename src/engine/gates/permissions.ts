@@ -17,11 +17,14 @@ export const ACTIONS = {
   "permissions.manage": "grant or revoke a role's actions",
   "team.role_create": "create a role, with its prompt and its actions",
   "team.role_delete": "delete a role the project created",
+  "extension.install": "install a project skill and attach it to roles",
+  "extension.remove": "remove a project skill and delete its folder",
   "settings.review-mode": "set the review mode",
   "settings.set": "set the project's other settings",
   "issue.create": "record an issue",
   "issue.update": "change an issue",
   "issue.note": "add a note to an issue",
+  "doc.manage": "add, update or retire a design doc",
   "feature.start": "start a feature branch",
   "feature.update": "bring the base branch into a feature branch",
   "feature.drop": "drop a feature branch",
@@ -49,7 +52,7 @@ export const EVERY_ROLE: readonly Action[] = ["record.read", "code_graph.read"];
 /**
  * The command-line steps with no tool: the Human's alone, and no role may be granted one.
  */
-export const FIXED_HUMAN_ACTIONS: readonly Action[] = ["tmb.uninstall", "project.remove", "project.purge"];
+export const FIXED_HUMAN_ACTIONS: readonly Action[] = ["tmb.uninstall", "project.remove", "project.purge", "extension.install", "extension.remove"];
 
 /** The Human's own steps: the command line runs each only on a terminal, after the Human types yes. */
 const HUMAN_STEPS: readonly Action[] = [...FIXED_HUMAN_ACTIONS, "permissions.manage", "settings.review-mode", "feature.waive", "task.waive"];
@@ -63,6 +66,7 @@ const SHARED_WITH_PLANNER: readonly Action[] = [
   "issue.create",
   "issue.update",
   "issue.note",
+  "doc.manage",
   "feature.start",
   "feature.update",
   "feature.drop",
@@ -188,9 +192,24 @@ function named(role: RoleName): string {
   return role === HUMAN_ROLE ? "the Human" : `the ${role}`;
 }
 
-/** Refuses `actor` unless its role may take `action` in a project with these `changes`. */
-export function requirePermission(actor: Actor, action: Action, changes: readonly RoleActionChange[] = []): void {
-  if (mayTake(actor, action, changes)) return;
+/** What a consultant may take, whatever its grants say: it reads, and advises through notes on an issue. */
+const CONSULTANT_ACTIONS: readonly Action[] = [...EVERY_ROLE, "issue.note"];
+
+/** Why a consultant `role` neither takes nor is granted `action`, or null for one it keeps. */
+export function consultantRefusal(role: RoleName, action: string): string | null {
+  if ((CONSULTANT_ACTIONS as readonly string[]).includes(action)) return null;
+  const what = isAction(action) ? ` (to ${ACTIONS[action]})` : "";
+  return `the ${role} is a consultant, so it neither takes nor is granted ${action}${what}: it writes its analysis as a note on the issue (issue_note, kind note), and the planner decides`;
+}
+
+/**
+ * Refuses `actor` unless its role may take `action` in a project with these `changes`. A
+ * `consultant`, as the engine's record marks it, is refused every action but its own, grants or not.
+ */
+export function requirePermission(actor: Actor, action: Action, changes: readonly RoleActionChange[] = [], consultant = false): void {
   const role = roleOf(actor);
+  const refusal = consultant && role !== null ? consultantRefusal(role, action) : null;
+  if (refusal !== null) throw new HandlerError("refused", refusal);
+  if (mayTake(actor, action, changes)) return;
   throw new HandlerError("refused", `${role === null ? "tmb" : named(role)} may not ${ACTIONS[action]} (${action})`);
 }

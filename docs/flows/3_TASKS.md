@@ -48,7 +48,7 @@ flowchart LR
 
 - **Example 1.** A check fails at close. It goes back to the author.
 - **Example 2.** The reviewer records a finding. It goes back to the author. A design misfit goes back to the planner's spec.
-- **Edge case.** A later step or CI catches a cheap check. That is a leak, and it points upstream: the fix is to move the check into the step that owns it. A leak rate per step as the health metric is Planned (trustmybot/tmb#439).
+- **Edge case.** A later step or CI catches a cheap check. That is a leak, and it points upstream: the fix is to move the check into the step that owns it. A leak rate per step as the health metric is Planned (a follow-up of trustmybot/tmb#439): it needs a record of which step caught what, which tmb does not keep yet.
 
 ### Guarding against special-cased code
 
@@ -119,7 +119,14 @@ Open, for the Human (trustmybot/tmb#306): should the acceptance test be written 
 
 **The planner closes the issue.** Planned (trustmybot/tmb#438): it closes itself once all its tasks' commits reach the base branch.
 
-**Planned (trustmybot/tmb#439) at close:** a changelog check, a stale-doc check and a leak check, a probe for each open finding, and a code graph check that no downstream caller breaks.
+**A close reports three more things, and still refuses none of them (trustmybot/tmb#439).**
+
+- **Example 1.** The repo has a CHANGELOG.md at its root, and a code task's commit changes code without touching it. The close says the changelog was not updated. A repo with no changelog file gets no line.
+- **Example 2.** The commit deletes or renames a file, and a Markdown file the commit did not change still names the old path. The close names that doc and the path, found by plain text search.
+- **Example 3.** The commit changes or removes a symbol that a file outside the commit calls. From the code graph at the task's commit, the close lists each such symbol with its callers' files and their covering tests, capped with a count. The reviewer judges whether a caller breaks; the graph cannot prove it, so the close does not claim it.
+- **Edge case.** The code graph has no index for the repo. The callers line says it could not tell, and why.
+
+**Planned (a follow-up of trustmybot/tmb#439):** a leak check and a probe for each open finding at close. Both need a record of findings and of the step that caught each, which tmb does not keep yet.
 
 ## Docs task
 
