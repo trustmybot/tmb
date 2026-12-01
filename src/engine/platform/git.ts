@@ -8,9 +8,16 @@ const GIT_TIMEOUT_MS = 60_000;
 /** A git command's outcome: its trimmed output, and on failure what git said. */
 export type GitResult = { ok: boolean; stdout: string; stderr: string; /** git's exit code; null when it did not run or was stopped. */ status?: number | null };
 
+/**
+ * How one git call runs. `maxOutputBytes` raises the output git may write before the call fails
+ * with ENOBUFS; left out, the call keeps spawnSync's default of about 1 MB.
+ */
+export type GitRunOptions = { maxOutputBytes?: number };
+
 /** Runs git in `cwd`; `env` adds variables to the inherited environment. */
-export function runGit(cwd: string, args: readonly string[], env?: Record<string, string>): GitResult {
-  const result = spawnSync("git", args, { cwd, encoding: "utf8", timeout: GIT_TIMEOUT_MS, env: env === undefined ? undefined : { ...process.env, ...env } });
+export function runGit(cwd: string, args: readonly string[], env?: Record<string, string>, options?: GitRunOptions): GitResult {
+  const maxBuffer = options?.maxOutputBytes === undefined ? {} : { maxBuffer: options.maxOutputBytes };
+  const result = spawnSync("git", args, { cwd, encoding: "utf8", timeout: GIT_TIMEOUT_MS, ...maxBuffer, env: env === undefined ? undefined : { ...process.env, ...env } });
   if (result.error) return { ok: false, stdout: "", stderr: result.error.message, status: null };
   return { ok: result.status === 0, stdout: result.stdout.trim(), stderr: result.stderr.trim(), status: result.status };
 }
@@ -23,7 +30,7 @@ export function gitFailure(result: GitResult): string {
 
 /** How the engine runs git: a service takes one, so a test can pass a fake instead of patching this module. */
 export interface Git {
-  run(cwd: string, args: readonly string[], env?: Record<string, string>): GitResult;
+  run(cwd: string, args: readonly string[], env?: Record<string, string>, options?: GitRunOptions): GitResult;
 }
 
 /** The git on this machine. */
