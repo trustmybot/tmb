@@ -14,6 +14,8 @@ import {
   removeProjectSkill,
   runningName,
   type Store,
+  type SubagentRole,
+  subagentRolesOf,
   ValueError,
 } from "../../engine/index.ts";
 import { HUMAN, listed, parseWithJson, ParsedCommand, UsageError } from "../program/index.ts";
@@ -113,16 +115,46 @@ ${JSON_NOTE}`;
     if (request.action === "install") {
       const skill = installProjectSkill(store, host, projectDir, request.name, request.roles, HUMAN);
       print(skill, `Installed ${skill.name}.\n${skillLine(skill)}`);
+      this.writeAgentFiles(store, projectDir, request.json);
       return 0;
     }
     const removal = removeProjectSkill(store, host, projectDir, request.name, HUMAN);
     if (removal.removed) {
       print(removal, `Removed ${request.name}: deleted ${removal.folder}. Commit the deletion.`);
+      this.writeAgentFiles(store, projectDir, request.json);
       return 0;
     }
     if (request.json) output.out(JSON.stringify(removal, null, 2));
     output.err(`tmb skill: ${request.name} is marked broken: deleting ${removal.folder} failed: ${removal.error}. Delete the folder, then run \`${runningName()} skill remove ${request.name}\` again.`);
     return 1;
+  }
+
+  /**
+   * Rewrites the agent files of each host the project is set up for, through the adapter's
+   * writeRoles, as `tmb role` does after a change, so each role's `skills:` follows the install or
+   * remove. The skill is recorded either way: a failed write is named, never fails the command.
+   */
+  private writeAgentFiles(store: Store, projectDir: string, json: boolean): void {
+    const { output } = this.context;
+    const retry = `Run \`${runningName()} init\` to write them again.`;
+    let roles: SubagentRole[];
+    let ids: Set<string>;
+    try {
+      const settings = readSettings(store);
+      ids = new Set([...Object.keys(settings.host_roles ?? {}), ...(settings.host === null ? [] : [settings.host])]);
+      roles = subagentRolesOf(store);
+    } catch (error) {
+      output.err(`tmb skill: the skill is recorded, but the agent files were not rewritten: ${error instanceof Error ? error.message : String(error)}. ${retry}`);
+      return;
+    }
+    for (const adapter of this.adapters.filter((candidate) => ids.has(candidate.id))) {
+      try {
+        const lines = adapter.writeRoles?.(projectDir, roles) ?? [];
+        if (!json) for (const line of lines.filter((line) => !line.endsWith("nothing to change."))) output.out(line);
+      } catch (error) {
+        output.err(`tmb skill: the skill is recorded, but ${adapter.name}'s agent files were not rewritten: ${error instanceof Error ? error.message : String(error)}. ${retry}`);
+      }
+    }
   }
 
   /** The project's host's project skill folders; refused when the project names no host or its host reads none. */

@@ -2,7 +2,7 @@
 
 What a project adds to its team: skills, cheatcodes (published capabilities), created agents and consultants. This page holds every case of flows 4.1 and 4.2 in [FLOWS.md](FLOWS.md). What each agent may do once it exists is in [ROLES.md](../architecture/ROLES.md).
 
-tmb ships three roles, planner, worker and reviewer, and its own skills, one folder each in [prompts/skills/](../../prompts/skills/). The rest of this page is **Planned**: the tmb skills not shipped yet (trustmybot/tmb#495), cheatcodes (trustmybot/tmb#112), and project skills and consultants (trustmybot/tmb#437).
+tmb ships three roles, planner, worker and reviewer, and its own skills, one folder each in [prompts/skills/](../../prompts/skills/). Project skills, created agents and consultants work as this page says; still **Planned** are the tmb skills not shipped yet (trustmybot/tmb#495) and cheatcodes (trustmybot/tmb#112).
 
 ```mermaid
 flowchart LR
@@ -72,7 +72,7 @@ The procedures tmb's skills hold:
 
 ## Skills
 
-**Planned (trustmybot/tmb#437).** Flow 4.2. A recurring pattern becomes a project skill: the planner drafts it, the Human approves it, and it is attached to a role.
+Flow 4.2. A recurring pattern becomes a project skill: the planner drafts it, the Human approves it, and it is attached to a role.
 
 ```mermaid
 flowchart TD
@@ -220,7 +220,7 @@ flowchart TD
 - **Example 2.** The name is planner, bro, worker or reviewer. The create is refused: a project agent with that name would shadow the workflow backbone.
 - **Example 3.** The planner gives `designer` an action the planner does not hold, such as `review.record`. The create is refused; the Human grants such an action with `tmb role grant`.
 - **Edge case 1.** The project already has an agent file of that name that tmb did not write. Setup leaves it alone and says so ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
-- **Edge case 2.** The role is deleted while skills are attached to it. Each skill loses the role from its attachments; a skill left on no role stays installed until the Human removes it. Planned (trustmybot/tmb#437).
+- **Edge case 2.** The role is deleted while skills are attached to it. Each skill loses the role from its attachments; a skill left on no role stays installed until the Human removes it.
 - **Where.** The create signs the agent's `extensions` row, with the planner as author; the delete marks it removed ([TRAJECTORY.md](../architecture/TRAJECTORY.md#extensions)).
 
 | Rule | What it means |

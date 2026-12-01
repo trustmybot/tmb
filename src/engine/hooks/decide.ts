@@ -336,14 +336,18 @@ class EventRules {
   /**
    * How a run ended (trustmybot/tmb#133): a worker finished when its task left the open state during
    * the run, to in review or closed, since a worker starts only on an open task; a reviewer finished
-   * when it recorded a verdict during the run. Any other end is a stop.
+   * when it recorded a verdict during the run; a created role's agent finished when it names no task
+   * or a task no longer open (trustmybot/tmb#437). Any other end is a stop.
    */
   private outcomeOf(run: Run): string {
     if (run.role === WORKER) {
       const task = run.taskId === null ? null : this.store.getTask(run.taskId);
       return task !== null && task.state !== OPEN ? FINISHED : STOPPED;
     }
-    return this.store.listRunReviews(run.id).length > 0 ? FINISHED : STOPPED;
+    if (run.role === REVIEWER) return this.store.listRunReviews(run.id).length > 0 ? FINISHED : STOPPED;
+    // A created role's agent with no task ends its work when it stops; with a task, when the task left open.
+    if (run.taskId === null) return FINISHED;
+    return this.store.getTask(run.taskId)?.state === OPEN ? STOPPED : FINISHED;
   }
 
   /** A worker named its task from a folder: tmb adopts the folder as the task's worktree when its host made it for the worker. Never denies. */

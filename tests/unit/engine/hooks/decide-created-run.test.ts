@@ -90,8 +90,21 @@ describe("a created role's stop and failed start end its run", () => {
     const answer = decide(event({ type: "after-agent-stop", role: ROLE, action: ROLE }));
     const [run] = runsOf(ROLE);
     expect(run!.endedAt).not.toBeNull();
-    expect(run!.outcome).toBe("stopped");
-    expect(answer.reason).toContain(`${ROLE} run ${run!.id} ended`);
+    // A created agent with no task ends its work when it stops.
+    expect(run!.outcome).toBe("finished");
+    expect(answer.reason).toContain(`${ROLE} run ${run!.id} ended, finished`);
+  });
+
+  test("with an open task its stop ends the run stopped; once the task is no longer open, finished", () => {
+    const { openTask } = seed();
+    start(`Advise.\ntask_id=${openTask}`);
+    decide(event({ type: "after-agent-stop", role: ROLE, action: ROLE }));
+    expect(runsOf(ROLE)[0]).toMatchObject({ taskId: openTask, outcome: "stopped" });
+
+    start(`Advise again.\ntask_id=${openTask}`);
+    withStore((store) => store.updateTask(PLANNER, openTask, { state: "closed" }));
+    decide(event({ type: "after-agent-stop", role: ROLE, action: ROLE }));
+    expect(runsOf(ROLE)[1]).toMatchObject({ taskId: openTask, outcome: "finished" });
   });
 
   test("a stop ends no run of another host, nor one of several open", () => {

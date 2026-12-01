@@ -6,4 +6,4 @@ export { LOADED_FILES, parseRoleFolder, PLANNER_FILE, REVIEWER_FILE, RULES, RULE
 export { type Skill, SKILLS, skillOf } from "./skills.ts";
 export { parsePromptFile, parseRuleFile, parseRuleFolder, parseSkillFolder } from "./prompt-headers.ts";
 export { type ReferenceFile, type RoleFile, type RoleHeader, type RuleFile } from "./prompt-types.ts";
-export { installProjectSkill, listProjectSkills, PROJECT_SKILL_SOURCE, type ProjectSkill, type ProjectSkillHost, type ProjectSkillRemoval, removeProjectSkill } from "./project-skills.ts";
+export { detachRoleFromProjectSkills, installProjectSkill, listProjectSkills, PROJECT_SKILL_SOURCE, type ProjectSkill, type ProjectSkillHost, type ProjectSkillRemoval, projectSkillsOf, removeProjectSkill } from "./project-skills.ts";

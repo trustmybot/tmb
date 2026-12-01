@@ -5,6 +5,7 @@ import { ACTIONS, type Action, agentGrantRefusal, consultantRefusal, DEFAULT_ROL
 import { readSettings, writeSetting } from "../../workspace/index.ts";
 import { type Actor, MAIN_AGENT, type ProjectRole, type RoleChange, type Store, UNNAMED_AGENT } from "../../record/index.ts";
 import { isConsultant } from "../../record/extensions.ts";
+import { detachRoleFromProjectSkills } from "../../team/index.ts";
 import type { OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, validateInput } from "../input.ts";
@@ -164,6 +165,8 @@ export function roleDelete(store: Store, actor: Actor, input: unknown, _context?
     // The agent's row is kept as removed, because its runs still name it.
     const agent = store.findExtension("agent", name, null);
     if (agent !== null) store.markExtensionRemoved(agent.id, actor);
+    // Its skills stay installed; only its name leaves their roles.
+    detachRoleFromProjectSkills(store, name, actor);
     // The role's model goes with it, so the setting names only roles that exist.
     const models = readSettings(store).role_models;
     if (models?.[name] !== undefined) {

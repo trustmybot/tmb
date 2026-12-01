@@ -52,6 +52,28 @@ export function listProjectSkills(store: Store): ProjectSkill[] {
 }
 
 /**
+ * The names of the installed project skills attached to `role`, oldest first: the skills its agent
+ * file lists besides its own. A skill removed, or broken by a failed remove, is on no role.
+ */
+export function projectSkillsOf(store: Store, role: string): string[] {
+  return listProjectSkills(store)
+    .filter((skill) => skill.state === "installed" && skill.roles.includes(role))
+    .map((skill) => skill.name);
+}
+
+/**
+ * Takes the deleted role `role` off every project skill attached to it, in the caller's transaction
+ * when it runs in one. A skill left on no role stays installed, so the Human decides whether to
+ * attach it again or remove it (docs/flows/4_EXTENDING.md, "Created agents").
+ */
+export function detachRoleFromProjectSkills(store: Store, role: string, actor: Actor): void {
+  for (const skill of listProjectSkills(store)) {
+    if (!skill.roles.includes(role)) continue;
+    store.setExtensionAttachments(skill.id, [{ roles: skill.roles.filter((each) => each !== role) }], actor);
+  }
+}
+
+/**
  * The roles a skill may be attached to, each once, in the order given: one tmb ships (planner,
  * worker, reviewer) or one the project created that is active. Refuses none, and any other name.
  */
