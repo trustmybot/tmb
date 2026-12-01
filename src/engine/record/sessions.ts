@@ -134,4 +134,15 @@ export class SessionRepository {
     const row = this.log.db.query("SELECT * FROM sessions WHERE host = ? AND host_session_id = ?").get(host, hostSessionId) as SessionRow | null;
     return row === null ? null : toSession(row);
   }
+
+  /** Sessions with a start and no end, oldest first: still running, or a host that never sent the end. */
+  unendedSessions(): Session[] {
+    return (this.log.db.query("SELECT * FROM sessions WHERE ended_at IS NULL ORDER BY id").all() as SessionRow[]).map(toSession);
+  }
+
+  /** The session the task was made in (its session_id); null when it names none or the task is unknown. */
+  sessionOfTask(taskId: string): Session | null {
+    const row = this.log.db.query("SELECT sessions.* FROM tasks JOIN sessions ON sessions.id = tasks.session_id WHERE tasks.id = ?").get(taskId) as SessionRow | null;
+    return row === null ? null : toSession(row);
+  }
 }

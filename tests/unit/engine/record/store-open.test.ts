@@ -26,9 +26,9 @@ function open(): Store {
 describe("openStore", () => {
   test("creates a database at the current schema version with WAL and foreign keys", () => {
     open();
-    expect(SCHEMA_VERSION).toBe(29);
+    expect(SCHEMA_VERSION).toBe(30);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 29 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 30 });
       expect(db.query("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
     });
     const s = store!;
@@ -89,8 +89,8 @@ describe("openStore", () => {
       try {
         expect(() => db.run("DELETE FROM events")).toThrow(/append-only/);
         expect(() => db.run("UPDATE events SET type = 'tampered'")).toThrow(/append-only/);
-        // The three old records, the project folder's repos row and the task's repo_id from the upgrade, and the new feature.
-        expect((db.query("SELECT count(*) AS n FROM events").get() as { n: number }).n).toBe(6);
+        // The three old records, the project folder's repos row, the task's repo_id and, from version 30, the issue's from the upgrade, and the new feature.
+        expect((db.query("SELECT count(*) AS n FROM events").get() as { n: number }).n).toBe(7);
       } finally {
         db.close();
       }

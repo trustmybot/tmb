@@ -25,4 +25,10 @@ describe("humanOnlyStep", () => {
       expect(humanOnlyStep(args)).toBeNull();
     }
   });
+
+  test("publishing an issue is the Human's; listing and showing issues are not", () => {
+    expect(humanOnlyStep(["issue", "publish", "01KA0000000000000000000000"])).toMatchObject({ action: "issue.publish", command: "tmb issue publish" });
+    expect(humanOnlyStep(["issue", "publish", "X", "--json"])?.action).toBe("issue.publish");
+    for (const args of [["issue", "list"], ["issue", "show", "X"], ["issue"]]) expect(humanOnlyStep(args)).toBeNull();
+  });
 });

@@ -53,6 +53,8 @@ const steps = (name: string): { args: string[]; command: string }[] => [
   { args: ["purge", name], command: "tmb purge" },
   { args: ["role", "grant", "worker", "task.drop"], command: "tmb role grant" },
   { args: ["role", "revoke", "planner", "task.waive"], command: "tmb role revoke" },
+  { args: ["issue", "publish", "01KA0000000000000000000000"], command: "tmb issue publish" },
+  { args: ["issue", "publish", "--note", "01KA0000000000000000000000"], command: "tmb issue publish" },
   { args: ["freeze", "--reason", "an agent wants a pause"], command: "tmb freeze" },
   { args: ["unfreeze"], command: "tmb unfreeze" },
 ];

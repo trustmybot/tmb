@@ -2,7 +2,8 @@
 // events by tmb's syncer (trustmybot/tmb#70). A row is found by the remote's own id, so a rename
 // or a transfer changes the row and never makes a second one. A held row that already says what
 // the remote says gets no event, so a poll that finds nothing new writes nothing. A local row,
-// with no remote id, is never found here and never changed; notes and decisions stay local.
+// with no remote id, is never found here and never changed; notes and decisions stay local, and
+// one the Human published is found by its comment's id and left as the record holds it.
 import { type Actor, type MirroredRow, settleFeatureByPullRequest, settleTaskByPullRequest, type Store } from "../engine/index.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
@@ -12,7 +13,7 @@ import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, Re
  */
 export type DetailsWanted = { kind: "issue" | "pull_request"; remoteId: string; close: boolean };
 
-/** What one fold did. A comment whose issue the record does not hold is skipped, as is a blank one, and a closed issue never held when only the open ones are copied. */
+/** What one fold did. A comment whose issue the record does not hold is skipped, as is a blank one, a note or a decision the Human published, and a closed issue never held when only the open ones are copied. */
 export type FoldCount = { created: number; updated: number; skipped: number };
 
 /** A blank title on the remote still makes an issue the record can show. */
@@ -219,13 +220,19 @@ export class Folder {
       remote_url: issue.url,
       ...openedOnRemote(issue),
       ...remoteColumns(issue),
-    }, {}, this.details.get(issue.remoteId)?.closedBy ?? null);
+    }, { repo_id: this.repo() }, this.details.get(issue.remoteId)?.closedBy ?? null);
   }
 
   private comment(comment: RemoteComment): void {
     // A comment on a pull request has no issue to sit under yet; one on a line of a change neither.
     // A held comment is found by its own id, so its issue's move does not lose it.
     const held = comment.on.kind === "issue" && !comment.review ? this.store.mirror.findMirrored("discussion", comment.remoteId) : null;
+    // A note or a decision the Human published is held by the comment's id, but the record's text
+    // stands: an edit on the remote is not folded in (trustmybot/tmb#409).
+    if (held !== null && held.kind !== "comment") {
+      this.count.skipped += 1;
+      return;
+    }
     const issueId = held !== null ? String(held.issue_id) : comment.on.kind === "issue" && !comment.review ? this.store.mirror.issueIdOn(comment.remote, comment.on.number) : null;
     if (issueId === null || comment.body.trim() === "") {
       this.count.skipped += 1;

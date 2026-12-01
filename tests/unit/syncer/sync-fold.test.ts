@@ -97,6 +97,23 @@ describe("folding the remote into the record", () => {
     });
   });
 
+  test("an issue mirrored for the first time names the repo the syncer polls, and one already held keeps its own (trustmybot/tmb#466)", () => {
+    withStore((store) => new Folder(store, "web").fold(changes()));
+    withStore((store) => {
+      const web = store.mirror.repoId({ kind: "tmb", source: "syncer" }, "web");
+      expect(store.getIssue(store.mirror.findMirrored("issue", "I1")!.id)?.repoId).toBe(web);
+    });
+    const issueEvents = () => withStore((store) => store.history(store.mirror.findMirrored("issue", "I1")!.id).length);
+    const before = issueEvents();
+    const count = withStore((store) => new Folder(store, "api").fold(changes()));
+    expect(count).toEqual({ created: 0, updated: 0, skipped: 1 });
+    expect(issueEvents()).toBe(before);
+    withStore((store) => {
+      const web = store.mirror.repoId({ kind: "tmb", source: "syncer" }, "web");
+      expect(store.getIssue(store.mirror.findMirrored("issue", "I1")!.id)?.repoId).toBe(web);
+    });
+  });
+
   test("the planner is told of the syncer's changes as changes made outside its chat", () => {
     expect(withStore((store) => takeOutsideChanges(store))).toBe("");
     withStore((store) => new Folder(store, ".").fold(changes()));

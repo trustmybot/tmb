@@ -27,6 +27,9 @@ export function runEach<Context>(checks: readonly Check<Context>[], scope: Findi
   return checks.filter((check) => !skip.has(check.name)).flatMap((check) => guarded(check.name, scope, () => check.run(context)));
 }
 
+/** The name of the check of runs, sessions and tasks with a start and no end. */
+export const UNFINISHED_CHECK = "unfinished work";
+
 /** The checks that read the project's record, in the order they print. */
 const RECORD_CHECKS: readonly Check<RecordContext>[] = [
   { name: "host files", run: ({ env, projectDir, store, settings }) => hostFilesChecks(env, projectDir, { store, settings }) },
@@ -34,7 +37,7 @@ const RECORD_CHECKS: readonly Check<RecordContext>[] = [
   { name: "settings", run: ({ env, projectDir, settings }) => settingsCheck(env, projectDir, settings) },
   // The record's extensions against the disk (trustmybot/tmb#437).
   { name: "extensions", run: ({ env, projectDir, store, settings }) => extensionsCheck(env, projectDir, store, settings) },
-  { name: "unfinished work", run: ({ store }) => unfinishedCheck(store) },
+  { name: UNFINISHED_CHECK, run: ({ store }) => unfinishedCheck(store) },
   { name: "open tasks", run: ({ projectDir, store }) => openTasksCheck(projectDir, store) },
   { name: "closed tasks", run: ({ env, projectDir, store }) => checkoutChecks(env, projectDir, store) },
   { name: "code graph", run: ({ env, projectDir, settings }) => graphChecks(env, projectDir, settings) },

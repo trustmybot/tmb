@@ -68,7 +68,7 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 29 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 30 });
       expect(columnsOf(db, "sessions").map((column) => column.name)).toEqual([
         "id", "host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "tmb_version", "created_by", "created_at", "updated_at",
       ]);
@@ -139,6 +139,31 @@ describe("openSession, endSession and sessionOf (trustmybot/tmb#63)", () => {
     const s = (store = openTestStore());
     expect(() => s.openSession({ host: " ", hostSessionId: "abc", role: "planner" })).toThrow(/host must be a non-blank text/);
     expect(() => s.openSession({ host: "host-a", hostSessionId: "", role: "planner" })).toThrow(/host session id must be a non-blank text/);
+  });
+});
+
+describe("unendedSessions and sessionOfTask (trustmybot/tmb#63)", () => {
+  test("unendedSessions lists the sessions with no end, oldest first, and none once all ended", () => {
+    const s = (store = openTestStore());
+    const first = s.openSession({ host: "host-a", hostSessionId: "one", role: "planner" });
+    s.openSession({ host: "host-a", hostSessionId: "two", role: "worker" });
+    const third = s.openSession({ host: "host-b", hostSessionId: "three", role: "reviewer" });
+    s.endSession("host-a", "two");
+    expect(s.unendedSessions().map((session) => session.id)).toEqual([first, third]);
+    s.endSession("host-a", "one");
+    s.endSession("host-b", "three");
+    expect(s.unendedSessions()).toEqual([]);
+  });
+
+  test("sessionOfTask is the session the task was made in, and null for a task made in none", () => {
+    const s = (store = openTestStore());
+    const session = s.openSession({ host: "host-a", hostSessionId: "abc", role: "planner" });
+    const issue = s.createIssue(PLANNER, { title: "x" });
+    const inSession = s.appendTask({ kind: "agent", role: "planner", host: "host-a", session }, { issueId: issue, title: "in a session" });
+    const outside = s.appendTask(PLANNER, { issueId: issue, title: "in none" });
+    expect(s.sessionOfTask(inSession)).toMatchObject({ id: session, hostSessionId: "abc" });
+    expect(s.sessionOfTask(outside)).toBeNull();
+    expect(s.sessionOfTask(newId())).toBeNull();
   });
 });
 

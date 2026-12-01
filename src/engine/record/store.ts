@@ -189,6 +189,7 @@ export class Store {
   linkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor): string { return this.issues.linkIssues(issueId, kind, targetId, actor); }
   unlinkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor): void { this.issues.unlinkIssues(issueId, kind, targetId, actor); }
   publishIssue(actor: Actor, id: string, published: PublishedIssue): void { this.mirror.publishIssue(actor, id, published); }
+  publishDiscussion(actor: Actor, id: string, published: PublishedIssue): void { this.mirror.publishDiscussion(actor, id, published); }
   appendDiscussion(actor: Actor, discussion: NewDiscussion): string { return this.issues.appendDiscussion(actor, discussion); }
   listDiscussions(issueId: string): Discussion[] { return this.issues.listDiscussions(issueId); }
   listPullRequestDiscussions(pullRequestId: string): Discussion[] { return this.issues.listPullRequestDiscussions(pullRequestId); }
@@ -225,6 +226,8 @@ export class Store {
   sessionOf(host: string, hostSessionId: string): Session | null { return this.sessions.sessionOf(host, hostSessionId); }
   getSession(id: string): Session | null { return this.sessions.getSession(id); }
   previousSession(role: string, current: string | null): Session | null { return this.sessions.previousSession(role, current); }
+  unendedSessions(): Session[] { return this.sessions.unendedSessions(); }
+  sessionOfTask(taskId: string): Session | null { return this.sessions.sessionOfTask(taskId); }
 
   // --- tasks and feature branches -------------------------------------------------------
 

@@ -12,7 +12,7 @@ export type { Cannot, Changes, DetailsAnswer, ItemAnswer, Kept, ListKept, ListNa
 export { FLOOR_MS, readDetails, readItem, readRemote } from "./reader.ts";
 export type { ReadOptions } from "./reader.ts";
 export { askThroughGh, sendThroughGh } from "./transport.ts";
-export { remoteIssueWriter, writeIssue } from "./writer.ts";
+export { createComment, type CreateCommentAnswer, createIssue, type CreateIssueAnswer, type IssueToCreate, remoteIssueWriter, writeIssue } from "./writer.ts";
 export { Folder, type FoldCount, syncerActor, UNTITLED } from "./fold.ts";
 export { type BriefSync, FULL_PASS_MS, GONE_CHECKS_MAX, keptOf, type SyncOptions, type SyncOutcome, syncBriefly, syncProject, syncTrigger } from "./sync.ts";
 export type { Answer, Ask, Change, Request, Send } from "./transport.ts";
