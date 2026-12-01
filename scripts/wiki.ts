@@ -5,7 +5,7 @@
 // any other relative link points to the file on GitHub. docs/ stays the only place to edit.
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { INLINE_LINK, REFERENCE_DEFINITION, SKIPPED_SCHEME, proseLines } from "../tests/lint/links.ts";
+import { INLINE_LINK, REFERENCE_DEFINITION, SKIPPED_SCHEME, proseLines } from "./markdown-links.ts";
 
 export const SOURCE_URL = "https://github.com/trustmybot/tmb/blob/dev";
 export const SIDEBAR = "_Sidebar";

@@ -4,7 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { SIDEBAR, SOURCE_URL, buildWiki, generatedLine, pageName, readDocs } from "../../../scripts/wiki.ts";
-import { INLINE_LINK, REFERENCE_DEFINITION, anchorsOf, proseLines } from "../../lint/links.ts";
+import { INLINE_LINK, REFERENCE_DEFINITION, anchorsOf, proseLines } from "../../../scripts/markdown-links.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
