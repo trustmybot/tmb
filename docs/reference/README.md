@@ -448,6 +448,11 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 | `code_graph_` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`, `code_graph_miss`, `code_graph_areas`, `code_graph_area_remove`, `code_graph_area_set`, `code_graph_concepts`, `code_graph_concept_set` |
 | `skill_` | `skill_eval`, `skill_eval_report` |
 | `feedback_` | `feedback_draft`, `feedback_send` |
+| `doc` | `doc`, one tool whose `action` is `add`, `update`, `retire` or `list` |
+
+**The design docs are one tool, `doc`.** Each doc says where a design lives (a path in the repo, a link outside it, or its text kept in the record) and what it is for. The planner and you add, update and retire them, through the action `doc.manage`; every role lists them, which is reading the record. `task_start` takes an optional `doc`, the id of a current doc the task implements, and the task's brief then shows that doc's id, title and location. Edge cases:
+- A retired doc keeps its row and its location, so a new doc cannot take that location; update the retired one instead.
+- `task_start` refuses a doc that is retired or not in the record.
 
 **The issue tools carry an issue's fields.** `issue_create` and `issue_update` set its priority, type, labels and assignees, checked against the project's labels; `issue_update` also adds and removes links between issues; `issue_list` lists newest first or by priority. The rules are in [ISSUES.md](../architecture/ISSUES.md#how-fields-and-labels-are-applied).
 
