@@ -188,7 +188,7 @@ Two sessions may both be planners.
 - **Example 1.** The planner creates `designer` to draw a screen. Init and every later setup keep its file, and the planner starts it like a worker.
 - **Example 2.** A designer agent calls tmb's tools with its role. The calls are checked against the actions the designer holds, and its work passes the same checkpoints.
 - **Edge case.** The name is one of tmb's own, such as planner, bro, worker or reviewer. The create is refused: it would shadow the workflow's backbone.
-- **Planned (trustmybot/tmb#437).** A created agent's runs are recorded like a worker's, and its skills are recorded with it.
+- **Runs.** A created agent's runs are recorded like a worker's, each naming its role and the agent extension that ran it. Planned (trustmybot/tmb#437): its skills are recorded with it.
 
 A consultant is one kind of created agent. Planned (trustmybot/tmb#437). It keeps three rules:
 

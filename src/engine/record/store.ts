@@ -3,7 +3,7 @@
 // come from the projections and return small pieces.
 import type { Database } from "bun:sqlite";
 import path from "node:path";
-import type { Actor, Role } from "./actor.ts";
+import type { Actor, Role, RoleName } from "./actor.ts";
 import {
   AuditRepository,
   type FeedbackReport,
@@ -241,11 +241,11 @@ export class Store {
   endRun(actor: Actor, id: string, end: RunEnd = {}): void { this.runs.endRun(actor, id, end); }
   setRunFeature(actor: Actor, id: string, featureId: string): void { this.runs.setRunFeature(actor, id, featureId); }
   getRun(id: string): Run | null { return this.runs.getRun(id); }
-  openRuns(role: Role, taskId?: string): Run[] { return this.runs.openRuns(role, taskId); }
+  openRuns(role: RoleName, taskId?: string): Run[] { return this.runs.openRuns(role, taskId); }
   openSessionRun(role: string, sessionId: string): string | null { return this.runs.openSessionRun(role, sessionId); }
-  runsEndedSince(role: Role, since: string): Run[] { return this.runs.runsEndedSince(role, since); }
+  runsEndedSince(role: RoleName, since: string): Run[] { return this.runs.runsEndedSince(role, since); }
   unendedRuns(): Run[] { return this.runs.unendedRuns(); }
-  latestHostRun(role: Role, host: string, taskId?: string): Run | null { return this.runs.latestHostRun(role, host, taskId); }
+  latestHostRun(role: RoleName, host: string, taskId?: string): Run | null { return this.runs.latestHostRun(role, host, taskId); }
   setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null): void { this.runs.setRunCost(actor, id, cost, usage, model); }
   pageRuns(filter: RunFilter): RunPage { return this.runs.pageRuns(filter); }
   listTaskRuns(taskId: string): Run[] { return this.runs.listTaskRuns(taskId); }
