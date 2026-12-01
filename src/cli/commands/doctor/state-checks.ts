@@ -98,7 +98,7 @@ export function openTasksCheck(projectDir: string, store: Store): Finding {
     status: act ? "warn" : "ok",
     summary: `${found.length} unfinished task${found.length === 1 ? "" : "s"} changed since ${found.length === 1 ? "its" : "their"} newest run`,
     details: taskDriftLines(found, found.length).map((line) => line.replace(/^- /, "")),
-    fix: { say: "shown only: the planner decides whether to continue, reopen or drop each" },
+    fix: { say: "shown only: the planner decides whether to continue each, reopen it or abandon it with task_drop" },
   });
 }
 

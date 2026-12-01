@@ -15,7 +15,7 @@ export const TASK_DRIFT_MAX = 5;
 export const DRIFT_STATES = ["open", "in_review", "ready", "failed"] as const;
 
 const REBASES = "the close rebases it";
-const REOPEN_OR_DROP = "reopen it (task_start reopen re-adds the worktree) or drop it";
+const REOPEN_OR_DROP = "reopen it (task_start reopen re-adds the worktree) or abandon it with task_drop";
 const INFORMATION = "information only";
 
 /** One change under a task, with what the planner may do about it; `act` is false for information only. */
@@ -73,7 +73,9 @@ function changesOf(store: Store, projectDir: string, task: Task, running: string
   else if (task.baseCommit !== null && base.commit !== task.baseCommit) {
     changes.push({ what: `the base moved: ${base.name} is at ${base.commit.slice(0, 12)}, the task was cut from ${task.baseCommit.slice(0, 12)}`, suggestion: REBASES, act: true });
   }
-  if (task.worktree !== null && !existsSync(task.worktree)) changes.push({ what: `its worktree ${task.worktree} is gone`, suggestion: REOPEN_OR_DROP, act: true });
+  // task_pr removes a ready task's worktree on purpose, as it goes ready only in a repo with no remote.
+  const worktreeExpected = task.state !== "ready";
+  if (worktreeExpected && task.worktree !== null && !existsSync(task.worktree)) changes.push({ what: `its worktree ${task.worktree} is gone`, suggestion: REOPEN_OR_DROP, act: true });
   if (task.branch !== null && branchState(repoOfRow(store, projectDir, task).dir, task.branch) === "gone") {
     changes.push({ what: `its branch ${task.branch} is gone`, suggestion: REOPEN_OR_DROP, act: true });
   }
