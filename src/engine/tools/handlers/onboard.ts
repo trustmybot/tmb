@@ -49,7 +49,7 @@ const PRESET_IDS = Object.keys(WORKFLOW_PRESETS) as WorkflowPresetId[];
 const RECOMMEND_FIELD = {
   type: "object",
   description:
-    "Your pick for a workflow card after judging its scan, by card id (workflow or workflow:<repo>): " +
+    "Your pick per workflow card id (workflow or workflow:<repo>), after judging its scan: " +
     `{"preset": one of ${PRESET_IDS.join(", ")}, "why": your reasons for the Human}; settings_answer takes it too.`,
   additionalProperties: {},
 } as const;

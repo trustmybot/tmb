@@ -12,7 +12,7 @@ setDefaultTimeout(30_000);
 /** The most characters one tool's description may hold. */
 const DESCRIPTION_BUDGET = 600;
 /** The most characters a role's listing may hold, counting only the tools the role can reach. */
-const LISTING_BUDGET: Readonly<Record<string, number>> = { planner: 40_000, worker: 20_000, reviewer: 20_000 };
+const LISTING_BUDGET: Readonly<Record<string, number>> = { planner: 38_000, worker: 20_000, reviewer: 20_000 };
 
 const tools = listTools();
 
