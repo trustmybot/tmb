@@ -22,6 +22,7 @@ const READ_ONLY = [
   "trajectory_runs",
   "settings_get",
   "settings_questions",
+  "settings_workflow_scan",
   "team_roles",
   "code_graph_map",
   "code_graph_find",
@@ -53,6 +54,7 @@ const OPEN_WORLD: Record<string, string> = {
   skill_eval: "runs the host's evaluation, which calls its model",
   feedback_draft: "reads tmb's bug form from GitHub",
   feedback_send: "opens an issue on tmb's repo through gh",
+  settings_workflow_scan: "reads the merged pull requests and the fork flag with gh",
 };
 
 describe("tools/list annotations", () => {

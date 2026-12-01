@@ -24,6 +24,7 @@ import * as trail from "./trail.ts";
 import * as dryRun from "./dry-run.ts";
 import * as truest from "./truest.ts";
 import * as truestSchemas from "./truest-schemas.ts";
+import * as workflowScan from "./workflow-scan.ts";
 
 /**
  * MCP's hints about a tool (modelcontextprotocol.io, Tools), sent in tools/list: readOnlyHint, the
@@ -285,6 +286,16 @@ const DEFINITIONS = {
     inputSchema: onboard.onboardQuestionsSchema,
     run: onboard.onboardQuestions,
     annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  settings_workflow_scan: {
+    action: "record.read",
+    description:
+      "Scan one repo for how it branches and recommend a workflow preset: local and remote branches, remotes and tags from git, and with a GitHub origin and gh signed in, the last merged pull requests and whether the repo is a fork. " +
+      "Use it at onboarding, for the workflow card's recommendation, or when the Human asks which workflow fits the repo; settings_questions serves the card, settings_answer stores the choice. " +
+      "Returns the facts, each source it could not read and why, the preset with the scan table's rows that matched and the facts each cites, the built preset it maps to and the review mode that one stores. It only reads; the same repo gives the same answer.",
+    inputSchema: workflowScan.workflowScanSchema,
+    run: workflowScan.workflowScan,
+    annotations: { readOnlyHint: true, openWorldHint: true },
   },
   settings_answer: {
     action: () => onboard.ONBOARD_ANSWER_ACTIONS,
