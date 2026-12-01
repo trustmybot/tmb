@@ -56,7 +56,7 @@ The procedures tmb's skills hold:
 | Retry and escalation | Planner | A check fails at close, a review fails, a fold or rebase conflicts, or a run never ended ([3_TASKS.md](3_TASKS.md#retry-and-escalation)) |
 | Truest mode: a review and a pull request per task | Planner | A task is in a repo set to truest (flow 3.10) |
 | Onboarding the project: apply the settings it recommends, ask the Human for theirs | Planner | The session start says the project's settings are not set, or the Human asks to change one (flow 2.1) |
-| Reporting a tmb bug, and the feedback program's first-run notice or question | Planner | tmb itself breaks and the feedback program is on (flow 5.1), or the first session of a tmb program on this machine |
+| Reporting a tmb bug, and the feedback program's notice or question | Planner | tmb itself breaks and the feedback program is on (flow 5.1), or the session start shows the feedback program: a notice once per program on dev and rc, a question at each session start on stable until the person answers ([Bug reports](1_INSTALL.md#bug-reports)) |
 | Running parallel sessions | Planner | The Human asks for several independent streams of work ([ROLES.md](../architecture/ROLES.md#parallel-lanes)) |
 
 **Planned (trustmybot/tmb#495, or the issue a row names), and the names are not fixed:**
