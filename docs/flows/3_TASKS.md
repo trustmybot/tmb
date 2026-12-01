@@ -307,7 +307,7 @@ A truest task stays in review while its pull request is open, with its worktree,
 **tmb has no watcher, so a stuck task is found at the next session start or by `tmb doctor`** ([TRAJECTORY.md](../architecture/TRAJECTORY.md)).
 
 - **Example 1.** A task is open and nothing works on it. `tmb doctor` lists runs with no end and open code tasks with no run. The planner resumes the task or drops it.
-- **Example 2.** The session start checks each task open, in review, ready or failed against its newest run, and gives one line per task where something changed: the base moved (the close rebases it), the worktree or branch is gone (reopen or drop it), or tmb's version or the review mode changed (information). `tmb doctor` gives the same lines. It changes no task.
+- **Example 2.** The session start checks each task open, in review, ready or failed against its newest run, and gives one line per task where something changed: the base moved (the close rebases it), the worktree or branch is gone (reopen it, or abandon it with `task_drop`), or tmb's version or the review mode changed (information). `tmb doctor` gives the same lines. It changes no task. A ready task has no worktree by design, since `task_pr` removes it, so a ready task's missing worktree is no finding.
 - **Example 3.** The task will not close. The refusal names the cause: a failing check, uncommitted work, a conflict with the feature branch, no checks set, or, for a docs task, a file that is not a docs type.
 - **Edge case.** Every command stops. The record is unreadable or from a newer tmb. `tmb doctor` still runs and names the cause.
 
