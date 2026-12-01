@@ -1,6 +1,7 @@
 // The door to what a session is told. Other engine folders import this folder only through this file.
 export { type Answer, AnswerError, type Answers, checkAnswer, defaultAnswer, foundSentence, NO, optionMark, type Question, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, unansweredAnswer, YES } from "./questionnaire.ts";
 export { fitted, joined, type ListSizes, listSizes } from "./fit.ts";
+export { frozenLine } from "./freeze-line.ts";
 export { OPEN_WORK_HEADING, OPEN_WORK_MAX, openWork } from "./open-work.ts";
 export { oneLineText, projectMapSection } from "./project-map.ts";
 export { DRIFT_STATES, type DriftChange, TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDriftLines, taskDriftSection } from "./task-drift.ts";

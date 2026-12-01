@@ -51,6 +51,15 @@ describe("the permission table", () => {
     expect(mayTake(HUMAN, "task.anything")).toBe(false);
   });
 
+  test("freezing the project and lifting the freeze is one fixed step, the Human's alone, asked for with a typed yes (trustmybot/tmb#64)", () => {
+    expect(FIXED_HUMAN_ACTIONS).toContain("project.freeze");
+    expect(ACTIONS["project.freeze"]).toBe("freeze all work in the project, and lift the freeze");
+    expect(mayTake(HUMAN, "project.freeze")).toBe(true);
+    for (const role of ["planner", "worker", "reviewer", "designer"]) expect(mayTake(agent(role), "project.freeze")).toBe(false);
+    expect(isHumanStep("project.freeze")).toBe(true);
+    expect(roleChangeRefusal("planner", "project.freeze", "grant")).toContain("is the Human's alone");
+  });
+
   test("the Human and the planner share what they decide together: issues, feature branches, settings, roles, feedback and the waivers", () => {
     const shared = ["issue.create", "issue.update", "issue.note", "feature.start", "feature.update", "feature.drop", "feature.pr", "feature.waive", "task.waive", "settings.set", "settings.review-mode", "team.role_create", "team.role_delete", "permissions.manage", "feedback.send"] as const;
     for (const action of shared) {
@@ -170,6 +179,8 @@ describe("a project's grants and revokes", () => {
     const change = (for_role: string, action: string, kind = "grant") => refusal(() => OPERATIONS.team_role_change.run(store, HUMAN, { for_role, action, change: kind }, context())).message;
     expect(change("planner", "project.purge")).toContain("is the Human's alone");
     expect(change("planner", "tmb.uninstall")).toContain("is the Human's alone");
+    expect(change("planner", "project.freeze")).toContain("is the Human's alone");
+    expect(change("worker", "project.freeze")).toContain("is the Human's alone");
     expect(change("worker", "record.read", "revoke")).toContain("every role may do");
     expect(change("human", "task.waive", "revoke")).toContain("the Human's own actions");
     expect(change("worker", "task.anything")).toContain("is no action");

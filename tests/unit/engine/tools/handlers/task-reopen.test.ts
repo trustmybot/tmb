@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, rmSync } from "node:fs";
 import { taskBrief, taskClose, taskDrop, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { git } from "../../../../lib/git.ts";
-import { commitWork, context, PLANNER, project, refusal, spec, store, useTaskProject } from "./tasks-fixtures.ts";
+import { commitWork, context, HUMAN, PLANNER, project, refusal, spec, store, useTaskProject } from "./tasks-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -75,6 +75,24 @@ describe("task_start with reopen: the move", () => {
     expect(refusal(() => taskStart(store, PLANNER, { reopen: started.id, note: "   " }, context())).message).toContain("note");
     expect(store.getTask(started.id)!.state).toBe("failed");
     expect(store.history(started.id)).toHaveLength(events);
+  });
+
+  test("refuses a reopen while the project is frozen, naming the freeze, and records nothing; after unfreeze it goes through", () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+    moveTo(started.id, "failed");
+    const events = store.history(started.id).length;
+    const freezeId = store.recordFreeze(HUMAN, { reason: "the release is out" });
+
+    const error = refusal(() => reopen(started.id));
+    expect(error.code).toBe("refused");
+    expect(error.message).toContain("task_start is refused and nothing was done");
+    expect(error.message).toContain(`(${freezeId}), because: the release is out`);
+    expect(store.getTask(started.id)!.state).toBe("failed");
+    expect(store.history(started.id)).toHaveLength(events);
+
+    store.liftFreeze(HUMAN, freezeId, new Date().toISOString());
+    reopen(started.id);
+    expect(store.getTask(started.id)!.state).toBe("open");
   });
 
   test("refuses the fields the task keeps as its own, a note without reopen, and a task not in the record", () => {

@@ -5,7 +5,7 @@ import { refreshLocalMerges, refreshPullRequestStates } from "./pull-request-sta
 import { resolveRepo } from "../../workspace/index.ts";
 import { readSettings, reviewModeOf } from "../../workspace/index.ts";
 import type { Actor, Feature, Store } from "../../record/index.ts";
-import { CLOSED_UNMERGED, DROPPED, IN_REVIEW, OPEN, type OperationContext, PR_OPEN, READY, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
+import { CLOSED_UNMERGED, DROPPED, IN_REVIEW, OPEN, type OperationContext, PR_OPEN, READY, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { backupPush, branchRef, isAncestor, moveFeature, type PushOutcome } from "./fold.ts";
 import { validateInput } from "../input.ts";
@@ -41,6 +41,7 @@ export class FeatureService {
     const { store, actor } = this;
     const { name, repo: named } = validateInput<{ name: string; repo?: string }>("feature_start", featureStartSchema, input);
     const repo = resolveRepo(store, this.projectDir(), named);
+    requireFirstCommit(repo);
     const dir = repo.dir;
     this.requireBranchName(dir, name);
     const settings = readSettings(store);

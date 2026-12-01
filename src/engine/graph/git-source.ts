@@ -21,6 +21,16 @@ export function resolveCommit(repoDir: string, ref: string): string | null {
   return sha ? sha : null;
 }
 
+/**
+ * Whether the git repository at `repoDir` has no commit yet: HEAD names none (trustmybot/tmb#464).
+ * False for a folder that is no git repository, which keeps its own refusal: there git says so,
+ * while in a repo with no commit the quiet check fails without a word.
+ */
+export function hasNoCommit(repoDir: string): boolean {
+  const result = spawnSync("git", ["rev-parse", "--verify", "--quiet", "HEAD"], { cwd: repoDir, encoding: "utf8", timeout: GIT_TIMEOUT_MS });
+  return !result.error && result.status !== 0 && result.status !== null && result.stderr.trim() === "";
+}
+
 /** Whether `ancestor` is reachable from `descendant`. */
 export function isAncestor(repoDir: string, ancestor: string, descendant: string): boolean {
   return git(repoDir, ["merge-base", "--is-ancestor", ancestor, descendant]) !== null;

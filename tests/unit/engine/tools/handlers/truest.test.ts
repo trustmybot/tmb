@@ -197,4 +197,23 @@ describe("truest mode", () => {
     expect(store.getTask(agile.id)?.state).toBe("closed");
     expect((await refusal(() => taskWaive(store, HUMAN, { id: agile.id, reason: "x" }, context()))).message).toContain("agile mode");
   });
+
+  test("while the project is frozen, task_pr refuses naming who froze it, when, why and unfreeze, changing nothing; reviews and waivers still work; after unfreeze it goes through (trustmybot/tmb#64)", async () => {
+    const task = await inReview();
+    const freezeId = store.recordFreeze(HUMAN, { reason: "the release is out" });
+    const at = store.activeFreeze()!.createdAt;
+    expect(review(task.id, task.sha, "pass")).toMatchObject({ state: "in_review", covered: true });
+    expect(taskWaive(store, HUMAN, { id: task.id, reason: "small" }, context())).toMatchObject({ task: task.id });
+
+    const error = await refusal(() => OPERATIONS.task_pr.run(store, PLANNER, { id: task.id, title: "x" }, context()));
+    expect(error.code).toBe("refused");
+    expect(error.message).toContain("task_pr is refused and nothing was done");
+    expect(error.message).toContain(`the Human froze it at ${at} (${freezeId}), because: the release is out`);
+    expect(error.message).toContain("`tmb unfreeze`");
+    expect(store.getTask(task.id)!.state).toBe("in_review");
+
+    store.liftFreeze(HUMAN, freezeId, new Date().toISOString());
+    expect(await taskPr(store, PLANNER, { id: task.id, title: "x" }, context())).toMatchObject({ url: null });
+    expect(store.getTask(task.id)!.state).toBe("ready");
+  });
 });

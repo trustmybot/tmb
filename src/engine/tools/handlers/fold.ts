@@ -64,7 +64,7 @@ export function undoRebase(worktree: string, rebased: string, original: string):
 }
 
 /** The worktree that has `ref` checked out, or null when none has. */
-function checkoutOf(projectDir: string, ref: string): string | null {
+export function checkoutOf(projectDir: string, ref: string): string | null {
   const listed = runGit(projectDir, ["worktree", "list", "--porcelain"]);
   if (!listed.ok) throw new HandlerError("refused", `git could not list the worktrees: ${gitFailure(listed)}`);
   let current: string | null = null;
