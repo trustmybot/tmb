@@ -427,7 +427,7 @@ Everything above is the high level: what the record is for and its rules. From h
 
 The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 28` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
-**This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. Planned (trustmybot/tmb#440): a generator with a freshness test that fails when it drifts.
+**This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
 The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of truth for workflow state. Its tables fall into four groups:
 
@@ -511,14 +511,14 @@ erDiagram
 
 ### Tables
 
-In each table an empty last cell means built.
+In each table an empty last cell means built. In a Planned column, "Goes" marks a column that is built and will be removed, and any other entry names the issue that will build the column; a planned change to a built column is said in its Holds cell.
 
 #### `events`
 
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|
 | `id` | TEXT | PK | A ULID |  |
-| `record_kind` | TEXT | NOT NULL | One of `issue`, `discussion`, `task`, `run`, `check_run`, `review`, `guard_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, checked by the engine | Gains one kind per planned projection. Old `audit` events stay and the fold skips them |
+| `record_kind` | TEXT | NOT NULL | One of `issue`, `discussion`, `task`, `run`, `check_run`, `review`, `guard_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
 | `record_id` | TEXT | NOT NULL |  |  |
 | `type` | TEXT | NOT NULL | `created` or `updated` |  |
 | `data` | TEXT | NOT NULL | CHECK `json_valid(data)` |  |
@@ -527,7 +527,7 @@ In each table an empty last cell means built.
 | `actor_host` | TEXT | nullable |  |  |
 | `actor_source` | TEXT | nullable | Which part of tmb wrote it: `syncer` or `upgrade`. Set only for a `tmb` actor |  |
 | `actor_session` | TEXT | nullable | The `sessions.id` of the session the agent acted in. NULL for the Human at a terminal and for tmb, for an agent whose host gave no session id, and on every event from before version 23. CHECK: set only for an `agent` actor |  |
-| `actor_remote` | TEXT | nullable | On an event the syncer wrote, the remote account that made the change, when the remote says who. Set only for tmb's syncer | Naming who made an update (trustmybot/tmb#70) |
+| `actor_remote` | TEXT | nullable | On an event the syncer wrote, the remote account that made the change, when the remote says who. Set only for tmb's syncer. Planned (trustmybot/tmb#70): naming who made an update |  |
 | `at` | TEXT | NOT NULL |  |  |
 
 Table constraint: a `human` actor has no role and no host; an `agent` actor has both; a `tmb` actor has no role and no host, and has a source. A NULL host on an agent, or a NULL source on tmb, is refused.
@@ -548,7 +548,7 @@ Table constraint: a `human` actor has no role and no host; an `agent` actor has 
 | `state` | TEXT | NOT NULL | Default `'open'`. `open` or `closed` |  |
 | `state_reason` | TEXT | nullable | Why it closed, in the remote's words, such as completed, not planned or duplicate |  |
 | `milestone` | TEXT | nullable | The milestone's name, for an issue made in the record. A read shows the `milestones` row's title first | Goes, for `milestone_id` (trustmybot/tmb#70) |
-| `milestone_id` | TEXT | nullable | FK → `milestones.id`. Set by the syncer, and by a milestone change to a mirrored issue that the remote took | Set in the record (trustmybot/tmb#70) |
+| `milestone_id` | TEXT | nullable | FK → `milestones.id`. Set by the syncer, and by a milestone change to a mirrored issue that the remote took. Planned (trustmybot/tmb#70): set in the record |  |
 | `priority` | TEXT | nullable | `urgent`, `high`, `medium` or `low`, checked by the engine on tmb's own writes. A remote's value outside the list, written by the syncer, is kept as it is and ordered after `low`; no priority comes last. NULL on an issue from before version 26 |  |
 | `type` | TEXT | nullable | The kind of work, such as bug or feature. Set in the record or mirrored from the remote |  |
 | `labels` | TEXT | NOT NULL | A JSON list of free labels. Default `'[]'`. Set in the record or mirrored from the remote |  |
@@ -833,7 +833,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 - **Edge case.** A push typed by hand has no session and no run. Its guard decision names neither.
 - **Edge case.** An upgrade to version 22 rebuilt the table with every row and its id, `reason` nullable and `updated_at` set to `created_at`; no event was written, as no value changed.
 
-#### The six tables for single kinds of entry
+#### The seven tables for single kinds of entry
 
 **Each kind of entry is its own record, with its own columns.** There is no catch-all table.
 
@@ -1019,6 +1019,7 @@ It covers issues, discussions, and a task's title and spec, with the task's issu
 | `idx_issues_repo` | `issues` | `repo_id, id` | no |
 | `idx_issue_links_target` | `issue_links` | `target_id, id` | no |
 | `idx_discussions_issue` | `discussions` | `issue_id, kind, id` | no |
+| `idx_discussions_pull_request` | `discussions` | `pull_request_id, kind, id` | no |
 | `idx_features_state` | `features` | `state, id` | no |
 | `idx_tasks_feature` | `tasks` | `feature_id, id` | no |
 | `idx_tasks_state` | `tasks` | `state, id` | no |
@@ -1037,7 +1038,10 @@ It covers issues, discussions, and a task's title and spec, with the task's issu
 | `idx_issues_remote_url` | `issues` | `remote_url` | yes |
 | `idx_milestones_title` | `milestones` | `repo_id, title` | yes |
 | `idx_remotes_repo` | `remotes` | `repo_id, id` | no |
-| `idx_pull_requests_repo`, `_feature`, `_task` | `pull_requests` | the column, then `id` | no |
+| `idx_pull_requests_repo`, `idx_pull_requests_feature`, `idx_pull_requests_task` | `pull_requests` | the column, then `id` | no |
+| `idx_waivers_task`, `idx_waivers_feature`, `idx_waivers_commit` | `waivers` | `task_id`, `feature_id` or `commit_sha`, then `id` | no |
+| `idx_review_marks_commit` | `review_marks` | `commit_sha, id` | no |
+| `idx_setting_changes_key` | `setting_changes` | `key, repo_id, id` | no |
 | `idx_issues_remote`, `idx_discussions_remote`, `idx_milestones_remote`, `idx_pull_requests_remote` | each mirrored table | `remote, remote_id` | yes |
 
 Planned, with each table above: one index per new foreign key column, in the same shape (the column, then `id`), and the unique indexes its table names.
@@ -1052,7 +1056,7 @@ Planned, with each table above: one index per new foreign key column, in the sam
 ### How the groups connect
 
 - Every task belongs to one issue. A task may also belong to a feature branch, and may name the dropped task it replaces.
-- A discussion belongs to one issue. Planned (trustmybot/tmb#405): or to one pull request.
+- A discussion belongs to one issue or to one pull request, exactly one (trustmybot/tmb#411).
 - A run links to what it worked on: a task, or a feature branch for a branch review. A review names the commit it judged, the run that wrote it, and its feature branch or its task.
 - A feature branch and a task name the `repos` row of the repo they were cut in. Planned (trustmybot/tmb#466): every record that belongs to a repo names its `repos` row, so an issue, a milestone, a pull request, a task and a document of one repo join on it.
 - Settings are not in the record. The values are in the config file ([`CONFIG.md`](CONFIG.md#project-settings-live-in-a-config-file)), and a `setting_changes` row is only the history of who changed one.

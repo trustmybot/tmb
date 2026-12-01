@@ -4,7 +4,7 @@ This page lists every set of allowed values in the record and the code graph, an
 
 The engine, the role prompts and the planner decide what to do from these values, so a typo or an unannounced rename breaks them without a compile error.
 
-**This page lists the values as the schemas and the code define them.** Planned (trustmybot/tmb#440): the [lint guard](#lint-guard) that compares it with the code.
+**This page lists the values as the schemas and the code define them.** The [lint guard](#lint-guard), [tests/lint/enums.test.ts](../../tests/lint/enums.test.ts), compares it with the code.
 
 ## Where a vocabulary is enforced
 
@@ -149,7 +149,7 @@ Owned by the code (`src/engine/tools/handlers/common.ts`); no `CHECK`. [`3_TASKS
 | `code` | The change touches code; a worker writes it |
 | `docs` | The change touches only docs or prompts and no behaviour; the planner writes it itself |
 
-Owned by the code (`src/engine/tools/handlers/tasks.ts`). NULL on a task started before kinds.
+Owned by the code (`TASK_KINDS` in `src/engine/tools/handlers/task-inputs.ts`). NULL on a task started before kinds.
 
 ### `tasks.review_mode` — the mode a task follows
 
@@ -190,7 +190,7 @@ Owned by the code (`src/engine/tools/handlers/common.ts`); no `CHECK`.
 | `pass` | tmb | The commit may go on to its pull request |
 | `fail` | tmb | Blocking findings; a truest task goes back to `open` |
 
-Owned by the code (`src/engine/tools/handlers/reviews.ts`). There is no `escalate`. Each entry of `reviews.findings` is `{text, blocking}`.
+Owned by the code (`VERDICTS` in `src/engine/tools/handlers/review-inputs.ts`). There is no `escalate`. Each entry of `reviews.findings` is `{text, blocking}`.
 
 ### `runs.outcome` — how a run ended
 
@@ -262,9 +262,15 @@ The event's `role` is a role above, `main-agent` for the host's main agent, or `
 
 ### `review_marks.kind` and `review_marks.state` — review marks
 
-The engine checks both.
+| Column | Value | Meaning |
+|---|---|---|
+| `kind` | `pass` | The review passed |
+| `kind` | `fail` | The review failed |
+| `kind` | `waiver` | The Human waived the review |
+| `state` | `success` | What GitHub is told for a pass or a waiver, under the status check `tmb/review` |
+| `state` | `failure` | What GitHub is told for a fail |
 
-A review mark's kind is `pass`, `fail` or `waiver`, and its state on GitHub is `success` or `failure`, under the status check `tmb/review`.
+The engine checks both.
 
 ### `role_changes.change` — a grant or a revoke
 
@@ -336,11 +342,11 @@ Schema enforces via `CHECK`.
 | `files.lane` | `test`, `product` |
 | `dirs.summary_source` | `readme`, `none` |
 | `files.summary_source` | `header` (a parsed file), `heading` (a file not parsed), `none` |
-| `symbols.kind` | `function`, `method`, `class`, `interface`, `type`, `const`, `sh_function`, `sql_table`, `sql_index`, `sql_trigger`, `module`, `hook`, `runner` |
-| `edges.kind` | `calls`, `imports`, `instantiates`, `sources`, `runs`, `reads_table`, `writes_table`, `indexes`, `triggers_on`, `bundles`, `reads_config`, `covers` |
+| `symbols.kind` | `file`, `type`, `function`, `method`, `field`, `global_variable`, `data_source`: the node labels ([CODE_GRAPH.md](../architecture/CODE_GRAPH.md#node-labels)) |
+| `edges.kind` | `calls`, `imports`, `instantiates`, `sources`, `runs`, `reads_data`, `writes_data`, `triggers_on`, `bundles`, `reads_config`, `covers` |
 | `misses.lookup` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope` |
 
-Symbol and edge kinds are the one contract every language of the code graph meets (`src/engine/graph/languages/contract.ts`).
+Symbol and edge kinds are the one contract every language of the code graph meets (`NODE_LABELS` and `EdgeType` in `src/engine/graph/languages/contract.ts`).
 
 ---
 
@@ -364,7 +370,7 @@ Symbol and edge kinds are the one contract every language of the code graph meet
 
 ## Lint guard
 
-Planned (trustmybot/tmb#440): a lint that compares every table on this page with the code in both directions. A value the code uses must be documented, and a documented value must appear in code. The link lint (`tests/lint/links.ts`) checks only this page's links.
+[tests/lint/enums.test.ts](../../tests/lint/enums.test.ts) compares every value table on this page with its source in code, in both directions: a value the code has must be documented, and a documented value must be in the code. The record's lists come from `values.ts`, `actor.ts` and the record kinds of `projections.ts`; the code graph's from the `CHECK` lists of a fresh graph database. One table in the test maps each section to its source; a section with no single exported list, such as one whose values are a type or separate constants, is skipped there with its reason. A new section needs a row in that table, or the lint fails.
 
 ---
 
