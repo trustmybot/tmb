@@ -9,9 +9,6 @@ export const REVIEW_MODE_COSTS: Record<ReviewMode, string> = {
   truest: "a review of every task before its push; more tokens, as every task is reviewed",
 };
 
-/** The mode tmb recommends when it asks, the documented default. */
-export const RECOMMENDED_REVIEW_MODE: ReviewMode = "agile";
-
 /**
  * Sets the review mode, and records which way it was set: init, the
  * planner, or the removed `onboard` command in older records.

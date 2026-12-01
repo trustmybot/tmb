@@ -44,7 +44,8 @@ export const endCheck: Step = {
       console.log("   no session step ran, so there is no feature branch to check");
       return;
     }
-    const byRepo = (repo: string) => allFeatures.filter((feature) => feature.repo === repo);
+    // The review mode step drops its probe feature branch in api, so dropped ones are left out.
+    const byRepo = (repo: string) => allFeatures.filter((feature) => feature.repo === repo && feature.state !== "dropped");
     checks.ok("api's feature branch ended merged, by its pull request", byRepo("api").length > 0 && byRepo("api").every((feature) => feature.state === "merged" && feature.pr_url !== null), show(byRepo("api")));
     checks.ok("notes' feature branch ended merged, by the Human's local merge", byRepo("notes").length > 0 && byRepo("notes").every((feature) => feature.state === "merged" && feature.pr_url === null), show(byRepo("notes")));
     const tools = allTasks.filter((task) => task.repo === "tools" && task.state !== "dropped");

@@ -5,7 +5,7 @@ export { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile } from "./docs-files.ts";
 export { type Freshness, type GraphView, indexProject, openView, type ViewTarget } from "./fresh.ts";
 export { openProjectStore, projectDbPath, projectHasOpenTask, projectRootOf } from "./project.ts";
 export { inGitWorkTree, isManaged, type Repo, repoChecks, repoDirOf, repoOf, repoOfRow, resolveRepo, type Scan, scanRepos, scanWorkspace, unnamedRepos, unnamedReposFix, workingRepos, workspaceRepos } from "./repos.ts";
-export { chooseReviewMode, noReviewMode, RECOMMENDED_REVIEW_MODE, REVIEW_MODE_COSTS, reviewModeChanges, reviewModeChosenVia, WORKSPACE_REVIEW_MODE, writeRepos } from "./review-mode-choice.ts";
+export { chooseReviewMode, noReviewMode, REVIEW_MODE_COSTS, reviewModeChanges, reviewModeChosenVia, WORKSPACE_REVIEW_MODE, writeRepos } from "./review-mode-choice.ts";
 export { AREA_GROUP, checkIssueLabels, type IssueLabelFacts, type LabelCheck } from "./label-check.ts";
 export { DEFAULT_LABEL_LIST, labelListInForce, type LabelListInForce, labelListOf } from "./label-list.ts";
 export { labelListText, repoPolicyLine, roleModelText, settingLines } from "./setting-lines.ts";
