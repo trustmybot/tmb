@@ -97,7 +97,8 @@ describe("opening a schema-14 graph", () => {
       expect(layerRow(db, "base")).toEqual({
         layer: "base",
         commit_sha: "abc",
-        extractor: 40,
+        // Schema 18 marks every layer as built by an older extractor, so the next read rebuilds it.
+        extractor: 0,
         built_at: "then",
         files: 2,
         symbols: 3,

@@ -3,4 +3,5 @@
 // through this file.
 export { type Area, type AreaFlags, areaFilter, areaFlags, areasOf, listAreas, recheckAreas, removeArea, TESTS_AREA, UnknownAreaError, unplacedFiles, upsertArea } from "./areas.ts";
 export { type Concept, CONCEPT_KINDS, type ConceptKind, conceptsOn, getConcept, listConcepts, parseAnchor, recheckConcepts, upsertConcept } from "./concepts.ts";
+export { type LanguageCount, languageCounts } from "./language-counts.ts";
 export { laneOf } from "./test-paths.ts";
