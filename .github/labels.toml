@@ -13,7 +13,7 @@
 title = "Type"
 at_least = 1
 at_most = 1
-note = "Planned (trustmybot/tmb#403): type moves to GitHub's issue types, one type per label below, and these seven labels go."
+note = "Planned (trustmybot/tmb#403): type moves to GitHub's issue types, one type per label below, and these seven labels go. The move waits for the board to gain the issue types Improvement, Docs, Test, Chore and Research, since GitHub has only Task, Bug and Feature today."
 labels."type/bug" = { description = "Something isn't working", color = "d73a4a" }
 labels."type/feature" = { description = "New feature or request", color = "a2eeef" }
 labels."type/improvement" = { description = "Refactor / polish / quality work", color = "bb87fc" }

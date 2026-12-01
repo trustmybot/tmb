@@ -80,6 +80,17 @@ describe("the syncer against a local remote", () => {
     for (const line of lists) expect(line).toContain("If-None-Match: W/");
   });
 
+  test("the batched ask goes to the remote only for what changed: a GraphQL POST for the new pull request, none when nothing changed", async () => {
+    github.openIssue("Open");
+    const pullRequest = github.openPullRequest("Mirror", "mirror");
+    await poll();
+    const asks = () => github.log().split("\n").filter((line) => line.includes("--method POST") && line.endsWith(" graphql"));
+    expect(asks()).toHaveLength(1);
+    expect(withStore((store) => store.mirror.findMirrored("pull_request", `PR_${pullRequest}`))).toMatchObject({ closes: "[]", review_decision: null, checks: null });
+    await poll();
+    expect(asks()).toHaveLength(1);
+  });
+
   test("an issue closed on the remote and a new comment come in at the next forced poll", async () => {
     const closing = github.openIssue("To close");
     const talked = github.openIssue("To talk about");
@@ -91,7 +102,8 @@ describe("the syncer against a local remote", () => {
     expect(outcome).toMatchObject({ ok: true, changed: true, fullPass: false, count: { created: 1, updated: 1 } });
     withStore((store) => {
       expect(heldIssue(closing)).toMatchObject({ state: "closed", state_reason: "completed" });
-      expect(store.history(String(heldIssue(closing)!.id)).at(-1)!.actor).toEqual({ kind: "tmb", source: "syncer" });
+      // The batched ask names the account that closed it on the close's own event.
+      expect(store.history(String(heldIssue(closing)!.id)).at(-1)).toMatchObject({ actor: { kind: "tmb", source: "syncer", remote: REMOTE_ACCOUNT }, data: { state: "closed" } });
       expect(store.listDiscussions(String((heldIssue(talked)!.id))).map((discussion) => [discussion.body, discussion.remoteAuthor])).toEqual([["a new comment", REMOTE_ACCOUNT]]);
     });
   });

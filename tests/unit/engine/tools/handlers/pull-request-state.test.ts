@@ -7,6 +7,7 @@ import path from "node:path";
 import { featureList } from "../../../../../src/engine/tools/handlers/index.ts";
 import { handleEvent, openProjectStore, PULL_REQUESTS_ENDED_HEADING } from "../../../../../src/engine/index.ts";
 import { CLOSED_UNMERGED, MERGED, type PullRequestReader, readPullRequestState, refreshPullRequestStates } from "../../../../../src/engine/tools/handlers/pull-request-state.ts";
+import { featureStateAfterPullRequest, settleFeatureByPullRequest } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -41,6 +42,47 @@ const answers: Record<string, ReturnType<PullRequestReader>> = {
   "https://github.com/o/r/pull/3": "OPEN",
   "https://github.com/o/r/pull/4": null,
 };
+
+describe("the rule a pull request's end applies to its feature branch", () => {
+  test("a merge moves an open, pr_open, ready or in_review feature to merged; a close moves it to closed", () => {
+    for (const state of ["open", "pr_open", "ready", "in_review"]) {
+      expect(featureStateAfterPullRequest(state, "merged")).toBe(MERGED);
+      expect(featureStateAfterPullRequest(state, "closed")).toBe(CLOSED_UNMERGED);
+      expect(featureStateAfterPullRequest(state, "open")).toBeNull();
+    }
+  });
+
+  test("a merged, dropped or closed feature never moves", () => {
+    for (const state of ["merged", "dropped", "closed"]) {
+      expect(featureStateAfterPullRequest(state, "merged")).toBeNull();
+      expect(featureStateAfterPullRequest(state, "closed")).toBeNull();
+    }
+  });
+
+  test("settling writes one updated event as the actor, and nothing when the feature stays", () => {
+    const id = feature("feat/settle", "ready", "https://github.com/o/r/pull/1");
+    const before = store.history(id).length;
+    expect(settleFeatureByPullRequest(store, PLANNER, id, "https://github.com/o/r/pull/1", "merged")).toBe(MERGED);
+    expect(store.history(id)).toHaveLength(before + 1);
+    expect(store.history(id).at(-1)).toMatchObject({ actor: PLANNER, data: { state: MERGED } });
+    expect(settleFeatureByPullRequest(store, PLANNER, id, "https://github.com/o/r/pull/1", "closed")).toBeNull();
+    expect(store.history(id)).toHaveLength(before + 1);
+    expect(settleFeatureByPullRequest(store, PLANNER, "no-such-feature", "https://github.com/o/r/pull/1", "merged")).toBeNull();
+  });
+
+  test("only the feature's current pull request moves it: another url, or a feature with no pull request, moves nothing", () => {
+    const id = feature("feat/reworked", "pr_open", "https://github.com/o/r/pull/3");
+    const before = store.history(id).length;
+    expect(settleFeatureByPullRequest(store, PLANNER, id, "https://github.com/o/r/pull/2", "closed")).toBeNull();
+    expect(settleFeatureByPullRequest(store, PLANNER, id, "https://github.com/o/r/pull/2", "merged")).toBeNull();
+    expect(store.getFeature(id)!.state).toBe("pr_open");
+    expect(store.history(id)).toHaveLength(before);
+    expect(settleFeatureByPullRequest(store, PLANNER, id, "https://github.com/o/r/pull/3", "merged")).toBe(MERGED);
+    const none = feature("feat/no-pr", "ready", null);
+    expect(settleFeatureByPullRequest(store, PLANNER, none, "https://github.com/o/r/pull/3", "merged")).toBeNull();
+    expect(store.getFeature(none)!.state).toBe("ready");
+  });
+});
 
 describe("refreshPullRequestStates", () => {
   test("moves pr_open features whose pull request merged or closed, and keeps the rest", () => {
