@@ -713,7 +713,7 @@ export async function buildLayer(db: Database, repoDir: string, commit: string, 
       }
       const applied = applyLayer(db, layer, commit, plans, readmeByDir, configs, leftOut, strategy, byTool);
       if (layer === BASE_LAYER) {
-        recheckConcepts(db, commit);
+        recheckConcepts(db, { repoDir, commit });
         recheckAreas(db, commit);
       }
       return applied;
