@@ -1,0 +1,168 @@
+// Earlier or matching reports (trustmybot/tmb#446): a draft comes back with the record's earlier
+// reports of the same failure and the open issues gh's search finds, the Human can add to one
+// instead of sending a new report, and a search that cannot run never blocks a new report.
+// gh is a stub throughout: no real GitHub call is made.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { runFeedbackCommand } from "../../../../src/cli/commands/feedback.ts";
+import { GITHUB_MATCH_LIMIT, keepLastError, sameSignature, signatureOf } from "../../../../src/engine/feedback/index.ts";
+import { SKILLS } from "../../../../src/engine/index.ts";
+import { feedbackDraft, feedbackSend } from "../../../../src/engine/tools/handlers/index.ts";
+import { DRAFT_INPUT, fakeEnv, fakeGithub, opened, PLANNER, project, refusal, setUpEachTest, stateDir, withStore } from "./feedback-fixtures.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+setUpEachTest();
+
+const ERROR = "Error: cannot read properties of undefined (reading 'id')\n    at close (/$bunfs/root/tmb:1:1)";
+const FAILING = { ...DRAFT_INPUT, command: "task_close", error: ERROR };
+const ISSUE = { url: "https://github.com/trustmybot/tmb/issues/77", title: "task_close crashes on undefined id" };
+
+describe("the signature", () => {
+  test("is the command and the error's first line, cleaned, and matches regardless of case and whitespace", () => {
+    const paths = { home: "/Users/someone", project: "/work/app" };
+    const signature = signatureOf(" task_close ", "\n  Error: boom in /work/app/src/a.ts\nat x", paths)!;
+    expect(signature).toEqual({ command: "task_close", errorLine: "Error: boom in <project>/src/a.ts" });
+    expect(sameSignature(signature, { command: "TASK_CLOSE", errorLine: "error:   BOOM in <project>/src/a.ts " })).toBe(true);
+    expect(sameSignature(signature, { command: "task_list", errorLine: signature.errorLine })).toBe(false);
+    expect(sameSignature(signature, { command: "task_close", errorLine: "Error: other" })).toBe(false);
+    expect(signatureOf("task_close", "  \n ", paths)).toBeNull();
+    expect(signatureOf(null, "Error: x", paths)).toEqual({ command: null, errorLine: "Error: x" });
+  });
+});
+
+describe("feedback_draft's matches", () => {
+  test("an earlier report in the record with the same signature comes back as a match; another failure does not", async () => {
+    const env = fakeEnv({ github: fakeGithub(false) });
+    const context = { projectDir: project, feedback: env };
+    await withStore(async (store) => {
+      const first = await feedbackDraft(store, PLANNER, FAILING, context);
+      expect(first.matches).toEqual([]);
+      feedbackSend(store, PLANNER, { draft_id: first.draft_id, human_answer: "yes" }, context);
+      // The same failure again, its error's first line in other case and spacing.
+      const again = await feedbackDraft(store, PLANNER, { ...FAILING, error: "error:  CANNOT read properties of undefined (reading 'id')" }, context);
+      expect(again.matches).toEqual([{ url: null, title: DRAFT_INPUT.summary, found: "record", at: expect.any(String) }]);
+      const other = await feedbackDraft(store, PLANNER, { ...FAILING, error: "Error: something else" }, context);
+      expect(other.matches).toEqual([]);
+      const otherTool = await feedbackDraft(store, PLANNER, { ...FAILING, command: "task_list" }, context);
+      expect(otherTool.matches).toEqual([]);
+    });
+  });
+
+  test("with gh signed in, open issues gh's search finds for the error's first line come back as matches, at most 5", async () => {
+    const found = Array.from({ length: 7 }, (_, index) => ({ url: `https://github.com/trustmybot/tmb/issues/${10 + index}`, title: `Issue ${index}` }));
+    const env = fakeEnv({ github: fakeGithub(true, found) });
+    await withStore(async (store) => {
+      const draft = await feedbackDraft(store, PLANNER, { ...FAILING, error: `Error: boom at ${project}/src/a.ts\nstack` }, { projectDir: project, feedback: env });
+      expect(GITHUB_MATCH_LIMIT).toBe(5);
+      expect(draft.matches).toHaveLength(5);
+      expect(draft.matches[0]).toEqual({ url: found[0]!.url, title: "Issue 0", found: "github", at: null });
+      // Only the cleaned first line is searched for: never the project's path.
+      expect(env.github.searches).toEqual(["Error: boom at <project>/src/a.ts"]);
+      expect(draft.search_skipped).toEqual([]);
+      expect(draft.next).toContain("add_to");
+      expect(env.github.issues).toHaveLength(0);
+    });
+  });
+
+  test("with gh missing or failing, the draft still comes back and says the search was skipped and why", async () => {
+    await withStore(async (store) => {
+      const missing = await feedbackDraft(store, PLANNER, FAILING, { projectDir: project, feedback: fakeEnv({ github: fakeGithub(false) }) });
+      expect(missing.sendable).toBe(true);
+      expect(missing.search_skipped).toEqual(["The search of the open issues on GitHub was skipped: the GitHub CLI (gh) is not installed or not signed in."]);
+      expect(missing.next).toContain("skipped");
+      const failing = await feedbackDraft(store, PLANNER, FAILING, { projectDir: project, feedback: fakeEnv({ github: fakeGithub(true, new Error("HTTP 503: Service Unavailable")) }) });
+      expect(failing.sendable).toBe(true);
+      expect(failing.search_skipped).toEqual(["The search of the open issues on GitHub was skipped: GitHub's search failed: HTTP 503: Service Unavailable."]);
+      const noError = await feedbackDraft(store, PLANNER, DRAFT_INPUT, { projectDir: project, feedback: fakeEnv() });
+      expect(noError.matches).toEqual([]);
+      expect(noError.search_skipped).toHaveLength(2);
+      expect(noError.search_skipped[0]).toContain("the report names no error to match on");
+    });
+  });
+});
+
+describe("adding to a match", () => {
+  test("with gh, the Human's yes comments on the match with the draft's details, and the record keeps it for the next search", async () => {
+    const env = fakeEnv({ github: fakeGithub(true, [ISSUE]) });
+    const context = { projectDir: project, feedback: env };
+    await withStore(async (store) => {
+      const draft = await feedbackDraft(store, PLANNER, FAILING, context);
+      expect(draft.matches.map((match) => match.url)).toEqual([ISSUE.url]);
+      expect((await refusal(() => feedbackSend(store, PLANNER, { draft_id: draft.draft_id, human_answer: "yes", add_to: "https://github.com/trustmybot/tmb/issues/1" }, context))).code).toBe("invalid_input");
+      const added = feedbackSend(store, PLANNER, { draft_id: draft.draft_id, human_answer: "yes", add_to: ISSUE.url }, context);
+      expect(added).toMatchObject({ route: "comment", url: `${ISSUE.url}#issuecomment-1`, issue: ISSUE.url });
+      expect(env.github.issues).toHaveLength(0);
+      expect(env.github.comments).toHaveLength(1);
+      expect(env.github.comments[0]!.url).toBe(ISSUE.url);
+      expect(env.github.comments[0]!.body).toContain("### What went wrong");
+      expect(env.github.comments[0]!.body).toContain("cannot read properties of undefined");
+      const report = store.listFeedbackReports()[0]!;
+      expect(report).toMatchObject({ route: "comment", url: ISSUE.url });
+      expect(store.history(report.id)[0]!.data).toMatchObject({ comment: `${ISSUE.url}#issuecomment-1`, signature: { command: "task_close" } });
+      expect((await refusal(() => feedbackSend(store, PLANNER, { draft_id: draft.draft_id, human_answer: "yes" }, context))).message).toContain("already added to a match");
+      // The next search finds the choice in the record, once, not again from GitHub.
+      const next = await feedbackDraft(store, PLANNER, FAILING, context);
+      expect(next.matches).toEqual([{ url: ISSUE.url, title: ISSUE.title, found: "record", at: expect.any(String) }]);
+    });
+  });
+
+  test("without gh, the match's link is opened, and the record keeps that choice", async () => {
+    const env = fakeEnv({ github: fakeGithub(false) });
+    const context = { projectDir: project, feedback: env };
+    await withStore(async (store) => {
+      store.recordFeedbackReport(PLANNER, { route: "issue", url: ISSUE.url, detail: { title: ISSUE.title, signature: { command: "task_close", errorLine: "Error: cannot read properties of undefined (reading 'id')" } } });
+      const draft = await feedbackDraft(store, PLANNER, FAILING, context);
+      expect(draft.matches).toMatchObject([{ url: ISSUE.url, found: "record" }]);
+      const added = feedbackSend(store, PLANNER, { draft_id: draft.draft_id, human_answer: "yes", add_to: ISSUE.url }, context);
+      expect(added).toMatchObject({ route: "match", url: ISSUE.url, opened: true });
+      expect(opened).toEqual([ISSUE.url]);
+      const reports = store.listFeedbackReports();
+      expect(reports.at(-1)).toMatchObject({ route: "match", url: ISSUE.url });
+      expect(store.history(reports.at(-1)!.id)[0]!.data).toMatchObject({ opened: true, signature: { command: "task_close" } });
+    });
+  });
+});
+
+describe("tmb feedback", () => {
+  function io(answers: string[]) {
+    const out: string[] = [];
+    const queue = [...answers];
+    return { out, io: { out: (line: string) => out.push(line), err: (line: string) => out.push(`ERR ${line}`), ask: async () => queue.shift() ?? null, cwd: project } };
+  }
+
+  test("prints the matches before asking, and adds the report to the one the Human picks", async () => {
+    keepLastError(stateDir, { at: "2026-11-20T09:30:00Z", command: "task list", message: "Error: boom\nmore", stack: null });
+    const env = fakeEnv({ github: fakeGithub(true, [ISSUE]) });
+    const run = io(["It broke.", "1", "y"]);
+    expect(await runFeedbackCommand([], env, run.io)).toBe(0);
+    const text = run.out.join("\n");
+    expect(text).toContain(`1. ${ISSUE.title} (an open issue GitHub's search found): ${ISSUE.url}`);
+    expect(text.indexOf(ISSUE.url)).toBeLessThan(text.indexOf("Added:"));
+    // The signature is the last error's own first line, not the line saying when it happened.
+    expect(env.github.searches).toEqual(["Error: boom"]);
+    expect(run.out.at(-1)).toBe(`Added: ${ISSUE.url}#issuecomment-1`);
+    expect(env.github.issues).toHaveLength(0);
+  });
+
+  test("Enter at the match question goes on to a new report, and a skipped search is said", async () => {
+    keepLastError(stateDir, { at: "2026-11-20T09:30:00Z", command: "task list", message: "Error: boom", stack: null });
+    const env = fakeEnv({ github: fakeGithub(true, [ISSUE]) });
+    const run = io(["It broke.", "", "y"]);
+    expect(await runFeedbackCommand([], env, run.io)).toBe(0);
+    expect(run.out.at(-1)).toBe("Filed: https://github.com/trustmybot/tmb/issues/901");
+    expect(env.github.comments).toHaveLength(0);
+    const skipped = io(["It broke.", "n"]);
+    await runFeedbackCommand([], fakeEnv({ github: fakeGithub(true, new Error("rate limited")) }), skipped.io);
+    expect(skipped.out).toContain("The search of the open issues on GitHub was skipped: GitHub's search failed: rate limited.");
+    expect(skipped.out.at(-1)).toBe("Nothing was sent.");
+  });
+});
+
+describe("the tmb-feedback skill", () => {
+  test("shows the matches and lets the Human add to one before feedback_send", () => {
+    const skill = SKILLS.find((one) => one.name === "tmb-feedback")!;
+    expect(skill.prompt).toContain("matches");
+    expect(skill.prompt).toContain("add_to");
+    expect(skill.prompt).toContain("skipped");
+  });
+});

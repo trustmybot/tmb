@@ -17,16 +17,38 @@ export const HOME = "/Users/someone";
 export const DEV: Program = { name: "tmb-dev", channel: "dev" };
 export const STABLE: Program = { name: "tmb", channel: "stable" };
 
-export type FakeGithub = FeedbackGithub & { issues: { title: string; body: string }[] };
+export type FakeGithub = FeedbackGithub & {
+  issues: { title: string; body: string }[];
+  /** Each search's text, in order. */
+  searches: string[];
+  comments: { url: string; body: string }[];
+};
 
-export function fakeGithub(signedIn: boolean): FakeGithub {
+/**
+ * A stand-in for gh: no real GitHub call is made. `search` gives the issues its search finds, or
+ * an Error it fails with; nothing is found by default.
+ */
+export function fakeGithub(signedIn: boolean, search: { url: string; title: string }[] | Error = []): FakeGithub {
   const issues: { title: string; body: string }[] = [];
+  const searches: string[] = [];
+  const comments: { url: string; body: string }[] = [];
   return {
     issues,
+    searches,
+    comments,
     signedIn: () => signedIn,
     createIssue: (_repo, title, body) => {
       issues.push({ title, body });
       return `https://github.com/trustmybot/tmb/issues/${900 + issues.length}`;
+    },
+    searchIssues: (_repo, text, limit) => {
+      searches.push(text);
+      if (search instanceof Error) throw search;
+      return search.slice(0, limit);
+    },
+    commentIssue: (url, body) => {
+      comments.push({ url, body });
+      return `${url}#issuecomment-${comments.length}`;
     },
   };
 }
