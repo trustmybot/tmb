@@ -280,7 +280,8 @@ type Independence = (fixture: Fixture, param: string, override: FixtureType | nu
 
 /**
  * A fixture: its def, where it is, the name pytest knows it by, the value it returns or yields last
- * and whether that is a `yield from`'s, whether it yields at all, and its return annotation.
+ * and whether that is a `yield from`'s, how many of its `return`s and `yield`s give a value, whether
+ * it yields at all, and its return annotation.
  */
 type Fixture = {
   index: number;
@@ -290,6 +291,7 @@ type Fixture = {
   name: string;
   value: ParseNode | null;
   yieldFrom: boolean;
+  valueCount: number;
   generator: boolean;
   annotation: ParseNode | null;
 };
@@ -496,11 +498,13 @@ export function c3Merge(lists: readonly (readonly string[])[]): string[] | null 
 
 /**
  * The value a fixture's last `return`, `yield` or `yield from` gives, by place, whether it is a
- * `yield from`'s, and whether the def yields at all; a function, class or lambda inside it is not its own.
+ * `yield from`'s, how many of its `return`s and `yield`s give a value, and whether the def yields at
+ * all; a function, class or lambda inside it is not its own.
  */
-function lastValue(fn: ParseNode): { value: ParseNode | null; yieldFrom: boolean; generator: boolean } {
+function lastValue(fn: ParseNode): { value: ParseNode | null; yieldFrom: boolean; valueCount: number; generator: boolean } {
   let last: ParseNode | null = null;
   let yieldFrom = false;
+  let valueCount = 0;
   let generator = false;
   const visit = (node: ParseNode): void => {
     for (const child of childrenOf(node)) {
@@ -508,6 +512,7 @@ function lastValue(fn: ParseNode): { value: ParseNode | null; yieldFrom: boolean
       if (child.nodeType === FIXTURE_NODE.Yield || child.nodeType === FIXTURE_NODE.YieldFrom) generator = true;
       if ((child.nodeType === FIXTURE_NODE.Return || child.nodeType === FIXTURE_NODE.Yield || child.nodeType === FIXTURE_NODE.YieldFrom) && child.d.expr !== undefined) {
         const value = child.d.expr as ParseNode;
+        valueCount++;
         if (last === null || value.start > last.start) {
           last = value;
           yieldFrom = child.nodeType === FIXTURE_NODE.YieldFrom;
@@ -517,7 +522,7 @@ function lastValue(fn: ParseNode): { value: ParseNode | null; yieldFrom: boolean
     }
   };
   visit(fn.d.suite as ParseNode);
-  return { value: last, yieldFrom, generator };
+  return { value: last, yieldFrom, valueCount, generator };
 }
 
 /**
@@ -1034,13 +1039,15 @@ function typeFixtures(index: FixtureIndex, files: ReadonlyMap<string, string>, t
  * when it has one, and when pyright gives the fixture's own type each time, the override cannot
  * change it. `object` is asked too because pyright drops an unannotated parameter's Unknown from a
  * union: `settings or App()` is App with `settings` unannotated, but not with any value in it. A fixture typed by its
- * return annotation keeps it whatever its parameters hold; an untyped one is never independent.
+ * return annotation keeps it whatever its parameters hold; an untyped one is never independent, nor
+ * one with more than one value-bearing `return` or `yield`: only its last value is typed, and an
+ * earlier one may be the one the override takes.
  */
 function independence(index: FixtureIndex, files: ReadonlyMap<string, string>, tool: FixtureTool, types: ReadonlyMap<number, FixtureType>, byDeclaration: ReadonlySet<number>): Independence {
   const pending = new Map<number, (Variant & { key: string })[]>();
   const keys = new Set<string>();
   const record: Independence = (fixture, param, override) => {
-    if (!types.has(fixture.index)) return false;
+    if (!types.has(fixture.index) || fixture.valueCount > 1) return false;
     if (byDeclaration.has(fixture.index)) return true;
     const key = independenceKey(fixture, param, override);
     if (!keys.has(key)) {
@@ -1073,7 +1080,7 @@ function independence(index: FixtureIndex, files: ReadonlyMap<string, string>, t
     }
   }
   return (fixture, param, override) => {
-    if (!types.has(fixture.index)) return false;
+    if (!types.has(fixture.index) || fixture.valueCount > 1) return false;
     if (byDeclaration.has(fixture.index)) return true;
     const key = independenceKey(fixture, param, override);
     return keys.has(key) && !failed.has(key);

@@ -197,6 +197,73 @@ describe("an override the fixture's type does not depend on keeps the annotation
     expect(target(rows, "tests/test_cls.py:TestSub.test_p", "route")).toBe("unresolved");
     db.close();
   });
+
+  test("a fixture with more than one value-bearing return is never independent of an override; a return in a nested def does not count", async () => {
+    const { db, rows } = await typeBased({
+      ...SHOP,
+      "tests/conftest.py": lines(
+        "import pytest",
+        "from shop.app import App",
+        "from shop.sub import SubApp",
+        "",
+        "",
+        "@pytest.fixture",
+        "def config():",
+        "    return {}",
+        "",
+        "",
+        "@pytest.fixture",
+        "def app(config):",
+        "    if config.get('sub'):",
+        "        return SubApp()",
+        "    return App()",
+        "",
+        "",
+        "@pytest.fixture",
+        "def made(config):",
+        "    def helper():",
+        "        return SubApp()",
+        "    return App()",
+        "",
+        "",
+        "@pytest.fixture",
+        "def gen(config):",
+        "    if config.get('sub'):",
+        "        yield SubApp()",
+        "        return",
+        "    yield App()",
+      ),
+      "tests/test_mod.py": lines(
+        "import pytest",
+        "",
+        "",
+        "@pytest.fixture",
+        "def config():",
+        "    return {'sub': True}",
+        "",
+        "",
+        "def test_m(app):",
+        "    app.route()",
+        "",
+        "",
+        "def test_n(made):",
+        "    made.route()",
+        "",
+        "",
+        "def test_g(gen):",
+        "    gen.route()",
+      ),
+      "tests/test_plain.py": lines("def test_p(app):", "    app.route()"),
+    });
+    // pytest runs SubApp.route: the earlier `return SubApp()` is taken with the override.
+    expect(target(rows, "tests/test_mod.py:test_m", "route")).toBe("unresolved");
+    expect(target(rows, "tests/test_mod.py:test_g", "route")).toBe("unresolved");
+    // `helper`'s return is not `made`'s own, so `made` has one value and keeps App.
+    expect(target(rows, "tests/test_mod.py:test_n", "route")).toBe(APP_ROUTE);
+    // With no override, the fixture is still typed by its last return.
+    expect(target(rows, "tests/test_plain.py:test_p", "route")).toBe(APP_ROUTE);
+    db.close();
+  });
 });
 
 describe("a fixture's declared type and `yield from`", () => {
