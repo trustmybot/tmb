@@ -113,7 +113,7 @@ export const settingsSetSchema: InputSchema = {
     },
     role_models: {
       type: "object",
-      description: "Only the Human's answer: model and effort per subagent role, replacing the stored ones; settings_questions offers the choices.",
+      description: "Only the Human's answer: model and effort per subagent role, replacing the stored; settings_questions offers the choices.",
       additionalProperties: {
         type: "object",
         properties: { model: { type: "string", pattern: NOT_BLANK }, effort: { type: "string", pattern: NOT_BLANK } },

@@ -23,7 +23,7 @@ export const graphConceptUpsertSchema: InputSchema = {
     },
     design_page: {
       type: "string",
-      description: "The doc it carries out: its path from the repo's top, with an optional #heading as GitHub links to it, such as docs/design/checkout.md#order-of-steps. Must be on the base branch.",
+      description: "The doc it carries out: path from the repo's top, optional #heading as GitHub links it, e.g. docs/design/a.md#steps. Must be on the base branch.",
       pattern: NOT_BLANK,
     },
     repo: REPO,

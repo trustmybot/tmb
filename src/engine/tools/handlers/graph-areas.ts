@@ -15,7 +15,7 @@ export const graphAreaUpsertSchema: InputSchema = {
     purpose: { type: "string", description: "What this part does, in one line.", pattern: NOT_BLANK },
     include: {
       type: "array",
-      description: "Path patterns: a folder (src/billing) or a glob; ** crosses folders, * stays in one.",
+      description: "Path patterns: a folder (src/billing) or glob; ** crosses folders, * stays in one.",
       items: { type: "string", pattern: NOT_BLANK },
     },
     exclude: { type: "array", description: "Path patterns to leave out of it.", items: { type: "string", pattern: NOT_BLANK } },

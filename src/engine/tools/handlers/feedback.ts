@@ -32,7 +32,7 @@ export const feedbackDraftSchema: InputSchema = {
     summary: { type: "string", description: "One sentence: what went wrong in tmb.", pattern: NOT_BLANK },
     what_happened: {
       type: "string",
-      description: "What was being done when tmb broke, in plain words; no source code, file contents, prompts or messages.",
+      description: "What was being done when tmb broke, plainly; no source code, file contents, prompts or messages.",
       pattern: NOT_BLANK,
     },
     command: { type: "string", description: "The failing tmb command or tool, as `task_close` or `tmb onboard`." },
@@ -77,7 +77,7 @@ export const feedbackSendSchema: InputSchema = {
     draft_id: { type: "string", description: "The draft the Human read.", pattern: NOT_BLANK },
     human_answer: {
       type: "string",
-      description: "Only `yes`, once the Human read the whole draft and said yes; never your own choice.",
+      description: "Only `yes`, once the Human read the whole draft and said yes; never your choice.",
       enum: ["yes"],
     },
     add_to: {

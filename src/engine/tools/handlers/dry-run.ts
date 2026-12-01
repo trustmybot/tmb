@@ -25,7 +25,7 @@ export const checkDryRunSchema: InputSchema = {
     },
     commands: {
       type: "array",
-      description: "Run after the project's checks, such as a task's planned check.",
+      description: "Run after the project's checks, as a task's planned check.",
       items: { type: "string", pattern: NOT_BLANK },
     },
   },
