@@ -43,7 +43,7 @@ A read returns the smallest useful unit, and an index says where to read before 
 
 - **Example 1.** A worker gets its task's brief, not the issue's whole thread.
 - **Example 2.** The planner asks the code graph which files a change touches, then reads those files.
-- **Edge case.** A tool that could answer with a long list answers with the top of it and says how many more there are. The code map does this today; a cap on every tool's answer is Planned (trustmybot/tmb#420).
+- **Edge case.** A tool that could answer with a long list answers with the top of it and says how many more there are. The code map caps its own nodes first. Every tool's answer is then capped at 20,000 characters ([answer-cap.ts](../../src/engine/tools/answer-cap.ts)): a longer one is cut at an item boundary of its largest array, or at a line boundary when no array cut fits, or mid-line when the string has no line break that fits, with a note that names the field, how many items or lines were left out, and how to narrow the query or page for the rest (trustmybot/tmb#420). When the cut list is the page of a tool that takes an offset, the next offset is corrected to the call's offset plus the items kept: the note names it, and the answer's `nextOffset` and `more` say the same.
 
 ## 4. Pinned memory is the dearest
 
@@ -53,7 +53,7 @@ Every agent pays for the role prompt and every tool description on every call. A
 - **Example 2.** Guidance needed for one kind of work loads when that work starts, not at session start. Planned, as skills (trustmybot/tmb#112).
 - **Edge case.** A tool few sessions call still costs every session its description. It is merged into another tool or cut.
 
-**Planned** (trustmybot/tmb#420): each role is offered only the tools it uses, with shorter descriptions. Today every role gets every tool.
+tmb's tool listing has a budget. Each tool's description is at most 600 characters. Each role's listing, counting only the tools the role can reach, is at most 40,000 characters for the planner and 20,000 each for the worker and the reviewer. [tool-budget.test.ts](../../tests/lint/tool-budget.test.ts) fails the build past either. A subagent's reach comes from its agent file, which denies it the tools its role may never call. The main agent's session still lists every tool; filtering it by role is Planned (trustmybot/tmb#472).
 
 ## 5. The engine enforces what it owns and advises the rest
 

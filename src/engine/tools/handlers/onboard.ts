@@ -91,9 +91,7 @@ export const onboardAnswerSchema: InputSchema = {
   properties: {
     answers: {
       type: "object",
-      description:
-        "Every answer the Human gave to settings_questions' questions, in one call: each under its question's text as shown to them (or the question's id), " +
-        "the value being the option's label they picked, a list of labels where the question takes several, or the text they typed.",
+      description: "Each answer under its question's text or id: the label or labels picked, or the text typed.",
       additionalProperties: {},
     },
   },

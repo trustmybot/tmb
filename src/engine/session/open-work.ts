@@ -1,12 +1,13 @@
 // The open work in the record a new session is told: open issues, open tasks and tasks in review,
-// so the session resumes from the record rather than from any earlier conversation.
+// so the session resumes from the record rather than from any earlier conversation, and the extensions
+// whose wiring failed, so a broken install is never silent (trustmybot/tmb#468).
 import { type Store, clip } from "../record/index.ts";
 
 export const OPEN_WORK_HEADING = "## Open work in the record";
 export const OPEN_WORK_MAX = 20;
 
 export function openWork(store: Store, max: number): string {
-  return `${OPEN_WORK_HEADING}\n\n${openIssues(store, max)}${openTasks(store, max)}${inReviewTasks(store, max)}`;
+  return `${OPEN_WORK_HEADING}\n\n${openIssues(store, max)}${openTasks(store, max)}${inReviewTasks(store, max)}${brokenExtensions(store)}`;
 }
 
 function openIssues(store: Store, max: number): string {
@@ -41,4 +42,12 @@ function inReviewTasks(store: Store, max: number): string {
   const lines = waiting.slice(0, max).map((task) => `- ${task.id} ${task.title} (issue ${task.issueId}, at ${task.commitSha?.slice(0, 12) ?? "no commit"})`);
   if (waiting.length > max) lines.push(`- …and ${waiting.length - max} newer tasks in review; task_list shows them all.`);
   return `\n\nTasks in review, oldest first (task_brief shows whether a review covers each; task_pr opens a covered one's pull request):\n\n${lines.join("\n")}`;
+}
+
+/** One line per broken extension, with its kind, name and source; empty when none is broken. */
+function brokenExtensions(store: Store): string {
+  const broken = store.listExtensions({ state: "broken" });
+  if (broken.length === 0) return "";
+  const lines = broken.map((extension) => `- ${extension.kind} ${extension.name} (source ${extension.source ?? "written in the project"})`);
+  return `\n\nBroken extensions (each landed, but its wiring failed):\n\n${lines.join("\n")}`;
 }

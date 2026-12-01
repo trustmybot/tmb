@@ -23,8 +23,12 @@ import { format, type Ratio } from "./score.ts";
 import { compilerProgram, commitTexts } from "./typescript_edges.ts";
 import { declaresANode, GROUND_TRUTH } from "./typescript.ts";
 
-/** A node of the graph, as plain data: what the roll-up and the line lookup need. */
-export type SymbolRow = { id: number; path: string; kind: string; name: string; parent: number | null; unnamed: boolean; start: number; end: number };
+/**
+ * A node of the graph, as plain data: what the roll-up and the line lookup need. `named` is the
+ * named symbol the graph stores for an unnamed function (CODE_GRAPH.md, "Who owns a call"), null on
+ * every other node.
+ */
+export type SymbolRow = { id: number; path: string; kind: string; name: string; parent: number | null; named: number | null; unnamed: boolean; start: number; end: number };
 
 /** The labels a relation may hold at the named-symbol level; any other node counts for the named symbol around it. */
 const NAMED: ReadonlySet<string> = new Set([NODE_LABELS.file, NODE_LABELS.type, NODE_LABELS.function, NODE_LABELS.method, NODE_LABELS.globalVariable]);
@@ -39,7 +43,9 @@ export const TS_CONSTRUCTORS: ReadonlySet<string> = new Set(["constructor"]);
  * Each node's named symbol (CODE_GRAPH.md, "Named-symbol level"): an unnamed function, a function
  * nested in another, a node of a label that is no named symbol (a field), and a class's constructor
  * count for the nearest node around them that is a top-level function, a method, a type, a global
- * variable or the file.
+ * variable or the file. A node with a stored named symbol goes to it first, so a call in an unnamed
+ * function in a global variable's value, `const found = xs.find((x) => f(x))`, counts for the
+ * variable, whose node is no parent of the function; any other node walks its parents.
  */
 export function rollUp(rows: readonly SymbolRow[], constructors: ReadonlySet<string>): Map<number, number> {
   const byId = new Map(rows.map((r) => [r.id, r]));
@@ -56,7 +62,8 @@ export function rollUp(rows: readonly SymbolRow[], constructors: ReadonlySet<str
   for (const r of rows) {
     let at = r;
     while (held(at)) {
-      const up = (at.parent === null ? undefined : byId.get(at.parent)) ?? byId.get(fileOf.get(at.path) ?? -1);
+      const named = at.named === null ? undefined : byId.get(at.named);
+      const up = named ?? (at.parent === null ? undefined : byId.get(at.parent)) ?? byId.get(fileOf.get(at.path) ?? -1);
       if (up === undefined || up.id === at.id) break;
       at = up;
     }
@@ -308,12 +315,13 @@ const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["typescript", "tsx", "ja
 
 /** The graph's nodes as plain data. */
 function symbolRows(db: Database): SymbolRow[] {
-  const rows = db.query("SELECT id, path, kind, name, parent_id AS parent, unnamed, start_line AS start, end_line AS end FROM symbols WHERE layer = ?").all(BASE_LAYER) as {
+  const rows = db.query("SELECT id, path, kind, name, parent_id AS parent, named_id AS named, unnamed, start_line AS start, end_line AS end FROM symbols WHERE layer = ?").all(BASE_LAYER) as {
     id: number;
     path: string;
     kind: string;
     name: string;
     parent: number | null;
+    named: number | null;
     unnamed: number;
     start: number | null;
     end: number | null;
@@ -321,12 +329,30 @@ function symbolRows(db: Database): SymbolRow[] {
   return rows.map((r) => ({ ...r, unnamed: r.unnamed === 1, start: r.start ?? 0, end: r.end ?? r.start ?? 0 }));
 }
 
-/** The graph's calls and constructions that reach a node, from the given files, whatever their resolution. */
+/** A `calls` or `instantiates` edge of the graph that reaches a node, with the file it is in and its call state. */
+export type EdgeRow = { src: number; dst: number; path: string; callState: string | null };
+
+/**
+ * The edges that are calls, from the given files: a call state is set, whatever its value. The graph
+ * also keeps a use that is no call as such an edge, with no call state (a function passed as a value,
+ * a parent class, a JSX element: CODE_GRAPH.md, "Not a call"); the key holds calls alone, so those
+ * are left out.
+ */
+export function callLinks(edges: readonly EdgeRow[], files: ReadonlySet<string>): { src: number; dst: number }[] {
+  return edges.filter((e) => e.callState !== null && files.has(e.path)).map((e) => ({ src: e.src, dst: e.dst }));
+}
+
+/**
+ * The graph's calls and constructions that reach a node, from the given files: only edges that are
+ * calls are read, whatever their resolution, and uses that are no calls are left out (`callLinks`).
+ */
 function graphLinks(db: Database, files: ReadonlySet<string>): { src: number; dst: number }[] {
-  const rows = db
-    .query(`SELECT e.src_id AS src, e.dst_id AS dst, s.path AS path FROM edges e JOIN symbols s ON s.id = e.src_id WHERE e.layer = ? AND e.kind IN ('calls', 'instantiates') AND e.dst_id IS NOT NULL`)
-    .all(BASE_LAYER) as { src: number; dst: number; path: string }[];
-  return rows.filter((r) => files.has(r.path));
+  const edges = db
+    .query(
+      `SELECT e.src_id AS src, e.dst_id AS dst, s.path AS path, e.call_state AS callState FROM edges e JOIN symbols s ON s.id = e.src_id WHERE e.layer = ? AND e.kind IN ('calls', 'instantiates') AND e.dst_id IS NOT NULL`,
+    )
+    .all(BASE_LAYER) as EdgeRow[];
+  return callLinks(edges, files);
 }
 
 export type UsesMeasure = { scores: UsesScores; questions: (UsesQuestion & { name: string })[]; rows: SymbolRow[]; keyCalls: number; unmapped: number };

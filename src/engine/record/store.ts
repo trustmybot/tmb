@@ -25,6 +25,7 @@ import {
 } from "./audit.ts";
 import { type Doc, type DocChanges, DocRepository, type NewDoc } from "./docs.ts";
 import { type EntryDetail, EventLog } from "./event-log.ts";
+import { type Extension, type ExtensionFilter, ExtensionRepository, type NewExtensionInstall } from "./extensions.ts";
 import { type Feature, type FeatureChanges, FeatureRepository, type NewFeature } from "./features.ts";
 import {
   type Discussion,
@@ -45,12 +46,13 @@ import type { RecordKind, StoredEvent } from "./projections.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
 import { type CheckRun, type CheckRunEnd, type ModelUsage, type NewCheckRun, type NewRun, type Run, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage } from "./runs.ts";
 import { type NewSession, type Session, SessionRepository } from "./sessions.ts";
-import type { IssueLinkKind } from "./values.ts";
+import type { ExtensionKind, IssueLinkKind } from "./values.ts";
 import { type NewTask, type Task, type TaskChanges, TaskRepository } from "./tasks.ts";
 
 export type { EntryDetail } from "./event-log.ts";
 export * from "./audit.ts";
 export * from "./docs.ts";
+export * from "./extensions.ts";
 export * from "./features.ts";
 export * from "./issues.ts";
 export * from "./mirror.ts";
@@ -86,6 +88,8 @@ export class Store {
   readonly sessions: SessionRepository;
   /** A repo's design documents (trustmybot/tmb#302). */
   readonly docs: DocRepository;
+  /** The agents, skills, tool servers and host plugins a project added to its team (trustmybot/tmb#468). */
+  readonly extensions: ExtensionRepository;
 
   /** Use openStore; it checks the file and its schema version first. */
   constructor(private readonly db: Database) {
@@ -102,6 +106,7 @@ export class Store {
     this.mirror = new MirrorRepository(this.log);
     this.sessions = new SessionRepository(this.log);
     this.docs = new DocRepository(this.log);
+    this.extensions = new ExtensionRepository(this.log);
   }
 
   close(): void {
@@ -202,6 +207,15 @@ export class Store {
   retireDoc(actor: Actor, id: string): void { this.docs.retireDoc(actor, id); }
   getDoc(id: string): Doc | null { return this.docs.getDoc(id); }
   listDocs(repoId: string, options: { retired?: boolean } = {}): Doc[] { return this.docs.listDocs(repoId, options); }
+
+  // --- extensions -----------------------------------------------------------------------
+
+  recordExtensionInstall(install: NewExtensionInstall, actor: Actor): Extension { return this.extensions.recordExtensionInstall(install, actor); }
+  markExtensionBroken(id: string, detail: string | null | undefined, actor: Actor): void { this.extensions.markExtensionBroken(id, detail, actor); }
+  markExtensionRemoved(id: string, actor: Actor): void { this.extensions.markExtensionRemoved(id, actor); }
+  getExtension(id: string): Extension | null { return this.extensions.getExtension(id); }
+  findExtension(kind: ExtensionKind, name: string, source: string | null): Extension | null { return this.extensions.findExtension(kind, name, source); }
+  listExtensions(filter: ExtensionFilter = {}): Extension[] { return this.extensions.listExtensions(filter); }
 
   // --- host sessions --------------------------------------------------------------------
 
