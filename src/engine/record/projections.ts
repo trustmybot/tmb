@@ -1,7 +1,7 @@
 // Current state is a fold over the events. The live write path and the rebuild both call
 // applyEvent, so a rebuilt projection matches the live one by construction.
 import type { Database, SQLQueryBindings } from "bun:sqlite";
-import { type Actor, ROLES } from "./actor.ts";
+import type { Actor } from "./actor.ts";
 import type { ProjectionTable } from "./schema.ts";
 import { DISCUSSION_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GUARD_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, USAGE_SOURCES, ValueError, assertOneOf } from "./values.ts";
 
@@ -132,7 +132,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     updatable: ["ended_at", "outcome", "cost", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools", "model"],
     hasUpdatedAt: false,
     searchable: false,
-    lists: { role: ROLES, stop_cause: STOP_CAUSES, usage_source: USAGE_SOURCES },
+    // A run's role may name a role the project created, so RunRepository.appendRun checks it against the record (trustmybot/tmb#437).
+    lists: { stop_cause: STOP_CAUSES, usage_source: USAGE_SOURCES },
   },
   check_run: {
     table: "check_runs",
