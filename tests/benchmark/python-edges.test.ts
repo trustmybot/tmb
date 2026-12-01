@@ -399,3 +399,112 @@ describe("Jedi as the second judge of Python's edges", () => {
     expect(groundTruth).toContain("Jedi");
   });
 });
+
+// A tool that answers a call with a node of another name, such as the function around the call, gives
+// no declaration for that name (CODE_GRAPH.md, Benchmark: a true positive "names a declaration the
+// compiler gives for that name", trustmybot/tmb#434). A construction answered with the class, or its
+// `__init__` or `__new__`, is one.
+const DISH = [
+  "class Ladle:", // 1
+  "    def __init__(self):", // 2
+  "        pass", // 3
+  "class Spoon:", // 4
+  "    def __new__(cls):", // 5
+  "        return object.__new__(cls)", // 6: the stand-in gives no answer here
+  "class Fork:", // 7
+  "    pass", // 8
+  "def stir():", // 9
+  "    return 1", // 10
+  "def serve():", // 11
+  "    stir()", // 12: answered with `stir`
+  "    Ladle()", // 13: answered with Ladle's `__init__`
+  "    Spoon()", // 14: answered with Spoon's `__new__`
+  "    Fork()", // 15: answered with the class
+  "    stir()", // 16: answered with `serve`, the function around the call
+  "    Ladle()", // 17: answered with Spoon's `__new__`, another class's
+  "",
+].join("\n");
+
+describe("a tool's answer that is a node of another name than the one called", () => {
+  if (!hasPython) {
+    console.warn("skipped: Python's name check of answers: no python3 on PATH");
+    test.skip("Python's name check of answers (skipped: no python3 on PATH)", () => {});
+    return;
+  }
+
+  const files = new Map([["dish.py", DISH]]);
+  let dishRepo: string;
+  let dishCommit: string;
+  beforeAll(() => {
+    dishRepo = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-benchmark-pyname-")));
+    writeFileSync(path.join(dishRepo, "dish.py"), DISH);
+    for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "first"]]) {
+      const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: dishRepo, encoding: "utf8" });
+      if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    }
+    dishCommit = resolveCommit(dishRepo, "HEAD")!;
+  });
+  afterAll(() => {
+    rmSync(dishRepo, { recursive: true, force: true });
+  });
+
+  /** The declaration of `name` where its `def` or `class` writes it, on a line from 1. */
+  const declared = (line: number, name: string) => {
+    const character = DISH.split("\n")[line - 1]!.indexOf(name);
+    return { file: path.join(dishRepo, "dish.py"), start: { line: line - 1, character }, end: { line: line - 1, character: character + name.length } };
+  };
+  /** A stand-in tool: for each line of a call, from 1, the declaration it answers with; no answer elsewhere. */
+  const standIn = async (_root: string, _files: ReadonlyMap<string, string>, asked: readonly { file: string; at: { line: number; character: number } }[]) => {
+    const said: Record<number, ReturnType<typeof declared>> = {
+      12: declared(9, "stir"),
+      13: declared(2, "__init__"),
+      14: declared(5, "__new__"),
+      15: declared(7, "Fork"),
+      16: declared(11, "serve"),
+      17: declared(5, "__new__"),
+    };
+    return asked.map((a) => {
+      const d = said[a.at.line + 1];
+      return d === undefined ? null : [d];
+    });
+  };
+
+  test("is counted apart, not among the answer's nodes, and gives no ground truth edge; a right name and a construction still count", async () => {
+    const ref = pythonGroundTruth(files);
+    const answers = await checkerAnswers(dishRepo, dishCommit, files, ref, [], { tool: standIn });
+    expect(answers.get(`dish.py:${offsetOf(DISH, 16, "stir")}`)).toEqual({ answered: true, nodes: [], nameMismatch: 1, outside: 0, inRepo: 1 });
+    // Spoon's `__new__` is no constructor of Ladle.
+    expect(answers.get(`dish.py:${offsetOf(DISH, 17, "Ladle")}`)).toEqual({ answered: true, nodes: [], nameMismatch: 1, outside: 0, inRepo: 1 });
+    expect(answers.get(`dish.py:${offsetOf(DISH, 12, "stir")}`)).toMatchObject({ answered: true, nodes: [{ name: "stir", line: 9 }], nameMismatch: 0 });
+    const edges = groundTruthEdges(ref, answers, new Set(["dish.py"]));
+    expect(edgeLines(edges.calls)).toEqual(["dish.py:12 stir -> dish.py:9", "dish.py:13 Ladle -> dish.py:2", "dish.py:14 Spoon -> dish.py:5", "dish.py:15 Fork -> dish.py:7"]);
+    expect(edges.counts).toEqual({ sites: 7, misplaced: 0, noAnswer: 1, outside: 0, noNode: 0 });
+    expect(edges.nameMismatch).toBe(2);
+  });
+
+  test("makes no graph edge to the node of another name right", async () => {
+    const ref = pythonGroundTruth(files);
+    const answers = await checkerAnswers(dishRepo, dishCommit, files, ref, [], { tool: standIn });
+    const nodes = new Map([
+      [
+        "dish.py",
+        [
+          { name: "stir", start: 9, end: 10 },
+          { name: "serve", start: 11, end: 17 },
+        ],
+      ],
+    ]);
+    const at = offsetOf(DISH, 16, "stir");
+    expect(judgeEdge({ file: "dish.py", pos: at, dst: "dish.py", dstName: "serve", start: 11, end: 17 }, answers, nodes)).toBe("wrong");
+    expect(judgeEdge({ file: "dish.py", pos: at, dst: "dish.py", dstName: "stir", start: 9, end: 10 }, answers, nodes)).toBe("wrong");
+  });
+
+  test("a place asked only through `extra` is checked when it gives the name, and keeps every node otherwise", async () => {
+    const ref = pythonGroundTruth(files);
+    const pos = offsetOf(DISH, 16, "stir");
+    const unnamed = await checkerAnswers(dishRepo, dishCommit, files, ref, [{ file: "dish.py", pos }], { tool: standIn, sites: false });
+    expect(unnamed.get(`dish.py:${pos}`)).toMatchObject({ answered: true, nodes: [{ name: "serve", line: 11 }], nameMismatch: 0 });
+    const named = await checkerAnswers(dishRepo, dishCommit, files, ref, [{ file: "dish.py", pos, names: ["stir"] }], { tool: standIn, sites: false });
+    expect(named.get(`dish.py:${pos}`)).toEqual({ answered: true, nodes: [], nameMismatch: 1, outside: 0, inRepo: 1 });
+  });
+});

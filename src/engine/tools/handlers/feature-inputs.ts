@@ -23,12 +23,12 @@ export const featureStartSchema: InputSchema = {
   properties: {
     name: {
       type: "string",
-      description: "The feature branch's name, a valid git branch name that no branch has yet, such as feat/dark-mode.",
+      description: "A new git branch name, such as feat/dark-mode.",
       pattern: NOT_BLANK,
     },
     repo: {
       type: "string",
-      description: "In a workspace of several repos, the repo to cut it in, by its name in the workspace (settings_get lists them). Omit it in a project of one repo.",
+      description: "The repo to cut it in, only in a workspace.",
       pattern: NOT_BLANK,
     },
   },
@@ -39,7 +39,7 @@ export const featureStartSchema: InputSchema = {
 export const featureUpdateSchema: InputSchema = {
   type: "object",
   properties: {
-    feature: { type: "string", description: "The feature branch's name, as feature_list shows it.", pattern: NOT_BLANK },
+    feature: { type: "string", description: "The feature branch, as feature_list names it.", pattern: NOT_BLANK },
   },
   required: ["feature"],
   additionalProperties: false,
@@ -50,10 +50,10 @@ export const featureListSchema: InputSchema = { type: "object", properties: {}, 
 export const featureDropSchema: InputSchema = {
   type: "object",
   properties: {
-    feature: { type: "string", description: "The feature branch's name, as feature_list shows it.", pattern: NOT_BLANK },
+    feature: { type: "string", description: "The feature branch, as feature_list names it.", pattern: NOT_BLANK },
     reason: {
       type: "string",
-      description: "Why the feature branch is dropped: nobody will merge it, or its work reached the base branch another way (say where).",
+      description: "Why: nobody will merge it, or where its work reached the base branch.",
       pattern: NOT_BLANK,
     },
   },

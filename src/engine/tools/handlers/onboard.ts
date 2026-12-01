@@ -49,8 +49,8 @@ const PRESET_IDS = Object.keys(WORKFLOW_PRESETS) as WorkflowPresetId[];
 const RECOMMEND_FIELD = {
   type: "object",
   description:
-    "Your own pick for a workflow card, in place of the scan's, after you judged the scan behind it: under the card's id (workflow, or workflow:<repo>), " +
-    `{"preset": one of ${PRESET_IDS.join(", ")}, "why": your reasons, said to the Human}. Give settings_answer the same.`,
+    "Your pick for a workflow card after judging its scan, by card id (workflow or workflow:<repo>): " +
+    `{"preset": one of ${PRESET_IDS.join(", ")}, "why": your reasons for the Human}; settings_answer takes it too.`,
   additionalProperties: {},
 } as const;
 
@@ -59,7 +59,7 @@ export const onboardQuestionsSchema: InputSchema = {
   properties: {
     repos: {
       type: "array",
-      description: "In a workspace: the repos the Human named on the repos card; the result then holds each one's workflow card.",
+      description: "In a workspace: the repos named on the repos card, to get each one's workflow card.",
       items: { type: "string", pattern: NOT_BLANK },
     },
     recommend: RECOMMEND_FIELD,
@@ -175,12 +175,10 @@ export const onboardAnswerSchema: InputSchema = {
   properties: {
     answers: {
       type: "object",
-      description:
-        "Every answer the Human gave to settings_questions' questions, in one call: each under its question's text as shown to them (or the question's id), " +
-        "the value being the option's label they picked, a list of labels where the question takes several, or the text they typed.",
+      description: "Each answer by its question's text or id: the label(s) picked, or the text typed.",
       additionalProperties: {},
     },
-    recommend: RECOMMEND_FIELD,
+    recommend: { type: "object", description: "The recommend you gave settings_questions, if any.", additionalProperties: {} },
   },
   required: ["answers"],
   additionalProperties: false,

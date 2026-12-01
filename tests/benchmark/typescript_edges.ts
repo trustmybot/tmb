@@ -354,13 +354,13 @@ export function compilerCalls(relPath: string, text: string): Map<string, number
   return out;
 }
 
-type StateRow = { path: string; kind: string; start: number | null; end: number | null; state: string; line: number; name: string };
+type StateRow = { path: string; kind: string; start: number | null; end: number | null; state: string; line: number; pos: number | null; name: string };
 
 /** The graph's calls in TypeScript and JavaScript files, each with its state and the symbol it is written in. */
 function graphCalls(db: Database, layer = BASE_LAYER): StateRow[] {
   const rows = db
     .query(
-      `SELECT s.path AS path, s.kind AS kind, s.start_line AS start, s.end_line AS end, e.call_state AS state, e.line AS line, e.dst_name AS name
+      `SELECT s.path AS path, s.kind AS kind, s.start_line AS start, s.end_line AS end, e.call_state AS state, e.line AS line, e.pos AS pos, e.dst_name AS name
          FROM edges e JOIN symbols s ON s.id = e.src_id WHERE e.layer = ? AND e.call_state IS NOT NULL`,
     )
     .all(layer) as StateRow[];
@@ -390,8 +390,9 @@ export function checkCalls(db: Database, texts: ReadonlyMap<string, string>, loo
   const externalWrong: string[] = [];
   for (const r of rows) {
     if (r.state !== "external") continue;
-    // Checked against every reference to the name on the call's line, as the call states have been.
-    const answers = lookup(r.path, { line: r.line, pos: null }, r.name);
+    // Checked against the call at its position, so another call of the name on the line cannot hide
+    // it; an edge with no position, against every reference to the name on its line.
+    const answers = lookup(r.path, { line: r.line, pos: r.pos }, r.name);
     if (answers.some((a) => a.kind === "declared") && !answers.some((a) => a.kind !== "declared")) externalWrong.push(`${r.path}:${r.line} \`${r.name}\``);
   }
   const count = (state: string) => rows.filter((r) => r.state === state).length;

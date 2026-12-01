@@ -95,9 +95,10 @@ flowchart LR
 - **Edge case 3.** The remote is slow at a session start. The start waits a few seconds at most, then briefs from the record as it is. The read is given up with its claim, as nothing runs on after the start, so the planner's next read of the issues reads the remote at once.
 - **Edge case 4.** Two sessions start at once. One takes the short claim and the other reads nothing. A claim left by a session that died runs out by itself.
 - **Edge case 5.** A session starts inside another session's two minutes. Its first read is held; its next read after those two minutes polls, without waiting two minutes of its own.
-- **Edge case 6.** The `gh` program is missing, or no one is signed in. Nothing fails: `tmb doctor` names the reason and its fix.
-- **Edge case 7.** The Human turns issue sync off ([2_ONBOARD.md](../flows/2_ONBOARD.md#issue-sync-is-the-humans-choice)). The syncer reads nothing.
-- **Edge case 8.** A session start's poll cannot reach the remote, such as with no network. The brief from the record adds one line naming the reason and when the record was last synced. A poll that read, was held, is off or met an origin not on GitHub (`not_github`, nothing to sync) adds none.
+- **Edge case 6.** A first import's lists are read, but its batched ask is still running when the session start's few seconds run out. The lists are folded and kept before that ask, and the items it is for are kept as missed before it starts, so the start briefs from the folded record and the next poll asks for those items.
+- **Edge case 7.** The `gh` program is missing, or no one is signed in. Nothing fails: `tmb doctor` names the reason and its fix.
+- **Edge case 8.** The Human turns issue sync off ([2_ONBOARD.md](../flows/2_ONBOARD.md#issue-sync-is-the-humans-choice)). The syncer reads nothing.
+- **Edge case 9.** A session start's poll cannot reach the remote, such as with no network. The brief from the record adds one line naming the reason and when the record was last synced. A poll that read, was held, is off or met an origin not on GitHub (`not_github`, nothing to sync) adds none.
 
 ### How much of the remote comes in
 
@@ -425,14 +426,14 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 28` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 29` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
 The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of truth for workflow state. Its tables fall into four groups:
 
 - **Events** — `events`, the one append-only table. Every write to the record is one event; nothing else is the source of truth.
-- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `discussions`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `guard_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`. Planned: `extensions`.
+- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `discussions`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `guard_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`.
 - **Search** — `search`, one full-text index.
 - **Not folded from events** — `meta`, the record's own facts, and `sync_state`, where each poll of the remote stopped.
 
@@ -487,7 +488,7 @@ erDiagram
     remotes |o--o{ pull_requests : "mirrors"
     remotes |o--o{ milestones : "mirrors"
     remotes ||--o{ sync_state : "polled as"
-    extensions |o..o{ runs : "ran"
+    extensions |o--o{ runs : "ran"
     issues ||--o{ issue_links : "from"
     issues ||--o{ issue_links : "to"
     pull_requests |o--o{ discussions : "has"
@@ -518,7 +519,7 @@ In each table an empty last cell means built. In a Planned column, "Goes" marks 
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|
 | `id` | TEXT | PK | A ULID |  |
-| `record_kind` | TEXT | NOT NULL | One of `issue`, `discussion`, `task`, `run`, `check_run`, `review`, `guard_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
+| `record_kind` | TEXT | NOT NULL | One of `issue`, `discussion`, `task`, `run`, `check_run`, `review`, `guard_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
 | `record_id` | TEXT | NOT NULL |  |  |
 | `type` | TEXT | NOT NULL | `created` or `updated` |  |
 | `data` | TEXT | NOT NULL | CHECK `json_valid(data)` |  |
@@ -629,7 +630,7 @@ One row per milestone, made by the syncer. Record kind `milestone`.
 
 #### `extensions`
 
-Planned (trustmybot/tmb#468). **One row per thing a project adds to its team: a created agent, a project skill or a cheatcode** ([4_EXTENDING.md](../flows/4_EXTENDING.md)). Record kind `extension`.
+**One row per thing a project adds to its team: a created agent, a project skill or a cheatcode** ([4_EXTENDING.md](../flows/4_EXTENDING.md)). Record kind `extension`.
 
 - **Example.** The Human approves a drafted agent. Its row is made by the Human, and each run of that agent names the row.
 - **Edge case 1.** An install lands but its wiring fails. The row's state is `broken`, and the next session start reports it.
@@ -639,7 +640,7 @@ Planned (trustmybot/tmb#468). **One row per thing a project adds to its team: a 
 |---|---|---|---|
 | `id` | TEXT | PK |  |
 | `kind` | TEXT | NOT NULL | `agent`, `skill`, `tool_server` or `host_plugin` |
-| `name` | TEXT | NOT NULL | UNIQUE with `kind` and `source` |
+| `name` | TEXT | NOT NULL | UNIQUE with `kind` and `source`, a NULL source included |
 | `source` | TEXT | nullable | Where it was published, with its version. NULL when it was written in the project |
 | `state` | TEXT | NOT NULL | `installed`, `broken` or `removed` |
 | `attachments` | TEXT | NOT NULL | A JSON list: each role it is attached to and what was wired, so an uninstall reverses exactly that. Default `'[]'` |
@@ -766,7 +767,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `role` | TEXT | NOT NULL | `planner`, `worker` or `reviewer`, checked by the engine |  |
 | `host` | TEXT | nullable | The host that ran the agent, the event's host when the run opens. It can differ from the host of the session that started it. NULL on a run from before version 25 |  |
 | `model`, `runner` | TEXT | nullable | The model that ran, and the name of the configured agent that ran it (trustmybot/tmb#411). Which agent serves which role is a setting; which one ran is a fact of the run. `runner` is set when the run opens; on Claude Code it is the Agent call's `subagent_type`. `model` is set when the run opens from the model the host names for it, such as the Agent call's `model`, else at its stop from its transcript: the model with the most output tokens. A model set already is not overwritten. Both NULL where the host gives neither, and on a run from before version 28 |  |
-| `extension_id` | TEXT | nullable | FK → `extensions.id`. The created agent that ran. NULL for a shipped role | trustmybot/tmb#468 |
+| `extension_id` | TEXT | nullable | FK → `extensions.id`. The created agent that ran: the `installed` agent extension whose name is the run's `runner` when it opens. NULL for a shipped role, and on a run from before version 29 |  |
 | `effort` | TEXT | nullable | The effort it was given, when the host says. Claude Code's Agent call does not, so NULL there |  |
 | `started_at` | TEXT | NOT NULL |  |  |
 | `ended_at` | TEXT | nullable |  |  |
@@ -935,14 +936,14 @@ One row per remote repository and list. It is not folded from events: a poll tha
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
 | `remote` | TEXT | NOT NULL | FK → `remotes.id`: the remote repository. PK with `list`. A fork has two remotes, so two sets of rows |
-| `list` | TEXT | NOT NULL | Issues, comments, review comments, pull requests or milestones; or `details`, the batched ask's row, whose `resume` holds the items it missed. A remote whose batched ask never missed one has no such row |
+| `list` | TEXT | NOT NULL | Issues, comments, review comments, pull requests or milestones; or `details`, the batched ask's row, whose `resume` holds the items it missed or has still to ask. A remote whose batched ask never had an item to ask after a fold, nor missed one, has no such row |
 | `tag` | TEXT | nullable | The tag the remote gave last time, sent back to ask "has anything changed?" |
 | `since` | TEXT | nullable | The time the next "what changed?" asks from |
 | `resume` | TEXT | nullable | Where a read that was cut short stopped, as the remote's reader gave it. The next read goes on from there. NULL after a complete read |
 | `synced_at`, `full_pass_at` | TEXT | nullable | When the last poll ended and the last full pass started, so a reader knows how old the copy is |
-| `wait_until` | TEXT | nullable | Set when the remote asks for a wait. No poll runs before it |
+| `wait_until` | TEXT | nullable | Set when the remote asks for a wait. On a list's row, no poll runs before it. On the `details` row, it holds back only the next batched ask: the lists are read as their own rows allow, and the items the ask is for wait in `resume` |
 | `claimed_by`, `claim_until` | TEXT | nullable | The short claim one syncer holds, which runs out by itself |
-| `last_error` | TEXT | nullable | Why the last poll failed, which `tmb doctor` shows. NULL after a good one |
+| `last_error` | TEXT | nullable | Why the last poll failed, which `tmb doctor` shows. NULL after a good one. On the `details` row it also names each item the remote rejected even when asked for alone |
 
 - **Example.** A first read of a large repo is cut short. The row keeps where the read stopped, and the next read goes on from there. It never starts over.
 - **Edge case 1.** Milestones are few and come in no order of change. Every read lists them all, and no tag is kept.
@@ -971,9 +972,10 @@ One row per remote repository and list. It is not folded from events: a poll tha
 - **Example 1.** An issue is closed in the browser. The syncer finds its row by `remote_id` and writes one `updated` event, made by tmb's syncer, whose `actor_remote` names the account that closed it.
 - **Example 2.** Nothing changed since the last poll. The syncer sends back the tag it kept in `sync_state`, the remote answers "not modified", and no event is written.
 - **Example 3.** A comment names its issue or pull request by number, not by id. The syncer finds the parent row by its remote and number.
-- **Example 4.** A list answer leaves out who closed or merged an item, what a pull request closes, and its review decision and checks. Before it folds the lists in, the syncer asks for these in one batched ask, only for the items a list showed as changed: an issue it closes, and a pull request that is new or changed. It asks by the remote's id, at most 100 items an ask, one ask after another, and a poll that changed nothing asks nothing. An ask that fails, or that the remote asks to wait, never holds the fold back: its `sync_state` row keeps the error, the wait and the items it missed, and the next poll asks for them again. Planned (trustmybot/tmb#402): the priority and the links between issues, asked the same way.
+- **Example 4.** A list answer leaves out who closed or merged an item, what a pull request closes, and its review decision and checks. The syncer asks for these in a batched ask, only for the items a list showed as changed, by the remote's id, at most 100 items an ask, one ask after another; a poll that changed nothing asks nothing. An item the record already holds, an issue it closes or a pull request that changed, is asked for before the fold, so the `updated` event that writes a close or a merge names the account. A new pull request is asked for after the fold and its keeping, with the items an earlier ask missed, and its closes, review decision and checks are filled in by one more `updated` event. So a first import folds every list before it asks anything. An ask that fails, or that the remote asks to wait, never holds the fold back: the `details` row of `sync_state` keeps the error, the wait and the items it missed, and the next poll asks for them again. Planned (trustmybot/tmb#402): the priority and the links between issues, asked the same way.
 - **Edge case 1.** An issue is transferred to another repo. Where the remote keeps its id, the row is kept and its `remote` and address updated. Planned (trustmybot/tmb#70): where it does not, the old row is marked gone and the new one links to it as a duplicate.
 - **Edge case 2.** An issue is deleted on the remote. The full pass sets `remote_gone_at`; the row and its history stay.
+- **Edge case 3.** GitHub rejects a batched ask whole, with no nodes in its answer, because of one item in it. The syncer splits the batch in halves and asks each again, one after another, until that item is alone, which costs at most 2·log2(100) asks more. The others are answered; that item, rejected even alone, is not asked again, and the `details` row's `last_error` names it. GitHub also rejects a query whole for a timeout or its size: then no item is ever alone and rejected, the split stops within the same number of asks, and every item not answered is kept as missed for the next poll. A wait the remote asks for during the split ends the asking, and the items not answered are kept as missed.
 
 ### What the record takes from a GitHub issue
 
@@ -1029,6 +1031,8 @@ It covers issues, discussions, and a task's title and spec, with the task's issu
 | `idx_runs_task` | `runs` | `task_id, id` | no |
 | `idx_tasks_session`, `idx_runs_session` | `tasks`, `runs` | `session_id, id` | no |
 | `idx_tasks_doc` | `tasks` | `doc_id, id` | no |
+| `idx_runs_extension` | `runs` | `extension_id, id` | no |
+| `idx_extensions_identity` | `extensions` | `kind`, `name` and `COALESCE(source, '')`, so a NULL source is one value | yes |
 | `idx_check_runs_task` | `check_runs` | `task_id, id` | no |
 | `idx_reviews_feature`, `idx_reviews_task` | `reviews` | the column, then `id` | no |
 | `idx_guard_decisions_session`, `idx_guard_decisions_run` | `guard_decisions` | the column, then `id` | no |

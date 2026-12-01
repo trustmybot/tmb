@@ -24,11 +24,12 @@ import codeGraphKnowledge from "./tmb-code-graph-knowledge.ts";
 import docs from "./tmb-docs.ts";
 import feedback from "./tmb-feedback.ts";
 import onboarding from "./tmb-onboarding.ts";
+import parallelSessions from "./tmb-parallel-sessions.ts";
 import planning from "./tmb-planning.ts";
 import recovery from "./tmb-recovery.ts";
 import truest from "./tmb-truest.ts";
 
-const SKILLS: SkillCases[] = [codeGraphKnowledge, docs, feedback, onboarding, planning, recovery, truest];
+const SKILLS: SkillCases[] = [codeGraphKnowledge, docs, feedback, onboarding, parallelSessions, planning, recovery, truest];
 const FIXTURE = path.join(import.meta.dir, "../agent-run/fixtures/shop");
 const BASE = "main";
 const CHECK = "bun test";

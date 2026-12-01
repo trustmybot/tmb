@@ -229,7 +229,7 @@ flowchart TD
 
 | Rule | Detail |
 |---|---|
-| Who is offered a report | The feedback program is on by default on dev and rc. On stable tmb asks at the first run, and the question is settled only when the person answers (Planned, trustmybot/tmb#462). The setting belongs to the person: it is kept with the machine-wide state of each channel's program. |
+| Who is offered a report | The feedback program is on by default on dev and rc. On stable tmb asks at the first run, and the question is settled only when the person answers. The setting belongs to the person: it is kept with the machine-wide state of each channel's program. |
 | Where a report goes | A public issue on the source repo, from the user's own GitHub account. |
 | What a report follows | The repo's bug form as it stands on the default branch, so the version, the labels and the questions are always current ([contributing](../contributing/README.md#issues)). |
 | What a report never holds | Source code, file contents, prompts, agent messages or environment variables. |

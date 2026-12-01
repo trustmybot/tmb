@@ -137,10 +137,47 @@ export const EDGE_CAUSES = {
 
 /** A declaration pyright gives that is a node of the graph: its file, its name, what it is, and the line of the node. */
 type NodeDeclaration = { file: string; name: string; kind: DeclaredKind; line: number; sameVariable?: boolean };
-/** A tool's answer at one place: none, or the declarations it gives, those that are nodes apart. */
-export type CheckerAnswer = { answered: false; notWritten?: boolean } | { answered: true; nodes: NodeDeclaration[]; outside: number; inRepo: number };
+/**
+ * A tool's answer at one place: none, or the declarations it gives, those that are nodes apart.
+ * `nameMismatch` counts the declarations in the repo that are nodes of another name than the one
+ * called, which are no declaration for that name and so not among `nodes`; `inRepo` counts them too.
+ */
+export type CheckerAnswer = { answered: false; notWritten?: boolean } | { answered: true; nodes: NodeDeclaration[]; nameMismatch: number; outside: number; inRepo: number };
 
 const placeKey = (file: string, pos: number) => `${file}:${pos}`;
+
+type ParsedFile = Exclude<FileAnswer, { error: string }>;
+
+/**
+ * The name of the innermost class around a line of a file, by its `class` statements: each class's
+ * name is declared at its `class` line, inside its own span, the one of largest start that holds it.
+ */
+function classAround(answer: ParsedFile, line: number): string | undefined {
+  const spans = answer.classes.map(([lines]) => {
+    const [start, end] = lines.split("-").map(Number) as [number, number];
+    return { start, end };
+  });
+  let around: { name: string; start: number } | undefined;
+  for (const [name, kind, at] of Object.values(answer.declarations)) {
+    if (kind !== "class" || at >= line) continue;
+    const own = spans.filter((s) => s.start <= at && s.end >= at).reduce<{ start: number; end: number } | undefined>((best, s) => (best === undefined || s.start > best.start ? s : best), undefined);
+    if (own === undefined || own.end < line) continue;
+    if (around === undefined || own.start > around.start) around = { name, start: own.start };
+  }
+  return around?.name;
+}
+
+/**
+ * Whether a node a tool gives is a declaration for a name the call is written by: a node of that
+ * name, or, for a construction, the `__init__` or `__new__` of the innermost class around it when
+ * that class is of that name.
+ */
+function declaresName(answer: ParsedFile, node: NodeDeclaration, names: readonly string[]): boolean {
+  if (names.includes(node.name)) return true;
+  if (!CONSTRUCTORS.has(node.name)) return false;
+  const owner = classAround(answer, node.line);
+  return owner !== undefined && names.includes(owner);
+}
 
 /** The line from 0 and the character, in UTF-16 units, at an offset of a text, with Python's line breaks. */
 function lspPosition(text: string, pos: number): { line: number; character: number } {
@@ -165,30 +202,38 @@ export type Declarations = (root: string, files: ReadonlyMap<string, string>, as
  * every call site Python's parser finds, unless `sites` is false, and each place in `extra`, by
  * `file:pos`. The working tree must be at `sha`: the tool reads the project's config from it. A
  * declaration is in the repo when its file is a file of the commit; it is a node when Python's
- * parser declares a node at that place, of that name.
+ * parser declares a node at that place, of that name. A node is a declaration for the call only when
+ * it declares a name the call is written by (a site's `names`, any of them) or is the `__init__` or
+ * `__new__` of a class of that name; a node of another name is counted apart, as `nameMismatch`. A
+ * place in `extra` is checked so only when it gives `names` or is a call site too; otherwise, as
+ * the ground truth records no name for it, every node the tool gives there counts.
  */
 export async function checkerAnswers(
   repoDir: string,
   sha: string,
   texts: ReadonlyMap<string, string>,
   ref: PythonGroundTruth,
-  extra: readonly { file: string; pos: number }[],
+  extra: readonly { file: string; pos: number; names?: readonly string[] }[],
   { tool = checkerDeclarations, sites = true }: { tool?: Declarations; sites?: boolean } = {},
 ): Promise<Map<string, CheckerAnswer>> {
   const root = path.resolve(repoDir);
   const head = resolveCommit(root, "HEAD");
   if (head !== sha) throw new Error(`the Python ground truth reads the project's config from the working tree, which is at ${head ?? "no commit"}, not ${sha}`);
   const tracked = new Set(listTree(root, sha).map((e) => e.path));
-  const places = new Map<string, { file: string; pos: number }>();
+  const places = new Map<string, { file: string; pos: number; names?: readonly string[] }>();
   // A site is asked about where its name is written. Python's parser places a call inside an
   // f-string by an approximate column before Python 3.12; a site whose name is not written where it
   // is placed is not asked about, and is counted apart.
   for (const [file, answer] of sites ? Object.entries(ref.files) : []) {
     if ("error" in answer) continue;
     const text = texts.get(file);
-    for (const [pos, , , names] of answer.sites) if (text?.startsWith(names[0]!, pos) === true) places.set(placeKey(file, pos), { file, pos });
+    for (const [pos, , , names] of answer.sites) if (text?.startsWith(names[0]!, pos) === true) places.set(placeKey(file, pos), { file, pos, names });
   }
-  for (const e of extra) places.set(placeKey(e.file, e.pos), e);
+  for (const e of extra) {
+    const key = placeKey(e.file, e.pos);
+    const names = e.names ?? places.get(key)?.names;
+    places.set(key, { file: e.file, pos: e.pos, ...(names === undefined ? {} : { names }) });
+  }
   const asked = [...places.values()].filter((p) => texts.has(p.file));
   const found = await tool(
     root,
@@ -219,8 +264,15 @@ export async function checkerAnswers(
       return !rel.startsWith("..") && !path.isAbsolute(rel) && tracked.has(rel.split(path.sep).join("/"));
     };
     const own = decls.filter(isOwn);
-    const nodes = own.map(nodeOf).filter((n): n is NodeDeclaration => n !== null);
-    out.set(placeKey(p.file, p.pos), { answered: true, nodes, outside: decls.length - own.length, inRepo: own.length });
+    const nodes: NodeDeclaration[] = [];
+    let nameMismatch = 0;
+    for (const n of own.map(nodeOf)) {
+      if (n === null) continue;
+      const answer = ref.files[n.file] as ParsedFile;
+      if (p.names === undefined || declaresName(answer, n, p.names)) nodes.push(n);
+      else nameMismatch++;
+    }
+    out.set(placeKey(p.file, p.pos), { answered: true, nodes, nameMismatch, outside: decls.length - own.length, inRepo: own.length });
   });
   return out;
 }
@@ -235,11 +287,18 @@ function causeOf(shape: Shape, nodes: readonly NodeDeclaration[]): string {
 /**
  * The ground truth's edges: every call site in the files `read` that pyright declares as a node of the
  * graph, with each such declaration; and the sites counted, those pyright gives no answer for, those
- * it places only outside the repo, and those it declares in the repo as no node.
+ * it places only outside the repo, and those it declares in the repo as no node. `nameMismatch`
+ * counts apart the sites, none of them an edge, where the only nodes it gives are of another name
+ * than the one called.
  */
-export function groundTruthEdges(ref: PythonGroundTruth, answers: ReadonlyMap<string, CheckerAnswer>, read: ReadonlySet<string>): { calls: GroundTruthCall[]; counts: { sites: number; misplaced: number; noAnswer: number; outside: number; noNode: number } } {
+export function groundTruthEdges(
+  ref: PythonGroundTruth,
+  answers: ReadonlyMap<string, CheckerAnswer>,
+  read: ReadonlySet<string>,
+): { calls: GroundTruthCall[]; counts: { sites: number; misplaced: number; noAnswer: number; outside: number; noNode: number }; nameMismatch: number } {
   const calls: GroundTruthCall[] = [];
   const counts = { sites: 0, misplaced: 0, noAnswer: 0, outside: 0, noNode: 0 };
+  let nameMismatch = 0;
   for (const [file, answer] of Object.entries(ref.files)) {
     if ("error" in answer || !read.has(file)) continue;
     for (const [pos, line, , names, shape] of answer.sites) {
@@ -254,7 +313,8 @@ export function groundTruthEdges(ref: PythonGroundTruth, answers: ReadonlyMap<st
         continue;
       }
       if (a.nodes.length === 0) {
-        if (a.inRepo === 0) counts.outside++;
+        if (a.nameMismatch > 0) nameMismatch++;
+        else if (a.inRepo === 0) counts.outside++;
         else counts.noNode++;
         continue;
       }
@@ -264,7 +324,7 @@ export function groundTruthEdges(ref: PythonGroundTruth, answers: ReadonlyMap<st
       calls.push({ file, line, pos, names, decls, cause: causeOf(shape, a.nodes) });
     }
   }
-  return { calls, counts };
+  return { calls, counts, nameMismatch };
 }
 
 /** One edge of the graph: where it is, and the node it resolves to, by its own name and lines. */
@@ -574,7 +634,7 @@ export async function measurePython(repoDir: string, sha: string, strategy: Stra
         (a !== undefined && !a.answered && a.notWritten === true ? verdicts.notWritten : verdicts.notJudged).push(at);
       } else {
         const said = (a: CheckerAnswer | undefined) =>
-          a?.answered === true ? [...a.nodes.map((n) => `${n.file}:${n.line} ${n.name}`), ...(a.inRepo > a.nodes.length ? ["a declaration in the repo that is no node"] : []), ...(a.outside > 0 ? ["outside the repo"] : [])].join(" | ") : "no answer";
+          a?.answered === true ? [...a.nodes.map((n) => `${n.file}:${n.line} ${n.name}`), ...(a.nameMismatch > 0 ? [`${a.nameMismatch} node${a.nameMismatch === 1 ? "" : "s"} of another name than the one called`] : []), ...(a.inRepo > a.nodes.length + a.nameMismatch ? ["a declaration in the repo that is no node"] : []), ...(a.outside > 0 ? ["outside the repo"] : [])].join(" | ") : "no answer";
         const key = placeKey(edge.file, edge.pos);
         verdicts.wrong.push(`${at} -> ${edge.dst}:${edge.start}-${edge.end} ${edge.dstName}; ${judge}: ${said(judging.get(key))}${strategy === "typeBased" ? `; pyright: ${said(answers.get(key))}` : ""}`);
       }
@@ -600,7 +660,7 @@ export async function measurePython(repoDir: string, sha: string, strategy: Stra
     const detail = [
       `edge precision, by ${judge}: ${edges.length} edges, ${verdicts.right} right, ${verdicts.wrong.length} wrong, ${verdicts.notJudged.length} not judged (${judge} gives no answer)${verdicts.notJudged.length > 0 ? `, such as ${verdicts.notJudged.slice(0, EXAMPLES).join(", ")}` : ""}, ${verdicts.notWritten.length} not judged (${judge}'s answer is ${NOT_WRITTEN})${verdicts.notWritten.length > 0 ? `, such as ${verdicts.notWritten.slice(0, EXAMPLES).join(", ")}` : ""}`,
       ...(strategy === "typeBased" ? [`edge precision, agreed by same variable: ${verdicts.sameVariable.length} of the ${verdicts.right} right, by another binding of the name in the same scope as the one ${judge} names${verdicts.sameVariable.length > 0 ? `, such as ${verdicts.sameVariable.slice(0, EXAMPLES).join(", ")}` : ""}`] : []),
-      `ground truth edges: ${c.sites} calls whose callee is a name, ${groundTruth.calls.length} declared as a node, ${c.misplaced} not where Python's parser places them (not judged), ${c.noAnswer} no answer (not judged), ${c.outside} outside the repo, ${c.noNode} declared in the repo as no node`,
+      `ground truth edges: ${c.sites} calls whose callee is a name, ${groundTruth.calls.length} declared as a node, ${c.misplaced} not where Python's parser places them (not judged), ${c.noAnswer} no answer (not judged), ${c.outside} outside the repo, ${c.noNode} declared in the repo as no node, ${groundTruth.nameMismatch} declared only as a node of another name than the one called`,
       `calls: ${graph.resolved + graph.external + graph.unresolved} with a state, ${graph.resolved} resolved, ${graph.external} external, ${graph.unresolved} unresolved`,
       `files: ${texts.size} Python files read by the page's rules, ${read.size} parsed by the graph, ${errors.length} Python's parser cannot read`,
       ...errors.map((e) => `not read by Python ${ref.version}: ${e}`),

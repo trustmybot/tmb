@@ -71,9 +71,9 @@ function refuseChange(store: Store, actor: Actor, role: string, action: string, 
 export const roleChangeSchema: InputSchema = {
   type: "object",
   properties: {
-    for_role: { type: "string", description: "The role whose actions change, as worker or a role the project created." },
+    for_role: { type: "string", description: "worker or a role the project created." },
     action: { type: "string", description: "The action, as task.drop." },
-    change: { type: "string", enum: ["grant", "revoke"], description: "grant adds the action to the role; revoke takes it away." },
+    change: { type: "string", enum: ["grant", "revoke"], description: "grant or revoke it." },
   },
   required: ["for_role", "action", "change"],
   additionalProperties: false,
@@ -97,13 +97,13 @@ export function roleChange(store: Store, actor: Actor, input: unknown, _context?
 export const roleCreateSchema: InputSchema = {
   type: "object",
   properties: {
-    name: { type: "string", description: "The new role's name, in lowercase letters, digits and -, as designer. It is also its agent's name." },
-    purpose: { type: "string", description: "What the role is for and when to start its agent, in one line." },
-    prompt: { type: "string", description: "The role's prompt: who it is, what it does, its boundaries and how it reports." },
+    name: { type: "string", description: "Lowercase letters, digits and -, as designer; also its agent's name." },
+    purpose: { type: "string", description: "What it is for and when to start it, in one line." },
+    prompt: { type: "string", description: "Who it is, what it does, its boundaries and how it reports." },
     actions: {
       type: "array",
       items: { type: "string" },
-      description: "The actions the role may take beyond reading the record and the code graph, as task.close. Leave it empty for a role that only reads.",
+      description: "Actions beyond reading, as task.close; empty to only read.",
     },
   },
   required: ["name", "purpose", "prompt", "actions"],
@@ -133,7 +133,7 @@ export function roleCreate(store: Store, actor: Actor, input: unknown, _context?
 
 export const roleDeleteSchema: InputSchema = {
   type: "object",
-  properties: { name: { type: "string", description: "The name of a role the project created." } },
+  properties: { name: { type: "string", description: "A role the project created." } },
   required: ["name"],
   additionalProperties: false,
 };

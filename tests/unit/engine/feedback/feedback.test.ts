@@ -7,6 +7,7 @@ import path from "node:path";
 import { runFeedbackCommand } from "../../../../src/cli/commands/feedback.ts";
 import { FEEDBACK_HEADING, firstRunAtInit, firstRunSection } from "../../../../src/engine/feedback/first-run.ts";
 import { feedbackStatus, keepLastError, readFeedbackState } from "../../../../src/engine/feedback/index.ts";
+import { setFeedback } from "../../../../src/engine/feedback/setting.ts";
 import { handleEvent, SKILLS } from "../../../../src/engine/index.ts";
 import { fakeEnv, project, setUpEachTest, STABLE, stateDir } from "./feedback-fixtures.ts";
 
@@ -90,16 +91,54 @@ describe("the first run", () => {
   test("on stable the first session asks, naming the commands for the answer", () => {
     const text = handleEvent({ type: "session-start", projectDir: project, unattended: false, feedback: fakeEnv({ program: STABLE, version: "1.0.0" }) }).context;
     expect(text).toContain("off on the stable channel until the Human joins: it needs their answer.");
-    expect(text).toContain("`tmb feedback on` joins and `tmb feedback off` declines; no answer leaves it off.");
+    expect(text).toContain("`tmb feedback on` joins and `tmb feedback off` declines; no answer leaves it off, and the next session start asks again.");
     expect(text.slice(text.indexOf(FEEDBACK_HEADING))).not.toContain("Ask the Human");
+  });
+
+  // trustmybot/tmb#462: the question is settled only when the person answers.
+  test("on stable a question with no answer is asked again at the next session start", () => {
+    const start = () => handleEvent({ type: "session-start", projectDir: project, unattended: false, feedback: fakeEnv({ program: STABLE, version: "1.0.0" }) }).context;
+    const first = start();
+    expect(first).toContain("it needs their answer.");
+    expect(first).not.toContain("This is the first session");
+    expect(readFeedbackState(stateDir).firstRun).toBeNull();
+    const second = start();
+    expect(second).toContain(FEEDBACK_HEADING);
+    expect(second).toContain("it needs their answer.");
+    expect(readFeedbackState(stateDir).firstRun).toBeNull();
+  });
+
+  for (const answer of ["on", "off"] as const) {
+    test(`on stable, once setFeedback stores ${answer}, the question is not asked again`, () => {
+      const start = () => handleEvent({ type: "session-start", projectDir: project, unattended: false, feedback: fakeEnv({ program: STABLE, version: "1.0.0" }) }).context;
+      expect(start()).toContain(FEEDBACK_HEADING);
+      setFeedback(stateDir, "stable", answer);
+      expect(readFeedbackState(stateDir)).toMatchObject({ setting: answer, firstRun: { how: "question" } });
+      expect(start()).not.toContain(FEEDBACK_HEADING);
+    });
+  }
+
+  test("on dev the notice is marked at once and not shown at the next session start", () => {
+    expect(firstRunSection(fakeEnv())).toContain("tmb's feedback program is on for the dev channel.");
+    expect(readFeedbackState(stateDir).firstRun?.how).toBe("notice");
+    expect(firstRunSection(fakeEnv())).toBe("");
+  });
+
+  test("on rc the notice is marked at once and not shown at the next session start", () => {
+    const rc = fakeEnv({ program: { name: "tmb-rc", channel: "rc" }, version: "1.0.0-rc.1" });
+    expect(firstRunSection(rc)).toContain("tmb's feedback program is on for the rc channel.");
+    expect(readFeedbackState(stateDir).firstRun?.how).toBe("notice");
+    expect(firstRunSection(rc)).toBe("");
   });
 
   test("what the planner does with the first-run section is the feedback skill's", () => {
     const skill = SKILLS.find((one) => one.name === "tmb-feedback")!;
-    expect(skill.description).toContain("at its first session");
+    expect(skill.description).toContain("a question at each session start until they answer");
     expect(skill.description).toContain(FEEDBACK_HEADING.replace(/^## /, ""));
     expect(skill.prompt).toContain("tell the Human once");
-    expect(skill.prompt).toContain("ask once whether to join");
+    expect(skill.prompt).toContain("ask whether to join");
+    expect(skill.prompt).not.toContain("ask once");
+    expect(skill.prompt).toContain("the question at each session start until the Human answers");
   });
 });
 

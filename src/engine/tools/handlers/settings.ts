@@ -92,37 +92,32 @@ export const settingsSetSchema: InputSchema = {
     base_branch: { type: "string", description: "The branch pull requests merge into.", pattern: NOT_BLANK },
     review_mode: {
       type: "string",
-      description: "Only the mode the Human chose when you asked them; never one you picked. agile: one review per feature branch. truest: a review of every task before its push.",
+      description: "Only the Human's choice, never yours. agile: a review per feature branch; truest: per task.",
       enum: AVAILABLE_REVIEW_MODES,
     },
     checks: {
       type: "array",
-      description: "The shell commands that must pass before a task closes, replacing the list; an empty list means none.",
+      description: "Shell commands a task's close must pass; replaces the list.",
       items: { type: "string", pattern: NOT_BLANK },
     },
     shared_folders: {
       type: "array",
-      description:
-        "The folders, as paths inside the repo, that every task worktree links from the main folder instead of installing them: the repo's dependency folders, named from its own toolchain. Replaces the list; an empty list means none.",
+      description: "Dependency folders worktrees link from the main folder; replaces the list.",
       items: { type: "string", pattern: NOT_BLANK },
     },
     graph_resolution: {
       type: "string",
-      description:
-        "How the code graph resolves its edges: type-based, by the language's own compiler or indexer (the default; tmb carries the TypeScript compiler), or name-based, by tmb's own rules. A language with no compiler or indexer is resolved name-based, and the graph's answer says so. In a workspace, the workspace's; a repo's own in repos.",
+      description: "type-based (default): by the language's compiler where it has one; name-based: by tmb's rules.",
       enum: RESOLUTION_STRATEGIES,
     },
     issue_sync: {
       type: "string",
-      description:
-        "How much of the remote's issues is brought into the record: open, the issues open on the remote and their later closes (the default); all, open and closed; or off, nothing from the remote. Only the Human's answer.",
+      description: "Only the Human's answer: which remote issues the record takes: open ones and their closes, all, or off.",
       enum: ISSUE_SYNC_MODES,
     },
     role_models: {
       type: "object",
-      description:
-        "Only the Human's answer: the model and effort each subagent role runs on, by role (worker, reviewer or a role the project created), with the names the host uses. " +
-        "Replaces the stored pairs; a role left out runs on the model and effort its role header names. settings_questions offers the host's choices.",
+      description: "Only the Human's answer: the model and effort per subagent role, replacing the stored ones.",
       additionalProperties: {
         type: "object",
         properties: { model: { type: "string", pattern: NOT_BLANK }, effort: { type: "string", pattern: NOT_BLANK } },
@@ -133,15 +128,12 @@ export const settingsSetSchema: InputSchema = {
     labels: {
       type: "object",
       description:
-        "Only on the Human's word: the project's issue labels, replacing the list. groups maps each group's name to {at_most?: a positive integer, left out for any number; labels: {\"<group>/<value>\": description}}; " +
-        "names are lower case with no spaces, and every label has a description. mapping, optional, maps a label the project already has to a label in the list. Unset, tmb's default list is in force.",
+        "Only on the Human's word: the issue labels, replacing the list. groups: {<group>: {at_most?: a positive integer; labels: {\"<group>/<value>\": description}}}, lower case, no spaces; mapping?: {<existing label>: <label in the list>}.",
       additionalProperties: { type: "object" },
     },
     repos: {
       type: "object",
-      description:
-        "Only in a workspace of several repos: each named repo's policy, replacing that repo's; repos not named keep theirs. " +
-        "base_branch is the branch its pull requests merge into, checks the commands its tasks run before they close, shared_folders the folders its task worktrees link from its main folder, review_mode its own review mode when the Human chose one, graph_resolution how its code graph resolves its links, exempt true for a repo tmb does no work in.",
+      description: "In a workspace: each named repo's settings, replacing its own; others keep theirs. exempt: true for a repo tmb does no work in.",
       additionalProperties: {
         type: "object",
         properties: {
@@ -150,12 +142,10 @@ export const settingsSetSchema: InputSchema = {
           shared_folders: { type: "array", items: { type: "string", pattern: NOT_BLANK } },
           review_mode: {
             type: "string",
-            description:
-              "Only the mode the Human chose for this repo when you asked them; never one you picked. " +
-              `${WORKSPACE_REVIEW_MODE} takes the repo's own mode away, so it follows the workspace's review_mode. Left out, the repo keeps the mode it has.`,
+            description: `Only the Human's choice; ${WORKSPACE_REVIEW_MODE} makes the repo follow the workspace's.`,
             enum: [...AVAILABLE_REVIEW_MODES, WORKSPACE_REVIEW_MODE],
           },
-          graph_resolution: { type: "string", description: "How the repo's code graph resolves its edges; left out, it follows the workspace's graph_resolution.", enum: RESOLUTION_STRATEGIES },
+          graph_resolution: { type: "string", description: "Left out, it follows the workspace's.",enum: RESOLUTION_STRATEGIES },
           exempt: { type: "boolean" },
         },
         required: [],

@@ -12,7 +12,7 @@ export const workflowScanSchema: InputSchema = {
   properties: {
     repo: {
       type: "string",
-      description: "In a workspace of several repos, the repo to scan, by its name in the workspace (settings_get lists them); required there. Omit it in a project of one repo.",
+      description: "The repo to scan by its workspace name (settings_get lists them); needed only in a workspace of several repos.",
       pattern: NOT_BLANK,
     },
   },

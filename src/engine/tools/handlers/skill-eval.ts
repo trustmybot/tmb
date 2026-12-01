@@ -110,8 +110,8 @@ export const skillEvalSchema: InputSchema = {
   type: "object",
   properties: {
     skill_dir: { type: "string", description: "The skill's folder, as a path from the project's root, such as skills/my-skill.", pattern: NOT_BLANK },
-    runs: { type: "integer", description: "How many times each case runs with the skill and without it; the host's default when left out.", minimum: 1, maximum: 100 },
-    model: { type: "string", description: "The model that runs every case, with the skill and without it; the host's default when left out.", pattern: NOT_BLANK },
+    runs: { type: "integer", description: "How many times each case runs each way; the host's default when left out.", minimum: 1, maximum: 100 },
+    model: { type: "string", description: "The model that runs every case; the host's default when left out.", pattern: NOT_BLANK },
   },
   required: ["skill_dir"],
   additionalProperties: false,
