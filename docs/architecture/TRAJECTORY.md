@@ -154,7 +154,7 @@ flowchart LR
 | A repo that takes pull requests from other people's forks | Each is a pull request row whose branch is in another remote, with its author and no task (trustmybot/tmb#405) | |
 | A repo whose issues are kept in another repository | Which repository the issues come from is a setting. The issue names its own repository | Planned (trustmybot/tmb#411) |
 | A repo with several remotes, such as a mirror | One remote is the one issues come from, by the same setting. The others only take pushes | Planned (trustmybot/tmb#411) |
-| A multi-repo workspace | One record. Each repo is mirrored from its own remote. Planned (trustmybot/tmb#466): each row names its repo | |
+| A multi-repo workspace | One record. Each repo is mirrored from its own remote. Each row names its repo | |
 | A remote tmb cannot read: not GitHub, or no sign-in | Works as local. Pushes still go, and `tmb doctor` says the remote is not read | |
 | A second clone of the same repo on one machine | A second project with its own record. A task's worktree is not a clone: it shares its project's record | |
 | The same repo on a second machine | The record is per machine and out of git. Mirrored issues come back with the first full pass. Local issues, tasks and runs stay on the first machine | |
@@ -554,7 +554,7 @@ Table constraint: a `human` actor has no role and no host; an `agent` actor has 
 | `type` | TEXT | nullable | The kind of work, such as bug or feature. Set in the record or mirrored from the remote |  |
 | `labels` | TEXT | NOT NULL | A JSON list of free labels. Default `'[]'`. Set in the record or mirrored from the remote |  |
 | `assignees` | TEXT | NOT NULL | A JSON list of remote accounts. Default `'[]'`. Set in the record or mirrored from the remote |  |
-| `repo_id` | TEXT | nullable | FK → `repos.id`. The repo it belongs to. NULL on an issue from before version 26 |  |
+| `repo_id` | TEXT | nullable | FK → `repos.id`. The repo it belongs to (trustmybot/tmb#466): a mirrored issue names the repo the syncer polls, set once when it first comes in; a local issue made with no repo names the record's only `repos` row when it holds exactly one, else NULL; the first task started on an issue with none gives it the task's repo, by one `updated` event in the task's transaction. An issue that names a repo keeps it. NULL on an issue from before version 26 |  |
 | `remote_url` | TEXT | nullable | Its address on the remote. UNIQUE |  |
 | `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns). All NULL for a local issue |  |
 | `remote_created_at` | TEXT | nullable | When it was opened on the remote, so its age is the remote's, not the time it came in. NULL for a local issue |  |
@@ -1060,7 +1060,7 @@ Planned, with each table above: one index per new foreign key column, in the sam
 - Every task belongs to one issue. A task may also belong to a feature branch, and may name the dropped task it replaces.
 - A discussion belongs to one issue or to one pull request, exactly one (trustmybot/tmb#411).
 - A run links to what it worked on: a task, or a feature branch for a branch review. A review names the commit it judged, the run that wrote it, and its feature branch or its task.
-- A feature branch and a task name the `repos` row of the repo they were cut in. Planned (trustmybot/tmb#466): every record that belongs to a repo names its `repos` row, so an issue, a milestone, a pull request, a task and a document of one repo join on it.
+- A feature branch and a task name the `repos` row of the repo they were cut in. Every record that belongs to a repo names its `repos` row (trustmybot/tmb#466), so an issue, a milestone, a pull request, a task and a document of one repo join on it.
 - Settings are not in the record. The values are in the config file ([`CONFIG.md`](CONFIG.md#project-settings-live-in-a-config-file)), and a `setting_changes` row is only the history of who changed one.
 - A few references are soft: `tasks.branch`, every commit column and every remote account hold a name or a SHA with no declared foreign key.
 

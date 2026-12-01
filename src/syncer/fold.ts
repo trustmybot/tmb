@@ -219,7 +219,7 @@ export class Folder {
       remote_url: issue.url,
       ...openedOnRemote(issue),
       ...remoteColumns(issue),
-    }, {}, this.details.get(issue.remoteId)?.closedBy ?? null);
+    }, { repo_id: this.repo() }, this.details.get(issue.remoteId)?.closedBy ?? null);
   }
 
   private comment(comment: RemoteComment): void {
