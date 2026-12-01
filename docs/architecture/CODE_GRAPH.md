@@ -347,7 +347,13 @@ A concept is a flow or a rule, written by an agent. It is the bridge from a desi
 - **Example 1.** The design says "an order is charged before it is saved". The planner asks for the concept "Checkout" and gets the four functions in that order, without searching.
 - **Example 2.** A worker changes `chargeCard`. The concept shows it is step two of "Checkout", so the reviewer knows which flow to probe.
 - **Area or concept.** An area answers "which part of the project is this code in". A concept answers "which code carries out this flow or rule, and in what order". One concept may cross several areas.
-- **Agents write concepts**, through one tool, with at least one anchor. Every anchor must be in the base branch's graph. Writing a name that exists replaces that concept. Any role may write one. Planned (trustmybot/tmb#471): only the planner writes a concept, and a worker proposes one in its report.
+- **Only the planner writes a concept**, through one tool, with at least one anchor. Every anchor must be in the base branch's graph. Writing a name that exists replaces that concept. Every role can read them.
+  - **Example.** A worker finds that `refundOrder` must run after `cancelShipment`. It says so in its report, and the planner writes the concept.
+- **Planned (trustmybot/tmb#471): a concept may name its design page.** The page is a doc in the repo: its path from the repo's top, with an optional `#heading`, such as `docs/design/checkout.md#order-of-steps`. The heading is matched as GitHub links to a Markdown heading.
+  - **Example.** "Checkout" names `docs/design/checkout.md#order-of-steps`. The planner reads the concept and opens the design it carries out.
+  - **Edge case 1.** The page is renamed or its heading is reworded. The next index of the base branch no longer finds it, so the concept is marked broken for review, as with a lost anchor.
+  - **Edge case 2.** A concept names no page. Nothing is checked for it.
+  - **Not accepted yet:** a design document kept in the record (trustmybot/tmb#302).
 - **Every index of the base branch re-checks them.** A rebuild keeps and re-checks them too ([Substrate](#substrate)).
 - **Anchors are stable keys.** An anchor stores the path and the qualified name, not a row id.
   - **Example.** A file is parsed again. No anchor is orphaned.
@@ -362,7 +368,7 @@ A concept is a flow or a rule, written by an agent. It is the bridge from a desi
 | A rule's guard | The callers of the guarded symbol | A caller reaches `deleteUser` and not `requireAdmin` |
 | An area's dependencies | The edges that cross from one area to another | Code in an area depends on an area the design says it must not |
 | A rename | The symbol's body and its edges, unchanged under a new name | Never: the anchor follows the symbol, and the answer says it was renamed |
-| The design page | The page a concept names (trustmybot/tmb#471) | The page or its section is gone |
+| The design page | The page a concept names, at each index of the base branch (trustmybot/tmb#471) | The page or its heading is gone |
 
 ## Areas
 
