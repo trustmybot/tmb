@@ -53,13 +53,17 @@ export function featureStateAfterPullRequest(current: string, pullRequest: PullR
 }
 
 /**
- * Applies featureStateAfterPullRequest to the feature `featureId` as `actor`, in one update.
- * Returns the state it moved to, or null when it stayed or the record does not hold it. Shared by
- * refreshPullRequestStates and tmb's syncer (trustmybot/tmb#70), so both move a feature alike.
+ * Applies featureStateAfterPullRequest to the feature `featureId` as `actor`, in one update, when
+ * the pull request at `url` is the feature's current one. Returns the state it moved to, or null
+ * when it stayed or the record does not hold it. Shared by refreshPullRequestStates and tmb's
+ * syncer (trustmybot/tmb#70), so both move a feature alike.
  */
-export function settleFeatureByPullRequest(store: Store, actor: Actor, featureId: string, pullRequest: PullRequestEnd): string | null {
+export function settleFeatureByPullRequest(store: Store, actor: Actor, featureId: string, url: string, pullRequest: PullRequestEnd): string | null {
   const feature = store.getFeature(featureId);
   if (feature === null) return null;
+  // A feature reworked after a close opens a new pull request; the old one's end must not move it.
+  // The url is compared as stored, the same way the syncer links a pull request to its feature.
+  if (feature.prUrl !== url) return null;
   const next = featureStateAfterPullRequest(feature.state, pullRequest);
   if (next === null) return null;
   store.updateFeature(actor, feature.id, { state: next });
@@ -84,7 +88,7 @@ export function refreshPullRequestStates(
       if (feature.prUrl === null || !(options.shouldRead?.(feature) ?? true)) continue;
       const state = read(projectDir, feature.prUrl);
       if (state !== "MERGED" && state !== "CLOSED") continue;
-      const next = settleFeatureByPullRequest(store, actor, feature.id, state === "MERGED" ? "merged" : "closed");
+      const next = settleFeatureByPullRequest(store, actor, feature.id, feature.prUrl, state === "MERGED" ? "merged" : "closed");
       if (next === null) continue;
       moved.push(
         next === MERGED

@@ -92,6 +92,30 @@ describe("a pull request's end moves its feature branch", () => {
     });
   });
 
+  test("an older pull request's close moves nothing once the feature has another one, and the current one's merge moves it", () => {
+    withStore((store) => {
+      const current = "https://github.com/trustmybot/tmb/pull/3";
+      const id = featureAt(store, "pr_open");
+      new Folder(store, ".").fold(prIs("open"));
+      // PR #2 closes and feature list moves the feature closed; a rework task reopens it; feature_pr opens PR #3.
+      store.updateFeature(PLANNER, id, { state: "closed" });
+      store.updateFeature(PLANNER, id, { state: "open" });
+      store.updateFeature(PLANNER, id, { state: "pr_open", prUrl: current });
+      const events = store.history(id).length;
+      const oldClosed = prIs("closed");
+      oldClosed.pullRequests[0] = { ...oldClosed.pullRequests[0]!, remoteUpdatedAt: "2099-01-01T00:00:00Z" };
+      new Folder(store, ".").fold(oldClosed);
+      expect(store.mirror.findMirrored("pull_request", "P2")).toMatchObject({ feature_id: id, state: "closed" });
+      expect(store.getFeature(id)).toMatchObject({ state: "pr_open", prUrl: current });
+      expect(store.history(id)).toHaveLength(events);
+      const newMerged = changes();
+      newMerged.pullRequests[0] = { ...newMerged.pullRequests[0]!, remoteId: "P3", url: current, number: 3, state: "merged" };
+      new Folder(store, ".").fold(newMerged);
+      expect(store.getFeature(id)!.state).toBe("merged");
+      expect(store.history(id).at(-1)).toMatchObject({ actor: SYNCER, data: { state: "merged" } });
+    });
+  });
+
   test("a pull request linked to a task is left alone", () => {
     withStore((store) => {
       const issueId = store.createIssue(PLANNER, { title: "truest" });

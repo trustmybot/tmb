@@ -62,12 +62,25 @@ describe("the rule a pull request's end applies to its feature branch", () => {
   test("settling writes one updated event as the actor, and nothing when the feature stays", () => {
     const id = feature("feat/settle", "ready", "https://github.com/o/r/pull/1");
     const before = store.history(id).length;
-    expect(settleFeatureByPullRequest(store, PLANNER, id, "merged")).toBe(MERGED);
+    expect(settleFeatureByPullRequest(store, PLANNER, id, "https://github.com/o/r/pull/1", "merged")).toBe(MERGED);
     expect(store.history(id)).toHaveLength(before + 1);
     expect(store.history(id).at(-1)).toMatchObject({ actor: PLANNER, data: { state: MERGED } });
-    expect(settleFeatureByPullRequest(store, PLANNER, id, "closed")).toBeNull();
+    expect(settleFeatureByPullRequest(store, PLANNER, id, "https://github.com/o/r/pull/1", "closed")).toBeNull();
     expect(store.history(id)).toHaveLength(before + 1);
-    expect(settleFeatureByPullRequest(store, PLANNER, "no-such-feature", "merged")).toBeNull();
+    expect(settleFeatureByPullRequest(store, PLANNER, "no-such-feature", "https://github.com/o/r/pull/1", "merged")).toBeNull();
+  });
+
+  test("only the feature's current pull request moves it: another url, or a feature with no pull request, moves nothing", () => {
+    const id = feature("feat/reworked", "pr_open", "https://github.com/o/r/pull/3");
+    const before = store.history(id).length;
+    expect(settleFeatureByPullRequest(store, PLANNER, id, "https://github.com/o/r/pull/2", "closed")).toBeNull();
+    expect(settleFeatureByPullRequest(store, PLANNER, id, "https://github.com/o/r/pull/2", "merged")).toBeNull();
+    expect(store.getFeature(id)!.state).toBe("pr_open");
+    expect(store.history(id)).toHaveLength(before);
+    expect(settleFeatureByPullRequest(store, PLANNER, id, "https://github.com/o/r/pull/3", "merged")).toBe(MERGED);
+    const none = feature("feat/no-pr", "ready", null);
+    expect(settleFeatureByPullRequest(store, PLANNER, none, "https://github.com/o/r/pull/3", "merged")).toBeNull();
+    expect(store.getFeature(none)!.state).toBe("ready");
   });
 });
 

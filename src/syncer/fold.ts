@@ -257,8 +257,9 @@ export class Folder {
       details?.closedBy ?? null,
     );
     // A merge or a close the syncer learns of moves the feature branch it belongs to, by the rule
-    // `tmb feature list` applies; one already folded is not applied again. A task's is left alone (#458).
+    // `tmb feature list` applies, only while it is the feature's current pull request; one already
+    // folded is not applied again. A task's is left alone (#458).
     const ended = held === null || held.state !== pullRequest.state;
-    if (featureId !== null && ended && pullRequest.state !== "open") settleFeatureByPullRequest(this.store, syncerActor(null), featureId, pullRequest.state);
+    if (featureId !== null && ended && pullRequest.state !== "open") settleFeatureByPullRequest(this.store, syncerActor(null), featureId, pullRequest.url, pullRequest.state);
   }
 }
