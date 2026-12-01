@@ -36,6 +36,7 @@ flowchart TD
 | rc | `tmb-rc` | Release candidates, tagged `vX.Y.Z-rc.N`. |
 | dev | `tmb-dev` | Every merge to the base branch, as one rolling prerelease. |
 | one release | `tmb-<version>` | One rc or stable release. It never updates itself. |
+| no channel | `tmb-local` | A branch built on this machine, never published: no installer makes it. It never updates itself. How to build it is in [Testing a branch on your machine](../contributing/README.md#testing-a-branch-on-your-machine). |
 
 - **Example 1.** `TMB_CHANNEL` picks the channel at install.
 - **Example 2.** `TMB_INSTALL_VERSION` pins one release.

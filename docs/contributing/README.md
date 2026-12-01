@@ -97,8 +97,6 @@ flowchart LR
 
 ## Testing a branch on your machine
 
-Planned (trustmybot/tmb#447).
-
 **A branch is tried in a real session before it is pushed, with a program of its own, `tmb-local`.** `tmb-local` is a program, not a channel: it is built on this machine and never published, so no installer or release makes it ([RELEASE.md](RELEASE.md)).
 
 ```mermaid
@@ -109,8 +107,15 @@ flowchart LR
     S --> O["Another program's init moves the project back"]
 ```
 
+Two commands, run in your checkout of the branch:
+
+| Command | What it does |
+|---|---|
+| `bun run build:local` | Compiles `dist/tmb-local` (`tmb-local.exe` on Windows) for this machine. |
+| `bun run install:local` | Builds it, then copies it to `~/.local/bin`, where the installers put programs. `--bin-dir <folder>` installs it elsewhere. It downloads and publishes nothing. |
+
 - **Example 1.** Its version names the commit: `X.Y.Z-local.<sha>`, with `.dirty` when the tree has uncommitted changes.
 - **Example 2.** `tmb-local init` ties a project to it. Another program's `init` moves the project back, as for any [channel switch](../flows/1_INSTALL.md#switch-channels).
 - **Example 3.** It never updates itself, like a pinned version, and keeps its own state folder beside the other programs ([install](../flows/1_INSTALL.md#install-one-program-three-channels)).
-- **Edge case 1.** There is one `tmb-local` per machine: a new build replaces it. A session that is running keeps the build it started with.
-- **Edge case 2.** Until `tmb-local` is built, a local build is named `tmb` at the package version, so it counts as the stable program and shares its state. Use it only in a throwaway project.
+- **Example 4.** `tmb doctor` names a project tied to it as tied to `tmb-local`, and lists a `tmb-local` on the PATH beside the other programs.
+- **Edge case 1.** There is one `tmb-local` per machine: a new build replaces it. A session that is running keeps the build it started with, since the new file is written beside the old one and renamed over it.

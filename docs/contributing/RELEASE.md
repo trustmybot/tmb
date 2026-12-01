@@ -27,7 +27,8 @@ flowchart TD
 
 - **Example 1.** A pull request is squash-merged into `dev`. The dev channel gets a new build; rc and stable do not change.
 - **Example 2.** A maintainer pushes the tag `v1.2.0-rc.1`. The rc channel gets `1.2.0-rc.1`.
-- **Edge case.** A commit lands on a branch other than `dev`, with no tag. Nothing is published.
+- **Edge case 1.** A commit lands on a branch other than `dev`, with no tag. Nothing is published.
+- **Edge case 2.** `tmb-local`, at `X.Y.Z-local.<sha>`, is a program but not a channel: it is built only on a contributor's machine with `bun run build:local` or `bun run install:local`. No workflow builds or publishes it, and no installer makes it ([Testing a branch on your machine](README.md#testing-a-branch-on-your-machine)).
 
 ## 2. Every push to `dev` makes a dev build
 

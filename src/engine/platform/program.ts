@@ -1,7 +1,8 @@
 // Which tmb program this is. Channels and versions live side by side on one machine under
 // separate names (trustmybot/tmb#89): `tmb` follows stable, `tmb-rc` rc, `tmb-dev` dev, and
-// `tmb-<version>` is one exact version that never updates itself. The name is the installed
-// file's, so the same build installed under two names is two programs.
+// `tmb-<version>` is one exact version that never updates itself. `tmb-local` is a branch built
+// on this machine (trustmybot/tmb#447): a program, not a channel, that never updates itself. The
+// name is the installed file's, so the same build installed under two names is two programs.
 import { homedir } from "node:os";
 import path from "node:path";
 import { version } from "./version.ts";
@@ -16,30 +17,46 @@ export type Program = {
   channel: Channel | null;
 };
 
-/** The channel a version follows: its stamp names it. */
+/** The name of the program built on this machine by `bun run build:local`. */
+export const LOCAL_PROGRAM = "tmb-local";
+
+/** Whether a version is a local build's: `X.Y.Z-local.<sha>`, with `.dirty` for uncommitted changes. */
+export function isLocalVersion(version: string): boolean {
+  return /-local\./.test(version);
+}
+
+/**
+ * The channel a version follows: its stamp names it. A local build is no release, so it is never
+ * stable; it is unreleased work like a dev build, and what falls back to a version's channel, such
+ * as the feedback default, treats it as dev.
+ */
 export function channelOf(version: string): Channel {
-  if (/-dev\./.test(version)) return "dev";
+  if (/-dev\./.test(version) || isLocalVersion(version)) return "dev";
   if (/-rc\./.test(version)) return "rc";
   return "stable";
 }
 
 const PINNED_NAME = /^tmb-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)$/;
 
-/** The name a program is installed under: tmb for stable, tmb-rc, tmb-dev, or tmb-<version> when pinned. */
-export function programName(channel: Channel, pinnedVersion?: string): string {
+/** The name a program is installed under: tmb for stable, tmb-rc, tmb-dev, tmb-local for a local build, or tmb-<version> when pinned. */
+export function programName(channel: Channel | "local", pinnedVersion?: string): string {
+  if (channel === "local") return LOCAL_PROGRAM;
   if (pinnedVersion !== undefined) return `tmb-${pinnedVersion}`;
   return channel === "stable" ? "tmb" : `tmb-${channel}`;
 }
 
 /**
  * The program an installed file is, from its name. `tmb-rc` and `tmb-dev` follow the channel
- * they name and `tmb-<version>` none. Plain `tmb`, and a name tmb does not know, follow the
+ * they name and `tmb-<version>` none. A file named tmb-local, or a local build's version under
+ * any name, is tmb-local, which follows none. Plain `tmb`, and a name tmb does not know, follow the
  * channel their version names: a stable build for `tmb` as installed, and the channel a build
  * installed as `tmb` before the names were split was on.
  */
 export function programOf(file: string | null, version: string): Program {
+  if (isLocalVersion(version)) return { name: LOCAL_PROGRAM, channel: null };
   if (file === null) return { name: "tmb", channel: channelOf(version) };
   const name = path.basename(file).replace(/\.exe$/i, "");
+  if (name === LOCAL_PROGRAM) return { name, channel: null };
   if (name === "tmb-rc") return { name, channel: "rc" };
   if (name === "tmb-dev") return { name, channel: "dev" };
   if (PINNED_NAME.test(name)) return { name, channel: null };
@@ -85,6 +102,7 @@ const INSTALLER_BASE = "https://github.com/trustmybot/tmb-releases/releases/down
  */
 export function upgradeAdvice(program: Program, version: string, platform: string = process.platform): string {
   if (program.channel !== null) return `update this program with \`${program.name} update\``;
+  if (program.name === LOCAL_PROGRAM || isLocalVersion(version)) return `build and install a newer ${LOCAL_PROGRAM} with \`bun run install:local\` in a tmb checkout`;
   const channel = channelOf(version);
   const installer =
     platform === "win32"
@@ -95,7 +113,8 @@ export function upgradeAdvice(program: Program, version: string, platform: strin
 
 /** How a program describes itself: its name, version and what it follows. */
 export function describeProgram(program: Program, version: string): string {
-  return `${program.name} ${version}, ${program.channel === null ? "pinned: it never updates itself" : `on the ${program.channel} channel`}`;
+  if (program.channel !== null) return `${program.name} ${version}, on the ${program.channel} channel`;
+  return `${program.name} ${version}, ${program.name === LOCAL_PROGRAM ? "built on this machine: it never updates itself" : "pinned: it never updates itself"}`;
 }
 
 /**
