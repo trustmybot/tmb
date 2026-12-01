@@ -147,7 +147,7 @@ flowchart LR
 | The project is | What the record does | |
 |---|---|---|
 | A repo with no remote | Everything is local. The backup push is recorded as not run | |
-| A repo with the user's own remote, worked on alone | Mirrors the remote's issues, comments, milestones and pull requests. Planned (trustmybot/tmb#411): comments on pull requests | |
+| A repo with the user's own remote, worked on alone | Mirrors the remote's issues, comments, milestones and pull requests. A discussion can be on a pull request in the record (trustmybot/tmb#411). Planned (trustmybot/tmb#70): mirroring the comments on pull requests from the remote | |
 | A repo shared with teammates | The same, and each mirrored row names the account that wrote it. Work assigned to someone else is left alone | Planned (trustmybot/tmb#411) |
 | A fork | Two remotes. Issues come from the upstream, the branch is pushed to the fork, and the pull request names both. Which remote is the upstream is a setting | Planned (trustmybot/tmb#411) |
 | A repo that takes pull requests from other people's forks | Each is a pull request row whose branch is in another remote, with its author and no task | Planned (trustmybot/tmb#405) |
@@ -425,7 +425,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 27` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 28` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. Planned (trustmybot/tmb#440): a generator with a freshness test that fails when it drifts.
 
@@ -463,7 +463,7 @@ A solid line is built and a dashed line is Planned. Every foreign key refuses th
 ```mermaid
 erDiagram
     issues ||--o{ tasks : "has"
-    issues ||--o{ discussions : "has"
+    issues |o--o{ discussions : "has"
     features |o--o{ tasks : "folds in"
     tasks |o--o{ tasks : "replaces"
     tasks |o--o{ runs : "worked by"
@@ -490,7 +490,7 @@ erDiagram
     extensions |o..o{ runs : "ran"
     issues ||--o{ issue_links : "from"
     issues ||--o{ issue_links : "to"
-    pull_requests |o..o{ discussions : "has"
+    pull_requests |o--o{ discussions : "has"
     features |o--o{ pull_requests : "carried by"
     tasks |o--o{ pull_requests : "carried by"
     sessions |o--o{ sessions : "started"
@@ -650,8 +650,8 @@ Planned (trustmybot/tmb#468). **One row per thing a project adds to its team: a 
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|
 | `id` | TEXT | PK |  |  |
-| `issue_id` | TEXT | NOT NULL | FK → `issues.id` | Becomes nullable: exactly one of `issue_id` and `pull_request_id` is set (trustmybot/tmb#411) |
-| `pull_request_id` | TEXT | nullable | FK → `pull_requests.id` | trustmybot/tmb#411 |
+| `issue_id` | TEXT | nullable | FK → `issues.id`. The issue it is on. CHECK: exactly one of `issue_id` and `pull_request_id` is set, and the engine refuses neither or both. Every row from before version 28 names its issue |  |
+| `pull_request_id` | TEXT | nullable | FK → `pull_requests.id`. The pull request it is on, in place of an issue (trustmybot/tmb#411). NULL on every row from before version 28 |  |
 | `kind` | TEXT | NOT NULL | `note`, `decision`, or `comment` for one mirrored from the remote. Only the syncer writes a comment |  |
 | `body` | TEXT | NOT NULL | CHECK `length(trim(body)) > 0`. A note and a decision never change; a comment's body follows the remote's |  |
 | `remote_author` | TEXT | nullable | The remote account that wrote a comment |  |
@@ -666,7 +666,7 @@ Planned (trustmybot/tmb#468). **One row per thing a project adds to its team: a 
 
 #### `pull_requests`
 
-One row per pull request, made when tmb opens the pull request, linked to the feature branch or task it opened it for, or made by the syncer for one tmb did not open (trustmybot/tmb#405). A feature branch or task keeps no address of its own: its pull request is the newest row linked to it. The syncer finds tmb's row by `url`, which is unique, and fills in its remote columns; it never makes a second row for it. An upgrade to version 21 made a row, or linked the syncer's, for each address a feature or task kept in its former `pr_url` column. Record kind `pull_request`. Planned (trustmybot/tmb#70): `closes`, `review_decision` and `checks` are filled. Planned (trustmybot/tmb#411): its comments.
+One row per pull request, made when tmb opens the pull request, linked to the feature branch or task it opened it for, or made by the syncer for one tmb did not open (trustmybot/tmb#405). A feature branch or task keeps no address of its own: its pull request is the newest row linked to it. The syncer finds tmb's row by `url`, which is unique, and fills in its remote columns; it never makes a second row for it. An upgrade to version 21 made a row, or linked the syncer's, for each address a feature or task kept in its former `pr_url` column. Record kind `pull_request`. Its discussion is the `discussions` rows that name it, oldest first, which search finds with no issue (trustmybot/tmb#411). Planned (trustmybot/tmb#70): `closes`, `review_decision` and `checks` are filled, and the comments on it are mirrored from the remote.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -765,7 +765,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `resumed_from` | TEXT | nullable | FK → `runs.id`, checked when its transaction ends. The latest earlier run of its role on its task, or feature branch, when that one stopped. NULL on a run from before version 25 |  |
 | `role` | TEXT | NOT NULL | `planner`, `worker` or `reviewer`, checked by the engine |  |
 | `host` | TEXT | nullable | The host that ran the agent, the event's host when the run opens. It can differ from the host of the session that started it. NULL on a run from before version 25 |  |
-| `model`, `runner` | TEXT | nullable | The model that ran, and the name of the configured agent that ran it. Which agent serves which role is a setting; which one ran is a fact of the run | trustmybot/tmb#411 |
+| `model`, `runner` | TEXT | nullable | The model that ran, and the name of the configured agent that ran it (trustmybot/tmb#411). Which agent serves which role is a setting; which one ran is a fact of the run. `runner` is set when the run opens; on Claude Code it is the Agent call's `subagent_type`. `model` is set when the run opens from the model the host names for it, such as the Agent call's `model`, else at its stop from its transcript: the model with the most output tokens. A model set already is not overwritten. Both NULL where the host gives neither, and on a run from before version 28 |  |
 | `extension_id` | TEXT | nullable | FK → `extensions.id`. The created agent that ran. NULL for a shipped role | trustmybot/tmb#468 |
 | `effort` | TEXT | nullable | The effort it was given, when the host says. Claude Code's Agent call does not, so NULL there |  |
 | `started_at` | TEXT | NOT NULL |  |  |
@@ -1008,7 +1008,7 @@ One FTS5 virtual table.
 |---|---|---|---|
 | `search` | `title`, `body` | `record_kind`, `record_id`, `issue_id` | `porter unicode61 remove_diacritics 2` |
 
-It covers issues, discussions, and a task's title and spec, with the task's issue in `issue_id`; the upgrade to version 24 indexed every task it found. A doc's title is its `title` and its purpose and body its `body`, with `issue_id` NULL (trustmybot/tmb#302). A mirrored comment is searched like any discussion. There are no embedding tables: search is ranked word search plus the code graph.
+It covers issues, discussions, and a task's title and spec, with the task's issue in `issue_id`; the upgrade to version 24 indexed every task it found. A doc's title is its `title` and its purpose and body its `body`, with `issue_id` NULL (trustmybot/tmb#302). A discussion on a pull request has `issue_id` NULL, and its hit names its pull request (trustmybot/tmb#411). A mirrored comment is searched like any discussion. There are no embedding tables: search is ranked word search plus the code graph.
 
 ### Indexes
 

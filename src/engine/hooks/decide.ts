@@ -8,7 +8,7 @@
 import { adoptWorktree, featureNameInPrompt, reviewTaskIdInPrompt, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { hostRole } from "../workspace/index.ts";
-import { FINISHED, STOPPED, startTaskRun } from "../team/index.ts";
+import { FINISHED, type RunStart, STOPPED, startTaskRun } from "../team/index.ts";
 import { type Actor, MAIN_AGENT, OPEN, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource } from "../record/index.ts";
 
 export { MAIN_AGENT, UNNAMED_AGENT };
@@ -43,6 +43,10 @@ export type TmbEvent = {
   tools?: Record<string, ToolUse>;
   /** For an agent starting: the effort its host runs it at, when the host says. */
   effort?: string;
+  /** For an agent starting: the model its host runs it on, when the host says (trustmybot/tmb#411). */
+  model?: string;
+  /** For an agent starting: the name of the configured agent the host starts, when it names one (trustmybot/tmb#411). */
+  runner?: string;
   /** For an agent whose start failed: the host's words for why. */
   error?: string;
   /**
@@ -93,6 +97,28 @@ function recordedEvent(event: TmbEvent): string {
   return JSON.stringify({ type: event.type, role: event.role, task: event.task, action: event.action });
 }
 
+/**
+ * The model a stop's transcript shows did most of its run's work: the one with the most output
+ * tokens, the first by name on a tie. Null when the stop's cost is not from its transcript, or holds no model (trustmybot/tmb#411).
+ */
+function transcriptModel(event: TmbEvent): string | null {
+  if (!event.cost || event.usageSource !== "transcript") return null;
+  let main: ModelUsage | null = null;
+  for (const usage of event.cost) {
+    if (main === null || usage.outputTokens > main.outputTokens || (usage.outputTokens === main.outputTokens && usage.model < main.model)) main = usage;
+  }
+  return main?.model ?? null;
+}
+
+/** What the host said of an agent it starts, for the run the start opens. */
+function runStart(event: TmbEvent): RunStart {
+  return {
+    ...(event.effort === undefined ? {} : { effort: event.effort }),
+    ...(event.model === undefined ? {} : { model: event.model }),
+    ...(event.runner === undefined ? {} : { runner: event.runner }),
+  };
+}
+
 const WORKER: Role = "worker";
 const REVIEWER: Role = "reviewer";
 
@@ -140,7 +166,7 @@ class EventRules {
     if (!task) return deny(`No task ${taskId} is in the record.`);
     if (task.state !== "open") return deny(`Task ${taskId} is ${task.state}.`);
     if (!worktreeReady(task)) return deny(`Task ${taskId}'s worktree ${task.worktree ?? "(none)"} is missing.`);
-    const runId = startTaskRun(this.store, this.actor, taskId, WORKER, this.event.effort);
+    const runId = startTaskRun(this.store, this.actor, taskId, WORKER, runStart(this.event));
     this.run = runId;
     return { decision: "allow", reason: `worker run ${runId} started on open task ${taskId}` };
   }
@@ -178,7 +204,7 @@ class EventRules {
    */
   private reviewerStart(): Decision {
     const target = this.reviewTarget();
-    const runId = this.store.appendRun(this.actor, { role: REVIEWER, ...target, ...(this.event.effort === undefined ? {} : { effort: this.event.effort }) });
+    const runId = this.store.appendRun(this.actor, { role: REVIEWER, ...target, ...runStart(this.event) });
     this.run = runId;
     const names = target.featureId !== undefined ? ` on feature branch ${target.featureId}` : target.taskId !== undefined ? ` on task ${target.taskId}` : "";
     return { decision: "allow", reason: `reviewer run ${runId} started${names}` };
@@ -224,7 +250,8 @@ class EventRules {
       }
     }
     const outcome = this.outcomeOf(run);
-    this.store.endRun(this.actor, run.id, { outcome, cost: event.cost ?? null, usage: this.stopUsage() });
+    // A model the start did not name comes from the stop's transcript; one already set stays (trustmybot/tmb#411).
+    this.store.endRun(this.actor, run.id, { outcome, cost: event.cost ?? null, usage: this.stopUsage(), model: transcriptModel(event) });
     this.run = run.id;
     return { decision: "allow", reason: `${role} run ${run.id} ended, ${outcome}` };
   }
@@ -256,7 +283,7 @@ class EventRules {
       return { decision: "allow", reason: `${none}, and ${role} runs ${ids} each ended with their task without a cost, so the stop's cost was written to none of them` };
     }
     const run = candidates[0]!;
-    this.store.setRunCost(this.actor, run.id, event.cost, this.stopUsage());
+    this.store.setRunCost(this.actor, run.id, event.cost, this.stopUsage(), transcriptModel(event));
     this.run = run.id;
     return { decision: "allow", reason: `${role} run ${run.id} had ended with its task, so the stop's cost was written to it` };
   }

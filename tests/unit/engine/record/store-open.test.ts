@@ -26,9 +26,9 @@ function open(): Store {
 describe("openStore", () => {
   test("creates a database at the current schema version with WAL and foreign keys", () => {
     open();
-    expect(SCHEMA_VERSION).toBe(27);
+    expect(SCHEMA_VERSION).toBe(28);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 27 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 28 });
       expect(db.query("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
     });
     const s = store!;

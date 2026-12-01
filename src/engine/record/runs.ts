@@ -35,10 +35,15 @@ export type Run = {
   usageSource: UsageSource | null;
   toolCalls: number | null;
   tools: Record<string, ToolUse> | null;
+  /** The model it ran on: the one its host named at its start, else the one its transcript shows did most of its work; null when the host gave neither (trustmybot/tmb#411). */
+  model: string | null;
+  /** The name of the configured agent that ran it, as its host named it at its start; null when the host gave none (trustmybot/tmb#411). */
+  runner: string | null;
   createdBy: Actor;
 };
 /** A run's end. A stop cause goes only with the stopped outcome; usage comes from the stop that carried it. */
-export type RunEnd = { endedAt?: string; outcome?: string | null; cost?: ModelUsage[] | null; stopCause?: StopCause; stopDetail?: string; usage?: RunUsage };
+/** A run's end; its `model` is written only when the run has none yet (trustmybot/tmb#411). */
+export type RunEnd = { endedAt?: string; outcome?: string | null; cost?: ModelUsage[] | null; stopCause?: StopCause; stopDetail?: string; usage?: RunUsage; model?: string | null };
 export type CheckRun = {
   id: string;
   taskId: string;
@@ -82,6 +87,10 @@ export type NewRun = {
   effort?: string | null;
   /** The run it resumes; when not given, the latest earlier run of its role on its task, or feature branch, if that one stopped. */
   resumedFrom?: string | null;
+  /** The model its host runs it on, when the host names it at the start (trustmybot/tmb#411). */
+  model?: string | null;
+  /** The name of the configured agent its host starts for it (trustmybot/tmb#411). */
+  runner?: string | null;
 };
 export type NewCheckRun = {
   id?: string;
@@ -110,6 +119,8 @@ type RunRow = {
   usage_source: UsageSource | null;
   tool_calls: number | null;
   tools: string | null;
+  model: string | null;
+  runner: string | null;
   created_by: string;
 };
 type CheckRunRow = {
@@ -141,6 +152,8 @@ function toRun(row: RunRow): Run {
     usageSource: row.usage_source,
     toolCalls: row.tool_calls,
     tools: row.tools === null ? null : (JSON.parse(row.tools) as Record<string, ToolUse>),
+    model: row.model,
+    runner: row.runner,
     createdBy: actorOf(row.created_by),
   };
 }
@@ -152,6 +165,12 @@ function usageData(usage: RunUsage): Record<string, unknown> {
     ...(usage.toolCalls === undefined || usage.toolCalls === null ? {} : { tool_calls: usage.toolCalls }),
     ...(usage.tools === undefined || usage.tools === null ? {} : { tools: usage.tools }),
   };
+}
+
+/** Refuses a run's model or runner that is given and not a non-blank text (trustmybot/tmb#411). */
+function assertName(what: "model" | "runner", value: unknown): void {
+  if (value === undefined || value === null) return;
+  if (typeof value !== "string" || value.trim() === "") throw new ValueError(`a run's ${what} must be a non-blank text or null, got ${JSON.stringify(value)}`);
 }
 
 function toCheckRun(row: CheckRunRow): CheckRun {
@@ -172,15 +191,20 @@ export class RunRepository {
 
   /**
    * Opens a run; it names the session its starter acted in, when there is one (trustmybot/tmb#63), the
-   * tmb that serves it (trustmybot/tmb#406), its host and effort, and the stopped run it resumes (trustmybot/tmb#256).
+   * tmb that serves it (trustmybot/tmb#406), its host and effort, the stopped run it resumes (trustmybot/tmb#256),
+   * and the configured agent and model its host named (trustmybot/tmb#411).
    */
   appendRun(actor: Actor, run: NewRun): string {
+    assertName("model", run.model);
+    assertName("runner", run.runner);
     const session = sessionOfActor(actor);
     const host = run.host ?? (actor.kind === "agent" ? actor.host : null);
     const resumedFrom = run.resumedFrom === undefined ? this.stoppedRunBefore(run.role, run.taskId ?? null, run.featureId ?? null) : run.resumedFrom;
     return this.log.create(actor, "run", {
       ...(host === null ? {} : { host }),
       ...(run.effort === undefined || run.effort === null ? {} : { effort: run.effort }),
+      ...(run.model === undefined || run.model === null ? {} : { model: run.model }),
+      ...(run.runner === undefined || run.runner === null ? {} : { runner: run.runner }),
       ...(resumedFrom === null ? {} : { resumed_from: resumedFrom }),
       ...(session === null ? {} : { session_id: session }),
       task_id: run.taskId ?? null,
@@ -210,8 +234,12 @@ export class RunRepository {
     return latest !== null && latest.ended_at !== null && latest.outcome === STOPPED_OUTCOME ? latest.id : null;
   }
 
-  /** Ends a run. A stop cause on any outcome but stopped is refused: a finished run did not stop (trustmybot/tmb#256). */
+  /**
+   * Ends a run. A stop cause on any outcome but stopped is refused: a finished run did not stop
+   * (trustmybot/tmb#256). A model is written only onto a run that has none (trustmybot/tmb#411).
+   */
   endRun(actor: Actor, id: string, end: RunEnd = {}): void {
+    assertName("model", end.model);
     const outcome = end.outcome ?? null;
     if (end.stopCause !== undefined && outcome !== STOPPED_OUTCOME) {
       throw new ValueError(`a run's stop cause goes only with the ${STOPPED_OUTCOME} outcome; run ${id} ends ${outcome === null ? "with no outcome" : outcome}, so it takes no stop cause ${JSON.stringify(end.stopCause)}`);
@@ -223,7 +251,15 @@ export class RunRepository {
       ...(end.stopCause === undefined ? {} : { stop_cause: end.stopCause }),
       ...(end.stopDetail === undefined || end.stopCause === undefined ? {} : { stop_detail: end.stopDetail }),
       ...(end.usage === undefined ? {} : usageData(end.usage)),
+      ...this.modelData(id, end.model),
     });
+  }
+
+  /** The event data that sets a run's model: none when no model is given or the run has one already. */
+  private modelData(id: string, model: string | null | undefined): { model?: string } {
+    if (model === undefined || model === null) return {};
+    const row = this.log.db.query("SELECT model FROM runs WHERE id = ?").get(id) as { model: string | null } | null;
+    return row === null || row.model !== null ? {} : { model };
   }
 
   /** Links a branch review's run to the feature branch it reviewed. */
@@ -274,9 +310,13 @@ export class RunRepository {
     return row ? toRun(row) : null;
   }
 
-  /** Writes a cost onto a run, ended or not, with the usage its stop carried; its end and outcome stay as they are (trustmybot/tmb#133). */
-  setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage): void {
-    this.log.update(actor, "run", id, { cost, ...(usage === undefined ? {} : usageData(usage)) });
+  /**
+   * Writes a cost onto a run, ended or not, with the usage its stop carried; its end and outcome stay
+   * as they are (trustmybot/tmb#133). A model is written only onto a run that has none (trustmybot/tmb#411).
+   */
+  setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null): void {
+    assertName("model", model);
+    this.log.update(actor, "run", id, { cost, ...(usage === undefined ? {} : usageData(usage)), ...this.modelData(id, model) });
   }
 
   /** Runs of any role that have a start and no end, oldest first: what is stuck, or still running. */

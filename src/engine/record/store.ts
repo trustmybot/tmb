@@ -185,6 +185,7 @@ export class Store {
   publishIssue(actor: Actor, id: string, published: PublishedIssue): void { this.mirror.publishIssue(actor, id, published); }
   appendDiscussion(actor: Actor, discussion: NewDiscussion): string { return this.issues.appendDiscussion(actor, discussion); }
   listDiscussions(issueId: string): Discussion[] { return this.issues.listDiscussions(issueId); }
+  listPullRequestDiscussions(pullRequestId: string): Discussion[] { return this.issues.listPullRequestDiscussions(pullRequestId); }
   newestDecision(issueId: string): Discussion | null { return this.issues.newestDecision(issueId); }
   search(query: string, limit?: number): SearchHit[] { return this.issues.search(query, limit); }
 
@@ -231,7 +232,7 @@ export class Store {
   runsEndedSince(role: Role, since: string): Run[] { return this.runs.runsEndedSince(role, since); }
   unendedRuns(): Run[] { return this.runs.unendedRuns(); }
   latestHostRun(role: Role, host: string, taskId?: string): Run | null { return this.runs.latestHostRun(role, host, taskId); }
-  setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage): void { this.runs.setRunCost(actor, id, cost, usage); }
+  setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null): void { this.runs.setRunCost(actor, id, cost, usage, model); }
   pageRuns(filter: RunFilter): RunPage { return this.runs.pageRuns(filter); }
   listTaskRuns(taskId: string): Run[] { return this.runs.listTaskRuns(taskId); }
   runCostCounts(): { ended: number; withoutCost: number } { return this.runs.runCostCounts(); }

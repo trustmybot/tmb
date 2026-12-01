@@ -9,6 +9,7 @@
 // reads its text back through a join.
 import type { Actor } from "./actor.ts";
 import type { EventLog } from "./event-log.ts";
+import { assertDiscussionParent } from "./issues.ts";
 import { tableOf } from "./projections.ts";
 import { PROJECT_FOLDER_PATH, repoIdOfPath } from "./repos.ts";
 import { ValueError } from "./values.ts";
@@ -157,8 +158,12 @@ export class MirrorRepository {
       .all(remote) as { id: string; remoteId: string; url: string | null; state: string }[];
   }
 
-  /** Creates a mirrored row; its `remote`, as text, names the `remotes` row found or made for it. */
+  /**
+   * Creates a mirrored row; its `remote`, as text, names the `remotes` row found or made for it. A
+   * comment is on an issue or on a pull request, exactly one of the two (trustmybot/tmb#411).
+   */
   createMirrored(actor: Actor, kind: MirrorKind, data: Record<string, unknown>): string {
+    if (kind === "discussion") assertDiscussionParent(this.log, data);
     return this.log.transaction(() => this.log.create(actor, kind, this.withRemoteId(actor, data)));
   }
 

@@ -101,7 +101,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   },
   discussion: {
     table: "discussions",
-    columns: ["issue_id", "kind", "body", "remote_author", "remote_created_at", "updated_at", ...REMOTE_COLUMNS],
+    // It belongs to an issue or, in its place, to a pull request (trustmybot/tmb#411).
+    columns: ["issue_id", "pull_request_id", "kind", "body", "remote_author", "remote_created_at", "updated_at", ...REMOTE_COLUMNS],
     // Only a comment mirrored from the remote changes; the store refuses it for a note or a decision.
     updatable: ["body", "updated_at", "remote_created_at", ...REMOTE_COLUMNS],
     hasUpdatedAt: false,
@@ -122,9 +123,11 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   },
   run: {
     table: "runs",
-    columns: ["task_id", "role", "started_at", "ended_at", "outcome", "cost", "feature_id", "session_id", "tmb_version", "resumed_from", "host", "effort"],
-    // A stop's cause and its usage are set when the run ends, or when a late stop brings its usage (trustmybot/tmb#256).
-    updatable: ["ended_at", "outcome", "cost", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools"],
+    // The configured agent that ran it, and its model when the host names it at the start (trustmybot/tmb#411).
+    columns: ["task_id", "role", "started_at", "ended_at", "outcome", "cost", "feature_id", "session_id", "tmb_version", "resumed_from", "host", "effort", "model", "runner"],
+    // A stop's cause and its usage are set when the run ends, or when a late stop brings its usage (trustmybot/tmb#256);
+    // a model the start did not name is read from the stop's transcript (trustmybot/tmb#411).
+    updatable: ["ended_at", "outcome", "cost", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools", "model"],
     hasUpdatedAt: false,
     searchable: false,
     lists: { role: ROLES, stop_cause: STOP_CAUSES, usage_source: USAGE_SOURCES },
@@ -341,8 +344,9 @@ function syncSearch(db: Database, event: StoredEvent): void {
     }
     return;
   }
+  // A pull request's discussion names no issue (trustmybot/tmb#411).
   const discussion = db.query("SELECT issue_id, body FROM discussions WHERE id = ?").get(event.recordId) as {
-    issue_id: string;
+    issue_id: string | null;
     body: string;
   };
   if (event.type === "updated") {

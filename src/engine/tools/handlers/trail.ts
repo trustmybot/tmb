@@ -52,6 +52,10 @@ export type RunView = {
   usageSource: Run["usageSource"];
   toolCalls: number | null;
   tools: Run["tools"];
+  /** The model it ran on, from its start or its transcript; null when the host gave neither (trustmybot/tmb#411). */
+  model: string | null;
+  /** The configured agent that ran it, as its host named it; null when the host named none (trustmybot/tmb#411). */
+  runner: string | null;
 };
 
 export type RunList = { runs: RunView[]; total: number; more?: string; nextOffset?: number };
@@ -75,6 +79,8 @@ function runView(run: Run): RunView {
     usageSource: run.usageSource,
     toolCalls: run.toolCalls,
     tools: run.tools,
+    model: run.model,
+    runner: run.runner,
   };
 }
 

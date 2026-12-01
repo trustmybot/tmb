@@ -2,7 +2,7 @@
 import { decide, handleEvent, MAIN_AGENT, type ModelUsage, projectRootOf, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import type { HookRun } from "../host-adapter.ts";
 import { isObject, type JsonObject } from "../common/index.ts";
-import { DEFAULT_SUBAGENT, HOST_ID, SESSION_TEXT_BUDGET } from "./host.ts";
+import { DEFAULT_SUBAGENT, HOST_ID, MODELS, SESSION_TEXT_BUDGET } from "./host.ts";
 import { START_ON_ANOTHER_MODEL } from "./models.ts";
 import { type ToolCounts, toolsOfTranscriptFile } from "./usage.ts";
 import { type HookName, type SettingsFile, TASK_NAMING_TOOLS } from "./settings.ts";
@@ -115,12 +115,23 @@ export class HookTranslator {
     if (!tool) return "";
     const toolInput = isObject(input.tool_input) ? input.tool_input : {};
     const role = tool.roleField === undefined ? roleOf(input) : (stringField(toolInput, tool.roleField) ?? DEFAULT_SUBAGENT);
-    const event = eventOf(input, tool.type, stringField(toolInput, tool.actionField) ?? "", role);
+    const event = { ...eventOf(input, tool.type, stringField(toolInput, tool.actionField) ?? "", role), ...this.startFacts(tool.roleField, role, toolInput) };
     const answer = decide(event);
     if (answer.decision === "allow") return "";
     return JSON.stringify({
       hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: answer.reason },
     });
+  }
+
+  /**
+   * What a subagent start's call says of its run (trustmybot/tmb#411): the configured agent it starts,
+   * its subagent_type or Claude Code's default one, and the model the call names for this start alone.
+   * A model the call does not name is read from the subagent's transcript at its stop.
+   */
+  private startFacts(roleField: string | undefined, role: string, toolInput: JsonObject): { runner?: string; model?: string } {
+    if (roleField === undefined) return {};
+    const model = stringField(toolInput, MODELS.startModel);
+    return { runner: role, ...(model === undefined ? {} : { model }) };
   }
 
   /**

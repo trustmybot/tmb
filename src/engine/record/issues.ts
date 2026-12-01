@@ -1,7 +1,7 @@
-// Issues, their discussions, and the word search over them and their tasks.
+// Issues, their discussions and pull requests' discussions, and the word search over them and their tasks.
 import type { Actor } from "./actor.ts";
 import { type EventLog, actorOf } from "./event-log.ts";
-import { type DocState, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, type IssueLinkKind, ValueError, assertOneOf } from "./values.ts";
+import { type DocState, ISSUE_LINK_KINDS, type PullRequestState, ISSUE_PRIORITIES, type IssueLinkKind, ValueError, assertOneOf } from "./values.ts";
 
 export const SNIPPET_MAX = 200;
 export const SEARCH_LIMIT_MAX = 50;
@@ -57,9 +57,13 @@ export type IssueOrder = "id" | "priority";
 /** One page of a list of issues, newest first, and how many issues the whole list holds. */
 export type IssuePage = { issues: IssueSummary[]; total: number };
 
+/** A discussion on an issue, or on a pull request in its place (trustmybot/tmb#411): exactly one of the two is set. */
 export type Discussion = {
   id: string;
-  issueId: string;
+  /** The issue it is on; null for a pull request's. */
+  issueId: string | null;
+  /** The pull request it is on; null for an issue's. */
+  pullRequestId: string | null;
   kind: DiscussionKind;
   body: string;
   /** The remote account that wrote a mirrored comment. */
@@ -86,14 +90,28 @@ export type DocSearchHit = {
   state: DocState;
   snippet: string;
 };
-export type SearchHit = IssueSearchHit | DocSearchHit;
+/**
+ * A discussion on a pull request (trustmybot/tmb#411): it names no issue, and reads its pull
+ * request's address as its title and its pull request's state.
+ */
+export type PullRequestDiscussionHit = {
+  kind: "discussion";
+  id: string;
+  issueId: null;
+  pullRequestId: string;
+  title: string;
+  state: PullRequestState;
+  snippet: string;
+};
+export type SearchHit = IssueSearchHit | DocSearchHit | PullRequestDiscussionHit;
 
 /** `id` is for a record copied from elsewhere, such as a migration, that keeps an id made for it beforehand. */
 /** The facts the record sets on an issue as well as the remote (trustmybot/tmb#402); null clears one. */
 export type IssueFields = { priority?: string | null; type?: string | null; labels?: string[]; assignees?: string[]; repoId?: string | null };
 export type NewIssue = IssueFields & { id?: string; title: string; body?: string; milestone?: string | null };
 export type IssueChanges = IssueFields & { title?: string; body?: string; state?: IssueState; milestone?: string | null };
-export type NewDiscussion = { id?: string; issueId: string; kind: Exclude<DiscussionKind, "comment">; body: string };
+/** A note or a decision on an issue, or on a pull request in its place: exactly one of `issueId` and `pullRequestId` (trustmybot/tmb#411). */
+export type NewDiscussion = { id?: string; issueId?: string; pullRequestId?: string; kind: Exclude<DiscussionKind, "comment">; body: string };
 
 type IssueRow = {
   id: string;
@@ -114,7 +132,7 @@ type IssueRow = {
 };
 type SummaryRow = Pick<IssueRow, "id" | "title" | "state" | "milestone" | "body" | "priority" | "type" | "labels" | "assignees">;
 type LinkRow = { id: string; issue_id: string; kind: IssueLinkKind; target_id: string; created_by: string; created_at: string };
-type DiscussionRow = { id: string; issue_id: string; kind: DiscussionKind; body: string; remote_author: string | null; created_by: string; created_at: string };
+type DiscussionRow = { id: string; issue_id: string | null; pull_request_id: string | null; kind: DiscussionKind; body: string; remote_author: string | null; created_by: string; created_at: string };
 
 /** An issue's milestone by name: a mirrored milestone's title, else the name the issue was given. */
 const ISSUE_COLUMNS =
@@ -209,10 +227,27 @@ function toSummary({ body, labels, assignees, ...row }: SummaryRow, linked: Link
   };
 }
 
+/**
+ * Refuses a discussion's data unless it names exactly one of an issue and a pull request, and a
+ * pull request it names is in the record (trustmybot/tmb#411). An issue it names is checked by its link.
+ */
+export function assertDiscussionParent(log: EventLog, data: Record<string, unknown>): void {
+  const issueId = data.issue_id ?? null;
+  const pullRequestId = data.pull_request_id ?? null;
+  if ((issueId === null) === (pullRequestId === null)) {
+    const got = issueId === null ? "neither" : `both issue ${JSON.stringify(issueId)} and pull request ${JSON.stringify(pullRequestId)}`;
+    throw new ValueError(`a discussion is on an issue or on a pull request, exactly one of the two, got ${got}`);
+  }
+  if (pullRequestId !== null && (typeof pullRequestId !== "string" || log.db.query("SELECT 1 FROM pull_requests WHERE id = ?").get(pullRequestId) === null)) {
+    throw new ValueError(`no pull request ${JSON.stringify(pullRequestId)} in the record`);
+  }
+}
+
 function toDiscussion(row: DiscussionRow): Discussion {
   return {
     id: row.id,
     issueId: row.issue_id,
+    pullRequestId: row.pull_request_id,
     kind: row.kind,
     body: row.body,
     remoteAuthor: row.remote_author,
@@ -343,10 +378,19 @@ export class IssueRepository {
     return { links, blocked };
   }
 
-  /** A note or a decision; a comment comes only from the remote, through the syncer. */
+  /** A note or a decision on an issue or a pull request, exactly one; a comment comes only from the remote, through the syncer. */
   appendDiscussion(actor: Actor, discussion: NewDiscussion): string {
     if (discussion.kind !== "note" && discussion.kind !== "decision") throw new ValueError(`a discussion appended in the record is a note or a decision, got ${JSON.stringify(discussion.kind)}`);
-    return this.log.create(actor, "discussion", { issue_id: discussion.issueId, kind: discussion.kind, body: discussion.body }, discussion.id);
+    const parent = discussion.pullRequestId === undefined ? {} : { pull_request_id: discussion.pullRequestId };
+    const data = { ...(discussion.issueId === undefined ? {} : { issue_id: discussion.issueId }), ...parent, kind: discussion.kind, body: discussion.body };
+    assertDiscussionParent(this.log, data);
+    return this.log.create(actor, "discussion", data, discussion.id);
+  }
+
+  /** The pull request's discussion, oldest first (trustmybot/tmb#411). */
+  listPullRequestDiscussions(pullRequestId: string): Discussion[] {
+    const rows = this.log.db.query("SELECT * FROM discussions WHERE pull_request_id = ? ORDER BY id").all(pullRequestId) as DiscussionRow[];
+    return rows.map(toDiscussion);
   }
 
   /** The issue's discussion, oldest first. */
@@ -363,7 +407,10 @@ export class IssueRepository {
     return row ? toDiscussion(row) : null;
   }
 
-  /** Ranked snippets from issue titles and bodies, discussion bodies, task titles and specs, and doc titles, purposes and bodies. */
+  /**
+   * Ranked snippets from issue titles and bodies, discussion bodies, task titles and specs, and doc
+   * titles, purposes and bodies. A pull request's discussion names its pull request, not an issue.
+   */
   search(query: string, limit = SEARCH_LIMIT_DEFAULT): SearchHit[] {
     if (!Number.isInteger(limit) || limit < 1 || limit > SEARCH_LIMIT_MAX) {
       throw new RangeError(`search limit must be an integer from 1 to ${SEARCH_LIMIT_MAX}, got ${limit}`);
@@ -373,13 +420,17 @@ export class IssueRepository {
     const rows = this.log.db
       .query(
         `SELECT search.record_kind AS kind, search.record_id AS id, search.issue_id AS issueId,
-                coalesce(issues.title, docs.title) AS title, coalesce(issues.state, docs.state) AS state,
+                discussions.pull_request_id AS pullRequestId,
+                coalesce(issues.title, docs.title, pull_requests.url) AS title, coalesce(issues.state, docs.state, pull_requests.state) AS state,
                 snippet(search, -1, '', '', '…', 32) AS snippet
            FROM search LEFT JOIN issues ON issues.id = search.issue_id
                 LEFT JOIN docs ON search.record_kind = 'doc' AND docs.id = search.record_id
+                LEFT JOIN discussions ON search.record_kind = 'discussion' AND discussions.id = search.record_id
+                LEFT JOIN pull_requests ON pull_requests.id = discussions.pull_request_id
           WHERE search MATCH ? ORDER BY rank LIMIT ?`,
       )
-      .all(match, limit) as SearchHit[];
-    return rows.map((hit) => ({ ...hit, snippet: clip(hit.snippet) }));
+      .all(match, limit) as (Omit<SearchHit, "pullRequestId"> & { pullRequestId: string | null })[];
+    // Only a pull request's discussion names its pull request, so every other hit reads as before.
+    return rows.map(({ pullRequestId, ...hit }) => ({ ...hit, ...(pullRequestId === null ? {} : { pullRequestId }), snippet: clip(hit.snippet) }) as SearchHit);
   }
 }

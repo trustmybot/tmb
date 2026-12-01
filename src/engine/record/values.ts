@@ -26,6 +26,7 @@ export const DISCUSSION_KINDS = ["note", "decision", "comment"] as const;
 export const MILESTONE_STATES = ["open", "closed"] as const;
 /** A pull request on the remote: open, merged, or closed without a merge. */
 export const PULL_REQUEST_STATES = ["open", "merged", "closed"] as const;
+export type PullRequestState = (typeof PULL_REQUEST_STATES)[number];
 /** A guard decision is `asked` from the moment the gate starts its work until it is answered once (trustmybot/tmb#445). */
 export const GUARD_DECISIONS = ["asked", "allow", "deny"] as const;
 /** What a review mark is for, and what the remote is told (trustmybot/tmb#408). */

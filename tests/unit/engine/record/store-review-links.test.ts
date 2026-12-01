@@ -76,7 +76,7 @@ describe("an upgrade from v23 (trustmybot/tmb#406)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 27 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 28 });
       const columns = columnsOf(db, "reviews");
       expect(columns.map((column) => column.name)).not.toContain("target_kind");
       expect(columns.map((column) => column.name)).not.toContain("target");
