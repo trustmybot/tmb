@@ -27,7 +27,8 @@ flowchart TD
 
 - **Example 1.** A pull request is squash-merged into `dev`. The dev channel gets a new build; rc and stable do not change.
 - **Example 2.** A maintainer pushes the tag `v1.2.0-rc.1`. The rc channel gets `1.2.0-rc.1`.
-- **Edge case.** A commit lands on a branch other than `dev`, with no tag. Nothing is published.
+- **Edge case 1.** A commit lands on a branch other than `dev`, with no tag. Nothing is published.
+- **Edge case 2.** `tmb-local`, at `X.Y.Z-local.<sha>`, is a program but not a channel: it is built only on a contributor's machine with `bun run build:local` or `bun run install:local`. No workflow builds or publishes it, and no installer makes it ([Testing a branch on your machine](README.md#testing-a-branch-on-your-machine)).
 
 ## 2. Every push to `dev` makes a dev build
 
@@ -114,15 +115,18 @@ flowchart LR
 
 ## 7. Cut stable: tag `vX.Y.Z`
 
-**A maintainer tags `vX.Y.Z` and pushes the tag. The release run publishes it as stable.**
+**A maintainer tags `vX.Y.Z` on the commit an rc passed and pushes the tag. The release run checks the rules in section 8, publishes it as stable, and moves `main` to it.**
 
 - **Example 1.** The maintainer pushes `v1.2.0`. The stable channel gets `1.2.0`, marked latest when it is the highest version.
 - **Edge case.** A stable release is broken. It is already public, so the maintainer ships a fix in a new release at once.
 
 ## 8. What a stable release must hold
 
-**Planned (trustmybot/tmb#469). A stable tag sits on a commit that passed rc, and `main` moves to it. The version comes from the tag alone.**
+**A stable tag sits on a commit that passed rc, and `main` moves to it. The version comes from the tag alone. `scripts/release-rules.ts` holds each rule, and `release.yml` runs it.**
 
-- **Example 1.** `v1.2.0-rc.2` passed. The maintainer tags `v1.2.0` on that same commit, and `main` moves there.
-- **Example 2.** A release's notes are the ones GitHub generates from its pull requests. tmb keeps no changelog file.
-- **Edge case.** A stable tag is pushed on a commit no rc passed. The release run refuses it.
+- **Example 1.** `v1.2.0-rc.2` passed. The maintainer tags `v1.2.0` on that same commit. The version job's `check-stable` finds `v1.2.0-rc.2` on the commit, with its prerelease in `trustmybot/tmb-releases`, before anything builds. After the publish, the `move-main` job fast-forwards `main` to the commit.
+- **Example 2.** A release's notes are the ones GitHub generates from its pull requests, since the newest earlier tag of the same kind: `v1.2.0` since `v1.1.0`, `v1.2.0-rc.2` since `v1.2.0-rc.1`. tmb keeps no changelog file.
+- **Example 3.** The version job sets the version from the tag name; no step reads `package.json`'s version. A unit test checks `release.yml` for it.
+- **Edge case.** A stable tag is pushed on a commit no rc passed. The release run refuses it before any build, and names what is missing: no rc tag of that version, an rc tag of that version on another commit only, or an rc tag on the commit with no published prerelease. An rc tag is never refused this way.
+- **Edge case.** The generate-notes API fails. The release gets the one-line note instead: `tmb X.Y.Z (stable) from trustmybot/tmb@<sha>.`
+- **Edge case.** `main` has commits the stable tag does not. The `move-main` job cannot fast-forward, fails with that message and pushes nothing; the release stays published, and the maintainer settles `main` by hand.

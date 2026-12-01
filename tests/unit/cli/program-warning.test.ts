@@ -161,11 +161,11 @@ describe("one line before a command typed with another program", () => {
   });
 
   /** Runs `name` from source (plain tmb) in `cwd` through the command line; what it wrote to stderr, and whether the command ran. */
-  async function run(name: string, cwd: string): Promise<{ stderr: string; ran: boolean; status: number }> {
+  async function run(name: string, cwd: string, extraEnv: Record<string, string> = {}): Promise<{ stderr: string; ran: boolean; status: number }> {
     let stderr = "";
     const out = { write: () => true, isTTY: false };
     const err = { write: (text: string) => ((stderr += text), true), isTTY: false };
-    const ports = { env: { PATH: process.env.PATH, TMB_STATE_DIR: path.join(root, "state") }, stdout: out, stderr: err, cwd: () => cwd, main: "/src/main.ts", pid: process.pid, ppid: process.ppid, platform: process.platform, execPath: process.execPath } as unknown as ProcessPorts;
+    const ports = { env: { PATH: process.env.PATH, TMB_STATE_DIR: path.join(root, "state"), ...extraEnv }, stdout: out, stderr: err, cwd: () => cwd, main: "/src/main.ts", pid: process.pid, ppid: process.ppid, platform: process.platform, execPath: process.execPath } as unknown as ProcessPorts;
     let ran = false;
     const command = { name, handsOver: false, asksHelp: () => false, run: async () => ((ran = true), 0) };
     const table = { get: (asked: string) => (asked === name ? command : undefined), help: {} } as unknown as CommandTable;
@@ -177,6 +177,12 @@ describe("one line before a command typed with another program", () => {
     wiredWith([DEV]);
     const result = await run("search", project);
     expect(result).toEqual({ stderr: "This project runs tmb-dev; you ran tmb. Use `tmb-dev search`, or `tmb init` to move the project to tmb.\n", ran: true, status: 0 });
+  });
+
+  test("tmb-local running in a project wired to tmb says the line (review 01M8QM7JHDQM63ZYTRBVNEPEDR)", async () => {
+    wiredWith(["/x/tmb"]);
+    const result = await run("search", project, { TMB_UPDATE_FILE: "/x/tmb-local", TMB_NO_UPDATE: "1" });
+    expect(result).toEqual({ stderr: "This project runs tmb; you ran tmb-local. Use `tmb search`, or `tmb-local init` to move the project to tmb-local.\n", ran: true, status: 0 });
   });
 
   test("doctor in a project whose record is at an older schema says the line and leaves the record unupgraded", async () => {

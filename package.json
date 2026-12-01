@@ -6,6 +6,7 @@
   "scripts": {
     "build": "bun scripts/build.ts",
     "build:local": "bun scripts/build.ts --local",
+    "install:local": "bun scripts/install-local.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/dashboard/web",
     "lint:links": "bun tests/lint/links.ts",

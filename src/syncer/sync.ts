@@ -15,16 +15,21 @@ import {
   workingRepos,
   workspaceRepos,
 } from "../engine/index.ts";
-import { Folder, type FoldCount, numberInUrl } from "./fold.ts";
+import { type DetailsWanted, Folder, type FoldCount, numberInUrl } from "./fold.ts";
 import type { Repo } from "./github.ts";
-import { FLOOR_MS, readItem, readRemote } from "./reader.ts";
+import { FLOOR_MS, readDetails, readItem, readRemote } from "./reader.ts";
 import { type Ask, askThroughGh } from "./transport.ts";
-import { type Cannot, type Kept, LISTS, type ListName, type ReadAnswer, type RemoteIssue } from "./types.ts";
+import { type Cannot, type DetailsAnswer, type Kept, LISTS, type ListName, type ReadAnswer, type RemoteIssue } from "./types.ts";
 
 /** How often the issues, pull requests and milestones are read whole, to find what was deleted. */
 export const FULL_PASS_MS = 7 * 24 * 60 * 60_000;
 /** How many held items one poll asks for one by one, to learn whether each is gone. */
 export const GONE_CHECKS_MAX = 50;
+/**
+ * The sync_state row of the batched ask: not a list, but where its last error and wait are kept,
+ * with the items it missed in `resume`, asked for again at the next read.
+ */
+export const DETAILS_ROW = "details";
 /** The lists a full pass reads from the start. Comments are found gone only with their issue. */
 const FULL_PASS_LISTS: readonly ListName[] = ["issues", "pull_requests", "milestones"];
 
@@ -46,6 +51,20 @@ export type SyncOutcome =
   | { repo: string; remote: string | null; ok: false; cannot: Cannot | "off" | "no_record"; why: string };
 
 const iso = (date: Date): string => date.toISOString();
+
+/** The items the batched ask missed last time, from its row; none when the row is missing or unreadable. */
+export function missedOf(row: SyncRow | undefined): DetailsWanted[] {
+  try {
+    const kept = JSON.parse(row?.resume ?? "[]") as unknown;
+    if (!Array.isArray(kept)) return [];
+    return kept.filter(
+      (entry): entry is DetailsWanted =>
+        entry !== null && typeof entry === "object" && (entry.kind === "issue" || entry.kind === "pull_request") && typeof entry.remoteId === "string" && typeof entry.close === "boolean",
+    );
+  } catch {
+    return [];
+  }
+}
 
 /** The kept read state of one remote, from its sync_state rows. */
 export function keptOf(rows: readonly SyncRow[]): Kept {
@@ -133,7 +152,16 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   const folder = new Folder(store, path, openOnly);
   let lastError: string | null = null;
   try {
-    folder.fold(answer);
+    // The batched ask comes before the fold, so the event that writes a close or a merge names who
+    // did it. Its failure never holds the fold back: what it missed is kept and asked again.
+    const missedBefore = missedOf(byList.get(DETAILS_ROW));
+    const wanted = folder.wanted(answer);
+    const asking = [...wanted, ...missedBefore];
+    const details: DetailsAnswer =
+      asking.length === 0 ? { found: new Map(), missed: [], requests: 0, failure: null } : await readDetails({ repo, ask, ids: asking.map((entry) => entry.remoteId), now: clock() });
+    folder.fold(answer, details.found);
+    folder.settle(missedBefore, details.found, new Set(answer.pullRequests.map((pullRequest) => pullRequest.remoteId)));
+    keepDetails(store, remote, byList.get(DETAILS_ROW), asking, details, floor, iso(clock()));
     if (fullPass && !FULL_PASS_LISTS.some((list) => answer.incomplete.includes(list))) await checkGone(store, folder, repo, remote, ask, answer, iso(clock()), openOnly);
   } catch (error) {
     lastError = `failed: ${error instanceof Error ? error.message : String(error)}`;
@@ -159,6 +187,32 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   }
   if (lastError !== null) return { repo: path, remote, ok: false, cannot: "failed", why: lastError };
   return { repo: path, remote, ok: true, changed: answer.changed, count: folder.count, incomplete: answer.incomplete, fullPass };
+}
+
+/**
+ * Keeps what the batched ask missed, with its error and wait, on its own sync_state row, so a
+ * failed or held ask never undoes the fold and the next read asks again. A remote that never
+ * missed one gets no row.
+ */
+function keepDetails(store: Store, remote: string, row: SyncRow | undefined, asking: readonly DetailsWanted[], details: DetailsAnswer, floor: string, at: string): void {
+  const unanswered = new Set(details.missed);
+  const missed = new Map<string, DetailsWanted>();
+  for (const entry of asking) {
+    if (!unanswered.has(entry.remoteId)) continue;
+    const before = missed.get(entry.remoteId);
+    missed.set(entry.remoteId, { ...entry, close: entry.close || (before?.close ?? false) });
+  }
+  if (row === undefined && missed.size === 0) return;
+  const failure = details.failure;
+  store.mirror.putSyncRow({
+    ...(row ?? emptySyncRow(remote, DETAILS_ROW)),
+    resume: missed.size === 0 ? null : JSON.stringify([...missed.values()]),
+    syncedAt: failure === null ? at : (row?.syncedAt ?? null),
+    waitUntil: failure?.waitUntil ?? null,
+    claimedBy: null,
+    claimUntil: floor,
+    lastError: failure === null ? null : `${failure.cannot}: ${failure.why}`,
+  });
 }
 
 /**

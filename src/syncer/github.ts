@@ -1,6 +1,6 @@
 // GitHub's answers turned into the reader's plain values. Everything GitHub-shaped stays in this
 // file and in the paths below; nothing past it names the vendor.
-import type { ListName, RemoteComment, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
+import type { ListName, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
 type Json = Record<string, any>;
 
@@ -143,5 +143,64 @@ export function toComment(raw: Json, remote: string, review: boolean): RemoteCom
     body: text(raw.body),
     on: { kind: review || (parent !== null && parent[1] !== "issues") ? "pull_request" : "issue", number: parent === null ? 0 : Number(parent[2]) },
     review,
+  };
+}
+
+/** The GraphQL endpoint, a path under the API root as the lists' are. */
+export const GRAPHQL_PATH = "graphql";
+/** The most ids GitHub takes in one `nodes(ids:)`. */
+export const DETAILS_BATCH = 100;
+
+/**
+ * What a list leaves out, for up to DETAILS_BATCH items by the REST lists' `node_id`: who closed an
+ * issue, and who merged or closed a pull request, the issues it closes, its review decision and
+ * the state of the checks on its head commit.
+ */
+export const DETAILS_QUERY = `query($ids: [ID!]!) {
+  nodes(ids: $ids) {
+    ... on Issue {
+      id
+      state
+      timelineItems(itemTypes: [CLOSED_EVENT], last: 1) { nodes { ... on ClosedEvent { actor { login } } } }
+    }
+    ... on PullRequest {
+      id
+      state
+      mergedBy { login }
+      timelineItems(itemTypes: [CLOSED_EVENT], last: 1) { nodes { ... on ClosedEvent { actor { login } } } }
+      closingIssuesReferences(first: 100) { nodes { number } }
+      reviewDecision
+      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+    }
+  }
+}`;
+
+/** The remote's enum words as the record keeps the remote's words elsewhere: lowercase, as `state_reason`. */
+const word = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value.toLowerCase() : null);
+
+const lastCloser = (node: Json): string | null => {
+  const events = node.timelineItems?.nodes;
+  return Array.isArray(events) && events.length > 0 ? login(events[events.length - 1]?.actor) : null;
+};
+
+/** One node of the batched answer as the reader's plain value; null for a node that is not an issue or a pull request. */
+export function toDetails(node: unknown): RemoteDetails | null {
+  if (node === null || typeof node !== "object") return null;
+  const raw = node as Json;
+  const remoteId = text(raw.id);
+  if (remoteId === "") return null;
+  if (raw.reviewDecision === undefined && raw.closingIssuesReferences === undefined) {
+    return { remoteId, closedBy: raw.state === "CLOSED" ? lastCloser(raw) : null };
+  }
+  const closedBy = raw.state === "MERGED" ? login(raw.mergedBy) : raw.state === "CLOSED" ? lastCloser(raw) : null;
+  const references = raw.closingIssuesReferences?.nodes;
+  const commits = raw.commits?.nodes;
+  const head = Array.isArray(commits) && commits.length > 0 ? commits[commits.length - 1] : null;
+  return {
+    remoteId,
+    closedBy,
+    closes: Array.isArray(references) ? references.map((one) => Number(one?.number)).filter((number) => Number.isInteger(number) && number > 0) : [],
+    reviewDecision: word(raw.reviewDecision),
+    checks: word(head?.commit?.statusCheckRollup?.state),
   };
 }

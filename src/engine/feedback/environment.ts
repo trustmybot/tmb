@@ -1,6 +1,6 @@
 // The feedback program's environment: what it needs from the program that runs it, the real
 // GitHub calls through `gh`, the browser opener and the repo a report goes to.
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { homedir, platform, release } from "node:os";
 import { type Channel, channelOf, type Program } from "../platform/index.ts";
 import { FEEDBACK_REPO, type FeedbackRepo, fetchBugForm } from "./form.ts";
@@ -12,6 +12,10 @@ export type FeedbackGithub = {
   signedIn(): boolean;
   /** Files the issue and returns its link; throws with GitHub's answer when it cannot. */
   createIssue(repo: FeedbackRepo, title: string, body: string): string;
+  /** The open issues on `repo` GitHub's search finds for `text`, at most `limit`; throws with GitHub's answer when it cannot search. */
+  searchIssues(repo: FeedbackRepo, text: string, limit: number): { url: string; title: string }[];
+  /** Comments on the issue at `issueUrl` and returns the comment's link; throws with GitHub's answer when it cannot. */
+  commentIssue(issueUrl: string, body: string): string;
 };
 
 /** Everything the feedback program needs from the program that runs it; tests give their own. */
@@ -61,6 +65,16 @@ function refusesType(answer: string): boolean {
   return /\b422\b|Validation Failed|Unprocessable/i.test(answer) && /\btype\b/i.test(answer);
 }
 
+function gh(args: string[]): SpawnSyncReturns<string> {
+  return spawnSync("gh", args, { encoding: "utf8", timeout: GH_TIMEOUT_MS, env: { ...process.env, GH_PROMPT_DISABLED: "1" } });
+}
+
+/** Throws the call's error, or GitHub's answer when gh exited non-zero. */
+function requireSuccess(result: SpawnSyncReturns<string>): void {
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(ghAnswer(result) || `gh exited ${result.status}`);
+}
+
 /** The real GitHub calls, through `gh`, which holds the login. */
 export const GH_FEEDBACK_GITHUB: FeedbackGithub = {
   signedIn() {
@@ -87,6 +101,28 @@ export const GH_FEEDBACK_GITHUB: FeedbackGithub = {
     const url = (JSON.parse(result.stdout) as { html_url?: unknown }).html_url;
     if (typeof url !== "string") throw new Error("GitHub's answer named no issue link");
     return url;
+  },
+  searchIssues(repo, text, limit) {
+    const result = gh(["search", "issues", "--repo", `${repo.owner}/${repo.name}`, "--state", "open", "--limit", String(limit), "--json", "url,title", "--", text]);
+    requireSuccess(result);
+    let found: unknown;
+    try {
+      found = JSON.parse(result.stdout);
+    } catch {
+      throw new Error(`gh search gave no list of issues: ${result.stdout.trim().slice(0, 200) || "an empty answer"}`);
+    }
+    if (!Array.isArray(found)) throw new Error("gh search gave no list of issues");
+    return found
+      .filter((issue): issue is { url: string; title: string } => typeof issue?.url === "string" && typeof issue?.title === "string")
+      .slice(0, limit)
+      .map((issue) => ({ url: issue.url, title: issue.title }));
+  },
+  commentIssue(issueUrl, body) {
+    const result = gh(["issue", "comment", issueUrl, "--body", body]);
+    requireSuccess(result);
+    // gh prints the comment's link; an older gh that prints nothing still commented on the issue.
+    const link = result.stdout.trim().split(/\s+/).find((word) => word.startsWith("https://"));
+    return link ?? issueUrl;
   },
 };
 

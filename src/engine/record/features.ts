@@ -1,4 +1,4 @@
-// Feature branches: a milestone's work, cut from the base branch, that its tasks fold into.
+// Feature branches: one topic's work, cut from the base branch, that its tasks fold into.
 import type { Actor } from "./actor.ts";
 import { type EntryDetail, type EventLog, actorOf } from "./event-log.ts";
 import { repoIdOfName, selectWithRepoName } from "./repos.ts";

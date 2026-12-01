@@ -6,7 +6,7 @@ export { endReadyLine, type OperationContext, type RemoteIssueAnswer, type Remot
 export { type SkillEvalCase, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./common.ts";
 export * from "./skill-eval.ts";
 export { keptCheckouts, removeTaskCheckout, retryKeptCheckouts, tasksToCleanUp } from "./fold-checkout-cleanup.ts";
-export { type PullRequestReader, refreshPullRequestStates } from "./pull-request-state.ts";
+export { featureStateAfterPullRequest, type PullRequestEnd, type PullRequestReader, refreshPullRequestStates, settleFeatureByPullRequest } from "./pull-request-state.ts";
 export { HandlerError, type HandlerErrorCode } from "../errors.ts";
 export { type FieldSchema, type InputSchema } from "../input.ts";
 export * from "./features.ts";

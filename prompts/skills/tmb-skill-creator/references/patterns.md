@@ -19,7 +19,7 @@ Use when: several calls in a set order.
 Holds: explicit order, what each step takes from the one before, a check at each stage, rollback on failure.
 
 ```markdown
-## Workflow: Open the milestone's pull request
+## Workflow: Open the topic's pull request
 
 ### Step 1: Bring the base in
 Call MCP tool: `feature_update`
@@ -124,5 +124,5 @@ Wait for: the decision on the issue
 
 | Framing | User says | The skill gives |
 |---|---|---|
-| Problem-first | "Ship this milestone." | The calls, in order |
+| Problem-first | "Ship this topic." | The calls, in order |
 | Tool-first | "How should I use code_graph_scope?" | When each field matters, and the best order |
