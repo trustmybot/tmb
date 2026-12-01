@@ -60,6 +60,15 @@ export class ClaudeCodeAdapter implements HostAdapter {
     this.evaluateSkill = new PluginEval(parts.toolServer);
   }
 
+  /**
+   * Claude Code sets CLAUDE_CODE_SESSION_ID in the stdio servers it starts. It is the id at spawn
+   * time: after a /clear the server keeps naming the earlier session.
+   */
+  toolServerSessionId(env: Readonly<Record<string, string | undefined>>): string | null {
+    const id = env.CLAUDE_CODE_SESSION_ID?.trim();
+    return id === undefined || id === "" ? null : id;
+  }
+
   /** Runs `claude --version`, with no shell, from PATH or from `searchPath` when given. */
   detect(searchPath?: string): HostDetection {
     return detectProgram(HOST_COMMAND, searchPath);

@@ -96,6 +96,11 @@ export interface HostAdapter {
    */
   readonly evaluateSkill?: SkillEvaluator;
   /**
+   * The host's own id for the session that started the tool server, from the server process's
+   * environment `env`; null when the host set none. Absent when the host passes no session id to its servers.
+   */
+  toolServerSessionId?(env: Readonly<Record<string, string | undefined>>): string | null;
+  /**
    * The command the project's wiring runs tmb with, as the host's files hold it: the program, then
    * its entry file when it runs from source, without the words the adapter adds after them. Null
    * when the host's files wire no tmb here, or cannot be read. Never throws.

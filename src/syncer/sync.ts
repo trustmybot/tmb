@@ -15,7 +15,7 @@ import {
   workingRepos,
   workspaceRepos,
 } from "../engine/index.ts";
-import { type DetailsWanted, Folder, type FoldCount, numberInUrl } from "./fold.ts";
+import { type DetailsWanted, Folder, type FoldCount, numberInUrl, syncerActor } from "./fold.ts";
 import type { Repo } from "./github.ts";
 import { FLOOR_MS, readDetails, readItem, readRemote } from "./reader.ts";
 import { type Ask, askThroughGh } from "./transport.ts";
@@ -124,6 +124,8 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   const remote = `${repo.host}/${repo.owner}/${repo.name}`;
   const started = clock();
   const by = options.by ?? `${process.pid}@${os.hostname()}`;
+  // The remote's row names the repo polled for it (trustmybot/tmb#467).
+  store.mirror.remoteOf(syncerActor(null), remote, path);
   const refused = store.mirror.claim(remote, LISTS, by, iso(new Date(started.getTime() + FLOOR_MS)), iso(started), options.force === true);
   if (refused !== null) return { repo: path, remote, ok: false, cannot: "held", why: `${refused.held} until ${refused.until}`, until: refused.until };
 

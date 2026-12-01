@@ -55,18 +55,21 @@ describe("events", () => {
     const featureId = s.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "abc1234" });
     const taskId = s.appendTask(PLANNER, { issueId, title: "Build the store", spec: "## Goal", branch: "tmb/x", featureId, kind: "code" });
     s.updateTask(WORKER, taskId, { state: "closed", commitSha: "def5678", reviewMode: "agile", pushResult: "skipped", pushDetail: "no origin" });
-    s.appendRun(WORKER, { taskId, role: "worker", outcome: "completed", cost: { tokens: 1200 } });
+    const session = s.openSession({ host: "host-b", hostSessionId: "host-session-1", role: "planner" });
+    s.appendRun({ kind: "agent", role: "worker", host: "host-b", session }, { taskId, role: "worker", outcome: "completed", cost: { tokens: 1200 } });
+    s.endSession("host-b", "host-session-1");
     s.appendCheckRun(WORKER, { taskId, commitSha: "abc1234", result: "pass", endedAt: "2026-11-18T00:00:00.000Z" });
     s.appendReview({ kind: "agent", role: "reviewer", host: "host-c" }, {
-      target: { kind: "branch", ref: "feat/x" },
+      featureId,
+      commitSha: "abc1234",
       verdict: "pass",
       findings: [{ id: "F1", severity: "nit" }],
     });
     s.appendGuardDecision(PLANNER, { event: "push", decision: "deny", reason: "no review" });
     const waiverId = s.recordWaiver(HUMAN, { taskId, commitSha: "def5678", reason: "skip a check once" });
     s.recordWaiver(PLANNER, { taskId, commitSha: "fed8765", reason: "skip a check once", carriedFrom: waiverId, detail: { from: "def5678", to: "fed8765" } });
-    const reviewed = s.appendReview(PLANNER, { target: { kind: "commit", ref: taskId }, verdict: "pass", commitSha: "def5678" });
-    s.appendReview(PLANNER, { target: { kind: "commit", ref: taskId }, verdict: "pass", commitSha: "fed8765", carriedFrom: reviewed, detail: { from: "def5678" } });
+    const reviewed = s.appendReview(PLANNER, { taskId, verdict: "pass", commitSha: "def5678" });
+    s.appendReview(PLANNER, { taskId, verdict: "pass", commitSha: "fed8765", carriedFrom: reviewed, detail: { from: "def5678" } });
     const mark = s.recordReviewMark(PLANNER, { taskId, commitSha: "def5678", kind: "waiver", state: "success", description: "Passed: review waived" });
     s.markSent(PLANNER, mark, "2026-11-18T00:00:01.000Z");
     s.recordSettingChange(HUMAN, { key: "review_mode", oldValue: null, newValue: '"agile"', how: "onboard" });
@@ -87,6 +90,12 @@ describe("events", () => {
     const comment = s.mirror.createMirrored(synced, "discussion", { issue_id: mirrored, kind: "comment", body: "first words", remote_author: "octocat", remote_id: "C1", ...remote });
     s.mirror.updateMirrored({ kind: "tmb", source: "syncer" }, "discussion", comment, { body: "edited words", updated_at: "2026-11-18T00:00:03.000Z" });
     s.mirror.createMirrored(synced, "pull_request", { url: "https://github.com/o/r/pull/2", repo_id: repoId, author: "octocat", state: "open", draft: false, remote_id: "P2", ...remote });
+    s.linkIssues(issueId, "blocked_by", other, PLANNER);
+    s.linkIssues(issueId, "parent", mirrored, PLANNER);
+    s.unlinkIssues(issueId, "parent", mirrored, HUMAN);
+    const docId = s.addDoc(PLANNER, { repoId, location: "docs/design.md", title: "Design", purpose: "How the store works" });
+    s.updateDoc(HUMAN, docId, { body: "kept in the record" });
+    s.appendTask(PLANNER, { issueId, title: "Build the design", docId });
 
     const before = peek(snapshot);
     for (const table of PROJECTION_TABLES) expect(before[table]!.length).toBeGreaterThan(0);

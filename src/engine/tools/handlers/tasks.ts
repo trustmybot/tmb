@@ -9,6 +9,7 @@ import { noReviewMode, readSettings, type ReviewMode, reviewModeOf, type Setting
 import { SharedFolders } from "../../workspace/index.ts";
 import { type Actor, type Feature, type Store, type Task, clip } from "../../record/index.ts";
 import { CLOSED, CLOSED_UNMERGED, DROPPED, IN_REVIEW, OPEN, type OperationContext, READY, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
+import { endTaskRuns, FINISHED, STOPPED } from "../../team/index.ts";
 import { HandlerError } from "../errors.ts";
 import { featureForTask, featureTip, noBaseBranch } from "./feature-branches.ts";
 import { backupPush, isAncestor, moveFeature, rebaseOnto } from "./fold.ts";
@@ -211,6 +212,7 @@ export class TaskService {
         if (requireTask(store, id).state !== OPEN) throw new HandlerError("refused", `task ${id} was closed while its checks ran`);
         requireHeadAt(worktree, head);
         store.updateTask(actor, id, { state: CLOSED, commitSha: head, reviewMode });
+        endTaskRuns(store, actor, id, FINISHED);
       });
       recordFindings(task, dir);
       return closeResult(store, context.projectDir, id, runs, { fold: null, push: null, cleanupProblems: [], ...findings });
@@ -247,6 +249,7 @@ export class TaskService {
         if (requireTask(store, id).state !== OPEN) throw new HandlerError("refused", `task ${id} was closed while its checks ran`);
         requireHeadAt(worktree, folded);
         store.updateTask(actor, id, { state: CLOSED, commitSha: folded, reviewMode });
+        endTaskRuns(store, actor, id, FINISHED);
         // Last, so a refused move rolls the close back; undone below if the close cannot be written.
         moved.undo = moveFeature(dir, feature.name, from, folded, `tmb: fold task ${id} into ${feature.name}`);
       });
@@ -279,6 +282,8 @@ export class TaskService {
         throw new HandlerError("refused", `task ${id} is ${task.state}; only an open task, one in review or a ready one is dropped`);
       }
       store.updateTask(actor, id, { state: DROPPED, dropReason: reason.trim() });
+      // The drop kills the task's runs, and its reason says why (trustmybot/tmb#256).
+      endTaskRuns(store, actor, id, STOPPED, { cause: "killed", detail: reason.trim() });
     });
     const task = requireTask(store, id);
     const leftAlone = checkoutLeftAlone(store, task);
@@ -386,6 +391,7 @@ export class TaskService {
       if (requireTask(store, id).state !== OPEN) throw new HandlerError("refused", `task ${id} was closed while its checks ran`);
       requireHeadAt(worktree, head);
       store.updateTask(actor, id, { state: CLOSED, commitSha: head, reviewMode });
+      endTaskRuns(store, actor, id, FINISHED);
     });
     const dir = taskDir(store, projectDir, task);
     recordFindings(task, dir);

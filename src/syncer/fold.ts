@@ -155,7 +155,8 @@ export class Folder {
 
   /**
    * Creates the row, or writes only the columns the remote changed; one event either way, or none.
-   * `closedBy` is the account an update that closes or merges the item names.
+   * `closedBy` is the account an update that closes or merges the item names; `held` is the row
+   * already found, when the caller looked it up some other way than by remote id.
    */
   private put(
     kind: "issue" | "discussion" | "milestone" | "pull_request",
@@ -163,8 +164,8 @@ export class Folder {
     next: Record<string, unknown>,
     firstOnly: Record<string, unknown> = {},
     closedBy: string | null = null,
+    held: MirroredRow | null = this.store.mirror.findMirrored(kind, item.remoteId),
   ): void {
-    const held = this.store.mirror.findMirrored(kind, item.remoteId);
     if (held === null) {
       this.store.mirror.createMirrored(syncerActor(item.author), kind, { ...firstOnly, ...next });
       this.count.created += 1;
@@ -226,7 +227,8 @@ export class Folder {
   private pullRequest(pullRequest: RemotePullRequest): void {
     const opener = this.store.mirror.openerOf(pullRequest.url);
     const ours = opener.featureId !== null || opener.taskId !== null;
-    const held = this.store.mirror.findMirrored("pull_request", pullRequest.remoteId);
+    // The row tmb made when it opened the pull request has no remote id yet: it is found by its address (trustmybot/tmb#405).
+    const held = this.store.mirror.findMirrored("pull_request", pullRequest.remoteId) ?? this.store.mirror.pullRequestAt(pullRequest.url);
     // A pull request is linked once to the feature branch or task that opened it, and stays linked.
     const link = held === null || (held.feature_id === null && held.task_id === null) ? { feature_id: opener.featureId, task_id: opener.taskId } : {};
     const featureId = held !== null && held.feature_id !== null ? String(held.feature_id) : opener.featureId;
@@ -255,6 +257,7 @@ export class Folder {
         head_branch: pullRequest.headBranch,
       },
       details?.closedBy ?? null,
+      held,
     );
     // A merge or a close the syncer learns of moves the feature branch it belongs to, by the rule
     // `tmb feature list` applies, only while it is the feature's current pull request; one already

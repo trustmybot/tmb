@@ -4,10 +4,15 @@
 // remote's changes are events like any other.
 // sync_state is the one exception: it is not folded from events, and a poll that finds nothing
 // writes nothing but it.
+// Each row names its remote repository by its `remotes` row (trustmybot/tmb#467). Callers pass and
+// read the remote as its text, host/owner/name: this file finds or makes the row on a write and
+// reads its text back through a join.
 import type { Actor } from "./actor.ts";
 import type { EventLog } from "./event-log.ts";
+import { assertDiscussionParent } from "./issues.ts";
 import { tableOf } from "./projections.ts";
-import { repoIdOfPath } from "./repos.ts";
+import { PROJECT_FOLDER_PATH, repoIdOfPath } from "./repos.ts";
+import { ValueError } from "./values.ts";
 
 /** The record kinds that mirror an item on the remote. */
 export type MirrorKind = "issue" | "discussion" | "milestone" | "pull_request";
@@ -58,6 +63,15 @@ const toSyncRow = (row: SyncStateRow): SyncRow => ({
   lastError: row.last_error,
 });
 
+/** Who makes a `remotes` row that a sync_state write needs: only the syncer writes sync_state. */
+const SYNCER: Actor = { kind: "tmb", source: "syncer" };
+
+/** The SQL that reads rows of `table` with `remote` as the remote's text; the join's column comes last, so it wins over the id. */
+const withRemoteText = (table: string): string => `SELECT ${table}.*, remotes.url AS remote FROM ${table} LEFT JOIN remotes ON remotes.id = ${table}.remote`;
+
+/** Where a published issue now lives on the remote: the remote by its text, host/owner/name, the remote's id and its address. */
+export type PublishedIssue = { remote: string; remoteId: string; remoteUrl: string };
+
 /** Why a claim on a remote was not given: another poll holds it, or it ran too recently. */
 export type ClaimRefusal = { held: "claimed" | "floor" | "wait"; until: string };
 
@@ -69,59 +83,123 @@ export class MirrorRepository {
     return repoIdOfPath(this.log, actor, path);
   }
 
+  /**
+   * The `remotes` row of the remote repository named by its text, made on first use for the repo
+   * at `repoPath`, the project folder's when none is given. A row made for the project folder moves
+   * to the repo the syncer polls it for, by one updated event.
+   */
+  remoteOf(actor: Actor, url: string, repoPath?: string): string {
+    return this.log.transaction(() => {
+      const row = this.log.db.query("SELECT remotes.id, repos.path FROM remotes JOIN repos ON repos.id = remotes.repo_id WHERE remotes.url = ?").get(url) as
+        | { id: string; path: string }
+        | null;
+      if (row === null) return this.log.create(actor, "remote", { repo_id: repoIdOfPath(this.log, actor, repoPath ?? PROJECT_FOLDER_PATH), url });
+      if (repoPath !== undefined && repoPath !== row.path && row.path === PROJECT_FOLDER_PATH) {
+        this.log.update(actor, "remote", row.id, { repo_id: repoIdOfPath(this.log, actor, repoPath) });
+      }
+      return row.id;
+    });
+  }
+
+  /** The data as stored: a remote named by its text becomes its `remotes` row's id. */
+  private withRemoteId(actor: Actor, data: Record<string, unknown>): Record<string, unknown> {
+    return typeof data.remote === "string" ? { ...data, remote: this.remoteOf(actor, data.remote) } : data;
+  }
+
   /** The row that mirrors the remote's item with this id, wherever the item now lives; null when none does. */
   findMirrored(kind: MirrorKind, remoteId: string): MirroredRow | null {
-    return this.log.db.query(`SELECT * FROM ${tableOf(kind)} WHERE remote_id = ? ORDER BY id LIMIT 1`).get(remoteId) as MirroredRow | null;
+    const table = tableOf(kind);
+    return this.log.db.query(`${withRemoteText(table)} WHERE ${table}.remote_id = ? ORDER BY ${table}.id LIMIT 1`).get(remoteId) as MirroredRow | null;
   }
 
   /** The row of a kind with this record id, with its remote columns; null when there is none. */
   rowOf(kind: MirrorKind, id: string): MirroredRow | null {
-    return this.log.db.query(`SELECT * FROM ${tableOf(kind)} WHERE id = ?`).get(id) as MirroredRow | null;
+    const table = tableOf(kind);
+    return this.log.db.query(`${withRemoteText(table)} WHERE ${table}.id = ?`).get(id) as MirroredRow | null;
   }
 
   /** The milestone mirrored from this remote under this title and not gone from it; null when there is none. */
   milestoneTitled(remote: string, title: string): MirroredRow | null {
     return this.log.db
-      .query("SELECT * FROM milestones WHERE remote = ? AND title = ? AND remote_id IS NOT NULL AND remote_gone_at IS NULL ORDER BY id LIMIT 1")
+      .query(
+        `${withRemoteText("milestones")} WHERE remotes.url = ? AND milestones.title = ? AND milestones.remote_id IS NOT NULL AND milestones.remote_gone_at IS NULL ORDER BY milestones.id LIMIT 1`,
+      )
       .get(remote, title) as MirroredRow | null;
   }
 
   /** The issue the record holds with this number on this remote; null when it holds none. */
   issueIdOn(remote: string, number: number): string | null {
-    const row = this.log.db.query("SELECT id FROM issues WHERE remote = ? AND remote_url LIKE ? ORDER BY id LIMIT 1").get(remote, `%/issues/${number}`) as { id: string } | null;
+    const row = this.log.db
+      .query("SELECT issues.id FROM issues JOIN remotes ON remotes.id = issues.remote WHERE remotes.url = ? AND issues.remote_url LIKE ? ORDER BY issues.id LIMIT 1")
+      .get(remote, `%/issues/${number}`) as { id: string } | null;
     return row?.id ?? null;
   }
 
-  /** The feature branch or task that opened the pull request at this address, by the address it kept. */
+  /** The feature branch or task that opened the pull request at this address, by the row tmb made when it opened it (trustmybot/tmb#405). */
   openerOf(url: string): { featureId: string | null; taskId: string | null } {
-    const feature = this.log.db.query("SELECT id FROM features WHERE pr_url = ? ORDER BY id LIMIT 1").get(url) as { id: string } | null;
-    if (feature !== null) return { featureId: feature.id, taskId: null };
-    const task = this.log.db.query("SELECT id FROM tasks WHERE pr_url = ? ORDER BY id LIMIT 1").get(url) as { id: string } | null;
-    return { featureId: null, taskId: task?.id ?? null };
+    const row = this.log.db.query("SELECT feature_id, task_id FROM pull_requests WHERE url = ?").get(url) as { feature_id: string | null; task_id: string | null } | null;
+    return { featureId: row?.feature_id ?? null, taskId: row?.task_id ?? null };
+  }
+
+  /** The pull request row at this address, the one tmb made when it opened it included; null when there is none. */
+  pullRequestAt(url: string): MirroredRow | null {
+    return this.log.db.query(`${withRemoteText("pull_requests")} WHERE pull_requests.url = ?`).get(url) as MirroredRow | null;
   }
 
   /** The rows of a kind mirrored from one remote that are not marked gone, with their address. */
   presentMirrored(kind: Exclude<MirrorKind, "discussion">, remote: string): { id: string; remoteId: string; url: string | null; state: string }[] {
-    const url = kind === "issue" ? "remote_url" : kind === "pull_request" ? "url" : "NULL";
+    const table = tableOf(kind);
+    const url = kind === "issue" ? `${table}.remote_url` : kind === "pull_request" ? `${table}.url` : "NULL";
     return this.log.db
-      .query(`SELECT id, remote_id AS remoteId, ${url} AS url, state FROM ${tableOf(kind)} WHERE remote = ? AND remote_id IS NOT NULL AND remote_gone_at IS NULL ORDER BY id`)
+      .query(
+        `SELECT ${table}.id, ${table}.remote_id AS remoteId, ${url} AS url, ${table}.state FROM ${table} JOIN remotes ON remotes.id = ${table}.remote
+         WHERE remotes.url = ? AND ${table}.remote_id IS NOT NULL AND ${table}.remote_gone_at IS NULL ORDER BY ${table}.id`,
+      )
       .all(remote) as { id: string; remoteId: string; url: string | null; state: string }[];
   }
 
+  /**
+   * Creates a mirrored row; its `remote`, as text, names the `remotes` row found or made for it. A
+   * comment is on an issue or on a pull request, exactly one of the two (trustmybot/tmb#411).
+   */
   createMirrored(actor: Actor, kind: MirrorKind, data: Record<string, unknown>): string {
-    return this.log.create(actor, kind, data);
+    if (kind === "discussion") assertDiscussionParent(this.log, data);
+    return this.log.transaction(() => this.log.create(actor, kind, this.withRemoteId(actor, data)));
   }
 
   /**
    * Records a change the remote holds on a mirrored row: one the syncer read, or one tmb wrote to
-   * the remote first. A local row, or a note or a decision, never changes this way.
+   * the remote first. A local row, or a note or a decision, never changes this way, except the
+   * pull request row tmb made when it opened one: the syncer's first read of it gives its remote id.
    */
   updateMirrored(actor: Actor, kind: MirrorKind, id: string, data: Record<string, unknown>): void {
     const row = this.rowOf(kind, id);
     if (row === null) throw new Error(`no ${kind} ${id}`);
-    if (row.remote_id === null) throw new Error(`the ${kind} ${id} is local: the syncer never changes it`);
+    const adopted = kind === "pull_request" && typeof data.remote_id === "string";
+    if (row.remote_id === null && !adopted) throw new Error(`the ${kind} ${id} is local: the syncer never changes it`);
     if (kind === "discussion" && row.kind !== "comment") throw new Error(`the ${row.kind} ${id} is local: only a comment follows the remote`);
-    this.log.update(actor, kind, id, data);
+    this.log.transaction(() => this.log.update(actor, kind, id, this.withRemoteId(actor, data)));
+  }
+
+  /**
+   * Records that a local issue was published (trustmybot/tmb#409): fills its remote, remote id and
+   * address once, by one updated event, and from then on the syncer follows it. Refused for an issue
+   * that has a remote id already, and for an address or id another issue holds.
+   */
+  publishIssue(actor: Actor, id: string, published: PublishedIssue): void {
+    for (const [what, value] of Object.entries(published)) {
+      if (typeof value !== "string" || value.trim() === "") throw new ValueError(`a published issue's ${what} must be a non-blank text, got ${JSON.stringify(value)}`);
+    }
+    this.log.transaction(() => {
+      const row = this.rowOf("issue", id);
+      if (row === null) throw new ValueError(`no issue ${id} in the record`);
+      if (row.remote_id !== null) throw new ValueError(`issue ${id} is published already, as ${row.remote_url ?? row.remote_id}: an issue is published once`);
+      const holder = this.log.db
+        .query("SELECT issues.id FROM issues LEFT JOIN remotes ON remotes.id = issues.remote WHERE issues.remote_url = ? OR (remotes.url = ? AND issues.remote_id = ?) LIMIT 1")
+        .get(published.remoteUrl, published.remote, published.remoteId) as { id: string } | null;
+      if (holder !== null) throw new ValueError(`issue ${holder.id} holds ${published.remoteUrl} already, so issue ${id} cannot be published as it`);
+      this.log.update(actor, "issue", id, { remote: this.remoteOf(actor, published.remote), remote_id: published.remoteId, remote_url: published.remoteUrl });
+    });
   }
 
   // --- sync_state -------------------------------------------------------------------------
@@ -129,14 +207,15 @@ export class MirrorRepository {
   syncRows(remote?: string): SyncRow[] {
     const rows = (
       remote === undefined
-        ? this.log.db.query("SELECT * FROM sync_state ORDER BY remote, list").all()
-        : this.log.db.query("SELECT * FROM sync_state WHERE remote = ? ORDER BY list").all(remote)
+        ? this.log.db.query(`${withRemoteText("sync_state")} ORDER BY remotes.url, sync_state.list`).all()
+        : this.log.db.query(`${withRemoteText("sync_state")} WHERE remotes.url = ? ORDER BY sync_state.list`).all(remote)
     ) as SyncStateRow[];
     return rows.map(toSyncRow);
   }
 
-  /** Writes one list's row as given, outside the events: a poll that finds nothing writes only this. */
+  /** Writes one list's row as given, outside the events: a poll that finds nothing writes only this, once its remote has its row. */
   putSyncRow(row: SyncRow): void {
+    const remoteId = this.remoteOf(SYNCER, row.remote);
     this.log.db
       .query(
         `INSERT INTO sync_state (remote, list, tag, since, resume, synced_at, full_pass_at, wait_until, claimed_by, claim_until, last_error)
@@ -145,7 +224,7 @@ export class MirrorRepository {
            synced_at = excluded.synced_at, full_pass_at = excluded.full_pass_at, wait_until = excluded.wait_until,
            claimed_by = excluded.claimed_by, claim_until = excluded.claim_until, last_error = excluded.last_error`,
       )
-      .run(row.remote, row.list, row.tag, row.since, row.resume, row.syncedAt, row.fullPassAt, row.waitUntil, row.claimedBy, row.claimUntil, row.lastError);
+      .run(remoteId, row.list, row.tag, row.since, row.resume, row.syncedAt, row.fullPassAt, row.waitUntil, row.claimedBy, row.claimUntil, row.lastError);
   }
 
   /**

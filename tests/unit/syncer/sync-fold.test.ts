@@ -71,9 +71,11 @@ describe("folding the remote into the record", () => {
         state: "closed",
         state_reason: "completed",
         remote_url: "https://github.com/trustmybot/other/issues/9",
-        remote: "github.com/trustmybot/other",
+        // The event names the remote by its remotes row, which the mirror reads back as its text (trustmybot/tmb#467).
+        remote: store.mirror.remoteOf({ kind: "tmb", source: "syncer" }, "github.com/trustmybot/other"),
         remote_updated_at: "2026-11-27T00:00:00Z",
       });
+      expect(store.mirror.rowOf("issue", summary!.id)?.remote).toBe("github.com/trustmybot/other");
       expect(events.at(-1)!.actor).toEqual({ kind: "tmb", source: "syncer" });
       expect(store.listDiscussions(summary!.id)[0]!.body).toBe("edited words");
     });

@@ -41,6 +41,21 @@ export type RunView = {
   /** finished or stopped once it ended; null while it has no end. */
   outcome: string | null;
   cost: Run["cost"];
+  /** The effort the host ran it at, when the host said (trustmybot/tmb#256). */
+  effort: string | null;
+  /** The stopped run it resumes. */
+  resumedFrom: string | null;
+  /** Why a stopped run stopped, when tmb knows, and in what words. */
+  stopCause: Run["stopCause"];
+  stopDetail: string | null;
+  /** Where its tokens came from; null on a run that ended without a stop, or before tmb measured it. */
+  usageSource: Run["usageSource"];
+  toolCalls: number | null;
+  tools: Run["tools"];
+  /** The model it ran on, from its start or its transcript; null when the host gave neither (trustmybot/tmb#411). */
+  model: string | null;
+  /** The configured agent that ran it, as its host named it; null when the host named none (trustmybot/tmb#411). */
+  runner: string | null;
 };
 
 export type RunList = { runs: RunView[]; total: number; more?: string; nextOffset?: number };
@@ -51,12 +66,21 @@ function runView(run: Run): RunView {
     role: run.role,
     taskId: run.taskId,
     featureId: run.featureId,
-    host: run.createdBy.kind === "agent" ? run.createdBy.host : null,
+    host: run.host ?? (run.createdBy.kind === "agent" ? run.createdBy.host : null),
     models: run.cost?.map((usage) => usage.model) ?? [],
     startedAt: run.startedAt,
     endedAt: run.endedAt,
     outcome: run.outcome,
     cost: run.cost,
+    effort: run.effort,
+    resumedFrom: run.resumedFrom,
+    stopCause: run.stopCause,
+    stopDetail: run.stopDetail,
+    usageSource: run.usageSource,
+    toolCalls: run.toolCalls,
+    tools: run.tools,
+    model: run.model,
+    runner: run.runner,
   };
 }
 
@@ -193,7 +217,7 @@ export function taskHistory(store: Store, _actor: Actor, input: unknown): TaskHi
       .listWaivers()
       .filter((waiver) => waiver.taskId === id)
       .map((waiver): TrailEntry => ({ what: "waiver", at: waiver.createdAt, by: waiver.createdBy, id: waiver.id, commit: waiver.commitSha, reason: waiver.reason })),
-    ...store.guardDenialsNaming(id).map((denial): TrailEntry => ({ what: "gate_denial", at: denial.createdAt, by: denial.createdBy, id: denial.id, event: denial.event, reason: denial.reason })),
+    ...store.guardDenialsNaming(id).map((denial): TrailEntry => ({ what: "gate_denial", at: denial.createdAt, by: denial.createdBy, id: denial.id, event: denial.event, reason: denial.reason ?? "" })),
     ...store
       .listTasks()
       .filter((other) => other.replaces === id)

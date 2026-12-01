@@ -29,6 +29,10 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const env = {
   ...process.env,
+  // A tmb that runs these tests as a handed-over call passes these on; with them, init would wire the
+  // installed tmb into the project instead of this build.
+  TMB_HANDED_OVER: undefined,
+  TMB_INSTALLED_FILE: undefined,
   HOME: home,
   USERPROFILE: home,
   TMB_STATE_DIR: path.join(root, "state"),

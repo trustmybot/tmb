@@ -40,11 +40,26 @@ export function settingsCheck(env: DoctorEnv, projectDir: string, settings: Sett
   return findings;
 }
 
+/** How long a guard decision may stay `asked` before doctor names it: longer than a host gives a hook (trustmybot/tmb#445). */
+export const UNANSWERED_GUARD_AFTER_MS = 10 * 60 * 1000;
+
+/** The type of the event a guard decision was asked for, or its text when it is not an event object. */
+function guardEventType(event: string): string {
+  try {
+    const parsed = JSON.parse(event) as unknown;
+    if (parsed !== null && typeof parsed === "object" && typeof (parsed as { type?: unknown }).type === "string") return (parsed as { type: string }).type;
+  } catch {
+    // Not JSON: the text is the event's name.
+  }
+  return event;
+}
+
 /**
- * Runs and check runs with a start and no end, and open code tasks no run is on: what may be
- * stuck. A docs task has no run, as the planner writes it itself (trustmybot/tmb#460).
+ * Runs and check runs with a start and no end, open code tasks no run is on, and guard decisions
+ * asked more than ten minutes before `now` and never answered: what may be stuck. A docs task has
+ * no run, as the planner writes it itself (trustmybot/tmb#460).
  */
-export function unfinishedWork(store: Store): string[] {
+export function unfinishedWork(store: Store, now: Date = new Date()): string[] {
   const withRuns = store.tasksWithRuns();
   const lines = [
     ...store.unendedRuns().map((run) => `run ${run.id} (${run.role}${run.taskId === null ? "" : `, task ${run.taskId}`}) started ${run.startedAt} and has no end`),
@@ -53,6 +68,9 @@ export function unfinishedWork(store: Store): string[] {
       .listTasks("open")
       .filter((task) => task.kind !== "docs" && !withRuns.has(task.id))
       .map((task) => `task ${task.id} "${task.title}" is open and no agent run is on it`),
+    ...store
+      .unansweredGuardDecisions(new Date(now.getTime() - UNANSWERED_GUARD_AFTER_MS).toISOString())
+      .map((guard) => `guard decision ${guard.id} for ${guardEventType(guard.event)} was asked at ${guard.createdAt} and never answered`),
   ];
   return lines;
 }

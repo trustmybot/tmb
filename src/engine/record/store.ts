@@ -7,6 +7,7 @@ import type { Actor, Role } from "./actor.ts";
 import {
   AuditRepository,
   type FeedbackReport,
+  type GuardAnswer,
   type GuardDecision,
   type ImportEntry,
   type NewFeedbackReport,
@@ -22,12 +23,14 @@ import {
   type SettingChange,
   SettingChangeRepository,
 } from "./audit.ts";
+import { type Doc, type DocChanges, DocRepository, type NewDoc } from "./docs.ts";
 import { type EntryDetail, EventLog } from "./event-log.ts";
 import { type Feature, type FeatureChanges, FeatureRepository, type NewFeature } from "./features.ts";
 import {
   type Discussion,
   type Issue,
   type IssueChanges,
+  type IssueOrder,
   IssueRepository,
   type IssuePage,
   type IssueState,
@@ -36,19 +39,24 @@ import {
   type NewIssue,
   type SearchHit,
 } from "./issues.ts";
-import { MirrorRepository } from "./mirror.ts";
+import { MirrorRepository, type PublishedIssue } from "./mirror.ts";
+import { repoIdOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
-import { type CheckRun, type CheckRunEnd, type NewCheckRun, type NewRun, type Run, type RunEnd, type RunFilter, type RunPage, RunRepository } from "./runs.ts";
+import { type CheckRun, type CheckRunEnd, type ModelUsage, type NewCheckRun, type NewRun, type Run, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage } from "./runs.ts";
+import { type NewSession, type Session, SessionRepository } from "./sessions.ts";
+import type { IssueLinkKind } from "./values.ts";
 import { type NewTask, type Task, type TaskChanges, TaskRepository } from "./tasks.ts";
 
 export type { EntryDetail } from "./event-log.ts";
 export * from "./audit.ts";
+export * from "./docs.ts";
 export * from "./features.ts";
 export * from "./issues.ts";
 export * from "./mirror.ts";
 export * from "./reviews.ts";
 export * from "./runs.ts";
+export * from "./sessions.ts";
 export * from "./tasks.ts";
 
 /** The key under which the record names the tmb that wrote its shape. */
@@ -74,6 +82,10 @@ export class Store {
   readonly audit: AuditRepository;
   /** The rows mirrored from the remote and where each poll stopped: the syncer writes them, and a change tmb first made on the remote. */
   readonly mirror: MirrorRepository;
+  /** Host sessions, opened and ended by the host's session hooks (trustmybot/tmb#63). */
+  readonly sessions: SessionRepository;
+  /** A repo's design documents (trustmybot/tmb#302). */
+  readonly docs: DocRepository;
 
   /** Use openStore; it checks the file and its schema version first. */
   constructor(private readonly db: Database) {
@@ -88,6 +100,8 @@ export class Store {
     this.projectRoles = new ProjectRoleRepository(this.log);
     this.audit = new AuditRepository(this.log);
     this.mirror = new MirrorRepository(this.log);
+    this.sessions = new SessionRepository(this.log);
+    this.docs = new DocRepository(this.log);
   }
 
   close(): void {
@@ -120,8 +134,8 @@ export class Store {
 
   /** The pull requests tasks and feature branches opened, by their URLs. */
   pullRequestUrls(): string[] {
-    const rows = this.db.query("SELECT pr_url FROM tasks WHERE pr_url IS NOT NULL UNION SELECT pr_url FROM features WHERE pr_url IS NOT NULL").all() as { pr_url: string }[];
-    return rows.map((row) => row.pr_url);
+    const rows = this.db.query("SELECT url FROM pull_requests WHERE feature_id IS NOT NULL OR task_id IS NOT NULL ORDER BY url").all() as { url: string }[];
+    return rows.map((row) => row.url);
   }
 
   // --- the event log --------------------------------------------------------------------
@@ -164,12 +178,35 @@ export class Store {
   createIssue(actor: Actor, issue: NewIssue): string { return this.issues.createIssue(actor, issue); }
   updateIssue(actor: Actor, id: string, changes: IssueChanges): void { this.issues.updateIssue(actor, id, changes); }
   getIssue(id: string): Issue | null { return this.issues.getIssue(id); }
-  listIssues(filter: { state?: IssueState } = {}): IssueSummary[] { return this.issues.listIssues(filter); }
-  pageIssues(filter: { state?: IssueState; limit: number; offset: number }): IssuePage { return this.issues.pageIssues(filter); }
+  listIssues(filter: { state?: IssueState; order?: IssueOrder } = {}): IssueSummary[] { return this.issues.listIssues(filter); }
+  pageIssues(filter: { state?: IssueState; limit: number; offset: number; order?: IssueOrder }): IssuePage { return this.issues.pageIssues(filter); }
+  linkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor): string { return this.issues.linkIssues(issueId, kind, targetId, actor); }
+  unlinkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor): void { this.issues.unlinkIssues(issueId, kind, targetId, actor); }
+  publishIssue(actor: Actor, id: string, published: PublishedIssue): void { this.mirror.publishIssue(actor, id, published); }
   appendDiscussion(actor: Actor, discussion: NewDiscussion): string { return this.issues.appendDiscussion(actor, discussion); }
   listDiscussions(issueId: string): Discussion[] { return this.issues.listDiscussions(issueId); }
+  listPullRequestDiscussions(pullRequestId: string): Discussion[] { return this.issues.listPullRequestDiscussions(pullRequestId); }
   newestDecision(issueId: string): Discussion | null { return this.issues.newestDecision(issueId); }
   search(query: string, limit?: number): SearchHit[] { return this.issues.search(query, limit); }
+
+  // --- repos ------------------------------------------------------------------------------
+
+  /** The repo row for a repo by its workspace name, or null for the project folder; made when it has none (trustmybot/tmb#466). */
+  registerRepo(actor: Actor, name: string | null): string { return repoIdOfName(this.log, actor, name); }
+
+  // --- design documents -------------------------------------------------------------------
+
+  addDoc(actor: Actor, doc: NewDoc): string { return this.docs.addDoc(actor, doc); }
+  updateDoc(actor: Actor, id: string, changes: DocChanges): void { this.docs.updateDoc(actor, id, changes); }
+  retireDoc(actor: Actor, id: string): void { this.docs.retireDoc(actor, id); }
+  getDoc(id: string): Doc | null { return this.docs.getDoc(id); }
+  listDocs(repoId: string, options: { retired?: boolean } = {}): Doc[] { return this.docs.listDocs(repoId, options); }
+
+  // --- host sessions --------------------------------------------------------------------
+
+  openSession(session: NewSession): string { return this.sessions.openSession(session); }
+  endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null): boolean { return this.sessions.endSession(host, hostSessionId, cost); }
+  sessionOf(host: string, hostSessionId: string): Session | null { return this.sessions.sessionOf(host, hostSessionId); }
 
   // --- tasks and feature branches -------------------------------------------------------
 
@@ -191,7 +228,11 @@ export class Store {
   setRunFeature(actor: Actor, id: string, featureId: string): void { this.runs.setRunFeature(actor, id, featureId); }
   getRun(id: string): Run | null { return this.runs.getRun(id); }
   openRuns(role: Role, taskId?: string): Run[] { return this.runs.openRuns(role, taskId); }
+  openSessionRun(role: string, sessionId: string): string | null { return this.runs.openSessionRun(role, sessionId); }
+  runsEndedSince(role: Role, since: string): Run[] { return this.runs.runsEndedSince(role, since); }
   unendedRuns(): Run[] { return this.runs.unendedRuns(); }
+  latestHostRun(role: Role, host: string, taskId?: string): Run | null { return this.runs.latestHostRun(role, host, taskId); }
+  setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null): void { this.runs.setRunCost(actor, id, cost, usage, model); }
   pageRuns(filter: RunFilter): RunPage { return this.runs.pageRuns(filter); }
   listTaskRuns(taskId: string): Run[] { return this.runs.listTaskRuns(taskId); }
   runCostCounts(): { ended: number; withoutCost: number } { return this.runs.runCostCounts(); }
@@ -232,6 +273,9 @@ export class Store {
   recordImport(actor: Actor, entry: NewImport): string { return this.audit.recordImport(actor, entry); }
   listImports(source: string): ImportEntry[] { return this.audit.listImports(source); }
   appendGuardDecision(actor: Actor, guard: NewGuardDecision): string { return this.audit.appendGuardDecision(actor, guard); }
+  askGuardDecision(actor: Actor, event: string): string { return this.audit.askGuardDecision(actor, event); }
+  answerGuardDecision(actor: Actor, id: string, decision: GuardAnswer, reason: string, runId: string | null = null): void { this.audit.answerGuardDecision(actor, id, decision, reason, runId); }
+  unansweredGuardDecisions(askedBefore: string): GuardDecision[] { return this.audit.unansweredGuardDecisions(askedBefore); }
   listGuardDecisions(): GuardDecision[] { return this.audit.listGuardDecisions(); }
   guardDenialsNaming(taskId: string): GuardDecision[] { return this.audit.guardDenialsNaming(taskId); }
 }

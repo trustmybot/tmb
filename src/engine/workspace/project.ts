@@ -1,7 +1,7 @@
 // Where a project's record lives: one database file inside the project's folder, beside its config file.
 import { mkdirSync, statSync } from "node:fs";
 import path from "node:path";
-import { PROJECT_DIR_NAME } from "../platform/index.ts";
+import { isTestRun, PROJECT_DIR_NAME } from "../platform/index.ts";
 import { type OpenResult, openStore, peekOpenTask } from "../record/index.ts";
 
 const DB_FILE_NAME = "trajectory.db";
@@ -29,9 +29,12 @@ function holdsRecord(dir: string): boolean {
  * The project a folder belongs to: the nearest of it and its parents that holds a record,
  * so a session that moved into a subfolder still finds it. A stray project folder with no
  * database in it is passed over. With none found, the folder itself, which has no record.
+ * In a test run (TMB_TEST=1) only the folder itself is looked at, so a test's folder inside a
+ * real project never reaches that project's record.
  */
 export function projectRootOf(start: string): string {
   const from = path.resolve(start);
+  if (isTestRun()) return from;
   for (let dir = from; ; dir = path.dirname(dir)) {
     if (holdsRecord(dir)) return dir;
     if (path.dirname(dir) === dir) return from;

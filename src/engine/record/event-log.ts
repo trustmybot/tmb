@@ -45,6 +45,11 @@ export class EventLog {
     return id;
   }
 
+  /** The time the next event is stamped at: now, or the time `backdated` gives. */
+  now(): string {
+    return this.clock();
+  }
+
   /** Records a change to a record: appends its updated event. */
   update(actor: Actor, recordKind: RecordKind, recordId: string, data: Record<string, unknown>): void {
     this.append(actor, recordKind, recordId, "updated", data);
@@ -58,7 +63,7 @@ export class EventLog {
   private append(actor: Actor, recordKind: RecordKind, recordId: string, type: EventType, data: Record<string, unknown>): StoredEvent {
     assertWriter(actor);
     const stored = asStoredData(data);
-    assertValues(recordKind, stored);
+    assertValues(recordKind, stored, actor);
     return this.db
       .transaction(() => {
         const newest = this.db.query("SELECT max(id) AS id FROM events").get() as { id: string | null };
@@ -74,10 +79,10 @@ export class EventLog {
         const who = actorColumns(actor);
         this.db
           .query(
-            `INSERT INTO events (id, record_kind, record_id, type, data, actor_kind, actor_role, actor_host, actor_source, actor_remote, at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO events (id, record_kind, record_id, type, data, actor_kind, actor_role, actor_host, actor_source, actor_remote, actor_session, at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
-          .run(event.id, recordKind, recordId, type, JSON.stringify(event.data), who.actor_kind, who.actor_role, who.actor_host, who.actor_source, who.actor_remote ?? null, event.at);
+          .run(event.id, recordKind, recordId, type, JSON.stringify(event.data), who.actor_kind, who.actor_role, who.actor_host, who.actor_source, who.actor_remote ?? null, who.actor_session ?? null, event.at);
         applyEvent(this.db, { ...event, actor: actorFromColumns(who) });
         return event;
       })

@@ -39,6 +39,9 @@ beforeAll(() => {
   };
   delete env.CLAUDE_PROJECT_DIR;
   delete env.TMB_UNATTENDED;
+  // A handed-over tmb (one running the checks at a task's close) would wire the project's hooks to the installed tmb, not the code under test.
+  delete env.TMB_HANDED_OVER;
+  delete env.TMB_INSTALLED_FILE;
 });
 
 afterAll(() => {
@@ -218,7 +221,8 @@ for (const harness of HARNESSES) {
       expect(raise(project, { type: "before-agent-start", role: "reviewer", prompt: "Review the branch." }).deny).toBeNull();
       const open = withStore(project, (store) => store.openRuns("reviewer"));
       expect(open).toHaveLength(1);
-      expect(open[0]!.createdBy).toEqual({ kind: "agent", role: "reviewer", host: adapter.id });
+      // The harness does not say the payload's session id, so the run names some session of this host (trustmybot/tmb#63).
+      expect(open[0]!.createdBy).toEqual({ kind: "agent", role: "reviewer", host: adapter.id, session: expect.any(String) });
       if (adapter.limits.events.includes("after-agent-stop")) {
         raise(project, { type: "after-agent-stop", role: "reviewer" });
         expect(withStore(project, (store) => store.openRuns("reviewer"))).toHaveLength(0);
@@ -232,7 +236,7 @@ for (const harness of HARNESSES) {
       expect(started.context).toContain(AWAITING_REVIEW_HEADING);
       expect(started.context).not.toContain(OPEN_WORK_HEADING);
       const open = () => withStore(project, (store) => store.openRuns("reviewer"));
-      expect(open().map((run) => run.createdBy)).toEqual([{ kind: "agent", role: "reviewer", host: adapter.id }]);
+      expect(open().map((run) => run.createdBy)).toEqual([{ kind: "agent", role: "reviewer", host: adapter.id, session: expect.any(String) }]);
 
       expect(raise(project, { type: "session-end" }).deny).toBeNull();
       expect(open()).toHaveLength(0);

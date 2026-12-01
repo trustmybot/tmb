@@ -124,6 +124,7 @@ export class InitRun extends SetupRun {
     this.shareFolders([adapter], sharedFoldersOf(stored, null));
     const repos = workspace && scan !== null ? this.registerRepos(stored.repos, scan) : null;
     if (repos !== null) this.giveOldTasksRepos(repos);
+    this.recordRepoRows(repos);
     for (const line of installPushGates(projectDir, repos, options.tmbCommand)) out(line);
     this.tieToProgram(options.program ?? { name: DEFAULT_PROGRAM_NAME, version: packageVersion });
 
@@ -218,6 +219,26 @@ export class InitRun extends SetupRun {
     if (found.length === 0) out(`  No repo found: tmb looks for git repos up to two folders down. Clone one here and run ${runningName()} init again.`);
     this.storeAnswers({ repos }, "init");
     return repos;
+  }
+
+  /**
+   * Gives the record a repos row for the project folder and for each repo of a workspace, so the
+   * records that belong to a repo name it by foreign key (trustmybot/tmb#466). A folder that is no
+   * repo gets none. A row already there is kept, so a second init adds none.
+   */
+  private recordRepoRows(repos: RepoPolicies | null): void {
+    const opened = openProjectStore(this.projectDir, { create: false });
+    if (!opened.ok) throw new SetupError(`cannot record the project's repos: ${opened.error.message}`);
+    const store = opened.store;
+    try {
+      const names = Object.keys(repos ?? {}).filter((name) => repos![name]!.git !== false);
+      store.transaction(() => {
+        store.registerRepo(HUMAN, null);
+        for (const name of names) store.registerRepo(HUMAN, name);
+      });
+    } finally {
+      store.close();
+    }
   }
 
   /**

@@ -9,6 +9,7 @@ import path from "node:path";
 import { openProjectStore } from "../../../src/engine/index.ts";
 import { pathWithFakeClaude } from "../../lib/fake-host.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
+import { withParentClimb } from "../../lib/test-flag.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -29,6 +30,9 @@ beforeAll(() => {
     PATH: pathWithFakeClaude(scratch),
   };
   delete env.CLAUDE_PROJECT_DIR;
+  // A handed-over tmb (one running the checks at a task's close) would wire the project's hooks to the installed tmb, not the code under test.
+  delete env.TMB_HANDED_OVER;
+  delete env.TMB_INSTALLED_FILE;
 });
 
 afterAll(() => {
@@ -98,9 +102,12 @@ describe("tmb hook pre-tool-use", () => {
     const opened = openProjectStore(project, { create: false });
     if (!opened.ok) throw opened.error;
     const recorded = opened.store.listGuardDecisions();
+    // The actor names the sessions row of the payload's session_id (trustmybot/tmb#63).
+    const session = opened.store.sessionOf("claude-code", "guard")?.id;
     opened.store.close();
+    expect(session).toEqual(expect.any(String));
     expect(recorded.map((decision) => [JSON.parse(decision.event), decision.decision, decision.createdBy])).toEqual([
-      [{ type: "before-agent-start", role: "Explore", action: "look" }, "allow", { kind: "agent", role: "planner", host: "claude-code" }],
+      [{ type: "before-agent-start", role: "Explore", action: "look" }, "allow", { kind: "agent", role: "planner", host: "claude-code", session }],
     ]);
   });
 
@@ -117,15 +124,22 @@ describe("tmb hook pre-tool-use", () => {
     const sub = path.join(project, "src", "deep");
     mkdirSync(sub, { recursive: true });
 
-    expect(runPreToolUse(project, "Agent", { subagent_type: "Explore", prompt: "look" }, { cwd: sub })).toEqual({ status: 0, stdout: "", stderr: "" });
-    const opened = openProjectStore(project, { create: false });
-    if (!opened.ok) throw opened.error;
-    const recorded = opened.store.listGuardDecisions();
-    opened.store.close();
-    expect(recorded.map((decision) => JSON.parse(decision.event))).toEqual([{ type: "before-agent-start", role: "Explore", action: "look" }]);
+    // The hook climbs from the subfolder to the project, which the test flag turns off.
+    const flagged = env;
+    env = withParentClimb(env);
+    try {
+      expect(runPreToolUse(project, "Agent", { subagent_type: "Explore", prompt: "look" }, { cwd: sub })).toEqual({ status: 0, stdout: "", stderr: "" });
+      const opened = openProjectStore(project, { create: false });
+      if (!opened.ok) throw opened.error;
+      const recorded = opened.store.listGuardDecisions();
+      opened.store.close();
+      expect(recorded.map((decision) => JSON.parse(decision.event))).toEqual([{ type: "before-agent-start", role: "Explore", action: "look" }]);
 
-    breakRecord(project);
-    expectDeny(runPreToolUse(project, "Agent", { subagent_type: "Explore", prompt: "look" }, { cwd: sub }));
-    expectDeny(runPreToolUse(project, "Agent", { subagent_type: "Explore", prompt: "look" }, { cwd: sub, claudeProjectDir: project }));
+      breakRecord(project);
+      expectDeny(runPreToolUse(project, "Agent", { subagent_type: "Explore", prompt: "look" }, { cwd: sub }));
+      expectDeny(runPreToolUse(project, "Agent", { subagent_type: "Explore", prompt: "look" }, { cwd: sub, claudeProjectDir: project }));
+    } finally {
+      env = flagged;
+    }
   });
 });

@@ -18,3 +18,10 @@ if (process.env.TMB_STATE_DIR === undefined) {
   afterAll(() => rmSync(stateDir, { recursive: true, force: true }));
 }
 process.env.TMB_NO_FEEDBACK ??= "1";
+// A test run looks for a project's record only in the folder it names, never in its parents, so a
+// test started inside a real tmb project cannot reach that project's record (trustmybot/tmb#444).
+process.env.TMB_TEST ??= "1";
+// The tool server and the hooks name the host session from CLAUDE_CODE_SESSION_ID (trustmybot/tmb#63),
+// so a test run started inside a host session would stamp that session on every agent write; a
+// test that wants a session sets the variable itself.
+delete process.env.CLAUDE_CODE_SESSION_ID;

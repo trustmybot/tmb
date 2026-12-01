@@ -1,7 +1,13 @@
 // What the audit trail held, each in its own table (trustmybot/tmb#408): setting changes,
 // freezes, feedback reports, imports and guard decisions.
-import type { Actor } from "./actor.ts";
+import { type Actor, sessionOfActor } from "./actor.ts";
 import { type EntryDetail, type EventLog, actorOf } from "./event-log.ts";
+import { repoIdOfNamed, selectWithRepoPath } from "./repos.ts";
+import { ValueError } from "./values.ts";
+
+// Reads each row with `repo`, the name its repo_id points at, as the column held before version 19.
+const SETTING_CHANGE_SELECT = selectWithRepoPath("setting_changes");
+const IMPORT_SELECT = selectWithRepoPath("imports");
 
 /** One change to a setting: its key, the repo for one repo's own, and the values as JSON text. */
 export type NewSettingChange = { key: string; repo?: string | null; oldValue: string | null; newValue: string | null; how?: string | null; detail?: EntryDetail };
@@ -19,8 +25,23 @@ export type NewFeedbackReport = { route: string; url?: string | null; issueId?: 
 export type FeedbackReport = { id: string; route: string; url: string | null; issueId: string | null; createdBy: Actor; createdAt: string };
 export type NewImport = { source: string; repo?: string | null; detail: unknown };
 export type ImportEntry = { id: string; source: string; repo: string | null; detail: unknown; createdBy: Actor; createdAt: string };
-export type NewGuardDecision = { event: string; decision: "allow" | "deny"; reason: string };
-export type GuardDecision = NewGuardDecision & { id: string; createdBy: Actor; createdAt: string };
+/** The gate's answer to one event. */
+export type GuardAnswer = "allow" | "deny";
+/** A guard decision made and answered at once. */
+export type NewGuardDecision = { event: string; decision: GuardAnswer; reason: string; runId?: string | null };
+/** A guard decision is `asked`, with no reason, from before the gate's work until its one answer (trustmybot/tmb#445). */
+export type GuardDecision = {
+  id: string;
+  event: string;
+  decision: GuardAnswer | "asked";
+  reason: string | null;
+  /** The session the event came from, and the run it started or was about, when known (trustmybot/tmb#406). */
+  sessionId: string | null;
+  runId: string | null;
+  createdBy: Actor;
+  createdAt: string;
+  updatedAt: string;
+};
 
 /** A project's grant or revoke of one action for one role. */
 export type NewRoleChange = { role: string; action: string; change: "grant" | "revoke" };
@@ -43,7 +64,17 @@ type SettingChangeRow = {
 };
 type FeedbackReportRow = { id: string; route: string; url: string | null; issue_id: string | null; created_by: string; created_at: string };
 type ImportRow = { id: string; source: string; repo: string | null; detail: string; created_by: string; created_at: string };
-type GuardDecisionRow = { id: string; event: string; decision: "allow" | "deny"; reason: string; created_by: string; created_at: string };
+type GuardDecisionRow = {
+  id: string;
+  event: string;
+  decision: GuardAnswer | "asked";
+  reason: string | null;
+  session_id: string | null;
+  run_id: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+};
 
 function toSettingChange(row: SettingChangeRow): SettingChange {
   return {
@@ -66,7 +97,7 @@ export class SettingChangeRepository {
     return this.log.create(actor, "setting_change", {
       ...change.detail,
       key: change.key,
-      repo: change.repo ?? null,
+      repo_id: repoIdOfNamed(this.log, actor, change.repo ?? null),
       old_value: change.oldValue,
       new_value: change.newValue,
       how: change.how ?? null,
@@ -82,8 +113,8 @@ export class SettingChangeRepository {
     const value = valued ? " AND new_value IS NOT NULL" : "";
     const row = (
       repo === null
-        ? this.log.db.query(`SELECT * FROM setting_changes WHERE key = ? AND repo IS NULL${value} ORDER BY id DESC LIMIT 1`).get(key)
-        : this.log.db.query(`SELECT * FROM setting_changes WHERE key = ? AND repo = ?${value} ORDER BY id DESC LIMIT 1`).get(key, repo)
+        ? this.log.db.query(`${SETTING_CHANGE_SELECT} WHERE key = ? AND repo_id IS NULL${value} ORDER BY setting_changes.id DESC LIMIT 1`).get(key)
+        : this.log.db.query(`${SETTING_CHANGE_SELECT} WHERE key = ? AND repos.path = ?${value} ORDER BY setting_changes.id DESC LIMIT 1`).get(key, repo)
     ) as SettingChangeRow | null;
     return row ? toSettingChange(row) : null;
   }
@@ -92,24 +123,38 @@ export class SettingChangeRepository {
   listSettingChanges(key?: string): SettingChange[] {
     const rows = (
       key === undefined
-        ? this.log.db.query("SELECT * FROM setting_changes ORDER BY id").all()
-        : this.log.db.query("SELECT * FROM setting_changes WHERE key = ? ORDER BY id").all(key)
+        ? this.log.db.query(`${SETTING_CHANGE_SELECT} ORDER BY setting_changes.id`).all()
+        : this.log.db.query(`${SETTING_CHANGE_SELECT} WHERE key = ? ORDER BY setting_changes.id`).all(key)
     ) as SettingChangeRow[];
     return rows.map(toSettingChange);
   }
 }
 
+function assertAnswer(decision: string): void {
+  if (decision !== "allow" && decision !== "deny") throw new ValueError(`a guard decision's answer must be one of allow, deny, got ${JSON.stringify(decision)}`);
+}
+
 function toGuardDecision(row: GuardDecisionRow): GuardDecision {
-  return { id: row.id, event: row.event, decision: row.decision, reason: row.reason, createdBy: actorOf(row.created_by), createdAt: row.created_at };
+  return {
+    id: row.id,
+    event: row.event,
+    decision: row.decision,
+    reason: row.reason,
+    sessionId: row.session_id,
+    runId: row.run_id,
+    createdBy: actorOf(row.created_by),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
 }
 
 /** Freezes, feedback reports, imports and guard decisions: entries kept for the trail. */
 export class AuditRepository {
   constructor(private readonly log: EventLog) {}
 
-  /** A freeze of agent work, with why; a session may name it (trustmybot/tmb#408). */
+  /** A freeze of agent work, with why; it names the session given, or else the one its writer acted in (trustmybot/tmb#408, trustmybot/tmb#63). */
   recordFreeze(actor: Actor, freeze: { reason: string; sessionId?: string | null }): string {
-    return this.log.create(actor, "freeze", { reason: freeze.reason, session_id: freeze.sessionId ?? null });
+    return this.log.create(actor, "freeze", { reason: freeze.reason, session_id: freeze.sessionId ?? sessionOfActor(actor) });
   }
 
   /** Lifts a freeze: who lifted it and when. */
@@ -135,12 +180,12 @@ export class AuditRepository {
   }
 
   recordImport(actor: Actor, entry: NewImport): string {
-    return this.log.create(actor, "import", { source: entry.source, repo: entry.repo ?? null, detail: entry.detail });
+    return this.log.create(actor, "import", { source: entry.source, repo_id: repoIdOfNamed(this.log, actor, entry.repo ?? null), detail: entry.detail });
   }
 
   /** Every import from `source`, oldest first. */
   listImports(source: string): ImportEntry[] {
-    const rows = this.log.db.query("SELECT * FROM imports WHERE source = ? ORDER BY id").all(source) as ImportRow[];
+    const rows = this.log.db.query(`${IMPORT_SELECT} WHERE source = ? ORDER BY imports.id`).all(source) as ImportRow[];
     return rows.map((row) => ({
       id: row.id,
       source: row.source,
@@ -151,8 +196,46 @@ export class AuditRepository {
     }));
   }
 
+  /** A guard decision made and answered in one write, for a decision no gate work stands between; it names its writer's session. */
   appendGuardDecision(actor: Actor, guard: NewGuardDecision): string {
-    return this.log.create(actor, "guard_decision", { event: guard.event, decision: guard.decision, reason: guard.reason });
+    assertAnswer(guard.decision);
+    return this.log.create(actor, "guard_decision", { event: guard.event, decision: guard.decision, reason: guard.reason, session_id: this.knownSession(actor), run_id: guard.runId ?? null });
+  }
+
+  /**
+   * Writes a guard decision `asked` for `event`, before the gate's work, so a hook that hangs or
+   * crashes leaves a record (trustmybot/tmb#445). Commit it before the work; answer it once after.
+   * It names the session its writer acted in, when there is one (trustmybot/tmb#406).
+   */
+  askGuardDecision(actor: Actor, event: string): string {
+    return this.log.create(actor, "guard_decision", { event, decision: "asked", reason: null, session_id: this.knownSession(actor), run_id: null });
+  }
+
+  /** The session row its writer acted in, when this record holds it: an actor a push carries in its environment may name another record's. */
+  private knownSession(actor: Actor): string | null {
+    const session = sessionOfActor(actor);
+    if (session === null) return null;
+    return this.log.db.query("SELECT 1 FROM sessions WHERE id = ?").get(session) === null ? null : session;
+  }
+
+  /**
+   * Answers an `asked` guard decision, once, naming the run the event started or was about when
+   * one is known: a decision already answered, or not in the record, is refused.
+   */
+  answerGuardDecision(actor: Actor, id: string, decision: GuardAnswer, reason: string, runId: string | null = null): void {
+    assertAnswer(decision);
+    this.log.transaction(() => {
+      const row = this.log.db.query("SELECT decision FROM guard_decisions WHERE id = ?").get(id) as { decision: string } | null;
+      if (row === null) throw new Error(`no guard decision ${id} to answer`);
+      if (row.decision !== "asked") throw new Error(`guard decision ${id} was already answered ${row.decision}; a guard decision is answered once`);
+      this.log.update(actor, "guard_decision", id, { decision, reason, ...(runId === null ? {} : { run_id: runId }) });
+    });
+  }
+
+  /** The guard decisions still `asked` that were asked before `askedBefore`, an ISO time, oldest first. */
+  unansweredGuardDecisions(askedBefore: string): GuardDecision[] {
+    const rows = this.log.db.query("SELECT * FROM guard_decisions WHERE decision = 'asked' AND created_at < ? ORDER BY id").all(askedBefore) as GuardDecisionRow[];
+    return rows.map(toGuardDecision);
   }
 
   /** Every guard decision, oldest first. */
