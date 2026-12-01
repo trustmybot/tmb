@@ -51,7 +51,7 @@ The engine checks it.
 | Value | Meaning |
 |---|---|
 | `created` | The record's first event; it makes the projection row |
-| `updated` | A change to the columns the record kind allows to change. A `guard_decision` changes once, from `asked` to its answer. A `session` changes its end and its cost. `repo`, `review`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `discussion` changes only when it is a mirrored comment |
+| `updated` | A change to the columns the record kind allows to change. A `guard_decision` changes once, from `asked` to its answer. A `session` changes its end and its cost. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `discussion` changes only when it is a mirrored comment |
 
 Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
 
@@ -168,15 +168,6 @@ Owned by the code (`src/engine/tools/handlers/common.ts`); no `CHECK`.
 | `fail` | tmb | Blocking findings; a truest task goes back to `open` |
 
 Owned by the code (`src/engine/tools/handlers/reviews.ts`). There is no `escalate`. Each entry of `reviews.findings` is `{text, blocking}`.
-
-### `reviews.target_kind` — what a review judged
-
-| Value | Meaning |
-|---|---|
-| `commit` | One commit |
-| `branch` | A branch at its tip |
-
-The engine checks it.
 
 ### `runs.outcome` — how a run ended
 

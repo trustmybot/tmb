@@ -36,7 +36,7 @@ describe("a guard decision is asked, then answered once (trustmybot/tmb#445)", (
     expect(rows).toMatchObject([{ id, event: '{"type":"before-agent-start"}', decision: "deny", reason: "no task named", createdBy: WORKER }]);
     expect(rows[0]!.updatedAt >= rows[0]!.createdAt).toBe(true);
     expect(peek(guardEvents).map((event) => [event.type, JSON.parse(event.data)])).toEqual([
-      ["created", { event: '{"type":"before-agent-start"}', decision: "asked", reason: null }],
+      ["created", { event: '{"type":"before-agent-start"}', decision: "asked", reason: null, session_id: null, run_id: null }],
       ["updated", { decision: "deny", reason: "no task named" }],
     ]);
   });
@@ -92,8 +92,8 @@ describe("a guard decision is asked, then answered once (trustmybot/tmb#445)", (
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 23 });
-      expect(db.query("SELECT * FROM guard_decisions ORDER BY id").all()).toEqual(kept.map((row) => ({ ...row, updated_at: row.created_at })));
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 24 });
+      expect(db.query("SELECT * FROM guard_decisions ORDER BY id").all()).toEqual(kept.map((row) => ({ ...row, updated_at: row.created_at, session_id: null, run_id: null })));
       expect(columnsOf(db, "guard_decisions").find((column) => column.name === "reason")?.notnull).toBe(0);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
       expect((db.query("SELECT count(*) AS n FROM events").get() as { n: number }).n).toBe(events);

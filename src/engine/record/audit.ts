@@ -28,13 +28,16 @@ export type ImportEntry = { id: string; source: string; repo: string | null; det
 /** The gate's answer to one event. */
 export type GuardAnswer = "allow" | "deny";
 /** A guard decision made and answered at once. */
-export type NewGuardDecision = { event: string; decision: GuardAnswer; reason: string };
+export type NewGuardDecision = { event: string; decision: GuardAnswer; reason: string; runId?: string | null };
 /** A guard decision is `asked`, with no reason, from before the gate's work until its one answer (trustmybot/tmb#445). */
 export type GuardDecision = {
   id: string;
   event: string;
   decision: GuardAnswer | "asked";
   reason: string | null;
+  /** The session the event came from, and the run it started or was about, when known (trustmybot/tmb#406). */
+  sessionId: string | null;
+  runId: string | null;
   createdBy: Actor;
   createdAt: string;
   updatedAt: string;
@@ -61,7 +64,17 @@ type SettingChangeRow = {
 };
 type FeedbackReportRow = { id: string; route: string; url: string | null; issue_id: string | null; created_by: string; created_at: string };
 type ImportRow = { id: string; source: string; repo: string | null; detail: string; created_by: string; created_at: string };
-type GuardDecisionRow = { id: string; event: string; decision: GuardAnswer | "asked"; reason: string | null; created_by: string; created_at: string; updated_at: string };
+type GuardDecisionRow = {
+  id: string;
+  event: string;
+  decision: GuardAnswer | "asked";
+  reason: string | null;
+  session_id: string | null;
+  run_id: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+};
 
 function toSettingChange(row: SettingChangeRow): SettingChange {
   return {
@@ -127,6 +140,8 @@ function toGuardDecision(row: GuardDecisionRow): GuardDecision {
     event: row.event,
     decision: row.decision,
     reason: row.reason,
+    sessionId: row.session_id,
+    runId: row.run_id,
     createdBy: actorOf(row.created_by),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -181,28 +196,39 @@ export class AuditRepository {
     }));
   }
 
-  /** A guard decision made and answered in one write, for a decision no gate work stands between. */
+  /** A guard decision made and answered in one write, for a decision no gate work stands between; it names its writer's session. */
   appendGuardDecision(actor: Actor, guard: NewGuardDecision): string {
     assertAnswer(guard.decision);
-    return this.log.create(actor, "guard_decision", { event: guard.event, decision: guard.decision, reason: guard.reason });
+    return this.log.create(actor, "guard_decision", { event: guard.event, decision: guard.decision, reason: guard.reason, session_id: this.knownSession(actor), run_id: guard.runId ?? null });
   }
 
   /**
    * Writes a guard decision `asked` for `event`, before the gate's work, so a hook that hangs or
    * crashes leaves a record (trustmybot/tmb#445). Commit it before the work; answer it once after.
+   * It names the session its writer acted in, when there is one (trustmybot/tmb#406).
    */
   askGuardDecision(actor: Actor, event: string): string {
-    return this.log.create(actor, "guard_decision", { event, decision: "asked", reason: null });
+    return this.log.create(actor, "guard_decision", { event, decision: "asked", reason: null, session_id: this.knownSession(actor), run_id: null });
   }
 
-  /** Answers an `asked` guard decision, once: a decision already answered, or not in the record, is refused. */
-  answerGuardDecision(actor: Actor, id: string, decision: GuardAnswer, reason: string): void {
+  /** The session row its writer acted in, when this record holds it: an actor a push carries in its environment may name another record's. */
+  private knownSession(actor: Actor): string | null {
+    const session = sessionOfActor(actor);
+    if (session === null) return null;
+    return this.log.db.query("SELECT 1 FROM sessions WHERE id = ?").get(session) === null ? null : session;
+  }
+
+  /**
+   * Answers an `asked` guard decision, once, naming the run the event started or was about when
+   * one is known: a decision already answered, or not in the record, is refused.
+   */
+  answerGuardDecision(actor: Actor, id: string, decision: GuardAnswer, reason: string, runId: string | null = null): void {
     assertAnswer(decision);
     this.log.transaction(() => {
       const row = this.log.db.query("SELECT decision FROM guard_decisions WHERE id = ?").get(id) as { decision: string } | null;
       if (row === null) throw new Error(`no guard decision ${id} to answer`);
       if (row.decision !== "asked") throw new Error(`guard decision ${id} was already answered ${row.decision}; a guard decision is answered once`);
-      this.log.update(actor, "guard_decision", id, { decision, reason });
+      this.log.update(actor, "guard_decision", id, { decision, reason, ...(runId === null ? {} : { run_id: runId }) });
     });
   }
 

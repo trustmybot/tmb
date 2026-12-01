@@ -102,7 +102,9 @@ describe("value lists in the engine, and tmb as an actor (trustmybot/tmb#404)", 
     const upgraded = peek(everything);
     // Version 18 trades each feature's and task's `repo` path for `repo_id`, and version 21 its `pr_url` for a pull_requests row.
     const withoutRepo = (rows: unknown[]) => rows.map((row) => Object.fromEntries(Object.entries(row as object).filter(([column]) => column !== "repo" && column !== "pr_url")));
-    expect(kept(before, upgraded)).toEqual({ ...before, features: withoutRepo(before.features!), tasks: withoutRepo(before.tasks!) });
+    // Version 24 drops each review's `target_kind` and `target`, and indexes the task for search, a row the old database had none of.
+    const withoutTarget = (rows: unknown[]) => rows.map((row) => Object.fromEntries(Object.entries(row as object).filter(([column]) => column !== "target_kind" && column !== "target")));
+    expect(kept(before, upgraded)).toEqual({ ...before, features: withoutRepo(before.features!), tasks: withoutRepo(before.tasks!), reviews: withoutTarget(before.reviews!), search: [...before.search!, {}] });
     // The old waiver is a waivers row now, and the NULL repo is the project folder's repos row,
     // each written as a new event by tmb's upgrade.
     const projectFolder = (upgraded.repos as { id: string; path: string }[]).find((row) => row.path === ".")!;
@@ -179,7 +181,7 @@ describe("value lists in the engine, and tmb as an actor (trustmybot/tmb#404)", 
     expect(() => s.updateIssue(HUMAN, issueId, { state: "triaged" as never })).toThrow(ValueError);
     expect(() => s.appendDiscussion(HUMAN, { issueId, kind: "comment" as never, body: "b" })).toThrow(ValueError);
     expect(() => s.appendRun(PLANNER, { role: "architect" as never })).toThrow(ValueError);
-    expect(() => s.appendReview(PLANNER, { target: { kind: "tag" as never, ref: "v1" }, verdict: "pass" })).toThrow(ValueError);
+    expect(() => s.appendReview(PLANNER, { verdict: "pass", commitSha: "abc1234" })).toThrow(ValueError);
     expect(() => s.appendGuardDecision(PLANNER, { event: "{}", decision: "ask" as never, reason: "r" })).toThrow(ValueError);
     expect(() => s.createIssue({ kind: "agent", role: "Architect", host: "h" } as unknown as Actor, { title: "t" })).toThrow(ActorError);
     expect(events()).toEqual(before);

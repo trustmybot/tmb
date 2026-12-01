@@ -94,6 +94,8 @@ function howToStart(): string {
 /** The rules for one event, read against the record it is recorded in. */
 class EventRules {
   private readonly actor: Actor;
+  /** The run the event started or is about, once a rule knows it; its guard decision names it (trustmybot/tmb#406). */
+  run: string | null = null;
 
   constructor(
     private readonly store: Store,
@@ -130,6 +132,7 @@ class EventRules {
     if (task.state !== "open") return deny(`Task ${taskId} is ${task.state}.`);
     if (!worktreeReady(task)) return deny(`Task ${taskId}'s worktree ${task.worktree ?? "(none)"} is missing.`);
     const runId = startTaskRun(this.store, this.actor, taskId, WORKER);
+    this.run = runId;
     return { decision: "allow", reason: `worker run ${runId} started on open task ${taskId}` };
   }
 
@@ -153,6 +156,7 @@ class EventRules {
     const which = taskId === null ? "" : ` on task ${taskId}`;
     if (run === undefined) return { decision: "allow", reason: `a ${role} start${which} failed, and no ${role} run${which} was open to end` };
     this.store.endRun(this.actor, run.id, { outcome: STOPPED, cost: null });
+    this.run = run.id;
     return { decision: "allow", reason: `${role} run ${run.id} ended, stopped: its start failed, so no ${role} ran` };
   }
 
@@ -164,6 +168,7 @@ class EventRules {
   private reviewerStart(): Decision {
     const target = this.reviewTarget();
     const runId = this.store.appendRun(this.actor, { role: REVIEWER, ...target });
+    this.run = runId;
     const names = target.featureId !== undefined ? ` on feature branch ${target.featureId}` : target.taskId !== undefined ? ` on task ${target.taskId}` : "";
     return { decision: "allow", reason: `reviewer run ${runId} started${names}` };
   }
@@ -209,6 +214,7 @@ class EventRules {
     }
     const outcome = this.outcomeOf(run);
     this.store.endRun(this.actor, run.id, { outcome, cost: event.cost ?? null });
+    this.run = run.id;
     return { decision: "allow", reason: `${role} run ${run.id} ended, ${outcome}` };
   }
 
@@ -240,6 +246,7 @@ class EventRules {
     }
     const run = candidates[0]!;
     this.store.setRunCost(this.actor, run.id, event.cost);
+    this.run = run.id;
     return { decision: "allow", reason: `${role} run ${run.id} had ended with its task, so the stop's cost was written to it` };
   }
 
@@ -270,7 +277,7 @@ class EventRules {
  * readable record the event is first written as a guard decision `asked`, under the session the
  * event came from, committed before the
  * rules run, so a hook that hangs or crashes leaves a record (trustmybot/tmb#445); the rules then
- * answer it once, together with the run they start or end. Rules that throw answer `deny` with the
+ * answer it once, together with the run they start or end, which the decision names. Rules that throw answer `deny` with the
  * error, in a write of its own; when that write fails too the decision stays `asked`.
  */
 export function decide(event: TmbEvent, openRecord: OpenRecord = openProjectStore): Decision {
@@ -292,8 +299,9 @@ export function decide(event: TmbEvent, openRecord: OpenRecord = openProjectStor
     const actor = actorOf(event, session);
     try {
       return store.transaction(() => {
-        const decision = new EventRules(store, event, session).decide();
-        store.answerGuardDecision(actor, asked, decision.decision, decision.reason ?? NO_RULE_DENIES);
+        const rules = new EventRules(store, event, session);
+        const decision = rules.decide();
+        store.answerGuardDecision(actor, asked, decision.decision, decision.reason ?? NO_RULE_DENIES, rules.run);
         return decision;
       });
     } catch (error) {

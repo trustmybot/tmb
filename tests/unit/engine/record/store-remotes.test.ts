@@ -70,7 +70,7 @@ describe("remotes: every mirrored row names its remote by foreign key (trustmybo
     const s = (store = result.store);
 
     const urlOf = peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 23 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 24 });
       for (const table of [...MIRRORED_TABLES, "sync_state"]) {
         expect(db.query(`PRAGMA foreign_key_list(${table})`).all()).toContainEqual(expect.objectContaining({ table: "remotes", from: "remote", to: "id" }));
       }

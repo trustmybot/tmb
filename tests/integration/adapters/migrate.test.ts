@@ -103,10 +103,12 @@ describe("a plugin project's records carry over", () => {
   test("reviews, agent runs and one import naming the migration carry over; dropped features and other repos do not", () => {
     const db = new Database(path.join(project, ".tmb", "trajectory.db"), { readonly: true });
     try {
-      const reviews = db.query("SELECT target_kind, target, verdict, findings, created_by FROM reviews ORDER BY id").all() as Record<string, string>[];
-      expect(reviews.map((review) => [review.target_kind, review.target, review.verdict])).toEqual([
-        ["commit", "abc000", "fail"],
-        ["commit", "abc123", "pass"],
+      const reviews = db
+        .query("SELECT t.title, r.feature_id, r.commit_sha, r.verdict, r.findings, r.created_by FROM reviews r LEFT JOIN tasks t ON t.id = r.task_id ORDER BY r.id")
+        .all() as Record<string, string>[];
+      expect(reviews.map((review) => [review.title, review.feature_id, review.commit_sha, review.verdict])).toEqual([
+        ["Theme variables", null, "abc000", "fail"],
+        ["Theme variables", null, "abc123", "pass"],
       ]);
       const failFindings = JSON.parse(reviews[0]!.findings!) as Record<string, unknown>[];
       expect(failFindings[0]).toMatchObject({ attempt: 1, feedback: "Missing a test." });

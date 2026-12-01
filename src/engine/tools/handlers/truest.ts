@@ -110,7 +110,7 @@ export class TruestService {
       );
     }
     const reviewId = store.transaction(() => {
-      const id = store.appendReview(actor, { target: { kind: "commit", ref: task.id }, verdict: given.verdict, findings, commitSha: task.commitSha, runId: run.id });
+      const id = store.appendReview(actor, { taskId: task.id, verdict: given.verdict, findings, commitSha: task.commitSha!, runId: run.id });
       // A fail sends the work back: the task reopens in the same worktree for its worker.
       if (given.verdict === "fail") store.updateTask(actor, task.id, { state: OPEN });
       return id;
@@ -292,7 +292,7 @@ export class TruestService {
       const review = store.listTaskReviews(task.id).filter((each) => each.commitSha === reviewed).at(-1);
       if (review !== undefined) {
         store.appendReview(actor, {
-          target: { kind: "commit", ref: task.id },
+          taskId: task.id,
           verdict: review.verdict,
           findings: review.findings,
           commitSha: rebased,

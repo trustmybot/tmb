@@ -3,7 +3,7 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import { type Actor, ROLES } from "./actor.ts";
 import type { ProjectionTable } from "./schema.ts";
-import { DISCUSSION_KINDS, GUARD_DECISIONS, ISSUE_STATES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_STATES, REVIEW_TARGET_KINDS, ROLE_CHANGE_KINDS, ROLE_STATES, ValueError, assertOneOf } from "./values.ts";
+import { DISCUSSION_KINDS, GUARD_DECISIONS, ISSUE_STATES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, ValueError, assertOneOf } from "./values.ts";
 
 export const RECORD_KINDS = [
   "issue",
@@ -55,6 +55,11 @@ type RecordShape = {
   retired?: readonly string[];
   /** Fixed values a new row starts with. */
   initial?: Record<string, SQLQueryBindings>;
+  /**
+   * What a created event leaves empty in a column that later became NOT NULL: an older tmb's event
+   * did, and the schema step that made the column NOT NULL wrote the event that sets its value.
+   */
+  emptyAs?: Record<string, SQLQueryBindings>;
   hasUpdatedAt: boolean;
   searchable: boolean;
   /** Columns that take a value from a fixed list, checked on each write (trustmybot/tmb#404). */
@@ -93,11 +98,12 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     // Before version 21 it kept its pull request's address, now a pull_requests row (trustmybot/tmb#405).
     retired: ["repo", "pr_url"],
     hasUpdatedAt: true,
-    searchable: false,
+    // Its title and spec are searched (trustmybot/tmb#406).
+    searchable: true,
   },
   run: {
     table: "runs",
-    columns: ["task_id", "role", "started_at", "ended_at", "outcome", "cost", "feature_id", "session_id"],
+    columns: ["task_id", "role", "started_at", "ended_at", "outcome", "cost", "feature_id", "session_id", "tmb_version"],
     updatable: ["ended_at", "outcome", "cost", "feature_id"],
     hasUpdatedAt: false,
     searchable: false,
@@ -112,17 +118,19 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   },
   review: {
     table: "reviews",
-    columns: ["target_kind", "target", "verdict", "findings", "feature_id", "commit_sha", "run_id", "carried_from"],
-    updatable: [],
+    columns: ["task_id", "feature_id", "commit_sha", "verdict", "findings", "run_id", "carried_from"],
+    // A review never changes: only the upgrade to version 24 linked each to its task and commit (trustmybot/tmb#406).
+    updatable: ["task_id", "commit_sha"],
+    retired: ["target_kind", "target"],
+    emptyAs: { commit_sha: "" },
     hasUpdatedAt: false,
     searchable: false,
-    lists: { target_kind: REVIEW_TARGET_KINDS },
   },
   guard_decision: {
     table: "guard_decisions",
-    columns: ["event", "decision", "reason"],
-    // Written `asked` before the gate's work, then answered once (trustmybot/tmb#445).
-    updatable: ["decision", "reason"],
+    columns: ["event", "decision", "reason", "session_id", "run_id"],
+    // Written `asked` before the gate's work, then answered once, with the run it started or was about (trustmybot/tmb#445, trustmybot/tmb#406).
+    updatable: ["decision", "reason", "run_id"],
     hasUpdatedAt: true,
     searchable: false,
     lists: { decision: GUARD_DECISIONS },
@@ -240,6 +248,7 @@ function applyCreated(db: Database, shape: RecordShape, event: StoredEvent): voi
   for (const column of shape.columns) {
     if (column in event.data) row[column] = toColumnValue(event.data[column]);
   }
+  for (const [column, empty] of Object.entries(shape.emptyAs ?? {})) row[column] ??= empty;
   insertRow(db, shape.table, row);
 }
 
@@ -257,8 +266,15 @@ function applyUpdated(db: Database, shape: RecordShape, event: StoredEvent): voi
   if (result.changes !== 1) throw new Error(`no ${event.recordKind} ${event.recordId}`);
 }
 
-/** Keeps the full-text index in step with the issue or discussion the event changed. */
+/** Keeps the full-text index in step with the issue, discussion or task the event changed. */
 function syncSearch(db: Database, event: StoredEvent): void {
+  if (event.recordKind === "task") {
+    // A task's title and spec are set when it is made and never change.
+    if (event.type !== "created") return;
+    const task = db.query("SELECT issue_id, title, spec FROM tasks WHERE id = ?").get(event.recordId) as { issue_id: string; title: string; spec: string };
+    db.query("INSERT INTO search (record_kind, record_id, issue_id, title, body) VALUES ('task', ?, ?, ?, ?)").run(event.recordId, task.issue_id, task.title, task.spec);
+    return;
+  }
   if (event.recordKind === "issue") {
     const issue = db.query("SELECT title, body FROM issues WHERE id = ?").get(event.recordId) as { title: string; body: string };
     if (event.type === "created") {

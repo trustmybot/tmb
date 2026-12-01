@@ -1,4 +1,4 @@
-// Issues, their discussions, and the word search over both.
+// Issues, their discussions, and the word search over them and their tasks.
 import type { Actor } from "./actor.ts";
 import { type EventLog, actorOf } from "./event-log.ts";
 import { ValueError } from "./values.ts";
@@ -48,8 +48,9 @@ export type Discussion = {
   createdAt: string;
 };
 
+/** A hit names its issue: the issue itself, a discussion on it, or a task of it, by title or spec (trustmybot/tmb#406). */
 export type SearchHit = {
-  kind: "issue" | "discussion";
+  kind: "issue" | "discussion" | "task";
   id: string;
   issueId: string;
   title: string;
@@ -179,7 +180,7 @@ export class IssueRepository {
     return row ? toDiscussion(row) : null;
   }
 
-  /** Ranked snippets from issue titles and bodies and discussion bodies. */
+  /** Ranked snippets from issue titles and bodies, discussion bodies, and task titles and specs. */
   search(query: string, limit = SEARCH_LIMIT_DEFAULT): SearchHit[] {
     if (!Number.isInteger(limit) || limit < 1 || limit > SEARCH_LIMIT_MAX) {
       throw new RangeError(`search limit must be an integer from 1 to ${SEARCH_LIMIT_MAX}, got ${limit}`);

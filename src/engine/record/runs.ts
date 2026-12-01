@@ -1,5 +1,6 @@
 // Agent runs and check runs: what ran, when, and how it ended.
 import { type Actor, type Role, sessionOfActor } from "./actor.ts";
+import { version } from "../platform/index.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 
 /** Tokens one model used in a run, as the host reported them; never money (trustmybot/tmb#133). */
@@ -119,7 +120,7 @@ function toCheckRun(row: CheckRunRow): CheckRun {
 export class RunRepository {
   constructor(private readonly log: EventLog) {}
 
-  /** Opens a run; it names the session its starter acted in, when there is one (trustmybot/tmb#63). */
+  /** Opens a run; it names the session its starter acted in, when there is one (trustmybot/tmb#63), and the tmb that serves it (trustmybot/tmb#406). */
   appendRun(actor: Actor, run: NewRun): string {
     const session = sessionOfActor(actor);
     return this.log.create(actor, "run", {
@@ -131,6 +132,7 @@ export class RunRepository {
       outcome: run.outcome ?? null,
       cost: run.cost ?? null,
       feature_id: run.featureId ?? null,
+      tmb_version: version,
     }, run.id);
   }
 
@@ -160,6 +162,15 @@ export class RunRepository {
         : this.log.db.query("SELECT * FROM runs WHERE role = ? AND ended_at IS NULL AND task_id = ? ORDER BY id").all(role, taskId)
     ) as RunRow[];
     return rows.map(toRun);
+  }
+
+  /**
+   * The one run of `role` that session `sessionId` started and that has not ended; null when it
+   * started none or several, as nothing tells several apart (trustmybot/tmb#406).
+   */
+  openSessionRun(role: string, sessionId: string): string | null {
+    const rows = this.log.db.query("SELECT id FROM runs WHERE role = ? AND session_id = ? AND ended_at IS NULL LIMIT 2").all(role, sessionId) as { id: string }[];
+    return rows.length === 1 ? rows[0]!.id : null;
   }
 
   /** Runs of a role that ended at or after `since`, an ISO time, oldest first. */

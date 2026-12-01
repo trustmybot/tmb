@@ -60,15 +60,16 @@ describe("events", () => {
     s.endSession("host-b", "host-session-1");
     s.appendCheckRun(WORKER, { taskId, commitSha: "abc1234", result: "pass", endedAt: "2026-11-18T00:00:00.000Z" });
     s.appendReview({ kind: "agent", role: "reviewer", host: "host-c" }, {
-      target: { kind: "branch", ref: "feat/x" },
+      featureId,
+      commitSha: "abc1234",
       verdict: "pass",
       findings: [{ id: "F1", severity: "nit" }],
     });
     s.appendGuardDecision(PLANNER, { event: "push", decision: "deny", reason: "no review" });
     const waiverId = s.recordWaiver(HUMAN, { taskId, commitSha: "def5678", reason: "skip a check once" });
     s.recordWaiver(PLANNER, { taskId, commitSha: "fed8765", reason: "skip a check once", carriedFrom: waiverId, detail: { from: "def5678", to: "fed8765" } });
-    const reviewed = s.appendReview(PLANNER, { target: { kind: "commit", ref: taskId }, verdict: "pass", commitSha: "def5678" });
-    s.appendReview(PLANNER, { target: { kind: "commit", ref: taskId }, verdict: "pass", commitSha: "fed8765", carriedFrom: reviewed, detail: { from: "def5678" } });
+    const reviewed = s.appendReview(PLANNER, { taskId, verdict: "pass", commitSha: "def5678" });
+    s.appendReview(PLANNER, { taskId, verdict: "pass", commitSha: "fed8765", carriedFrom: reviewed, detail: { from: "def5678" } });
     const mark = s.recordReviewMark(PLANNER, { taskId, commitSha: "def5678", kind: "waiver", state: "success", description: "Passed: review waived" });
     s.markSent(PLANNER, mark, "2026-11-18T00:00:01.000Z");
     s.recordSettingChange(HUMAN, { key: "review_mode", oldValue: null, newValue: '"agile"', how: "onboard" });

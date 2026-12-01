@@ -421,7 +421,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 23` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 24` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. Planned (trustmybot/tmb#440): a generator with a freshness test that fails when it drifts.
 
@@ -454,7 +454,7 @@ Every table, and every change to one, meets these requirements.
 
 ### Diagram
 
-A solid line is built and a dashed line is Planned. Every foreign key refuses the delete of a row that another row points at (`ON DELETE NO ACTION`), and the record opens with `foreign_keys = ON`. The links to `remotes` are checked when their transaction ends rather than at each statement: a rebuild replays an event from before version 20 that named the remote by its text, then the upgrade's event that points it at its row. The links to `sessions` are checked the same way: a rebuild replays a freeze from before version 23 that named a session by a text no row matches, then the upgrade's event that clears it.
+A solid line is built and a dashed line is Planned. Every foreign key refuses the delete of a row that another row points at (`ON DELETE NO ACTION`), and the record opens with `foreign_keys = ON`. The links to `remotes` are checked when their transaction ends rather than at each statement: a rebuild replays an event from before version 20 that named the remote by its text, then the upgrade's event that points it at its row. The links to `sessions` are checked the same way: a rebuild replays a freeze from before version 23 that named a session by a text no row matches, then the upgrade's event that clears it. So are a review's link to its task and a guard decision's links to its session and its run.
 
 ```mermaid
 erDiagram
@@ -467,8 +467,8 @@ erDiagram
     tasks ||--o{ check_runs : "checked by"
     runs |o--o{ reviews : "wrote"
     features |o--o{ reviews : "judged"
-    tasks |o..o{ reviews : "judged"
-    reviews |o..o{ reviews : "carried from"
+    tasks |o--o{ reviews : "judged"
+    reviews |o--o{ reviews : "carried from"
     milestones |o..o{ issues : "groups"
     repos ||..o{ milestones : "holds"
     repos |o..o{ issues : "holds"
@@ -492,9 +492,9 @@ erDiagram
     sessions |o--o{ sessions : "started"
     sessions |o--o{ runs : "started"
     sessions |o--o{ tasks : "started"
-    sessions |o..o{ guard_decisions : "asked in"
+    sessions |o--o{ guard_decisions : "asked in"
     runs |o..o{ runs : "resumed from"
-    runs |o..o{ guard_decisions : "about"
+    runs |o--o{ guard_decisions : "about"
     docs |o..o{ tasks : "implemented by"
     tasks |o--o{ waivers : "waived"
     features |o--o{ waivers : "waived"
@@ -773,7 +773,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `usage_source` | TEXT | nullable | Where the token count came from, "not measured" included | trustmybot/tmb#256 |
 | `tool_calls` | INTEGER | nullable | Its number of tool calls | trustmybot/tmb#256 |
 | `tools` | TEXT | nullable | JSON: per tool, the calls and result sizes | trustmybot/tmb#256 |
-| `tmb_version` | TEXT | nullable | The tmb program that served it | trustmybot/tmb#406 |
+| `tmb_version` | TEXT | nullable | The tmb program that served it, written when the run opens. NULL on a run from before version 24 |  |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
 
@@ -799,18 +799,17 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 |---|---|---|---|---|
 | `id` | TEXT | PK |  |  |
 | `run_id` | TEXT | nullable | FK → `runs.id`. The run that wrote it |  |
-| `feature_id` | TEXT | nullable | FK → `features.id` | Exactly one of `feature_id` and `task_id` is set (trustmybot/tmb#406) |
-| `task_id` | TEXT | nullable | FK → `tasks.id`, for a review of one task | trustmybot/tmb#406 |
+| `feature_id` | TEXT | nullable | FK → `features.id`, for a review of a feature branch. CHECK: not set with `task_id`; the engine refuses a new review that names neither or both |  |
+| `task_id` | TEXT | nullable | FK → `tasks.id`, for a review of one task |  |
 | `carried_from` | TEXT | nullable | FK → `reviews.id`. The review a rebase carried over |  |
-| `commit_sha` | TEXT | nullable | The commit it judged | Becomes NOT NULL (trustmybot/tmb#406) |
+| `commit_sha` | TEXT | NOT NULL | The commit it judged |  |
 | `verdict` | TEXT | NOT NULL |  |  |
 | `findings` | TEXT | NOT NULL | Default `'[]'`; CHECK `json_valid(findings)` |  |
-| `target_kind` | TEXT | NOT NULL | `commit` or `branch` | Goes (trustmybot/tmb#406) |
-| `target` | TEXT | NOT NULL | A name or a SHA, as text | Goes (trustmybot/tmb#406) |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
 
 - **Edge case.** A rebase leaves a task's patch unchanged. The pass is carried as a new row for the rebased commit, with the same verdict and findings, naming the newest review of the old commit.
+- **Edge case.** Before version 24 a review named its target by `target_kind` and `target`, a name or a SHA (trustmybot/tmb#406). The upgrade rebuilt the table with every row and its id: a branch review kept its feature branch and commit; a commit review whose target was a task's id, as a truest review's is, took that task; any other commit review took its target as its commit and the task whose events ever set that commit as its task, the one still holding it first. A commit review of a commit no task ever held names neither a task nor a feature branch: the one row shape the engine never writes. A review that named no commit at all keeps the empty text. Each changed row got an `updated` event made by tmb, stamped at the review's own time, so a rebuild gives the same rows.
 
 #### `guard_decisions`
 
@@ -820,8 +819,8 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `event` | TEXT | NOT NULL |  |  |
 | `decision` | TEXT | NOT NULL | `asked`, `allow` or `deny` |  |
 | `reason` | TEXT | nullable | NULL while `asked` |  |
-| `session_id` | TEXT | nullable | FK → `sessions.id` | trustmybot/tmb#406 |
-| `run_id` | TEXT | nullable | FK → `runs.id` | trustmybot/tmb#406 |
+| `session_id` | TEXT | nullable | FK → `sessions.id`. The session the event came from. NULL on a decision from before version 24 |  |
+| `run_id` | TEXT | nullable | FK → `runs.id`. The run the event started or was about, set with the answer; for a push, the one open run of the pusher's role that its session started. NULL when that is not known, and before version 24 |  |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
 | `updated_at` | TEXT | NOT NULL | When it was answered; its `created_at` while `asked` |  |
@@ -1005,7 +1004,7 @@ One FTS5 virtual table.
 |---|---|---|---|
 | `search` | `title`, `body` | `record_kind`, `record_id`, `issue_id` | `porter unicode61 remove_diacritics 2` |
 
-It covers issues and discussions. Planned: a task's title and spec (trustmybot/tmb#406), a doc's title, purpose and body (trustmybot/tmb#302). A mirrored comment is searched like any discussion. There are no embedding tables: search is ranked word search plus the code graph.
+It covers issues, discussions, and a task's title and spec, with the task's issue in `issue_id`; the upgrade to version 24 indexed every task it found. Planned: a doc's title, purpose and body (trustmybot/tmb#302). A mirrored comment is searched like any discussion. There are no embedding tables: search is ranked word search plus the code graph.
 
 ### Indexes
 
@@ -1023,7 +1022,8 @@ It covers issues and discussions. Planned: a task's title and spec (trustmybot/t
 | `idx_runs_task` | `runs` | `task_id, id` | no |
 | `idx_tasks_session`, `idx_runs_session` | `tasks`, `runs` | `session_id, id` | no |
 | `idx_check_runs_task` | `check_runs` | `task_id, id` | no |
-| `idx_reviews_feature` | `reviews` | `feature_id, id` | no |
+| `idx_reviews_feature`, `idx_reviews_task` | `reviews` | the column, then `id` | no |
+| `idx_guard_decisions_session`, `idx_guard_decisions_run` | `guard_decisions` | the column, then `id` | no |
 | `idx_role_changes_role` | `role_changes` | `role, id` | no |
 | `idx_roles_name` | `roles` | `name, id` | no |
 | `idx_issues_milestone` | `issues` | `milestone_id, id` | no |
@@ -1046,16 +1046,16 @@ Planned, with each table above: one index per new foreign key column, in the sam
 
 - Every task belongs to one issue. A task may also belong to a feature branch, and may name the dropped task it replaces.
 - A discussion belongs to one issue. Planned (trustmybot/tmb#405): or to one pull request.
-- A run links to what it worked on: a task, or a feature branch for a branch review. A review names the commit it judged, the run that wrote it, and its feature branch. Planned (trustmybot/tmb#406): or its task.
+- A run links to what it worked on: a task, or a feature branch for a branch review. A review names the commit it judged, the run that wrote it, and its feature branch or its task.
 - A feature branch and a task name the `repos` row of the repo they were cut in. Planned (trustmybot/tmb#466): every record that belongs to a repo names its `repos` row, so an issue, a milestone, a pull request, a task and a document of one repo join on it.
 - Settings are not in the record. Planned (trustmybot/tmb#305): the values are in the config file ([`CONFIG.md`](CONFIG.md)), and a `setting_changes` row is only the history of who changed one.
-- A few references are soft: `reviews.target`, `tasks.branch`, every commit column and every remote account hold a name or a SHA with no declared foreign key.
+- A few references are soft: `tasks.branch`, every commit column and every remote account hold a name or a SHA with no declared foreign key.
 
 ### Rules the data keeps
 
 - **Events are append-only.** Two triggers refuse any UPDATE or DELETE on `events`.
 - **Current state is a fold.** The live write path and the rebuild apply the same function to each event, so a rebuilt projection matches the live one.
-- **Two event types.** An event is `created` or `updated`. Each record kind lists the columns a created event fills and the columns an updated event may change; `discussions`, `reviews`, `waivers`, `setting_changes`, `feedback_reports`, `imports` and `role_changes` rows never change, except a mirrored comment, the one discussion that may. A `guard_decisions` row changes once, from `asked` to its answer.
+- **Two event types.** An event is `created` or `updated`. Each record kind lists the columns a created event fills and the columns an updated event may change; `discussions`, `reviews`, `waivers`, `setting_changes`, `feedback_reports`, `imports` and `role_changes` rows never change, except a mirrored comment, the one discussion that may. A `guard_decisions` row changes once, from `asked` to its answer. A `reviews` row changed once, by the upgrade to version 24's event that linked it to its task and its commit.
 - **Every write has an actor.** The Human, or an agent named by its role and host. A human actor carries no role or host; an agent actor carries both. Or tmb, named by its source.
 - **The remote is the truth for what it holds.** A mirrored row changes only by an event the syncer wrote, or by a change tmb first wrote to the remote for whoever holds the issue action ([A change to a mirrored issue goes to the remote first](#a-change-to-a-mirrored-issue-goes-to-the-remote-first)).
 - **Verdicts are append-only.** A new review adds a row. A review names the exact commit it judged, so a later commit is never taken as reviewed.

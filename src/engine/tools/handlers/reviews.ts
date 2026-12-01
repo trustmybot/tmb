@@ -88,7 +88,7 @@ export class FeatureReviewService {
       );
     }
     const id = store.transaction(() => {
-      const written = store.appendReview(actor, { target: { kind: "branch", ref: feature.name }, verdict: given.verdict, findings, featureId: feature.id, commitSha: tip, runId: run.id });
+      const written = store.appendReview(actor, { verdict: given.verdict, findings, featureId: feature.id, commitSha: tip, runId: run.id });
       if (run.featureId === null && run.taskId === null) store.setRunFeature(actor, run.id, feature.id);
       return written;
     });

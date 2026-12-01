@@ -188,7 +188,7 @@ describe("task_history", () => {
     writeSetting(store, HUMAN, "checks", ["echo project check"]);
     await taskClose(store, WORKER, { id: started.id }, context());
     store.endRun(WORKER, run, { outcome: "finished" });
-    store.appendReview(REVIEWER, { target: { kind: "commit", ref: started.id }, verdict: "pass", commitSha: "abc" });
+    store.appendReview(REVIEWER, { taskId: started.id, verdict: "pass", commitSha: "abc" });
 
     const history = taskHistory(store, WORKER, { id: started.id });
     const kinds = history.trail.map((entry) => entry.what);

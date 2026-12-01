@@ -149,6 +149,9 @@ export function copyRecords(
     if (task === undefined) continue;
     const at = isoTime(attempt.created_at) ?? now;
     const sha = attempt.reviewed_sha ?? task.commit_sha;
+    // A review names the commit it judged (trustmybot/tmb#406): an attempt that names none, of a task that held none, is not one tmb can keep.
+    const copied = taskIds.get(attempt.task_id);
+    if (!sha || copied === undefined) continue;
     const ownFindings = findings
       .filter((finding) => finding.task_id === attempt.task_id && finding.attempt_n === attempt.attempt_n)
       .map((finding) => ({
@@ -164,9 +167,10 @@ export function copyRecords(
     store.backdated(at, () =>
       store.appendReview(actorOf(attempt.agent || "code-reviewer"), {
         id: reviewId(at),
-        target: sha ? { kind: "commit", ref: sha } : { kind: "branch", ref: task.branch_id },
+        taskId: copied,
+        commitSha: sha,
         verdict: attempt.verdict,
-        findings: [{ task: taskIds.get(attempt.task_id), attempt: attempt.attempt_n, feedback: attempt.feedback }, ...ownFindings, ...probes.map((probe) => ({ probe }))],
+        findings: [{ task: copied, attempt: attempt.attempt_n, feedback: attempt.feedback }, ...ownFindings, ...probes.map((probe) => ({ probe }))],
       }),
     );
     counts.reviews++;

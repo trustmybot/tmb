@@ -177,6 +177,7 @@ export class Store {
   setRunFeature(actor: Actor, id: string, featureId: string): void { this.runs.setRunFeature(actor, id, featureId); }
   getRun(id: string): Run | null { return this.runs.getRun(id); }
   openRuns(role: Role, taskId?: string): Run[] { return this.runs.openRuns(role, taskId); }
+  openSessionRun(role: string, sessionId: string): string | null { return this.runs.openSessionRun(role, sessionId); }
   runsEndedSince(role: Role, since: string): Run[] { return this.runs.runsEndedSince(role, since); }
   unendedRuns(): Run[] { return this.runs.unendedRuns(); }
   latestHostRun(role: Role, host: string, taskId?: string): Run | null { return this.runs.latestHostRun(role, host, taskId); }
@@ -222,7 +223,7 @@ export class Store {
   listImports(source: string): ImportEntry[] { return this.audit.listImports(source); }
   appendGuardDecision(actor: Actor, guard: NewGuardDecision): string { return this.audit.appendGuardDecision(actor, guard); }
   askGuardDecision(actor: Actor, event: string): string { return this.audit.askGuardDecision(actor, event); }
-  answerGuardDecision(actor: Actor, id: string, decision: GuardAnswer, reason: string): void { this.audit.answerGuardDecision(actor, id, decision, reason); }
+  answerGuardDecision(actor: Actor, id: string, decision: GuardAnswer, reason: string, runId: string | null = null): void { this.audit.answerGuardDecision(actor, id, decision, reason, runId); }
   unansweredGuardDecisions(askedBefore: string): GuardDecision[] { return this.audit.unansweredGuardDecisions(askedBefore); }
   listGuardDecisions(): GuardDecision[] { return this.audit.listGuardDecisions(); }
   guardDenialsNaming(taskId: string): GuardDecision[] { return this.audit.guardDenialsNaming(taskId); }

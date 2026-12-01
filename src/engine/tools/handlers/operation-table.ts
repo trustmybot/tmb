@@ -76,7 +76,7 @@ const DEFINITIONS = {
   search: {
     action: "record.read",
     description:
-      "Search the issues, notes and decisions in the project's tmb record by words, and get ranked snippets. Use it to find earlier work or a past decision before asking the Human again.",
+      "Search the issues, notes, decisions and tasks in the project's tmb record by words, and get ranked snippets. Use it to find earlier work or a past decision before asking the Human again.",
     inputSchema: op.searchSchema,
     run: op.search,
   },
