@@ -300,3 +300,42 @@ describe("refreshLocalMerges with issue sync off (trustmybot/tmb#458)", () => {
     expect(store.getTask(id)!.state).toBe("in_review");
   });
 });
+
+describe("a squash merge on origin with issue sync off (trustmybot/tmb#438)", () => {
+  let origin: string;
+
+  afterEach(() => {
+    rmSync(origin, { recursive: true, force: true });
+  });
+
+  test("the fetched base branch holding the squash of a pr_open feature's work moves it to merged", () => {
+    origin = mkdtempSync(path.join(tmpdir(), "tmb-pr-squash-"));
+    git(origin, "init", "-q", "--bare", "-b", "main");
+    const base = gitRepo(project, { ".gitignore": RECORD_IGNORE, "a.txt": "a\n" });
+    git(project, "remote", "add", "origin", origin);
+    git(project, "push", "-q", "origin", "main");
+    git(project, "checkout", "-q", "-b", "feat/squash");
+    commitFiles(project, { "b.txt": "b\n" }, "first change");
+    const tip = commitFiles(project, { "c.txt": "c\n" }, "second change");
+    git(project, "checkout", "-q", "main");
+    writeSetting(store, HUMAN, "issue_sync", "off");
+    const id = store.createFeature(HUMAN, { name: "feat/squash", baseBranch: "main", baseCommit: base });
+    store.updateFeature(HUMAN, id, { state: "pr_open", prUrl: "https://github.com/o/r/pull/9" });
+
+    // The Human squashes the pull request on GitHub: origin's main gets one new commit, not the branch's tip.
+    git(project, "merge", "-q", "--squash", "feat/squash");
+    git(project, "commit", "-q", "-m", "the squash (#9)");
+    const squash = git(project, "rev-parse", "HEAD");
+    git(project, "push", "-q", "origin", "main");
+    git(project, "reset", "-q", "--hard", base);
+    git(project, "update-ref", "refs/remotes/origin/main", base);
+    // A squash: one commit on base, so origin's main does not hold the branch's tip as an ancestor.
+    expect(git(project, "rev-parse", `${squash}^`)).toBe(base);
+    expect(git(project, "merge-base", tip, squash)).toBe(base);
+
+    const moved = refreshPullRequestStates(store, PLANNER, project);
+    expect(moved).toHaveLength(1);
+    expect(moved[0]).toContain("feat/squash");
+    expect(store.getFeature(id)!.state).toBe(MERGED);
+  });
+});
