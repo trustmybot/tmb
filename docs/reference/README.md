@@ -85,7 +85,7 @@ tmb is set up for Claude Code. Next:
 | `tmb purge <project-name>` | Does what remove does, then deletes the record for good ([Remove](#remove)). | Yes, a typed yes |
 | `tmb role list` | Lists each role's actions in this project. A role the project changed is marked, a granted action with `+` and a revoked one with `-` ([Roles and their actions](#roles-and-their-actions)). | None |
 | `tmb role grant <role> <action>`, `tmb role revoke <role> <action>` | Lets a role take an action, or takes one away ([Roles and their actions](#roles-and-their-actions)). | Yes, a typed yes |
-| `tmb freeze --reason <text>` | Freezes all work in the project: agent starts, `task_start`, `task_close`, `task_pr` and `feature_pr` are refused, each naming who froze, when and why, until `tmb unfreeze` ([Steps only you may take](#steps-only-you-may-take)). | Yes, a typed yes |
+| `tmb freeze --reason <text>` | Freezes all work in the project: worker and reviewer starts, `task_start`, `task_close`, `task_pr` and `feature_pr` are refused, each naming who froze, when and why, until `tmb unfreeze` ([Steps only you may take](#steps-only-you-may-take)). | Yes, a typed yes |
 | `tmb unfreeze` | Lifts the freeze, so the work goes on ([Steps only you may take](#steps-only-you-may-take)). | Yes, a typed yes |
 | `tmb skill list` | Lists the project skills installed and the roles each is attached to ([4_EXTENDING.md](../flows/4_EXTENDING.md#skills)). | None |
 | `tmb skill install <name> --role <role> [--role <role>...]` | Installs the project skill in the host's project skill folder and attaches it to the roles; run again with other roles, it replaces them. Refused with no `SKILL.md`, one of tmb's own skills, no `--role`, or a role the project does not have. | Yes, a typed yes |
