@@ -1,6 +1,6 @@
 // Onboard's questionnaire, built once from the project's state: what each question says, the
 // options with the recommended one first and why, and the actual values tmb found. The planner
-// shows it on the host's cards and `tmb onboard` walks it on a terminal; both ask the same thing.
+// shows it on the host's cards.
 import { FALLBACK_BASE_BRANCH, scanWorkflow } from "../workspace/index.ts";
 import { foreignHooks } from "../gates/index.ts";
 import { type Answers, type Question, type Questionnaire } from "./questionnaire.ts";

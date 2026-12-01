@@ -1,7 +1,7 @@
 // What a new session is told: the planner role, then the open work from the record, so the
 // session resumes from the record rather than from any earlier conversation, then the project's
 // layout from the code graph as it was last indexed.
-import { namingProgram, runningName } from "../platform/index.ts";
+import { namingProgram } from "../platform/index.ts";
 import { firstRunSection } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { detectedSettings, emptySettings, featureBriefOf, refreshPullRequestStates, retryKeptCheckouts, reviewLine, tasksToCleanUp } from "../tools/handlers/index.ts";
@@ -42,7 +42,7 @@ function emptySettingsSection(store: Store, projectDir: string): string {
   const facts = [`Not set yet: ${empty.map((name) => SETTING_LABELS[name]).join(", ")}.`];
   if (empty.includes("review_mode")) facts.push("task_start is refused until the review mode is set.");
   if (settings.issue_sync === null) facts.push(`Issue sync is not answered yet; until it is, it reads as ${DEFAULT_ISSUE_SYNC}.`);
-  facts.push(`\`${runningName()} onboard\` changes the settings at any time.`);
+  facts.push("The planner changes the settings when the Human asks, or the Human edits .tmb/config.toml.");
   return `\n\n${EMPTY_SETTINGS_HEADING}\n\n${facts.join(" ")}\n\nWhat tmb found in the project:\n\n${found.map((line) => `- ${line}`).join("\n")}`;
 }
 

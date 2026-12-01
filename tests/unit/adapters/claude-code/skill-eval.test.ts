@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import { serverEntry } from "../../../../src/adapters/claude-code/mcp-json.ts";
-import { type Actor, openProjectStore, type SkillEvalState, writeSetting } from "../../../../src/engine/index.ts";
+import { type Actor, configFileContents, DEFAULT_HOST_ROLE, openProjectStore, type SkillEvalState, writeSetting } from "../../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -227,7 +227,7 @@ describe("start", () => {
     if (!opened.ok) throw new Error(opened.error.message);
     writeSetting(opened.store, HUMAN, "review_mode", "agile");
     opened.store.close();
-    expect(() => evaluator.start({ projectDir: project, skillDir })).toThrow(/base branch or review mode is not set/);
+    expect(() => evaluator.start({ projectDir: project, skillDir })).toThrow(/base branch or review mode is not set; ask the planner to set them with settings_set, or set them in \.tmb\/config\.toml/);
   });
 });
 
@@ -241,7 +241,7 @@ describe("the case scaffold", () => {
     return { dir, calls: readFileSync(log, "utf8").trimEnd().split("\n") };
   }
 
-  test("builds an initialized, onboarded tmb copy of the base-branch tree, then runs the case's own scaffold", async () => {
+  test("builds a tmb init copy of the base-branch tree with the project's settings in its config.toml, then runs the case's own scaffold", async () => {
     const { runId } = await evaluator.start({ projectDir: project, skillDir });
     await settled(runId);
     const caseYaml = readFileSync(path.join(plugin(runId, "with-skill"), "evals", "case-a", "case.yaml"), "utf8");
@@ -252,19 +252,24 @@ describe("the case scaffold", () => {
     expect(existsSync(path.join(dir, "untracked.txt"))).toBe(false);
     expect(run("git", ["rev-parse", "--abbrev-ref", "HEAD"], dir).trim()).toBe("main");
     expect(run("git", ["status", "--porcelain"], dir).split("\n").filter((line) => line !== "" && !line.endsWith("placed-by-case"))).toEqual([]);
-    expect(calls).toEqual(["--flag init --host claude-code", "TMB_UNATTENDED=1 --flag onboard --yes --base main --review-mode agile --check bun test --check bun run lint"]);
+    // tmb is called once, for init; the settings come from the written config file, not a command.
+    expect(calls).toEqual(["--flag init --host claude-code"]);
+    const config = Bun.TOML.parse(readFileSync(path.join(dir, ".tmb", "config.toml"), "utf8")) as Record<string, unknown>;
+    expect(config.base_branch).toBe("main");
+    expect(config.review_mode).toBe("agile");
+    expect(config.checks).toEqual(["bun test", "bun run lint"]);
+    expect(config.host).toBe("claude-code");
     // The case's own scaffold runs without unattended mode.
     expect(readFileSync(path.join(dir, "placed-by-case"), "utf8")).toBe("unset\n");
   });
 
-  test("sets unattended mode on the onboard line alone", async () => {
+  test("writes the config with the engine's writer and runs no onboard and no unattended line", async () => {
     const { runId } = await evaluator.start({ projectDir: project, skillDir });
     await settled(runId);
-    const caseDir = path.join(plugin(runId, "with-skill"), "evals", "case-a");
-    const script = readFileSync(path.join(caseDir, "tmb-scaffold.sh"), "utf8");
-    const unattended = script.split("\n").filter((line) => line.includes("TMB_UNATTENDED"));
-    expect(unattended).toHaveLength(1);
-    expect(unattended[0]).toMatch(/^TMB_UNATTENDED=1 \S.* 'onboard' /);
+    const script = readFileSync(path.join(plugin(runId, "with-skill"), "evals", "case-a", "tmb-scaffold.sh"), "utf8");
+    expect(script).not.toContain("onboard");
+    expect(script).not.toContain("TMB_UNATTENDED");
+    expect(script).toContain(configFileContents({ host: "claude-code", host_roles: { "claude-code": DEFAULT_HOST_ROLE }, base_branch: "main", review_mode: "agile", checks: ["bun test", "bun run lint"] }));
   });
 
   test("a case with no scaffold of its own gets tmb's alone", async () => {
@@ -272,7 +277,7 @@ describe("the case scaffold", () => {
     await settled(runId);
     const { dir, calls } = runScaffold(runId, "case-b");
     expect(existsSync(path.join(dir, "src", "app.ts"))).toBe(true);
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(1);
     expect(existsSync(path.join(dir, "placed-by-case"))).toBe(false);
   });
 });

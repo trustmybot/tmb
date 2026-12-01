@@ -19,7 +19,7 @@ describe("onboarding at the first session", () => {
     expect(context).toContain("## The project's settings are not set");
     expect(context).toContain("- base branch: `trunk`");
     expect(context).toContain("- checks: `bun run test`");
-    expect(context).toContain("`tmb onboard` changes the settings at any time.");
+    expect(context).toContain("The planner changes the settings when the Human asks, or the Human edits .tmb/config.toml.");
 
     const client = await connect(project);
     try {

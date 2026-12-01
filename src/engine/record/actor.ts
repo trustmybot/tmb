@@ -34,7 +34,7 @@ export function isShippedRole(role: RoleName): boolean {
 
 /**
  * The role an adapter gives an event from the host's main agent, which is not a subagent. The
- * engine reads the host's role in the record for it: the planner, unless init or onboard named another.
+ * engine reads the host's role in the record for it: the planner, unless init or a role change named another.
  */
 export const MAIN_AGENT = "main-agent";
 

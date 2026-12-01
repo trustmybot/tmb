@@ -127,7 +127,7 @@ export class InitRun extends SetupRun {
     if (repos !== null) this.giveOldTasksRepos(repos);
     this.recordRepoRows(repos);
     // With --add-push-gate, tmb's line goes first in each hook another tool owns, so the install below finds the gate on there.
-    if (this.flags.addPushGate === true) this.gateForeignHooks(repos, () => true);
+    if (this.flags.addPushGate === true) this.gateForeignHooks(repos);
     for (const line of installPushGates(projectDir, repos, options.tmbCommand)) out(line);
     this.tieToProgram(options.program ?? { name: DEFAULT_PROGRAM_NAME, version: packageVersion });
 

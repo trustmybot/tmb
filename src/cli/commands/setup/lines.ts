@@ -1,7 +1,7 @@
 // The words setup says that depend only on what they are given: lists, host names and the lines on
 // the review mode.
 import type { HostAdapter } from "../../../adapters/index.ts";
-import { AVAILABLE_REVIEW_MODES, type HostRole, type RepoPolicies, type ReviewMode, runningName, workingRepos } from "../../../engine/index.ts";
+import { type HostRole, type RepoPolicies, type ReviewMode, workingRepos } from "../../../engine/index.ts";
 
 /** "A", "A and B", "A, B and C". */
 export function listed(items: readonly string[]): string {
@@ -12,19 +12,8 @@ export function supportedHosts(adapters: readonly HostAdapter[]): string {
   return listed(adapters.map((adapter) => `${adapter.name} (${adapter.id})`));
 }
 
-export function hostName(adapters: readonly HostAdapter[], id: string): string {
-  return adapters.find((adapter) => adapter.id === id)?.name ?? id;
-}
-
 /** The project's config file, where the Human sets a value outside a session. */
 export const CONFIG_FILE = ".tmb/config.toml";
-
-export const notInitialised = () => `tmb is not set up in this project; run ${runningName()} init first`;
-
-/** The refusal every task start meets until the review mode is chosen, said where the Human can act on it. */
-export const noReviewModeLine = () =>
-  "No review mode is chosen, so no task starts yet: it is your choice, as it decides how many tokens the project uses. " +
-  `Ask the planner, or set review_mode to ${AVAILABLE_REVIEW_MODES.join(" or ")} in ${CONFIG_FILE}.`;
 
 /**
  * Whether some repo tmb works in has no review mode: none for the project, and in a workspace,

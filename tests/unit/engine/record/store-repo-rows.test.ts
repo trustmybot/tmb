@@ -186,7 +186,7 @@ describe("tmb init makes a repos row for every repo (trustmybot/tmb#466)", () =>
   }
 
   const init = () =>
-    runInit({ projectDir: workspace, tmbCommand: ["tmb"], adapters: [host], supportedHostIds: ["a"], flags: {}, ask: null, out: (line) => output.push(line) });
+    runInit({ projectDir: workspace, tmbCommand: ["tmb"], adapters: [host], supportedHostIds: ["a"], flags: {}, out: (line) => output.push(line) });
 
   function repoPaths(): string[] {
     const db = new Database(projectDbPath(workspace), { readonly: true });

@@ -116,14 +116,13 @@ export { endReadyLine, type OperationContext, type RemoteIssueAnswer, type Remot
 export { HandlerError } from "./tools/index.ts";
 export { keptCheckouts, removeTaskCheckout, tasksToCleanUp } from "./tools/handlers/index.ts";
 export { type FeatureBrief, type FeatureDropResult, type FeaturePrResult, type FeatureSummary, type FeatureUpdateResult, type GraphAnswer, type IssueDetail, type IssueList, type IssueUpdateResult, markLine, markRequiredLine, type OperationName, type RoleChangeResult, type RoleView, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskPrResult, type TaskStartResult, type TaskSummary, type TaskWaiveResult, type WaiveResult } from "./tools/handlers/index.ts";
-export { MARK_CONTEXT, requiredMarkOn, requireMarkHowTo } from "./tools/handlers/index.ts";
 export { emptySettings } from "./tools/handlers/index.ts";
 export { ACTIONS, type Action, DEFAULT_ROLES, defaultActions, effectiveActions, EVERY_ROLE, FIXED_HUMAN_ACTIONS, HUMAN_ROLE, isAction, isHumanStep, mayTake, requirePermission, type RoleActionChange, roleChangeRefusal, type RoleName } from "./gates/index.ts";
-export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal, unattendedChangeRefusal } from "./gates/index.ts";
+export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal } from "./gates/index.ts";
 export { createIdFactory } from "./platform/index.ts";
 export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, programName, programOf, programStateDir, runningName, runningProgram, runningProgramOf } from "./platform/index.ts";
 export { INIT_CONFLICTS_LOG_NAME, PROJECT_DIR_NAME } from "./platform/index.ts";
-export { configFilePath, readProjectSettings } from "./workspace/index.ts";
+export { configFileContents, configFilePath, readProjectSettings } from "./workspace/index.ts";
 export { featureStateAfterPullRequest, type PullRequestEnd, type PullRequestReader, refreshPullRequestStates, settleFeatureByPullRequest } from "./tools/handlers/index.ts";
 export { pushActorFrom } from "./gates/index.ts";
 export { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, pushGateOffLine } from "./gates/index.ts";

@@ -1,7 +1,7 @@
 // Every command tmb prints for its reader to run names the running program (trustmybot/tmb#268):
 // a program installed as tmb-dev tells its reader to run `tmb-dev init`, never `tmb init`. This
 // builds tmb as tmb-dev and runs it as a person would, through help, usage errors, a folder with
-// no project, init, onboard and a push the gate refuses, and fails on any printed `tmb <command>`.
+// no project, init and a push the gate refuses, and fails on any printed `tmb <command>`.
 import tailwind from "bun-plugin-tailwind";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -18,7 +18,7 @@ setDefaultTimeout(30_000);
 const REPO = REPO_ROOT;
 const WINDOWS = process.platform === "win32";
 const NAME = "tmb-dev";
-const COMMANDS = ["init", "onboard", "config", "remove", "purge", "role", "migrate", "issue", "note", "feature", "task", "search", "history", "graph", "index", "tools", "dashboard", "update", "feedback", "doctor", "help"];
+const COMMANDS = ["init", "config", "remove", "purge", "role", "migrate", "issue", "note", "feature", "task", "search", "history", "graph", "index", "tools", "dashboard", "update", "feedback", "doctor", "help"];
 // A printed command of plain tmb: `tmb` (not part of a longer name or a path) then a command or a flag.
 const PLAIN = new RegExp(`(?<![\\w./-])tmb (?:(?:${[...COMMANDS, "mcp", "hook", "pre-push"].join("|")})\\b|--)`);
 
@@ -99,7 +99,7 @@ describe(`a tmb installed as ${NAME}`, () => {
     const here = path.join(root, "bare");
     mkdirSync(here);
     git(here, "init", "-q");
-    for (const args of [["task", "list"], ["issue", "list"], ["feature", "list"], ["history"], ["search", "x"], ["graph", "map"], ["onboard"], ["migrate"], ["doctor"]]) run(here, args);
+    for (const args of [["task", "list"], ["issue", "list"], ["feature", "list"], ["history"], ["search", "x"], ["graph", "map"], ["migrate"], ["doctor"]]) run(here, args);
     // No host on PATH but git's.
     const pathOnlyGit = path.join(root, "git-only");
     mkdirSync(pathOnlyGit);

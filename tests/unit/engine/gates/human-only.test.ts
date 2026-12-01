@@ -6,17 +6,15 @@ import { humanOnlyStep } from "../../../../src/engine/gates/human-only.ts";
 setDefaultTimeout(30_000);
 
 describe("humanOnlyStep", () => {
-  test("both waivers, setting the review mode, a role change, tmb remove and tmb purge are the Human's; tmb update and the rest are not", () => {
+  test("both waivers, a role change, tmb remove and tmb purge are the Human's; tmb update and the rest are not", () => {
     expect(humanOnlyStep(["feature", "waive", "feat/a", "--reason", "x"])?.command).toBe("tmb feature waive");
     expect(humanOnlyStep(["task", "waive", "T-1", "--reason", "x"])?.command).toBe("tmb task waive");
-    expect(humanOnlyStep(["onboard", "--review-mode", "agile", "--yes"])?.command).toBe("tmb onboard --review-mode");
-    expect(humanOnlyStep(["onboard", "--review-mode=truest"])?.command).toBe("tmb onboard --review-mode");
     expect(humanOnlyStep(["remove"])?.command).toBe("tmb remove");
     expect(humanOnlyStep(["remove", "--host", "claude-code"])?.command).toBe("tmb remove");
     expect(humanOnlyStep(["purge", "web"])?.command).toBe("tmb purge");
     expect(humanOnlyStep(["role", "grant", "worker", "task.drop"])?.action).toBe("permissions.manage");
     expect(humanOnlyStep(["role", "revoke", "planner", "task.waive"])?.command).toBe("tmb role revoke");
-    for (const args of [["update"], ["role", "list"], ["onboard", "--yes"], ["onboard", "--base", "main"], ["task", "close", "T-1"], ["feature", "pr", "feat/a"], ["init"], []]) {
+    for (const args of [["update"], ["role", "list"], ["onboard", "--review-mode", "agile"], ["onboard", "--review-mode=truest"], ["task", "close", "T-1"], ["feature", "pr", "feat/a"], ["init"], []]) {
       expect(humanOnlyStep(args)).toBeNull();
     }
   });

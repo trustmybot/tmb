@@ -1,6 +1,6 @@
-// What init and onboard share: the project they work on, where they write, and their way into the
+// What a setup run works with: the project it works on, where it writes, and its way into the
 // project's record.
-import { addToForeignHook, chooseReviewMode, foreignHooks, HandlerError, handCallLine, indexProject, notReadSummary, openProjectStore, projectSubagentRoles, readSettings, type Repo, repoDirOf, type RepoPolicies, type RepoPolicy, type ReviewModeChooser, runningName, SETTING_NAMES, settingLines, type Settings, type SettingValues, writeRepos, writeSetting } from "../../../engine/index.ts";
+import { addToForeignHook, chooseReviewMode, foreignHooks, HandlerError, indexProject, notReadSummary, openProjectStore, readSettings, type Repo, repoDirOf, type RepoPolicies, type RepoPolicy, type ReviewModeChooser, runningName, SETTING_NAMES, settingLines, type Settings, type SettingValues, writeRepos, writeSetting } from "../../../engine/index.ts";
 import type { HostAdapter } from "../../../adapters/index.ts";
 import { HUMAN, Paint } from "../../program/index.ts";
 import { wiredProgramAt } from "../../updates/index.ts";
@@ -70,12 +70,6 @@ export abstract class SetupRun {
     }
   }
 
-  /** Has each host's adapter rewrite the project's role files, so each role runs on the model the record sets for it. */
-  protected writeRoles(adapters: readonly HostAdapter[]): void {
-    const roles = projectSubagentRoles(this.projectDir);
-    for (const adapter of adapters) for (const line of adapter.writeRoles?.(this.projectDir, roles) ?? []) this.out(line);
-  }
-
   /** Hands the project's shared folders to each host's adapter, so the worktrees the host makes link them too. */
   protected shareFolders(adapters: readonly HostAdapter[], folders: readonly string[]): void {
     for (const adapter of adapters) for (const line of adapter.shareFolders?.(this.projectDir, folders) ?? []) this.out(line);
@@ -117,20 +111,15 @@ export abstract class SetupRun {
 
   /**
    * A pre-push hook that is another tool's, as husky and lefthook write, leaves the push gate off
-   * (trustmybot/tmb#184). For each, tmb adds its one line first in it when `yes` holds for its folder,
-   * the Human's yes; else it says the gate is off and that `init --add-push-gate` adds the line. A hook
-   * in another language is left alone: tmb says how to call the gate from it.
+   * (trustmybot/tmb#184). On the Human's yes, `init --add-push-gate`, tmb adds its one line first in
+   * each. A hook in another language is left alone: tmb says how to call the gate from it.
    */
-  protected gateForeignHooks(repos: RepoPolicies | null, yes: (dir: string) => boolean): void {
+  protected gateForeignHooks(repos: RepoPolicies | null): void {
     const { projectDir, out } = this;
     const hooks = foreignHooks(projectDir, repos);
     if (hooks.length === 0) return;
     const program = this.tiedProgramName() ?? this.options.program?.name ?? DEFAULT_PROGRAM_NAME;
-    for (const hook of hooks) {
-      if (hook.program !== null) out(handCallLine(hook, program, projectDir));
-      else if (yes(hook.dir)) out(addToForeignHook(hook, program, projectDir));
-      else out(`The push gate stays off in ${hook.dir}: its pre-push hook ${hook.file} is another tool's. \`${program} init --add-push-gate\` adds tmb's one line to it.`);
-    }
+    for (const hook of hooks) out(addToForeignHook(hook, program, projectDir));
   }
 
   /** The program the project's wiring calls, by name, as the line tmb adds to another tool's hook calls it. */

@@ -114,16 +114,21 @@ export function readProjectSettings(projectDir: string): Settings {
 }
 
 /**
- * Writes `settings` as the config file in `folder`: the header line, then each set key in
- * SETTING_NAMES order, unset keys left out. Atomic: a temp file renamed over the old one.
+ * The config file's text for `settings`: the header line, then each set key in SETTING_NAMES
+ * order, unset keys left out.
  */
-export function writeConfigFile(folder: string, settings: Settings): void {
+export function configFileContents(settings: Partial<Settings>): string {
   const table: TomlTable = {};
   for (const name of SETTING_NAMES) {
     const value = settings[name];
     if (value !== null && value !== undefined) table[name] = value as TomlTable[string];
   }
-  writeAtomically(configFilePath(folder), `${CONFIG_FILE_HEADER}\n${emitToml(table)}`);
+  return `${CONFIG_FILE_HEADER}\n${emitToml(table)}`;
+}
+
+/** Writes `settings` as the config file in `folder`, as configFileContents words it. Atomic: a temp file renamed over the old one. */
+export function writeConfigFile(folder: string, settings: Settings): void {
+  writeAtomically(configFilePath(folder), configFileContents(settings));
 }
 
 function writeAtomically(file: string, text: string): void {

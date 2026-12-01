@@ -84,7 +84,7 @@ export type SettingValues = {
 /** Each setting's current value, null while it has never been set. */
 export type Settings = { [N in SettingName]: SettingValues[N] | null };
 
-/** The ways the Human chooses the review mode: at the end of `tmb init`, with `tmb onboard`, or by answering the planner. */
+/** The ways the Human chose the review mode: at the end of `tmb init`, by answering the planner, or with the removed `onboard` command, which older records still name. */
 // "init" is kept for records written before init stopped asking (trustmybot/tmb#162).
 export const REVIEW_MODE_CHOOSERS = ["init", "onboard", "planner"] as const;
 export type ReviewModeChooser = (typeof REVIEW_MODE_CHOOSERS)[number];

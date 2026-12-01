@@ -13,7 +13,6 @@ export { InitCommand } from "./init.ts";
 export { IssueCommand } from "./issue.ts";
 export { McpCommand } from "./mcp.ts";
 export { MigrateCommand } from "./migrate.ts";
-export { OnboardCommand } from "./onboard.ts";
 export { PrePushCommand } from "./pre-push.ts";
 export { PurgeCommand, RemoveCommand } from "./remove.ts";
 export { RoleCommand } from "./role.ts";

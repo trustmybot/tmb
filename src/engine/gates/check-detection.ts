@@ -34,7 +34,7 @@ function packageScripts(projectDir: string): Record<string, unknown> {
   try {
     manifest = JSON.parse(readFileSync(file, "utf8"));
   } catch {
-    // A package.json that does not parse suggests no scripts; onboard still offers the rest.
+    // A package.json that does not parse suggests no scripts; onboarding still offers the rest.
     return {};
   }
   const scripts = (manifest as { scripts?: unknown } | null)?.scripts;

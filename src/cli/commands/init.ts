@@ -34,7 +34,7 @@ export class InitCommand extends PrepareCommand {
     // at a terminal; with none, the planner gives it.
     const feedback = this.runtime.attended ? this.runtime.feedbackEnvironment() : undefined;
     // A file of tmb's the Human edited fails init once everything else is written: the conflict log names it (trustmybot/tmb#461).
-    const { conflicts } = await runInit(this.setupOptions(flags, null, feedback));
+    const { conflicts } = await runInit(this.setupOptions(flags, feedback));
     return conflicts.length > 0 ? 1 : 0;
   }
 }

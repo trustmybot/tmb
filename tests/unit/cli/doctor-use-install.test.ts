@@ -73,7 +73,7 @@ describe("tasks that name no repo once the project is a workspace", () => {
       answerHook: () => "",
     };
     const output: string[] = [];
-    await runInit({ projectDir: folder, tmbCommand: COMMAND, adapters: [host], supportedHostIds: ["a"], flags: {}, ask: null, out: (line: string) => output.push(line) });
+    await runInit({ projectDir: folder, tmbCommand: COMMAND, adapters: [host], supportedHostIds: ["a"], flags: {}, out: (line: string) => output.push(line) });
     expect(output).toContain("  Tasks made before this was a workspace: 1 given their repo, 0 left with none.");
     expect(output).toContain(`  Gave task ${id} its repo api: its branch tmb/task-b is there.`);
     expect(withStore(folder, (store) => store.getTask(id)!.repo)).toBe("api");

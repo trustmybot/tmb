@@ -1,4 +1,4 @@
-// tmb init and tmb onboard with fake host adapters: choosing the host, an unsupported host, and what each command sets.
+// tmb init with fake host adapters: choosing the host, an unsupported host, and what init sets.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -8,7 +8,7 @@ import { SetupError, type SetupFlags } from "../../../src/cli/commands/setup.ts"
 import { InitCommand } from "../../../src/cli/commands/init.ts";
 import type { Runtime } from "../../../src/cli/program/index.ts";
 import { writeSettings } from "../../lib/config.ts";
-import { A, auditCount, B, chosenVia, fakeHost, init, MISSING, onboard, output, project, scripted, settings, setUpEachTest, setUpWith } from "./setup-fixtures.ts";
+import { A, auditCount, B, fakeHost, init, MISSING, output, project, settings, setUpEachTest, setUpWith } from "./setup-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -31,10 +31,8 @@ describe("choosing the host", () => {
   });
 
   test("with several installed, never asks: takes the stored host, else the first, and names --host", async () => {
-    const ask = scripted(["2"]);
-    await init({ adapters: [A, B], ask });
+    await init({ adapters: [A, B] });
     expect(output[0]).toBe("Several hosts are installed (Host A and Host B); taking Host A. Pass --host to choose.");
-    expect(ask.prompts).not.toContain("Which host should tmb use? [a] ");
     expect(settings().host).toBe("a");
     await init({ adapters: [A, B], flags: { host: "b" } });
     await init({ adapters: [A, B] });
@@ -70,7 +68,7 @@ describe("a host this release does not support yet", () => {
 describe("tmb init", () => {
   test("with no terminal, asks nothing, sets only the host and its role, and ends saying how the settings get filled and that no task starts without a review mode", async () => {
     writeFileSync(path.join(project, "go.mod"), "module x\n");
-    await init({ flags: { base: "main", reviewMode: "truest", checks: ["x"] } });
+    await init();
     expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
     expect(output).toContain("Settings in the record:");
     expect(output.slice(-5)).toEqual([
@@ -80,16 +78,6 @@ describe("tmb init", () => {
       "The settings are still empty: base branch and checks; bro applies the ones it recommends. To set them yourself, ask the planner, or edit `.tmb/config.toml`.",
       "No review mode is chosen yet: it is your choice, as it decides how many tokens the project uses. To choose it, bro asks you at the first session, or edit `.tmb/config.toml`; no task starts until it is set.",
     ]);
-  });
-
-  // trustmybot/tmb#162: init is non-interactive; the review mode is asked at onboarding.
-  test("on a terminal too, asks nothing, not even the review mode, and leaves it to onboarding", async () => {
-    const ask = scripted(["truest"]);
-    await init({ ask });
-    expect(ask.prompts).toEqual([]);
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
-    expect(chosenVia()).toBeNull();
-    expect(output.at(-1)).toContain("bro asks you at the first session");
   });
 
   test("names no onboard command in its closing lines, whatever the program", async () => {
@@ -114,7 +102,7 @@ describe("tmb init", () => {
     writeSettings(project, { host_roles: { a: "reviewer" }, base_branch: "trunk", review_mode: "truest", checks: ["make check"] });
     const recorded = auditCount();
     output.length = 0;
-    await init({ ask: scripted(["agile"]) });
+    await init();
     expect(settings()).toEqual({ host: "a", host_roles: { a: "reviewer" }, base_branch: "trunk", review_mode: "truest", checks: ["make check"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
     expect(auditCount()).toBe(recorded);
     expect(output).toContain("No setting changed, so nothing was recorded.");
@@ -162,7 +150,7 @@ describe("tmb init --add-push-gate (trustmybot/tmb#184)", () => {
     expect(output.join("\n")).not.toContain("push gate is off");
   });
 
-  test("without it, leaves the hook untouched and says the gate is off, naming init --add-push-gate and no onboard", async () => {
+  test("without it, leaves the hook untouched and says the gate is off, naming init --add-push-gate", async () => {
     await init();
     writeFileSync(hookFile(), HUSKY, { mode: 0o755 });
     output.length = 0;
@@ -191,41 +179,5 @@ describe("tmb init's command line", () => {
     expect(command.flagsOf(["--add-push-gate", "--role", "reviewer"])).toEqual({ host: undefined, role: "reviewer", addPushGate: true });
     expect(command.flagsOf([]).addPushGate).toBeUndefined();
     expect(() => command.flagsOf(["--review-mode", "agile"])).toThrow();
-  });
-});
-
-describe("tmb onboard", () => {
-  test("refuses a project init has not prepared, and writes nothing", async () => {
-    await expect(onboard({ flags: { base: "main" } })).rejects.toThrow(new SetupError("tmb is not set up in this project; run tmb init first"));
-    expect(readdirSync(project)).toEqual([]);
-  });
-
-  test("refuses a host init has not wired", async () => {
-    await init();
-    await expect(onboard({ adapters: [A, B], flags: { host: "b", role: "reviewer" } })).rejects.toThrow(
-      new SetupError("Host B is not set up in this project; run tmb init --host b first"),
-    );
-  });
-
-  test("changes a setting, and can be run twice", async () => {
-    await init();
-    const before = auditCount();
-    // The base branch typed, Enter for the recommended review mode and for no checks, then input ends.
-    await onboard({ ask: scripted(["release", "", ""]) });
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: "release", review_mode: "agile", checks: [], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
-    // Three settings; the review mode's change names which way it was chosen.
-    expect(auditCount()).toBe(before + 3);
-    expect(chosenVia()).toBe("onboard");
-    // Enter keeps the stored base branch; the stored One per topic is 1 now and GitHub Flow, which the scan points to, 2, so One per task is 3; a typed check, and Enter to finish the list.
-    await onboard({ ask: scripted(["", "3", "make test", ""]) });
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: "release", review_mode: "truest", checks: ["make test"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
-    expect(auditCount()).toBe(before + 5);
-  });
-
-  test("sets the role of the host --host names, keeping the others'", async () => {
-    await init({ adapters: [A, B], flags: { host: "a" } });
-    await init({ adapters: [A, B], flags: { host: "b" } });
-    await onboard({ adapters: [A, B], flags: { host: "a", role: "reviewer" } });
-    expect(settings().host_roles).toEqual({ a: "reviewer", b: "planner" });
   });
 });

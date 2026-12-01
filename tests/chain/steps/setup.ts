@@ -73,7 +73,7 @@ export const doctorStep: Step = {
     checks.ok("the record is readable", of("record").some((finding) => finding.status === "ok"), showFindings(of("record")));
     checks.ok("the host files match", of("host files").some((finding) => finding.status === "ok" && /Claude Code/.test(finding.summary)), showFindings(of("host files")));
     checks.ok("doctor warns the push gate is off in tools, with the fix (trustmybot/tmb#184, trustmybot/tmb#258)", of("host files").some((finding) => finding.status === "warn" && /another tool's/.test(finding.summary) && /--add-push-gate/.test(finding.fix ?? "")), showFindings(of("host files")));
-    checks.ok("doctor warns no review mode is chosen, naming tmb onboard", of("settings").some((finding) => finding.status === "warn" && /review mode is not chosen/.test(finding.summary) && /onboard/.test(finding.fix ?? "")), showFindings(of("settings")));
+    checks.ok("doctor warns no review mode is chosen, naming the planner and .tmb/config.toml", of("settings").some((finding) => finding.status === "warn" && /review mode is not chosen/.test(finding.summary) && /planner/.test(finding.fix ?? "") && /config\.toml/.test(finding.fix ?? "")), showFindings(of("settings")));
     for (const repo of REPOS) checks.ok(`doctor finds the code graph of ${repo} current`, of("code graph").some((finding) => finding.status === "ok" && finding.summary.includes(` of ${repo} is current`)), showFindings(of("code graph")));
 
     // Broken on purpose: the push hook in api goes missing, as when a repo is cloned again.
@@ -93,7 +93,7 @@ export const doctorStep: Step = {
   },
 };
 
-export const onboard: Step = {
+export const reviewModes: Step = {
   n: 3,
   name: "The Human writes a review mode per repo in .tmb/config.toml; no task can start before it",
   model: false,
@@ -198,5 +198,5 @@ export const index: Step = {
   },
 };
 
-export const SETUP_STEPS: Step[] = [install, init, doctorStep, onboard, index];
+export const SETUP_STEPS: Step[] = [install, init, doctorStep, reviewModes, index];
 export type { Checks };

@@ -21,12 +21,12 @@ function repoModes(settings: Settings): string {
 
 export function settingsCheck(env: DoctorEnv, projectDir: string, settings: Settings): Finding[] {
   const empty = emptySettings(settings);
-  const onboard = { say: `\`${env.program.name} onboard\`` };
+  const setIt = { say: `ask the planner to set it, or edit ${configFilePath(path.join(projectDir, PROJECT_DIR_NAME))}` };
   const findings: Finding[] = [];
   const unnamed = unnamedRepos(projectDir, settings.repos);
   if (unnamed.length > 0) findings.push(finding("settings", { status: "warn", summary: unnamedSummary("the repos are not set", unnamed), details: unnamed, fix: unnamedFix(env) }));
   const others = empty.filter((name) => name !== "review_mode");
-  if (others.length > 0) findings.push(finding("settings", { status: "warn", summary: `not set yet: ${others.map((name) => SETTING_LABELS[name] ?? name).join(", ")}`, fix: onboard }));
+  if (others.length > 0) findings.push(finding("settings", { status: "warn", summary: `not set yet: ${others.map((name) => SETTING_LABELS[name] ?? name).join(", ")}`, fix: setIt }));
   const labels = labelListInForce(settings);
   if (labels.problem !== null) {
     findings.push(finding("settings", {
@@ -35,7 +35,7 @@ export function settingsCheck(env: DoctorEnv, projectDir: string, settings: Sett
       fix: { say: `fix labels in ${configFilePath(path.join(projectDir, PROJECT_DIR_NAME))}, or ask the Human to` },
     }));
   }
-  if (empty.includes("review_mode")) findings.push(finding("settings", { status: "warn", summary: "the review mode is not chosen, so no task starts", fix: onboard }));
+  if (empty.includes("review_mode")) findings.push(finding("settings", { status: "warn", summary: "the review mode is not chosen, so no task starts", fix: setIt }));
   if (findings.length === 0) findings.push(finding("settings", { status: "ok", summary: `every setting is set, the review mode included${repoModes(settings)}` }));
   return findings;
 }
