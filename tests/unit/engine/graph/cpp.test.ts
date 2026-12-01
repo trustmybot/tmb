@@ -198,6 +198,9 @@ describe("nodes", () => {
         { kind: "method", qualified_name: "kitchen.Burner.Mix", start_line: 21, end_line: 21, parent: "kitchen.Burner" },
         { kind: "method", qualified_name: "kitchen.Burner.Clean", start_line: 23, end_line: 23, parent: "kitchen.Burner" },
         { kind: "type", qualified_name: "kitchen.Burner.Flame", start_line: 25, end_line: 25, parent: "kitchen.Burner" },
+        // A data member is a field of its class ([class.mem]).
+        { kind: "field", qualified_name: "kitchen.Burner.Flame.size", start_line: 25, end_line: 25, parent: "kitchen.Burner.Flame" },
+        { kind: "field", qualified_name: "kitchen.Burner.heat_", start_line: 28, end_line: 28, parent: "kitchen.Burner" },
         { kind: "method", qualified_name: "kitchen.Burner.Light", start_line: 26, end_line: 26, parent: "kitchen.Burner" },
         { kind: "method", qualified_name: "kitchen.Burner.Copy", start_line: 27, end_line: 27, parent: "kitchen.Burner" },
         // A member defined outside its class is named through it and held by it when the file defines the class.
@@ -217,13 +220,15 @@ describe("nodes", () => {
         { kind: "global_variable", qualified_name: "counter", start_line: 65, end_line: 65, parent: file },
         // A nested namespace definition names each namespace it opens ([namespace.def]).
         { kind: "type", qualified_name: "kitchen.tools", start_line: 67, end_line: 70, parent: file },
+        // A variable of a named namespace is a field of the namespace (CODE_GRAPH.md, "Node labels: cases").
+        { kind: "field", qualified_name: "kitchen.tools.depth", start_line: 68, end_line: 68, parent: "kitchen.tools" },
         { kind: "function", qualified_name: "kitchen.tools.Sharpen", start_line: 69, end_line: 69, parent: "kitchen.tools" },
         // A macro that writes a function's head still makes a function: named by the name the parser reads.
         { kind: "function", qualified_name: "OVEN_TEST", start_line: 72, end_line: 74, parent: file },
       ];
       expect(got).toEqual(expect.arrayContaining(want));
       // No other node: no constructor or member with only a declaration (lines 11, 12, 13, 16, 19,
-      // 20), no data member, and no variable of a named namespace, which is a field (line 68).
+      // 20), and no using-declaration (line 22).
       expect(got).toHaveLength(want.length);
       const header = symbols(db, "a").filter((r) => r.path === "kitchen/stove.h");
       expect(header.map(({ kind, qualified_name }) => ({ kind, qualified_name }))).toEqual(
@@ -604,9 +609,12 @@ describe("a conditional inside a construct", () => {
           { kind: "method", qualified_name: "orchard.Ladder.Rungs", start_line: 12, end_line: 12, parent: "orchard.Ladder" },
           { kind: "method", qualified_name: "orchard.Ladder.Height", start_line: 13, end_line: 13, parent: "orchard.Ladder" },
           { kind: "method", qualified_name: "orchard.Ladder.Climb", start_line: 22, end_line: 22, parent: "orchard.Ladder" },
+          { kind: "field", qualified_name: "orchard.Ladder.rungs_", start_line: 17, end_line: 17, parent: "orchard.Ladder" },
+          { kind: "field", qualified_name: "orchard.Ladder.checked_", start_line: 18, end_line: 18, parent: "orchard.Ladder" },
+          { kind: "field", qualified_name: "orchard.Ladder.height_", start_line: 19, end_line: 19, parent: "orchard.Ladder" },
         ]),
       );
-      expect(rows).toHaveLength(6);
+      expect(rows).toHaveLength(9);
       const r = callAt(calls(db, "a"), file, at(LADDER, "Climb(height_)"));
       expect([r.src, r.call_state, r.dst]).toEqual([`${file}:orchard.Ladder.Height`, "resolved", `${file}:orchard.Ladder.Climb`]);
     } finally {
