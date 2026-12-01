@@ -3,7 +3,7 @@
 // DEFINITIONS, the one constant that holds every operation, is what makes this file long.
 import { runningName } from "../../platform/index.ts";
 import { type Action, requirePermission } from "../../gates/index.ts";
-import type { Actor, Store } from "../../record/index.ts";
+import { type Actor, isConsultant, type Store } from "../../record/index.ts";
 import * as feature from "./features.ts";
 import * as featureInputs from "./feature-inputs.ts";
 import * as feedback from "./feedback.ts";
@@ -345,7 +345,7 @@ const DEFINITIONS = {
   code_graph_symbol: {
     action: "code_graph.read",
     description:
-      "Look up a symbol, or a file by path, in the code graph: its definition, callers or importers, calls and tests. References link only on proof; the rest are listed unresolved. Use it before a change, to see what may break.",
+      "Look up a symbol, or a file by path, in the code graph: its definition, callers or importers, calls, tests and the issues whose tasks changed its file. References link only on proof; the rest are listed unresolved. Use it before a change, to see what may break.",
     inputSchema: graph.graphSymbolSchema,
     run: graph.graphSymbol,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -448,7 +448,8 @@ function guarded(operation: Operation): Operation {
       const actions = typeof operation.action === "function" ? operation.action(input) : [operation.action];
       if (actions.length > 0) {
         const changes = roles.changesInForce(store);
-        for (const action of actions) requirePermission(actor, action, changes);
+        const consultant = actor.kind === "agent" && isConsultant(store, actor.role);
+        for (const action of actions) requirePermission(actor, action, changes, consultant);
       }
       return operation.run(store, actor, input, context);
     },

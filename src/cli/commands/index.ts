@@ -19,6 +19,7 @@ export { PrePushCommand } from "./pre-push.ts";
 export { PurgeCommand, RemoveCommand } from "./remove.ts";
 export { RoleCommand } from "./role.ts";
 export { SearchCommand } from "./search.ts";
+export { SkillCommand } from "./skill.ts";
 export { SyncCommand } from "./sync.ts";
 export { TaskCommand } from "./task.ts";
 export { ToolsCommand } from "./tools.ts";

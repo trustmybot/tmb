@@ -84,6 +84,20 @@ describe("the permission table", () => {
     expect(roleChangeRefusal("worker", "graph.nothing", "grant")).toContain("is no action");
   });
 
+  test("installing and removing a project skill are fixed Human steps: no role holds them, none is granted them, and no tool takes them", () => {
+    for (const action of ["extension.install", "extension.remove"] as const) {
+      expect(ACTIONS[action]).toBeString();
+      expect(FIXED_HUMAN_ACTIONS).toContain(action);
+      expect(isHumanStep(action)).toBe(true);
+      expect(mayTake(HUMAN, action)).toBe(true);
+      for (const role of ["planner", "worker", "reviewer", "designer"]) {
+        expect(mayTake(agent(role), action)).toBe(false);
+        expect(roleChangeRefusal(role, action, "grant")).toContain("is the Human's alone");
+      }
+      expect(Object.values(OPERATIONS).filter((operation) => (operation as { action?: string }).action === action)).toEqual([]);
+    }
+  });
+
   test("only the Human's own steps ask for a typed yes on the command line", () => {
     for (const action of [...FIXED_HUMAN_ACTIONS, "permissions.manage", "settings.review-mode", "feature.waive", "task.waive"] as const) expect(isHumanStep(action)).toBe(true);
     for (const action of ["issue.update", "issue.note", "feature.start", "settings.set", "team.role_create"] as const) expect(isHumanStep(action)).toBe(false);

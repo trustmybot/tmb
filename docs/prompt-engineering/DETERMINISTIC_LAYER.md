@@ -91,7 +91,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | No task starts until the review mode is set | 1 |
 | The code graph read before a task starts | 6 only |
 | A decision recorded for every task | 6 only |
-| Project skill and agent files change only with the Human's approval | Planned (trustmybot/tmb#437) |
+| Project skill and cheatcode files change only with the Human's approval; a created agent's only through the planner's recorded call | Planned (trustmybot/tmb#437) |
 | A tool call's `role` is one of the three roles, and defaults to the role the host was set up in | 1 |
 | Feature branch, task start and drop, pull request, settings and areas are the planner's tools alone | 1 |
 | A pull request opens only when a pass or a Human waiver covers the tip | 1 + 2 (push) |

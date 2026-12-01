@@ -3,7 +3,7 @@
 // it did not write, nor one of its own the Human edited since.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { CAPABILITIES, type Capability, defaultActions, inGitWorkTree, SESSION_MODEL, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
+import { CAPABILITIES, type Capability, defaultActions, type HostAgentFile, inGitWorkTree, SESSION_MODEL, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
 import { checksumState, MarkedFiles, withChecksum } from "../common/index.ts";
 import { CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, MARKERS, MODELS, pluginToolName, SERVER_KEY, SKILL_EVAL } from "./host.ts";
 import { McpJsonFile } from "./mcp-json.ts";
@@ -138,6 +138,20 @@ export class RoleFiles extends MarkedFiles<SubagentRole> {
 
   filePath(projectDir: string, roleName: string): string {
     return path.join(this.dir(projectDir), `${roleName}${ROLE_FILE_EXTENSION}`);
+  }
+
+  /** Every agent file in .claude/agents, whoever wrote it, sorted: the role its name gives, its path, and whether tmb's mark opens it. */
+  agentFiles(projectDir: string): HostAgentFile[] {
+    const dir = this.dir(projectDir);
+    if (!existsSync(dir)) return [];
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith(ROLE_FILE_EXTENSION))
+      .map((entry) => entry.name)
+      .sort()
+      .map((name) => {
+        const file = path.join(dir, name);
+        return { name: name.slice(0, -ROLE_FILE_EXTENSION.length), file, tmb: isTmbFile(file) };
+      });
   }
 
   /** Whether Claude Code can make a role's worktree in the project, and how tmb's server is installed there, as its agent files are written for. */

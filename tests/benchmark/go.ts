@@ -1,5 +1,5 @@
 // The benchmark's measure of a Go repo (trustmybot/tmb#352): each strategy's graph against Go's own
-// tools. Go's parser, go/parser, is the ground truth for the functions and the calls; Go's type
+// tools. Go's parser, go/parser, is the ground truth for the functions, the calls and the fields; Go's type
 // checker, go/types, run by the helper type-based resolution carries (languages/go/tool.ts), is the ground truth for
 // the edges. Type-based resolution's edges are made by that same type checker, so its edge precision is no proof of
 // type-based resolution. The type checker is run with an empty module cache unless one is given, so the scores do
@@ -23,8 +23,9 @@ const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["go"]);
 /**
  * The version of the Go ground truth, raised when the ground truth changes what it counts.
  * 2: edges are judged against Go's type checker.
+ * 3: each file gives its struct types' fields (trustmybot/tmb#312).
  */
-export const GROUND_TRUTH_VERSION = 2;
+export const GROUND_TRUTH_VERSION = 3;
 
 /** How each resolution builds the graph, as the program builds it. */
 const BUILD: Record<Strategy, BuildOptions> = {
@@ -38,10 +39,10 @@ export const SAME_TOOL = "same tool as the ground truth";
 const PROGRAM = path.join(import.meta.dir, "go_ground_truth.go");
 
 /** The answer of go_ground_truth.go for each file. */
-type FileAnswer = { functions: string[]; calls: Record<string, number> } | { error: string };
+type FileAnswer = { functions: string[]; calls: Record<string, number>; fields: string[] } | { error: string };
 export type GoGroundTruth = { version: string; files: Record<string, FileAnswer> };
 
-/** Go's own parser's functions and calls for the given files, run with the `go` on PATH. */
+/** Go's own parser's functions, calls and fields for the given files, run with the `go` on PATH. */
 export function goGroundTruth(texts: ReadonlyMap<string, string>, go = "go"): GoGroundTruth {
   const run = spawnSync(go, ["run", PROGRAM], { input: JSON.stringify({ files: Object.fromEntries(texts) }), encoding: "utf8", maxBuffer: 1024 * 1024 * 1024 });
   if (run.error !== undefined || run.status !== 0) throw new Error(`${go} run ${PROGRAM} failed: ${run.error?.message ?? run.stderr}`);

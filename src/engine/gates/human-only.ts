@@ -1,6 +1,7 @@
 // The Human's own steps from the command line: the rows of the permission table the Human may
 // take that change something (both waivers, setting the review mode, granting or revoking a role's
-// action, `tmb remove`, `tmb purge`, `tmb freeze` and `tmb unfreeze`).
+// action, installing or removing a project skill, `tmb remove`, `tmb purge`, `tmb freeze` and
+// `tmb unfreeze`).
 // The command line records its caller as the Human, so it runs one only on a terminal, after the
 // Human types yes, as an agent's shell has none. tmb reads no shell command.
 import { type Action, ACTIONS } from "./permissions.ts";
@@ -34,6 +35,7 @@ export function humanOnlyStep(args: readonly string[]): HumanOnlyStep | null {
   if (command === "feature" && action === "waive") return step("feature.waive", "tmb feature waive");
   if (command === "task" && action === "waive") return step("task.waive", "tmb task waive");
   if (command === "role" && (action === "grant" || action === "revoke")) return step("permissions.manage", `tmb role ${action}`);
+  if (command === "skill" && (action === "install" || action === "remove")) return step(`extension.${action}`, `tmb skill ${action}`);
   if (command === "remove") return step("project.remove", "tmb remove");
   if (command === "purge") return step("project.purge", "tmb purge");
   if (command === "freeze" || command === "unfreeze") return step("project.freeze", `tmb ${command}`);

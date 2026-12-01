@@ -19,7 +19,9 @@ describe("humanOnlyStep", () => {
     expect(humanOnlyStep(["unfreeze"])).toMatchObject({ action: "project.freeze", command: "tmb unfreeze" });
     expect(humanOnlyStep(["role", "grant", "worker", "task.drop"])?.action).toBe("permissions.manage");
     expect(humanOnlyStep(["role", "revoke", "planner", "task.waive"])?.command).toBe("tmb role revoke");
-    for (const args of [["update"], ["role", "list"], ["onboard", "--yes"], ["onboard", "--base", "main"], ["task", "close", "T-1"], ["feature", "pr", "feat/a"], ["init"], []]) {
+    expect(humanOnlyStep(["skill", "install", "tidy-css", "--role", "worker"])).toMatchObject({ action: "extension.install", command: "tmb skill install" });
+    expect(humanOnlyStep(["skill", "remove", "tidy-css"])).toMatchObject({ action: "extension.remove", command: "tmb skill remove" });
+    for (const args of [["skill", "list"], ["skill"], ["update"], ["role", "list"], ["onboard", "--yes"], ["onboard", "--base", "main"], ["task", "close", "T-1"], ["feature", "pr", "feat/a"], ["init"], []]) {
       expect(humanOnlyStep(args)).toBeNull();
     }
   });

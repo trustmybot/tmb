@@ -1,7 +1,7 @@
 // The gate's answer to a host event. Every host raises the same tmb events, and every rule
 // is written against them here. A worker starts only on an open task with its worktree
 // ready, and once it names that task from a worktree its host made for it, tmb adopts that
-// worktree as the task's; a worker's and a reviewer's start and stop are recorded as a run. tmb
+// worktree as the task's; a worker's, a reviewer's and a created role's start and stop are recorded as a run. tmb
 // judges no file write and reads no shell command: git's pre-push hook holds every push, whatever
 // was typed, and a step only the Human may take runs only on a terminal.
 // A record tmb cannot read denies, so nothing runs unguarded in a project whose record is broken.
@@ -10,7 +10,7 @@ import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { hostRole } from "../workspace/index.ts";
 import { FINISHED, type RunStart, STOPPED, startTaskRun } from "../team/index.ts";
-import { type Actor, MAIN_AGENT, OPEN, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource } from "../record/index.ts";
+import { type Actor, MAIN_AGENT, OPEN, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type RoleName, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource } from "../record/index.ts";
 
 export { MAIN_AGENT, UNNAMED_AGENT };
 
@@ -160,7 +160,31 @@ class EventRules {
     if ((event.role === WORKER || event.role === REVIEWER) && event.type === "after-agent-stop") return this.runStop(event.role);
     if ((event.role === WORKER || event.role === REVIEWER) && event.type === "agent-start-failed") return this.startFailed(event.role);
     if (event.role === WORKER && event.type === "worker-in-folder") return this.workerInFolder();
+    if (this.isCreatedRole(event.role)) {
+      if (event.type === "before-agent-start") return this.createdStart(event.role);
+      if (event.type === "after-agent-stop") return this.runStop(event.role);
+      if (event.type === "agent-start-failed") return this.startFailed(event.role);
+    }
     return { decision: "allow" };
+  }
+
+  /** True for a role the project created and has not deleted (trustmybot/tmb#437); a shipped role is never one. */
+  private isCreatedRole(role: string): boolean {
+    if ((ROLES as readonly string[]).includes(role)) return false;
+    return this.store.listRoles().some((created) => created.name === role);
+  }
+
+  /**
+   * A created role's agent may start on anything: no rule gates it (trustmybot/tmb#437). Its start is
+   * recorded as a run of that role, naming the task of its prompt's task_id= line when that task is open.
+   */
+  private createdStart(role: RoleName): Decision {
+    const taskId = taskIdInPrompt(this.event.action);
+    const task = taskId === null ? null : this.store.getTask(taskId);
+    const openTask = task !== null && task.state === OPEN ? task.id : undefined;
+    const runId = this.store.appendRun(this.actor, { role, ...(openTask === undefined ? {} : { taskId: openTask }), ...runStart(this.event) });
+    this.run = runId;
+    return { decision: "allow", reason: `${role} run ${runId} started${openTask === undefined ? "" : ` on open task ${openTask}`}` };
   }
 
   /**
@@ -220,9 +244,9 @@ class EventRules {
    * An agent's start failed after the gate allowed it (trustmybot/tmb#285): the host made no
    * subagent, so no stop will come. The run its allowed start opened ends as stopped with no cost:
    * the newest open run of the role this host started, on the task the start prompt names for a
-   * worker. Never denies.
+   * worker; for a created role, its one open run of this host, and none when several are open. Never denies.
    */
-  private startFailed(role: Role): Decision {
+  private startFailed(role: RoleName): Decision {
     const { event } = this;
     const taskId = role === WORKER ? taskIdInPrompt(event.action) : null;
     if (role === WORKER && taskId === null) return { decision: "allow", reason: "a worker start whose prompt names no task failed; it opened no run" };
@@ -232,8 +256,12 @@ class EventRules {
       .openRuns(role, taskId ?? undefined)
       .filter((run) => run.createdBy.kind === "agent" && run.createdBy.host === event.host)
       .filter((run) => target === null || (run.taskId === (target.taskId ?? null) && run.featureId === (target.featureId ?? null)));
-    const run = open.at(-1);
     const which = taskId === null ? "" : ` on task ${taskId}`;
+    // A created role's start names nothing to match on, so only one open run of its host is surely the failed one.
+    if (role !== WORKER && role !== REVIEWER && open.length > 1) {
+      return { decision: "allow", reason: `a ${role} start failed, and ${open.length} ${role} runs of this host are open, so none was ended` };
+    }
+    const run = open.at(-1);
     if (run === undefined) return { decision: "allow", reason: `a ${role} start${which} failed, and no ${role} run${which} was open to end` };
     // Nothing ran, so the stop's cause is that it never started, in the host's words when it gave them (trustmybot/tmb#256).
     const detail = event.error ?? `its start failed, so no ${role} ran`;
@@ -275,7 +303,7 @@ class EventRules {
    * while that one was open makes the stop as unsure (trustmybot/tmb#459): it may be that run's
    * agent stopping, not the open run's.
    */
-  private runStop(role: Role): Decision {
+  private runStop(role: RoleName): Decision {
     const { event } = this;
     const ownHost = (run: Run) => run.createdBy.kind === "agent" && run.createdBy.host === event.host;
     // A stop ends only a run its own host started: another host's run is not this host's to end.
@@ -312,7 +340,7 @@ class EventRules {
    * stop never came is not taken for it. With several such runs nothing tells them apart, and the
    * cost is written to none: never onto another agent's run.
    */
-  private lateCost(role: Role): Decision {
+  private lateCost(role: RoleName): Decision {
     const { event } = this;
     const which = event.task === undefined ? "" : ` on task ${event.task}`;
     const none = `no open ${role} run${which} to end`;
@@ -349,14 +377,18 @@ class EventRules {
   /**
    * How a run ended (trustmybot/tmb#133): a worker finished when its task left the open state during
    * the run, to in review or closed, since a worker starts only on an open task; a reviewer finished
-   * when it recorded a verdict during the run. Any other end is a stop.
+   * when it recorded a verdict during the run; a created role's agent finished when it names no task
+   * or a task no longer open (trustmybot/tmb#437). Any other end is a stop.
    */
   private outcomeOf(run: Run): string {
     if (run.role === WORKER) {
       const task = run.taskId === null ? null : this.store.getTask(run.taskId);
       return task !== null && task.state !== OPEN ? FINISHED : STOPPED;
     }
-    return this.store.listRunReviews(run.id).length > 0 ? FINISHED : STOPPED;
+    if (run.role === REVIEWER) return this.store.listRunReviews(run.id).length > 0 ? FINISHED : STOPPED;
+    // A created role's agent with no task ends its work when it stops; with a task, when the task left open.
+    if (run.taskId === null) return FINISHED;
+    return this.store.getTask(run.taskId)?.state === OPEN ? STOPPED : FINISHED;
   }
 
   /** A worker named its task from a folder: tmb adopts the folder as the task's worktree when its host made it for the worker. Never denies. */
