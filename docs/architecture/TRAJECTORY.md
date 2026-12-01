@@ -880,7 +880,7 @@ Each of the seven tables also has `id` (PK), `created_by` and `created_at`. Each
 | `setting_changes` | `key` | TEXT | NOT NULL |  |
 | | `repo_id` | TEXT | nullable | FK → `repos.id`. The repo of one repo's own setting; NULL for the project's (trustmybot/tmb#466) |
 | | `old_value`, `new_value` | TEXT | nullable | JSON |
-| | `how` | TEXT | nullable | The way the Human chose a review mode: `init`, `onboard` or `planner`. NULL for every other key |
+| | `how` | TEXT | nullable | The way a review mode was set: `init`, `onboard` or `planner`. NULL for every other key |
 | `freezes` | `reason` | TEXT | NOT NULL | Only the Human's request writes a freeze |
 | | `session_id` | TEXT | nullable | FK → `sessions.id`. The session it was asked in. The upgrade to version 23 cleared a value no session matched |
 | | `lifted_by` | TEXT | nullable | The JSON actor that lifted it |

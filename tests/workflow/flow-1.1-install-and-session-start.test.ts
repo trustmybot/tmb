@@ -38,7 +38,7 @@ describe("flow 1.1: install and session start", () => {
       "  1. Run `claude` in this folder.",
       "  2. Send `@bro`.",
       "The settings are still empty: base branch and checks; bro applies the ones it recommends. To set them yourself, ask the planner, or edit `.tmb/config.toml`.",
-      "No review mode is chosen yet: it is your choice, as it decides how many tokens the project uses. To choose it, bro asks you at the first session, or edit `.tmb/config.toml`; no task starts until it is set.",
+      "No review mode is set yet: bro applies the workflow it recommends at the first session and tells you which and why; to change it, ask bro or edit `.tmb/config.toml`. No task starts until it is set.",
     ]);
     expect(config(project)).toEqual({ host: "claude-code", host_roles: { "claude-code": "planner" }, ...EMPTY });
     for (const file of [".tmb/trajectory.db", ".mcp.json", ".claude/settings.local.json", ".claude/agents/worker.md", ".git/hooks/pre-push"]) {

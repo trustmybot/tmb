@@ -35,7 +35,7 @@ export function settingsCheck(env: DoctorEnv, projectDir: string, settings: Sett
       fix: { say: `fix labels in ${configFilePath(path.join(projectDir, PROJECT_DIR_NAME))}, or ask the Human to` },
     }));
   }
-  if (empty.includes("review_mode")) findings.push(finding("settings", { status: "warn", summary: "the review mode is not chosen, so no task starts", fix: setIt }));
+  if (empty.includes("review_mode")) findings.push(finding("settings", { status: "warn", summary: "the review mode is not set, so no task starts", fix: setIt }));
   if (findings.length === 0) findings.push(finding("settings", { status: "ok", summary: `every setting is set, the review mode included${repoModes(settings)}` }));
   return findings;
 }

@@ -13,7 +13,7 @@ export const REVIEW_MODE_COSTS: Record<ReviewMode, string> = {
 export const RECOMMENDED_REVIEW_MODE: ReviewMode = "agile";
 
 /**
- * Sets the review mode as the Human chose it, and records which way they chose: init, the
+ * Sets the review mode, and records which way it was set: init, the
  * planner, or the removed `onboard` command in older records.
  * A value equal to the current one records nothing. Returns whether it changed.
  */

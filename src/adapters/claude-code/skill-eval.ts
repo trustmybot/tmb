@@ -104,7 +104,7 @@ function scaffoldScript(projectDir: string, tmbCommand: readonly string[], setti
     "git -c user.name=tmb -c user.email=tmb@localhost commit -q --allow-empty -m 'tmb skill eval scaffold'",
     `${tmb} init --host ${shellQuote(HOST_ID)}`,
     `mkdir -p ${shellQuote(PROJECT_DIR_NAME)}`,
-    // The review mode copies the Human's own choice for the project, so the copy takes it as written.
+    // The review mode copies the one set for the project, so the copy takes it as written.
     `cat > ${shellQuote(configFilePath(PROJECT_DIR_NAME))} <<'${CONFIG_END}'`,
     `${config}${CONFIG_END}`,
   ];

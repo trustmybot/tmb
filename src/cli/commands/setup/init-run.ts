@@ -63,7 +63,7 @@ export class InitRun extends SetupRun {
     // tmb has no settings command: the Human asks the planner, or edits the config file.
     const config = this.code(CONFIG_FILE);
     const settings = this.storedSettings() ?? NO_SETTINGS;
-    // The review mode is the Human's to choose; the planner applies only the others.
+    // The review mode has its own line: the planner applies the workflow it recommends at the first session.
     const empty = emptySettings(settings)
       .filter((name) => name !== "review_mode")
       .map((name) => name.replace("_", " "));

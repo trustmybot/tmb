@@ -104,8 +104,8 @@ flowchart LR
 flowchart LR
     A["Session start: settings are not set"] --> B["Engine tells the planner what is not set and what it found in the project"]
     B --> C["Planner follows the onboarding skill: applies the base branch and the checks tmb suggests, and shows them"]
-    C --> D["Planner asks the Human for the review mode, agile recommended"]
-    D --> E["Human's answer stored, with who chose it"]
+    C --> D["Planner applies the workflow tmb's scan recommends and tells the Human which and why"]
+    D --> E["Review mode stored, with the way it was set"]
     E --> F["Tasks can start"]
 ```
 

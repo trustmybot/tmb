@@ -25,17 +25,17 @@ export function reviewModeMissing(reviewMode: ReviewMode | null, repos: RepoPoli
   return workingRepos(repos).some((name) => repos[name]!.review_mode === undefined);
 }
 
-/** Who fills the empty settings when the Human does not, except the review mode, which is the Human's (howReviewModeIsChosen). */
+/** Who fills the empty settings when the Human does not; the review mode has its own line (howReviewModeIsChosen). */
 export function howEmptySettingsFill(role: HostRole): string {
   return role === "planner" ? "bro applies the ones it recommends" : "the planner's host applies the ones it recommends at its first session";
 }
 
 /**
- * Who chooses the review mode while none is: always the Human, as it decides how many tokens the
- * project uses (trustmybot/tmb#114). A planner host asks them before the first task; `config` is the
- * config file, as the line shows it.
+ * How the review mode gets set while none is: the planner applies the workflow it recommends at the
+ * first session and says which and why; the Human changes it by asking or by editing `config`, the
+ * config file as the line shows it (the Human, 2026-12-01: "don't ask user questions, the Planner recommend").
  */
 export function howReviewModeIsChosen(role: HostRole, config: string): string {
-  const who = role === "planner" ? `bro asks you at the first session, or edit ${config}` : `ask the planner at its first session, or edit ${config}`;
-  return `No review mode is chosen yet: it is your choice, as it decides how many tokens the project uses. To choose it, ${who}; no task starts until it is set.`;
+  const planner = role === "planner" ? "bro" : "the planner";
+  return `No review mode is set yet: ${planner} applies the workflow it recommends at the first session and tells you which and why; to change it, ask ${planner} or edit ${config}. No task starts until it is set.`;
 }

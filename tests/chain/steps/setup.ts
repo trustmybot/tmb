@@ -42,7 +42,7 @@ export const init: Step = {
     const result = world.tmb(["init"]);
     world.log("01-init.log", result.output);
     checks.must("init exits 0 with no terminal and asks nothing (trustmybot/tmb#162)", result.status === 0, result.output);
-    checks.ok("init says the review mode is the Human's choice and leaves it unset (trustmybot/tmb#162)", /review mode is chosen yet/.test(result.stdout), result.output);
+    checks.ok("init says the planner applies the workflow it recommends and leaves the review mode unset (trustmybot/tmb#162)", /No review mode is set yet: \S.* applies the workflow it recommends at the first session/.test(result.stdout) && result.stdout.includes(".tmb/config.toml"), result.output);
     checks.must("init makes the record in the project folder", existsSync(path.join(world.project, ".tmb", "trajectory.db")));
     checks.ok("init runs no git init in a folder that holds repos (trustmybot/tmb#167)", !existsSync(path.join(world.project, ".git")));
     const config = world.tmbJson<{ repos: Record<string, { base_branch?: string }> | null }>(["config"]);
@@ -73,7 +73,7 @@ export const doctorStep: Step = {
     checks.ok("the record is readable", of("record").some((finding) => finding.status === "ok"), showFindings(of("record")));
     checks.ok("the host files match", of("host files").some((finding) => finding.status === "ok" && /Claude Code/.test(finding.summary)), showFindings(of("host files")));
     checks.ok("doctor warns the push gate is off in tools, with the fix (trustmybot/tmb#184, trustmybot/tmb#258)", of("host files").some((finding) => finding.status === "warn" && /another tool's/.test(finding.summary) && /--add-push-gate/.test(finding.fix ?? "")), showFindings(of("host files")));
-    checks.ok("doctor warns no review mode is chosen, naming the planner and .tmb/config.toml", of("settings").some((finding) => finding.status === "warn" && /review mode is not chosen/.test(finding.summary) && /planner/.test(finding.fix ?? "") && /config\.toml/.test(finding.fix ?? "")), showFindings(of("settings")));
+    checks.ok("doctor warns no review mode is set, naming the planner and .tmb/config.toml", of("settings").some((finding) => finding.status === "warn" && /review mode is not set/.test(finding.summary) && /planner/.test(finding.fix ?? "") && /config\.toml/.test(finding.fix ?? "")), showFindings(of("settings")));
     for (const repo of REPOS) checks.ok(`doctor finds the code graph of ${repo} current`, of("code graph").some((finding) => finding.status === "ok" && finding.summary.includes(` of ${repo} is current`)), showFindings(of("code graph")));
 
     // Broken on purpose: the push hook in api goes missing, as when a repo is cloned again.
