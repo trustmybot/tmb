@@ -291,3 +291,62 @@ describe("spec paths and the start line", () => {
     expect(taskIdInPrompt("task_id=42")).toBeNull();
   });
 });
+
+describe("task_start in a repo with no commit (trustmybot/tmb#464)", () => {
+  for (const mode of ["agile", "truest"]) {
+    test(`refuses in ${mode} mode before recording anything, naming the repo, the missing first commit and that the Human makes it`, () => {
+      const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-no-commit-")));
+      try {
+        git(dir, "init", "-q", "-b", "main");
+        writeFileSync(path.join(dir, "a.ts"), "export const a = 1;\n");
+        const opened = openProjectStore(dir, { create: true });
+        if (!opened.ok) throw opened.error;
+        try {
+          writeSetting(opened.store, HUMAN, "base_branch", "main");
+          writeSetting(opened.store, HUMAN, "review_mode", mode as "agile" | "truest");
+          const issue = issueCreate(opened.store, HUMAN, { title: "The goal" }).id;
+          const error = refusal(() => taskStart(opened.store, PLANNER, spec({ issue_id: issue }), { projectDir: dir }));
+          expect(error.code).toBe("refused");
+          expect(error.message).toContain(`the repo at ${dir} has no commit yet`);
+          expect(error.message).toContain("no first commit to cut branches from");
+          expect(error.message).toContain('The Human makes one, for example `git commit --allow-empty -m "first commit"`');
+          expect(error.message).toContain("tmb commits nothing itself");
+          expect(opened.store.listTasks()).toEqual([]);
+          expect(git(dir, "for-each-ref", "refs/heads")).toBe("");
+          expect(existsSync(path.join(dir, ".tmb", "worktrees"))).toBe(false);
+        } finally {
+          opened.store.close();
+        }
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
+
+  test("in a workspace, a task named for the repo with no commit is refused, naming it", () => {
+    const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-no-commit-ws-")));
+    try {
+      for (const name of ["api", "web"]) {
+        mkdirSync(path.join(dir, name));
+        git(path.join(dir, name), "init", "-q", "-b", "main");
+        writeFileSync(path.join(dir, name, "a.ts"), "export const a = 1;\n");
+      }
+      git(path.join(dir, "api"), "add", ".");
+      git(path.join(dir, "api"), "commit", "-q", "-m", "first");
+      const opened = openProjectStore(dir, { create: true });
+      if (!opened.ok) throw opened.error;
+      try {
+        writeSetting(opened.store, HUMAN, "repos", { api: { base_branch: "main", checks: [] }, web: { base_branch: "main", checks: [], review_mode: "truest" } });
+        writeSetting(opened.store, HUMAN, "review_mode", "agile");
+        const issue = issueCreate(opened.store, HUMAN, { title: "The goal" }).id;
+        const error = refusal(() => taskStart(opened.store, PLANNER, spec({ issue_id: issue, repo: "web" }), { projectDir: dir }));
+        expect(error.message).toContain("the repo web has no commit yet");
+        expect(opened.store.listTasks()).toEqual([]);
+      } finally {
+        opened.store.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

@@ -2,14 +2,16 @@
 // the base branch's directories, or in a workspace its repos, and the areas the index flagged.
 import { existsSync } from "node:fs";
 import { runningName } from "../platform/index.ts";
-import { type AreaFlags, areaFlags, BASE_LAYER, graphDbPath, layerRow, openGraphDb } from "../graph/index.ts";
-import { readSettings, type RepoPolicies, type RepoPolicy, type ReviewMode, workspaceRepos } from "../workspace/index.ts";
+import { type AreaFlags, areaFlags, BASE_LAYER, graphDbPath, hasNoCommit, layerRow, openGraphDb } from "../graph/index.ts";
+import { readSettings, repoDirOf, type RepoPolicies, type RepoPolicy, type ReviewMode, workspaceRepos } from "../workspace/index.ts";
 import type { Store } from "../record/index.ts";
 
 export const PROJECT_MAP_HEADING = "## The project, from the code graph";
 export const PROJECT_MAP_MAX_DIRS = 40;
 const PROJECT_MAP_DEPTH = 2;
 const MAP_SUMMARY_MAX = 120;
+/** A repo with no commit has no graph and takes no work until the Human makes its first commit (trustmybot/tmb#464). */
+const NO_COMMIT_TEXT = "no commit yet; work starts after its first commit, which the Human makes, and its code graph is built then";
 
 /** Text from the project's files on one line, so a path or summary cannot forge a heading of this context. */
 export const oneLineText = (text: string): string => text.replace(/[\s\p{Cc}]+/gu, " ").trim();
@@ -23,6 +25,7 @@ const shorten = (text: string): string => (text.length <= MAP_SUMMARY_MAX ? text
 export function projectMapSection(projectDir: string, store: Store, maxDirs: number): string {
   const repos = workspaceRepos(store);
   if (repos !== null) return workspaceSection(projectDir, repos, readSettings(store).review_mode);
+  if (hasNoCommit(projectDir)) return `\n\n${PROJECT_MAP_HEADING}\n\nThe project's repo has ${NO_COMMIT_TEXT}.`;
   if (!existsSync(graphDbPath(projectDir))) return "";
   try {
     const db = openGraphDb(projectDir);
@@ -67,6 +70,7 @@ export function areaLine(flags: AreaFlags): string | null {
 
 /** A repo's graph as last indexed, in a few words, without bringing it forward. */
 function indexedLine(projectDir: string, repo: string): string {
+  if (hasNoCommit(repoDirOf(projectDir, repo))) return NO_COMMIT_TEXT;
   if (!existsSync(graphDbPath(projectDir, repo))) return "not indexed yet";
   try {
     const db = openGraphDb(projectDir, repo);

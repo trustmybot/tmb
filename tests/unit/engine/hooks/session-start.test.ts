@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { handleEvent, OPEN_WORK_HEADING, OPEN_WORK_MAX, openProjectStore, plannerRole, projectDbPath } from "../../../../src/engine/index.ts";
+import { handleEvent, OPEN_WORK_HEADING, OPEN_WORK_MAX, openProjectStore, plannerRole, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { indexProject } from "../../../../src/engine/workspace/fresh.ts";
 import { graphAreaUpsert } from "../../../../src/engine/tools/handlers/graph-areas.ts";
@@ -219,5 +219,33 @@ describe("the session start's area line", () => {
       expect(area).toMatchObject({ status: "ok", files: 3, filesWhenWritten: 3 });
     });
     expect(areaLineOf(context())).toBeNull();
+  });
+});
+
+describe("the session start in a repo with no commit (trustmybot/tmb#464)", () => {
+  const NO_COMMIT = "no commit yet; work starts after its first commit";
+
+  test("a single-repo project's map says it has no commit yet", () => {
+    git(project, "init", "-q", "-b", "main");
+    writeFileSync(path.join(project, "a.ts"), "export const a = 1;\n");
+    withStore(onboarded);
+    expect(context()).toContain(`The project's repo has ${NO_COMMIT}`);
+  });
+
+  test("in a workspace only that repo's line changes; the other keeps its graph line", () => {
+    for (const name of ["api", "web"]) {
+      mkdirSync(path.join(project, name));
+      git(path.join(project, name), "init", "-q", "-b", "main");
+      writeFileSync(path.join(project, name, "a.ts"), "export const a = 1;\n");
+    }
+    git(path.join(project, "api"), "add", ".");
+    git(path.join(project, "api"), "commit", "-q", "-m", "first");
+    withStore((store) => {
+      onboarded(store);
+      writeSetting(store, { kind: "human" }, "repos", { api: { base_branch: "main", checks: [] }, web: { base_branch: "main", checks: [] } });
+    });
+    const lines = context().split("\n");
+    expect(lines.find((line) => line.startsWith("- api "))).toEndWith(": not indexed yet");
+    expect(lines.find((line) => line.startsWith("- web "))).toContain(`: ${NO_COMMIT}`);
   });
 });
