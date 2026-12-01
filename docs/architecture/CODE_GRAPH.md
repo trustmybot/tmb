@@ -564,6 +564,14 @@ The cases of [Node labels](#node-labels). How two languages write each node labe
   - **Example 3.** Planned (trustmybot/tmb#312): `Cart.items` as a field node, so "who reads or writes `Cart.items`" has an answer.
   - **Edge case 1.** A field whose value is a function, `onChange = () => {}`. It is called like a method, so it is a callable node.
   - **Edge case 2.** A Python field has no declaration: `self.owner = owner` in any method creates it. The field's node is that name on the class, and each assignment is a write edge.
+  - **Planned (trustmybot/tmb#312): a C or C++ field is a name a data member declaration declares** in a class, a struct or a union. It is held by the type and named through it. A member function is a method, never a field.
+    - **Example.** `struct Cart { int count, limit; };` gives `Cart.count` and `Cart.limit`.
+    - **Edge case 1.** A static data member, `static int total;`, is a field. Its definition outside the class, `int Cart::total = 0;`, is no second node.
+    - **Edge case 2.** A bit-field, `unsigned paid : 1;`, is a field. One with no name, `int : 4;`, is no node.
+    - **Edge case 3.** A member that is a struct or a union with no name and no declarator, `union { int id; float key; };` in `Cart`. Its members are members of the type around it, as C and C++ define them, so `Cart.id` and `Cart.key` are fields. With a declarator, `struct { int x; } pos;`, `Cart.pos` is the field and `x` is no node, since no type node can hold it.
+    - **Edge case 4.** A member of function-pointer or callable type, `void (*on_change)();` or `std::function<void()> on_change;`. It stays a field and is no callable node, with or without an initial value. A lambda in its initial value is an unnamed function.
+    - **Edge case 5.** A variable of a named C++ namespace, `namespace shop { int open; }`. A namespace is a type node, so `shop.open` is a field. An `extern` declaration with no initial value is no node. A variable at file level, or in an unnamed namespace at file level, stays a global variable.
+    - **Edge case 6.** No field: an enumerator, a type or an alias declared in the class (`typedef`, `using`), a friend and a using-declaration.
   - **Edge case 3.** A method written outside its type's body, as Go's `func (c Cart) Total()` or a C++ `Cart::total` in another file. It is still named through its type, `Cart.Total`. It is held by the type when the same file declares the type, else by its file.
   - **Edge case 4.** A method listed in a type that has no name, as Go's `func f(x interface{ M() })`. No type node can hold it, so it is no node.
 - **A C or C++ conditional is read as the compiler reads it: one group.** Name-based resolution runs no preprocessor and does not know which group is live. Where an `#if` cuts a construct in two, it reads its first group and skips the others, so the function around it is still a node.
