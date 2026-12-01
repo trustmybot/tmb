@@ -168,7 +168,7 @@ The graph uses one set of node labels for every language. Each language module m
 | Constructor | The method that runs when an object is made | Yes, as a method |
 | Accessor | A method that is called like a field: a getter or a setter | Yes, as a method |
 | Unnamed function | A callable written as a value with no name | Yes, hidden: a function or a method, marked unnamed |
-| Field | Data stored on a type or on each of its objects | TypeScript, JavaScript, Python and Java. Planned (trustmybot/tmb#312): the other languages, and read and write edges |
+| Field | Data stored on a type or on each of its objects | TypeScript, JavaScript, Python, Java and Go. Planned (trustmybot/tmb#312): the other languages, and read and write edges |
 | Global variable | A constant or variable declared outside any type or function, each name a destructuring binds included | Yes |
 | Data source | A place the code reads or writes data: a table, a bucket, a collection, a queue ([Data sources](#data-sources)) | A table, a database and a queue. Planned (trustmybot/tmb#398): a bucket and a collection |
 | Local | A variable, a parameter or a statement inside a callable; a name bound by a block, a loop or a catch at file level, when the language's scope rule hides it from the rest of the file | No |
@@ -564,6 +564,13 @@ The cases of [Node labels](#node-labels). How two languages write each node labe
   - **Example 3.** Planned (trustmybot/tmb#312): `Cart.items` as a field node, so "who reads or writes `Cart.items`" has an answer.
   - **Edge case 1.** A field whose value is a function, `onChange = () => {}`. It is called like a method, so it is a callable node.
   - **Edge case 2.** A Python field has no declaration: `self.owner = owner` in any method creates it. The field's node is that name on the class, and each assignment is a write edge.
+  - **A Go field is a name in a named struct type's field declaration.** It is held by the type and named through it.
+    - **Example.** `type Cart struct { Items []Item; a, b int }` gives `Cart.Items`, `Cart.a` and `Cart.b`. `a` and `b` share the lines of their declaration.
+    - **Edge case 1.** An embedded field is named by its type's name without the package or the `*`: `io.Reader` in `Cart` is `Cart.Reader`, and `*Owner` is `Cart.Owner`.
+    - **Edge case 2.** `_` declares nothing, so `_ int` is no node.
+    - **Edge case 3.** A struct type with no name, as in `Pos struct{ X, Y int }` inside `Cart`. `Cart.Pos` is a field; `X` and `Y` are no nodes, since no type node can hold them.
+    - **Edge case 4.** A field of function type, `OnChange func()`. A struct type gives a field no value, so it stays a field and is no callable node.
+    - **Edge case 5.** An interface has no fields. Its methods are method nodes, and an interface it embeds is no member.
   - **Edge case 3.** A method written outside its type's body, as Go's `func (c Cart) Total()` or a C++ `Cart::total` in another file. It is still named through its type, `Cart.Total`. It is held by the type when the same file declares the type, else by its file.
   - **Edge case 4.** A method listed in a type that has no name, as Go's `func f(x interface{ M() })`. No type node can hold it, so it is no node.
 - **A C or C++ conditional is read as the compiler reads it: one group.** Name-based resolution runs no preprocessor and does not know which group is live. Where an `#if` cuts a construct in two, it reads its first group and skips the others, so the function around it is still a node.
