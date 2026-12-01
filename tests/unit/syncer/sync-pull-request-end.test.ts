@@ -1,5 +1,6 @@
 // A merge or a close the syncer learns of moves the feature branch whose pull request it is
-// (trustmybot/tmb#70), by the same rule `tmb feature list` applies; a truest task's is left alone.
+// (trustmybot/tmb#70), by the same rule `tmb feature list` applies; a merge closes the truest task
+// whose pull request it is, naming who merged it, and a close without one leaves it in review (trustmybot/tmb#458).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Actor, Store } from "../../../src/engine/index.ts";
 import { Folder } from "../../../src/syncer/index.ts";
@@ -110,16 +111,54 @@ describe("a pull request's end moves its feature branch", () => {
     });
   });
 
-  test("a pull request linked to a task is left alone", () => {
+  function truestTask(store: Store, prUrl: string): string {
+    const issueId = store.createIssue(PLANNER, { title: "truest" });
+    const taskId = store.appendTask(PLANNER, { issueId, title: "own pull request", state: "in_review" });
+    store.updateTask(PLANNER, taskId, { reviewMode: "truest", prUrl });
+    return taskId;
+  }
+
+  test("a merged pull request closes its truest task, with cause merged on the pull request's row, by the syncer naming who merged it", () => {
     withStore((store) => {
-      const issueId = store.createIssue(PLANNER, { title: "truest" });
-      const taskId = store.appendTask(PLANNER, { issueId, title: "own pull request", state: "in_review" });
-      store.updateTask(PLANNER, taskId, { prUrl: URL });
+      const taskId = truestTask(store, URL);
+      new Folder(store, ".").fold(prIs("merged"), new Map([["P2", { remoteId: "P2", closedBy: "the-merger" }]]));
+      const row = store.mirror.findMirrored("pull_request", "P2");
+      expect(row).toMatchObject({ task_id: taskId, feature_id: null, state: "merged" });
+      expect(store.getTask(taskId)!.state).toBe("closed");
+      expect(store.history(taskId).at(-1)).toMatchObject({ actor: { ...SYNCER, remote: "the-merger" }, data: { state: "closed", cause: "merged", cause_ref: row!.id } });
+      // Folding the merged pull request again writes nothing more on the task.
       const events = store.history(taskId).length;
       new Folder(store, ".").fold(prIs("merged"));
-      expect(store.mirror.findMirrored("pull_request", "P2")).toMatchObject({ task_id: taskId, feature_id: null, state: "merged" });
+      expect(store.history(taskId)).toHaveLength(events);
+    });
+  });
+
+  test("a pull request closed without a merge leaves its truest task in review", () => {
+    withStore((store) => {
+      const taskId = truestTask(store, URL);
+      const events = store.history(taskId).length;
+      new Folder(store, ".").fold(prIs("closed"));
+      expect(store.mirror.findMirrored("pull_request", "P2")).toMatchObject({ task_id: taskId, state: "closed" });
       expect(store.getTask(taskId)!.state).toBe("in_review");
       expect(store.history(taskId)).toHaveLength(events);
+    });
+  });
+
+  test("a merge leaves alone a task not in review, and one whose current pull request is another", () => {
+    withStore((store) => {
+      const reopened = truestTask(store, URL);
+      store.updateTask(PLANNER, reopened, { state: "open", move: { cause: "reopened", causeRef: null, note: "a comment asks for a fix" } });
+      new Folder(store, ".").fold(prIs("merged"));
+      expect(store.getTask(reopened)!.state).toBe("open");
+    });
+    withStore((store) => {
+      const taskId = truestTask(store, URL);
+      new Folder(store, ".").fold(prIs("open"));
+      store.updateTask(PLANNER, taskId, { prUrl: "https://github.com/trustmybot/tmb/pull/3" });
+      const merged = prIs("merged");
+      merged.pullRequests[0] = { ...merged.pullRequests[0]!, remoteUpdatedAt: "2099-01-01T00:00:00Z" };
+      new Folder(store, ".").fold(merged);
+      expect(store.getTask(taskId)!.state).toBe("in_review");
     });
   });
 });

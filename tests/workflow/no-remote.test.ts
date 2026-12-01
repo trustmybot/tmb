@@ -142,7 +142,8 @@ describe("a project with no remote ends with a local merge by the Human", () => 
       const opened = await callJson(client, "task_pr", { id: later.id, title: "Add four" });
       expect(opened).toMatchObject({ url: PR, localMerge: null });
       expect(git(project, "ls-remote", "origin", later.branch)).toContain(opened.commit);
-      expect((await callJson(client, "task_list", { state: "closed" })).find((t: { id: string }) => t.id === later.id)).toMatchObject({ prUrl: PR });
+      // Opening the pull request moves no task (trustmybot/tmb#458): it stays as it was, with its pull request recorded.
+      expect((await callJson(client, "task_list", { state: "ready" })).find((t: { id: string }) => t.id === later.id)).toMatchObject({ prUrl: PR });
     } finally {
       await client.close();
     }
