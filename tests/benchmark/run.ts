@@ -48,6 +48,8 @@ const TITLES: Record<ScoreName, string> = {
   resolvedCallSites: "Resolved call sites (shown, not enforced)",
   edgeRecall: "Edge recall, against the ground truth",
   runtimeEdgeRecall: "Runtime edge recall, against the calls the repo's tests make (shown, not enforced)",
+  runtimeSymbolRecall: "Runtime recall of relations between named symbols (shown, not enforced)",
+  runtimeFilePairRecall: "Runtime recall of relations between files (shown, not enforced)",
   classifiedCallSites: "Classified call sites",
 };
 
