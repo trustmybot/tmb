@@ -137,6 +137,14 @@ export class SkillFiles extends MarkedFiles<Skill> {
     };
   }
 
+  /** Each SKILL.md tmb marked as its own, then the reference files it records that are there. Reads only. */
+  override owned(projectDir: string): string[] {
+    return super.owned(projectDir).flatMap((main) => {
+      const folder = path.dirname(main);
+      return [main, ...recordedReferences(main).filter((ref) => referenceState(folder, ref) === "file").map((ref) => path.join(folder, ref))];
+    });
+  }
+
   /** Deletes each SKILL.md tmb marked, or those `only` keeps, with the reference files it names; a folder goes once it is empty, and the skills folder too. */
   override remove(projectDir: string, only: (file: string) => boolean = () => true): string[] {
     const references = new Map(this.ownedFiles(projectDir, only).map((main) => [main, recordedReferences(main)]));

@@ -87,7 +87,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 | **Judges what the diff breaks** | A success criterion, a caller or reader of the changed code, a security property, a stated performance budget. Style, naming and design fit are the planner's call, not findings. |
 | **Reviews from the record and its own probes** | It reads the branch's and each task's brief, asks the code graph what calls or reads each changed thing, and probes with read-only commands. |
 | **Signs off with a recorded verdict** | Pass or fail on the exact commit. Each finding is marked blocking, not blocking, or already there. |
-| **Never edits files** | It also never pushes and never opens a pull request. A verdict is taken (trustmybot/tmb#303) only when the folder under review is clean, ignored files aside, and its HEAD is the tip the verdict names. Otherwise the verdict is refused and nothing is recorded; the refusal names each dirty file, or the HEAD and the tip. |
+| **Never edits files** | It also never pushes and never opens a pull request. A verdict is taken (trustmybot/tmb#303) only when the folder under review is clean, ignored files and tmb's own files aside, and its HEAD is the tip the verdict names. Otherwise the verdict is refused and nothing is recorded; the refusal names each dirty file, or the HEAD and the tip. |
 
 - **Edge case 1.** A verdict needs the reviewer run the host started.
 - **Edge case 2.** A verdict on a tip that has moved is not taken.

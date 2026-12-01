@@ -14,6 +14,7 @@ import { HandlerError } from "../errors.ts";
 /** `questionUi` is the host's own way to ask the Human, given by the door from the host's adapter; without it a questionnaire goes out as tmb words it. */
 /** `modelAdvice` is the host's advice on the models its subagents run on, given by the door from the host's adapter; without it no role's model is asked. */
 /** `skillEvaluator` runs a skill's evaluation, given by the door from the host's adapter; without it the skill_eval tools refuse. */
+/** `hostOwnFiles` names the files tmb's wiring wrote for the host, from the project folder, given by the door from the host's adapter; without it only tmb's folder and its .gitignore lines are tmb's own at a verdict. */
 export type OperationContext = {
   projectDir: string;
   checkTimeoutMs?: number;
@@ -23,6 +24,7 @@ export type OperationContext = {
   questionUi?: QuestionUi;
   modelAdvice?: ModelAdvice;
   skillEvaluator?: SkillEvaluator;
+  hostOwnFiles?: (projectDir: string) => string[];
 };
 
 /** What a skill evaluation starts with: the project, the skill's folder in it, and the host's options, passed as given. */

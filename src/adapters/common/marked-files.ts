@@ -69,6 +69,11 @@ export abstract class MarkedFiles<Item extends { readonly name: string }> {
     return result;
   }
 
+  /** Every file in the folder tmb marked as its own, edited or not. Reads only. */
+  owned(projectDir: string): string[] {
+    return this.ownedFiles(projectDir, () => true);
+  }
+
   /** Deletes every file tmb marked as its own, or those of them `only` keeps; returns their paths. */
   remove(projectDir: string, only: (file: string) => boolean = () => true): string[] {
     const removed = this.ownedFiles(projectDir, only);

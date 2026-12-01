@@ -103,8 +103,9 @@ export class TruestService {
     }
     // The reviewer edits nothing (trustmybot/tmb#303): the task's worktree is clean and at the commit reviewed.
     // With the worktree gone, the repo's folder, where the reviewer runs, must be clean; it holds another branch.
-    if (worktreeReady({ ...task, state: OPEN })) requireUntouchedReview(task.worktree!, task.commitSha!);
-    else requireUntouchedReview(dir, null);
+    const ownFiles = this.context.hostOwnFiles?.(this.context.projectDir);
+    if (worktreeReady({ ...task, state: OPEN })) requireUntouchedReview(task.worktree!, task.commitSha!, ownFiles);
+    else requireUntouchedReview(dir, null, ownFiles);
     const findings: Finding[] = [...blocking.map((text) => ({ text, blocking: true })), ...notes.map((text) => ({ text, blocking: false }))];
     // The review names the run that wrote it: this host's open reviewer run naming the task, else one naming nothing; failing those, any host's by the same rule.
     const target = { taskId: task.id };

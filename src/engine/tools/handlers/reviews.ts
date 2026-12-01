@@ -80,7 +80,7 @@ export class FeatureReviewService {
     }
     // The reviewer edits nothing (trustmybot/tmb#303): its folder is clean and at the tip, and the tip is the one tmb made.
     const underReview = featureReviewFolder(dir, feature, tip);
-    requireUntouchedReview(underReview.folder, underReview.tip);
+    requireUntouchedReview(underReview.folder, underReview.tip, this.context.hostOwnFiles?.(this.context.projectDir));
     requireTipTmbMade(store, feature, tip);
 
     const findings: Finding[] = [...blocking.map((text) => ({ text, blocking: true })), ...notes.map((text) => ({ text, blocking: false }))];
