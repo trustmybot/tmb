@@ -4,6 +4,7 @@ import type { HookRun } from "../host-adapter.ts";
 import { isObject, type JsonObject } from "../common/index.ts";
 import { DEFAULT_SUBAGENT, HOST_ID, SESSION_TEXT_BUDGET } from "./host.ts";
 import { START_ON_ANOTHER_MODEL } from "./models.ts";
+import { type ToolCounts, toolsOfTranscriptFile } from "./usage.ts";
 import { type HookName, type SettingsFile, TASK_NAMING_TOOLS } from "./settings.ts";
 
 /**
@@ -52,6 +53,8 @@ function addedText(context: string, hookEventName = "SessionStart"): string {
 
 /** Reads the tokens a subagent's transcript holds, or null when it cannot. */
 export type UsageReader = (transcriptFile: string | undefined) => ModelUsage[] | null;
+/** Reads the tool calls a subagent's transcript holds, or null when it cannot. */
+export type ToolReader = (transcriptFile: string | undefined) => ToolCounts | null;
 
 /** Translates each Claude Code hook tmb wires; one instance per adapter. */
 export class HookTranslator {
@@ -68,6 +71,7 @@ export class HookTranslator {
   constructor(
     private readonly settings: SettingsFile,
     private readonly readUsage: UsageReader,
+    private readonly readTools: ToolReader = toolsOfTranscriptFile,
   ) {}
 
   /**
@@ -132,7 +136,8 @@ export class HookTranslator {
     if (input.is_interrupt === true) return "";
     const toolInput = isObject(input.tool_input) ? input.tool_input : {};
     const role = stringField(toolInput, tool.roleField) ?? DEFAULT_SUBAGENT;
-    decide(eventOf(input, "agent-start-failed", stringField(toolInput, tool.actionField) ?? "", role));
+    const error = stringField(input, "error");
+    decide({ ...eventOf(input, "agent-start-failed", stringField(toolInput, tool.actionField) ?? "", role), ...(error === undefined ? {} : { error }) });
     return "";
   }
 
@@ -141,8 +146,11 @@ export class HookTranslator {
     const agentType = stringField(input, "agent_type");
     // A stop that names no agent cannot be matched to a run; read as the main agent's, it would end the host's own.
     if (agentType === undefined) return "";
-    // The subagent's own transcript holds its usage; the input's transcript_path is the main session's.
-    decide({ ...eventOf(input, "after-agent-stop", agentType), cost: this.readUsage(stringField(input, "agent_transcript_path")) });
+    // The subagent's own transcript holds its usage and tool calls; the input's transcript_path is the main session's.
+    const transcript = stringField(input, "agent_transcript_path");
+    const cost = this.readUsage(transcript);
+    const tools = this.readTools(transcript);
+    decide({ ...eventOf(input, "after-agent-stop", agentType), cost, ...(cost === null ? {} : { usageSource: "transcript" as const }), ...(tools ?? {}) });
     return "";
   }
 
@@ -155,9 +163,15 @@ export class HookTranslator {
     return addedText(handleEvent({ type: "planner-turn", projectDir: projectDirOf(input), host: HOST_ID }).context, "UserPromptSubmit");
   }
 
-  /** Claude Code takes no answer to a session's end; the session's row ends, and a reviewer host's run without a verdict ends with it. */
+  /**
+   * Claude Code takes no answer to a session's end; the session's row ends with the main agent's own
+   * tokens, read from the input's transcript_path (trustmybot/tmb#254), and a reviewer host's run
+   * without a verdict ends with it. Claude Code keeps each subagent's transcript apart, so these
+   * tokens are not its runs'.
+   */
   private sessionEnd(input: JsonObject): string {
-    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input) });
+    const cost = this.readUsage(stringField(input, "transcript_path"));
+    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), cost });
     return "";
   }
 

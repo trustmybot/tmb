@@ -227,6 +227,9 @@ export function copyRecords(
         endedAt: isoTime(run.completed_at),
         outcome: run.exit_reason,
         cost: runCost(run),
+        effort: run.effort,
+        // The plugin kept no resume, and tmb infers none from its history (trustmybot/tmb#256).
+        resumedFrom: null,
       }),
     );
     counts.runs++;

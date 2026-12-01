@@ -135,7 +135,7 @@ export function recordHoles(world: World): { holes: string[]; stranded: string[]
       const ran = db.query("SELECT count(*) AS n FROM check_runs WHERE task_id = ? AND result IS NOT NULL").get(task.id) as { n: number };
       if (hasChecks && ran.n === 0) holes.push(`${name} has no check that ran`);
       if (task.feature_id === null) {
-        const passed = db.query("SELECT count(*) AS n FROM reviews WHERE target_kind = 'commit' AND target = ? AND verdict = 'pass'").get(task.id) as { n: number };
+        const passed = db.query("SELECT count(*) AS n FROM reviews WHERE task_id = ? AND verdict = 'pass'").get(task.id) as { n: number };
         if (passed.n === 0) holes.push(`${name} has no review that passed it`);
       } else {
         const feature = db.query("SELECT name, state FROM features WHERE id = ?").get(task.feature_id) as { name: string; state: string } | null;

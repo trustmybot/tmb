@@ -282,7 +282,8 @@ export class TaskService {
         throw new HandlerError("refused", `task ${id} is ${task.state}; only an open task, one in review or a ready one is dropped`);
       }
       store.updateTask(actor, id, { state: DROPPED, dropReason: reason.trim() });
-      endTaskRuns(store, actor, id, STOPPED);
+      // The drop kills the task's runs, and its reason says why (trustmybot/tmb#256).
+      endTaskRuns(store, actor, id, STOPPED, { cause: "killed", detail: reason.trim() });
     });
     const task = requireTask(store, id);
     const leftAlone = checkoutLeftAlone(store, task);

@@ -178,6 +178,29 @@ Owned by the code (`src/engine/tools/handlers/reviews.ts`). There is no `escalat
 
 Owned by the code (`src/engine/team/host-runs.ts`). NULL while the run is open.
 
+### `runs.stop_cause` — why a stopped run stopped
+
+| Value | Meaning |
+|---|---|
+| `failed` | The agent failed |
+| `out_of_turns` | The agent ran out of turns |
+| `killed` | Its task was dropped; `stop_detail` holds the drop's reason |
+| `escalated` | The agent handed the work up |
+| `stuck` | The agent made no progress |
+| `not_started` | The host failed to make the agent after the gate allowed its start; `stop_detail` holds the host's words |
+
+Owned by the code (`src/engine/record/values.ts`). The engine checks it, and refuses one on any run that did not end `stopped`. NULL when tmb does not know the cause (trustmybot/tmb#256).
+
+### `runs.usage_source` — where a run's tokens came from
+
+| Value | Meaning |
+|---|---|
+| `transcript` | Read from the host's transcript of the run |
+| `host_report` | Reported by the host some other way |
+| `not_measured` | The stop carried no usage |
+
+Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL on a run that ended with no stop, or from before version 25 (trustmybot/tmb#256).
+
 ### `check_runs.result` — result of a task's checks
 
 | Value | Meaning |

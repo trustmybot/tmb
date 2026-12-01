@@ -9,7 +9,7 @@ import { adoptWorktree, featureNameInPrompt, reviewTaskIdInPrompt, taskIdInPromp
 import { openProjectStore } from "../workspace/index.ts";
 import { hostRole } from "../workspace/index.ts";
 import { FINISHED, STOPPED, startTaskRun } from "../team/index.ts";
-import { type Actor, MAIN_AGENT, OPEN, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type OpenResult, type Run, type Store, type StoreOpenError } from "../record/index.ts";
+import { type Actor, MAIN_AGENT, OPEN, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource } from "../record/index.ts";
 
 export { MAIN_AGENT, UNNAMED_AGENT };
 
@@ -36,6 +36,15 @@ export type TmbEvent = {
   task?: string;
   /** For an agent stopping: the tokens it used, per model, when its host gives them (trustmybot/tmb#133). */
   cost?: ModelUsage[] | null;
+  /** For an agent stopping: where its cost came from; a cost with none named is the host's own report (trustmybot/tmb#256). */
+  usageSource?: UsageSource;
+  /** For an agent stopping: its tool calls in all, and per tool with the characters of their results, when its host's transcript gave them. */
+  toolCalls?: number;
+  tools?: Record<string, ToolUse>;
+  /** For an agent starting: the effort its host runs it at, when the host says. */
+  effort?: string;
+  /** For an agent whose start failed: the host's words for why. */
+  error?: string;
   /**
    * What is about to happen: the start prompt of an agent starting or of one whose
    * start failed, or the role of one stopping; for a worker naming its task, the folder it works in;
@@ -131,7 +140,7 @@ class EventRules {
     if (!task) return deny(`No task ${taskId} is in the record.`);
     if (task.state !== "open") return deny(`Task ${taskId} is ${task.state}.`);
     if (!worktreeReady(task)) return deny(`Task ${taskId}'s worktree ${task.worktree ?? "(none)"} is missing.`);
-    const runId = startTaskRun(this.store, this.actor, taskId, WORKER);
+    const runId = startTaskRun(this.store, this.actor, taskId, WORKER, this.event.effort);
     this.run = runId;
     return { decision: "allow", reason: `worker run ${runId} started on open task ${taskId}` };
   }
@@ -155,7 +164,9 @@ class EventRules {
     const run = open.at(-1);
     const which = taskId === null ? "" : ` on task ${taskId}`;
     if (run === undefined) return { decision: "allow", reason: `a ${role} start${which} failed, and no ${role} run${which} was open to end` };
-    this.store.endRun(this.actor, run.id, { outcome: STOPPED, cost: null });
+    // Nothing ran, so the stop's cause is that it never started, in the host's words when it gave them (trustmybot/tmb#256).
+    const detail = event.error ?? `its start failed, so no ${role} ran`;
+    this.store.endRun(this.actor, run.id, { outcome: STOPPED, cost: null, stopCause: "not_started", stopDetail: detail });
     this.run = run.id;
     return { decision: "allow", reason: `${role} run ${run.id} ended, stopped: its start failed, so no ${role} ran` };
   }
@@ -167,7 +178,7 @@ class EventRules {
    */
   private reviewerStart(): Decision {
     const target = this.reviewTarget();
-    const runId = this.store.appendRun(this.actor, { role: REVIEWER, ...target });
+    const runId = this.store.appendRun(this.actor, { role: REVIEWER, ...target, ...(this.event.effort === undefined ? {} : { effort: this.event.effort }) });
     this.run = runId;
     const names = target.featureId !== undefined ? ` on feature branch ${target.featureId}` : target.taskId !== undefined ? ` on task ${target.taskId}` : "";
     return { decision: "allow", reason: `reviewer run ${runId} started${names}` };
@@ -213,7 +224,7 @@ class EventRules {
       }
     }
     const outcome = this.outcomeOf(run);
-    this.store.endRun(this.actor, run.id, { outcome, cost: event.cost ?? null });
+    this.store.endRun(this.actor, run.id, { outcome, cost: event.cost ?? null, usage: this.stopUsage() });
     this.run = run.id;
     return { decision: "allow", reason: `${role} run ${run.id} ended, ${outcome}` };
   }
@@ -245,9 +256,20 @@ class EventRules {
       return { decision: "allow", reason: `${none}, and ${role} runs ${ids} each ended with their task without a cost, so the stop's cost was written to none of them` };
     }
     const run = candidates[0]!;
-    this.store.setRunCost(this.actor, run.id, event.cost);
+    this.store.setRunCost(this.actor, run.id, event.cost, this.stopUsage());
     this.run = run.id;
     return { decision: "allow", reason: `${role} run ${run.id} had ended with its task, so the stop's cost was written to it` };
+  }
+
+  /**
+   * What the stop says of its run's usage (trustmybot/tmb#256): the source the host named for its cost,
+   * the host's own report for a cost with none named, not measured when it carried no cost; and its
+   * tool calls when the host counted them.
+   */
+  private stopUsage(): RunUsage {
+    const { event } = this;
+    const usageSource: UsageSource = event.cost ? (event.usageSource ?? "host_report") : "not_measured";
+    return { usageSource, ...(event.toolCalls === undefined ? {} : { toolCalls: event.toolCalls }), ...(event.tools === undefined ? {} : { tools: event.tools }) };
   }
 
   /**

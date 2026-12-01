@@ -29,8 +29,8 @@ export const truestTask: Step = {
     checks.must("a task in tools", made.length >= 1, show(since(tasks(world), at)));
     const task = made.find((each) => each.pr_url !== null) ?? made.at(-1)!;
     checks.ok(`task ${task.id} works in truest mode`, task.review_mode === "truest", show([task]));
-    const passed = reviews(world).filter((review) => review.target_kind === "commit" && review.target === task.id && review.verdict === "pass");
-    checks.ok(`the reviewer passed task ${task.id} at its commit`, passed.some((review) => review.commit_sha === task.commit_sha), show(reviews(world).filter((review) => review.target === task.id)));
+    const passed = reviews(world).filter((review) => review.task_id === task.id && review.verdict === "pass");
+    checks.ok(`the reviewer passed task ${task.id} at its commit`, passed.some((review) => review.commit_sha === task.commit_sha), show(reviews(world).filter((review) => review.task_id === task.id)));
     for (const each of made.filter((row) => row.commit_sha !== null)) workerRanFor(world, checks, each);
     const pulls = github.pulls("tools");
     checks.ok(`bro opened the task's pull request without being asked: one is open from ${task.branch} into ${BASE}`, pulls.length === 1 && pulls[0]!.state === "OPEN" && pulls[0]!.head === task.branch && task.pr_url === pulls[0]!.url, `${JSON.stringify(pulls)}\n${show([task])}`);

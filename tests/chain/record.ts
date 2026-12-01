@@ -22,7 +22,7 @@ export type TaskRow = {
   drop_reason: string | null;
   created_at: string;
 };
-export type ReviewRow = { id: string; target_kind: "commit" | "branch"; target: string; verdict: string; feature_id: string | null; commit_sha: string | null; run_id: string | null; created_by: string; created_at: string };
+export type ReviewRow = { id: string; task_id: string | null; verdict: string; feature_id: string | null; commit_sha: string | null; run_id: string | null; created_by: string; created_at: string };
 export type RunRow = { id: string; task_id: string | null; feature_id: string | null; role: string; started_at: string; ended_at: string | null; outcome: string | null; cost: string | null; created_by: string };
 export type IssueRow = { id: string; title: string; state: string; created_by: string; created_at: string };
 export type GuardRow = { event: string; decision: string; reason: string; created_by: string; created_at: string };

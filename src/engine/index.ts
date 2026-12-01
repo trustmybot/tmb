@@ -1,4 +1,5 @@
 import type { FeedbackEnv } from "./feedback/index.ts";
+import type { ModelUsage } from "./record/index.ts";
 import { endHostReviewerRun, isReviewerHost, NO_VERDICT } from "./team/index.ts";
 import { openProjectStore } from "./workspace/index.ts";
 import { type SessionStartTexts, sessionRole, sessionStartContext } from "./hooks/index.ts";
@@ -11,21 +12,23 @@ import { plannerTurnContext } from "./session/index.ts";
  * unless `texts` says the host takes it apart, from `session-role`, which only reads. Before the
  * main agent's turn, `planner-turn` answers with what changed outside its chat, or nothing.
  * `hostSessionId` is the host's own id for the session, when it gives one: a session start opens
- * its `sessions` row, or makes an ended one active again, and a session end ends it (trustmybot/tmb#63).
+ * its `sessions` row, or makes an ended one active again, and a session end ends it (trustmybot/tmb#63),
+ * writing the main agent's own tokens, per model, when the host read them (trustmybot/tmb#254).
  */
 export type EngineEvent =
   | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string) => string | null; texts?: SessionStartTexts; hostSessionId?: string }
   | { type: "session-role"; projectDir: string; host?: string }
   | { type: "planner-turn"; projectDir: string; host?: string }
-  | { type: "session-end"; projectDir: string; host: string; hostSessionId?: string };
+  | { type: "session-end"; projectDir: string; host: string; hostSessionId?: string; cost?: ModelUsage[] | null };
 
 export type EngineAnswer = { context: string };
 
 /**
  * A session's end: its `sessions` row ends, and a reviewer host's session that ends before its
- * verdict ends its run with none, under that session. Never throws.
+ * verdict ends its run with none, under that session. The session's own tokens are written with its
+ * end, once. Never throws.
  */
-function sessionEnd(projectDir: string, host: string, hostSessionId: string | undefined): void {
+function sessionEnd(projectDir: string, host: string, hostSessionId: string | undefined, cost: ModelUsage[] | null): void {
   const opened = openProjectStore(projectDir, { create: false });
   if (!opened.ok) return;
   const { store } = opened;
@@ -36,7 +39,7 @@ function sessionEnd(projectDir: string, host: string, hostSessionId: string | un
     } catch {
       // A session's end must never fail the host; the run stays open, and an open run is a finding.
     }
-    if (hostSessionId !== undefined) store.endSession(host, hostSessionId);
+    if (hostSessionId !== undefined) store.endSession(host, hostSessionId, cost);
   } catch {
     // The session stays without an end, which a later start or resume of it clears.
   } finally {
@@ -53,7 +56,7 @@ export function handleEvent(event: EngineEvent): EngineAnswer {
     case "planner-turn":
       return { context: plannerTurnContext(event.projectDir, event.host) };
     case "session-end":
-      sessionEnd(event.projectDir, event.host, event.hostSessionId);
+      sessionEnd(event.projectDir, event.host, event.hostSessionId, event.cost ?? null);
       return { context: "" };
   }
 }
@@ -129,7 +132,7 @@ export { type RepoPolicies, type RepoPolicy } from "./workspace/index.ts";
 export { repoPolicyLine } from "./workspace/index.ts";
 export { validateRepoName } from "./workspace/index.ts";
 export { WORKSPACE_REVIEW_MODE, writeRepos } from "./workspace/index.ts";
-export { type Actor, type ClaimRefusal, type Discussion, emptySyncRow, type Issue, type IssueSummary, type MirrorKind, type MirroredRow, type ModelUsage, type Role, SCHEMA_VERSION, type SearchHit, SHAPE_WRITER_KEY, Store, type StoredEvent, type SyncRow, type Task } from "./record/index.ts";
+export { type Actor, type ClaimRefusal, type Discussion, emptySyncRow, type Issue, type IssueSummary, type MirrorKind, type MirroredRow, type ModelUsage, type Role, type ToolUse, type UsageSource, SCHEMA_VERSION, type SearchHit, SHAPE_WRITER_KEY, Store, type StoredEvent, type SyncRow, type Task } from "./record/index.ts";
 export { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "./workspace/index.ts";
 export { briefly, RECORD_READ_WAIT_MS, type RecordReadListener, SYNC_RUNNING_NOTE, type RolesListener, serveTools, type SharedFoldersListener } from "./tools/index.ts";
 export { version, versionLine } from "./platform/index.ts";

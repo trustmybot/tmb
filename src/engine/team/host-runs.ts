@@ -2,7 +2,7 @@
 // its run. Its run opens at the host's session start, or when it next reads a brief after a
 // verdict, and ends with the verdict it records or, failing that, with the session.
 import { hostRole } from "../workspace/index.ts";
-import { type Actor, type Role, ROLES, type Run, type Store } from "../record/index.ts";
+import { type Actor, type Role, ROLES, type Run, type StopCause, type Store } from "../record/index.ts";
 
 /** A run that did what it was started for: a worker's task left the open state, a reviewer recorded its verdict (trustmybot/tmb#133). */
 export const FINISHED = "finished";
@@ -52,12 +52,12 @@ export function endHostReviewerRun(store: Store, host: string, outcome: string, 
 /**
  * Opens a run of `role` on a task; returns its id. The task's earlier open runs of that role end
  * as stopped first (trustmybot/tmb#459): a new start on the task means the old agent is gone, and
- * a stop that names no task could never end it.
+ * a stop that names no task could never end it. The new run names the effort its host gave, if any.
  */
-export function startTaskRun(store: Store, actor: Actor, taskId: string, role: Role): string {
+export function startTaskRun(store: Store, actor: Actor, taskId: string, role: Role, effort?: string): string {
   return store.transaction(() => {
     for (const run of store.openRuns(role, taskId)) store.endRun(actor, run.id, { outcome: STOPPED, cost: null });
-    return store.appendRun(actor, { taskId, role });
+    return store.appendRun(actor, { taskId, role, ...(effort === undefined ? {} : { effort }) });
   });
 }
 
@@ -76,13 +76,18 @@ export function verdictRunOf(store: Store, host: string | null, target: VerdictT
   return open.find(names) ?? open.find((run) => run.featureId === null && run.taskId === null);
 }
 
+/** Why runs a task's end stopped, and in what words: a drop kills them, with the drop's reason (trustmybot/tmb#256). */
+export type RunStop = { cause: StopCause; detail: string };
+
 /**
  * Ends every open run on a task, of any role, with the outcome (trustmybot/tmb#459): finished when
- * the task closes, stopped when it is dropped. The caller runs it in the transaction that records
- * the task's new state, so the two are written together.
+ * the task closes, stopped when it is dropped, then with the stop's cause and detail. The caller runs
+ * it in the transaction that records the task's new state, so the two are written together.
  */
-export function endTaskRuns(store: Store, actor: Actor, taskId: string, outcome: string): void {
+export function endTaskRuns(store: Store, actor: Actor, taskId: string, outcome: string, stop?: RunStop): void {
   for (const role of ROLES) {
-    for (const run of store.openRuns(role, taskId)) store.endRun(actor, run.id, { outcome, cost: null });
+    for (const run of store.openRuns(role, taskId)) {
+      store.endRun(actor, run.id, { outcome, cost: null, ...(stop === undefined ? {} : { stopCause: stop.cause, stopDetail: stop.detail }) });
+    }
   }
 }

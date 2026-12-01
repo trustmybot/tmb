@@ -3,7 +3,7 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import { type Actor, ROLES } from "./actor.ts";
 import type { ProjectionTable } from "./schema.ts";
-import { DISCUSSION_KINDS, GUARD_DECISIONS, ISSUE_STATES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, ValueError, assertOneOf } from "./values.ts";
+import { DISCUSSION_KINDS, GUARD_DECISIONS, ISSUE_STATES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, USAGE_SOURCES, ValueError, assertOneOf } from "./values.ts";
 
 export const RECORD_KINDS = [
   "issue",
@@ -103,11 +103,12 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   },
   run: {
     table: "runs",
-    columns: ["task_id", "role", "started_at", "ended_at", "outcome", "cost", "feature_id", "session_id", "tmb_version"],
-    updatable: ["ended_at", "outcome", "cost", "feature_id"],
+    columns: ["task_id", "role", "started_at", "ended_at", "outcome", "cost", "feature_id", "session_id", "tmb_version", "resumed_from", "host", "effort"],
+    // A stop's cause and its usage are set when the run ends, or when a late stop brings its usage (trustmybot/tmb#256).
+    updatable: ["ended_at", "outcome", "cost", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools"],
     hasUpdatedAt: false,
     searchable: false,
-    lists: { role: ROLES },
+    lists: { role: ROLES, stop_cause: STOP_CAUSES, usage_source: USAGE_SOURCES },
   },
   check_run: {
     table: "check_runs",

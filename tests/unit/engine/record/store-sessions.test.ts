@@ -26,6 +26,8 @@ useStoreFixture(() => {
 });
 
 const at = (n: number) => `2026-11-01T00:00:${String(n).padStart(2, "0")}.000Z`;
+// Version 25 adds a run's measures, NULL on every run older than it (trustmybot/tmb#256).
+const RUN_MEASURES_V25 = { resumed_from: null, host: null, effort: null, stop_cause: null, stop_detail: null, usage_source: null, tool_calls: null, tools: null };
 const columnsOf = (db: Database, table: string) => db.query(`PRAGMA table_info(${table})`).all() as { name: string; notnull: number }[];
 const sessionRows = (db: Database) => db.query("SELECT * FROM sessions ORDER BY id").all() as Record<string, unknown>[];
 
@@ -66,7 +68,7 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 24 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 25 });
       expect(columnsOf(db, "sessions").map((column) => column.name)).toEqual([
         "id", "host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "tmb_version", "created_by", "created_at", "updated_at",
       ]);
@@ -75,7 +77,7 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
         expect(columnsOf(db, table).find((each) => each.name === column)?.notnull).toBe(0);
       }
       expect(db.query("SELECT * FROM tasks").all()).toEqual(oldTasks.map((row) => ({ ...row, session_id: null })));
-      expect(db.query("SELECT * FROM runs").all()).toEqual(oldRuns.map((row) => ({ ...row, session_id: null, tmb_version: null })));
+      expect(db.query("SELECT * FROM runs").all()).toEqual(oldRuns.map((row) => ({ ...row, session_id: null, tmb_version: null, ...RUN_MEASURES_V25 })));
       // The freeze that named no session row is cleared; the other is kept as it was.
       expect(db.query("SELECT * FROM freezes ORDER BY id").all()).toEqual(oldFreezes.map((row) => ({ ...row, session_id: null })));
       const events = db.query("SELECT * FROM events ORDER BY id").all() as Record<string, unknown>[];

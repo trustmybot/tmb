@@ -3,6 +3,7 @@
 // of an ended session clears its end, so the row stays one across a compaction and a resume.
 import { newId, version } from "../platform/index.ts";
 import type { Actor } from "./actor.ts";
+import type { ModelUsage } from "./runs.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 
 /** A session to open: the host, the host's own id for it, the role its main agent takes, and the session that started it. */
@@ -16,6 +17,8 @@ export type Session = {
   parentId: string | null;
   startedAt: string;
   endedAt: string | null;
+  /** The main agent's own tokens per model, written at the session's end (trustmybot/tmb#254); null with no end or no usage read. */
+  cost: ModelUsage[] | null;
   tmbVersion: string;
   createdBy: Actor;
   createdAt: string;
@@ -30,6 +33,7 @@ type SessionRow = {
   parent_id: string | null;
   started_at: string;
   ended_at: string | null;
+  cost: string | null;
   tmb_version: string;
   created_by: string;
   created_at: string;
@@ -45,6 +49,7 @@ function toSession(row: SessionRow): Session {
     parentId: row.parent_id,
     startedAt: row.started_at,
     endedAt: row.ended_at,
+    cost: row.cost === null ? null : (JSON.parse(row.cost) as ModelUsage[]),
     tmbVersion: row.tmb_version,
     createdBy: actorOf(row.created_by),
     createdAt: row.created_at,
@@ -90,12 +95,16 @@ export class SessionRepository {
     });
   }
 
-  /** Ends the session the host names, once: true when it ended it, false when it had no row or had ended already. */
-  endSession(host: string, hostSessionId: string): boolean {
+  /**
+   * Ends the session the host names, once: true when it ended it, false when it had no row or had
+   * ended already. The main agent's tokens, when the host's end gave them, are written in the same
+   * event (trustmybot/tmb#254).
+   */
+  endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null): boolean {
     return this.log.transaction(() => {
       const held = this.sessionOf(host, hostSessionId);
       if (held === null || held.endedAt !== null) return false;
-      this.log.update(sessionActor(held), "session", held.id, { ended_at: nowIso() });
+      this.log.update(sessionActor(held), "session", held.id, { ended_at: nowIso(), ...(cost === undefined || cost === null ? {} : { cost }) });
       return true;
     });
   }

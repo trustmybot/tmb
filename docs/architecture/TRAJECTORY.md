@@ -195,7 +195,7 @@ flowchart TD
 | Guard decision | Each allow and deny the gate gave at a checkpoint, and why |
 | Waiver, review mark, setting change | Each Human waiver, each mark sent to the remote and each change to a setting is its own record, as are a feedback report and an import |
 | Doc | **Planned** (trustmybot/tmb#302). One design document: where it lives, in a repo or outside it such as a wiki, what it is for, and its repo |
-| Session | One host session, with its role, its start and its end. **Planned** (trustmybot/tmb#254): its own cost |
+| Session | One host session, with its role, its start, its end and its own cost |
 | Pull request | One pull request, its state on the remote, and the feature branch or task that opened it. **Planned** (trustmybot/tmb#70): the issues it closes, its review decision and its checks |
 | Milestone | One milestone, open or closed, matched to the remote's |
 
@@ -208,7 +208,7 @@ flowchart TD
 - **Example 3, no record.** The user asks the planner for a throwaway review page and updates to it. That is conversation: no issue, no task, no run.
 - **Edge case 1.** The exploratory fix proves worth sharing. The Human says publish, and the issue is created on the remote and tied to it. From then on it is synced.
 - **Edge case 2.** The planner is unsure whether a request is worth a record. It asks the Human; it never opens an issue to cover a chat.
-- **Edge case 3.** Ad hoc work still costs tokens. The session's own cost counts them (Planned, trustmybot/tmb#254); no task does.
+- **Edge case 3.** Ad hoc work still costs tokens. The session's own cost counts them; no task does.
 
 | Work | In the record | On the remote |
 |---|---|---|
@@ -288,7 +288,11 @@ stateDiagram-v2
 - **Edge case 2.** A run whose usage cannot be read has no cost, and that is not an error.
 - **tmb records no price.** Prices change, and a subscription has none per run.
 
-**Planned** (trustmybot/tmb#256): a stopped run names its cause from a fixed list (failed, out of turns, killed, escalated, stuck, never started), and a resumed run names the run it resumes.
+**A run names its host and, when the host says, its effort.** A new run of a role on a task, or on a feature branch for a branch review, whose latest earlier run there ended stopped names that run as the one it resumes (trustmybot/tmb#256).
+
+**A stopped run names its cause from a fixed list when tmb knows it:** failed, out of turns, killed, escalated, stuck, never started. A dropped task's runs are killed, with the drop's reason as the detail; a start the host failed to make never started, with the host's words. Any other stop leaves the cause empty, and a finished run never has one: the engine refuses it.
+
+**A stop says where its usage came from:** `transcript` when the cost was read from the host's transcript, `host_report` when the host reported it some other way, `not_measured` when the stop carried none. The transcript also gives the run's tool calls, per tool with the characters of their results.
 
 ## 6. A check run is one execution of a task's checks on one commit
 
@@ -345,7 +349,7 @@ stateDiagram-v2
 - **A tool call names its session too.** tmb's tool server reads the host's session id once, when the host starts it; Claude Code gives it as `CLAUDE_CODE_SESSION_ID`. A call that comes before any session start was seen opens the row with the host's role. A host that gives no id has nothing stamped.
 - **Edge case.** After a Claude Code `/clear`, the tool server started before it keeps the id it was started with, so its calls name the earlier session's row while the hooks name the new one.
 - **Planned (trustmybot/tmb#63). A session with a start and no end is a finding,** like a run.
-- **Planned (trustmybot/tmb#254). A session's own tokens** are recorded with the same four counts as a run's, apart from its runs' counts, so a total counts nothing twice.
+- **A session's own tokens** are written at its end, once, with the same four counts per model as a run's (trustmybot/tmb#254). They are read from the main agent's transcript, which on Claude Code holds none of its runs', so a total counts nothing twice. A session with no end has none.
 - **tmb starts no session and assigns no work between sessions.** [ROLES.md](ROLES.md#parallel-lanes) covers parallel sessions.
 
 ## 9. Nothing is skipped silently
@@ -421,7 +425,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 24` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 25` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. Planned (trustmybot/tmb#440): a generator with a freshness test that fails when it drifts.
 
@@ -730,7 +734,7 @@ One row per pull request, made when tmb opens the pull request, linked to the fe
 
 #### `sessions`
 
-One row per host session, by the host's own id for it (trustmybot/tmb#63). The host's session start opens it, or makes an ended one active again, and its session end ends it; a tool call opens it when no session start was seen. Record kind `session`. Planned (trustmybot/tmb#254): `cost` is filled.
+One row per host session, by the host's own id for it (trustmybot/tmb#63). The host's session start opens it, or makes an ended one active again, and its session end ends it; a tool call opens it when no session start was seen. Record kind `session`.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -741,7 +745,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `parent_id` | TEXT | nullable | FK → `sessions.id`. The session that started this one. NULL on Claude Code, which names no parent |
 | `started_at` | TEXT | NOT NULL |  |
 | `ended_at` | TEXT | nullable | NULL while active. A resume clears it |
-| `cost` | TEXT | nullable | Tokens per model, the session's own, without its runs'. Not filled yet (trustmybot/tmb#254) |
+| `cost` | TEXT | nullable | Tokens per model, the session's own, without its runs', written with its end (trustmybot/tmb#254). NULL with no end, or no usage read |
 | `tmb_version` | TEXT | NOT NULL | The tmb program that served it |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
@@ -758,21 +762,21 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `task_id` | TEXT | nullable | FK → `tasks.id` |  |
 | `feature_id` | TEXT | nullable | FK → `features.id`, for a branch review |  |
 | `session_id` | TEXT | nullable | FK → `sessions.id`. The session that started the run. NULL on a run older than the session record, or started where the host gave no session id |  |
-| `resumed_from` | TEXT | nullable | FK → `runs.id` | trustmybot/tmb#256 |
+| `resumed_from` | TEXT | nullable | FK → `runs.id`, checked when its transaction ends. The latest earlier run of its role on its task, or feature branch, when that one stopped. NULL on a run from before version 25 |  |
 | `role` | TEXT | NOT NULL | `planner`, `worker` or `reviewer`, checked by the engine |  |
-| `host` | TEXT | nullable | The host that ran the agent. It can differ from the host of the session that started it | trustmybot/tmb#256 |
+| `host` | TEXT | nullable | The host that ran the agent, the event's host when the run opens. It can differ from the host of the session that started it. NULL on a run from before version 25 |  |
 | `model`, `runner` | TEXT | nullable | The model that ran, and the name of the configured agent that ran it. Which agent serves which role is a setting; which one ran is a fact of the run | trustmybot/tmb#411 |
 | `extension_id` | TEXT | nullable | FK → `extensions.id`. The created agent that ran. NULL for a shipped role | trustmybot/tmb#468 |
-| `effort` | TEXT | nullable | The effort it was given | trustmybot/tmb#256 |
+| `effort` | TEXT | nullable | The effort it was given, when the host says. Claude Code's Agent call does not, so NULL there |  |
 | `started_at` | TEXT | NOT NULL |  |  |
 | `ended_at` | TEXT | nullable |  |  |
 | `outcome` | TEXT | nullable | `finished` or `stopped` |  |
-| `stop_cause` | TEXT | nullable | Set only on a stopped run: `failed`, `out_of_turns`, `killed`, `escalated`, `stuck` or `not_started` | trustmybot/tmb#256 |
-| `stop_detail` | TEXT | nullable | The cause in words | trustmybot/tmb#256 |
+| `stop_cause` | TEXT | nullable | Set only on a stopped run, when tmb knows it: `failed`, `out_of_turns`, `killed`, `escalated`, `stuck` or `not_started`, checked by the engine. The engine refuses one on a finished run |  |
+| `stop_detail` | TEXT | nullable | The cause in words |  |
 | `cost` | TEXT | nullable | Tokens per model. CHECK `cost IS NULL OR json_valid(cost)` |  |
-| `usage_source` | TEXT | nullable | Where the token count came from, "not measured" included | trustmybot/tmb#256 |
-| `tool_calls` | INTEGER | nullable | Its number of tool calls | trustmybot/tmb#256 |
-| `tools` | TEXT | nullable | JSON: per tool, the calls and result sizes | trustmybot/tmb#256 |
+| `usage_source` | TEXT | nullable | Where the token count came from: `transcript`, `host_report` or `not_measured`, checked by the engine. Set by the stop; NULL on a run that ended with no stop, or before version 25 |  |
+| `tool_calls` | INTEGER | nullable | Its number of tool calls, counted from the run's transcript |  |
+| `tools` | TEXT | nullable | JSON `{name: {calls, resultChars}}`: per tool, the calls and the characters of their results. CHECK `tools IS NULL OR json_valid(tools)` |  |
 | `tmb_version` | TEXT | nullable | The tmb program that served it, written when the run opens. NULL on a run from before version 24 |  |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |

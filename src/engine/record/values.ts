@@ -19,6 +19,16 @@ export const GUARD_DECISIONS = ["asked", "allow", "deny"] as const;
 /** What a review mark is for, and what the remote is told (trustmybot/tmb#408). */
 export const MARK_KINDS = ["pass", "fail", "waiver"] as const;
 export const MARK_STATES = ["success", "failure"] as const;
+/**
+ * Why a run stopped, when tmb knows (trustmybot/tmb#256): it failed, ran out of turns, was killed (its
+ * task dropped), was escalated, got stuck, or never started (its host's start failed). Only a stopped
+ * run has one; a finished run never does.
+ */
+export const STOP_CAUSES = ["failed", "out_of_turns", "killed", "escalated", "stuck", "not_started"] as const;
+export type StopCause = (typeof STOP_CAUSES)[number];
+/** Where a run's tokens came from (trustmybot/tmb#256): the host's transcript, the host's own report, or nowhere. */
+export const USAGE_SOURCES = ["transcript", "host_report", "not_measured"] as const;
+export type UsageSource = (typeof USAGE_SOURCES)[number];
 /** What a project did to one of a role's actions. */
 export const ROLE_CHANGE_KINDS = ["grant", "revoke"] as const;
 /** Whether a role the project created is in use or was deleted. */

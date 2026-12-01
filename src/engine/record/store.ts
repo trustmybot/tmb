@@ -40,7 +40,7 @@ import { MirrorRepository } from "./mirror.ts";
 import { repoIdOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
-import { type CheckRun, type CheckRunEnd, type ModelUsage, type NewCheckRun, type NewRun, type Run, type RunEnd, type RunFilter, type RunPage, RunRepository } from "./runs.ts";
+import { type CheckRun, type CheckRunEnd, type ModelUsage, type NewCheckRun, type NewRun, type Run, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage } from "./runs.ts";
 import { type NewSession, type Session, SessionRepository } from "./sessions.ts";
 import { type NewTask, type Task, type TaskChanges, TaskRepository } from "./tasks.ts";
 
@@ -154,7 +154,7 @@ export class Store {
   // --- host sessions --------------------------------------------------------------------
 
   openSession(session: NewSession): string { return this.sessions.openSession(session); }
-  endSession(host: string, hostSessionId: string): boolean { return this.sessions.endSession(host, hostSessionId); }
+  endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null): boolean { return this.sessions.endSession(host, hostSessionId, cost); }
   sessionOf(host: string, hostSessionId: string): Session | null { return this.sessions.sessionOf(host, hostSessionId); }
 
   // --- tasks and feature branches -------------------------------------------------------
@@ -181,7 +181,7 @@ export class Store {
   runsEndedSince(role: Role, since: string): Run[] { return this.runs.runsEndedSince(role, since); }
   unendedRuns(): Run[] { return this.runs.unendedRuns(); }
   latestHostRun(role: Role, host: string, taskId?: string): Run | null { return this.runs.latestHostRun(role, host, taskId); }
-  setRunCost(actor: Actor, id: string, cost: ModelUsage[]): void { this.runs.setRunCost(actor, id, cost); }
+  setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage): void { this.runs.setRunCost(actor, id, cost, usage); }
   pageRuns(filter: RunFilter): RunPage { return this.runs.pageRuns(filter); }
   listTaskRuns(taskId: string): Run[] { return this.runs.listTaskRuns(taskId); }
   runCostCounts(): { ended: number; withoutCost: number } { return this.runs.runCostCounts(); }
