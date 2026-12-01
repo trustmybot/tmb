@@ -88,10 +88,10 @@ flowchart TD
     PM --> T
 ```
 
-- **The Human chooses the mode,** because it decides how many tokens the project uses. tmb marks agile as recommended and shows what each mode costs. It never picks. The Human sets it on a terminal, or asks the planner to ([PERMISSIONS.md](../architecture/PERMISSIONS.md)).
-- **The Human is asked at onboarding** ([2_ONBOARD.md](2_ONBOARD.md)).
+- **The Human chooses the mode,** because it decides how many tokens the project uses. tmb recommends a workflow from the repo and shows what each costs. It never picks. The Human answers the planner's card, asks the planner to change it, or edits `.tmb/config.toml` ([PERMISSIONS.md](../architecture/PERMISSIONS.md)).
+- **The Human is asked at onboarding,** on [the workflow card](2_ONBOARD.md#the-workflow-card).
 - **A repo that names no mode follows the workspace's,** and follows it when it changes ([3_GIT.md](3_GIT.md#multi-repo-workspaces)).
-- **The mode lives in the record,** and every change is kept as a setting change ([CONFIG.md](../architecture/CONFIG.md)).
+- **The mode lives in `.tmb/config.toml`,** and every change made through tmb is kept in the record as a setting change ([CONFIG.md](../architecture/CONFIG.md)).
 
 - **Example 1.** The project's mode is agile and the repo names none. The task starts agile.
 - **Example 2.** The workspace is agile and one repo names truest. A task in that repo starts truest.

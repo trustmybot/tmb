@@ -58,7 +58,7 @@ The words for the steps. The first column names the page a word comes from. The 
 | From | Word | Meaning |
 |---|---|---|
 | [2_ONBOARD](2_ONBOARD.md) | Init (`tmb init`) | Preparing a project folder for tmb. It asks nothing. |
-| [2_ONBOARD](2_ONBOARD.md) | Onboard (`tmb onboard`) | Setting tmb's settings for a project. The planner also onboards a project by itself at the first session with the settings not set, following its onboarding skill. |
+| [2_ONBOARD](2_ONBOARD.md) | Onboard | Setting tmb's settings for a project. The planner onboards it at the first session with the settings not set, following its onboarding skill and tmb's settings tools; the Human can also edit `.tmb/config.toml`. |
 | [2_CODE_GRAPH](2_CODE_GRAPH.md) | Index (`tmb index`) | Building the code graph. |
 | [3_TASKS](3_TASKS.md) | Task | One change that one agent can finish in one run, with its spec. |
 | [3_TASKS](3_TASKS.md) | Docs task | A task that changes only docs or prompts. The planner writes it. |

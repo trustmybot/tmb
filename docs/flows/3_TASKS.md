@@ -281,10 +281,10 @@ The other symptoms:
 
 | Symptom | Where to look |
 |---|---|
-| No task will start | The review mode is not set: the Human runs `tmb onboard`. Or the issue is closed |
+| No task will start | The review mode is not set: the Human answers the planner's workflow card, or sets `review_mode` in `.tmb/config.toml`. Or the issue is closed |
 | The worker will not start | Its start prompt must carry the task's id line from the brief, and the task must be open with its worktree present. In a multi-repo workspace tmb reads the repo from the task, wherever the start comes from |
 | The reviewer's verdict is refused | No reviewer run is open, the commit is not the branch's current tip, or the task is not in review at that commit |
 | The pull request will not open | No pass or waiver covers the tip or the commit. The Human waives with `tmb feature waive` or `tmb task waive` |
 | The push is denied | It goes to the base branch and carries a commit no pass or waiver covers, or the record cannot be read. The hook's message names the cause |
-| The push gate is off | Another tool owns the pre-push hook: `tmb doctor --fix` or `tmb onboard --add-push-gate` |
+| The push gate is off | Another tool owns the pre-push hook: `tmb doctor --fix` or `tmb init --add-push-gate` |
 | A branch stays ready after a local merge | The base branch changed the same lines again; drop it with a reason that says where the work went |
