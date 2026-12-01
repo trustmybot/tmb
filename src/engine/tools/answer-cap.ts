@@ -13,20 +13,31 @@ const PAGING_FIELDS = ["offset", "limit", "k"] as const;
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Step = string | number;
 
+/** The answer fields a paged handler writes for the next page: its offset, and its hint that more are left. */
+const NEXT_OFFSET_FIELD = "nextOffset";
+const MORE_FIELD = "more";
+
 /**
  * The answer as the agent receives it: unchanged at or under the cap, else cut to fit it with a note.
- * `inputFields` are the tool's input field names, so the note can point at its paging or limit field.
+ * `inputFields` are the tool's input field names, so the note can point at its paging or limit field;
+ * `input` is the call's input, so a cut page's next offset follows from the offset it was asked at.
  */
-export function capAnswer(text: string, inputFields: readonly string[] = [], cap: number = TOOL_ANSWER_CAP): string {
+export function capAnswer(
+  text: string,
+  inputFields: readonly string[] = [],
+  cap: number = TOOL_ANSWER_CAP,
+  input: Readonly<Record<string, unknown>> = {},
+): string {
   if (text.length <= cap) return text;
   const howToRest = restAdvice(inputFields);
+  const pageOffset = inputFields.includes("offset") ? (typeof input.offset === "number" ? input.offset : 0) : null;
   let root: Json;
   try {
     root = JSON.parse(text) as Json;
   } catch {
     return cutPlainText(text, howToRest, cap);
   }
-  return cutArray(root, howToRest, cap) ?? cutString(root, howToRest, cap) ?? cutPlainText(text, howToRest, cap);
+  return cutArray(root, howToRest, pageOffset, cap) ?? cutString(root, howToRest, cap) ?? cutPlainText(text, howToRest, cap);
 }
 
 function restAdvice(inputFields: readonly string[]): string {
@@ -93,8 +104,30 @@ function largestFitting(high: number, fits: (count: number) => boolean): number 
   return best;
 }
 
+/** True when the array at `path` is the answer's page: the answer itself, or a top-level field of an object answer. */
+function isPageList(root: Json, path: readonly Step[]): boolean {
+  return path.length === 0 || (path.length === 1 && root !== null && typeof root === "object" && !Array.isArray(root));
+}
+
+/**
+ * The object answer's paging fields corrected for a page that now ends at `next`: nextOffset is set,
+ * a boolean more becomes true, and a string more names the new offset and, with a total, the count left.
+ */
+function correctPaging(root: Json, next: number): Json {
+  if (root === null || typeof root !== "object" || Array.isArray(root)) return root;
+  const corrected: { [key: string]: Json } = { ...root, [NEXT_OFFSET_FIELD]: next };
+  const more = root[MORE_FIELD];
+  if (typeof more === "boolean") corrected[MORE_FIELD] = true;
+  if (typeof more === "string") {
+    const total = root.total;
+    const counted = typeof total === "number" ? more.replace(/^\d+(?= more\b)/, String(total - next)) : more;
+    corrected[MORE_FIELD] = counted.replace(/\boffset \d+/g, `offset ${next}`);
+  }
+  return corrected;
+}
+
 /** Drops items from the end of the answer's largest array until it fits; null when no cut of it fits. */
-function cutArray(root: Json, howToRest: string, cap: number): string | null {
+function cutArray(root: Json, howToRest: string, pageOffset: number | null, cap: number): string | null {
   let largest: { path: Step[]; items: Json[]; size: number } | null = null;
   for (const { path, value } of walk(root)) {
     if (!Array.isArray(value) || value.length === 0) continue;
@@ -103,9 +136,12 @@ function cutArray(root: Json, howToRest: string, cap: number): string | null {
   }
   if (largest === null) return null;
   const { path, items } = largest;
+  const paged = pageOffset !== null && isPageList(root, path);
   const attempt = (kept: number): string => {
-    const note = `${header(cap)} left out the last ${items.length - kept} of ${items.length} items of ${fieldName(path)}. ${howToRest}`;
-    return render(root, path, items.slice(0, kept), note);
+    const next = paged ? pageOffset + kept : 0;
+    const rest = paged ? `Ask again with offset ${next} to read the rest, or narrow the query.` : howToRest;
+    const note = `${header(cap)} left out the last ${items.length - kept} of ${items.length} items of ${fieldName(path)}. ${rest}`;
+    return render(paged ? correctPaging(root, next) : root, path, items.slice(0, kept), note);
   };
   const kept = largestFitting(items.length - 1, (count) => attempt(count).length <= cap);
   return kept < 0 ? null : attempt(kept);

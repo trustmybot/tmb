@@ -189,7 +189,7 @@ export class ToolSession {
       // The cap holds the whole call's text, the sync note included; isError answers are never cut.
       const syncNote = !settled && LIST_READ_TOOLS.includes(name);
       const cap = syncNote ? TOOL_ANSWER_CAP - SYNC_RUNNING_NOTE.length : TOOL_ANSWER_CAP;
-      const answer = textResult(capAnswer(JSON.stringify(result), Object.keys(OPERATIONS[name].inputSchema.properties), cap));
+      const answer = textResult(capAnswer(JSON.stringify(result), Object.keys(OPERATIONS[name].inputSchema.properties), cap, input));
       if (syncNote) answer.content.push({ type: "text", text: SYNC_RUNNING_NOTE });
       return answer;
     } catch (error) {
