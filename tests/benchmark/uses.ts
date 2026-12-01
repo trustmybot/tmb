@@ -1,5 +1,6 @@
 // H3's outcome measure, first cut (CODE_GRAPH.md, "Outcome measures"): the same "what uses X"
-// question asked of a whole-word text search and of the code graph, each answer scored for
+// question asked of two text searches, one for the name as a whole word and one for the name written
+// as a call, and of the code graph, each answer scored for
 // precision and recall against the language's own answer key. For TypeScript and JavaScript the key
 // is the compiler's calls and constructions, rolled up to named symbols. The scoring is a pure
 // function over plain data, so another language's key can feed it later.
@@ -111,20 +112,49 @@ export function wordLines(text: string, name: string): number[] {
 }
 
 /**
- * The text-search arm's answer: the named symbol around each line that matches X's simple name as
- * a whole word, in every file given, the line where X is declared left out. No ranking, no reading
- * of the hit.
+ * The 1-based lines of a text where a name is written as a call: the name as a whole word, as
+ * `wordLines` reads one, then optional spaces or tabs and `(` on the same line. Nothing cleverer, so
+ * `f<T>(x)`, a tagged template and a `(` on the next line are missed, and a declaration
+ * `function f(` or a call in a comment is matched.
  */
-export function textAnswers(name: string, texts: ReadonlyMap<string, string>, at: Locator, declaration: { file: string; line: number }): Set<number> {
+export function callLines(text: string, name: string): number[] {
+  if (name === "") return [];
+  const re = new RegExp(`(?<![${WORD}])${escaped(name)}[ \\t]*\\(`);
+  const out: number[] = [];
+  text.split("\n").forEach((line, i) => {
+    if (re.test(line)) out.push(i + 1);
+  });
+  return out;
+}
+
+/** The named symbol around each line `lines` finds for a name, in every file given, the line where X is declared left out. */
+function lineAnswers(lines: (text: string, name: string) => number[], name: string, texts: ReadonlyMap<string, string>, at: Locator, declaration: { file: string; line: number }): Set<number> {
   const out = new Set<number>();
   for (const [file, text] of texts) {
-    for (const line of wordLines(text, name)) {
+    for (const line of lines(text, name)) {
       if (file === declaration.file && line === declaration.line) continue;
       const id = at(file, line);
       if (id !== undefined) out.add(id);
     }
   }
   return out;
+}
+
+/**
+ * The whole-word text search's answer: the named symbol around each line that matches X's simple
+ * name as a whole word, the line where X is declared left out. No ranking, no reading of the hit.
+ */
+export function textAnswers(name: string, texts: ReadonlyMap<string, string>, at: Locator, declaration: { file: string; line: number }): Set<number> {
+  return lineAnswers(wordLines, name, texts, at, declaration);
+}
+
+/**
+ * The call-shaped text search's answer: the named symbol around each line where X's simple name is
+ * written as a call (`callLines`), the line where X is declared left out. No ranking, no reading of
+ * the hit.
+ */
+export function callAnswers(name: string, texts: ReadonlyMap<string, string>, at: Locator, declaration: { file: string; line: number }): Set<number> {
+  return lineAnswers(callLines, name, texts, at, declaration);
 }
 
 /** A call of the answer key: where it is written, and the nodes it reaches. */
@@ -177,16 +207,18 @@ export function nodeOfSpan(fileRows: readonly SymbolRow[], span: { start: number
   return here.filter((r) => r.start === span.start && names.includes(r.name)).sort((a, b) => a.end - b.end)[0]?.id;
 }
 
-/** The arms that answer a question. */
-export const ARMS = ["text", "graph"] as const;
+/** The arms that answer a question, in the order they are shown. */
+export const ARMS = ["text-word", "text-call", "graph"] as const;
 export type Arm = (typeof ARMS)[number];
+/** What each arm is, for a reader. */
+export const ARM_LABELS: Record<Arm, string> = { "text-word": "text search, whole word", "text-call": "text search, call-shaped", graph: "code graph" };
 
 /** One "what uses X" question: X, how many named symbols share its simple name, the key, and each arm's answer. */
 export type UsesQuestion<K = number> = { symbol: K; sharing: number; key: ReadonlySet<K>; answers: Record<Arm, ReadonlySet<K>> };
 
 /**
  * The questions of a repo: one per callable named symbol the key says another named symbol calls.
- * Each arm answers with named symbols: the text search by line, the graph by its edges.
+ * Each arm answers with named symbols: the text searches by line, the graph by its edges.
  */
 export function usesQuestions(input: {
   rows: readonly SymbolRow[];
@@ -202,12 +234,17 @@ export function usesQuestions(input: {
   for (const [symbol, callers] of input.key) {
     const x = byId.get(symbol);
     if (x === undefined || !CALLABLE.has(x.kind) || ![...callers].some((c) => c !== symbol)) continue;
+    const declaration = { file: x.path, line: x.start };
     out.push({
       symbol,
       name: x.name,
       sharing: sharing.get(x.name) ?? 1,
       key: callers,
-      answers: { text: textAnswers(x.name, input.texts, input.at, { file: x.path, line: x.start }), graph: input.graph.get(symbol) ?? new Set() },
+      answers: {
+        "text-word": textAnswers(x.name, input.texts, input.at, declaration),
+        "text-call": callAnswers(x.name, input.texts, input.at, declaration),
+        graph: input.graph.get(symbol) ?? new Set(),
+      },
     });
   }
   return out;
@@ -234,7 +271,7 @@ export type UsesScores = { pooled: UsesGroup; bySharing: Record<SplitLabel, Uses
  * question whose key is then empty is no question.
  */
 export function scoreUses<K>(questions: readonly UsesQuestion<K>[]): UsesScores {
-  const empty = (): UsesGroup => ({ questions: 0, arms: { text: { precision: { n: 0, of: 0 }, recall: { n: 0, of: 0 } }, graph: { precision: { n: 0, of: 0 }, recall: { n: 0, of: 0 } } } });
+  const empty = (): UsesGroup => ({ questions: 0, arms: Object.fromEntries(ARMS.map((a) => [a, { precision: { n: 0, of: 0 }, recall: { n: 0, of: 0 } }])) as Record<Arm, ArmScores> });
   const pooled = empty();
   const bySharing = Object.fromEntries(SPLITS.map((s) => [s.label, empty()])) as Record<SplitLabel, UsesGroup>;
   for (const q of questions) {
@@ -256,14 +293,15 @@ export function scoreUses<K>(questions: readonly UsesQuestion<K>[]): UsesScores 
   return { pooled, bySharing };
 }
 
-/** One repo's scores as a table for a reader. */
+/** One repo's scores as a table for a reader, with a line naming what each arm is. */
 export function usesTable(title: string, scores: UsesScores): string {
   const rows: [string, UsesGroup][] = [["all", scores.pooled], ...SPLITS.map((s): [string, UsesGroup] => [`name shared by ${s.label}`, scores.bySharing[s.label]])];
   const head = ["questions", ...ARMS.flatMap((a) => [`${a} precision`, `${a} recall`])];
   const cells = rows.map(([label, g]) => [label, String(g.questions), ...ARMS.flatMap((a) => [format(g.arms[a].precision), format(g.arms[a].recall)])]);
   const widths = [0, ...head.map((h) => h.length)].map((w, i) => Math.max(w, ...cells.map((c) => c[i]!.length)));
   const line = (c: string[]) => c.map((v, i) => v.padEnd(widths[i]!)).join("  ").trimEnd();
-  return [title, line(["", ...head]), ...cells.map(line)].join("\n");
+  const legend = ARMS.map((a) => `${a}: ${ARM_LABELS[a]}`).join("; ");
+  return [title, legend, line(["", ...head]), ...cells.map(line)].join("\n");
 }
 
 const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["typescript", "tsx", "javascript"]);

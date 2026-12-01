@@ -7,6 +7,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { BENCH_REPOS } from "./repos.ts";
 import {
+  ARMS,
+  callAnswers,
+  callLines,
   graphUses,
   keyUses,
   locator,
@@ -122,6 +125,31 @@ describe("a whole-word text search, as grep -w", () => {
   });
 });
 
+describe("a call-shaped text search", () => {
+  test("matches the whole-word name followed by optional spaces or tabs and an opening parenthesis", () => {
+    const text = ["total()", "cart.total (1)", "x = total\t(2)", "subtotal()", "totals()", "Total()", "total", "total<T>(x)", "total\n(", "// see total() above"].join("\n");
+    expect(callLines(text, "total")).toEqual([1, 2, 3, 11]);
+  });
+
+  test("a name with a regular expression's characters is matched as written; an empty name matches nothing", () => {
+    expect(callLines("a.$b(1)\nab(1)", "$b")).toEqual([1]);
+    expect(callLines("anything()", "")).toEqual([]);
+  });
+
+  test("a call line is counted; an import, a type annotation and a longer name sharing the prefix are not", () => {
+    const rows = [row(1, "a.ts", "file", "a.ts", null, 1, 1), row(2, "a.ts", "function", "total", 1, 1, 1), row(10, "b.ts", "file", "b.ts", null, 1, 12)];
+    rows.push(row(11, "b.ts", "function", "pay", 10, 2, 4), row(12, "b.ts", "function", "show", 10, 5, 7), row(13, "b.ts", "function", "sum", 10, 8, 10));
+    const texts = new Map([
+      ["a.ts", "export function total() { return 1; }"],
+      ["b.ts", ['import { total } from "./a";', "export function pay() {", "  return total();", "}", "export function show(t: typeof total) {", "  return t;", "}", "export function sum() {", "  return totalOf(1);", "}"].join("\n")],
+    ]);
+    const rolled = rollUp(rows, TS_CONSTRUCTORS);
+    const at = locator(rows, rolled);
+    expect([...callAnswers("total", texts, at, { file: "a.ts", line: 1 })]).toEqual([11]);
+    expect([...textAnswers("total", texts, at, { file: "a.ts", line: 1 })].sort()).toEqual([10, 11, 12].sort());
+  });
+});
+
 describe("the named-symbol level", () => {
   test("an unnamed function, a function nested in another and a constructor count for the named symbol around them", () => {
     expect(ROLLED.get(12)).toBe(11);
@@ -180,7 +208,7 @@ describe("the text search's answer", () => {
     // which calls the function total, and the file, whose comment and import say `total`.
     const q = question(3);
     expect(q.sharing).toBe(2);
-    expect([...q.answers.text].sort()).toEqual([1, 5, 10, 11, 13].sort());
+    expect([...q.answers["text-word"]].sort()).toEqual([1, 5, 10, 11, 13].sort());
     expect([...q.answers.graph]).toEqual([11]);
   });
 
@@ -196,42 +224,61 @@ describe("the text search's answer", () => {
     const graph = graphUses([{ src: 11, dst: 2 }], rolled);
     const [q] = usesQuestions({ rows, rolled, key, graph, texts, at });
     expect([...q!.key]).toEqual([11]);
-    expect([...q!.answers.text]).toEqual([10]);
+    expect([...q!.answers["text-word"]]).toEqual([10]);
     const scores = scoreUses([q!]);
-    expect(scores.pooled.arms.text).toEqual({ precision: { n: 0, of: 1 }, recall: { n: 0, of: 1 } });
+    expect(scores.pooled.arms["text-word"]).toEqual({ precision: { n: 0, of: 1 }, recall: { n: 0, of: 1 } });
     expect(scores.pooled.arms.graph).toEqual({ precision: { n: 1, of: 1 }, recall: { n: 1, of: 1 } });
+  });
+
+  test("the whole-word arm's answer to a question is as before: every line that says the name", () => {
+    // The comment (cart.ts 1), the method (cart.ts 3), the import (the file app.ts), report and checkout.
+    expect([...question(5).answers["text-word"]].sort()).toEqual([1, 3, 10, 11, 13].sort());
+  });
+
+  test("the call-shaped arm drops the comment and the import line of a shared name, and keeps both symbols' calls", () => {
+    // Each declaration of the other `total`, written `total() {`, still counts: the function for the
+    // method's question, the method for the function's.
+    expect([...question(3).answers["text-call"]].sort()).toEqual([5, 11, 13].sort());
+    expect([...question(5).answers["text-call"]].sort()).toEqual([3, 11, 13].sort());
   });
 
   test("X's own declaration is left out", () => {
     // The function total is declared on cart.ts line 6; that line is no answer, so total itself is none.
     expect(textAnswers("total", TEXTS, AT, { file: "cart.ts", line: 6 }).has(5)).toBe(false);
     expect(textAnswers("total", TEXTS, AT, { file: "cart.ts", line: 0 }).has(5)).toBe(true);
-    expect(question(5).answers.text.has(5)).toBe(false);
+    expect(question(5).answers["text-word"].has(5)).toBe(false);
+    expect(callAnswers("total", TEXTS, AT, { file: "cart.ts", line: 6 }).has(5)).toBe(false);
+    expect(question(5).answers["text-call"].has(5)).toBe(false);
   });
 });
 
 describe("the scores", () => {
-  const q = (symbol: string, sharing: number, key: string[], text: string[], graph: string[]): UsesQuestion<string> => ({ symbol, sharing, key: new Set(key), answers: { text: new Set(text), graph: new Set(graph) } });
+  const q = (symbol: string, sharing: number, key: string[], text: string[], graph: string[], call: string[] = []): UsesQuestion<string> => ({
+    symbol,
+    sharing,
+    key: new Set(key),
+    answers: { "text-word": new Set(text), "text-call": new Set(call), graph: new Set(graph) },
+  });
 
   test("precision and recall per arm, pooled and split by 1, 2 to 4, and 5 or more symbols sharing the name", () => {
     const scores = scoreUses([
-      q("a", 1, ["p", "q"], ["p", "q", "r"], ["p"]),
-      q("b", 2, ["p"], ["p", "s"], ["p"]),
-      q("c", 4, ["p"], ["p"], ["t"]),
-      q("d", 5, ["p", "q"], ["p", "q", "u", "v"], ["p", "q"]),
+      q("a", 1, ["p", "q"], ["p", "q", "r"], ["p"], ["p"]),
+      q("b", 2, ["p"], ["p", "s"], ["p"], ["p"]),
+      q("c", 4, ["p"], ["p"], ["t"], []),
+      q("d", 5, ["p", "q"], ["p", "q", "u", "v"], ["p", "q"], ["p", "u"]),
     ]);
     expect(scores.pooled).toEqual({
       questions: 4,
-      arms: { text: { precision: { n: 6, of: 10 }, recall: { n: 6, of: 6 } }, graph: { precision: { n: 4, of: 5 }, recall: { n: 4, of: 6 } } },
+      arms: { "text-word": { precision: { n: 6, of: 10 }, recall: { n: 6, of: 6 } }, "text-call": { precision: { n: 3, of: 4 }, recall: { n: 3, of: 6 } }, graph: { precision: { n: 4, of: 5 }, recall: { n: 4, of: 6 } } },
     });
-    expect(scores.bySharing["1"]).toEqual({ questions: 1, arms: { text: { precision: { n: 2, of: 3 }, recall: { n: 2, of: 2 } }, graph: { precision: { n: 1, of: 1 }, recall: { n: 1, of: 2 } } } });
-    expect(scores.bySharing["2 to 4"]).toEqual({ questions: 2, arms: { text: { precision: { n: 2, of: 3 }, recall: { n: 2, of: 2 } }, graph: { precision: { n: 1, of: 2 }, recall: { n: 1, of: 2 } } } });
-    expect(scores.bySharing["5 or more"]).toEqual({ questions: 1, arms: { text: { precision: { n: 2, of: 4 }, recall: { n: 2, of: 2 } }, graph: { precision: { n: 2, of: 2 }, recall: { n: 2, of: 2 } } } });
+    expect(scores.bySharing["1"]).toEqual({ questions: 1, arms: { "text-word": { precision: { n: 2, of: 3 }, recall: { n: 2, of: 2 } }, "text-call": { precision: { n: 1, of: 1 }, recall: { n: 1, of: 2 } }, graph: { precision: { n: 1, of: 1 }, recall: { n: 1, of: 2 } } } });
+    expect(scores.bySharing["2 to 4"]).toEqual({ questions: 2, arms: { "text-word": { precision: { n: 2, of: 3 }, recall: { n: 2, of: 2 } }, "text-call": { precision: { n: 1, of: 1 }, recall: { n: 1, of: 2 } }, graph: { precision: { n: 1, of: 2 }, recall: { n: 1, of: 2 } } } });
+    expect(scores.bySharing["5 or more"]).toEqual({ questions: 1, arms: { "text-word": { precision: { n: 2, of: 4 }, recall: { n: 2, of: 2 } }, "text-call": { precision: { n: 1, of: 2 }, recall: { n: 1, of: 2 } }, graph: { precision: { n: 2, of: 2 }, recall: { n: 2, of: 2 } } } });
   });
 
   test("X with itself is left out of the key and every answer; a key left empty is no question", () => {
-    const scores = scoreUses([q("a", 1, ["a", "p"], ["a", "p"], ["a"]), q("b", 1, ["b"], ["b", "x"], ["b"])]);
-    expect(scores.pooled).toEqual({ questions: 1, arms: { text: { precision: { n: 1, of: 1 }, recall: { n: 1, of: 1 } }, graph: { precision: { n: 0, of: 0 }, recall: { n: 0, of: 1 } } } });
+    const scores = scoreUses([q("a", 1, ["a", "p"], ["a", "p"], ["a"], ["a", "z"]), q("b", 1, ["b"], ["b", "x"], ["b"], ["b"])]);
+    expect(scores.pooled).toEqual({ questions: 1, arms: { "text-word": { precision: { n: 1, of: 1 }, recall: { n: 1, of: 1 } }, "text-call": { precision: { n: 0, of: 1 }, recall: { n: 0, of: 1 } }, graph: { precision: { n: 0, of: 0 }, recall: { n: 0, of: 1 } } } });
   });
 
   test("no question is a share of nothing, read as none", () => {
@@ -244,7 +291,10 @@ describe("the scores", () => {
     const scores = scoreUses(QUESTIONS);
     expect(scores.pooled.arms.graph.precision.n).toBe(scores.pooled.arms.graph.precision.of);
     const table = usesTable("fixture", scores);
-    for (const head of ["text precision", "text recall", "graph precision", "graph recall", "name shared by 1", "name shared by 2 to 4", "name shared by 5 or more"]) expect(table).toContain(head);
+    for (const arm of ARMS) for (const head of [`${arm} precision`, `${arm} recall`]) expect(table).toContain(head);
+    for (const head of ["text search, whole word", "text search, call-shaped", "code graph", "name shared by 1", "name shared by 2 to 4", "name shared by 5 or more"]) expect(table).toContain(head);
+    expect(table.indexOf("text-word precision")).toBeLessThan(table.indexOf("text-call precision"));
+    expect(table.indexOf("text-call precision")).toBeLessThan(table.indexOf("graph precision"));
   });
 });
 
