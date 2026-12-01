@@ -6,7 +6,8 @@ import path from "node:path";
 import { taskClose, taskList, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import { runCheck, runChecks } from "../../../../../src/engine/gates/checks.ts";
-import { writeSetting } from "../../../../../src/engine/index.ts";
+import { indexProject, writeSetting } from "../../../../../src/engine/index.ts";
+import { graphDbPath } from "../../../../../src/engine/graph/index.ts";
 import {
   HUMAN,
   PLANNER,
@@ -265,5 +266,94 @@ describe("task_close reports docs that name a path the commit removed", () => {
     const nothing = await closeWith({ "src/a/work.ts": "export const work = 1;\n" });
     expect(nothing.staleDocs).toEqual([]);
     expect(nothing.notes.join("\n")).not.toContain("still name a path");
+  });
+});
+
+/** A library of two functions, a caller of both in another file, and a test of the caller. */
+const LIBRARY = {
+  "src/lib/price.ts": "export function price(n: number): number {\n  return n * 2;\n}\n\nexport function gone(): number {\n  return 1;\n}\n",
+  "src/app/use.ts": 'import { gone, price } from "../lib/price.ts";\n\nexport function total(): number {\n  return price(3) + gone();\n}\n',
+  "tests/unit/app/use.test.ts": 'import { total } from "../../../src/app/use.ts";\n\ntotal();\n',
+};
+
+/** Seeds `files` and indexes the code graph at them, as init does. */
+async function seedIndexed(files: Record<string, string>): Promise<void> {
+  seedBase(files);
+  await indexProject(project, store, { rebuild: false });
+}
+
+describe("task_close reports the outside callers of the symbols the commit changed", () => {
+  test("a changed and a removed symbol called from a file the commit did not change are listed with their caller files and covering tests", async () => {
+    await seedIndexed(LIBRARY);
+    const closed = await closeWith({ "src/lib/price.ts": "export function price(n: number): number {\n  return n * 3;\n}\n" }, { files: ["src/lib"] });
+    expect(closed.callers).toEqual([
+      { symbol: "price", kind: expect.any(String), path: "src/lib/price.ts", removed: false, callers: [{ path: "src/app/use.ts", tests: ["tests/unit/app/use.test.ts"] }], moreCallers: 0 },
+      { symbol: "gone", kind: expect.any(String), path: "src/lib/price.ts", removed: true, callers: [{ path: "src/app/use.ts", tests: ["tests/unit/app/use.test.ts"] }], moreCallers: 0 },
+    ]);
+    const note = closed.notes.find((line) => line.includes("src/lib/price.ts#price"))!;
+    expect(note).toContain("src/lib/price.ts#gone (removed), called from src/app/use.ts (tested by tests/unit/app/use.test.ts)");
+    // The judgment is the reviewer's; the note never claims a break.
+    expect(note).toContain("the reviewer judges");
+    expect(note).toContain("cannot prove");
+  });
+
+  test("a caller the commit changed too is not listed, and a commit whose changes nothing outside calls reports an empty list", async () => {
+    await seedIndexed(LIBRARY);
+    const both = await closeWith(
+      {
+        "src/lib/price.ts": "export function price(n: number): number {\n  return n * 3;\n}\n",
+        "src/app/use.ts": 'import { price } from "../lib/price.ts";\n\nexport function total(): number {\n  return price(3);\n}\n',
+      },
+      { files: ["src"] },
+    );
+    // The test file calls total, which the commit changed, so it is the one caller left outside it.
+    expect(both.callers).toEqual([{ symbol: "total", kind: expect.any(String), path: "src/app/use.ts", removed: false, callers: [{ path: "tests/unit/app/use.test.ts", tests: [] }], moreCallers: 0 }]);
+
+    const alone = await closeWith({ "src/lib/extra.ts": "export function extra(): number {\n  return 1;\n}\n" }, { files: ["src/lib"] });
+    expect(alone.callers).toEqual([]);
+    expect(alone.notes.join("\n")).not.toContain("call symbols");
+    expect(alone.notes.join("\n")).not.toContain("could not tell");
+  });
+
+  test("lists at most 20 symbols and 5 caller files each, and counts the rest", async () => {
+    const names = Array.from({ length: 23 }, (_, n) => `f${String(n).padStart(2, "0")}`);
+    const library = (body: string) => names.map((name) => `export function ${name}(): number {\n  return ${body};\n}\n`).join("\n");
+    const callerFiles = Object.fromEntries(
+      Array.from({ length: 7 }, (_, n) => [`src/app/c${n}.ts`, `import { ${names.join(", ")} } from "../lib/many.ts";\n\nexport function use${n}(): number {\n  return ${names.map((name) => `${name}()`).join(" + ")};\n}\n`]),
+    );
+    await seedIndexed({ "src/lib/many.ts": library("1"), ...callerFiles });
+    const closed = await closeWith({ "src/lib/many.ts": library("2") }, { files: ["src/lib"] });
+    expect(closed.callers).toHaveLength(20);
+    for (const entry of closed.callers!) {
+      expect(entry.callers.map((caller) => caller.path)).toEqual(["src/app/c0.ts", "src/app/c1.ts", "src/app/c2.ts", "src/app/c3.ts", "src/app/c4.ts"]);
+      expect(entry.moreCallers).toBe(2);
+    }
+    const note = closed.notes.find((line) => line.includes("call symbols"))!;
+    expect(note).toContain(", and 2 more files");
+    expect(note).toEndWith("; and 3 more symbols.");
+  });
+
+  test("a repo with no graph index reports that it could not tell and why, and the close still closes", async () => {
+    seedBase(LIBRARY);
+    const closed = await closeWith({ "src/lib/price.ts": "export function price(n: number): number {\n  return n * 3;\n}\n" }, { files: ["src/lib"] });
+    expect(closed.callers).toBeNull();
+    expect(closed.notes).toContainEqual(expect.stringMatching(/^The close could not tell which files outside the commit call the symbols it changed or removed: the code graph is not indexed yet; `.+ index` indexes it\.$/));
+  });
+
+  test("a change in a language the graph does not read reports that it could not tell, naming the file and its language", async () => {
+    await seedIndexed({ "lib/thing.rb": "def thing; end\n" });
+    const closed = await closeWith({ "lib/thing.rb": "def thing; 1; end\n" }, { files: ["lib"] });
+    expect(closed.callers).toBeNull();
+    expect(closed.notes).toContainEqual(expect.stringContaining("could not tell which files outside the commit call the symbols it changed or removed: the code graph does not read the language of lib/thing.rb (Ruby)"));
+  });
+
+  test("a graph that cannot be read never refuses the close: it reports why", async () => {
+    await seedIndexed(LIBRARY);
+    const file = graphDbPath(project);
+    for (const suffix of ["", "-wal", "-shm"]) rmSync(file + suffix, { force: true });
+    writeFileSync(file, "this is not a database, but long enough to have a header that sqlite reads and refuses\n".repeat(20));
+    const closed = await closeWith({ "src/lib/price.ts": "export function price(n: number): number {\n  return n * 3;\n}\n" }, { files: ["src/lib"] });
+    expect(closed.callers).toBeNull();
+    expect(closed.notes).toContainEqual(expect.stringContaining("could not tell which files outside the commit call the symbols it changed or removed: the code graph could not be read: "));
   });
 });

@@ -1,10 +1,13 @@
-// Two of a close's reports, read from git alone: a changelog the commit left untouched, and the
-// Markdown files that still name a path the commit deleted or renamed. Neither refuses a close.
+// Three of a close's reports: a changelog the commit left untouched and the Markdown files that
+// still name a path the commit deleted or renamed, read from git alone, and the files outside the
+// commit that call a symbol it changed or removed, read from the code graph. None refuses a close.
+import { existsSync } from "node:fs";
 import path from "node:path";
-import { gitFailure, runGit } from "../../platform/index.ts";
-import { isDocsFile } from "../../workspace/index.ts";
-import { laneOf } from "../../graph/index.ts";
-import type { Task } from "../../record/index.ts";
+import type { Database } from "bun:sqlite";
+import { gitFailure, runGit, runningName } from "../../platform/index.ts";
+import { isDocsFile, openView, repoOfRow } from "../../workspace/index.ts";
+import { BASE_LAYER, type CallerFile, callerFiles, graphDbPath, laneOf, layerRow, notReadNote, openGraphDb, type SpanSymbol, symbolsInFile } from "../../graph/index.ts";
+import { CLOSED, MERGED, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 import { projectPrefix } from "./task-brief.ts";
 
@@ -91,5 +94,191 @@ export function closeReportNotes(changelog: boolean, stale: readonly StaleDoc[])
     const more = stale.length > STALE_DOCS_SHOWN ? `, and ${stale.length - STALE_DOCS_SHOWN} more` : "";
     notes.push(`Markdown files the commit did not change still name a path it deleted or renamed: ${shown.join("; ")}${more}.`);
   }
+  return notes;
+}
+
+/** How many changed symbols the callers report lists; the notes count the rest. */
+export const CALLER_SYMBOLS_SHOWN = 20;
+/** How many caller files each listed symbol shows; `moreCallers` counts the rest. */
+export const CALLER_FILES_SHOWN = 5;
+
+/** A symbol the commit changed or removed, and the files the commit did not change that call or import it. */
+export type SymbolCallers = {
+  /** Its qualified name, and its file relative to the repo's top. */
+  symbol: string;
+  kind: string;
+  path: string;
+  /** True when the commit removed it: its file at the base had it and at the commit does not. */
+  removed: boolean;
+  /** The first few caller files, by path, each with the tests that cover it. */
+  callers: CallerFile[];
+  moreCallers: number;
+};
+
+/**
+ * What the code graph says about the callers of the commit's changed symbols: each symbol with an
+ * outside caller, or null when the graph could not tell, with why. `unread` names the changed files
+ * in a language the graph does not read.
+ */
+export type CallersReport = { callers: SymbolCallers[] | null; why: string | null; unread: string[] };
+
+/** A run of lines a change touched at the head; a pure deletion is the half line between the two lines it sat between. */
+type Touch = { from: number; to: number };
+
+const HUNK = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+
+/** git's path on a "+++ " line: quoted when it holds a special character, and "/dev/null" for a deleted file. */
+function diffPath(text: string): string | null {
+  if (text === "/dev/null") return null;
+  const unquoted = text.startsWith('"') ? (JSON.parse(text) as string) : text;
+  return unquoted.slice("b/".length);
+}
+
+/** The lines each file's change touches at the head, from git's hunks with no context. */
+function touchedLines(worktree: string, base: string, head: string): Map<string, Touch[]> {
+  const lines = gitOut(worktree, ["-c", "core.quotePath=false", "diff", "-U0", "--no-renames", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", base, head]).split("\n");
+  const touched = new Map<string, Touch[]>();
+  let file: string | null = null;
+  for (let at = 0; at < lines.length; at++) {
+    const line = lines[at]!;
+    if (line.startsWith("+++ ")) {
+      file = diffPath(line.slice("+++ ".length));
+      continue;
+    }
+    const hunk = HUNK.exec(line);
+    if (hunk === null) continue;
+    const removed = hunk[1] === undefined ? 1 : Number(hunk[1]);
+    const start = Number(hunk[2]);
+    const added = hunk[3] === undefined ? 1 : Number(hunk[3]);
+    // The hunk's own lines are content, which may look like a header: step over them.
+    at += removed + added;
+    if (file === null) continue;
+    const touch = added === 0 ? { from: start + 0.5, to: start + 0.5 } : { from: start, to: start + added - 1 };
+    touched.set(file, [...(touched.get(file) ?? []), touch]);
+  }
+  return touched;
+}
+
+function spanTouched(symbol: SpanSymbol, touches: readonly Touch[]): boolean {
+  if (symbol.startLine === null) return false;
+  const end = symbol.endLine ?? symbol.startLine;
+  return touches.some((touch) => symbol.startLine! <= touch.to && end >= touch.from);
+}
+
+/** Why the repo's graph cannot answer before any read: it was never indexed; null when it was. */
+function notIndexed(projectDir: string, repo: string | null): string | null {
+  const label = repo === null ? "the code graph" : `the code graph of the repo ${repo}`;
+  const fix = `${label} is not indexed yet; \`${runningName()} index\` indexes it`;
+  if (!existsSync(graphDbPath(projectDir, repo))) return fix;
+  const db = openGraphDb(projectDir, repo);
+  try {
+    return layerRow(db, BASE_LAYER) === null ? fix : null;
+  } finally {
+    db.close();
+  }
+}
+
+/** The graph a removed symbol is looked up in: the task's live feature branch at its tip, else the base branch. */
+function baseSide(store: Store, task: Task): { feature: string } | null {
+  const feature = task.featureId === null ? null : store.getFeature(task.featureId);
+  return feature === null || feature.state === MERGED || feature.state === CLOSED ? null : { feature: feature.name };
+}
+
+function withCallers(db: Database, layer: string, symbol: SpanSymbol, removed: boolean, outside: ReadonlySet<string>): SymbolCallers | null {
+  const callers = callerFiles(db, layer, symbol.id, outside);
+  if (callers.length === 0) return null;
+  return {
+    symbol: symbol.qualifiedName,
+    kind: symbol.kind,
+    path: symbol.path,
+    removed,
+    callers: callers.slice(0, CALLER_FILES_SHOWN),
+    moreCallers: Math.max(0, callers.length - CALLER_FILES_SHOWN),
+  };
+}
+
+/**
+ * The symbols a code task's commit changed or removed that a file the commit did not change calls
+ * or imports, from the code graph at the task's commit. Changed: a named symbol at the commit whose
+ * span the diff touches. Removed: one the file had at the base, on the task's feature branch or else
+ * the base branch, that the file at the commit has no longer, by kind and qualified name. Never
+ * throws: a graph that cannot answer gives null callers and why.
+ */
+export async function downstreamCallers(store: Store, task: Task, base: string, head: string, projectDir: string): Promise<CallersReport> {
+  if (task.kind !== "code") return { callers: [], why: null, unread: [] };
+  try {
+    const repo = repoOfRow(store, projectDir, task);
+    const unindexed = notIndexed(projectDir, repo.name);
+    if (unindexed !== null) return { callers: null, why: unindexed, unread: [] };
+    const worktree = task.worktree!;
+    const changed = changedPaths(worktree, base, head);
+    const touched = touchedLines(worktree, base, head);
+    const outside = new Set(changed);
+    const atHead = await openView(projectDir, store, { taskId: task.id });
+    try {
+      const feature = baseSide(store, task);
+      const atBase = feature === null ? null : await openView(projectDir, store, feature);
+      try {
+        const baseDb = atBase?.db ?? atHead.db;
+        const baseLayer = atBase?.layer ?? BASE_LAYER;
+        const found: SymbolCallers[] = [];
+        const unread: string[] = [];
+        const read = () => {
+          for (const file of changed) {
+            const unreadFile = notReadNote(atHead.db, atHead.layer, file).unreadFile;
+            if (unreadFile !== undefined) {
+              unread.push(`${file} (${unreadFile.language})`);
+              continue;
+            }
+            const now = symbolsInFile(atHead.db, atHead.layer, file);
+            const touches = touched.get(file) ?? [];
+            for (const symbol of now.filter((candidate) => spanTouched(candidate, touches))) {
+              const entry = withCallers(atHead.db, atHead.layer, symbol, false, outside);
+              if (entry !== null) found.push(entry);
+            }
+            const kept = new Set(now.map((symbol) => `${symbol.kind}\0${symbol.qualifiedName}`));
+            for (const symbol of symbolsInFile(baseDb, baseLayer, file)) {
+              if (kept.has(`${symbol.kind}\0${symbol.qualifiedName}`)) continue;
+              const entry = withCallers(baseDb, baseLayer, symbol, true, outside);
+              if (entry !== null) found.push(entry);
+            }
+          }
+        };
+        // One transaction per graph file connection, so each read sees one build of each layer.
+        if (atBase === null) atHead.db.transaction(read).deferred();
+        else atBase.db.transaction(() => atHead.db.transaction(read).deferred()).deferred();
+        if (found.length === 0 && unread.length > 0) return { callers: null, why: `the code graph does not read the language of ${unread.join(", ")}`, unread };
+        return { callers: found, why: null, unread };
+      } finally {
+        atBase?.db.close();
+      }
+    } finally {
+      atHead.db.close();
+    }
+  } catch (error) {
+    return { callers: null, why: `the code graph could not be read: ${error instanceof Error ? error.message : String(error)}`, unread: [] };
+  }
+}
+
+function callerText(caller: CallerFile): string {
+  return caller.tests.length === 0 ? caller.path : `${caller.path} (tested by ${caller.tests.join(", ")})`;
+}
+
+/** The close's line for the callers report: what it found, or that it could not tell and why; none when nothing calls the changes. */
+export function callersNotes(report: CallersReport): string[] {
+  if (report.callers === null) return [`The close could not tell which files outside the commit call the symbols it changed or removed: ${report.why}.`];
+  const notes: string[] = [];
+  if (report.callers.length > 0) {
+    const shown = report.callers.slice(0, CALLER_SYMBOLS_SHOWN).map((entry) => {
+      const more = entry.moreCallers > 0 ? `, and ${entry.moreCallers} more ${entry.moreCallers === 1 ? "file" : "files"}` : "";
+      return `${entry.path}#${entry.symbol}${entry.removed ? " (removed)" : ""}, called from ${entry.callers.map(callerText).join(", ")}${more}`;
+    });
+    const rest = report.callers.length - CALLER_SYMBOLS_SHOWN;
+    const more = rest > 0 ? `; and ${rest} more ${rest === 1 ? "symbol" : "symbols"}` : "";
+    notes.push(
+      `Files the commit did not change call symbols it changed or removed. The code graph cannot prove that a caller breaks, so the reviewer judges each: ${shown.join("; ")}${more}.`,
+    );
+  }
+  if (report.unread.length > 0) notes.push(`The code graph does not read the language of ${report.unread.join(", ")}, so their callers are not listed.`);
   return notes;
 }

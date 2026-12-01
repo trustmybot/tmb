@@ -119,7 +119,7 @@ Open, for the Human (trustmybot/tmb#306): should the acceptance test be written 
 
 **The planner closes the issue.** Planned (trustmybot/tmb#438): it closes itself once all its tasks' commits reach the base branch.
 
-**Planned (trustmybot/tmb#439): a close reports three more things, and still refuses none of them.**
+**A close reports three more things, and still refuses none of them (trustmybot/tmb#439).**
 
 - **Example 1.** The repo has a CHANGELOG.md at its root, and a code task's commit changes code without touching it. The close says the changelog was not updated. A repo with no changelog file gets no line.
 - **Example 2.** The commit deletes or renames a file, and a Markdown file the commit did not change still names the old path. The close names that doc and the path, found by plain text search.

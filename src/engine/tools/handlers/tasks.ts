@@ -201,7 +201,7 @@ export class TaskService {
     const commands = closeChecks(store, task);
     const runs = [await checkCommit(store, actor, task, head, commands, context)];
     // Before the fold, which can move the main folder's branch, and on the task's own commit, before any rebase.
-    const findings = closeFindings(task, head, dir);
+    const findings = await closeFindings(store, task, head, dir, context.projectDir);
     // A task with no mode recorded was started before tasks kept one, when agile was the only mode.
     const reviewMode = task.reviewMode ?? DEFAULT_REVIEW_MODE;
 
