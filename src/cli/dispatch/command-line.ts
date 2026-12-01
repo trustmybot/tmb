@@ -3,6 +3,7 @@
 import { isParseArgsError, type Runtime, UsageError, writeUsageError } from "../program/index.ts";
 import { HandOver, pinnedVersionLine } from "./hand-over.ts";
 import { HumanGate } from "./human-gate.ts";
+import { mayWarnOtherProgram, otherProgramLine } from "./program-warning.ts";
 import type { CommandTable } from "./registry.ts";
 
 /** The words that ask for the short help with no command. */
@@ -53,6 +54,7 @@ export class CommandLine {
     }
     if (command.asksHelp(rest)) return table.help.writeCommandHelp(name, rest[0]?.startsWith("-") ? undefined : rest[0]);
     if (!(await this.gate.allows(argv))) return REFUSED_EXIT;
+    this.warnOtherProgram(name);
     try {
       return await command.run(rest);
     } catch (error) {
@@ -60,5 +62,13 @@ export class CommandLine {
       writeUsageError(command, error, runtime.output);
       return USAGE_EXIT;
     }
+  }
+
+  /** Writes one line to stderr when the project here runs another program than this one; the command runs all the same. */
+  private warnOtherProgram(name: string): void {
+    if (!mayWarnOtherProgram(name)) return;
+    const { runtime } = this;
+    const line = otherProgramLine(name, runtime.program().name, runtime.projectProgram()?.program ?? null);
+    if (line !== null) runtime.err(line);
   }
 }

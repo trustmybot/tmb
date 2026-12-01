@@ -16,7 +16,6 @@ import {
   onboardQuestionId,
   onboardQuestionnaire,
   onboardQuestionOf,
-  openProjectStore,
   type Question,
   type Questionnaire,
   repoDirOf,
@@ -28,13 +27,13 @@ import {
   type RoleModels,
   runningName,
   type Settings,
-  tiedProgram,
   validateRepoName,
   WORKSPACE_REVIEW_MODE,
   workingRepos,
 } from "../../../engine/index.ts";
 import type { HostAdapter } from "../../../adapters/index.ts";
 import type { Ask } from "../../program/index.ts";
+import { wiredProgramAt } from "../../updates/index.ts";
 import { hostName, noReviewModeLine, notInitialised, reviewModeMissing } from "./lines.ts";
 import { type Answered, DEFAULT_PROGRAM_NAME, FALLBACK_BASE_BRANCH, repoModeFlag, SetupError, validatedFlags } from "./options.ts";
 import { walkQuestions } from "./questions.ts";
@@ -255,15 +254,9 @@ export class OnboardRun extends SetupRun {
     }
   }
 
-  /** The program the project is tied to, by name, as the line tmb adds to another tool's hook calls it. */
+  /** The program the project's wiring calls, by name, as the line tmb adds to another tool's hook calls it. */
   private tiedProgramName(): string | null {
-    const opened = openProjectStore(this.projectDir, { create: false });
-    if (!opened.ok) return null;
-    try {
-      return tiedProgram(opened.store)?.program ?? null;
-    } finally {
-      opened.store.close();
-    }
+    return wiredProgramAt(this.projectDir, this.options.adapters)?.program ?? null;
   }
 
   /** Whether the base branch's protection requires tmb's mark on GitHub, and how to turn it on; nothing when origin is no GitHub repository. */
