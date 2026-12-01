@@ -12,9 +12,11 @@
 //    `route = lazy(Base.route)` does, the module adds nothing for that def.
 // Which nested def a def returns is pyright's answer too: the def pyright's declaration or type at
 // a `return`'s expression names, or the argument functools documents its wrapper or partial calls.
+// A returned name counts only when the def's own scope binds it once, by that nested def: pyright's
+// declarations list every binding of the name, not the ones that reach the `return`.
 // It infers no type: every def, receiver class and base it uses is pyright's answer (CODE_GRAPH.md,
 // "Complementary modules for dynamic languages"). It adds no call site, only nodes to an answer.
-import { c3Merge, childrenOf, classBindings, FIXTURE_NODE, type FixtureType, type ParseNode } from "./fixtures.ts";
+import { c3Merge, childrenOf, classBindings, FIXTURE_NODE, scopeBindings, type FixtureType, type ParseNode } from "./fixtures.ts";
 import type { ToolAnswer, ToolNode } from "../contract.ts";
 
 /**
@@ -122,6 +124,8 @@ export class DecoratorModule {
   private readonly orders = new Map<ParseNode, ClassNode[] | null>();
   /** Each class body's bindings, by name. */
   private readonly bindings = new Map<ParseNode, Map<string, ParseNode>>();
+  /** Each def's own scope's bindings, every one of each name, read once per def. */
+  private readonly scopes = new Map<ParseNode, Map<string, (ParseNode | null)[]>>();
 
   constructor(private readonly tool: DecoratorTool) {}
 
@@ -183,7 +187,9 @@ export class DecoratorModule {
    * The nested defs a def returns, as nodes, by its `return`s, each read by rule:
    * 1. a def directly inside it that pyright's definition of the returned name, or pyright's type of
    *    the returned expression, names: `return wrapper`, or `return same(inner)` when pyright infers
-   *    `same` returns its argument;
+   *    `same` returns its argument; a returned bare name only when the def's own scope binds it
+   *    exactly once, by that nested def, so `return wrapper` after a second `def wrapper`, an
+   *    assignment, a `del` or a parameter of that name gives nothing;
    * 2. else, for a call pyright resolves to `functools.update_wrapper`, `functools.wraps(...)(...)` or
    *    `functools.partial`, the nested def the argument they document as called gives, by rule 1 or 2;
    * 3. else none: `return REG.add(later)` returns what `add` returns, not `later`.
@@ -230,7 +236,7 @@ export class DecoratorModule {
         if (node.d.elseSuite !== undefined) visit(node.d.elseSuite as ParseNode, taken && !((kind === "set" && first === true) || (kind === "none" && first === false)));
         return;
       }
-      if (node.nodeType === FIXTURE_NODE.Return && taken && node.d.expr !== undefined) for (const made of this.returnedBy(file, node.d.expr as ParseNode, owned)) out.add(made);
+      if (node.nodeType === FIXTURE_NODE.Return && taken && node.d.expr !== undefined) for (const made of this.returnedBy(file, fn, node.d.expr as ParseNode, owned)) out.add(made);
       for (const child of childrenOf(node)) visit(child, taken);
     };
     visit(fn.d.suite as ParseNode, true);
@@ -238,9 +244,14 @@ export class DecoratorModule {
   }
 
   /** The nested defs, of `owned`, an expression a `return` gives is, by rules 1 to 3 of `returned`. */
-  private returnedBy(file: string, expr: ParseNode, owned: ReadonlySet<number>): number[] {
+  private returnedBy(file: string, fn: ParseNode, expr: ParseNode, owned: ReadonlySet<number>): number[] {
     // Rule 1: pyright's definition of the name, or pyright's type of the expression.
     const named = [...(expr.nodeType === FIXTURE_NODE.Name ? this.tool.definedAt(file, expr.start) : []), ...this.tool.functionsOf(file, expr)].filter((n) => owned.has(n));
+    if (expr.nodeType === FIXTURE_NODE.Name) {
+      // A name bound more than once may reach the `return` by any binding: a missed edge, never a wrong one.
+      const only = this.onlyNestedDef(file, fn, expr.d.value as string);
+      return only !== undefined && named.includes(only) ? [only] : [];
+    }
     if (named.length > 0) return [...new Set(named)];
     if (expr.nodeType !== FIXTURE_NODE.Call) return [];
     // Rule 2: the argument the standard library documents as what its result calls.
@@ -250,7 +261,19 @@ export class DecoratorModule {
     if (documented !== undefined) arg = argumentFor(expr, documented.keyword);
     else if (callee.nodeType === FIXTURE_NODE.Call && this.stdlibOf(file, callee.d.leftExpr as ParseNode) === WRAPS) arg = argumentFor(expr, null);
     // Rule 3: nothing else is returned.
-    return arg === null ? [] : this.returnedBy(file, arg, owned);
+    return arg === null ? [] : this.returnedBy(file, fn, arg, owned);
+  }
+
+  /** The nested def, as a node, that is a def's one binding of a name in its own scope; undefined when the scope binds the name otherwise or more than once. */
+  private onlyNestedDef(file: string, fn: ParseNode, name: string): number | undefined {
+    let scope = this.scopes.get(fn);
+    if (scope === undefined) {
+      scope = scopeBindings(fn);
+      this.scopes.set(fn, scope);
+    }
+    const bindings = scope.get(name) ?? [];
+    const only = bindings.length === 1 ? bindings[0]! : null;
+    return only !== null && only.nodeType === FIXTURE_NODE.Function ? this.nodeOf(file, only) : undefined;
   }
 
   /** The standard library's `module.name` pyright's definition of the name an expression ends in is; null for any other. */

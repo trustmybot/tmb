@@ -11,9 +11,10 @@
 //    name, each base named by pyright; the same module; then `conftest.py` in the same folder and in
 //    each folder above. A class whose base pyright cannot name gets nothing.
 // 3. It types each fixture by asking pyright the type definition of the value each of its `return`s
-//    and `yield`s gives, or the element of what a `yield from` gives, in an in-memory copy of the
-//    file, and keeps a type only when every value is exactly the same one class of the graph that an
-//    import can name: values of different classes leave the fixture untyped.
+//    and `yield`s gives (a generator's `return` gives none pytest passes), or the element of what a
+//    `yield from` gives, in an in-memory copy of the file, and keeps a type only when every value is
+//    exactly the same one class of the graph that an import can name: values of different classes
+//    leave the fixture untyped.
 //    A fixture that takes fixtures is typed in a later round, once those are, up to ROUNDS rounds.
 //    A fixture with one value, which pyright does not type, is typed by its return annotation, asked
 //    of pyright: a generator's by the element type pyright gives for it.
@@ -415,12 +416,13 @@ function targetNames(target: ParseNode): ParseNode[] {
 }
 
 /**
- * The names a class's body binds, as Python's "Naming and binding" lists the binding operations: a
- * def or class, an assignment's targets, `+=` and the like, a walrus, a `for` target, `with ... as`,
- * `except ... as` and an import; `del` unbinds. Each name maps to the node of its last binding by
- * place, a def by its own node. A nested def, class, lambda or comprehension is a scope of its own.
+ * Every binding of each name a scope's body makes, in place order, as Python's "Naming and binding"
+ * lists the binding operations: a def or class, an assignment's targets, `+=` and the like, a
+ * walrus, a `for` target, `with ... as`, `except ... as` and an import, each by its node, a def by
+ * its own node; `del` by null. A nested def, class, lambda or comprehension is a scope of its own.
+ * A def's parameters are bindings of its scope too, each by its `Parameter` node.
  */
-export function classBindings(cls: ParseNode): Map<string, ParseNode> {
+export function scopeBindings(scope: ParseNode): Map<string, (ParseNode | null)[]> {
   const found: { at: number; name: string; node: ParseNode | null }[] = [];
   const bind = (name: ParseNode, node: ParseNode | null): void => {
     found.push({ at: name.start, name: name.d.value as string, node });
@@ -467,11 +469,19 @@ export function classBindings(cls: ParseNode): Map<string, ParseNode> {
     }
     for (const child of childrenOf(node)) visit(child);
   };
-  for (const statement of cls.d.suite.d.statements as ParseNode[]) visit(statement);
+  if (scope.nodeType === FIXTURE_NODE.Function) for (const param of scope.d.params as ParseNode[]) if (param.d.name !== undefined) bind(param.d.name as ParseNode, param);
+  for (const statement of scope.d.suite.d.statements as ParseNode[]) visit(statement);
+  const out = new Map<string, (ParseNode | null)[]>();
+  for (const { name, node } of found.sort((a, b) => a.at - b.at)) out.set(name, [...(out.get(name) ?? []), node]);
+  return out;
+}
+
+/** The names a class's body binds, each mapped to the node of its last binding by place, as `scopeBindings` reads them; a name `del` unbinds last is left out. */
+export function classBindings(cls: ParseNode): Map<string, ParseNode> {
   const out = new Map<string, ParseNode>();
-  for (const { name, node } of found.sort((a, b) => a.at - b.at)) {
-    if (node === null) out.delete(name);
-    else out.set(name, node);
+  for (const [name, nodes] of scopeBindings(cls)) {
+    const last = nodes[nodes.length - 1];
+    if (last !== null && last !== undefined) out.set(name, last);
   }
   return out;
 }
@@ -499,25 +509,27 @@ export function c3Merge(lists: readonly (readonly string[])[]): string[] | null 
 
 /**
  * The values a fixture's `return`s, `yield`s and `yield from`s give, in place order, and whether the
- * def yields at all; a bare `return` gives no value, and a function, class or lambda inside it is
- * not its own.
+ * def yields at all; a bare `return` gives no value, a generator's `return X` is no value pytest
+ * passes, and a function, class or lambda inside it is not its own.
  */
 function fixtureValues(fn: ParseNode): { values: FixtureValue[]; generator: boolean } {
-  const values: FixtureValue[] = [];
+  const values: (FixtureValue & { returned: boolean })[] = [];
   let generator = false;
   const visit = (node: ParseNode): void => {
     for (const child of childrenOf(node)) {
       if (child.nodeType === FIXTURE_NODE.Function || child.nodeType === FIXTURE_NODE.Class || child.nodeType === FIXTURE_NODE.Lambda) continue;
       if (child.nodeType === FIXTURE_NODE.Yield || child.nodeType === FIXTURE_NODE.YieldFrom) generator = true;
       if ((child.nodeType === FIXTURE_NODE.Return || child.nodeType === FIXTURE_NODE.Yield || child.nodeType === FIXTURE_NODE.YieldFrom) && child.d.expr !== undefined) {
-        values.push({ node: child.d.expr as ParseNode, yieldFrom: child.nodeType === FIXTURE_NODE.YieldFrom });
+        values.push({ node: child.d.expr as ParseNode, yieldFrom: child.nodeType === FIXTURE_NODE.YieldFrom, returned: child.nodeType === FIXTURE_NODE.Return });
       }
       visit(child);
     }
   };
   visit(fn.d.suite as ParseNode);
-  values.sort((a, b) => a.node.start - b.node.start);
-  return { values, generator };
+  // A generator's `return X` ends its iteration: pytest passes only what it yields.
+  const kept = (generator ? values.filter((v) => !v.returned) : values).map(({ node, yieldFrom }) => ({ node, yieldFrom }));
+  kept.sort((a, b) => a.node.start - b.node.start);
+  return { values: kept, generator };
 }
 
 /**

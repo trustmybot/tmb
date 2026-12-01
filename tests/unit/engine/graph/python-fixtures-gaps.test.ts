@@ -357,6 +357,35 @@ describe("a fixture is typed only when every value it returns or yields is one c
   });
 });
 
+describe("a generator fixture's `return X` is no value pytest passes", () => {
+  test("`yield App()` then `return SubApp()` types the fixture's consumers as App; a plain fixture's returns still all count", async () => {
+    const { db, rows } = await typeBased({
+      ...SHOP,
+      "tests/conftest.py": lines(
+        "import pytest",
+        "from shop.app import App",
+        "from shop.sub import SubApp",
+        "",
+        "",
+        "@pytest.fixture",
+        "def genreturn():",
+        "    yield App()",
+        "    return SubApp()",
+        "",
+        "",
+        "@pytest.fixture",
+        "def fromreturn():",
+        "    yield from [App()]",
+        "    return SubApp()",
+      ),
+      "tests/test_all.py": lines(...["genreturn", "fromreturn"].flatMap((name) => [`def test_${name}(${name}):`, `    ${name}.route()`, "", ""])),
+    });
+    expect(target(rows, "tests/test_all.py:test_genreturn", "route")).toBe(APP_ROUTE);
+    expect(target(rows, "tests/test_all.py:test_fromreturn", "route")).toBe(APP_ROUTE);
+    db.close();
+  });
+});
+
 describe("a fixture's declared type and `yield from`", () => {
   test("a fixture pyright cannot type by its value is typed by `-> App`, `-> Iterator[App]`, `-> Generator[App, ...]` or `-> AsyncIterator[App]`; `-> Optional[App]` is not, and the value's class comes first", async () => {
     const { db, rows } = await typeBased({
