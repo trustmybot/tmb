@@ -1,6 +1,6 @@
 // A grant or revoke through the tool server rewrites the host's agent files at once, so the
-// role's agent file denies exactly the tmb tools its actions no longer allow; a change that
-// changes nothing leaves them as they are.
+// role's agent file denies exactly the tmb tools its actions no longer allow; an agent file the
+// Human edited is kept, and a change that changes nothing rewrites nothing.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,6 +15,8 @@ setDefaultTimeout(30_000);
 let project: string;
 let store: Store;
 let session: ToolSession;
+/** How many times the server asked the host to rewrite its agent files. */
+let rewrites: number;
 
 const workerFile = () => path.join(project, ".claude", "agents", "worker.md");
 /** The worker's disallowedTools line, or "" when it has none. */
@@ -27,8 +29,12 @@ beforeEach(() => {
   if (!opened.ok) throw opened.error;
   store = opened.store;
   adapter.writeRoles(project, subagentRolesOf(store));
-  // The same listener tmb mcp hands the server for the Claude Code host.
-  session = new ToolSession(project, "claude-code", false, undefined, undefined, (dir, roles) => void adapter.writeRoles(dir, roles));
+  rewrites = 0;
+  // The same listener tmb mcp hands the server for the Claude Code host, counting its calls.
+  session = new ToolSession(project, "claude-code", false, undefined, undefined, (dir, roles) => {
+    rewrites += 1;
+    void adapter.writeRoles(dir, roles);
+  });
 });
 
 afterEach(() => {
@@ -50,14 +56,26 @@ describe("team_role_change and the agent files", () => {
     expect(deniedLine()).toContain("mcp__tmb__task_drop");
   });
 
-  test("a grant that changes nothing leaves the agent files as they are", async () => {
+  test("a grant that changes nothing rewrites nothing", async () => {
     await session.call("team_role_change", { for_role: "worker", action: "task.drop", change: "grant" });
-    // An edit a rewrite would undo shows whether the files were written again.
-    const edited = `${readFileSync(workerFile(), "utf8")}\nEdited after the grant.\n`;
-    writeFileSync(workerFile(), edited);
+    expect(rewrites).toBe(1);
+    const before = readFileSync(workerFile(), "utf8");
 
+    // An edited agent file is kept on any rewrite, so the listener's calls, not the file, show whether one ran.
     const again = await session.call("team_role_change", { for_role: "worker", action: "task.drop", change: "grant" });
     expect(JSON.parse(text(again)).changed).toBe(false);
+    expect(rewrites).toBe(1);
+    expect(readFileSync(workerFile(), "utf8")).toBe(before);
+  });
+
+  test("a grant that changes the actions keeps an agent file the Human edited", async () => {
+    const edited = `${readFileSync(workerFile(), "utf8")}\nEdited by hand.\n`;
+    writeFileSync(workerFile(), edited);
+
+    const granted = await session.call("team_role_change", { for_role: "worker", action: "task.drop", change: "grant" });
+    expect(granted.isError).toBeFalsy();
+    expect(JSON.parse(text(granted)).changed).toBe(true);
+    expect(rewrites).toBe(1);
     expect(readFileSync(workerFile(), "utf8")).toBe(edited);
   });
 

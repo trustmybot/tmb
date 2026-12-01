@@ -4,6 +4,8 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { callJson, connect, human, newGitProject, openScratch, removeScratch, run, tmb, tmbJson } from "./doors-harness.ts";
+import { CHECKSUM_LINE_PREFIX } from "../../../src/adapters/claude-code/host.ts";
+import { withTmbChecksum } from "../../../src/adapters/claude-code/role-files.ts";
 import { runningName } from "../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -75,11 +77,13 @@ describe("tmb role grant and revoke", () => {
     expect(human(["role", "grant", "worker", "task.drop"], project)).toContain("Granted task.drop to worker.");
     expect(denied()).not.toContain("mcp__tmb__task_drop");
 
-    // An edit a rewrite would undo shows whether a grant that changes nothing wrote the files again.
-    const edited = `${readFileSync(workerFile, "utf8")}\nEdited after the grant.\n`;
-    writeFileSync(workerFile, edited);
+    // tmb keeps an agent file the Human edited, so the file is made stale instead: text tmb no longer
+    // writes, under a checksum that matches it, which any rewrite would replace.
+    const unchecked = readFileSync(workerFile, "utf8").split("\n").filter((line) => !line.startsWith(CHECKSUM_LINE_PREFIX)).join("\n");
+    const stale = withTmbChecksum(`${unchecked}\nText tmb no longer writes.\n`);
+    writeFileSync(workerFile, stale);
     expect(human(["role", "grant", "worker", "task.drop"], project)).toContain("worker already holds task.drop; nothing was recorded.");
-    expect(readFileSync(workerFile, "utf8")).toBe(edited);
+    expect(readFileSync(workerFile, "utf8")).toBe(stale);
 
     expect(human(["role", "revoke", "worker", "task.drop"], project)).toContain("Revoked task.drop from worker.");
     expect(denied()).toContain("mcp__tmb__task_drop");
