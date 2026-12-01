@@ -10,12 +10,13 @@
 //    it, innermost first, by the first class of its method resolution order whose body binds the
 //    name, each base named by pyright; the same module; then `conftest.py` in the same folder and in
 //    each folder above. A class whose base pyright cannot name gets nothing.
-// 3. It types each fixture by asking pyright the type definition of the value its last `return` or
-//    `yield` gives, or the element of what its last `yield from` gives, in an in-memory copy of the
-//    file, and keeps a type only when it is exactly one class of the graph that an import can name.
+// 3. It types each fixture by asking pyright the type definition of the value each of its `return`s
+//    and `yield`s gives, or the element of what a `yield from` gives, in an in-memory copy of the
+//    file, and keeps a type only when every value is exactly the same one class of the graph that an
+//    import can name: values of different classes leave the fixture untyped.
 //    A fixture that takes fixtures is typed in a later round, once those are, up to ROUNDS rounds.
-//    A fixture whose value pyright does not type is typed by its return annotation, asked of pyright:
-//    a generator's by the element type pyright gives for it.
+//    A fixture with one value, which pyright does not type, is typed by its return annotation, asked
+//    of pyright: a generator's by the element type pyright gives for it.
 // 4. It annotates each fixture parameter with its fixture's class, and appends the class's import
 //    at the end of the file, so no line moves. An import pyright cannot resolve types nothing. A
 //    parameter whose fixture depends on one the consumer's scope overrides with another class, or
@@ -278,10 +279,12 @@ const sameType = (a: FixtureType | null | undefined, b: FixtureType | null | und
  */
 type Independence = (fixture: Fixture, param: string, override: FixtureType | null) => boolean;
 
+/** A value a fixture's `return`, `yield` or `yield from` gives, and whether it is a `yield from`'s. */
+type FixtureValue = { node: ParseNode; yieldFrom: boolean };
+
 /**
- * A fixture: its def, where it is, the name pytest knows it by, the value it returns or yields last
- * and whether that is a `yield from`'s, how many of its `return`s and `yield`s give a value, whether
- * it yields at all, and its return annotation.
+ * A fixture: its def, where it is, the name pytest knows it by, each value its `return`s and
+ * `yield`s give, in place order, whether it yields at all, and its return annotation.
  */
 type Fixture = {
   index: number;
@@ -289,9 +292,7 @@ type Fixture = {
   file: string;
   classes: readonly string[];
   name: string;
-  value: ParseNode | null;
-  yieldFrom: boolean;
-  valueCount: number;
+  values: readonly FixtureValue[];
   generator: boolean;
   annotation: ParseNode | null;
 };
@@ -497,32 +498,26 @@ export function c3Merge(lists: readonly (readonly string[])[]): string[] | null 
 }
 
 /**
- * The value a fixture's last `return`, `yield` or `yield from` gives, by place, whether it is a
- * `yield from`'s, how many of its `return`s and `yield`s give a value, and whether the def yields at
- * all; a function, class or lambda inside it is not its own.
+ * The values a fixture's `return`s, `yield`s and `yield from`s give, in place order, and whether the
+ * def yields at all; a bare `return` gives no value, and a function, class or lambda inside it is
+ * not its own.
  */
-function lastValue(fn: ParseNode): { value: ParseNode | null; yieldFrom: boolean; valueCount: number; generator: boolean } {
-  let last: ParseNode | null = null;
-  let yieldFrom = false;
-  let valueCount = 0;
+function fixtureValues(fn: ParseNode): { values: FixtureValue[]; generator: boolean } {
+  const values: FixtureValue[] = [];
   let generator = false;
   const visit = (node: ParseNode): void => {
     for (const child of childrenOf(node)) {
       if (child.nodeType === FIXTURE_NODE.Function || child.nodeType === FIXTURE_NODE.Class || child.nodeType === FIXTURE_NODE.Lambda) continue;
       if (child.nodeType === FIXTURE_NODE.Yield || child.nodeType === FIXTURE_NODE.YieldFrom) generator = true;
       if ((child.nodeType === FIXTURE_NODE.Return || child.nodeType === FIXTURE_NODE.Yield || child.nodeType === FIXTURE_NODE.YieldFrom) && child.d.expr !== undefined) {
-        const value = child.d.expr as ParseNode;
-        valueCount++;
-        if (last === null || value.start > last.start) {
-          last = value;
-          yieldFrom = child.nodeType === FIXTURE_NODE.YieldFrom;
-        }
+        values.push({ node: child.d.expr as ParseNode, yieldFrom: child.nodeType === FIXTURE_NODE.YieldFrom });
       }
       visit(child);
     }
   };
   visit(fn.d.suite as ParseNode);
-  return { value: last, yieldFrom, valueCount, generator };
+  values.sort((a, b) => a.node.start - b.node.start);
+  return { values, generator };
 }
 
 /**
@@ -593,7 +588,7 @@ class FixtureIndex {
       const name = fixtureName(statement);
       let fixture: Fixture | null = null;
       if (name !== null) {
-        fixture = { index: this.fixtures.length, fn: statement, file, classes, name, ...lastValue(statement), annotation: (statement.d.returnAnnotation as ParseNode | undefined) ?? null };
+        fixture = { index: this.fixtures.length, fn: statement, file, classes, name, ...fixtureValues(statement), annotation: (statement.d.returnAnnotation as ParseNode | undefined) ?? null };
         this.fixtures.push(fixture);
         // A later def of the name binds it, as Python binds a name in a module or class body.
         const key = scopeKey(file, classes);
@@ -861,8 +856,8 @@ type Imported = { file: string; key: string; type: FixtureType; line: number; na
 /** A place to ask pyright at, in a copy's text. */
 type Ask = { file: string; offset: number };
 
-/** One round's copies, the places to ask each fixture's value and declared type at, and the imports the copies append. */
-type Plan = { overlays: Map<string, Overlay>; values: Map<number, Ask>; declared: Map<number, Ask>; imports: Imported[] };
+/** One round's copies, the places to ask each of a fixture's values and its declared type at, and the imports the copies append. */
+type Plan = { overlays: Map<string, Overlay>; values: Map<number, Ask[]>; declared: Map<number, Ask>; imports: Imported[] };
 
 /**
  * What one round's copies ask: the fixtures whose value is asked, those whose return annotation is
@@ -884,15 +879,22 @@ type Variant = { param: string; type: FixtureType | typeof ANY_VALUE | null };
 /** The annotation that lets a parameter hold any value, where pyright keeps it in a union as no unannotated parameter's Unknown is kept. */
 const ANY_VALUE = "object";
 
-/** Whether a fixture's value can be asked: it has one, and it is no tuple, which is never one class. */
-const askable = (fixture: Fixture): boolean => fixture.value !== null && (fixture.yieldFrom || fixture.value.nodeType !== FIXTURE_NODE.Tuple);
+/** Whether a fixture's values can be asked: it has one at least, and none is a tuple, which is never one class. */
+const askable = (fixture: Fixture): boolean => fixture.values.length > 0 && fixture.values.every((v) => v.yieldFrom || v.node.nodeType !== FIXTURE_NODE.Tuple);
+
+/**
+ * Whether a fixture may be typed by its return annotation: it has one, its one value at most is no
+ * `yield from`, which is typed by what it yields or not at all, and a declared type never stands
+ * for values on different paths.
+ */
+const declarable = (fixture: Fixture): boolean => fixture.annotation !== null && fixture.values.length <= 1 && !fixture.values.some((v) => v.yieldFrom);
 
 /**
  * The copies for one round: each consumer's parameter whose fixture is typed annotated with its
  * class, an import of the class appended, unless its import is dropped or the consumer's scope
- * overrides what the fixture depends on. Each fixture of `values` has its value wrapped as
- * `(_tmb_fx_N := value)`, asked at itself when it is a plain name, or, for a `yield from`, as
- * `[_tmb_fx_N for _tmb_fx_N in (value)]`, whose element pyright types as what the delegation yields.
+ * overrides what the fixture depends on. Each fixture of `values` has each of its values wrapped as
+ * `(_tmb_fx_N_K := value)`, asked at itself when it is a plain name, or, for a `yield from`, as
+ * `[_tmb_fx_N_K for _tmb_fx_N_K in (value)]`, whose element pyright types as what the delegation yields.
  * Each fixture of `declared` has a def appended that takes its return annotation's expression as a
  * parameter's: the parameter itself is asked, or, for a generator, the element pyright gives when
  * it iterates it, `async for` for an async generator.
@@ -943,20 +945,20 @@ function plan(index: FixtureIndex, files: ReadonlyMap<string, string>, types: Re
       if (annotation !== null) overlayOf(consumer.file).insert(name.start + name.length, `: "${annotation}"`);
     }
   }
-  const valueAsks = new Map<number, { file: string; offset: number; prefix: string | null }>();
+  const valueAsks = new Map<number, { file: string; offset: number; prefix: string | null }[]>();
   for (const i of asks.values ?? []) {
     const fixture = index.fixtures[i]!;
-    const value = fixture.value!;
     if (!askable(fixture)) continue;
-    if (value.nodeType === FIXTURE_NODE.Name && !fixture.yieldFrom) {
-      valueAsks.set(i, { file: fixture.file, offset: value.start, prefix: null });
-      continue;
-    }
-    const [prefix, suffix] = fixture.yieldFrom ? [`[_tmb_fx_${i} for _tmb_fx_${i} in (`, ")]"] : [`(_tmb_fx_${i} := `, ")"];
-    const overlay = overlayOf(fixture.file);
-    overlay.insert(value.start, prefix);
-    overlay.insert(value.start + value.length, suffix);
-    valueAsks.set(i, { file: fixture.file, offset: value.start, prefix });
+    const places = fixture.values.map(({ node: value, yieldFrom }, k) => {
+      if (value.nodeType === FIXTURE_NODE.Name && !yieldFrom) return { file: fixture.file, offset: value.start, prefix: null };
+      const name = `_tmb_fx_${i}_${k}`;
+      const [prefix, suffix] = yieldFrom ? [`[${name} for ${name} in (`, ")]"] : [`(${name} := `, ")"];
+      const overlay = overlayOf(fixture.file);
+      overlay.insert(value.start, prefix);
+      overlay.insert(value.start + value.length, suffix);
+      return { file: fixture.file, offset: value.start, prefix };
+    });
+    valueAsks.set(i, places);
   }
   const declaredAsks = new Map<number, { file: string; line: number; nameAt: number }>();
   for (const i of asks.declared ?? []) {
@@ -970,12 +972,17 @@ function plan(index: FixtureIndex, files: ReadonlyMap<string, string>, types: Re
     const nameAt = head.length + (fixture.generator ? 1 : 0);
     declaredAsks.set(i, { file: fixture.file, line: overlayOf(fixture.file).append(`${head}${body}  ${OVERLAY_MARK}`), nameAt });
   }
-  const values = new Map<number, Ask>();
-  for (const [i, { file, offset, prefix }] of valueAsks) {
-    const overlay = overlays.get(file);
-    const inCopy = overlay === undefined ? offset : overlay.toOverlay(offset);
-    // The inserted text comes before the offset; the variable starts one past its opening bracket.
-    values.set(i, { file, offset: prefix === null ? inCopy : inCopy - prefix.length + 1 });
+  const values = new Map<number, Ask[]>();
+  for (const [i, places] of valueAsks) {
+    values.set(
+      i,
+      places.map(({ file, offset, prefix }) => {
+        const overlay = overlays.get(file);
+        const inCopy = overlay === undefined ? offset : overlay.toOverlay(offset);
+        // The inserted text comes before the offset; the variable starts one past its opening bracket.
+        return { file, offset: prefix === null ? inCopy : inCopy - prefix.length + 1 };
+      }),
+    );
   }
   const declared = new Map<number, Ask>();
   for (const [i, { file, line, nameAt }] of declaredAsks) declared.set(i, { file, offset: overlays.get(file)!.tailStart(line) + nameAt });
@@ -984,6 +991,17 @@ function plan(index: FixtureIndex, files: ReadonlyMap<string, string>, types: Re
 
 const rendered = (overlays: ReadonlyMap<string, Overlay>): Map<string, string> => new Map([...overlays].map(([file, overlay]) => [file, overlay.render()]));
 
+/** The one class pyright gives every one of a fixture's values, or null when one has none or two differ: a missed edge, never a wrong one. */
+function typeOfValues(tool: FixtureTool, asks: readonly Ask[]): FixtureType | null {
+  let common: FixtureType | null = null;
+  for (const at of asks) {
+    const type = tool.classAt(at.file, at.offset, "type");
+    if (type === null || (common !== null && !sameType(common, type))) return null;
+    common = type;
+  }
+  return common;
+}
+
 /** No override is taken to leave a fixture's type as it is: the rule while fixtures are still being typed. */
 const NEVER_INDEPENDENT: Independence = () => false;
 
@@ -991,10 +1009,11 @@ const independenceKey = (fixture: Fixture, param: string, override: FixtureType 
   `${fixture.index}\0${param}\0${override === null ? "" : `${override.file}\0${override.qualified.join(".")}`}`;
 
 /**
- * The fixtures' types, by index, and those typed by their return annotation. Each round asks the
- * value of each fixture not typed yet, and once each fixture's return annotation; an annotation
- * types its fixture only once a round types no value, so pyright's type of the value comes first,
- * and a `yield from` is typed by what it yields or not at all.
+ * The fixtures' types, by index, and those typed by their return annotation. Each round asks every
+ * value of each fixture not typed yet, and once each declarable fixture's return annotation; a
+ * fixture is typed only when all its values are one class. An annotation types its fixture only
+ * once a round types no value, so pyright's type of the value comes first, and a `yield from` is
+ * typed by what it yields or not at all.
  */
 function typeFixtures(index: FixtureIndex, files: ReadonlyMap<string, string>, tool: FixtureTool): { types: Map<number, FixtureType>; byDeclaration: Set<number> } {
   const types = new Map<number, FixtureType>();
@@ -1013,13 +1032,13 @@ function typeFixtures(index: FixtureIndex, files: ReadonlyMap<string, string>, t
   for (let round = 0; round < ROUNDS; round++) {
     const untyped = index.fixtures.filter((f) => !types.has(f.index));
     const values = new Set(untyped.filter(askable).map((f) => f.index));
-    const declared = new Set(untyped.filter((f) => f.annotation !== null && !f.yieldFrom && !declaredAnswers.has(f.index)).map((f) => f.index));
+    const declared = new Set(untyped.filter((f) => declarable(f) && !declaredAnswers.has(f.index)).map((f) => f.index));
     let typed = 0;
     if (values.size + declared.size > 0) {
       const asked = plan(index, files, types, { values, declared, independent: NEVER_INDEPENDENT });
       tool.show(rendered(asked.overlays));
       for (const [i, at] of asked.values) {
-        const type = tool.classAt(at.file, at.offset, "type");
+        const type = typeOfValues(tool, at);
         if (type === null) continue;
         types.set(i, type);
         typed++;
@@ -1040,14 +1059,14 @@ function typeFixtures(index: FixtureIndex, files: ReadonlyMap<string, string>, t
  * change it. `object` is asked too because pyright drops an unannotated parameter's Unknown from a
  * union: `settings or App()` is App with `settings` unannotated, but not with any value in it. A fixture typed by its
  * return annotation keeps it whatever its parameters hold; an untyped one is never independent, nor
- * one with more than one value-bearing `return` or `yield`: only its last value is typed, and an
- * earlier one may be the one the override takes.
+ * one with more than one value-bearing `return` or `yield`: its values are typed alike only with
+ * the parameters it was typed with, and the override may lead to another path.
  */
 function independence(index: FixtureIndex, files: ReadonlyMap<string, string>, tool: FixtureTool, types: ReadonlyMap<number, FixtureType>, byDeclaration: ReadonlySet<number>): Independence {
   const pending = new Map<number, (Variant & { key: string })[]>();
   const keys = new Set<string>();
   const record: Independence = (fixture, param, override) => {
-    if (!types.has(fixture.index) || fixture.valueCount > 1) return false;
+    if (!types.has(fixture.index) || fixture.values.length > 1) return false;
     if (byDeclaration.has(fixture.index)) return true;
     const key = independenceKey(fixture, param, override);
     if (!keys.has(key)) {
@@ -1076,11 +1095,11 @@ function independence(index: FixtureIndex, files: ReadonlyMap<string, string>, t
     tool.show(rendered(asked.overlays));
     for (const [i, variant] of variants) {
       const at = asked.values.get(i);
-      if (at === undefined || !sameType(tool.classAt(at.file, at.offset, "type"), types.get(i))) failed.add(variant.key);
+      if (at === undefined || !sameType(typeOfValues(tool, at), types.get(i))) failed.add(variant.key);
     }
   }
   return (fixture, param, override) => {
-    if (!types.has(fixture.index) || fixture.valueCount > 1) return false;
+    if (!types.has(fixture.index) || fixture.values.length > 1) return false;
     if (byDeclaration.has(fixture.index)) return true;
     const key = independenceKey(fixture, param, override);
     return keys.has(key) && !failed.has(key);

@@ -260,8 +260,99 @@ describe("an override the fixture's type does not depend on keeps the annotation
     expect(target(rows, "tests/test_mod.py:test_g", "route")).toBe("unresolved");
     // `helper`'s return is not `made`'s own, so `made` has one value and keeps App.
     expect(target(rows, "tests/test_mod.py:test_n", "route")).toBe(APP_ROUTE);
-    // With no override, the fixture is still typed by its last return.
-    expect(target(rows, "tests/test_plain.py:test_p", "route")).toBe(APP_ROUTE);
+    // With no override, `app`'s two paths still give two classes, so it is not typed at all.
+    expect(target(rows, "tests/test_plain.py:test_p", "route")).toBe("unresolved");
+    db.close();
+  });
+});
+
+describe("a fixture is typed only when every value it returns or yields is one class", () => {
+  test("a fixture returning SubApp() on one path and App() on another gives no annotation; one whose every return is App() keeps App; nested defs, lambdas, classes and bare returns do not count", async () => {
+    const { db, rows } = await typeBased({
+      ...SHOP,
+      "tests/conftest.py": lines(
+        "import factory_kit",
+        "import pytest",
+        "from shop.app import App",
+        "from shop.sub import SubApp",
+        "",
+        "FLAG = True",
+        "",
+        "",
+        "@pytest.fixture",
+        "def mixed():",
+        "    if FLAG:",
+        "        return SubApp()",
+        "    return App()",
+        "",
+        "",
+        "@pytest.fixture",
+        "def same():",
+        "    if FLAG:",
+        "        return App()",
+        "    built = App()",
+        "    return built",
+        "",
+        "",
+        "@pytest.fixture",
+        "def nested():",
+        "    def helper():",
+        "        return SubApp()",
+        "    make = lambda: SubApp()",
+        "    class Local:",
+        "        def get(self):",
+        "            return SubApp()",
+        "    return App()",
+        "",
+        "",
+        "@pytest.fixture",
+        "def gen():",
+        "    if FLAG:",
+        "        yield App()",
+        "        return",
+        "    yield App()",
+        "",
+        "",
+        "@pytest.fixture",
+        "def mixedgen():",
+        "    if FLAG:",
+        "        yield SubApp()",
+        "        return",
+        "    yield App()",
+        "",
+        "",
+        // One value pyright cannot type leaves the fixture untyped, and its annotation is not read.
+        "@pytest.fixture",
+        "def partly() -> App:",
+        "    if FLAG:",
+        "        return factory_kit.make()",
+        "    return App()",
+        "",
+        "",
+        "@pytest.fixture",
+        "def declared() -> App:",
+        "    if FLAG:",
+        "        return factory_kit.make()",
+        "    return factory_kit.other()",
+        "",
+        "",
+        "@pytest.fixture",
+        "def fromboth():",
+        "    if FLAG:",
+        "        yield from [App()]",
+        "        return",
+        "    yield App()",
+      ),
+      "tests/test_all.py": lines(...["mixed", "same", "nested", "gen", "mixedgen", "partly", "declared", "fromboth"].flatMap((name) => [`def test_${name}(${name}):`, `    ${name}.route()`, "", ""])),
+    });
+    expect(target(rows, "tests/test_all.py:test_mixed", "route")).toBe("unresolved");
+    expect(target(rows, "tests/test_all.py:test_same", "route")).toBe(APP_ROUTE);
+    expect(target(rows, "tests/test_all.py:test_nested", "route")).toBe(APP_ROUTE);
+    expect(target(rows, "tests/test_all.py:test_gen", "route")).toBe(APP_ROUTE);
+    expect(target(rows, "tests/test_all.py:test_mixedgen", "route")).toBe("unresolved");
+    expect(target(rows, "tests/test_all.py:test_partly", "route")).toBe("unresolved");
+    expect(target(rows, "tests/test_all.py:test_declared", "route")).toBe("unresolved");
+    expect(target(rows, "tests/test_all.py:test_fromboth", "route")).toBe(APP_ROUTE);
     db.close();
   });
 });
