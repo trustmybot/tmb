@@ -1,6 +1,7 @@
 name: Feature request
 description: Something you wish tmb could do
-labels: ["type/feature", "status/needs-triage"]
+type: Feature
+labels: ["status/needs-triage"]
 body:
   - type: markdown
     attributes:

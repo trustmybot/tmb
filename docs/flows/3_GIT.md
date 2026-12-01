@@ -152,7 +152,7 @@ flowchart TD
 
 - **Example 1.** The engine pushes a feature branch as a backup. No ref goes to the base branch, so the gate allows it.
 - **Example 2.** The Human types a push to the base branch that brings a commit no covered tip holds. The gate denies it and names the commits and the next step.
-- **Example 3.** Planned (trustmybot/tmb#456): the rule is the same in truest mode, so a task branch pushed before its review goes freely.
+- **Example 3.** The rule is the same in truest mode: a task branch pushed before its review goes freely.
 - **Edge case.** The record file is there but empty. That counts as damaged, so the gate denies the push ([ENGINE.md](../architecture/ENGINE.md#gates-fail-closed)).
 
 ### What the gate counts

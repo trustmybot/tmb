@@ -1,7 +1,7 @@
 // The Human's own steps from the command line: the rows of the permission table the Human may
-// take that change something (both waivers, granting or revoking a role's action, installing or
-// removing a project skill, `tmb remove` and `tmb purge`). The review mode is set through
-// settings_set, or in .tmb/config.toml.
+// take that change something (both waivers, granting or revoking a role's action, publishing a
+// local issue, installing or removing a project skill, `tmb remove`, `tmb purge`, `tmb freeze` and
+// `tmb unfreeze`). The review mode is set through settings_set, or in .tmb/config.toml.
 // The command line records its caller as the Human, so it runs one only on a terminal, after the
 // Human types yes, as an agent's shell has none. tmb reads no shell command.
 import { type Action, ACTIONS } from "./permissions.ts";
@@ -32,10 +32,12 @@ export function humanOnlyStep(args: readonly string[]): HumanOnlyStep | null {
   const [command, action] = args;
   if (command === "feature" && action === "waive") return step("feature.waive", "tmb feature waive");
   if (command === "task" && action === "waive") return step("task.waive", "tmb task waive");
+  if (command === "issue" && action === "publish") return step("issue.publish", "tmb issue publish");
   if (command === "role" && (action === "grant" || action === "revoke")) return step("permissions.manage", `tmb role ${action}`);
   if (command === "skill" && (action === "install" || action === "remove")) return step(`extension.${action}`, `tmb skill ${action}`);
   if (command === "remove") return step("project.remove", "tmb remove");
   if (command === "purge") return step("project.purge", "tmb purge");
+  if (command === "freeze" || command === "unfreeze") return step("project.freeze", `tmb ${command}`);
   return null;
 }
 

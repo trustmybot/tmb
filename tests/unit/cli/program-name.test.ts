@@ -34,6 +34,8 @@ const env = {
   // installed tmb into the project instead of this build.
   TMB_HANDED_OVER: undefined,
   TMB_INSTALLED_FILE: undefined,
+  // A host sets this to its own project, which a hook reads before the project on stdin: the session start would show that project's record.
+  CLAUDE_PROJECT_DIR: undefined,
   HOME: home,
   USERPROFILE: home,
   TMB_STATE_DIR: path.join(root, "state"),
@@ -48,8 +50,8 @@ const env = {
 /** Every run's output, by the command that printed it, for the check at the end. */
 const printed: { run: string; text: string }[] = [];
 
-function run(cwd: string, args: string[], pathEnv?: string): string {
-  const result = spawnSync(program, args, { cwd, input: "", encoding: "utf8", timeout: 30_000, env: { ...env, PATH: pathEnv ?? process.env.PATH } });
+function run(cwd: string, args: string[], pathEnv?: string, input = ""): string {
+  const result = spawnSync(program, args, { cwd, input, encoding: "utf8", timeout: 30_000, env: { ...env, PATH: pathEnv ?? process.env.PATH } });
   const text = `${result.stdout ?? ""}${result.stderr ?? ""}`;
   printed.push({ run: `${NAME} ${args.join(" ")}`, text });
   return text;
@@ -121,6 +123,11 @@ describe(`a tmb installed as ${NAME}`, () => {
     expect(run(repo, ["init"], withHost)).toContain(`This project runs ${NAME}:`);
     writeSettings(repo, { base_branch: "main", checks: ["true"] });
     run(repo, ["doctor"], withHost);
+    // An ended session's entry gives doctor a finding, so the session start shows its heading.
+    mkdirSync(path.join(env.TMB_STATE_DIR, "sessions"), { recursive: true });
+    writeFileSync(path.join(env.TMB_STATE_DIR, "sessions", "999999.json"), JSON.stringify({ pid: 999999, project: repo }));
+    const started = run(repo, ["hook", "session-start"], withHost, JSON.stringify({ session_id: "program-name", cwd: repo, hook_event_name: "SessionStart", source: "startup" }));
+    expect(started).toContain(`## What \`${NAME} doctor\` finds`);
     run(repo, ["task", "waive", "--help"], withHost);
     writeFileSync(path.join(repo, "f"), "x");
     git(repo, "add", "f");

@@ -87,7 +87,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 | **Judges what the diff breaks** | A success criterion, a caller or reader of the changed code, a security property, a stated performance budget. Style, naming and design fit are the planner's call, not findings. |
 | **Reviews from the record and its own probes** | It reads the branch's and each task's brief, asks the code graph what calls or reads each changed thing, and probes with read-only commands. |
 | **Signs off with a recorded verdict** | Pass or fail on the exact commit. Each finding is marked blocking, not blocking, or already there. |
-| **Never edits files** | It also never pushes and never opens a pull request. Planned (trustmybot/tmb#303): a verdict is taken only when git shows the tree unchanged since the reviewer's run started. |
+| **Never edits files** | It also never pushes and never opens a pull request. A verdict is taken (trustmybot/tmb#303) only when the folder under review is clean, ignored files and tmb's own files aside, and its HEAD is the tip the verdict names. Otherwise the verdict is refused and nothing is recorded; the refusal names each dirty file, or the HEAD and the tip. |
 
 - **Edge case 1.** A verdict needs the reviewer run the host started.
 - **Edge case 2.** A verdict on a tip that has moved is not taken.
@@ -121,7 +121,7 @@ flowchart TD
 - **Example 1.** The reviewer is given no tool that edits a file.
 - **Example 2.** The worker loses nothing. Every other tool, a project's own included, stays.
 - **Example 3.** A model per role is written into the role file by the adapter ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)).
-- **Edge case 1.** The reviewer writes a file from its shell. tmb watches no file write. The Planned git check (trustmybot/tmb#303, under [Reviewer](#reviewer)) covers it.
+- **Edge case 1.** The reviewer writes a file from its shell. tmb watches no file write. The check at the verdict (trustmybot/tmb#303, under [Reviewer](#reviewer)) covers it: the edited file leaves the folder dirty, and a commit moves its HEAD off the tip, so the verdict is refused either way.
 
 **The engine checks every action against one permission table** ([PERMISSIONS.md](PERMISSIONS.md)).
 
@@ -148,7 +148,7 @@ A lane is one session with the work it took. The host starts sessions, carries m
 | tmb gives | Rule |
 |---|---|
 | **The record as the handoff** | A session resumes from the record and needs nothing from another conversation. The planner records a goal as an issue at once, and each decision on its issue, so every session sees them. |
-| **The open work at session start** | Whichever session started it: open issues with their newest decision, open tasks with their issue, feature branch and worktree, truest tasks in review, and pull requests that ended since the last session. |
+| **The open work at session start** | Whichever session started it: open issues with their newest decision, open tasks with their issue, feature branch, worktree and the host session that started each, truest tasks in review, and pull requests that ended since the last session. |
 | **A check of the feature branches first** | The planner's prompt has it add to an open feature branch rather than cut a second one for the same work. Feature names are unique in the record. |
 | **Shared files named at task start** | When a file in the new task's spec is also in another open task's spec, the task still starts and the answer names those tasks. It is information, never a refusal. Only tasks in the same repo are compared. |
 | **No lock, and no lost fold** | Each task has its own branch and worktree, so two tasks may change the same file. A fold is refused when the feature branch moved under it: the engine rebases the later task and runs its checks again first. So git settles the overlap, and a clash holds back only the later task's close. |
@@ -176,10 +176,6 @@ Two sessions may both be planners.
 - **No file leases and no dependency between sessions.** Two sessions that changed the same file meet as an ordinary rebase or merge conflict.
 - **No hub.** No session holds the state of the others.
 - **No review mode per lane.** A mode belongs to the project or to a repo ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#where-the-review-mode-is-set)).
-
-### Planned for lanes
-
-- **Session start says which session started each open task** (trustmybot/tmb#63).
 
 ## Agents a project creates
 

@@ -190,6 +190,11 @@ export class SettingsFile {
     }
   }
 
+  /** Whether the project's settings wire any of tmb's hooks, so tmb writes there. Reads only; false when the file cannot be read. */
+  wiresTmb(projectDir: string): boolean {
+    return TMB_HOOKS.some((hook) => this.wiresHook(projectDir, hook.name));
+  }
+
   install(projectDir: string, tmbCommand: readonly string[]): SetupResult {
     const file = this.path(projectDir);
     const settings = readJsonObject(file);

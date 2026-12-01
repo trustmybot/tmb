@@ -58,7 +58,7 @@ Any of these values the Human can also set by editing `.tmb/config.toml`, or by 
 
 ## A repo with no commit
 
-**Planned (trustmybot/tmb#464). Work needs a first commit to cut branches from. tmb makes it only in a repo it made itself that holds no file.**
+**Work needs a first commit to cut branches from. tmb makes it only in a repo it made itself that holds no file.** Planned (trustmybot/tmb#464): init's empty first commit, and init's own message about a repo with no commit.
 
 | The folder at init | What tmb does |
 |---|---|
@@ -68,7 +68,15 @@ Any of these values the Human can also set by editing `.tmb/config.toml`, or by 
 | A repo the Human made, with no commit yet | No commit |
 | A repo with commits | Nothing more, with or without a remote |
 
-- **Example.** A repo has files and no commit. Init, each session start and a refused task start say it needs its first commit. Its code graph is built once it has one.
+A repo with no commit, one whose `HEAD` names none, takes no work until the Human commits:
+
+- feature_start and task_start refuse in it, in agile and truest mode, before anything is recorded. The refusal names the repo, says it has no first commit to cut branches from, and that the Human makes one, for example `git commit --allow-empty -m "first commit"` or a commit of the files there: tmb commits nothing itself.
+- The session start's line for it says it has no commit yet and that work starts after its first commit, in place of the code graph's.
+- `tmb index` skips it with the reason "no commit yet" and indexes the other repos. The next index after its first commit builds its graph.
+
+An exempt repo, and a folder that is no repo, keep their own refusals and lines.
+
+- **Example.** A repo has files and no commit. Each session start and a refused task start say it needs its first commit. Its code graph is built once it has one.
 - **Edge case.** One repo of a workspace has no commit. The other repos work, and that one says why it cannot.
 
 ## The planner onboards by itself

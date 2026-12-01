@@ -4,6 +4,7 @@ export { DashboardCommand } from "./dashboard.ts";
 export { DoctorCommand } from "./doctor/index.ts";
 export { FeatureCommand } from "./feature.ts";
 export { FeedbackCommand } from "./feedback.ts";
+export { FreezeCommand, UnfreezeCommand } from "./freeze.ts";
 export { GraphCommand } from "./graph.ts";
 export { type CommandList, HelpCommand } from "./help.ts";
 export { HistoryCommand } from "./history.ts";

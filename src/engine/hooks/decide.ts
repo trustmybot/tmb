@@ -5,7 +5,8 @@
 // judges no file write and reads no shell command: git's pre-push hook holds every push, whatever
 // was typed, and a step only the Human may take runs only on a terminal.
 // A record tmb cannot read denies, so nothing runs unguarded in a project whose record is broken.
-import { adoptWorktree, featureNameInPrompt, reviewTaskIdInPrompt, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
+import { adoptWorktree, featureNameInPrompt, reviewTaskIdInPrompt, taskIdInPrompt, taskStartLine, TRUEST, worktreeReady } from "../tools/handlers/index.ts";
+import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { hostRole } from "../workspace/index.ts";
 import { FINISHED, type RunStart, STOPPED, startTaskRun } from "../team/index.ts";
@@ -51,8 +52,7 @@ export type TmbEvent = {
   error?: string;
   /**
    * What is about to happen: the start prompt of an agent starting or of one whose
-   * start failed, or the role of one stopping; for a worker naming its task, the folder it works in;
-   * for a shell command, its text.
+   * start failed, or the role of one stopping; for a worker naming its task, the folder it works in.
    */
   action: string;
 };
@@ -128,6 +128,9 @@ function runStart(event: TmbEvent): RunStart {
 const WORKER: Role = "worker";
 const REVIEWER: Role = "reviewer";
 
+/** Fail reviews since a truest task's newest pass at which no worker starts until a newer decision is recorded (trustmybot/tmb#400). */
+const REWORK_BOUND = 2;
+
 function howToStart(): string {
   return `Start the task first with the task_start tool, then start the worker with the ${taskStartLine("<id>")} line from its brief in the start prompt.`;
 }
@@ -184,8 +187,13 @@ class EventRules {
     return { decision: "allow", reason: `${role} run ${runId} started${openTask === undefined ? "" : ` on open task ${openTask}`}` };
   }
 
-  /** A worker starts only when its start prompt names an open task whose worktree is ready; the start is recorded as a run. */
+  /**
+   * A worker starts only when its start prompt names an open task whose worktree is ready; the start is recorded as a run.
+   * In truest mode rework is bounded (trustmybot/tmb#400): see reworkBound.
+   */
   private workerStart(): Decision {
+    const frozen = this.frozen("a worker's start");
+    if (frozen !== null) return frozen;
     const deny = (why: string): Decision => ({
       decision: "deny",
       reason: `A worker starts only on an open task whose worktree is ready, named in its start prompt as ${taskStartLine("<id>")}. ${why} ${howToStart()}`,
@@ -196,9 +204,40 @@ class EventRules {
     if (!task) return deny(`No task ${taskId} is in the record.`);
     if (task.state !== "open") return deny(`Task ${taskId} is ${task.state}.`);
     if (!worktreeReady(task)) return deny(`Task ${taskId}'s worktree ${task.worktree ?? "(none)"} is missing.`);
+    if (task.reviewMode === TRUEST) {
+      const bound = this.reworkBound(task.id, task.issueId);
+      if (bound !== null) return { decision: "deny", reason: bound };
+    }
     const runId = startTaskRun(this.store, this.actor, taskId, WORKER, runStart(this.event));
     this.run = runId;
     return { decision: "allow", reason: `worker run ${runId} started on open task ${taskId}` };
+  }
+
+  /** A deny naming the freeze while the project is frozen (trustmybot/tmb#64), or null when it is not; it opens no run. */
+  private frozen(doing: string): Decision | null {
+    const freeze = this.store.activeFreeze();
+    return freeze === null ? null : { decision: "deny", reason: frozenRefusal(freeze, doing) };
+  }
+
+  /**
+   * Why no worker may start on a truest task, or null when one may (trustmybot/tmb#400): with two or
+   * more fail reviews since its newest pass, a worker starts only once a decision on the task's issue
+   * is newer than the latest fail. Records sort by id in the order they were made, so ids compare
+   * across reviews and discussions; a waiver is not a review and counts for nothing.
+   */
+  private reworkBound(taskId: string, issueId: string): string | null {
+    const reviews = this.store.listTaskReviews(taskId);
+    const lastPass = reviews.findLastIndex((review) => review.verdict === "pass");
+    const fails = reviews.slice(lastPass + 1).filter((review) => review.verdict === "fail");
+    if (fails.length < REWORK_BOUND) return null;
+    const latestFail = fails.at(-1)!;
+    const decision = this.store.newestDecision(issueId);
+    if (decision !== null && decision.id > latestFail.id) return null;
+    const since = lastPass === -1 ? "with no pass yet" : "since its last pass";
+    return (
+      `Task ${taskId} has failed review ${fails.length} times ${since}, so no worker starts on it until the cause is recorded. ` +
+      `Record the root cause with issue_note kind=decision on issue ${issueId}, then start the worker again.`
+    );
   }
 
   /**
@@ -237,6 +276,8 @@ class EventRules {
    * feature= line, the task of its review_task= or task_id= line, or nothing, as for a name not in the record.
    */
   private reviewerStart(): Decision {
+    const frozen = this.frozen("a reviewer's start");
+    if (frozen !== null) return frozen;
     const target = this.reviewTarget();
     const runId = this.store.appendRun(this.actor, { role: REVIEWER, ...target, ...runStart(this.event) });
     this.run = runId;

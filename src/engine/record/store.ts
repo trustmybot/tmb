@@ -5,6 +5,7 @@ import type { Database } from "bun:sqlite";
 import path from "node:path";
 import type { Actor, Role, RoleName } from "./actor.ts";
 import {
+  type ActiveFreeze,
   AuditRepository,
   type FeedbackReport,
   type GuardAnswer,
@@ -188,6 +189,7 @@ export class Store {
   linkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor): string { return this.issues.linkIssues(issueId, kind, targetId, actor); }
   unlinkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor): void { this.issues.unlinkIssues(issueId, kind, targetId, actor); }
   publishIssue(actor: Actor, id: string, published: PublishedIssue): void { this.mirror.publishIssue(actor, id, published); }
+  publishDiscussion(actor: Actor, id: string, published: PublishedIssue): void { this.mirror.publishDiscussion(actor, id, published); }
   appendDiscussion(actor: Actor, discussion: NewDiscussion): string { return this.issues.appendDiscussion(actor, discussion); }
   listDiscussions(issueId: string): Discussion[] { return this.issues.listDiscussions(issueId); }
   listPullRequestDiscussions(pullRequestId: string): Discussion[] { return this.issues.listPullRequestDiscussions(pullRequestId); }
@@ -222,6 +224,8 @@ export class Store {
   openSession(session: NewSession): string { return this.sessions.openSession(session); }
   endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null): boolean { return this.sessions.endSession(host, hostSessionId, cost); }
   sessionOf(host: string, hostSessionId: string): Session | null { return this.sessions.sessionOf(host, hostSessionId); }
+  unendedSessions(): Session[] { return this.sessions.unendedSessions(); }
+  sessionOfTask(taskId: string): Session | null { return this.sessions.sessionOfTask(taskId); }
 
   // --- tasks and feature branches -------------------------------------------------------
 
@@ -284,6 +288,7 @@ export class Store {
   listRoles(): ProjectRole[] { return this.projectRoles.listRoles(); }
   recordFreeze(actor: Actor, freeze: { reason: string; sessionId?: string | null }): string { return this.audit.recordFreeze(actor, freeze); }
   liftFreeze(actor: Actor, id: string, at: string): void { this.audit.liftFreeze(actor, id, at); }
+  activeFreeze(): ActiveFreeze | null { return this.audit.activeFreeze(); }
   recordFeedbackReport(actor: Actor, report: NewFeedbackReport): string { return this.audit.recordFeedbackReport(actor, report); }
   listFeedbackReports(): FeedbackReport[] { return this.audit.listFeedbackReports(); }
   recordImport(actor: Actor, entry: NewImport): string { return this.audit.recordImport(actor, entry); }

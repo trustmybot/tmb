@@ -40,9 +40,10 @@ export type HookRun = {
   refresh?: (projectDir: string) => string | null;
   /**
    * At a planner's session start: the one line on what \`tmb doctor\` would find, or null when it
-   * finds nothing (trustmybot/tmb#160). Never throws.
+   * finds nothing (trustmybot/tmb#160). `startingSession` is the record's id of the session the
+   * start opened, which it does not count as unfinished work. Never throws.
    */
-  doctor?: (projectDir: string) => string | null;
+  doctor?: (projectDir: string, startingSession: string | null) => string | null;
 };
 
 /**
@@ -117,6 +118,12 @@ export interface HostAdapter {
    * when the host's files wire no tmb here, or cannot be read. Never throws.
    */
   wiredCommand?(projectDir: string): string[] | null;
+  /**
+   * The files tmb's wiring wrote for the host in the project, paths from the project folder with `/`
+   * between their parts, such as tmb's agent files; none when it wrote none. A reviewer's folder is
+   * clean with these left aside, and each one tmb keeps out of git is a .gitignore line of tmb's. Reads only.
+   */
+  ownFiles?(projectDir: string): string[];
   /** Undoes exactly what init added; returns what changed, one line each. */
   remove(projectDir: string): string[];
   /**

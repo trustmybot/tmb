@@ -84,6 +84,8 @@ tmb is set up for Claude Code. Next:
 | `tmb purge <project-name>` | Does what remove does, then deletes the record for good ([Remove](#remove)). | Yes, a typed yes |
 | `tmb role list` | Lists each role's actions in this project. A role the project changed is marked, a granted action with `+` and a revoked one with `-` ([Roles and their actions](#roles-and-their-actions)). | None |
 | `tmb role grant <role> <action>`, `tmb role revoke <role> <action>` | Lets a role take an action, or takes one away ([Roles and their actions](#roles-and-their-actions)). | Yes, a typed yes |
+| `tmb freeze --reason <text>` | Freezes all work in the project: worker and reviewer starts, `task_start`, `task_close`, `task_pr` and `feature_pr` are refused, each naming who froze, when and why, until `tmb unfreeze` ([Steps only you may take](#steps-only-you-may-take)). | Yes, a typed yes |
+| `tmb unfreeze` | Lifts the freeze, so the work goes on ([Steps only you may take](#steps-only-you-may-take)). | Yes, a typed yes |
 | `tmb skill list` | Lists the project skills installed and the roles each is attached to ([4_EXTENDING.md](../flows/4_EXTENDING.md#skills)). | None |
 | `tmb skill install <name> --role <role> [--role <role>...]` | Installs the project skill in the host's project skill folder and attaches it to the roles; run again with other roles, it replaces them. Refused with no `SKILL.md`, one of tmb's own skills, no `--role`, or a role the project does not have. | Yes, a typed yes |
 | `tmb skill remove <name>` | Deletes the skill's folder and marks it removed; you commit the deletion. A failed delete marks it broken and says so. | Yes, a typed yes |
@@ -250,7 +252,7 @@ For more information, try 'tmb --help'.
 | A project folder that is not a git repo and holds repos the record does not name: the push gate is off there, the repos are not set and no code graph can be built | `tmb init`, run again in the project folder |
 | The program the project is tied to, and any running session that keeps it on an older build | Shown only |
 | Empty settings, and the review mode not set | Ask the planner, or edit `.tmb/config.toml` |
-| Runs and checks with a start and no end, and open code tasks no agent run is on | Shown only: the planner decides |
+| Runs, check runs and sessions with a start and no end, and open code tasks no agent run is on | Shown only: the planner decides |
 | Worktrees and branches of closed and dropped tasks still on disk | Removes each on your yes, by the same rules as closing a task: a worktree with work nobody committed stays |
 | The code graph behind its base branch, built by an older indexer, or with files not parsed | `tmb index` |
 | GitHub's CLI installed and signed in | `gh auth login` |
@@ -304,6 +306,8 @@ The planner records work through tmb's tools: issues and notes, feature branches
 |---|---|
 | `tmb issue list [--state open\|closed\|all] [--limit <n>] [--offset <n>]` | List the open issues, newest first, or the closed ones or all, one page at a time. When more remain, the last line says how many and the `--offset` that reads them. |
 | `tmb issue show <id>` | Show an issue with its notes and decisions |
+| `tmb issue publish <id> [--json]` | Publish a local issue to its repo's remote: `gh` creates it on the GitHub repository that origin names, with its title, body, labels and assignees, and its milestone when that milestone is on the remote, and the record keeps its address, so the syncer follows it from then on. Its type is never sent, since GitHub refuses a create whose type the repository does not define. It prints the address, or with `--json` the issue, and one line for each thing the issue on the remote lacks: a milestone left off, the type left off, and any label or assignee GitHub's answer does not show, such as an assignee it cannot assign. An issue is published once. The Human only, on a terminal: it asks you to type yes. |
+| `tmb issue publish --note <id> [--json]` | Publish a note or a decision as a comment on its issue, once that issue is published: `gh` posts its body unchanged, and the record keeps the comment's address while the note stays a note and its text stands, whatever the comment on the remote becomes. It prints the comment's address, or with `--json` the discussion. A note is published once; a comment from the remote is there already. The Human only, on a terminal: it asks you to type yes. |
 | `tmb search <query>` | Search issues, notes and decisions |
 | `tmb history <id>` | Show every recorded change to an issue or note |
 | `tmb sync` | Bring each repo's remote into the record now, without waiting two minutes since the last poll; another poll's claim or the remote's own wait still holds it back ([When the syncer runs](../architecture/TRAJECTORY.md#when-the-syncer-runs)). It prints one line per repo: changed or unchanged with its counts, held until when, or why it was not read; it exits 1 when a repo's remote could not be read, and 0 for an origin not on GitHub, which has nothing to sync. It takes no `--json`. |
@@ -445,12 +449,12 @@ Open, for the Human (trustmybot/tmb#566): whether `feature_pr` and `task_pr` kee
 Each role takes the actions in tmb's [permission table](../architecture/PERMISSIONS.md), changed by your grants and revokes. `tmb role grant worker task.drop` lets the worker drop its own task; `tmb role revoke planner task.waive` takes waiving away from the planner. Each change is recorded with who made it.
 
 - The planner creates and deletes the project's own roles. A role with no actions granted holds only reading the record and the code graph, and a grant to a role that does not exist is refused.
-- Refused: granting `tmb.uninstall`, `project.remove` or `project.purge`, which stay yours; revoking reading; changing your own actions; an action tmb does not have.
+- Refused: granting `tmb.uninstall`, `project.remove`, `project.purge`, `project.freeze` or `issue.publish`, which stay yours; revoking reading; changing your own actions; an action tmb does not have.
 - The planner makes these changes too, through its tool, but never grants its own role an action, nor one it does not hold. Those are yours, with `tmb role grant`.
 
 ## Steps only you may take
 
-Some commands are rows of yours in the [permission table](../architecture/PERMISSIONS.md): `tmb feature waive`, `tmb task waive`, `tmb role grant`, `tmb role revoke`, `tmb skill install`, `tmb skill remove`, `tmb remove` and `tmb purge`. `tmb update` is not one. The planner may also waive and change the review mode through tmb's tools, when you ask it to; the record names who waived. The rule is in [ENGINE.md](../architecture/ENGINE.md#ways-into-the-engine).
+Some commands are rows of yours in the [permission table](../architecture/PERMISSIONS.md): `tmb feature waive`, `tmb task waive`, `tmb role grant`, `tmb role revoke`, `tmb issue publish`, with or without `--note`, `tmb skill install`, `tmb skill remove`, `tmb remove`, `tmb purge`, `tmb freeze` and `tmb unfreeze`. `tmb update` is not one. The planner may also waive and change the review mode through tmb's tools, when you ask it to; the record names who waived. The rule is in [ENGINE.md](../architecture/ENGINE.md#ways-into-the-engine).
 
 - Each runs only on a terminal, and asks you to type yes first. Anything else changes nothing.
 - Without a terminal, as in an agent's shell, it is refused, does nothing and records nothing.
