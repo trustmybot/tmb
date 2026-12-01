@@ -57,7 +57,7 @@ describe("the labels file and LABELS.md", () => {
   test("--check fails when the page differs from the file, and --write mends it", () => {
     const dir = mkdtempSync(join(tmpdir(), "labels-"));
     const page = join(dir, "LABELS.md");
-    const stale = readFileSync(LABELS_PAGE, "utf8").replace("| `type/bug` | Something isn't working |", "| `type/bug` | Broken |");
+    const stale = readFileSync(LABELS_PAGE, "utf8").replace("| `area/dashboard` | The local web page |", "| `area/dashboard` | Broken |");
     writeFileSync(page, stale);
     const lines: string[] = [];
     expect(main(["--check"], { page, log: (line) => lines.push(line) })).toBe(1);
@@ -84,7 +84,7 @@ describe("the labels file and LABELS.md", () => {
 
   test("the file keeps the count rules LABELS.md states", () => {
     const groups = Object.fromEntries(readLabelsFile().groups.map((group) => [group.name, group]));
-    expect([groups.type!.atLeast, groups.type!.atMost]).toEqual([1, 1]);
+    expect(groups.type).toBeUndefined();
     expect([groups.area!.atLeast, groups.area!.atMost]).toEqual([1, 1]);
     expect(groups.status!.atMost).toBe(1);
     expect([groups.theme!.atLeast, groups.theme!.atMost]).toEqual([null, null]);
@@ -115,6 +115,15 @@ describe("the issue forms and the labels file", () => {
       expect(labels.filter((label) => !names.has(label))).toEqual([]);
     });
   }
+
+  test("each form sets its issue type and carries no type/ label", () => {
+    const expected: Record<string, string> = { "bug.yml": "Bug", "feature.yml": "Feature", "improvement.yml": "Improvement", "research.yml": "Research" };
+    for (const [form, type] of Object.entries(expected)) {
+      const parsed = Bun.YAML.parse(readFileSync(join(FORMS_DIR, form), "utf8")) as { type?: string; labels?: string[] | string };
+      const labels = typeof parsed.labels === "string" ? parsed.labels.split(",").map((label) => label.trim()) : (parsed.labels ?? []);
+      expect({ form, type: parsed.type, typeLabels: labels.filter((label) => label.startsWith("type/")) }).toEqual({ form, type, typeLabels: [] });
+    }
+  });
 
   test("each Area option on the bug form maps to an area label in the file", () => {
     const bug = Bun.YAML.parse(readFileSync(join(FORMS_DIR, "bug.yml"), "utf8")) as { body: { id?: string; attributes: { options?: string[] } }[] };

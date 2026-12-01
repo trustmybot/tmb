@@ -1,6 +1,7 @@
 name: Improvement
 description: Something tmb already does, but could do better
-labels: ["type/improvement", "status/needs-triage"]
+type: Improvement
+labels: ["status/needs-triage"]
 body:
   - type: markdown
     attributes:
