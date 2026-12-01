@@ -1,7 +1,7 @@
 // The project's settings through the record's tools: the planner reads them, applies the ones
 // it recommends when a session starts with them empty, and changes one when the Human asks.
-// The review mode is the exception: the planner sets it only to the Human's answer.
-// The Human answers the planner's questions or edits .tmb/config.toml; both write the same settings.
+// The review mode is set once to the workflow the planner recommends; after that only the Human
+// changes it, by asking the planner or editing .tmb/config.toml.
 import type { Action } from "../../gates/index.ts";
 import { runningName } from "../../platform/index.ts";
 import { detectBaseBranch } from "../../workspace/index.ts";
@@ -33,9 +33,9 @@ import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
 
-/** The refusal when an unattended run would choose the review mode, which is the Human's alone. */
+/** The refusal when an unattended run would change a review mode already set: only the Human changes one. */
 export const UNATTENDED_REVIEW_MODE =
-  "the review mode is the Human's choice, and no one can answer in this run; the Human answers the planner's questions in a session they attend, or sets review_mode in .tmb/config.toml before the run";
+  "the review mode is already set, and only the Human changes it: they ask the planner in a session they attend, or edit review_mode in .tmb/config.toml";
 
 /** The settings a project needs before work starts; empty until the planner or the Human's .tmb/config.toml sets them. */
 export const PROJECT_SETTINGS = ["base_branch", "review_mode", "checks"] as const;
@@ -92,7 +92,7 @@ export const settingsSetSchema: InputSchema = {
     base_branch: { type: "string", description: "The branch pull requests merge into.", pattern: NOT_BLANK },
     review_mode: {
       type: "string",
-      description: "Only the Human's choice, never yours. agile: a review per feature branch; truest: per task.",
+      description: "Set it to the workflow you recommend when none is set; change a set one only when the Human asks. agile: a review per feature branch; truest: per task.",
       enum: AVAILABLE_REVIEW_MODES,
     },
     checks: {
@@ -142,7 +142,7 @@ export const settingsSetSchema: InputSchema = {
           shared_folders: { type: "array", items: { type: "string", pattern: NOT_BLANK } },
           review_mode: {
             type: "string",
-            description: `Only the Human's choice; ${WORKSPACE_REVIEW_MODE} makes the repo follow the workspace's.`,
+            description: `As review_mode; ${WORKSPACE_REVIEW_MODE} makes the repo follow the workspace's.`,
             enum: [...AVAILABLE_REVIEW_MODES, WORKSPACE_REVIEW_MODE],
           },
           graph_resolution: { type: "string", description: "Left out, it follows the workspace's.",enum: RESOLUTION_STRATEGIES },
@@ -164,7 +164,7 @@ export type SettingsSetResult = SettingsView & { changed: SetName[] };
 
 /** The workspace's repos with the named ones' policies replaced; a repo must already be registered. */
 function mergedRepos(current: RepoPolicies, value: unknown): RepoPolicies {
-  // A repo's review mode is the Human's choice: left out, the repo keeps its own; the workspace word takes it away.
+  // A repo's review mode left out stays as it is; the workspace word takes it away.
   const modes = new Map<string, unknown>();
   const rest: Record<string, unknown> = {};
   let given: RepoPolicies;
@@ -248,25 +248,24 @@ export class SettingsService {
         throw new HandlerError("refused", `this project is a workspace of several repos, each with its own base branch, checks and shared folders; set ${projectWide.join(" and ")} for a repo through repos`);
       }
     }
-    // With no one to ask, no one chose: the planner never picks the review mode for the Human.
-    if (this.context.unattended === true && named.includes("review_mode") && values.review_mode !== readSettings(this.store).review_mode) {
-      throw new HandlerError(
-        "refused",
-        UNATTENDED_REVIEW_MODE,
-      );
+    // With no one to ask, the planner sets a review mode where none is set, so a task can start; a set one only the Human changes.
+    const current = readSettings(this.store);
+    if (this.context.unattended === true && named.includes("review_mode") && current.review_mode !== null && values.review_mode !== current.review_mode) {
+      throw new HandlerError("refused", UNATTENDED_REVIEW_MODE);
     }
     const nextRepos = repos !== null && named.includes("repos") ? mergedRepos(repos, values.repos) : null;
-    if (this.context.unattended === true && nextRepos !== null && reviewModeChanges(repos, nextRepos).length > 0) {
+    const changedSetRepos = repos === null || nextRepos === null ? [] : reviewModeChanges(repos, nextRepos).filter((name) => reviewModeOf(current, name) !== null);
+    if (this.context.unattended === true && changedSetRepos.length > 0) {
       throw new HandlerError(
         "refused",
-        `a repo's review mode is the Human's choice, and no one can answer in this run; the Human answers the planner's questions in a session they attend, or sets repos."<repo>".review_mode in .tmb/config.toml before the run`,
+        `the review mode of ${changedSetRepos.join(", ")} is already set, and only the Human changes it: they ask the planner in a session they attend, or edit repos."<repo>".review_mode in .tmb/config.toml`,
       );
     }
     const changed: SetName[] = [];
     try {
       this.store.transaction(() => {
         for (const name of named) {
-          // The review mode is the Human's choice, which the planner passes on; the record says it came through the planner.
+          // The record says the planner set the review mode: its recommendation, or the Human's words it passes on.
           const wrote =
             name === "review_mode"
               ? chooseReviewMode(this.store, this.actor, values[name], "planner")

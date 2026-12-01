@@ -139,13 +139,13 @@ Each repo's policy is set by the planner, or in `.tmb/config.toml` under `repos`
 When a planner's session starts and the base branch, the review mode or the checks is empty, the session start lists them with what tmb found, and the planner fills them before other work, following its onboarding skill ([2_ONBOARD.md](../flows/2_ONBOARD.md)):
 
 - **It applies the base branch and the checks it recommends** and shows them. It tells you it changes a value when you ask, and that `.tmb/config.toml` holds them all. In an unattended run it names each value it applied.
-- **It applies the workflow it recommends** from `settings_workflow_scan`, as the review mode, and tells you which preset and why, citing what the scan found ([The planner recommends the workflow](../flows/2_ONBOARD.md#the-planner-recommends-the-workflow)). It asks nothing about it.
+- **It applies the workflow it recommends** from `branching_strategy_scan`, as the review mode, and tells you which preset and why, citing what the scan found ([The planner recommends the workflow](../flows/2_ONBOARD.md#the-planner-recommends-the-workflow)). It asks nothing about it.
 - **It asks you issue sync and each role's model** on cards, with the host's question tool (AskUserQuestion in Claude Code).
 
 | Tool | Does |
 |---|---|
 | `settings_questions` | The onboarding questions as one document: issue sync and each role's model, with tmb's recommendation for each, and the values it recommends for the settings that get no card |
-| `settings_workflow_scan` | Reads the repo and recommends a workflow preset, with the facts: local branches, remotes and tags from git, and merged pull requests from GitHub when `gh` is signed in. It names each source it could not read. It only reads, and the same repo gives the same answer. The planner applies the preset it picks with `settings_set` |
+| `branching_strategy_scan` | Reads the repo and recommends a workflow preset, with the facts: local branches, remotes and tags from git, and merged pull requests from GitHub when `gh` is signed in. It names each source it could not read. It only reads, and the same repo gives the same answer. The planner applies the preset it picks with `settings_set` |
 | `settings_answer` | Stores your answers, all or none |
 | `settings_get`, `settings_set` | Read the settings and what tmb found; set one, the planner's alone |
 
@@ -422,7 +422,8 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 | `review_` | `review_feature`, `review_task` |
 | `trajectory_` | `trajectory_runs` |
 | `check_` | `check_dry_run` |
-| `settings_` | `settings_get`, `settings_set`, `settings_questions`, `settings_workflow_scan`, `settings_answer` |
+| `settings_` | `settings_get`, `settings_set`, `settings_questions`, `settings_answer` |
+| `branching_strategy_` | `branching_strategy_scan` |
 | `team_` | `team_roles`, `team_role_create`, `team_role_change`, `team_role_delete` |
 | `code_graph_` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`, `code_graph_miss`, `code_graph_areas`, `code_graph_area_remove`, `code_graph_area_set`, `code_graph_concepts`, `code_graph_concept_set` |
 | `skill_` | `skill_eval`, `skill_eval_report` |

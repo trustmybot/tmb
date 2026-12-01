@@ -63,14 +63,13 @@ describe("the models Claude Code recommends", () => {
 });
 
 describe("the session's questions on Claude Code", () => {
-  test("ask the workflow, issue sync, the worker's model and the reviewer's on two cards, Opus at medium effort first, within the tool's limits", () => {
+  test("ask issue sync, the worker's model and the reviewer's on one card, and no workflow, Opus at medium effort first, within the tool's limits", () => {
     const layout = onboardQuestions(store, PLANNER, {}, context()).ask as AskUserQuestionLayout;
     expect(layout.tool).toBe(ASK_TOOL.name);
-    // The workflow's nine presets take three parts, so the models go on a second card.
-    expect(layout.cards).toHaveLength(2);
+    expect(layout.cards).toHaveLength(1);
     const asked = layout.cards.flatMap((card) => card.questions);
-    expect(asked.map((question) => question.header)).toEqual(["Workflow 1/3", "Workflow 2/3", "Workflow 3/3", "Issue sync", "Worker model", "Review model"]);
-    for (const model of asked.slice(4)) {
+    expect(asked.map((question) => question.header)).toEqual(["Issue sync", "Worker model", "Review model"]);
+    for (const model of asked.slice(1)) {
       expect(model.options.map((option) => option.label)).toEqual(["Opus, medium effort (Recommended)", "Opus, high effort", "Sonnet, medium effort", "Same as this session"]);
       expect(model.multiSelect).toBe(false);
     }

@@ -28,7 +28,7 @@ export const TOOLS = [
   "settings_set",
   "settings_questions",
   "settings_answer",
-  "settings_workflow_scan",
+  "branching_strategy_scan",
   "team_roles",
   "team_role_change",
   "team_role_create",

@@ -33,8 +33,8 @@ describe("onboarding at the first session", () => {
   });
 });
 
-describe("the review mode is the Human's choice (trustmybot/tmb#114)", () => {
-  test("no task starts until it is chosen; in an unattended run the planner cannot choose it, and the Human's review_mode in .tmb/config.toml can", async () => {
+describe("no task starts until the review mode is set (trustmybot/tmb#114)", () => {
+  test("in an unattended run the planner sets the mode where none is set, a set one it cannot change, and the Human's review_mode in .tmb/config.toml can", async () => {
     const project = newProject();
     tmb(["init"], project);
     writeSettings(project, { base_branch: "trunk", checks: ["true"] });
@@ -46,14 +46,19 @@ describe("the review mode is the Human's choice (trustmybot/tmb#114)", () => {
       await callJson(client, "feature_start", { name: "feat/goal" });
       const spec = { issue_id: issue.id, kind: "code", intent: "Do it", files: ["a.txt"], criteria: ["SC1: done"] };
       const refused = await callRefused(client, "task_start", spec);
-      expect(refused).toContain("on its workflow card");
-      expect(refused).toContain("the Human sets review_mode in .tmb/config.toml");
-      expect(await callRefused(client, "settings_set", { review_mode: "agile" })).toContain("no one can answer in this run");
-      expect(config(project).review_mode).toBeNull();
+      expect(refused).toContain("no review mode is set; ");
+      expect(refused).toContain("branching_strategy_scan");
+      expect(refused).toContain("set review_mode in .tmb/config.toml");
+
+      // The planner applies the workflow it recommends; a set mode is the Human's to change.
+      await callJson(client, "settings_set", { review_mode: "agile" });
+      expect(config(project).review_mode).toBe("agile");
+      expect(await callRefused(client, "settings_set", { review_mode: "truest" })).toContain("only the Human changes it");
+      expect((await callJson(client, "task_start", spec)).brief).toMatchObject({ state: "open", feature: "feat/goal" });
 
       // The Human edits the config file; a hand edit counts as the Human's choice.
-      writeSettings(project, { review_mode: "agile" });
-      expect((await callJson(client, "task_start", spec)).brief).toMatchObject({ state: "open", feature: "feat/goal" });
+      writeSettings(project, { review_mode: "truest" });
+      expect(config(project).review_mode).toBe("truest");
     } finally {
       await client.close();
     }

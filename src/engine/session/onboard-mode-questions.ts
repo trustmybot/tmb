@@ -1,5 +1,5 @@
-// Onboard's question on which issues the project copies in: the issue sync. The workflow card,
-// which stores the review mode, is in onboard-workflow-questions.ts.
+// Onboard's question on which issues the project copies in: the issue sync. The review mode has no
+// question: the planner applies the workflow branching_strategy_scan recommends.
 import { type Question } from "./questionnaire.ts";
 import { onboardQuestionId } from "./onboard-question-ids.ts";
 import { inOrder, shortList, tradeOff } from "./onboard-options.ts";
@@ -14,7 +14,7 @@ const SYNC_TRADE_OFFS: Record<IssueSync, ReturnType<typeof tradeOff>> = {
   off: tradeOff("Nothing is copied, so nothing waits on GitHub.", "Your agents see only the issues made in tmb."),
 };
 
-/** `githubRepos` are the GitHub repos the scan read, as owner/name, shown as what the answer is about. */
+/** `githubRepos` are the GitHub repos the project's origins name, as owner/name, shown as what the answer is about. */
 export function issueSyncQuestion(stored: IssueSync | null, githubRepos: readonly string[] = []): Question {
   return {
     id: onboardQuestionId("issue_sync"),

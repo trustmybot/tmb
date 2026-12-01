@@ -25,7 +25,7 @@ import * as trail from "./trail.ts";
 import * as dryRun from "./dry-run.ts";
 import * as truest from "./truest.ts";
 import * as truestSchemas from "./truest-schemas.ts";
-import * as workflowScan from "./workflow-scan.ts";
+import * as branchingStrategyScan from "./branching-strategy-scan.ts";
 
 /**
  * MCP's hints about a tool (modelcontextprotocol.io, Tools), sent in tools/list: readOnlyHint, the
@@ -291,26 +291,26 @@ const DEFINITIONS = {
   settings_questions: {
     action: "record.read",
     description:
-      "Read onboarding's questions for your host's question UI, recommended option first: workflow card, issue sync, role models, a workspace's repos card, " +
-      "plus tmb's values for unasked empty settings. Use it when the review mode is unset or an answer changes; then settings_answer.",
+      "Read the Human's onboarding questions for your host's question UI: issue sync and role models, plus tmb's values for unasked empty settings. " +
+      "Use it when settings are unset or an answer changes; then settings_answer.",
     inputSchema: onboard.onboardQuestionsSchema,
     run: onboard.onboardQuestions,
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
-  settings_workflow_scan: {
+  branching_strategy_scan: {
     action: "record.read",
     description:
-      "Scan a repo's branches, remotes, tags and, with gh signed in, merged pull requests, to judge the workflow card's pick. " +
-      "Returns the facts, sources it could not read, the recommended preset and its review mode.",
-    inputSchema: workflowScan.workflowScanSchema,
-    run: workflowScan.workflowScan,
+      "Scan a repo's branches, remotes, tags and, with gh signed in, merged pull requests, to pick the workflow you apply. " +
+      "Returns the facts, sources it could not read, the recommended preset and the review mode for settings_set.",
+    inputSchema: branchingStrategyScan.branchingStrategyScanSchema,
+    run: branchingStrategyScan.branchingStrategyScan,
     annotations: { readOnlyHint: true, openWorldHint: true },
   },
   settings_answer: {
     action: () => onboard.ONBOARD_ANSWER_ACTIONS,
     possibleActions: onboard.ONBOARD_ANSWER_ACTIONS,
     description:
-      "Store the Human's answers to settings_questions in one call, a card's preset as its review mode; if one is not a valid answer, none is stored. Only the Human's answers, never yours.",
+      "Store the Human's answers to settings_questions in one call; if one is not a valid answer, none is stored. Only the Human's answers, never yours.",
     inputSchema: onboard.onboardAnswerSchema,
     run: onboard.onboardAnswer,
     annotations: { readOnlyHint: false, openWorldHint: false },

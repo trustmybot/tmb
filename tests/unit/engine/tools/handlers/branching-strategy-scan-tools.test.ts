@@ -1,10 +1,10 @@
-// settings_workflow_scan: the operation scans the project's repo and returns the evidence, the
+// branching_strategy_scan: the operation scans the project's repo and returns the evidence, the
 // preset, the built preset it maps to and the review mode that one stores.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { HandlerError, OPERATIONS, workflowScan } from "../../../../../src/engine/tools/handlers/index.ts";
+import { HandlerError, OPERATIONS, branchingStrategyScan } from "../../../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
@@ -18,7 +18,7 @@ let project: string;
 let store: Store;
 
 beforeEach(() => {
-  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-workflow-scan-tool-")));
+  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-branching-strategy-scan-tool-")));
   git(project, "init", "-q", "-b", "main");
   writeFileSync(path.join(project, "README.md"), "x");
   git(project, "add", "README.md");
@@ -36,16 +36,16 @@ afterEach(() => {
 
 const context = () => ({ projectDir: project });
 
-describe("settings_workflow_scan", () => {
+describe("branching_strategy_scan", () => {
   test("is in the catalog, read-only and open-world, with a closed schema", () => {
-    const operation = OPERATIONS.settings_workflow_scan;
+    const operation = OPERATIONS.branching_strategy_scan;
     expect(operation.inputSchema.additionalProperties).toBe(false);
     expect(operation.annotations).toEqual({ readOnlyHint: true, openWorldHint: true });
     expect("action" in operation && operation.action).toBe("record.read");
   });
 
   test("names the preset, the built preset it maps to and the review mode it stores", () => {
-    const result = workflowScan(store, PLANNER, {}, context());
+    const result = branchingStrategyScan(store, PLANNER, {}, context());
     expect(result.repo).toBe(".");
     expect(result.evidence.localBranches).toEqual(["develop", "main"]);
     expect(result.preset.id).toBe("gitflow");
@@ -56,11 +56,11 @@ describe("settings_workflow_scan", () => {
   });
 
   test("refuses a repo the project does not have, naming its one repo", () => {
-    expect(() => workflowScan(store, PLANNER, { repo: "web" }, context())).toThrow(HandlerError);
-    expect(() => workflowScan(store, PLANNER, { repo: "web" }, context())).toThrow(/its one repo is \./);
+    expect(() => branchingStrategyScan(store, PLANNER, { repo: "web" }, context())).toThrow(HandlerError);
+    expect(() => branchingStrategyScan(store, PLANNER, { repo: "web" }, context())).toThrow(/its one repo is \./);
   });
 
   test("refuses a field the tool does not take", () => {
-    expect(() => workflowScan(store, PLANNER, { branch: "main" }, context())).toThrow(HandlerError);
+    expect(() => branchingStrategyScan(store, PLANNER, { branch: "main" }, context())).toThrow(HandlerError);
   });
 });

@@ -98,7 +98,7 @@ What each mode does and where the mode is kept are in [3_WORKFLOW.md](3_WORKFLOW
 
 ```mermaid
 flowchart TD
-    A["Planner's onboarding"] --> Q["settings_workflow_scan"]
+    A["Planner's onboarding"] --> Q["branching_strategy_scan"]
     Q --> H{"The repo has history?"}
     H -- "no: init just ran git init, no commit, branch or remote" --> N["Recommend from the project alone: GitHub Flow, or trunk-based for one person"]
     H -- yes --> S["Read git: branches, remotes, tags"]

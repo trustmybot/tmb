@@ -23,7 +23,7 @@ Read the repo's lint config too. Where its linter lacks rules for magic numbers 
 
 ### Step 3: Pick the workflow
 Skip this step when the review mode is already set: a change is the Human's to ask for.
-Call MCP tool: `settings_workflow_scan`
+Call MCP tool: `branching_strategy_scan`
 Parameters: repo (each repo's name, in a workspace; none in a project of one repo)
 Wait for: the facts the scan read, the sources it could not read, and the preset they point to, with the built review mode it maps to.
 
@@ -52,7 +52,7 @@ Example 1: a fresh Node project
 User says: "I just installed it here, set the project up"
 Actions:
 1. `settings_questions`; the CI runs `npm test` and `npm run lint` on pull requests into `main`.
-2. `settings_workflow_scan` finds long-lived topic branches, each holding many issues' work: one per topic.
+2. `branching_strategy_scan` finds long-lived topic branches, each holding many issues' work: one per topic.
 3. `settings_set` with base_branch `main`, checks `npm test`, `npm run lint`, review_mode `agile`; `npm ci` in the main folder.
 4. The issue sync card → `settings_answer` with the Human's pick.
 Result: `task_start` works, and the Human has read the workflow you applied and why.

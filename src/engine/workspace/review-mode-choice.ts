@@ -1,5 +1,4 @@
-// The review mode as the Human's choice: what each mode costs, which way the Human chose it, and
-// the refusal while none is chosen.
+// The review mode: what each mode costs, which way it was chosen, and the refusal while none is set.
 import type { Actor, Store } from "../record/index.ts";
 import { readSettings, writeSetting } from "./settings.ts";
 import type { RepoPolicies, ReviewMode, ReviewModeChooser } from "./setting-types.ts";
@@ -61,11 +60,7 @@ export function reviewModeChosenVia(store: Store): ReviewModeChooser | null {
   return (newest?.how ?? null) as ReviewModeChooser | null;
 }
 
-/** The refusal of a task start while no review mode is chosen; it names the planner's card and the config key. */
+/** The refusal of a task start while no review mode is set; it names the scan, the setting tool and the config key. */
 export function noReviewMode(): string {
-  return (
-    "no review mode is chosen, and it is the Human's choice, as it decides how many tokens the project uses. " +
-    "The planner asks the Human with the questions settings_questions gives, on its workflow card, and stores their answers with settings_answer; " +
-    "or the Human sets review_mode in .tmb/config.toml. With no one to ask, the Human sets review_mode in .tmb/config.toml before the run"
-  );
+  return "no review mode is set; the planner applies the workflow branching_strategy_scan recommends with settings_set, or set review_mode in .tmb/config.toml";
 }

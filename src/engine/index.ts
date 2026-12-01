@@ -104,8 +104,7 @@ export { validateHostRole, SettingError, validateSetting } from "./workspace/ind
 export { hostRole, issueSyncOf, issueSyncOn, readSettings, reviewModeOf, sharedFoldersOf, writeSetting } from "./workspace/index.ts";
 export { detectBaseBranchWithEvidence } from "./workspace/index.ts";
 export { type Answer, AnswerError, type Answers, checkAnswer, defaultAnswer, foundSentence, NO, optionMark, type Question, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, unansweredAnswer, YES } from "./session/index.ts";
-export { type OnboardInputs, onboardPassedOver, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, type ScanRepo, sessionQuestions, WORKSPACE_CARD } from "./session/index.ts";
-export { NO_OWN_WORKFLOW, type WorkflowOverride, type WorkflowScan } from "./session/index.ts";
+export { type OnboardInputs, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, sessionQuestions } from "./session/index.ts";
 export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./session/index.ts";
 export { checkOnboardAnswer, type OnboardAnswers, onboardAnswers, type RepoAnswers } from "./session/index.ts";
 export { feedbackExplanation } from "./feedback/index.ts";

@@ -157,16 +157,27 @@ describe("settings show and keep each repo's mode", () => {
     });
   });
 
-  test("an agent cannot set a repo's mode with no one to ask, as for the workspace's", () => {
+  test("with no one to ask, an agent cannot change a repo's mode that is set, its own or the workspace's, as for the workspace's", () => {
     withStore((store) => {
       const context = { projectDir: workspace, unattended: true };
       const refused = refusal(() => settingsSet(store, PLANNER, { repos: { a: { base_branch: "dev", review_mode: "truest" } } }, context));
-      expect(refused.message).toContain("a repo's review mode is the Human's choice, and no one can answer in this run");
-      expect(refused.message).toContain('sets repos."<repo>".review_mode in .tmb/config.toml');
+      expect(refused.message).toBe('the review mode of a is already set, and only the Human changes it: they ask the planner in a session they attend, or edit repos."<repo>".review_mode in .tmb/config.toml');
       expect(refusal(() => settingsSet(store, PLANNER, { repos: { b: { base_branch: "main", review_mode: "workspace" } } }, context)).code).toBe("refused");
       // A change that leaves every repo's mode as it is goes through.
       expect(settingsSet(store, PLANNER, { repos: { b: { base_branch: "main", checks: ["true"] } } }, context).settings.repos?.b).toEqual({ base_branch: "main", checks: ["true"], review_mode: "truest" });
       expect(() => OPERATIONS.settings_set.run(store, WORKER, { repos: { a: { base_branch: "dev", review_mode: "truest" } } }, { projectDir: workspace })).toThrow();
+    });
+  });
+
+  test("with no one to ask, the planner sets a repo's mode where none is set, recorded as the planner's", () => {
+    withStore((store) => {
+      // Neither the workspace nor the repo a has a mode.
+      writeConfigFile(store.folder, { ...readSettings(store), review_mode: null });
+      const context = { projectDir: workspace, unattended: true };
+      expect(settingsSet(store, PLANNER, { repos: { a: { base_branch: "dev", review_mode: "agile" } } }, context).settings.repos?.a).toEqual({ base_branch: "dev", review_mode: "agile" });
+      expect(store.newestSettingChange("review_mode", "a")).toMatchObject({ oldValue: null, newValue: '"agile"', how: "planner" });
+      // Once set, it is the Human's to change.
+      expect(refusal(() => settingsSet(store, PLANNER, { repos: { a: { base_branch: "dev", review_mode: "truest" } } }, context)).code).toBe("refused");
     });
   });
 });

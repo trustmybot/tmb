@@ -1,6 +1,6 @@
 // The workflow scan's judgement: a pure function from the facts a scan of a repo found to the
 // workflow preset they point to, row by row in the order of the scan table in
-// docs/flows/2_ONBOARD.md ("The workflow card"), and the built preset that stands in for it.
+// docs/flows/2_ONBOARD.md ("The planner recommends the workflow"), and the built preset that stands in for it.
 // The same evidence always gives the same answer; reading the repo is workflow-evidence.ts.
 import type { ReviewMode } from "./setting-types.ts";
 

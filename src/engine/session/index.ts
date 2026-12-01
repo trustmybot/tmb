@@ -7,5 +7,4 @@ export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, takeOutsideChanges } from
 export { plannerTurnContext, reviewsHere } from "./turn-context.ts";
 export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./onboard-question-ids.ts";
 export { checkOnboardAnswer, type OnboardAnswers, onboardAnswers, type RepoAnswers } from "./onboard-answers.ts";
-export { type OnboardInputs, onboardPassedOver, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, type ScanRepo, sessionQuestions, WORKSPACE_CARD } from "./onboard-questions.ts";
-export { NO_OWN_WORKFLOW, type WorkflowOverride, type WorkflowScan } from "./onboard-workflow-questions.ts";
+export { type OnboardInputs, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, sessionQuestions } from "./onboard-questions.ts";

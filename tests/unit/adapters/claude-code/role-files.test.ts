@@ -116,7 +116,10 @@ describe("role files", () => {
     const granted: SubagentRole = { ...worker, actions: [...defaultActions("worker"), "settings.review-mode", "task.start"] };
     const text = deniedIn(roleFileText(granted, { hostWorktree: true, toolServer: { kind: "project" } }));
     expect(text).not.toContain("mcp__tmb__settings_set");
-    expect(text).not.toContain("mcp__tmb__settings_answer");
+    // settings_answer sets no review mode, so settings.review-mode does not reach it.
+    expect(text).toContain("mcp__tmb__settings_answer");
+    const settable: SubagentRole = { ...worker, actions: [...defaultActions("worker"), "settings.set"] };
+    expect(deniedIn(roleFileText(settable, { hostWorktree: true, toolServer: { kind: "project" } }))).not.toContain("mcp__tmb__settings_answer");
     expect(text).not.toContain("mcp__tmb__task_start");
     const revoked: SubagentRole = { ...worker, actions: [...defaultActions("worker")].filter((action) => action !== "task.close") };
     expect(deniedIn(roleFileText(revoked, { hostWorktree: true, toolServer: { kind: "project" } }))).toContain("mcp__tmb__task_close");
