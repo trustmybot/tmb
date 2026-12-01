@@ -47,6 +47,22 @@ describe("folding the remote into the record", () => {
     });
   });
 
+  test("a close folded from the remote is not refused by an open task, and leaves the task open (trustmybot/tmb#438)", () => {
+    withStore((store) => new Folder(store, ".").fold(changes()));
+    const taskId = withStore((store) => {
+      const [summary] = store.listIssues();
+      return store.appendTask({ kind: "agent", role: "planner", host: "host-a" }, { issueId: summary!.id, title: "under way", state: "open" });
+    });
+    const closed = changes();
+    closed.issues[0] = { ...closed.issues[0]!, state: "closed", stateReason: "completed", remoteUpdatedAt: "2026-11-28T00:00:00Z" };
+    withStore((store) => new Folder(store, ".").fold(closed));
+    withStore((store) => {
+      const [summary] = store.listIssues();
+      expect(store.getIssue(summary!.id)!.state).toBe("closed");
+      expect(store.getTask(taskId)!.state).toBe("open");
+    });
+  });
+
   test("folding the same answer again writes no event", () => {
     withStore((store) => new Folder(store, ".").fold(changes()));
     const before = eventCount();
