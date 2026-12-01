@@ -50,19 +50,21 @@ flowchart TD
 | Merge style | Squash; merge commit; rebase |
 | Bringing the base in | Merge; rebase |
 
-One pull request is one review, so what one branch holds is also the unit of review.
+One pull request is one review, so what one branch holds is also the unit of review; it has no axis of its own. Release branches are an axis, beyond the list in the decision, because GitFlow, GitLab Flow and release branches differ mainly there.
 
-| Preset | Base branches | One branch holds | Its pull request opens | Release branches | Follows |
-|---|---|---|---|---|---|
-| **One per topic** (agile today, built) | The repo's base | One topic | When the topic is done | None | tmb's own: a long-lived feature branch per topic |
-| **One per task** (truest today, built) | The repo's base | One task | When the task's review passes | None | tmb's own |
-| **GitHub Flow** | One, `main` | One issue | Early, as a draft; ready when the issue is done | None: `main` is always deployable | GitHub Docs, "GitHub flow" |
-| **Trunk-based development** | One, the trunk | One task, merged within a day or two | At its first commit | Cut from the trunk when needed | trunkbaseddevelopment.com |
-| **GitFlow** | Two, `develop` and `main` | One feature | When the feature is done | `release/*` from `develop`, `hotfix/*` from `main`, each merged into both | Vincent Driessen, "A successful Git branching model" (2010) |
-| **GitLab Flow** | `main`, with environment branches downstream | One issue | When the issue is done | Promotion: `main` merged into each environment branch in turn | GitLab Docs, "GitLab Flow" |
-| **Release branches** | One, `main` | One issue | When the issue is done | `release/x.y` cut from `main`; fixes land on `main` first and are cherry-picked onto it | trunkbaseddevelopment.com, "Branch for release" |
-| **Forking** | The upstream repo's base | One issue | When the issue is done, from the fork into the upstream | The upstream's | GitHub Docs, "Contributing to a project" through a fork |
-| **Stacked pull requests** | One, `main` | One task, each branch cut from the one below | As each is done, on top of the one below; merged from the bottom up | None | Stacked diffs, as in Phabricator and Graphite |
+| Preset | Base branches | One branch holds | Its pull request opens | Release branches | Merge style | Bringing the base in | Follows |
+|---|---|---|---|---|---|---|---|
+| **One per topic** (agile today, built) | The repo's base | One topic | When the topic is done | None | Squash | Merge | tmb's own: a long-lived feature branch per topic |
+| **One per task** (truest today, built) | The repo's base | One task | When the task's review passes | None | Squash | Rebase | tmb's own |
+| **GitHub Flow** | One, `main` | One issue | Early, as a draft; ready when the issue is done | None: `main` is always deployable | Merge commit | Merge | GitHub Docs, "GitHub flow" |
+| **Trunk-based development** | One, the trunk | One task, on a branch that lives a day or two, or none: small commits straight to the trunk | When the short-lived branch is ready | Cut from the trunk when needed | Squash | Rebase | trunkbaseddevelopment.com |
+| **GitFlow** | Two, `develop` and `main` | One feature | When the feature is done | `release/*` from `develop`, `hotfix/*` from `main`, each merged into both | Merge commit (`--no-ff`) | Merge | Vincent Driessen, "A successful Git branching model" (2010) |
+| **GitLab Flow** | `main`, with environment branches downstream | One issue | When the issue is done | Promotion: `main` merged into each environment branch in turn | Merge commit | Merge | GitLab Docs, "GitLab Flow" |
+| **Release branches** | One, `main` | One issue | When the issue is done | `release/x.y` cut from `main`; fixes land on `main` first and are cherry-picked onto it | Squash | Rebase | trunkbaseddevelopment.com, "Branch for release" |
+| **Forking** | The upstream repo's base | One issue | When the issue is done, from the fork into the upstream | The upstream's | The upstream's | Merge, from the upstream | GitHub Docs, "Contributing to a project" through a fork |
+| **Stacked pull requests** | One, `main` | One task, each branch cut from the one below | As each is done, on top of the one below; merged from the bottom up | None | Rebase | Rebase, the whole stack | Stacked diffs, as in Phabricator and Graphite |
+
+Where a source allows more than one value, as GitHub Flow does for squash or a merge commit, the row names the default and the other is a setting.
 
 - **Example 1.** A preset's axes can be changed later, through settings. tmb's own repo runs one per topic with two base branches: `dev` where work lands, `main` for releases.
 - **Example 2.** A repo runs GitFlow. The planner starts `release/1.2` from `develop`, and its pull requests go into `main` and back into `develop`, because the preset says so; no GitFlow code decides it.
@@ -131,7 +133,7 @@ flowchart TD
 
 - **No approval.** The planner names the branch and starts it without asking.
 - **Pushed only as a backup.** No pull request opens before the review, so no CI runs on the branch.
-- **One pull request, when the topic is done.** The branch does not open one per issue or per stage. The reviewer may judge it mid-way, but the pull request waits for the end. It opens early only when another branch needs its code, and the planner decides that. Planned (a local issue, not on GitHub yet): the engine refuses a pull request before the topic is done.
+- **One pull request, when the topic is done.** The branch does not open one per issue or per stage. The reviewer may judge it mid-way, but the pull request waits for the end. It opens early only when another branch needs its code, and the planner decides that ([the planner role](../../prompts/roles/planner/ROLE.md)). Planned (a local issue, not on GitHub yet): the engine refuses a pull request before the topic is done.
 - **The base branch is brought in before the review.** The planner asks the engine for it when the topic is done, and earlier whenever the base moved ([3_GIT.md](3_GIT.md#keeping-the-base-fresh)).
 - **How it ends.** Merged, closed or dropped ([Merge gate](#merge-gate)). tmb never deletes the branch.
 

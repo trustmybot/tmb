@@ -41,7 +41,7 @@ The other checkpoints are in [ENGINE.md](../architecture/ENGINE.md#containment).
 
 Agile mode, the recommended one:
 
-| Where | Idle | Task started | Worker committed | Task closed | Milestone | After the merge |
+| Where | Idle | Task started | Worker committed | Task closed | Topic done | After the merge |
 |---|---|---|---|---|---|---|
 | **Main folder** | its branch | unchanged | unchanged | unchanged | unchanged | unchanged |
 | **Task worktree** | none | on the task branch, cut from the feature branch's tip | commits advance the task branch | removed with the task branch | none | none |
