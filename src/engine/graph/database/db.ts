@@ -12,7 +12,7 @@ import { CALL_STATES, type CallState } from "../resolve.ts";
 import { NAME_BASED, RESOLUTION_STRATEGIES, type ResolutionStrategy } from "./strategies.ts";
 
 export const GRAPH_FILE_NAME = "graph.db";
-export const GRAPH_SCHEMA_VERSION = 17;
+export const GRAPH_SCHEMA_VERSION = 18;
 const BUSY_TIMEOUT_MS = 30_000;
 
 export const BASE_LAYER = "base";
@@ -100,6 +100,8 @@ CREATE TABLE IF NOT EXISTS files (
   summary        TEXT NOT NULL DEFAULT '',
   summary_source TEXT NOT NULL DEFAULT 'none',
   parse_error    TEXT,
+  language       TEXT,
+  language_type  TEXT,
   PRIMARY KEY (layer, path)
 );
 CREATE INDEX IF NOT EXISTS files_dir ON files(layer, dir);
@@ -370,6 +372,15 @@ const SCHEMA_15_TO_16 = [`UPDATE misses SET lookup = 'code_' || lookup WHERE loo
  */
 const SCHEMA_16_TO_17 = ["ALTER TABLE concepts ADD COLUMN design_page TEXT"];
 
+/**
+ * Schema 18 stores each file's language as Linguist names it, and that language's type
+ * (CODE_GRAPH.md, "What is not read, and a file's language"; trustmybot/tmb#389). A file stored
+ * before it has neither. Every layer is marked as built by an older extractor, so the next read
+ * rebuilds it, and fills both, even at a commit it holds already.
+ */
+const SCHEMA_17_TO_18_COLUMNS = ["ALTER TABLE files ADD COLUMN language TEXT", "ALTER TABLE files ADD COLUMN language_type TEXT"];
+const SCHEMA_17_TO_18 = ["UPDATE layers SET extractor = 0"];
+
 /** The graph file of the project folder (repo null), or of one repo of a workspace. */
 export function graphDbPath(projectDir: string, repo: string | null = null): string {
   if (repo === null) return path.join(projectDir, PROJECT_DIR_NAME, GRAPH_FILE_NAME);
@@ -426,6 +437,10 @@ export function openGraphDb(projectDir: string, repo: string | null = null): Dat
         // After the tables are made, as for schema 12: a concepts table the schema has just made holds the column.
         const hasDesignPage = (db.query("SELECT 1 FROM pragma_table_info('concepts') WHERE name = 'design_page'").get() ?? null) !== null;
         if (version >= 1 && version <= 16 && !hasDesignPage) for (const statement of SCHEMA_16_TO_17) db.run(statement);
+        // After the tables are made, as for schema 12: a files table the schema has just made holds the columns.
+        const hasLanguage = (db.query("SELECT 1 FROM pragma_table_info('files') WHERE name = 'language'").get() ?? null) !== null;
+        if (version >= 1 && version <= 17 && !hasLanguage) for (const statement of SCHEMA_17_TO_18_COLUMNS) db.run(statement);
+        if (version >= 1 && version <= 17) for (const statement of SCHEMA_17_TO_18) db.run(statement);
         ensureTestsArea(db);
         db.run(`PRAGMA user_version = ${GRAPH_SCHEMA_VERSION}`);
       }).immediate();

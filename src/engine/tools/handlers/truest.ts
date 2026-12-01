@@ -64,7 +64,7 @@ export class TruestService {
     const commands = closeChecks(store, task);
     const runs: CheckRunOutcome[] = [await checkCommit(store, actor, task, head, commands, context)];
     const repo = repoOfRow(store, context.projectDir, task);
-    const findings = closeFindings(task, head, repo.dir);
+    const findings = await closeFindings(store, task, head, repo.dir, context.projectDir);
     const baseCommit = movedBase(task, head, repo.dir, repo.baseBranch);
     store.transaction(() => {
       if (requireTask(store, task.id).state !== OPEN) throw new HandlerError("refused", `task ${task.id} was closed while its checks ran`);

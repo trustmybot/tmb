@@ -68,6 +68,7 @@ export class TaskService {
       criteria: string[];
       checks?: string[];
       replaces?: string;
+      doc?: string;
     }>("task_start", taskStartSchema, input);
     requireNotFrozen(store, "task_start");
     const spec: TaskSpec = {
@@ -78,6 +79,7 @@ export class TaskService {
     };
     this.requireOpenIssue(request.issue_id);
     if (request.replaces !== undefined) this.requireDropped(request.replaces);
+    if (request.doc !== undefined) this.requireCurrentDoc(request.doc);
     const settings = readSettings(store);
     // The review mode decides how many tokens the project uses, so no task starts until the Human chose it.
     // In a workspace each repo follows its own mode, or the workspace's (trustmybot/tmb#216).
@@ -145,6 +147,7 @@ export class TaskService {
           mainSnapshot,
           repo: repo.name,
           replaces: request.replaces ?? null,
+          docId: request.doc ?? null,
         });
         // A task keeps the mode of its start, so a mode change cannot strand it halfway.
         store.updateTask(actor, id, { reviewMode: truest ? TRUEST : DEFAULT_REVIEW_MODE });
@@ -218,7 +221,7 @@ export class TaskService {
     const commands = closeChecks(store, task);
     const runs = [await checkCommit(store, actor, task, head, commands, context)];
     // Before the fold, which can move the main folder's branch, and on the task's own commit, before any rebase.
-    const findings = closeFindings(task, head, dir);
+    const findings = await closeFindings(store, task, head, dir, context.projectDir);
     // A task with no mode recorded was started before tasks kept one, when agile was the only mode.
     const reviewMode = task.reviewMode ?? DEFAULT_REVIEW_MODE;
 
@@ -333,6 +336,13 @@ export class TaskService {
     if (old.state !== DROPPED) {
       throw new HandlerError("refused", `task ${id} is ${old.state}, not dropped; drop it with task_drop and the reason first, then start the task that replaces it`);
     }
+  }
+
+  /** A task names only a current doc as its design; the record refuses any other, and this names the fix first. */
+  private requireCurrentDoc(id: string): void {
+    const doc = this.store.getDoc(id);
+    if (doc === null) throw new HandlerError("not_found", `no doc ${id} in the record; doc list lists the current docs, and doc add records a new one`);
+    if (doc.state !== "current") throw new HandlerError("refused", `doc ${id} is ${doc.state}, so a task cannot name it as its design; name a current doc from doc list, or start the task without doc`);
   }
 
   /**

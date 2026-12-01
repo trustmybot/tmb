@@ -18,8 +18,8 @@ import { AREA, FEATURE, filterFor, type GraphAnswer, REPO, SKIP_AREAS, TASK_ID, 
 export const graphMapSchema: InputSchema = {
   type: "object",
   properties: {
-    path: { type: "string", description: "The directory to start from; the whole project when left out." },
-    depth: { type: "integer", description: "How many directory levels to show, the start included.", minimum: 1, maximum: 20 },
+    path: { type: "string", description: "Where to start; the whole project when left out." },
+    depth: { type: "integer", description: "Directory levels to show, the start included.", minimum: 1, maximum: 20 },
     task_id: TASK_ID,
     feature: FEATURE,
     repo: REPO,
@@ -38,7 +38,7 @@ export async function graphMap(store: Store, actor: Actor, input: unknown, conte
 export const graphFindSchema: InputSchema = {
   type: "object",
   properties: {
-    query: { type: "string", description: "A symbol's name, a path, or words for what you seek.", pattern: NOT_BLANK },
+    query: { type: "string", description: "A symbol's name, a path, or words.", pattern: NOT_BLANK },
     k: { type: "integer", description: "How many hits to return.", minimum: 1, maximum: FIND_MAX },
     area: AREA,
     skip_areas: SKIP_AREAS,
@@ -111,10 +111,10 @@ export async function graphSymbol(
 export const graphScopeSchema: InputSchema = {
   type: "object",
   properties: {
-    objective: { type: "string", description: "What the task should achieve, briefly; may be empty given anchors." },
+    objective: { type: "string", description: "What the task should achieve; may be empty given anchors." },
     anchors: {
       type: "array",
-      description: "Symbols (name, Class.method or path#name) or file paths the task is about.",
+      description: "Symbols (name, Class.method or path#name) or file paths it is about.",
       items: { type: "string", pattern: NOT_BLANK },
     },
     k: { type: "integer", description: "How many search hits to seed from.", minimum: 1, maximum: FIND_MAX },
