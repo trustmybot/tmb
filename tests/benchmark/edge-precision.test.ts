@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { BASE_LAYER } from "../../src/engine/graph/database/db.ts";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
-import { compilerProgram } from "./typescript_edges.ts";
+import { checkLayer, commitTexts, compilerProgram } from "./typescript_edges.ts";
 import { NAME_BASED } from "../../src/engine/graph/database/strategies.ts";
 import { withGraph } from "./graph.ts";
 import { edgePrecision } from "./typescript.ts";
@@ -81,5 +81,45 @@ describe("edge precision judges every edge, in the same file too, by position", 
     });
     expect({ edges: got.edges, right: got.right }).toEqual({ edges: 3, right: 1 });
     expect(got.wrong).toEqual([expect.stringMatching(/^same\.ts:4 calls `rate` -> same\.ts:1-1;/), expect.stringMatching(/^same\.ts:4 calls `rate` -> same\.ts:4-4;/)]);
+  });
+});
+
+// Line 2 holds two calls of `max`: the repo's function on line 1, and `Math.max`, outside the repo.
+const TWO_MAXES = [
+  "export function max(a: number, b: number): number { return a > b ? a : b; }", // 1
+  "export function run(): number { return max(Math.max(1, 2), 3); }", // 2
+  "",
+].join("\n");
+
+describe("a call put outside the repo is checked at its position", () => {
+  let maxRepo: string;
+  let maxCommit: string;
+  beforeAll(() => {
+    maxRepo = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-benchmark-external-")));
+    writeFileSync(path.join(maxRepo, "max.ts"), TWO_MAXES);
+    for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "first"]]) {
+      const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: maxRepo, encoding: "utf8" });
+      if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    }
+    maxCommit = resolveCommit(maxRepo, "HEAD")!;
+  });
+
+  afterAll(() => {
+    rmSync(maxRepo, { recursive: true, force: true });
+  });
+
+  test("a call into the repo marked external is named, though another call of its name on the line is external", async () => {
+    const program = compilerProgram(maxRepo, maxCommit);
+    const texts = commitTexts(maxRepo, maxCommit);
+    const got = await withGraph(maxRepo, maxCommit, { strategy: NAME_BASED }, (db) => {
+      const states = db
+        .query("SELECT call_state AS state FROM edges WHERE layer = ? AND dst_name = 'max' AND line = 2 AND call_state IS NOT NULL ORDER BY pos")
+        .all(BASE_LAYER) as { state: string }[];
+      expect(states.map((r) => r.state)).toEqual(["resolved", "external"]);
+      // Mark the call of the repo's `max` external by hand: the graph resolves it.
+      db.run("UPDATE edges SET call_state = 'external' WHERE layer = ? AND dst_name = 'max' AND line = 2 AND call_state = 'resolved'", [BASE_LAYER]);
+      return checkLayer(db, program, texts).calls;
+    });
+    expect(got.externalWrong).toEqual(["max.ts:2 `max`"]);
   });
 });
