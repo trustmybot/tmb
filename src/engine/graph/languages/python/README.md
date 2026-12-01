@@ -97,3 +97,52 @@ and `app.route()` resolves to `App.route`. Without the module, it is unresolved.
 - Fixtures from plugins (`pytest_plugins`, entry points) and pytest's built-in fixtures (`tmp_path`, `monkeypatch`) are not followed.
 - Only the last `return` or `yield` is typed: a fixture that returns different classes on different paths gets the last one. `yield from`, a fixture's own return annotation, `indirect=True` parametrize and `request.param` are not read.
 - The cost is one more round of pyright's questions, for the copied files alone.
+
+## The decorator module
+
+A decorator runs where a function is defined, and the wrapper it returns runs at each call of the function, yet no call site names either. pyright resolves `@app.route("/")` to `App.route` and `index()` to `index`, and stops there. The decorator module adds what Python then runs to those answers ([decorators.ts](decorators.ts), run by [tool.ts](tool.ts) after [the fixture module](#the-fixture-module), on the texts it left pyright reading, so a receiver a fixture types gets an answer too). It is part of type-based resolution with pyright alone.
+
+It infers no type: every def, receiver class and base it uses is pyright's answer about the name written there. It adds no call site. It only adds nodes to the answer of a call the graph already holds, and a nested def that is no node of the graph adds nothing.
+
+### The rules
+
+They are Python's own ([Function definitions](https://docs.python.org/3/reference/compound_stmts.html#function-definitions), [The Python 2.3 Method Resolution Order](https://docs.python.org/3/howto/mro.html)).
+
+1. **Factory application.** A decorator written as a call, `@f(...)` or `@x.f(...)`, is a call the graph holds. When pyright resolves it to a def that returns a nested def, the call's answer also holds that nested def: Python calls what `f` returns with the decorated function.
+   - A def returns a nested def when a `return` names a def directly inside it, alone or as an argument (`update_wrapper(wrapper, f)`, `partial(inner, ...)`), never as the function called (`return decorate(fn)` returns `decorate`'s result).
+   - The optional-argument idiom, `if fn is None: return decorate`, is read by branch: `@f()` passes nothing by position, so that branch is taken; a bare `@f` passes the function, so it is skipped.
+2. **Wrapper.** A call pyright resolves to a def whose outermost decorator returns a nested def also holds that nested def: the call runs the wrapper the decorator put in the def's place. A bare `@g` returns its wrapper directly; `@g(...)` returns a decorator, whose own nested def is the wrapper.
+   - The decorator's def is pyright's definition at the decorator's name, kept only when the node's name is the name written: `@prop.setter`, answered with the getter `prop`, adds nothing.
+   - A method's `self` or `cls` is skipped when finding the decorated function's parameter, except under `@staticmethod`.
+3. **Attribute lookup.** For `X.attr`, a decorator or a call rule 1 or 2 extends, Python runs what its attribute lookup finds on `X`'s class. The module asks pyright the type definition at `X`, orders that class's bases as Python does (C3 linearization), each base by pyright's definition at it, and the first class whose body binds `attr` decides, by its last binding in body order, `if` and `try` blocks included. The module adds a def's nested defs only when that binding is the def pyright named. With no single receiver class, no known order, or no class binding the name, it adds them.
+
+### Example
+
+```python
+# shop/app.py
+class App:
+    def route(self, rule):
+        def decorator(f):
+            return f
+        return decorator
+
+# shop/views.py
+from shop.app import App
+
+app = App()
+
+@app.route("/")
+def index():
+    return 1
+```
+
+pyright resolves the call `route` at `@app.route("/")` to `App.route`. The module adds `App.route`'s nested `decorator`, which Python calls with `index`. With `def test_x(app)` and `app` a pytest fixture returning `App()`, the same call inside the test gets the same two nodes, through the fixture module's copy.
+
+### Edge cases
+
+- `class Blueprint(Base): route = lazy(Base.route)`, with `lazy` returning a `functools.wraps` wrapper. pyright follows the wrapper's typing and names `Base.route` at `@bp.route("/")`. Python's lookup on `Blueprint` finds the assignment, not the def, so `Base.route`'s nested decorator is not added; pyright's own answer stays. `class Plain(Base): pass` binds nothing of `route`, so `@plain.route("/")` gets `Base.route` and its nested decorator.
+- A decorator returning its argument, `return f`, or another call's result, `return make(f)`, adds nothing.
+- A bare `@g` line gets no edge: a bare decorator is a use, not a call (CODE_GRAPH.md, "What a call site is"), and the module adds no call site.
+- A call pyright gives no answer, such as one on an unannotated parameter, gets nothing.
+- A receiver that is no class, such as a module in `@shop.routes.route("/")`, gives no receiver class, and the nested def is added.
+- Class decorators that return a new class, and a decorator bound to a variable first (`r = app.route; @r(...)`), are not handled.

@@ -1,0 +1,354 @@
+// The decorator module of Python's way B (src/engine/graph/languages/python/README.md, "The decorator
+// module"): a call a decorator makes run, which no call site names, is added to pyright's answer for
+// a call the graph holds. Each expectation is read off Python's own rules: `@f(...)` calls what f
+// returns with the decorated function; a decorated def is replaced by what its decorator returns; an
+// attribute is found along the class's method resolution order. A control in each repo, where
+// pyright gives no answer, shows the module adds nothing of its own.
+import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import type { Database } from "bun:sqlite";
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { buildLayer } from "../../../../src/engine/graph/build.ts";
+import { openGraphDb } from "../../../../src/engine/graph/database/db.ts";
+import { DECORATOR_NODE } from "../../../../src/engine/graph/languages/python/decorators.ts";
+import { loadPyright } from "../../../../src/engine/graph/languages/python/load.ts";
+import { machinePlaces, toolFolder } from "../../../../src/engine/graph/tooling/tool-copy.ts";
+import { installPinnedTools } from "../../../lib/pinned-tools.ts";
+import { git } from "../../../lib/git.ts";
+import { restoreEnv, setEnv } from "../../../lib/env.ts";
+
+setDefaultTimeout(30_000);
+
+// Type-based resolution loads pyright from tmb's tools folder; the setup installs tmb's pinned copy there.
+beforeAll(installPinnedTools);
+
+let project: string;
+// The test's own PATH: a stand-in `python3` that names no package folder, then git alone.
+let bin: string;
+let gitOnly: string;
+
+beforeEach(() => {
+  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-python-decorators-")));
+  bin = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-python-decorators-bin-")));
+  gitOnly = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-python-decorators-git-")));
+  const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+  symlinkSync(realGit, path.join(gitOnly, "git"));
+  setEnv("PATH", `${bin}${path.delimiter}${gitOnly}`);
+  writeFileSync(path.join(bin, "python3"), `#!/bin/sh\necho '${JSON.stringify({ path: [], prefix: "/fake/prefix" })}'\n`);
+  chmodSync(path.join(bin, "python3"), 0o755);
+  git(project, "init", "-q", "-b", "main");
+});
+
+afterEach(() => {
+  restoreEnv();
+  rmSync(project, { recursive: true, force: true });
+  rmSync(bin, { recursive: true, force: true });
+  rmSync(gitOnly, { recursive: true, force: true });
+});
+
+const lines = (...l: string[]) => `${l.join("\n")}\n`;
+
+type CallRow = { src: string; dst_name: string; line: number; dst: string | null; call_state: string | null };
+
+/** The repo's graph built by type-based resolution: every call edge, each further node of a call its own row. */
+async function typeBased(files: Record<string, string>): Promise<{ db: Database; rows: CallRow[] }> {
+  for (const [file, text] of Object.entries({ ".gitignore": ".tmb/\n", ...files })) {
+    mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
+    writeFileSync(path.join(project, file), text);
+  }
+  git(project, "add", "-A");
+  git(project, "commit", "-q", "-m", "first");
+  const sha = git(project, "rev-parse", "HEAD");
+  const db = openGraphDb(project, null);
+  const stats = await buildLayer(db, project, sha, "b", { force: true, strategy: "type-based" });
+  expect(stats.strategyNote).toBeNull();
+  const rows = db
+    .query(
+      `SELECT s.path || ':' || COALESCE(s.qualified_name, '') AS src, e.dst_name, e.line, d.path || ':' || d.start_line || ':' || d.qualified_name AS dst, e.call_state
+       FROM edges e JOIN symbols s ON s.id = e.src_id LEFT JOIN symbols d ON d.id = e.dst_id
+       WHERE e.layer = ? AND e.kind IN ('calls', 'instantiates') ORDER BY s.path, e.line, e.dst_name, dst`,
+    )
+    .all("b") as CallRow[];
+  return { db, rows };
+}
+
+/** Where the calls of `name` in a file at a line go: each node, or the call's state when it has none. */
+function targets(rows: CallRow[], file: string, line: number, name: string): string[] {
+  const found = rows.filter((r) => r.src.startsWith(`${file}:`) && r.line === line && r.dst_name === name);
+  if (found.length === 0) throw new Error(`no call of ${name} at ${file}:${line}: ${JSON.stringify(rows.filter((r) => r.src.startsWith(`${file}:`)))}`);
+  return found.map((r) => r.dst ?? r.call_state!).sort();
+}
+
+/** A class whose method is a decorator factory, as a web framework's `route` is. */
+const APP = lines(
+  "class App:",
+  "    def route(self, rule):",
+  "        def decorator(f):",
+  "            return f",
+  "        return decorator",
+);
+
+describe("factory application: `@f(...)` calls what f returns", () => {
+  test("`@app.route('/')` resolves to `route` and its nested `decorator`, and the same through a pytest fixture", async () => {
+    const inTest = lines(
+      "def test_x(app):",
+      "    @app.route('/')",
+      "    def index():",
+      "        return 1",
+    );
+    const { db, rows } = await typeBased({
+      "shop/__init__.py": "",
+      "shop/app.py": APP,
+      "shop/views.py": lines("from shop.app import App", "", "app = App()", "", "", "@app.route('/')", "def index():", "    return 1"),
+      "tests/conftest.py": lines("import pytest", "from shop.app import App", "", "", "@pytest.fixture", "def app():", "    return App()"),
+      "tests/test_x.py": inTest,
+      // The same test in a file pytest does not read: pyright knows nothing of `app`, so the module adds nothing.
+      "tests/check_x.py": inTest,
+    });
+    expect(targets(rows, "shop/views.py", 6, "route")).toEqual(["shop/app.py:2:App.route", "shop/app.py:3:decorator"]);
+    expect(targets(rows, "tests/test_x.py", 2, "route")).toEqual(["shop/app.py:2:App.route", "shop/app.py:3:decorator"]);
+    expect(targets(rows, "tests/check_x.py", 2, "route")).toEqual(["unresolved"]);
+    db.close();
+  });
+
+  test("the nested def is found as an argument of the return, never as the function it calls; `if fn is None` is read by branch", async () => {
+    const { db, rows } = await typeBased({
+      "deco.py": lines(
+        "import functools",
+        "",
+        "",
+        "def wrapped(rule):",
+        "    def decorator(f):",
+        "        return f",
+        "    return functools.partial(decorator)",
+        "",
+        "",
+        "def calls_it(rule):",
+        "    def decorate(f):",
+        "        return f",
+        "    return decorate(rule)",
+        "",
+        "",
+        "def optional(fn=None):",
+        "    def decorate(f):",
+        "        return f",
+        "    if fn is None:",
+        "        return decorate",
+        "    return decorate(fn)",
+        "",
+        "",
+        "@wrapped('/')",
+        "def a():",
+        "    return 1",
+        "",
+        "",
+        "@calls_it('/')",
+        "def b():",
+        "    return 1",
+        "",
+        "",
+        "@optional()",
+        "def c():",
+        "    return 1",
+      ),
+    });
+    expect(targets(rows, "deco.py", 24, "wrapped")).toEqual(["deco.py:4:wrapped", "deco.py:5:decorator"]);
+    expect(targets(rows, "deco.py", 29, "calls_it")).toEqual(["deco.py:10:calls_it"]);
+    expect(targets(rows, "deco.py", 34, "optional")).toEqual(["deco.py:16:optional", "deco.py:17:decorate"]);
+    db.close();
+  });
+});
+
+describe("wrapper: a call of a decorated def runs the wrapper its decorator returns", () => {
+  test("a call of a def decorated by a wrapping decorator, bare or a factory, also resolves to the wrapper; `return f` or another call's result adds nothing", async () => {
+    const { db, rows } = await typeBased({
+      "deco.py": lines(
+        "import functools",
+        "",
+        "",
+        "def logged(f):",
+        "    @functools.wraps(f)",
+        "    def wrapper(*args):",
+        "        return f(*args)",
+        "    return wrapper",
+        "",
+        "",
+        "def tagged(tag):",
+        "    def decorate(f):",
+        "        def inner(*args):",
+        "            return f(*args)",
+        "        return inner",
+        "    return decorate",
+        "",
+        "",
+        "def same(f):",
+        "    return f",
+        "",
+        "",
+        "def other(f):",
+        "    def make(g):",
+        "        return g",
+        "    return make(f)",
+        "",
+        "",
+        "class Registry:",
+        "    def register(self, f):",
+        "        def entry(*args):",
+        "            return f(*args)",
+        "        return entry",
+        "",
+        "",
+        "registry = Registry()",
+      ),
+      "use.py": lines(
+        "from deco import logged, other, registry, same, tagged",
+        "",
+        "",
+        "@logged",
+        "def a():",
+        "    return 1",
+        "",
+        "",
+        "@tagged('t')",
+        "def b():",
+        "    return 1",
+        "",
+        "",
+        "@same",
+        "def c():",
+        "    return 1",
+        "",
+        "",
+        "@other",
+        "def d():",
+        "    return 1",
+        "",
+        "",
+        "@registry.register",
+        "def e():",
+        "    return 1",
+        "",
+        "",
+        "def main():",
+        "    a()",
+        "    b()",
+        "    c()",
+        "    d()",
+        "    e()",
+      ),
+    });
+    expect(targets(rows, "use.py", 30, "a")).toEqual(["deco.py:5:wrapper", "use.py:4:a"]);
+    expect(targets(rows, "use.py", 31, "b")).toEqual(["deco.py:13:inner", "use.py:9:b"]);
+    expect(targets(rows, "use.py", 32, "c")).toEqual(["use.py:14:c"]);
+    expect(targets(rows, "use.py", 33, "d")).toEqual(["use.py:19:d"]);
+    // A method's `self` is skipped: `f` is the decorated function.
+    expect(targets(rows, "use.py", 34, "e")).toEqual(["deco.py:31:entry", "use.py:24:e"]);
+    db.close();
+  });
+});
+
+describe("the attribute-lookup rule", () => {
+  // A `functools.wraps` wrapper makes pyright read `Blueprint.route` through to `Base.route`, which is not what runs.
+  const LAZY = lines(
+    "import functools",
+    "",
+    "",
+    "def lazy(func):",
+    "    @functools.wraps(func)",
+    "    def deferred(self, *args, **kwargs):",
+    "        return None",
+    "    return deferred",
+    "",
+    "",
+    "class Base:",
+    "    def route(self, rule):",
+    "        def decorator(f):",
+    "            return f",
+    "        return decorator",
+    "",
+    "",
+    "class Blueprint(Base):",
+    "    route = lazy(Base.route)",
+    "",
+    "",
+    "class Plain(Base):",
+    "    pass",
+  );
+
+  test("the nested decorator is not added when the receiver's class binds the attribute to something else; it is through a class that inherits it", async () => {
+    const { db, rows } = await typeBased({
+      "bp.py": LAZY,
+      "views.py": lines(
+        "from bp import Blueprint, Plain",
+        "",
+        "bp = Blueprint()",
+        "plain = Plain()",
+        "",
+        "",
+        "@bp.route('/')",
+        "def index():",
+        "    return 1",
+        "",
+        "",
+        "@plain.route('/')",
+        "def other():",
+        "    return 1",
+      ),
+    });
+    expect(targets(rows, "views.py", 7, "route")).toEqual(["bp.py:12:Base.route"]);
+    expect(targets(rows, "views.py", 12, "route")).toEqual(["bp.py:12:Base.route", "bp.py:13:decorator"]);
+    db.close();
+  });
+
+  test("with no receiver class, a module, the edge is kept", async () => {
+    const { db, rows } = await typeBased({
+      "shop/__init__.py": "",
+      "shop/routes.py": lines("def route(rule):", "    def decorator(f):", "        return f", "    return decorator"),
+      "views.py": lines("import shop.routes", "", "", "@shop.routes.route('/')", "def index():", "    return 1"),
+    });
+    expect(targets(rows, "views.py", 4, "route")).toEqual(["shop/routes.py:1:route", "shop/routes.py:2:decorator"]);
+    db.close();
+  });
+});
+
+describe("what the module never does", () => {
+  test("a bare `@g` line gets no call and no edge, and a call pyright does not answer gets nothing", async () => {
+    const { db, rows } = await typeBased({
+      "deco.py": lines(
+        "def logged(f):",
+        "    def wrapper(*args):",
+        "        return f(*args)",
+        "    return wrapper",
+        "",
+        "",
+        "@logged",
+        "def a():",
+        "    return 1",
+        "",
+        "",
+        "def run(thing):",
+        "    thing.go()",
+      ),
+    });
+    expect(rows.filter((r) => r.src.startsWith("deco.py:") && r.line === 7)).toEqual([]);
+    expect(targets(rows, "deco.py", 13, "go")).toEqual(["unresolved"]);
+    db.close();
+  });
+
+  test("the kinds of pyright's syntax tree the module reads are the ones it numbers", () => {
+    const { exporting } = loadPyright(toolFolder(machinePlaces().stateDir, "pyright"));
+    const { Parser, ParseOptions } = exporting("Parser");
+    const { DiagnosticSink } = exporting("DiagnosticSink");
+    const text = lines("def g(fn=None):", "    if fn is None:", "        return 1", "    if fn is not None:", "        return 2");
+    const fn = new Parser().parseSourceFile(text, new ParseOptions(), new DiagnosticSink()).parserOutput.parseTree.d.statements[0];
+    const [first, second] = fn.d.suite.d.statements;
+    expect(first.nodeType).toBe(DECORATOR_NODE.If);
+    expect(first.d.testExpr.nodeType).toBe(DECORATOR_NODE.BinaryOperation);
+    expect(first.d.testExpr.d.operator).toBe(DECORATOR_NODE.OperatorIs);
+    expect(second.d.testExpr.d.operator).toBe(DECORATOR_NODE.OperatorIsNot);
+    expect(first.d.testExpr.d.rightExpr.nodeType).toBe(DECORATOR_NODE.Constant);
+    expect(first.d.testExpr.d.rightExpr.d.constType).toBe(DECORATOR_NODE.KeywordNone);
+  });
+});

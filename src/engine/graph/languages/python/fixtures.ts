@@ -112,7 +112,7 @@ type Fixture = { index: number; fn: ParseNode; file: string; classes: readonly s
 type Consumer = { file: string; steps: readonly (readonly string[])[]; params: readonly ParseNode[]; given: ReadonlySet<string>; fixture: Fixture | null };
 
 /** A node's children, in pyright's tree. */
-function childrenOf(node: ParseNode): ParseNode[] {
+export function childrenOf(node: ParseNode): ParseNode[] {
   const out: ParseNode[] = [];
   for (const value of Object.values(node.d ?? {})) {
     for (const child of Array.isArray(value) ? value : [value]) if (child !== null && typeof child === "object" && typeof child.nodeType === "number" && child.parent === node) out.push(child);

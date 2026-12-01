@@ -15,7 +15,9 @@
 // class, which is what pyright names. Before any call is asked, the fixture module (fixtures.ts)
 // gives pyright, in memory, a copy of each test file whose pytest fixture parameters it can type,
 // and the calls of that file are answered from the copy; a file that imports from or subclasses a
-// copied file is answered with the types pyright infers from the copy.
+// copied file is answered with the types pyright infers from the copy. Then the decorator module
+// (decorators.ts) adds to each resolved call the nested defs its decorators make run, from
+// pyright's answers on those same texts.
 //
 // tmb uses its pinned pyright, installed on ask into its tools folder (load.ts), loaded only when
 // type-based resolution builds a Python graph, with the developer's own Python environment (CODE_GRAPH.md,
@@ -38,6 +40,7 @@ import { spawnSync } from "node:child_process";
 import { type Dirent, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, type Stats, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { DecoratorModule } from "./decorators.ts";
 import { fixtureOverlays, type FixtureType, type Overlay } from "./fixtures.ts";
 import { type Exporting, loadPyright, PYRIGHT_DIR, PYRIGHT_HOLDS, TYPESHED_ROOT } from "./load.ts";
 import type { BuiltWith, FoundCopy, LanguageTool, OpenedTool, ToolAnswer, ToolCall, ToolInput, ToolNode, ToolRelease } from "../contract.ts";
@@ -534,9 +537,10 @@ function answerCalls(
       return (starting.length === 1 ? starting : overlapping).map(({ index }) => index);
     };
 
+    const definitionsAt = (uri: Uri, position: Position): { uri: Uri; range: Range }[] =>
+      ((new DefinitionProvider(program, uri, position, DefinitionFilter.All, CancellationToken.None).getDefinitions() as { uri: Uri; range: Range }[] | undefined) ?? []).filter((d) => !d.uri.isEmpty());
     const answerAt = (uri: Uri, position: Position): ToolAnswer => {
-      const found = new DefinitionProvider(program, uri, position, DefinitionFilter.All, CancellationToken.None).getDefinitions() as { uri: Uri; range: Range }[] | undefined;
-      const decls = (found ?? []).filter((d) => !d.uri.isEmpty());
+      const decls = definitionsAt(uri, position);
       if (decls.length === 0) return UNRESOLVED;
       const own = decls.filter((d) => inRepo(d.uri));
       if (own.length === 0) return EXTERNAL;
@@ -607,6 +611,28 @@ function answerCalls(
       baseAt,
     });
 
+    // The decorator module adds what decorators make run to pyright's answers, asking pyright on the
+    // texts the fixture module left it reading, so a fixture-typed receiver has its answer.
+    const positionIn = (file: string, offset: number): { uri: Uri; position: Position } | null => {
+      const uri = uriOf(file);
+      const parsed = program.getParseResults(uri);
+      return parsed === undefined ? null : { uri, position: convertOffsetToPosition(offset, parsed.tokenizerOutput.lines) };
+    };
+    const decorators = new DecoratorModule({
+      nodes: input.nodes,
+      tree: (file) => program.getParseResults(uriOf(file))?.parserOutput.parseTree as ParseNode | undefined,
+      declaredAt: (file, offset) => {
+        const at = positionIn(file, offset);
+        return at === null ? [] : nodesOf(at.uri, { start: at.position, end: at.position });
+      },
+      definedAt: (file, offset) => {
+        const at = positionIn(file, offset);
+        return at === null ? [] : [...new Set(definitionsAt(at.uri, at.position).filter((d) => inRepo(d.uri)).flatMap((d) => nodesOf(d.uri, d.range)))];
+      },
+      typeAt: (file, offset) => classAt(file, offset, "type"),
+      baseAt,
+    });
+
     /**
      * The names a call written at a name may be recorded by: that name, and the name an import
      * under a new name brings in under it (`from m import f as g`; `g()` calls `f`).
@@ -651,7 +677,7 @@ function answerCalls(
             ? parent
             : null;
       if (callee === null) return UNRESOLVED;
-      return answerAt(uri, convertOffsetToPosition(pos, parsed.tokenizerOutput.lines));
+      return decorators.extend(call.path, callee, answerAt(uri, convertOffsetToPosition(pos, parsed.tokenizerOutput.lines)));
     };
 
     return input.calls.map(answerOf);
