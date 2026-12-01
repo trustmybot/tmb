@@ -196,7 +196,7 @@ Every failure and its path, in the order a task meets them:
 | A push to the base branch carries a commit no pass or waiver covers | git refuses the push; the guard decision is recorded |
 | A check or a comment fails an open pull request | Agile: the planner starts fix tasks on the branch. Truest: the planner reopens the same task on its branch ([Reopening a task](#reopening-a-task)), and `task_pr` updates the same pull request once the new commit is reviewed or waived. **Planned (trustmybot/tmb#70):** bringing the comments in ([3.5](#35-pull-request-comment-triage)) |
 | Pull request closed without a merge | The branch is recorded as closed and named at session start; a new pull request or a rework task reopens it. Truest: the task stays in review and is named at every session start; a new pull request, a reopen or abandoning it takes it up |
-| Work merged outside the flow | The push gate refuses an uncovered push to the base branch. A merge the Human makes by hand on GitHub is the Human's own. **Planned (trustmybot/tmb#438):** when the syncer records the merge, each task on the merged branch that is still open or in review and whose commit the merge holds closes, with cause `merged_unreviewed`, the bypass, when no pass or waiver covered that commit. A task whose commit the merge does not hold stays open and is named at session start |
+| Work merged outside the flow | The push gate refuses an uncovered push to the base branch. A merge the Human makes by hand on GitHub is the Human's own. A task the merge left open, in review, ready or failed stays so and is named at every session start under its merged feature branch: fold its work into a task on a new feature branch, or abandon it with `task_drop`. **Planned (trustmybot/tmb#438):** when the syncer records the merge, each task on the merged branch that is still open or in review and whose commit the merge holds closes, with cause `merged_unreviewed`, the bypass, when no pass or waiver covered that commit |
 | Design drift | The planner reopens the task with a new spec, and the old spec stays in the record ([Reopening a task](#reopening-a-task)), or drops the task and replaces it |
 | Wrong approach, or nobody will finish | The planner or the Human drops the task with a reason; a new task names the one it replaces |
 | Nobody will merge the feature branch | The branch is dropped with a reason and kept in git |
@@ -283,7 +283,7 @@ A truest task stays in review while its pull request is open, with its worktree,
 
 - Closing an issue in tmb is refused while a task on it is open, in review, ready or failed, and the refusal names those tasks: abandon them with `task_drop` or finish them first, as with `feature_drop`. A close on GitHub cannot be refused, so it leaves the tasks as they are.
   - **Example.** An issue has one task in review. Closing it in tmb is refused and names the task; once its pull request merges, the close goes through.
-  - **Edge case. Planned (trustmybot/tmb#438):** the issue is closed on GitHub while its task is open. The task stays open, and the next session start lists it under the closed issue.
+  - **Edge case.** The issue is closed on GitHub while its task is open. The task stays open, and every session start lists it under the closed issue, with the way out: finish it, or abandon it with `task_drop`.
 - **Planned: freeze** (trustmybot/tmb#64). The Human stops all work in a project with one request: task and agent starts, closes and pull requests are denied until it is lifted. Reads stay allowed.
 
 ### Reopening a task
