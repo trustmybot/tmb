@@ -196,13 +196,10 @@ export class TruestService {
       if (existing !== null) opened = { ok: true, url: existing };
     }
     if (!opened.ok) throw new HandlerError("refused", `${task.branch} was pushed to origin, but its pull request did not open: ${opened.why}`);
-    // Until a truest task stays in review while its pull request is open (trustmybot/tmb#458), opening it ends the task; the move rests on the pull request it records.
-    store.updateTask(actor, task.id, { state: CLOSED, move: { cause: "merged", causeRef: null }, prUrl: opened.url, prHeadCommit: commit });
-
-    // The branch stays, on origin and here, for the pull request; only the worktree goes (a ready task's went already).
-    const cleanup = wasReady || task.worktree === null ? { problems: [], dropped: [] } : removeTaskCheckout(dir, task.worktree, null);
+    // The task stays in review, with its worktree, while its pull request is open; it closes when the pull request merges (trustmybot/tmb#458).
+    store.updateTask(actor, task.id, { prUrl: opened.url, prHeadCommit: commit });
     const markRequired = markRequiredOn(dir, baseBranch);
-    return { task: task.id, url: opened.url, localMerge: null, base: baseBranch, branch: task.branch!, commit, coveredBy, rebasedOnto: onto, push: push.detail, cleanupProblems: cleanup.problems, cleanedUp: cleanup.dropped, markRequired };
+    return { task: task.id, url: opened.url, localMerge: null, base: baseBranch, branch: task.branch!, commit, coveredBy, rebasedOnto: onto, push: push.detail, cleanupProblems: [], cleanedUp: [], markRequired };
   }
 
   private requireInReview(id: string, doing: string): Task {

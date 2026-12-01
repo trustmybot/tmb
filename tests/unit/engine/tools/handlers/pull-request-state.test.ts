@@ -1,14 +1,17 @@
 // A feature branch after its pull request (trustmybot/tmb#131): merged or closed when GitHub says so,
 // left in pr_open when GitHub cannot be read, and read only when the caller says to.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { featureList } from "../../../../../src/engine/tools/handlers/index.ts";
 import { handleEvent, openProjectStore, PULL_REQUESTS_ENDED_HEADING } from "../../../../../src/engine/index.ts";
-import { CLOSED_UNMERGED, MERGED, type PullRequestReader, readPullRequestState, refreshPullRequestStates } from "../../../../../src/engine/tools/handlers/pull-request-state.ts";
-import { featureStateAfterPullRequest, settleFeatureByPullRequest } from "../../../../../src/engine/index.ts";
+import { CLOSED_UNMERGED, MERGED, type PullRequestReader, readPullRequestState, refreshLocalMerges, refreshPullRequestStates } from "../../../../../src/engine/tools/handlers/pull-request-state.ts";
+import { featureStateAfterPullRequest, settleFeatureByPullRequest, settleTaskByPullRequest } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
+import { writeSetting } from "../../../../../src/engine/workspace/index.ts";
+import { git } from "../../../../lib/git.ts";
+import { commitFiles, gitRepo, RECORD_IGNORE } from "../../../../lib/project.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -182,5 +185,124 @@ describe("through the Human's gh", () => {
     expect(store.history(id).at(-1)!.actor).toEqual(PLANNER);
     const again = handleEvent({ type: "session-start", projectDir: project, unattended: false, host: "host-a" }).context;
     expect(again).not.toContain(PULL_REQUESTS_ENDED_HEADING);
+  });
+});
+
+const TASK_PR = "https://github.com/o/r/pull/7";
+const MERGER: Actor = { kind: "tmb", source: "syncer", remote: "the-merger" };
+
+/** A truest task in review whose pull request is `prUrl`, with the worktree given. */
+function truestTask(prUrl: string | null, worktree: string | null = null, fields: { commitSha?: string; baseCommit?: string; branch?: string } = {}): string {
+  const issueId = store.createIssue(PLANNER, { title: "truest" });
+  const id = store.appendTask(PLANNER, { issueId, title: "own pull request", state: "in_review", worktree, ...fields });
+  store.updateTask(PLANNER, id, { reviewMode: "truest" });
+  if (prUrl !== null) store.updateTask(PLANNER, id, { prUrl });
+  return id;
+}
+
+describe("the rule a pull request's end applies to its truest task (trustmybot/tmb#458)", () => {
+  test("a merge makes the task in review done, with cause merged resting on the pull request's row, as the actor", () => {
+    const id = truestTask(TASK_PR);
+    expect(settleTaskByPullRequest(store, MERGER, id, TASK_PR, "merged")).toBe(true);
+    expect(store.getTask(id)!.state).toBe("closed");
+    expect(store.history(id).at(-1)).toMatchObject({ actor: MERGER, data: { state: "closed", cause: "merged", cause_ref: store.mirror.pullRequestAt(TASK_PR)!.id } });
+  });
+
+  test("a close without a merge, or an open pull request, leaves the task in review", () => {
+    const id = truestTask(TASK_PR);
+    const events = store.history(id).length;
+    expect(settleTaskByPullRequest(store, MERGER, id, TASK_PR, "closed")).toBe(false);
+    expect(settleTaskByPullRequest(store, MERGER, id, TASK_PR, "open")).toBe(false);
+    expect(store.getTask(id)!.state).toBe("in_review");
+    expect(store.history(id)).toHaveLength(events);
+  });
+
+  test("a task not in review, one whose current pull request is another, or one the record does not hold is left alone", () => {
+    const other = truestTask("https://github.com/o/r/pull/8");
+    expect(settleTaskByPullRequest(store, MERGER, other, TASK_PR, "merged")).toBe(false);
+    expect(store.getTask(other)!.state).toBe("in_review");
+    const open = truestTask(TASK_PR);
+    store.updateTask(PLANNER, open, { state: "open", move: { cause: "reopened", causeRef: null, note: "a comment asks for a fix" } });
+    expect(settleTaskByPullRequest(store, MERGER, open, TASK_PR, "merged")).toBe(false);
+    expect(store.getTask(open)!.state).toBe("open");
+    expect(settleTaskByPullRequest(store, MERGER, "no-such-task", TASK_PR, "merged")).toBe(false);
+  });
+
+  test("being done on the merge removes the task's worktree and keeps its branch", () => {
+    gitRepo(project, { ".gitignore": RECORD_IGNORE, "a.txt": "a\n" });
+    const worktree = path.join(project, "..", `${path.basename(project)}-wt`);
+    git(project, "worktree", "add", "-q", "-b", "tmb/t1", worktree);
+    try {
+      const id = truestTask(TASK_PR, worktree);
+      expect(settleTaskByPullRequest(store, MERGER, id, TASK_PR, "merged")).toBe(true);
+      expect(existsSync(worktree)).toBe(false);
+      expect(git(project, "branch", "--list", "tmb/t1")).toContain("tmb/t1");
+    } finally {
+      rmSync(worktree, { recursive: true, force: true });
+    }
+  });
+
+  test("a worktree that cannot be removed is kept as a note on the task's issue, and the task is still done", () => {
+    gitRepo(project, { ".gitignore": RECORD_IGNORE, "a.txt": "a\n" });
+    const worktree = path.join(project, "..", `${path.basename(project)}-wt`);
+    git(project, "worktree", "add", "-q", "-b", "tmb/t1", worktree);
+    writeFileSync(path.join(worktree, "a.txt"), "not committed\n");
+    try {
+      const id = truestTask(TASK_PR, worktree);
+      expect(settleTaskByPullRequest(store, MERGER, id, TASK_PR, "merged")).toBe(true);
+      expect(store.getTask(id)!.state).toBe("closed");
+      expect(existsSync(worktree)).toBe(true);
+      const notes = store.listDiscussions(store.getTask(id)!.issueId).filter((each) => each.kind === "note");
+      expect(notes.at(-1)!.body).toContain(`Task ${id} is done: its pull request merged, but it was not cleaned up`);
+    } finally {
+      rmSync(worktree, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("refreshLocalMerges with issue sync off (trustmybot/tmb#458)", () => {
+  let origin: string;
+  let worktree: string;
+
+  /** A project on main with an origin, and a truest task in review at its own commit with a pull request. */
+  function taskWithPullRequest(): { id: string; commit: string } {
+    origin = mkdtempSync(path.join(tmpdir(), "tmb-pr-origin-"));
+    git(origin, "init", "-q", "--bare", "-b", "main");
+    const base = gitRepo(project, { ".gitignore": RECORD_IGNORE, "a.txt": "a\n" });
+    git(project, "remote", "add", "origin", origin);
+    git(project, "push", "-q", "origin", "main");
+    worktree = mkdtempSync(path.join(tmpdir(), "tmb-pr-wt-"));
+    rmSync(worktree, { recursive: true });
+    git(project, "worktree", "add", "-q", "-b", "tmb/t1", worktree);
+    const commit = commitFiles(worktree, { "b.txt": "b\n" }, "the task's change");
+    writeSetting(store, HUMAN, "base_branch", "main");
+    const id = truestTask(TASK_PR, worktree, { commitSha: commit, baseCommit: base, branch: "tmb/t1" });
+    return { id, commit };
+  }
+
+  afterEach(() => {
+    rmSync(origin, { recursive: true, force: true });
+    rmSync(worktree, { recursive: true, force: true });
+  });
+
+  test("the task is done once the fetched base branch holds its commit, cause merged resting on the commit", () => {
+    const { id, commit } = taskWithPullRequest();
+    writeSetting(store, HUMAN, "issue_sync", "off");
+    expect(refreshLocalMerges(store, HUMAN, project)).toEqual([]);
+    expect(store.getTask(id)!.state).toBe("in_review");
+    // The Human merges the pull request on GitHub; the local main is not pulled.
+    git(project, "push", "-q", "origin", `${commit}:refs/heads/main`);
+    const moved = refreshLocalMerges(store, HUMAN, project);
+    expect(moved.join("\n")).toContain(`task ${id}`);
+    expect(store.getTask(id)!.state).toBe("closed");
+    expect(store.history(id).at(-1)).toMatchObject({ actor: HUMAN, data: { state: "closed", cause: "merged", cause_ref: commit } });
+    expect(existsSync(worktree)).toBe(false);
+  });
+
+  test("with issue sync on, the syncer settles the task, so the local check leaves it in review", () => {
+    const { id, commit } = taskWithPullRequest();
+    git(project, "push", "-q", "origin", `${commit}:refs/heads/main`);
+    refreshLocalMerges(store, HUMAN, project);
+    expect(store.getTask(id)!.state).toBe("in_review");
   });
 });

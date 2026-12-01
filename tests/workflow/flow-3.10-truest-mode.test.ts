@@ -6,7 +6,7 @@
 // same. A bare repository stands in for origin and a fake `gh` on PATH for GitHub.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
 import { fakeGh } from "../lib/fake-gh.ts";
@@ -137,7 +137,25 @@ describe("Truest mode: every task is reviewed before its own pull request", () =
       const ghCall = readFileSync(ghLog, "utf8");
       expect(ghCall).toContain(`pr create --base main --head ${task.branch} --title Fix line two --body Quiet fix.`);
       expect(ghCall).toContain(`Reviewed by the tmb reviewer: pass at ${second}, carried to ${pr.commit} by a rebase onto ${moved}`);
-      expect(await callJson(client, "task_brief", { id: task.id })).toMatchObject({ state: "closed", review: { prUrl: pr.url } });
+      // The task stays in review, with its worktree, while its pull request is open (trustmybot/tmb#458).
+      expect(await callJson(client, "task_brief", { id: task.id })).toMatchObject({ state: "in_review", worktree: task.worktree, review: { prUrl: pr.url } });
+      expect(existsSync(task.worktree)).toBe(true);
+      expect(JSON.stringify((await callJson(client, "task_history", { id: task.id })).trail)).not.toContain('"cause":"merged"');
+
+      // 7. A comment on the pull request asks for a fix: the planner reopens the task, the new commit is reviewed, and task_pr updates the same pull request.
+      await callJson(client, "task_start", { reopen: task.id, note: "A review comment asks for a newline at the end" });
+      const third = commitFile(task.worktree, "src/lines.txt", `${LINES.replace("two", "2")}eight\n`, "add line eight");
+      await callJson(client, "task_close", { id: task.id, role: "worker" });
+      expect(startSubagent(project, "reviewer", brief.review.reviewLine)).toBeNull();
+      await callJson(client, "review_task", { id: task.id, commit: third, verdict: "pass", role: "reviewer" });
+      stopSubagent(project, "reviewer");
+      // gh refuses a second pull request for the branch: task_pr takes the open one.
+      writeFileSync(ghFailOnce, "");
+      const again = await callJson(client, "task_pr", { id: task.id, title: "Fix line two" });
+      expect(again).toMatchObject({ url: pr.url, commit: third, rebasedOnto: null });
+      expect(readFileSync(ghLog, "utf8")).toContain(`pr list --head ${task.branch} --state open`);
+      expect(git(project, "ls-remote", "origin", `refs/heads/${task.branch}`)).toStartWith(third);
+      expect(await callJson(client, "task_brief", { id: task.id })).toMatchObject({ state: "in_review", review: { prUrl: pr.url } });
     } finally {
       await client.close();
     }

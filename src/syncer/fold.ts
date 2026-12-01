@@ -3,7 +3,7 @@
 // or a transfer changes the row and never makes a second one. A held row that already says what
 // the remote says gets no event, so a poll that finds nothing new writes nothing. A local row,
 // with no remote id, is never found here and never changed; notes and decisions stay local.
-import { type Actor, type MirroredRow, settleFeatureByPullRequest, type Store } from "../engine/index.ts";
+import { type Actor, type MirroredRow, settleFeatureByPullRequest, settleTaskByPullRequest, type Store } from "../engine/index.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
 /**
@@ -242,6 +242,7 @@ export class Folder {
     // A pull request is linked once to the feature branch or task that opened it, and stays linked.
     const link = held === null || (held.feature_id === null && held.task_id === null) ? { feature_id: opener.featureId, task_id: opener.taskId } : {};
     const featureId = held !== null && held.feature_id !== null ? String(held.feature_id) : opener.featureId;
+    const taskId = held !== null && held.task_id !== null ? String(held.task_id) : opener.taskId;
     const details = this.details.get(pullRequest.remoteId);
     this.put(
       "pull_request",
@@ -271,8 +272,10 @@ export class Folder {
     );
     // A merge or a close the syncer learns of moves the feature branch it belongs to, by the rule
     // `tmb feature list` applies, only while it is the feature's current pull request; one already
-    // folded is not applied again. A task's is left alone (#458).
+    // folded is not applied again. A merge makes the truest task it belongs to done, naming who merged
+    // it; a close without a merge leaves the task in review (trustmybot/tmb#458).
     const ended = held === null || held.state !== pullRequest.state;
     if (featureId !== null && ended && pullRequest.state !== "open") settleFeatureByPullRequest(this.store, syncerActor(null), featureId, pullRequest.url, pullRequest.state);
+    if (taskId !== null && ended && pullRequest.state === "merged") settleTaskByPullRequest(this.store, syncerActor(details?.closedBy ?? null), taskId, pullRequest.url, pullRequest.state);
   }
 }
