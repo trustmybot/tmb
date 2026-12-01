@@ -79,22 +79,31 @@ export class Folder {
   private readonly named = new Set<string>();
 
   /**
-   * The items of this answer the batched ask is for, read before the fold writes anything: an issue
-   * the fold closes, and a pull request the list showed as new or changed. An issue whose state
-   * does not change is not asked for, and neither is an item the list showed unchanged.
+   * The items of this answer the batched ask is for, in two parts. `beforeFold` is asked before the
+   * fold writes anything, so the event that closes or merges an item names who did it: an item the
+   * record already holds, an issue the fold closes and a pull request the list showed as changed.
+   * `afterFold` is asked once the lists are folded and kept, and filled in by `settle`: a pull
+   * request the record does not hold yet, for its closes, review decision and checks. So a first
+   * import folds every list before it asks anything. An issue whose state does not change is not
+   * asked for, and neither is an item the list showed unchanged.
    */
-  wanted(changes: Changes): DetailsWanted[] {
-    const wanted: DetailsWanted[] = [];
+  wanted(changes: Changes): { beforeFold: DetailsWanted[]; afterFold: DetailsWanted[] } {
+    const beforeFold: DetailsWanted[] = [];
+    const afterFold: DetailsWanted[] = [];
     for (const issue of changes.issues) {
       const held = this.store.mirror.findMirrored("issue", issue.remoteId);
-      if (held !== null && held.state !== "closed" && issue.state === "closed") wanted.push({ kind: "issue", remoteId: issue.remoteId, close: true });
+      if (held !== null && held.state !== "closed" && issue.state === "closed") beforeFold.push({ kind: "issue", remoteId: issue.remoteId, close: true });
     }
     for (const pullRequest of changes.pullRequests) {
       const held = this.store.mirror.findMirrored("pull_request", pullRequest.remoteId);
-      if (held !== null && held.remote_updated_at === pullRequest.remoteUpdatedAt) continue;
-      wanted.push({ kind: "pull_request", remoteId: pullRequest.remoteId, close: held !== null && held.state !== pullRequest.state && pullRequest.state !== "open" });
+      if (held === null) {
+        afterFold.push({ kind: "pull_request", remoteId: pullRequest.remoteId, close: false });
+        continue;
+      }
+      if (held.remote_updated_at === pullRequest.remoteUpdatedAt) continue;
+      beforeFold.push({ kind: "pull_request", remoteId: pullRequest.remoteId, close: held.state !== pullRequest.state && pullRequest.state !== "open" });
     }
-    return wanted;
+    return { beforeFold, afterFold };
   }
 
   /**
@@ -114,18 +123,19 @@ export class Folder {
   }
 
   /**
-   * Folds what an earlier batched ask missed, now answered, into rows that fold already wrote. A
-   * pull request this read did not list gets its changed closes, review decision and checks. A
-   * close or a merge written with no account gets one event naming it, which changes no state:
-   * events are never rewritten. Nothing is written for a value already held.
+   * Folds what a batched ask answered after the fold, into rows that fold already wrote: the items
+   * an earlier ask missed, and the new pull requests asked for after this fold. A pull request gets
+   * its changed closes, review decision and checks. A close or a merge written with no account gets
+   * one event naming it, which changes no state: events are never rewritten. Nothing is written for
+   * a value already held.
    */
-  settle(missed: readonly DetailsWanted[], details: ReadonlyMap<string, RemoteDetails>, listed: ReadonlySet<string>): void {
+  settle(missed: readonly DetailsWanted[], details: ReadonlyMap<string, RemoteDetails>): void {
     this.store.transaction(() => {
       for (const entry of missed) {
         const found = details.get(entry.remoteId);
         const held = found === undefined ? null : this.store.mirror.findMirrored(entry.kind, entry.remoteId);
         if (found === undefined || held === null) continue;
-        const changed = entry.kind === "pull_request" && !listed.has(entry.remoteId) ? differences(held, detailColumns(found)) : {};
+        const changed = entry.kind === "pull_request" ? differences(held, detailColumns(found)) : {};
         const account = entry.close && !this.named.has(entry.remoteId) && held.state !== "open" ? found.closedBy : null;
         if (Object.keys(changed).length === 0 && account === null) continue;
         const data = Object.keys(changed).length > 0 ? changed : { remote_updated_at: held.remote_updated_at };

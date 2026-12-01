@@ -95,9 +95,10 @@ flowchart LR
 - **Edge case 3.** The remote is slow at a session start. The start waits a few seconds at most, then briefs from the record as it is. The read is given up with its claim, as nothing runs on after the start, so the planner's next read of the issues reads the remote at once.
 - **Edge case 4.** Two sessions start at once. One takes the short claim and the other reads nothing. A claim left by a session that died runs out by itself.
 - **Edge case 5.** A session starts inside another session's two minutes. Its first read is held; its next read after those two minutes polls, without waiting two minutes of its own.
-- **Edge case 6.** The `gh` program is missing, or no one is signed in. Nothing fails: `tmb doctor` names the reason and its fix.
-- **Edge case 7.** The Human turns issue sync off ([2_ONBOARD.md](../flows/2_ONBOARD.md#issue-sync-is-the-humans-choice)). The syncer reads nothing.
-- **Edge case 8.** A session start's poll cannot reach the remote, such as with no network. The brief from the record adds one line naming the reason and when the record was last synced. A poll that read, was held, is off or met an origin not on GitHub (`not_github`, nothing to sync) adds none.
+- **Edge case 6.** A first import's lists are read, but its batched ask is still running when the session start's few seconds run out. The lists are folded and kept before that ask, and the items it is for are kept as missed before it starts, so the start briefs from the folded record and the next poll asks for those items.
+- **Edge case 7.** The `gh` program is missing, or no one is signed in. Nothing fails: `tmb doctor` names the reason and its fix.
+- **Edge case 8.** The Human turns issue sync off ([2_ONBOARD.md](../flows/2_ONBOARD.md#issue-sync-is-the-humans-choice)). The syncer reads nothing.
+- **Edge case 9.** A session start's poll cannot reach the remote, such as with no network. The brief from the record adds one line naming the reason and when the record was last synced. A poll that read, was held, is off or met an origin not on GitHub (`not_github`, nothing to sync) adds none.
 
 ### How much of the remote comes in
 
@@ -935,14 +936,14 @@ One row per remote repository and list. It is not folded from events: a poll tha
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
 | `remote` | TEXT | NOT NULL | FK → `remotes.id`: the remote repository. PK with `list`. A fork has two remotes, so two sets of rows |
-| `list` | TEXT | NOT NULL | Issues, comments, review comments, pull requests or milestones; or `details`, the batched ask's row, whose `resume` holds the items it missed. A remote whose batched ask never missed one has no such row |
+| `list` | TEXT | NOT NULL | Issues, comments, review comments, pull requests or milestones; or `details`, the batched ask's row, whose `resume` holds the items it missed or has still to ask. A remote whose batched ask never had an item to ask after a fold, nor missed one, has no such row |
 | `tag` | TEXT | nullable | The tag the remote gave last time, sent back to ask "has anything changed?" |
 | `since` | TEXT | nullable | The time the next "what changed?" asks from |
 | `resume` | TEXT | nullable | Where a read that was cut short stopped, as the remote's reader gave it. The next read goes on from there. NULL after a complete read |
 | `synced_at`, `full_pass_at` | TEXT | nullable | When the last poll ended and the last full pass started, so a reader knows how old the copy is |
-| `wait_until` | TEXT | nullable | Set when the remote asks for a wait. No poll runs before it |
+| `wait_until` | TEXT | nullable | Set when the remote asks for a wait. On a list's row, no poll runs before it. On the `details` row, it holds back only the next batched ask: the lists are read as their own rows allow, and the items the ask is for wait in `resume` |
 | `claimed_by`, `claim_until` | TEXT | nullable | The short claim one syncer holds, which runs out by itself |
-| `last_error` | TEXT | nullable | Why the last poll failed, which `tmb doctor` shows. NULL after a good one |
+| `last_error` | TEXT | nullable | Why the last poll failed, which `tmb doctor` shows. NULL after a good one. On the `details` row it also names each item the remote rejected even when asked for alone |
 
 - **Example.** A first read of a large repo is cut short. The row keeps where the read stopped, and the next read goes on from there. It never starts over.
 - **Edge case 1.** Milestones are few and come in no order of change. Every read lists them all, and no tag is kept.
@@ -971,9 +972,10 @@ One row per remote repository and list. It is not folded from events: a poll tha
 - **Example 1.** An issue is closed in the browser. The syncer finds its row by `remote_id` and writes one `updated` event, made by tmb's syncer, whose `actor_remote` names the account that closed it.
 - **Example 2.** Nothing changed since the last poll. The syncer sends back the tag it kept in `sync_state`, the remote answers "not modified", and no event is written.
 - **Example 3.** A comment names its issue or pull request by number, not by id. The syncer finds the parent row by its remote and number.
-- **Example 4.** A list answer leaves out who closed or merged an item, what a pull request closes, and its review decision and checks. Before it folds the lists in, the syncer asks for these in one batched ask, only for the items a list showed as changed: an issue it closes, and a pull request that is new or changed. It asks by the remote's id, at most 100 items an ask, one ask after another, and a poll that changed nothing asks nothing. An ask that fails, or that the remote asks to wait, never holds the fold back: its `sync_state` row keeps the error, the wait and the items it missed, and the next poll asks for them again. Planned (trustmybot/tmb#402): the priority and the links between issues, asked the same way.
+- **Example 4.** A list answer leaves out who closed or merged an item, what a pull request closes, and its review decision and checks. The syncer asks for these in a batched ask, only for the items a list showed as changed, by the remote's id, at most 100 items an ask, one ask after another; a poll that changed nothing asks nothing. An item the record already holds, an issue it closes or a pull request that changed, is asked for before the fold, so the `updated` event that writes a close or a merge names the account. A new pull request is asked for after the fold and its keeping, with the items an earlier ask missed, and its closes, review decision and checks are filled in by one more `updated` event. So a first import folds every list before it asks anything. An ask that fails, or that the remote asks to wait, never holds the fold back: the `details` row of `sync_state` keeps the error, the wait and the items it missed, and the next poll asks for them again. Planned (trustmybot/tmb#402): the priority and the links between issues, asked the same way.
 - **Edge case 1.** An issue is transferred to another repo. Where the remote keeps its id, the row is kept and its `remote` and address updated. Planned (trustmybot/tmb#70): where it does not, the old row is marked gone and the new one links to it as a duplicate.
 - **Edge case 2.** An issue is deleted on the remote. The full pass sets `remote_gone_at`; the row and its history stay.
+- **Edge case 3.** GitHub rejects a batched ask whole, with no nodes in its answer, because of one item in it. The syncer splits the batch in halves and asks each again, one after another, until that item is alone, which costs at most 2·log2(100) asks more. The others are answered; that item, rejected even alone, is not asked again, and the `details` row's `last_error` names it. GitHub also rejects a query whole for a timeout or its size: then no item is ever alone and rejected, the split stops within the same number of asks, and every item not answered is kept as missed for the next poll. A wait the remote asks for during the split ends the asking, and the items not answered are kept as missed.
 
 ### What the record takes from a GitHub issue
 

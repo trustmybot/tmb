@@ -231,13 +231,14 @@ export class MirrorRepository {
    * Takes the short claim on a remote's lists for `by` until `until`, in one transaction, so two
    * sessions never poll one remote at once. A claim left by a poll that died runs out by itself.
    * After a poll, the claim's end stays as the floor: no triggered poll before it, and a forced one
-   * waits only for a live claim. The remote's own wait is never skipped.
+   * waits only for a live claim. The remote's own wait on one of `lists` is never skipped; a wait
+   * kept on another row, such as the batched ask's, holds back only what that row is for.
    */
   claim(remote: string, lists: readonly string[], by: string, until: string, now: string, force: boolean): ClaimRefusal | null {
     return this.log.transaction(() => {
       const rows = new Map(this.syncRows(remote).map((row) => [row.list, row]));
       for (const row of rows.values()) {
-        if (row.waitUntil !== null && row.waitUntil > now) return { held: "wait", until: row.waitUntil };
+        if (row.waitUntil !== null && row.waitUntil > now && lists.includes(row.list)) return { held: "wait", until: row.waitUntil };
         if (row.claimUntil !== null && row.claimUntil > now) {
           if (row.claimedBy !== null) return { held: "claimed", until: row.claimUntil };
           if (!force) return { held: "floor", until: row.claimUntil };
