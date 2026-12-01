@@ -10,11 +10,13 @@ import { fitted, joined, type ListSizes, listSizes, oneLineText, openWork, proje
 import { openProjectStore } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { DEFAULT_ISSUE_SYNC, hostRole, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, readSettings, REVIEW_MODE_COSTS, type ReviewMode } from "../workspace/index.ts";
-import { type Actor, type Store, type Task } from "../record/index.ts";
+import { type Actor, CLOSED, MERGED, type Store, type Task } from "../record/index.ts";
 
 export const AWAITING_REVIEW_HEADING = "## Feature branches waiting for your review";
 export const PULL_REQUESTS_ENDED_HEADING = "## Pull requests and local merges that ended since the last session";
 export const CLOSED_UNMERGED_TASKS_HEADING = "## Truest tasks whose pull request closed without a merge";
+export const CLOSED_ISSUE_TASKS_HEADING = "## Closed issues with tasks not finished";
+export const MERGED_FEATURE_TASKS_HEADING = "## Merged feature branches with tasks not finished";
 export const EMPTY_SETTINGS_HEADING = "## The project's settings are not set";
 export const HOST_FILES_HEADING = "## tmb's files in this project";
 export const DOCTOR_HEADING = "## What tmb doctor finds";
@@ -205,6 +207,59 @@ function endedPullRequests(store: Store, projectDir: string, host: string | unde
   }
 }
 
+/** The task states that still hold work: a task closed or dropped is never named as left behind. */
+const UNFINISHED_TASK_STATES = ["open", "in_review", "ready", "failed"] as const;
+
+/** Record text on one line and quoted, so a title cannot forge a heading or a line of a list. */
+function quoted(text: string): string {
+  return JSON.stringify(oneLineText(text));
+}
+
+/** Each task still holding work, grouped by `key`, in id order. */
+function unfinishedTasksBy(store: Store, key: (task: Task) => string | null): Map<string, Task[]> {
+  const tasks = UNFINISHED_TASK_STATES.flatMap((state) => store.listTasks(state)).sort((a, b) => a.id.localeCompare(b.id));
+  const grouped = new Map<string, Task[]>();
+  for (const task of tasks) {
+    const at = key(task);
+    if (at !== null) grouped.set(at, [...(grouped.get(at) ?? []), task]);
+  }
+  return grouped;
+}
+
+const taskList = (tasks: readonly Task[]): string => tasks.map((task) => `task ${task.id} ${quoted(task.title)} (${task.state})`).join(", ");
+
+/**
+ * The tasks a close or a merge outside the flow left behind, from the record alone, at every start
+ * while they stay so (trustmybot/tmb#438): each closed issue with a task open, in review, ready or
+ * failed, and each merged feature branch with such a task, with the way out. Empty when there is
+ * none. Never throws.
+ */
+function leftBehindTasks(store: Store): string {
+  try {
+    const byIssue = unfinishedTasksBy(store, (task) => task.issueId);
+    const issues: string[] = [];
+    for (const [issueId, tasks] of [...byIssue].sort(([a], [b]) => a.localeCompare(b))) {
+      const issue = store.getIssue(issueId);
+      if (issue === null || issue.state !== CLOSED) continue;
+      // A mirrored issue is linked where it lives; a local one by its id, as the open work names it.
+      const link = issue.remoteUrl;
+      issues.push(`issue ${issue.id} ${quoted(issue.title)}${link === null ? "" : ` (${link})`} is closed, and its tasks are not finished: ${taskList(tasks)}. Finish each one, or abandon it with task_drop.`);
+    }
+    const byFeature = unfinishedTasksBy(store, (task) => task.featureId);
+    const features: string[] = [];
+    for (const feature of store.listFeatures(MERGED)) {
+      const tasks = byFeature.get(feature.id);
+      if (tasks === undefined) continue;
+      const where = feature.repo === null ? "" : ` in ${feature.repo}`;
+      features.push(`feature branch ${quoted(feature.name)}${where} is merged, and its tasks are not finished: ${taskList(tasks)}. Fold each one's work into a task on a new feature branch, or abandon it with task_drop.`);
+    }
+    const section = (heading: string, lines: string[]) => (lines.length === 0 ? "" : `\n\n${heading}\n\n${lines.map((line) => `- ${line}`).join("\n")}`);
+    return section(CLOSED_ISSUE_TASKS_HEADING, issues) + section(MERGED_FEATURE_TASKS_HEADING, features);
+  } catch {
+    return "";
+  }
+}
+
 /** What a session start is told: the project, whether anyone can answer, the host, and what the adapter found before it. */
 type SessionStartOptions = {
   readonly projectDir: string;
@@ -259,6 +314,8 @@ class SessionStart {
       const session = startedSession(opened.store, host, hostSessionId);
       tidyClosedTasks(opened.store, projectDir);
       const ended = endedPullRequests(opened.store, projectDir, host, session);
+      // After the ends, so a merge this start recorded names the tasks it left behind.
+      const behind = leftBehindTasks(opened.store);
       // After the syncer's pass, which the hook runs before this, so it judges a fresh record (trustmybot/tmb#69).
       const drift = taskDriftSection(opened.store, projectDir, runningName());
       const changed = drift === "" ? "" : `\n\n${drift}`;
@@ -266,7 +323,7 @@ class SessionStart {
       // Last, as it changes most often: what changed outside the chat since the planner was last told.
       const outside = takeOutsideChanges(opened.store);
       const told = outside === "" ? "" : `\n\n${outside}`;
-      return sizes.map((size) => `${openWork(opened.store, size.work)}${changed}${ended}${settings}${projectMapSection(projectDir, opened.store, size.dirs)}${told}`);
+      return sizes.map((size) => `${openWork(opened.store, size.work)}${changed}${ended}${behind}${settings}${projectMapSection(projectDir, opened.store, size.dirs)}${told}`);
     } catch (error) {
       return [`tmb could not read the record: ${oneLine(error)}`];
     } finally {

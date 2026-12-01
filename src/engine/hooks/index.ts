@@ -4,10 +4,12 @@ export { type Decision, decide, MAIN_AGENT, TMB_EVENT_TYPES, type TmbEvent, type
 export { judgePush, NO_RECORD, parsePushRefs, type PushRef } from "./push-gate.ts";
 export {
   AWAITING_REVIEW_HEADING,
+  CLOSED_ISSUE_TASKS_HEADING,
   DOCTOR_HEADING,
   EMPTY_SETTINGS_HEADING,
   HOST_FILES_HEADING,
   HOST_NOTE_HEADING,
+  MERGED_FEATURE_TASKS_HEADING,
   PULL_REQUESTS_ENDED_HEADING,
   plannerRole,
   reviewerRole,
