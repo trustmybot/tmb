@@ -174,7 +174,7 @@ const DEFINITIONS = {
   task_start: {
     action: "task.start",
     description:
-      "Start a task on an open issue once its spec is written. tmb cuts its branch from the feature branch's tip (the base branch in truest mode), adds its worktree and returns the brief with the task_id=<id> line for the worker's prompt, and the open tasks sharing its files: a same-line clash reopens the later one. For the planner.",
+      "Start a task on an open issue once its spec is written. tmb cuts its branch from the feature branch's tip (the base branch in truest mode), adds its worktree and returns the brief with the task_id=<id> line for the worker's prompt, and the open tasks sharing its files: a same-line clash reopens the later one. With reopen and note it reopens a task instead, back to open on its branch. For the planner.",
     inputSchema: taskInputs.taskStartSchema,
     run: task.taskStart,
     annotations: { readOnlyHint: false, openWorldHint: true },

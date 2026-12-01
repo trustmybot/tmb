@@ -21,7 +21,7 @@ import { truestClose } from "./truest.ts";
 import { truestBase } from "./truest-base.ts";
 import { briefOf, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskWorktreePath, worktreeReady } from "./task-brief.ts";
 import { type CheckRunOutcome, checkCommit, closeChecks, closeFindings, type CloseFindings, closeResult, committedHead, recordFindings, requireHeadAt, type TaskCloseResult, undoRebaseAndRethrow } from "./task-close.ts";
-import { type TaskDropResult, type TaskFailResult, type TaskKind, type TaskListState, type TaskStartResult, type TaskSummary, taskBriefSchema, taskCloseSchema, taskDropSchema, taskListSchema, taskStartSchema } from "./task-inputs.ts";
+import { type TaskDropResult, type TaskFailResult, type TaskKind, type TaskListState, type TaskStartResult, type TaskSummary, NEW_TASK_FIELDS, NOT_ON_REOPEN, taskBriefSchema, taskCloseSchema, taskDropSchema, taskListSchema, taskStartSchema } from "./task-inputs.ts";
 
 export { type OperationContext, TASK_BRANCH_PREFIX } from "./common.ts";
 
@@ -33,6 +33,33 @@ const PLANNER = "planner";
 /** The title a task is listed under: the intent's first line, cut short. */
 function titleOf(intent: string): string {
   return clip(intent.trim().split("\n")[0]!);
+}
+
+/** task_start's input: a new task's fields, or a reopen of an existing task with its note and any spec fields that replace its own. */
+type TaskStartRequest = {
+  issue_id?: string;
+  kind?: TaskKind;
+  feature?: string;
+  repo?: string;
+  intent?: string;
+  files?: string[];
+  criteria?: string[];
+  checks?: string[];
+  replaces?: string;
+  reopen?: string;
+  note?: string;
+};
+type NewTaskRequest = TaskStartRequest & { issue_id: string; kind: TaskKind; intent: string; files: string[]; criteria: string[] };
+
+function isNewTaskRequest(request: TaskStartRequest): request is NewTaskRequest {
+  return NEW_TASK_FIELDS.every((field) => request[field] !== undefined);
+}
+
+/** Refuses a reopen of a task that is not in review, failed or open, naming its state. */
+function requireReopenable(task: Task): void {
+  if (task.state !== IN_REVIEW && task.state !== FAILED && task.state !== OPEN) {
+    throw new HandlerError("refused", `task ${task.id} is ${task.state}; only a task in review, failed or open is reopened`);
+  }
 }
 
 /** The task flow for one caller: start, brief, list, close and drop. */
@@ -47,17 +74,13 @@ export class TaskService {
   start(input: unknown): TaskStartResult {
     const { store, actor } = this;
     const projectDir = this.projectDir();
-    const request = validateInput<{
-      issue_id: string;
-      kind: TaskKind;
-      feature?: string;
-      repo?: string;
-      intent: string;
-      files: string[];
-      criteria: string[];
-      checks?: string[];
-      replaces?: string;
-    }>("task_start", taskStartSchema, input);
+    const request = validateInput<TaskStartRequest>("task_start", taskStartSchema, input);
+    if (request.reopen !== undefined) return this.reopen(request, request.reopen);
+    if (request.note !== undefined) throw new HandlerError("invalid_input", "note says why a task is reopened: pass it with reopen, or leave it out to start a new task");
+    if (!isNewTaskRequest(request)) {
+      const missing = NEW_TASK_FIELDS.filter((field) => request[field] === undefined);
+      throw new HandlerError("invalid_input", `task_start needs ${missing.join(", ")}, or reopen naming a task to reopen`);
+    }
     const spec: TaskSpec = {
       intent: request.intent,
       files: [...new Set(request.files.map(normalizeSpecPath))],
@@ -136,6 +159,70 @@ export class TaskService {
     } catch (error) {
       this.removeWorktree(dir, branch, worktree);
       dropMainFolderSnapshot(dir, id);
+      throw error;
+    }
+    return { id, branch, worktree, brief: briefOf(store, requireTask(store, id), projectDir), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }) };
+  }
+
+  /**
+   * Reopens a task in review, failed or open on its own branch (trustmybot/tmb#458, trustmybot/tmb#438): it moves to
+   * open with cause reopened and the note, or stays open with the reopen still recorded. Spec fields given replace the
+   * old ones, which stay in the task's events. A missing worktree is added again from the task's branch.
+   */
+  private reopen(request: TaskStartRequest, id: string): TaskStartResult {
+    const { store, actor } = this;
+    const projectDir = this.projectDir();
+    const notTaken = NOT_ON_REOPEN.filter((field) => request[field] !== undefined);
+    if (notTaken.length > 0) throw new HandlerError("invalid_input", `a reopen keeps the task's own ${notTaken.join(", ")}: leave ${notTaken.length === 1 ? "it" : "them"} out`);
+    const note = request.note?.trim() ?? "";
+    if (note === "") throw new HandlerError("invalid_input", `a reopen needs note: say why you reopen task ${id}`);
+    const task = requireTask(store, id);
+    requireReopenable(task);
+    if (task.branch === null) throw new HandlerError("refused", `task ${id} has no branch in the record, so there is nothing to reopen it on; drop it and start a new task`);
+    const branch = task.branch;
+    const old = specOf(task);
+    const spec: TaskSpec = {
+      intent: request.intent ?? old.intent,
+      files: request.files === undefined ? old.files : [...new Set(request.files.map(normalizeSpecPath))],
+      checks: request.checks === undefined ? old.checks : request.checks.map((check) => check.trim()),
+      criteria: request.criteria ?? old.criteria,
+    };
+    const amended = request.intent !== undefined || request.files !== undefined || request.checks !== undefined || request.criteria !== undefined;
+    const dir = taskDir(store, projectDir, task);
+    const worktree = task.worktree ?? taskWorktreePath(projectDir, id);
+    const readded = !existsSync(worktree);
+    let notLinked: string[] = [];
+    if (readded) {
+      if (!this.git.run(dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).ok) {
+        throw new HandlerError("refused", `task ${id}'s worktree ${worktree} and its branch ${branch} are both gone, so it cannot be reopened; drop it and start a new task`);
+      }
+      // A worktree deleted by hand stays registered in git until pruned, which would block adding it again.
+      this.git.run(dir, ["worktree", "prune"]);
+      const added = this.git.run(dir, ["worktree", "add", worktree, branch]);
+      if (!added.ok) throw new HandlerError("refused", `git could not add task ${id}'s worktree ${worktree} again from its branch ${branch}, so it stays ${task.state}: ${gitFailure(added)}`);
+      notLinked = new SharedFolders(this.git).link(dir, worktree, sharedFoldersOf(readSettings(store), task.repo));
+    }
+    let shared: SharedFile[] = [];
+    try {
+      store.transaction(() => {
+        requireReopenable(requireTask(store, id));
+        shared = this.sharedFiles(spec.files, task.repo).filter((file) => file.task !== id);
+        // An open task on a feature branch whose pull request closed, or that waits for a local merge, reopens it, as a new task does (trustmybot/tmb#152, trustmybot/tmb#183).
+        const feature = task.featureId === null ? null : store.getFeature(task.featureId);
+        if (feature !== null && (feature.state === CLOSED_UNMERGED || feature.state === READY)) store.updateFeature(actor, feature.id, { state: OPEN });
+        store.updateTask(actor, id, {
+          state: OPEN,
+          move: { cause: "reopened", causeRef: id, note },
+          ...(amended ? { spec: JSON.stringify(spec), title: titleOf(spec.intent) } : {}),
+          ...(worktree === task.worktree ? {} : { worktree }),
+        });
+      });
+    } catch (error) {
+      // Only the worktree goes: the branch holds the task's work.
+      if (readded) {
+        this.git.run(dir, ["worktree", "remove", "--force", worktree]);
+        this.git.run(dir, ["worktree", "prune"]);
+      }
       throw error;
     }
     return { id, branch, worktree, brief: briefOf(store, requireTask(store, id), projectDir), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }) };

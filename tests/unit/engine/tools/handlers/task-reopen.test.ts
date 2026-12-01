@@ -1,0 +1,160 @@
+// Reopening a task (trustmybot/tmb#458, trustmybot/tmb#438): task_start with reopen and a note moves a task in
+// review or failed back to open on its branch, or keeps an open one open, records why, amends its spec from the
+// fields given and adds its worktree again when it is gone. Runs against a real git repository.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { existsSync, rmSync } from "node:fs";
+import { taskBrief, taskClose, taskDrop, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { git } from "../../../../lib/git.ts";
+import { commitWork, context, PLANNER, project, refusal, spec, store, useTaskProject } from "./tasks-fixtures.ts";
+
+setDefaultTimeout(30_000);
+
+useTaskProject();
+
+const reopen = (id: string, fields: Record<string, unknown> = {}) => taskStart(store, PLANNER, { reopen: id, note: "the check failed on its pull request", ...fields }, context());
+
+/** The data of the task's newest event: where a move keeps its cause, cause_ref and note. */
+function newestMove(id: string): Record<string, unknown> {
+  return store.history(id).at(-1)!.data;
+}
+
+/** Moves a task to `state` in the record, as a truest close or a worker's failed mark would. */
+function moveTo(id: string, state: "in_review" | "failed"): void {
+  const move = state === "in_review" ? { cause: "checks_passed" as const, causeRef: null } : { cause: "spec_contradictory" as const, causeRef: null, note: "SC1 and SC2 disagree" };
+  store.updateTask(PLANNER, id, { state, move });
+}
+
+describe("task_start with reopen: the move", () => {
+  for (const state of ["in_review", "failed"] as const) {
+    test(`moves a task ${state} to open with cause reopened, its note and its own id, and answers with its brief`, () => {
+      const started = taskStart(store, PLANNER, spec(), context());
+      moveTo(started.id, state);
+
+      const reopened = reopen(started.id);
+
+      expect(store.getTask(started.id)!.state).toBe("open");
+      expect(newestMove(started.id)).toMatchObject({ state: "open", cause: "reopened", cause_ref: started.id, note: "the check failed on its pull request" });
+      expect(reopened).toMatchObject({ id: started.id, branch: started.branch, worktree: started.worktree, sharedFiles: [] });
+      expect(reopened.brief.startLine).toBe(`task_id=${started.id}`);
+      expect(reopened.brief.state).toBe("open");
+    });
+  }
+
+  test("keeps an open task open and still records the reopen with its note", () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+    const events = store.history(started.id).length;
+
+    reopen(started.id, { note: "the design drifted" });
+
+    expect(store.getTask(started.id)!.state).toBe("open");
+    expect(store.history(started.id)).toHaveLength(events + 1);
+    expect(newestMove(started.id)).toMatchObject({ state: "open", cause: "reopened", cause_ref: started.id, note: "the design drifted" });
+  });
+
+  test("refuses a closed task and a dropped task, naming the state", async () => {
+    const closed = taskStart(store, PLANNER, spec(), context());
+    commitWork(closed.worktree);
+    await taskClose(store, PLANNER, { id: closed.id, reason: "recovery in a test" }, context());
+    const dropped = taskStart(store, PLANNER, spec({ files: ["src/b"] }), context());
+    taskDrop(store, PLANNER, { id: dropped.id, reason: "wrong approach" }, context());
+
+    const closedRefusal = refusal(() => reopen(closed.id));
+    expect(closedRefusal.code).toBe("refused");
+    expect(closedRefusal.message).toContain(`task ${closed.id} is closed`);
+    expect(refusal(() => reopen(dropped.id)).message).toContain(`task ${dropped.id} is dropped`);
+    expect(store.getTask(closed.id)!.state).toBe("closed");
+    expect(store.getTask(dropped.id)!.state).toBe("dropped");
+  });
+
+  test("refuses a reopen with no note or a blank one, and records nothing", () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+    moveTo(started.id, "failed");
+    const events = store.history(started.id).length;
+
+    expect(refusal(() => taskStart(store, PLANNER, { reopen: started.id }, context())).message).toContain("a reopen needs note");
+    expect(refusal(() => taskStart(store, PLANNER, { reopen: started.id, note: "   " }, context())).message).toContain("note");
+    expect(store.getTask(started.id)!.state).toBe("failed");
+    expect(store.history(started.id)).toHaveLength(events);
+  });
+
+  test("refuses the fields the task keeps as its own, a note without reopen, and a task not in the record", () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+
+    const own = refusal(() => reopen(started.id, { issue_id: started.brief.issueId, kind: "docs" }));
+    expect(own.code).toBe("invalid_input");
+    expect(own.message).toContain("issue_id, kind");
+    expect(refusal(() => taskStart(store, PLANNER, spec({ note: "why" }), context())).message).toContain("pass it with reopen");
+    expect(refusal(() => reopen("01KA0000000000000000000000")).code).toBe("not_found");
+  });
+
+  test("a new task without reopen still needs its issue, kind, intent, files and criteria", () => {
+    expect(refusal(() => taskStart(store, PLANNER, { intent: "x" }, context())).message).toContain("task_start needs issue_id, kind, files, criteria");
+  });
+});
+
+describe("task_start with reopen: the spec", () => {
+  test("fields given replace the old ones in the brief, fields not given are kept, and the old values stay in the events", () => {
+    const started = taskStart(store, PLANNER, spec({ checks: ["echo old check"] }), context());
+    moveTo(started.id, "failed");
+
+    reopen(started.id, { criteria: ["SC1: it works", "SC2: it says why"], files: ["src/a", "./src/c"] });
+
+    const brief = taskBrief(store, PLANNER, { id: started.id }, context());
+    expect(brief.spec).toEqual({ intent: "Add the feature\n\nIn detail.", files: ["src/a", "src/c"], checks: ["echo old check"], criteria: ["SC1: it works", "SC2: it says why"] });
+    expect(brief.title).toBe("Add the feature");
+    const created = store.history(started.id)[0]!.data;
+    expect(JSON.parse(created.spec as string)).toMatchObject({ criteria: ["SC1: it works"], files: ["src/a"] });
+  });
+
+  test("a new intent gives the task its new title, and the search finds the new spec", () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+
+    reopen(started.id, { intent: "Rename the widget\n\nSo it reads plainly.", checks: [" echo new "] });
+
+    const brief = taskBrief(store, PLANNER, { id: started.id }, context());
+    expect(brief.title).toBe("Rename the widget");
+    expect(brief.spec.checks).toEqual(["echo new"]);
+    expect(brief.spec.criteria).toEqual(["SC1: it works"]);
+    expect(store.search("widget").some((hit) => hit.id === started.id)).toBe(true);
+  });
+
+  test("a reopen with no spec field leaves the spec and title as they were", () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+
+    reopen(started.id);
+
+    expect(newestMove(started.id)).not.toHaveProperty("spec");
+    expect(taskBrief(store, PLANNER, { id: started.id }, context()).spec).toEqual(started.brief.spec);
+  });
+});
+
+describe("task_start with reopen: the worktree", () => {
+  test("adds a missing worktree again at its recorded path from the task's branch, with the branch's commits", () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+    const work = commitWork(started.worktree);
+    moveTo(started.id, "in_review");
+    rmSync(started.worktree, { recursive: true, force: true });
+
+    const reopened = reopen(started.id);
+
+    expect(reopened.worktree).toBe(started.worktree);
+    expect(existsSync(started.worktree)).toBe(true);
+    expect(git(started.worktree, "rev-parse", "HEAD")).toBe(work);
+    expect(git(started.worktree, "symbolic-ref", "--short", "HEAD")).toBe(started.branch);
+    expect(store.getTask(started.id)!.state).toBe("open");
+  });
+
+  test("is refused naming the branch when the branch is gone too, and leaves the task as it was", () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+    moveTo(started.id, "failed");
+    git(project, "worktree", "remove", "--force", started.worktree);
+    git(project, "branch", "-D", started.branch);
+
+    const refused = refusal(() => reopen(started.id));
+
+    expect(refused.code).toBe("refused");
+    expect(refused.message).toContain(`its branch ${started.branch} are both gone`);
+    expect(store.getTask(started.id)!.state).toBe("failed");
+    expect(existsSync(started.worktree)).toBe(false);
+  });
+});

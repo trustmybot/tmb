@@ -72,6 +72,9 @@ export type TaskMove = { cause: TaskMoveCause; causeRef: string | null; note?: s
 export type TaskChanges = ({ state: string; move: TaskMove } | { state?: undefined; move?: undefined }) & TaskFields;
 
 type TaskFields = {
+  /** A reopen's amended spec, as task_start stores it, and the title its intent gives; the old ones stay in the task's events. */
+  spec?: string;
+  title?: string;
   commitSha?: string | null;
   reviewMode?: string | null;
   pushResult?: string | null;
@@ -216,6 +219,8 @@ export class TaskRepository {
       const columns = {
         ...move,
         state: changes.state,
+        title: changes.title,
+        spec: changes.spec,
         commit_sha: changes.commitSha,
         review_mode: changes.reviewMode,
         push_result: changes.pushResult,

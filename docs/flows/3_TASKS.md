@@ -176,7 +176,7 @@ Every failure and its path, in the order a task meets them:
 | A worker start names no open task | The start is denied, with what would be allowed; the guard decision is recorded |
 | The host fails to make the worker | The run ends as stopped, in the record |
 | Worker runs out of turns | **Planned (trustmybot/tmb#438):** it commits a checkpoint in its worktree and hands back, and its run ends `out_of_turns`. The brief lists the commits since the base, so the next run resumes |
-| Broken environment or contradictory spec | The worker stops and marks the task failed with `task_close`, naming the cause and what failed; no check runs and the worktree stays. The planner drops it, or, **Planned (trustmybot/tmb#438):** reopens it, with a new spec when the spec was wrong |
+| Broken environment or contradictory spec | The worker stops and marks the task failed with `task_close`, naming the cause and what failed; no check runs and the worktree stays. The planner drops it, or reopens it, with a new spec when the spec was wrong ([Reopening a task](#reopening-a-task)) |
 | A check fails at close | The close is refused and names the check, and the failing check run is recorded. The task stays open; the worker fixes and closes again |
 | Uncommitted work at close | The close is refused and names the files; then as for a failed check |
 | Fold or rebase conflict | The step is undone and names the files; the task stays open until settled |
@@ -187,10 +187,10 @@ Every failure and its path, in the order a task meets them:
 | Checks fail after a truest rebase | The rebase is undone and the task is open again; the worker fixes and closes again |
 | Rebased truest commit whose change differs | The task stays in review: one new review of the rebased commit |
 | A push to the base branch carries a commit no pass or waiver covers | git refuses the push; the guard decision is recorded |
-| A check or a comment fails an open pull request | Agile: the planner starts fix tasks on the branch. Truest, **Planned (trustmybot/tmb#458):** the planner reopens the same task on its branch ([Reopening a task](#reopening-a-task)). The engine updates the pull request once the new commit is reviewed or waived. **Planned (trustmybot/tmb#70):** bringing the comments in ([3.5](#35-pull-request-comment-triage)) |
+| A check or a comment fails an open pull request | Agile: the planner starts fix tasks on the branch. Truest: the planner reopens the same task on its branch ([Reopening a task](#reopening-a-task)). **Planned (trustmybot/tmb#458):** the engine updates the pull request once the new commit is reviewed or waived. **Planned (trustmybot/tmb#70):** bringing the comments in ([3.5](#35-pull-request-comment-triage)) |
 | Pull request closed without a merge | The branch is recorded as closed and named at session start; a new pull request or a rework task reopens it. Truest, **Planned (trustmybot/tmb#458):** the task stays in review and is named at session start; a new pull request, a reopen or a drop takes it up |
 | Work merged outside the flow | The push gate refuses an uncovered push to the base branch. A merge the Human makes by hand on GitHub is the Human's own. **Planned (trustmybot/tmb#438):** when the syncer records the merge, each task on the merged branch that is still open or in review and whose commit the merge holds closes, with cause `merged_unreviewed`, the bypass, when no pass or waiver covered that commit. A task whose commit the merge does not hold stays open and is named at session start |
-| Design drift | The planner drops the task and replaces it. **Planned (trustmybot/tmb#438):** the planner reopens the task with a new spec, and the old spec stays in the record ([Reopening a task](#reopening-a-task)) |
+| Design drift | The planner reopens the task with a new spec, and the old spec stays in the record ([Reopening a task](#reopening-a-task)), or drops the task and replaces it |
 | Wrong approach, or nobody will finish | The planner or the Human drops the task with a reason; a new task names the one it replaces |
 | Nobody will merge the feature branch | The branch is dropped with a reason and kept in git |
 | A run started and never ended | Named at the next session start and by the health check; the planner decides |
@@ -281,7 +281,7 @@ stateDiagram-v2
 
 ### Reopening a task
 
-**Planned (trustmybot/tmb#458, trustmybot/tmb#438). The planner reopens a task in review, failed or open with `task_start` and `reopen` naming it, and a note saying why. It goes back to open on the same branch, and any spec fields given replace the old ones, which stay in the record.**
+**The planner reopens a task in review, failed or open with `task_start` and `reopen` naming it, and a note saying why. It goes back to open on the same branch, and any spec fields given replace the old ones, which stay in the record.**
 
 - **Example 1.** A check fails on a truest task's open pull request. The planner reopens the task; a worker fixes it and closes it; the new commit is reviewed or waived, and `task_pr` pushes it to the same pull request.
 - **Example 2.** The worker marked a task failed on a contradictory spec. The planner reopens it with the corrected criteria, and the next worker reads the new spec.

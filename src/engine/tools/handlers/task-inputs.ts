@@ -71,10 +71,22 @@ export const taskStartSchema: InputSchema = {
       description: "A dropped task whose work this one redoes another way.",
       pattern: RECORD_ID,
     },
+    reopen: {
+      type: "string",
+      description: "Reopen this task, in review, failed or open, on its branch instead; spec fields given replace its own. Takes no issue_id, kind, feature, repo or replaces.",
+      pattern: RECORD_ID,
+    },
+    note: { type: "string", description: "Why you reopen it; required with reopen.", pattern: NOT_BLANK },
   },
-  required: ["issue_id", "kind", "intent", "files", "criteria"],
+  // issue_id, kind, intent, files and criteria are required unless the start reopens a task: TaskService checks them.
+  required: [],
   additionalProperties: false,
 };
+
+/** The fields a new task needs; a reopen keeps the task's own. */
+export const NEW_TASK_FIELDS = ["issue_id", "kind", "intent", "files", "criteria"] as const;
+/** The fields a reopen refuses: the task keeps its own issue, kind, feature branch, repo and replaced task. */
+export const NOT_ON_REOPEN = ["issue_id", "kind", "feature", "repo", "replaces"] as const;
 
 /** sharedFiles names the open tasks that already hold one of this task's files, as information. */
 /**

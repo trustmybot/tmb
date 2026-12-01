@@ -26,7 +26,7 @@ flowchart LR
 | `settings.review-mode` | Choose or change the review mode | ✓ | ✓ on the Human's ask | | |
 | `feature.waive`, `task.waive` | Waive a review | ✓ | ✓ on the Human's ask | | |
 | `issue.*`, `feature.start`, `feature.update`, `feature.drop`, `feature.pr`, `settings.set`, `team.role_create`, `team.role_delete`, `feedback.send` | Issues and their notes and decisions, feature branches and their pull requests, other settings, the project's roles, feedback to tmb | ✓ | ✓ | | |
-| `task.start`, `task.drop`, `task.pr`, `code_graph.write` | Start, reopen (Planned, trustmybot/tmb#458) or drop a task, open its pull request, the code graph's knowledge | | ✓ | | |
+| `task.start`, `task.drop`, `task.pr`, `code_graph.write` | Start, reopen or drop a task, open its pull request, the code graph's knowledge | | ✓ | | |
 | `task.close` | Close a task, or mark it failed (Planned, trustmybot/tmb#438) | | ✓ any task | ✓ its own | |
 | `review.record` | Record a review verdict | | | | ✓ |
 | `skill.eval` | Evaluate a skill: run its cases with it and without it in a throwaway copy of the project, and read the result | | ✓ | | |
