@@ -961,7 +961,7 @@ flowchart LR
 
 #### What the file holds
 
-**This section lists every table and column of the graph file.** A schema change updates it in the same pull request. Planned (trustmybot/tmb#440): a generator with a freshness test that fails when it drifts.
+**This section lists every table and column of the graph file.** A schema change updates it in the same pull request. [graph-schema.test.ts](../../tests/lint/graph-schema.test.ts) checks it against a fresh graph file in both directions, under `bun run lint:schema`, and names each drift (trustmybot/tmb#440).
 
 | Group | Tables | Rebuilt from |
 |---|---|---|
