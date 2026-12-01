@@ -12,7 +12,7 @@ import { defaultBinDir, installBuilt } from "../../../scripts/install-local.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
-setDefaultTimeout(180_000);
+setDefaultTimeout(30_000);
 
 const WINDOWS = process.platform === "win32";
 const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-local-build-")));
@@ -72,6 +72,7 @@ describe("install:local", () => {
     expect(readdirSync(bin).filter((name) => name.includes(".new"))).toEqual([]);
   });
 
+  // The real build and install outlasts the 30s default; its spawn is capped at 170s.
   test("builds tmb-local and installs it over an earlier one; it reports its local version and its own program", () => {
     const bin = path.join(scratch, "bin");
     const file = path.join(bin, WINDOWS ? "tmb-local.exe" : "tmb-local");
@@ -86,7 +87,7 @@ describe("install:local", () => {
     expect(run.stdout).toMatch(new RegExp(`^tmb-local ${expected.replace(/\./g, "\\.")} \\(`));
     expect(expected).toMatch(new RegExp(`^${pkg.version.replace(/\./g, "\\.")}-local\\.[0-9a-f]+(\\.dirty)?$`));
     expect(existsSync(path.join(REPO_ROOT, LOCAL_OUTFILE))).toBe(true);
-  });
+  }, 180_000);
 
   test("downloads and publishes nothing", () => {
     for (const script of ["install-local.ts", "build.ts"]) {
