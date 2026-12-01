@@ -90,7 +90,7 @@ const DEFINITIONS = {
   feature_start: {
     action: "feature.start",
     description:
-      "Start a feature branch for a milestone's work, before its first task: tmb cuts it from the base branch's latest commit, fetched from origin first unless the local base branch is ahead of it, checking it out nowhere, and records it. Every task is cut from a feature branch and folds back into it when it closes. For the planner.",
+      "Start a feature branch for one topic's work, before its first task: tmb cuts it from the base branch's latest commit, fetched from origin first unless the local base branch is ahead of it, checking it out nowhere, and records it. Every task is cut from a feature branch and folds back into it when it closes. One branch per topic, and one pull request when the topic is done, earlier only when another branch needs its code. For the planner.",
     inputSchema: featureInputs.featureStartSchema,
     run: feature.featureStart,
   },

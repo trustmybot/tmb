@@ -54,8 +54,8 @@ One pull request is one review, so what one branch holds is also the unit of rev
 
 | Preset | Base branches | One branch holds | Its pull request opens | Release branches | Merge style | Bringing the base in | Follows |
 |---|---|---|---|---|---|---|---|
-| **One per topic** (agile today, built) | The repo's base | One topic | When the topic is done | None | Squash | Merge | tmb's own: a long-lived feature branch per topic |
-| **One per task** (truest today, built) | The repo's base | One task | When the task's review passes | None | Squash | Rebase | tmb's own |
+| **One per topic** (agile today, built) | The repo's base | One topic | When the topic is done | None | The Human's choice; squash recommended | Merge | tmb's own: a long-lived feature branch per topic |
+| **One per task** (truest today, built) | The repo's base | One task | When the task's review passes | None | The Human's choice; squash recommended | Rebase | tmb's own |
 | **GitHub Flow** | One, `main` | One issue | Early, as a draft; ready when the issue is done | None: `main` is always deployable | Merge commit | Merge | GitHub Docs, "GitHub flow" |
 | **Trunk-based development** | One, the trunk | One task, on a branch that lives a day or two, or none: small commits straight to the trunk | When the short-lived branch is ready | Cut from the trunk when needed | Squash | Rebase | trunkbaseddevelopment.com |
 | **GitFlow** | Two, `develop` and `main` | One feature | When the feature is done | `release/*` from `develop`, `hotfix/*` from `main`, each merged into both | Merge commit (`--no-ff`) | Merge | Vincent Driessen, "A successful Git branching model" (2010) |
