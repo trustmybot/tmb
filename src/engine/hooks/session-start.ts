@@ -251,7 +251,7 @@ function leftBehindTasks(store: Store): string {
       const tasks = byFeature.get(feature.id);
       if (tasks === undefined) continue;
       const where = feature.repo === null ? "" : ` in ${feature.repo}`;
-      features.push(`feature branch ${quoted(feature.name)}${where} is merged, and its tasks are not finished: ${taskList(tasks)}. Fold each one's work into a task on a new feature branch, or abandon it with task_drop.`);
+      features.push(`feature branch ${quoted(feature.name)}${where} is merged, and its tasks are not finished: ${taskList(tasks)}. Carry each one's work into a task on a new feature branch, or abandon it with task_drop.`);
     }
     const section = (heading: string, lines: string[]) => (lines.length === 0 ? "" : `\n\n${heading}\n\n${lines.map((line) => `- ${line}`).join("\n")}`);
     return section(CLOSED_ISSUE_TASKS_HEADING, issues) + section(MERGED_FEATURE_TASKS_HEADING, features);

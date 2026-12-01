@@ -111,7 +111,8 @@ describe("merged feature branches with tasks not finished", () => {
     expect(lines[0]).toContain('"feat/left"');
     expect(lines[0]).toContain(`task ${left} "left behind" (in_review)`);
     expect(lines[0]).not.toContain(finished);
-    expect(lines[0]).toContain("new feature branch");
+    expect(lines[0]).toContain("Carry each one's work into a task on a new feature branch");
+    expect(lines[0]).not.toContain("Fold");
     expect(lines[0]).toContain("abandon it with task_drop");
   });
 });
