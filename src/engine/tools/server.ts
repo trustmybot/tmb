@@ -7,6 +7,7 @@ import { runningName } from "../platform/index.ts";
 import type { QuestionUi } from "../session/index.ts";
 import type { ModelAdvice } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
+import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
 import { HandlerError, isOperationName, OPERATIONS, type RemoteIssueWriter, type RoleChangeResult, type SkillEvaluator } from "./handlers/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { HUMAN_ROLE, isRoleName } from "../gates/index.ts";
@@ -185,8 +186,11 @@ export class ToolSession {
           // The role is recorded either way; tmb doctor's host-files check names an agent file left behind.
         }
       }
-      const answer = textResult(JSON.stringify(result));
-      if (!settled && LIST_READ_TOOLS.includes(name)) answer.content.push({ type: "text", text: SYNC_RUNNING_NOTE });
+      // The cap holds the whole call's text, the sync note included; isError answers are never cut.
+      const syncNote = !settled && LIST_READ_TOOLS.includes(name);
+      const cap = syncNote ? TOOL_ANSWER_CAP - SYNC_RUNNING_NOTE.length : TOOL_ANSWER_CAP;
+      const answer = textResult(capAnswer(JSON.stringify(result), Object.keys(OPERATIONS[name].inputSchema.properties), cap));
+      if (syncNote) answer.content.push({ type: "text", text: SYNC_RUNNING_NOTE });
       return answer;
     } catch (error) {
       return textResult(error instanceof HandlerError ? error.message : describe(error), true);

@@ -43,7 +43,7 @@ A read returns the smallest useful unit, and an index says where to read before 
 
 - **Example 1.** A worker gets its task's brief, not the issue's whole thread.
 - **Example 2.** The planner asks the code graph which files a change touches, then reads those files.
-- **Edge case.** A tool that could answer with a long list answers with the top of it and says how many more there are. The code map does this today; a cap on every tool's answer is Planned (trustmybot/tmb#420).
+- **Edge case.** A tool that could answer with a long list answers with the top of it and says how many more there are. The code map caps its own nodes first. Every tool's answer is then capped at 20,000 characters ([answer-cap.ts](../../src/engine/tools/answer-cap.ts)): a longer one is cut at an item boundary of its largest array, or at a line boundary when no array cut fits, with a note that names the field, how many items or lines were left out, and how to narrow the query or page for the rest (trustmybot/tmb#420).
 
 ## 4. Pinned memory is the dearest
 
