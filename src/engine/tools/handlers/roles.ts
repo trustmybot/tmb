@@ -127,6 +127,8 @@ export function roleCreate(store: Store, actor: Actor, input: unknown, _context?
     const changes = changesInForce(store);
     for (const action of actions) refuseChange(store, actor, name, action, "grant", changes);
     for (const action of actions.filter((action) => !EVERY_ROLE_SET.has(action))) store.recordRoleChange(actor, { role: name, action, change: "grant" });
+    // The role's agent is an extension the caller signs; one deleted earlier comes back as installed.
+    store.recordExtensionInstall({ kind: "agent", name, source: null, attachments: [{ role: name }] }, actor);
     return { id, role: viewOf(store, name, changesInForce(store)) };
   });
 }
@@ -150,6 +152,9 @@ export function roleDelete(store: Store, actor: Actor, input: unknown, _context?
     const granted = [...effectiveActions(name, changesInForce(store))].filter((action) => !EVERY_ROLE_SET.has(action));
     for (const action of granted) store.recordRoleChange(actor, { role: name, action, change: "revoke" });
     store.deleteRole(actor, role.id);
+    // The agent's row is kept as removed, because its runs still name it.
+    const agent = store.findExtension("agent", name, null);
+    if (agent !== null) store.markExtensionRemoved(agent.id, actor);
     // The role's model goes with it, so the setting names only roles that exist.
     const models = readSettings(store).role_models;
     if (models?.[name] !== undefined) {
