@@ -1,0 +1,68 @@
+# tmb's own board labels on trustmybot/tmb: the one place they are kept (trustmybot/tmb#435).
+# docs/contributing/LABELS.md's canonical tables and GitHub's labels are both made from this file:
+#   bun scripts/labels.ts --write   regenerates the page's tables
+#   bun scripts/labels.ts --sync    makes GitHub's labels match (--prune also deletes the extra ones)
+#
+# The shape is the `labels` setting's (docs/architecture/CONFIG.md, "The labels list"; #417):
+# groups, each with its count rule, and each label written <group>/<value>. A label here also
+# holds its GitHub color, six hex digits. `at_least` and `at_most` are how many of a group one
+# issue carries; a group with neither is optional and takes any number. `title` and `note` are
+# the page's heading and the sentence under it.
+
+[groups.type]
+title = "Type"
+at_least = 1
+at_most = 1
+note = "Planned (trustmybot/tmb#403): type moves to GitHub's issue types, one type per label below, and these seven labels go."
+labels."type/bug" = { description = "Something isn't working", color = "d73a4a" }
+labels."type/feature" = { description = "New feature or request", color = "a2eeef" }
+labels."type/improvement" = { description = "Refactor / polish / quality work", color = "bb87fc" }
+labels."type/docs" = { description = "Documentation-only changes", color = "fbca04" }
+labels."type/test" = { description = "Test-only changes", color = "0e8a16" }
+labels."type/chore" = { description = "Tooling, deps, release mechanics", color = "8b949e" }
+labels."type/research" = { description = "Papers, experiments and open design questions", color = "c5def5" }
+
+[groups.area]
+title = "Area"
+at_least = 1
+at_most = 1
+labels."area/workflow" = { description = "Issues, tasks, feature branches, review, the gate and its guards", color = "5319e7" }
+labels."area/trajectory" = { description = "The record: its store, its tools, sessions, the syncer, migration from the plugin", color = "5319e7" }
+labels."area/code-graph" = { description = "Indexing, lookups, concepts", color = "5319e7" }
+labels."area/roles" = { description = "The planner, worker and reviewer prompts", color = "5319e7" }
+labels."area/adapters" = { description = "Host adapters and what setup writes for a host", color = "5319e7" }
+labels."area/dashboard" = { description = "The local web page", color = "5319e7" }
+labels."area/distribution" = { description = "Build, install, update, release channels, CI", color = "5319e7" }
+
+[groups.theme]
+title = "Theme"
+labels."theme/design-gap" = { description = "The docs are silent on something the work needs", color = "c5def5" }
+labels."theme/docs-drift" = { description = "Code, an issue or a request disagrees with the docs", color = "c5def5" }
+labels."theme/false-block" = { description = "A guard or gate blocked something it should have allowed", color = "c5def5" }
+labels."theme/prompt" = { description = "Agent prompts, roles or skills", color = "c5def5" }
+labels."theme/regression" = { description = "Something that worked before stopped working", color = "c5def5" }
+labels."theme/tech-debt" = { description = "Shortcut or leftover that should be cleaned up", color = "c5def5" }
+labels."theme/token-burn" = { description = "Cost/perf cleanup to reduce LLM/API token consumption", color = "fbca04" }
+
+[groups.status]
+title = "Status"
+at_most = 1
+note = "Set by the form, removed by a maintainer."
+labels."status/needs-triage" = { description = "Missing a type, a priority or an area; stays until all three are set", color = "fbca04" }
+
+[groups.decision]
+title = "Decision"
+at_most = 1
+note = "What the planner decided for the Human."
+labels."decision/needs-human" = { description = "bro decided something on the Human's behalf; the body lists those decisions in one section", color = "d93f0b" }
+labels."decision/human-reviewed" = { description = "The Human answered the decisions bro listed", color = "0e8a16" }
+
+# The bug form's Area answers (.github/ISSUE_TEMPLATE/bug.yml), each to the area label it means.
+[mapping]
+"Workflow" = "area/workflow"
+"Record" = "area/trajectory"
+"Code graph" = "area/code-graph"
+"Roles" = "area/roles"
+"Host setup" = "area/adapters"
+"Dashboard" = "area/dashboard"
+"Install and update" = "area/distribution"
