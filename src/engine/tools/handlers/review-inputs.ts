@@ -139,7 +139,7 @@ export const featurePrSchema: InputSchema = {
   properties: {
     feature: FEATURE_FIELD,
     title: { type: "string", description: "Its title.", pattern: NOT_BLANK },
-    body: { type: "string", description: "tmb adds how the review went." },
+    body: { type: "string", description: "The pull request's description; tmb adds how the review went." },
   },
   required: ["feature", "title"],
   additionalProperties: false,
