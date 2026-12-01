@@ -37,46 +37,46 @@ const TEXT_ITEM = { type: "string", pattern: NOT_BLANK } as const;
 export const taskStartSchema: InputSchema = {
   type: "object",
   properties: {
-    issue_id: { type: "string", description: "The open issue the task serves.", pattern: RECORD_ID },
+    issue_id: { type: "string", description: "An open issue.", pattern: RECORD_ID },
     kind: {
       type: "string",
-      description: "code, which a worker writes; docs, only docs or prompts and no behaviour, which you write.",
+      description: "code: a worker writes it; docs: no behaviour, you write it.",
       enum: TASK_KINDS,
     },
     feature: {
       type: "string",
-      description: "The feature branch to cut it from; omit when only one is open, and in truest mode.",
+      description: "Omit if only one is open, or in truest mode.",
       pattern: NOT_BLANK,
     },
     repo: {
       type: "string",
-      description: "The repo, in a workspace; agile mode takes the feature branch's.",
+      description: "In a workspace; agile takes the feature branch's.",
       pattern: NOT_BLANK,
     },
-    intent: { type: "string", description: "What it changes and why, in full.", pattern: NOT_BLANK },
+    intent: { type: "string", description: "What and why, in full.", pattern: NOT_BLANK },
     files: {
       type: "array",
-      description: "Files and folders it may touch, from the root.",
+      description: "Paths it may touch.",
       items: TEXT_ITEM,
       minItems: 1,
     },
-    criteria: { type: "array", description: "One success criterion per item.", items: TEXT_ITEM, minItems: 1 },
+    criteria: { type: "array", description: "One per item.", items: TEXT_ITEM, minItems: 1 },
     checks: {
       type: "array",
-      description: "Shell commands it adds to the project's checks.",
+      description: "Added to the project's checks.",
       items: TEXT_ITEM,
     },
     replaces: {
       type: "string",
-      description: "A dropped task whose work this one redoes another way.",
+      description: "A dropped task it redoes.",
       pattern: RECORD_ID,
     },
     reopen: {
       type: "string",
-      description: "Reopen this task, in review, failed or open, on its branch instead; spec fields given replace its own. Takes no issue_id, kind, feature, repo or replaces.",
+      description: "A task in review, failed or open to reopen; spec fields replace its own. Needs note; no issue_id, kind, feature, repo, replaces.",
       pattern: RECORD_ID,
     },
-    note: { type: "string", description: "Why you reopen it; required with reopen.", pattern: NOT_BLANK },
+    note: { type: "string", description: "Why.", pattern: NOT_BLANK },
   },
   // issue_id, kind, intent, files and criteria are required unless the start reopens a task: TaskService checks them.
   required: [],
@@ -113,7 +113,7 @@ export type TaskListState = (typeof TASK_LIST_STATES)[number];
 export const taskListSchema: InputSchema = {
   type: "object",
   properties: {
-    state: { type: "string", description: "open by default; in_review: truest tasks awaiting review or a pull request; ready: a local merge.", enum: TASK_LIST_STATES },
+    state: { type: "string", description: "Default open; in_review: truest, awaiting review or pull request; ready: local merge.", enum: TASK_LIST_STATES },
   },
   required: [],
   additionalProperties: false,
@@ -125,9 +125,9 @@ export const taskCloseSchema: InputSchema = {
   type: "object",
   properties: {
     id: { type: "string", description: "The task's id.", pattern: RECORD_ID },
-    reason: { type: "string", description: "Why; the planner must give it for a worker's task." },
-    failed: { type: "string", description: "Mark the task failed instead: no check runs, the worktree stays.", enum: FAILURE_CAUSES },
-    detail: { type: "string", description: "What failed; required with failed.", pattern: NOT_BLANK },
+    reason: { type: "string", description: "The planner's, for a worker's task." },
+    failed: { type: "string", description: "Mark it failed instead; no check runs, the worktree stays. Needs detail.", enum: FAILURE_CAUSES },
+    detail: { type: "string", description: "What failed.", pattern: NOT_BLANK },
   },
   required: ["id"],
   additionalProperties: false,
@@ -139,7 +139,7 @@ export const taskDropSchema: InputSchema = {
   type: "object",
   properties: {
     id: { type: "string", description: "The task's id.", pattern: RECORD_ID },
-    reason: { type: "string", description: "Why it is dropped.", pattern: NOT_BLANK },
+    reason: { type: "string", description: "Why.", pattern: NOT_BLANK },
   },
   required: ["id", "reason"],
   additionalProperties: false,
