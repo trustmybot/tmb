@@ -13,6 +13,7 @@ import { workElsewhere } from "./adopt.ts";
 import { HandlerError } from "../errors.ts";
 import { type PushOutcome, undoRebase } from "./fold.ts";
 import { dropMainFolderSnapshot, type MainFolderReport, mainFolderNotes, mainFolderReport } from "./main-folder.ts";
+import { changelogUntouched, closeReportNotes, STALE_DOCS_SHOWN, type StaleDoc, staleDocs } from "./close-reports.ts";
 import { briefOf, pathsOverlap, projectInWorktree, projectPrefix, requireTask, specOf, type TaskBrief } from "./task-brief.ts";
 
 const DIRTY_LINES_SHOWN = 10;
@@ -44,6 +45,13 @@ export type TaskCloseResult = {
    * for the reviewer to judge against the spec (trustmybot/tmb#306). Empty otherwise.
    */
   testsChanged: string[];
+  /** True when a code task's commit changed code but not the CHANGELOG.md at its repo's root, in a repo that has one. */
+  changelogUntouched: boolean;
+  /**
+   * Markdown files the commit did not change that still name a path it deleted or renamed, both
+   * relative to the repo's top; the first few, and the notes count the rest.
+   */
+  staleDocs: StaleDoc[];
   /** The main folder's uncommitted changes that differ from the task's start, each with how to put it back. */
   mainFolder: MainFolderReport;
   /** What the close says about the findings above, one line each; empty when there is nothing to say. */
@@ -51,7 +59,7 @@ export type TaskCloseResult = {
 };
 
 /** What a close found beyond its checks; it reports both and refuses neither. */
-export type CloseFindings = Pick<TaskCloseResult, "outsideSpec" | "testsChanged" | "mainFolder" | "notes">;
+export type CloseFindings = Pick<TaskCloseResult, "outsideSpec" | "testsChanged" | "changelogUntouched" | "staleDocs" | "mainFolder" | "notes">;
 
 function gitIn(worktree: string, args: readonly string[]): string {
   const result = runGit(worktree, args);
@@ -142,22 +150,26 @@ function existingTestsChanged(task: Task, base: string, head: string, repoDir: s
 
 /**
  * What a close checks beyond the checks, on the task's own commit before any rebase: the files it
- * touched outside its declared ones, the existing tests it changed along with code, and the main folder against the task's start. Neither refuses:
+ * touched outside its declared ones, the existing tests it changed along with code, a changelog it left
+ * untouched, the docs that still name a path it removed, and the main folder against the task's start. None refuses:
  * a task often has good reason to touch one more file, and a clash with another task is found by
  * git when the work is merged (trustmybot/tmb#98).
  */
 export function closeFindings(task: Task, head: string, projectDir: string): CloseFindings {
   const outsideSpec = task.baseCommit === null ? [] : filesOutsideSpec(task, task.baseCommit, head, projectDir);
   const testsChanged = task.baseCommit === null ? [] : existingTestsChanged(task, task.baseCommit, head, projectDir);
+  const changelog = task.baseCommit === null ? false : changelogUntouched(task, task.baseCommit, head, projectDir);
+  const stale = task.baseCommit === null ? [] : staleDocs(task, task.baseCommit, head);
   const mainFolder = mainFolderReport(projectDir, task.mainSnapshot);
   const notes = [
     ...(outsideSpec.length === 0 ? [] : [`The commit changed files outside the task's declared files, for the planner or the reviewer to check: ${outsideSpec.join(", ")}.`]),
     ...(testsChanged.length === 0
       ? []
       : [`The commit changed code and also changed lines its existing tests already had, for the reviewer to judge against the spec: ${testsChanged.join(", ")}.`]),
+    ...closeReportNotes(changelog, stale),
     ...mainFolderNotes(mainFolder),
   ];
-  return { outsideSpec, testsChanged, mainFolder, notes };
+  return { outsideSpec, testsChanged, changelogUntouched: changelog, staleDocs: stale.slice(0, STALE_DOCS_SHOWN), mainFolder, notes };
 }
 
 /** Once the close is recorded: lets go of the main folder's copy. The spec stays as the planner wrote it. */
