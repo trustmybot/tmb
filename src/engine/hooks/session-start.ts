@@ -4,7 +4,7 @@
 import { namingProgram, runningName } from "../platform/index.ts";
 import { firstRunSection } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
-import { detectedSettings, emptySettings, featureBriefOf, refreshPullRequestStates, retryKeptCheckouts, reviewLine, tasksToCleanUp } from "../tools/handlers/index.ts";
+import { closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, tasksToCleanUp } from "../tools/handlers/index.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
 import { fitted, joined, type ListSizes, listSizes, oneLineText, openWork, projectMapSection, reviewsHere, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
@@ -14,6 +14,7 @@ import { type Actor, type Store, type Task } from "../record/index.ts";
 
 export const AWAITING_REVIEW_HEADING = "## Feature branches waiting for your review";
 export const PULL_REQUESTS_ENDED_HEADING = "## Pull requests and local merges that ended since the last session";
+export const CLOSED_UNMERGED_TASKS_HEADING = "## Truest tasks whose pull request closed without a merge";
 export const EMPTY_SETTINGS_HEADING = "## The project's settings are not set";
 export const HOST_FILES_HEADING = "## tmb's files in this project";
 export const DOCTOR_HEADING = "## What tmb doctor finds";
@@ -174,14 +175,34 @@ function tidyClosedTasks(store: Store, projectDir: string): void {
   }
 }
 
+/** The role whose sessions bound "since the last session". */
+const PLANNER_ROLE = "planner";
+
 /**
- * Reads the pull request of each feature branch in pr_open and moves it to merged or closed once
- * GitHub says so (trustmybot/tmb#131); a section naming those it moved, empty when none. Never throws.
+ * What ended since the previous planner session, from the record and never from GitHub
+ * (trustmybot/tmb#458): each feature that moved to merged or closed, and each truest task that
+ * closed with cause `merged`, then the local merges this start makes. Then each truest task in
+ * review whose pull request closed without a merge, at every start while it stays so. Empty when
+ * there is nothing to say. Never throws.
  */
 function endedPullRequests(store: Store, projectDir: string, host: string | undefined, session: string | null): string {
   const actor: Actor = host === undefined ? { kind: "human" } : session === null ? { kind: "agent", role: "planner", host } : { kind: "agent", role: "planner", host, session };
-  const moved = refreshPullRequestStates(store, actor, projectDir);
-  return moved.length === 0 ? "" : `\n\n${PULL_REQUESTS_ENDED_HEADING}\n\n${moved.map((line) => `- ${line}`).join("\n")}`;
+  try {
+    // The previous planner session's start is read from the record's `sessions` table, which keeps
+    // each host session's started_at; the events log keeps the same time only inside its created
+    // event's data. With no earlier session every end so far counts, the first run's case. The ends
+    // that session itself wrote, as the local merges its own start listed, are not told again.
+    const previous = store.previousSession(PLANNER_ROLE, session);
+    // Ends written by this start come back from refreshPullRequestStates as lines, so the record is read up to the newest event before it.
+    const through = store.newestEventId();
+    const moved = refreshPullRequestStates(store, actor, projectDir);
+    const ended = [...recordedPullRequestEnds(store, { since: previous?.startedAt ?? null, through, exceptSession: previous?.id ?? null }), ...moved];
+    const closed = closedUnmergedTasks(store);
+    const section = (heading: string, lines: string[]) => (lines.length === 0 ? "" : `\n\n${heading}\n\n${lines.map((line) => `- ${line}`).join("\n")}`);
+    return section(PULL_REQUESTS_ENDED_HEADING, ended) + section(CLOSED_UNMERGED_TASKS_HEADING, closed);
+  } catch {
+    return "";
+  }
 }
 
 /** What a session start is told: the project, whether anyone can answer, the host, and what the adapter found before it. */

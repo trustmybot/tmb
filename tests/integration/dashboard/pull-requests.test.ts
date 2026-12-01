@@ -1,5 +1,6 @@
-// The dashboard moves a feature whose pull request merged when a page reads the features or the
-// tasks, as the Human, asking GitHub about each pull request at most once a minute (trustmybot/tmb#131).
+// The dashboard shows each feature's pull request as the record has it, never asking GitHub
+// (trustmybot/tmb#458): with issue sync off, a page read moves a pr_open feature to merged, as the
+// Human, once origin's fetched base branch holds its tip.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,6 +8,9 @@ import path from "node:path";
 import { type Dashboard, startDashboard } from "../../../src/dashboard/index.ts";
 import { openProjectStore } from "../../../src/engine/index.ts";
 import type { Actor } from "../../../src/engine/record/index.ts";
+import { writeSetting } from "../../../src/engine/workspace/index.ts";
+import { git } from "../../lib/git.ts";
+import { commitFiles, gitRepo, RECORD_IGNORE } from "../../lib/project.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -15,43 +19,58 @@ const HUMAN: Actor = { kind: "human" };
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };
 const PR = "https://github.com/o/r/pull/7";
 let project: string;
+let origin: string;
 let dashboard: Dashboard | undefined;
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-dashboard-pr-")));
+  origin = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-dashboard-origin-")));
 });
 
 afterEach(async () => {
   await dashboard?.stop();
   dashboard = undefined;
   rmSync(project, { recursive: true, force: true });
+  rmSync(origin, { recursive: true, force: true });
 });
 
-test("reads each open pull request at most once a minute, and records the merge as the Human", async () => {
+test("with issue sync off, a page read records the merge as the Human once origin's base branch holds the tip", async () => {
+  git(origin, "init", "-q", "--bare", "-b", "main");
+  const base = gitRepo(project, { ".gitignore": RECORD_IGNORE, "a.txt": "a\n" });
+  git(project, "remote", "add", "origin", origin);
+  git(project, "push", "-q", "origin", "main");
+  git(project, "checkout", "-q", "-b", "feat/x");
+  const tip = commitFiles(project, { "b.txt": "b\n" }, "the feature's change");
+  git(project, "checkout", "-q", "main");
   const opened = openProjectStore(project, { create: true });
   if (!opened.ok) throw opened.error;
-  const id = opened.store.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "0".repeat(40) });
+  writeSetting(opened.store, HUMAN, "issue_sync", "off");
+  const id = opened.store.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: base });
   opened.store.updateFeature(PLANNER, id, { state: "pr_open", prUrl: PR });
   opened.store.close();
 
-  let reads = 0;
-  let answer: "OPEN" | "MERGED" = "OPEN";
-  dashboard = startDashboard({ projectDir: project, port: 0, readPullRequest: () => (reads++, answer) });
+  dashboard = startDashboard({ projectDir: project, port: 0 });
   const get = async (route: string) => (await (await fetch(new URL(`api/${route}`, dashboard!.url))).json()) as any;
 
   expect((await get("features"))[0].state).toBe("pr_open");
-  answer = "MERGED";
-  expect((await get("features"))[0].state).toBe("pr_open");
-  await get("tasks");
-  expect(reads).toBe(1);
-
-  await dashboard.stop();
-  dashboard = startDashboard({ projectDir: project, port: 0, readPullRequest: () => (reads++, answer) });
+  // The Human merges the pull request on GitHub; the local copy of origin's main is not fetched yet.
+  git(project, "push", "-q", "origin", `${tip}:refs/heads/main`);
+  git(project, "update-ref", "refs/remotes/origin/main", base);
   expect((await get("features"))[0].state).toBe("merged");
-  expect(reads).toBe(2);
 
   const reopened = openProjectStore(project, { create: false });
   if (!reopened.ok) throw reopened.error;
   expect(reopened.store.history(id).at(-1)!.actor).toEqual(HUMAN);
   reopened.store.close();
+});
+
+test("with issue sync on, a pr_open feature stays as the record has it", async () => {
+  const opened = openProjectStore(project, { create: true });
+  if (!opened.ok) throw opened.error;
+  const id = opened.store.createFeature(PLANNER, { name: "feat/y", baseBranch: "main", baseCommit: "0".repeat(40) });
+  opened.store.updateFeature(PLANNER, id, { state: "pr_open", prUrl: PR });
+  opened.store.close();
+  dashboard = startDashboard({ projectDir: project, port: 0 });
+  const features = (await (await fetch(new URL("api/features", dashboard.url))).json()) as any;
+  expect(features[0].state).toBe("pr_open");
 });

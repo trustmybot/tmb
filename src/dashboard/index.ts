@@ -4,13 +4,13 @@
 // It listens on the loopback address only and answers the API only to its own host name.
 import { Database } from "bun:sqlite";
 import page from "./web/index.html";
-import { type Actor, openProjectStore, projectDbPath, type PullRequestReader, type RecordReadListener, type RemoteIssueWriter, type Store } from "../engine/index.ts";
+import { type Actor, openProjectStore, projectDbPath, type RecordReadListener, type RemoteIssueWriter, type Store } from "../engine/index.ts";
 import { BUSY_TIMEOUT_MS, DEFAULT_PORT, HOST, MAX_BODY_BYTES, fail, RequestGuard } from "./http/index.ts";
 import { GraphReads } from "./graph/index.ts";
 import { PullRequestRefresher, RecordQueries } from "./record/index.ts";
 import { DashboardRoutes } from "./routes/index.ts";
 
-export { DEFAULT_PORT, PULL_REQUEST_READ_INTERVAL_MS } from "./http/index.ts";
+export { DEFAULT_PORT } from "./http/index.ts";
 
 const HUMAN: Actor = { kind: "human" };
 
@@ -25,7 +25,6 @@ export type Dashboard = { url: string; port: number; stop(): Promise<void> };
 export function startDashboard(options: {
   projectDir: string;
   port?: number;
-  readPullRequest?: PullRequestReader;
   remoteIssues?: RemoteIssueWriter;
   onRecordRead?: RecordReadListener;
 }): Dashboard {
@@ -41,7 +40,7 @@ export function startDashboard(options: {
     new RecordQueries(db),
     guard,
     new GraphReads(options.projectDir, store, guard),
-    new PullRequestRefresher(store, HUMAN, options.projectDir, options.readPullRequest),
+    new PullRequestRefresher(store, HUMAN, options.projectDir),
     { projectDir: options.projectDir, remoteIssues: options.remoteIssues },
     options.onRecordRead,
   );
