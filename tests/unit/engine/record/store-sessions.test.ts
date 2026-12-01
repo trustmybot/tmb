@@ -142,6 +142,31 @@ describe("openSession, endSession and sessionOf (trustmybot/tmb#63)", () => {
   });
 });
 
+describe("unendedSessions and sessionOfTask (trustmybot/tmb#63)", () => {
+  test("unendedSessions lists the sessions with no end, oldest first, and none once all ended", () => {
+    const s = (store = openTestStore());
+    const first = s.openSession({ host: "host-a", hostSessionId: "one", role: "planner" });
+    s.openSession({ host: "host-a", hostSessionId: "two", role: "worker" });
+    const third = s.openSession({ host: "host-b", hostSessionId: "three", role: "reviewer" });
+    s.endSession("host-a", "two");
+    expect(s.unendedSessions().map((session) => session.id)).toEqual([first, third]);
+    s.endSession("host-a", "one");
+    s.endSession("host-b", "three");
+    expect(s.unendedSessions()).toEqual([]);
+  });
+
+  test("sessionOfTask is the session the task was made in, and null for a task made in none", () => {
+    const s = (store = openTestStore());
+    const session = s.openSession({ host: "host-a", hostSessionId: "abc", role: "planner" });
+    const issue = s.createIssue(PLANNER, { title: "x" });
+    const inSession = s.appendTask({ kind: "agent", role: "planner", host: "host-a", session }, { issueId: issue, title: "in a session" });
+    const outside = s.appendTask(PLANNER, { issueId: issue, title: "in none" });
+    expect(s.sessionOfTask(inSession)).toMatchObject({ id: session, hostSessionId: "abc" });
+    expect(s.sessionOfTask(outside)).toBeNull();
+    expect(s.sessionOfTask(newId())).toBeNull();
+  });
+});
+
 describe("an agent's actor names its session; the Human's and tmb's never do (trustmybot/tmb#63)", () => {
   test("an agent with a session writes actor_session, and its task, run and freeze name the session", () => {
     const s = (store = openTestStore());

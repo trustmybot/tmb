@@ -349,7 +349,7 @@ stateDiagram-v2
 - **A session ends** when the host reports it ended, once. The Human's resume makes it active again: its end is cleared.
 - **A tool call names its session too.** tmb's tool server reads the host's session id once, when the host starts it; Claude Code gives it as `CLAUDE_CODE_SESSION_ID`. A call that comes before any session start was seen opens the row with the host's role. A host that gives no id has nothing stamped.
 - **Edge case.** After a Claude Code `/clear`, the tool server started before it keeps the id it was started with, so its calls name the earlier session's row while the hooks name the new one.
-- **Planned (trustmybot/tmb#63). A session with a start and no end is a finding,** like a run.
+- **A session with a start and no end is a finding,** like a run: `tmb doctor` names it by its host session id, role, host and start (trustmybot/tmb#63).
 - **A session's own tokens** are written at its end, once, with the same four counts per model as a run's (trustmybot/tmb#254). They are read from the main agent's transcript, which on Claude Code holds none of its runs', so a total counts nothing twice. A session with no end has none.
 - **tmb starts no session and assigns no work between sessions.** [ROLES.md](ROLES.md#parallel-lanes) covers parallel sessions.
 
@@ -411,7 +411,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 | Question | Where the answer is |
 |---|---|
-| What is stuck? | `tmb doctor`: runs and check runs with a start and no end, and open code tasks with no run |
+| What is stuck? | `tmb doctor`: runs, sessions and check runs with a start and no end, and open code tasks with no run |
 | Why did the worker never start? | The guard decision for its start: the deny names the reason and what would be allowed |
 | Did the worker finish? | Its run's outcome: finished or stopped |
 | Why did the close fail? | The task's newest check run: each command and its result |
@@ -420,7 +420,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 | What did this task cost? | The cost on its runs, in tokens per model |
 | Why three re-runs of this task? | The task's trail: its events in order, with its check runs, runs and reviews ([3_TASKS.md](../flows/3_TASKS.md#task-lifecycle)) |
 | Will this check pass before the task starts? | A dry run of the checks on the branch tip the task will be cut from |
-| Why does this session never end? | Its `sessions` row: a start and no `ended_at`, as the host never reported its end. Planned (trustmybot/tmb#63): `tmb doctor` names it |
+| Why does this session never end? | Its `sessions` row: a start and no `ended_at`, as the host never reported its end. `tmb doctor` names it |
 
 ## Details: schema
 

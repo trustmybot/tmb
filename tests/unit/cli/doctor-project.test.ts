@@ -132,6 +132,23 @@ describe("the project", () => {
     expect(work!.fix!.apply).toBeUndefined();
   });
 
+  test("a session with a start and no end is named by its host id, role, host and start; ended sessions add no line (trustmybot/tmb#63)", () => {
+    const started = withStore(project, (store) => {
+      store.openSession({ host: "claude-code", hostSessionId: "still-open", role: "planner" });
+      store.openSession({ host: "claude-code", hostSessionId: "ended", role: "worker" });
+      store.endSession("claude-code", "ended");
+      return store.sessionOf("claude-code", "still-open")!.startedAt;
+    });
+    const [work] = of(runChecks(env()), "unfinished work");
+    expect(work!.status).toBe("warn");
+    expect(work!.summary).toBe("1 run, session or task has a start and no end: still running, or stuck");
+    expect(work!.details).toEqual([`session still-open (planner, claude-code) started ${started} and has no end`]);
+    withStore(project, (store) => store.endSession("claude-code", "still-open"));
+    const [done] = of(runChecks(env()), "unfinished work");
+    expect(done!.status).toBe("ok");
+    expect(done!.summary).toBe("every run and session has an end, and every open code task has a run");
+  });
+
   test("an open docs task with no run is not listed: the planner writes it (trustmybot/tmb#460)", () => {
     withStore(project, (store) => {
       const issue = store.createIssue(PLANNER, { title: "x" });
