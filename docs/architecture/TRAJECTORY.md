@@ -654,7 +654,7 @@ Planned (trustmybot/tmb#468). **One row per thing a project adds to its team: a 
 | `issue_id` | TEXT | nullable | FK → `issues.id`. The issue it is on. CHECK: exactly one of `issue_id` and `pull_request_id` is set, and the engine refuses neither or both. Every row from before version 28 names its issue |  |
 | `pull_request_id` | TEXT | nullable | FK → `pull_requests.id`. The pull request it is on, in place of an issue (trustmybot/tmb#411). NULL on every row from before version 28 |  |
 | `kind` | TEXT | NOT NULL | `note`, `decision`, or `comment` for one mirrored from the remote. Only the syncer writes a comment |  |
-| `body` | TEXT | NOT NULL | CHECK `length(trim(body)) > 0`. A note and a decision never change; a comment's body follows the remote's |  |
+| `body` | TEXT | NOT NULL | CHECK `length(trim(body)) > 0`. A note's and a decision's body never changes; a comment's body follows the remote's |  |
 | `remote_author` | TEXT | nullable | The remote account that wrote a comment |  |
 | `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns). All NULL for a note and a decision that was not published |  |
 | `remote_created_at` | TEXT | nullable | When a comment was written on the remote. NULL for a note and a decision |  |
@@ -664,6 +664,7 @@ Planned (trustmybot/tmb#468). **One row per thing a project adds to its team: a 
 
 - **Example.** A comment is edited on the remote. The row's body follows it, and each version stays in `events`.
 - **Edge case.** A decision is local even on a mirrored issue. The syncer never sends it, and never changes it.
+- **Edge case.** The Human publishes a note or a decision with `tmb issue publish --note`. One `updated` event fills its `remote` and `remote_id` once and carries its address, `remote_url`, in the event's data only, since the table has no column for it. The syncer then meets it as a held row and skips it, so the record's text stands.
 
 #### `pull_requests`
 
@@ -1068,7 +1069,7 @@ Planned, with each table above: one index per new foreign key column, in the sam
 
 - **Events are append-only.** Two triggers refuse any UPDATE or DELETE on `events`.
 - **Current state is a fold.** The live write path and the rebuild apply the same function to each event, so a rebuilt projection matches the live one.
-- **Two event types.** An event is `created` or `updated`. Each record kind lists the columns a created event fills and the columns an updated event may change; `discussions`, `reviews`, `waivers`, `setting_changes`, `feedback_reports`, `imports` and `role_changes` rows never change, except a mirrored comment, the one discussion that may. A `guard_decisions` row changes once, from `asked` to its answer. A `reviews` row changed once, by the upgrade to version 24's event that linked it to its task and its commit.
+- **Two event types.** An event is `created` or `updated`. Each record kind lists the columns a created event fills and the columns an updated event may change; `discussions`, `reviews`, `waivers`, `setting_changes`, `feedback_reports`, `imports` and `role_changes` rows never change, except a mirrored comment, the one discussion that may, and a note or a decision the Human publishes, which changes once, by the event that fills its remote columns. A `guard_decisions` row changes once, from `asked` to its answer. A `reviews` row changed once, by the upgrade to version 24's event that linked it to its task and its commit.
 - **Every write has an actor.** The Human, or an agent named by its role and host. A human actor carries no role or host; an agent actor carries both. Or tmb, named by its source.
 - **The remote is the truth for what it holds.** A mirrored row changes only by an event the syncer wrote, or by a change tmb first wrote to the remote for whoever holds the issue action ([A change to a mirrored issue goes to the remote first](#a-change-to-a-mirrored-issue-goes-to-the-remote-first)).
 - **Verdicts are append-only.** A new review adds a row. A review names the exact commit it judged, so a later commit is never taken as reviewed.
