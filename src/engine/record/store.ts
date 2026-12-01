@@ -28,6 +28,7 @@ import {
   type Discussion,
   type Issue,
   type IssueChanges,
+  type IssueOrder,
   IssueRepository,
   type IssuePage,
   type IssueState,
@@ -36,12 +37,13 @@ import {
   type NewIssue,
   type SearchHit,
 } from "./issues.ts";
-import { MirrorRepository } from "./mirror.ts";
+import { MirrorRepository, type PublishedIssue } from "./mirror.ts";
 import { repoIdOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
 import { type CheckRun, type CheckRunEnd, type ModelUsage, type NewCheckRun, type NewRun, type Run, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage } from "./runs.ts";
 import { type NewSession, type Session, SessionRepository } from "./sessions.ts";
+import type { IssueLinkKind } from "./values.ts";
 import { type NewTask, type Task, type TaskChanges, TaskRepository } from "./tasks.ts";
 
 export type { EntryDetail } from "./event-log.ts";
@@ -139,8 +141,11 @@ export class Store {
   createIssue(actor: Actor, issue: NewIssue): string { return this.issues.createIssue(actor, issue); }
   updateIssue(actor: Actor, id: string, changes: IssueChanges): void { this.issues.updateIssue(actor, id, changes); }
   getIssue(id: string): Issue | null { return this.issues.getIssue(id); }
-  listIssues(filter: { state?: IssueState } = {}): IssueSummary[] { return this.issues.listIssues(filter); }
-  pageIssues(filter: { state?: IssueState; limit: number; offset: number }): IssuePage { return this.issues.pageIssues(filter); }
+  listIssues(filter: { state?: IssueState; order?: IssueOrder } = {}): IssueSummary[] { return this.issues.listIssues(filter); }
+  pageIssues(filter: { state?: IssueState; limit: number; offset: number; order?: IssueOrder }): IssuePage { return this.issues.pageIssues(filter); }
+  linkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor): string { return this.issues.linkIssues(issueId, kind, targetId, actor); }
+  unlinkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor): void { this.issues.unlinkIssues(issueId, kind, targetId, actor); }
+  publishIssue(actor: Actor, id: string, published: PublishedIssue): void { this.mirror.publishIssue(actor, id, published); }
   appendDiscussion(actor: Actor, discussion: NewDiscussion): string { return this.issues.appendDiscussion(actor, discussion); }
   listDiscussions(issueId: string): Discussion[] { return this.issues.listDiscussions(issueId); }
   newestDecision(issueId: string): Discussion | null { return this.issues.newestDecision(issueId); }

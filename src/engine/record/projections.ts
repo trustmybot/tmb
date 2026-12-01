@@ -3,7 +3,7 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import { type Actor, ROLES } from "./actor.ts";
 import type { ProjectionTable } from "./schema.ts";
-import { DISCUSSION_KINDS, GUARD_DECISIONS, ISSUE_STATES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, USAGE_SOURCES, ValueError, assertOneOf } from "./values.ts";
+import { DISCUSSION_KINDS, GUARD_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, USAGE_SOURCES, ValueError, assertOneOf } from "./values.ts";
 
 export const RECORD_KINDS = [
   "issue",
@@ -27,6 +27,7 @@ export const RECORD_KINDS = [
   "milestone",
   "pull_request",
   "session",
+  "issue_link",
 ] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
@@ -64,6 +65,11 @@ type RecordShape = {
   searchable: boolean;
   /** Columns that take a value from a fixed list, checked on each write (trustmybot/tmb#404). */
   lists?: Record<string, readonly string[]>;
+  /**
+   * Columns whose list binds tmb's own writes, NULL aside, while a mirror write by the syncer keeps
+   * the remote's value as it is (trustmybot/tmb#402).
+   */
+  mirroredLists?: Record<string, readonly string[]>;
 };
 
 /** The columns every mirrored row keeps of its item on the remote (trustmybot/tmb#70); `remote` holds its `remotes.id` (trustmybot/tmb#467). */
@@ -74,12 +80,23 @@ const MIRRORED_ISSUE_COLUMNS = ["state", "state_reason", "milestone_id", "type",
 const RECORDS: Record<RecordKind, RecordShape> = {
   issue: {
     table: "issues",
-    columns: ["title", "body", "milestone", ...MIRRORED_ISSUE_COLUMNS],
-    updatable: ["title", "body", "state", "milestone", ...MIRRORED_ISSUE_COLUMNS],
+    // Its priority and repo are set in the record (trustmybot/tmb#402), as are its type, labels and assignees.
+    columns: ["title", "body", "milestone", "priority", "repo_id", ...MIRRORED_ISSUE_COLUMNS],
+    updatable: ["title", "body", "state", "milestone", "priority", "repo_id", ...MIRRORED_ISSUE_COLUMNS],
     initial: { state: "open" },
     hasUpdatedAt: true,
     searchable: true,
     lists: { state: ISSUE_STATES },
+    mirroredLists: { priority: ISSUE_PRIORITIES },
+  },
+  // A link from one issue to another (trustmybot/tmb#402): removing it sets removed_at, and adding it again clears it.
+  issue_link: {
+    table: "issue_links",
+    columns: ["issue_id", "kind", "target_id"],
+    updatable: ["removed_at"],
+    hasUpdatedAt: false,
+    searchable: false,
+    lists: { kind: ISSUE_LINK_KINDS },
   },
   discussion: {
     table: "discussions",
@@ -211,11 +228,17 @@ export function tableOf(kind: RecordKind): ProjectionTable {
 /**
  * Refuses a new event whose record kind, or a value it sets, is not on its list. Checked when an
  * event is written, never when one is replayed: a value an older tmb wrote stays in the record.
+ * A mirrored list binds every writer but the syncer, whose value is the remote's own.
  */
-export function assertValues(recordKind: string, data: Record<string, unknown>): void {
+export function assertValues(recordKind: string, data: Record<string, unknown>, actor: Actor): void {
   assertOneOf("record kind", RECORD_KINDS, recordKind);
-  for (const [column, list] of Object.entries(RECORDS[recordKind as RecordKind].lists ?? {})) {
+  const shape = RECORDS[recordKind as RecordKind];
+  for (const [column, list] of Object.entries(shape.lists ?? {})) {
     if (column in data) assertOneOf(`a ${recordKind}'s ${column}`, list, data[column]);
+  }
+  const mirrored = actor.kind === "tmb" && actor.source === "syncer";
+  for (const [column, list] of Object.entries(shape.mirroredLists ?? {})) {
+    if (column in data && data[column] !== null && !mirrored) assertOneOf(`a ${recordKind}'s ${column}`, list, data[column]);
   }
 }
 

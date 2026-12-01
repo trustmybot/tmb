@@ -58,7 +58,7 @@ A person working with agents needs a memory that a remote has no place for: whic
 | What tmb sends to the remote | Nothing | A branch pushed as a backup, a pull request, a review mark on a commit, and a change to a mirrored issue's title, body, milestone or state. Planned (trustmybot/tmb#409): an issue the Human publishes |
 
 - **A poll only reads.** It never writes to the remote, and it never changes a local issue.
-- **A row with no remote id is local.** Publishing an issue gives it one (Planned, trustmybot/tmb#409).
+- **A row with no remote id is local.** Publishing an issue gives it one: the record fills its remote, remote id and address once, and refuses an issue that has a remote id already. Planned (trustmybot/tmb#409): the command that publishes it.
 - **Teammates see only what is on the remote.** A note or a decision is local. Planned (trustmybot/tmb#409): the Human may publish one as a comment, as the Human publishes an issue.
 
 ### A list of issues is one page of the open ones
@@ -185,7 +185,7 @@ flowchart TD
 
 | Record | Holds |
 |---|---|
-| Issue | A goal, its state and its milestone. **Planned** (trustmybot/tmb#402): its priority, type, labels and links to other issues |
+| Issue | A goal, its state, its milestone, its priority, type, labels and assignees, the repo it belongs to, and its links to other issues |
 | Discussion | Notes and decisions on an issue. The newest decision is the one in force; one that conflicts with an earlier decision is confirmed by the Human first |
 | Feature branch | A branch tasks fold into, its base, its state and its repo |
 | Task | A spec, its kind, its state, its branch, its commit and its repo |
@@ -425,14 +425,14 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 25` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 26` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. Planned (trustmybot/tmb#440): a generator with a freshness test that fails when it drifts.
 
 The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of truth for workflow state. Its tables fall into four groups:
 
 - **Events** — `events`, the one append-only table. Every write to the record is one event; nothing else is the source of truth.
-- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `discussions`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `guard_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`. Planned: `extensions`, `issue_links`, `docs`.
+- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `discussions`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `guard_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`. Planned: `extensions`, `docs`.
 - **Search** — `search`, one full-text index.
 - **Not folded from events** — `meta`, the record's own facts, and `sync_state`, where each poll of the remote stopped.
 
@@ -475,7 +475,7 @@ erDiagram
     reviews |o--o{ reviews : "carried from"
     milestones |o..o{ issues : "groups"
     repos ||..o{ milestones : "holds"
-    repos |o..o{ issues : "holds"
+    repos |o--o{ issues : "holds"
     repos ||..o{ pull_requests : "holds"
     repos ||..o{ docs : "describes"
     repos |o--o{ features : "cut in"
@@ -488,8 +488,8 @@ erDiagram
     remotes |o--o{ milestones : "mirrors"
     remotes ||--o{ sync_state : "polled as"
     extensions |o..o{ runs : "ran"
-    issues ||..o{ issue_links : "from"
-    issues ||..o{ issue_links : "to"
+    issues ||--o{ issue_links : "from"
+    issues ||--o{ issue_links : "to"
     pull_requests |o..o{ discussions : "has"
     features |o--o{ pull_requests : "carried by"
     tasks |o--o{ pull_requests : "carried by"
@@ -518,7 +518,7 @@ In each table an empty last cell means built.
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|
 | `id` | TEXT | PK | A ULID |  |
-| `record_kind` | TEXT | NOT NULL | One of `issue`, `discussion`, `task`, `run`, `check_run`, `review`, `guard_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, checked by the engine | Gains one kind per planned projection. Old `audit` events stay and the fold skips them |
+| `record_kind` | TEXT | NOT NULL | One of `issue`, `discussion`, `task`, `run`, `check_run`, `review`, `guard_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, checked by the engine | Gains one kind per planned projection. Old `audit` events stay and the fold skips them |
 | `record_id` | TEXT | NOT NULL |  |  |
 | `type` | TEXT | NOT NULL | `created` or `updated` |  |
 | `data` | TEXT | NOT NULL | CHECK `json_valid(data)` |  |
@@ -549,11 +549,11 @@ Table constraint: a `human` actor has no role and no host; an `agent` actor has 
 | `state_reason` | TEXT | nullable | Why it closed, in the remote's words, such as completed, not planned or duplicate |  |
 | `milestone` | TEXT | nullable | The milestone's name, for an issue made in the record. A read shows the `milestones` row's title first | Goes, for `milestone_id` (trustmybot/tmb#70) |
 | `milestone_id` | TEXT | nullable | FK → `milestones.id`. Set by the syncer, and by a milestone change to a mirrored issue that the remote took | Set in the record (trustmybot/tmb#70) |
-| `priority` | TEXT | nullable | `urgent`, `high`, `medium` or `low`. A remote's value outside the list is kept as it is and ordered last | trustmybot/tmb#402 |
-| `type` | TEXT | nullable | The kind of work, such as bug or feature. Mirrored from the remote | Set in the record (trustmybot/tmb#402) |
-| `labels` | TEXT | NOT NULL | A JSON list of free labels. Default `'[]'`. Mirrored from the remote | Set in the record (trustmybot/tmb#402) |
-| `assignees` | TEXT | NOT NULL | A JSON list of remote accounts. Default `'[]'`. Mirrored from the remote | Set in the record (trustmybot/tmb#409) |
-| `repo_id` | TEXT | nullable | FK → `repos.id`. The repo it belongs to | trustmybot/tmb#402 |
+| `priority` | TEXT | nullable | `urgent`, `high`, `medium` or `low`, checked by the engine on tmb's own writes. A remote's value outside the list, written by the syncer, is kept as it is and ordered after `low`; no priority comes last. NULL on an issue from before version 26 |  |
+| `type` | TEXT | nullable | The kind of work, such as bug or feature. Set in the record or mirrored from the remote |  |
+| `labels` | TEXT | NOT NULL | A JSON list of free labels. Default `'[]'`. Set in the record or mirrored from the remote |  |
+| `assignees` | TEXT | NOT NULL | A JSON list of remote accounts. Default `'[]'`. Set in the record or mirrored from the remote |  |
+| `repo_id` | TEXT | nullable | FK → `repos.id`. The repo it belongs to. NULL on an issue from before version 26 |  |
 | `remote_url` | TEXT | nullable | Its address on the remote. UNIQUE |  |
 | `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns). All NULL for a local issue |  |
 | `remote_created_at` | TEXT | nullable | When it was opened on the remote, so its age is the remote's, not the time it came in. NULL for a local issue |  |
@@ -566,7 +566,7 @@ Table constraint: a `human` actor has no role and no host; an `agent` actor has 
 
 #### `issue_links`
 
-Planned (trustmybot/tmb#402). One row per link between two issues. Record kind `issue_link`.
+One row per link between two issues (trustmybot/tmb#402). Record kind `issue_link`. Removing a link writes an `updated` event that sets `removed_at`; adding the same link again clears it, so one pair of issues has at most one row of each kind. An issue reads its live links, both those on it and those pointing at it, and reads as blocked while one of its live `blocked_by` links points at an open issue.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -578,7 +578,7 @@ Planned (trustmybot/tmb#402). One row per link between two issues. Record kind `
 | `created_by`, `created_at` | TEXT | NOT NULL |  |
 
 - **Example.** Issue B is blocked by issue A. While A is open, the planner is shown B as blocked.
-- **Edge case.** An issue links to itself, or two issues block each other. The engine refuses the write.
+- **Edge case.** An issue links to itself, links to an issue the record does not hold, or two issues block each other by live links. The engine refuses the write.
 
 #### `milestones`
 
@@ -1016,6 +1016,8 @@ It covers issues, discussions, and a task's title and spec, with the task's issu
 |---|---|---|---|
 | `idx_events_record` | `events` | `record_id, id` | no |
 | `idx_issues_state` | `issues` | `state, id` | no |
+| `idx_issues_repo` | `issues` | `repo_id, id` | no |
+| `idx_issue_links_target` | `issue_links` | `target_id, id` | no |
 | `idx_discussions_issue` | `discussions` | `issue_id, kind, id` | no |
 | `idx_features_state` | `features` | `state, id` | no |
 | `idx_tasks_feature` | `tasks` | `feature_id, id` | no |

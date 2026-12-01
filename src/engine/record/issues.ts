@@ -1,7 +1,7 @@
 // Issues, their discussions, and the word search over them and their tasks.
 import type { Actor } from "./actor.ts";
 import { type EventLog, actorOf } from "./event-log.ts";
-import { ValueError } from "./values.ts";
+import { ISSUE_LINK_KINDS, ISSUE_PRIORITIES, type IssueLinkKind, ValueError, assertOneOf } from "./values.ts";
 
 export const SNIPPET_MAX = 200;
 export const SEARCH_LIMIT_MAX = 50;
@@ -15,14 +15,32 @@ export type IssueState = "open" | "closed";
 /** A note and a decision are local; a comment is mirrored from the remote. */
 export type DiscussionKind = "note" | "decision" | "comment";
 
-export type Issue = {
+/** A live link between two issues (trustmybot/tmb#402): `issueId` is the issue it is on, `targetId` the one it points at. */
+export type IssueLink = { id: string; issueId: string; kind: IssueLinkKind; targetId: string; createdBy: Actor; createdAt: string };
+
+/** What the record reads of an issue beyond its title and state (trustmybot/tmb#402). */
+type IssueFacts = {
+  /** urgent, high, medium or low; a value the syncer mirrored from the remote is kept as it is. */
+  priority: string | null;
+  /** The kind of work, such as bug or feature. */
+  type: string | null;
+  labels: string[];
+  /** Remote accounts it is assigned to. */
+  assignees: string[];
+  /** Its live links, both those on it and those pointing at it. */
+  links: IssueLink[];
+  /** True while one of its live blocked_by links points at an open issue. */
+  blocked: boolean;
+};
+
+export type Issue = IssueFacts & {
   id: string;
   title: string;
   body: string;
   state: IssueState;
   milestone: string | null;
-  /** The remote's labels on a mirrored issue; empty for a local one. */
-  labels: string[];
+  /** The repo it belongs to, by its `repos` row; null when none was named. */
+  repoId: string | null;
   /** Where the issue lives on the remote; null while it is local. */
   remoteUrl: string | null;
   /** When the syncer found the issue deleted or out of reach on the remote. */
@@ -33,7 +51,9 @@ export type Issue = {
 };
 
 /** An issue as a list shows it: the body cut to a snippet. */
-export type IssueSummary = { id: string; title: string; state: IssueState; milestone: string | null; snippet: string };
+export type IssueSummary = IssueFacts & { id: string; title: string; state: IssueState; milestone: string | null; snippet: string };
+/** How a list of issues is ordered: by id, or by priority, urgent first, a value off the list after low, none last. */
+export type IssueOrder = "id" | "priority";
 /** One page of a list of issues, newest first, and how many issues the whole list holds. */
 export type IssuePage = { issues: IssueSummary[]; total: number };
 
@@ -59,8 +79,10 @@ export type SearchHit = {
 };
 
 /** `id` is for a record copied from elsewhere, such as a migration, that keeps an id made for it beforehand. */
-export type NewIssue = { id?: string; title: string; body?: string; milestone?: string | null };
-export type IssueChanges = { title?: string; body?: string; state?: IssueState; milestone?: string | null };
+/** The facts the record sets on an issue as well as the remote (trustmybot/tmb#402); null clears one. */
+export type IssueFields = { priority?: string | null; type?: string | null; labels?: string[]; assignees?: string[]; repoId?: string | null };
+export type NewIssue = IssueFields & { id?: string; title: string; body?: string; milestone?: string | null };
+export type IssueChanges = IssueFields & { title?: string; body?: string; state?: IssueState; milestone?: string | null };
 export type NewDiscussion = { id?: string; issueId: string; kind: Exclude<DiscussionKind, "comment">; body: string };
 
 type IssueRow = {
@@ -69,19 +91,60 @@ type IssueRow = {
   body: string;
   state: IssueState;
   milestone: string | null;
+  priority: string | null;
+  type: string | null;
   labels: string;
+  assignees: string;
+  repo_id: string | null;
   remote_url: string | null;
   remote_gone_at: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;
 };
+type SummaryRow = Pick<IssueRow, "id" | "title" | "state" | "milestone" | "body" | "priority" | "type" | "labels" | "assignees">;
+type LinkRow = { id: string; issue_id: string; kind: IssueLinkKind; target_id: string; created_by: string; created_at: string };
 type DiscussionRow = { id: string; issue_id: string; kind: DiscussionKind; body: string; remote_author: string | null; created_by: string; created_at: string };
 
 /** An issue's milestone by name: a mirrored milestone's title, else the name the issue was given. */
-const ISSUE_COLUMNS = "issues.id, issues.title, issues.body, issues.state, COALESCE(milestones.title, issues.milestone) AS milestone, issues.labels, issues.remote_url, issues.remote_gone_at, issues.created_by, issues.created_at, issues.updated_at";
-const SUMMARY_COLUMNS = "issues.id, issues.title, issues.state, COALESCE(milestones.title, issues.milestone) AS milestone, issues.body";
+const ISSUE_COLUMNS =
+  "issues.id, issues.title, issues.body, issues.state, COALESCE(milestones.title, issues.milestone) AS milestone, issues.priority, issues.type, issues.labels, issues.assignees, issues.repo_id, issues.remote_url, issues.remote_gone_at, issues.created_by, issues.created_at, issues.updated_at";
+const SUMMARY_COLUMNS = "issues.id, issues.title, issues.state, COALESCE(milestones.title, issues.milestone) AS milestone, issues.body, issues.priority, issues.type, issues.labels, issues.assignees";
 const ISSUES_FROM = "issues LEFT JOIN milestones ON milestones.id = issues.milestone_id";
+/** Priority order: the list's values in order, then a value off it, then none. */
+const PRIORITY_RANK = `CASE ${ISSUE_PRIORITIES.map((priority, rank) => `WHEN issues.priority = '${priority}' THEN ${rank}`).join(" ")} WHEN issues.priority IS NOT NULL THEN ${ISSUE_PRIORITIES.length} ELSE ${ISSUE_PRIORITIES.length + 1} END`;
+
+/** The ORDER BY of a list: `id` in the direction given, or priority first and then `id`. */
+function orderBy(order: IssueOrder, direction: "ASC" | "DESC"): string {
+  return order === "priority" ? `${PRIORITY_RANK}, issues.id ${direction}` : `issues.id ${direction}`;
+}
+
+/** Refuses a list that is not of texts; `what` names the field for the message. */
+function assertTexts(what: string, value: unknown): void {
+  if (!Array.isArray(value) || value.some((item) => typeof item !== "string" || item.trim() === "")) {
+    throw new ValueError(`an issue's ${what} must be a list of non-blank texts, got ${JSON.stringify(value)}`);
+  }
+}
+
+/** The event data of the facts given, checked; a field left out is not in it. */
+function factsData(fields: IssueFields): Record<string, unknown> {
+  const data: Record<string, unknown> = {};
+  if (fields.priority !== undefined) data.priority = fields.priority;
+  if (fields.type !== undefined) {
+    if (fields.type !== null && (typeof fields.type !== "string" || fields.type.trim() === "")) throw new ValueError(`an issue's type must be a non-blank text or null, got ${JSON.stringify(fields.type)}`);
+    data.type = fields.type;
+  }
+  if (fields.labels !== undefined) {
+    assertTexts("labels", fields.labels);
+    data.labels = fields.labels;
+  }
+  if (fields.assignees !== undefined) {
+    assertTexts("assignees", fields.assignees);
+    data.assignees = fields.assignees;
+  }
+  if (fields.repoId !== undefined) data.repo_id = fields.repoId;
+  return data;
+}
 
 /** Flattens whitespace and cuts text to at most SNIPPET_MAX characters, marking a cut with an ellipsis. */
 export function clip(text: string): string {
@@ -96,19 +159,43 @@ function toMatchQuery(query: string): string | null {
   return words.length > 0 ? words.map((word) => `"${word.replace(/"/g, '""')}"`).join(" ") : null;
 }
 
-function toIssue(row: IssueRow): Issue {
+function toLink(row: LinkRow): IssueLink {
+  return { id: row.id, issueId: row.issue_id, kind: row.kind, targetId: row.target_id, createdBy: actorOf(row.created_by), createdAt: row.created_at };
+}
+
+/** An issue's links and whether it is blocked, by its id. */
+type Linked = { links: Map<string, IssueLink[]>; blocked: Set<string> };
+
+function toIssue(row: IssueRow, linked: Linked): Issue {
   return {
     id: row.id,
     title: row.title,
     body: row.body,
     state: row.state,
     milestone: row.milestone,
+    repoId: row.repo_id,
+    priority: row.priority,
+    type: row.type,
     labels: JSON.parse(row.labels) as string[],
+    assignees: JSON.parse(row.assignees) as string[],
+    links: linked.links.get(row.id) ?? [],
+    blocked: linked.blocked.has(row.id),
     remoteUrl: row.remote_url,
     remoteGoneAt: row.remote_gone_at,
     createdBy: actorOf(row.created_by),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+  };
+}
+
+function toSummary({ body, labels, assignees, ...row }: SummaryRow, linked: Linked): IssueSummary {
+  return {
+    ...row,
+    snippet: clip(body),
+    labels: JSON.parse(labels) as string[],
+    assignees: JSON.parse(assignees) as string[],
+    links: linked.links.get(row.id) ?? [],
+    blocked: linked.blocked.has(row.id),
   };
 }
 
@@ -127,37 +214,123 @@ function toDiscussion(row: DiscussionRow): Discussion {
 export class IssueRepository {
   constructor(private readonly log: EventLog) {}
 
+  /** Makes an issue; a priority the record sets is on the list, and a repo it names exists. */
   createIssue(actor: Actor, issue: NewIssue): string {
-    return this.log.create(actor, "issue", { title: issue.title, body: issue.body ?? "", milestone: issue.milestone ?? null }, issue.id);
+    const facts = factsData(issue);
+    this.assertRepo(facts.repo_id);
+    return this.log.create(actor, "issue", { title: issue.title, body: issue.body ?? "", milestone: issue.milestone ?? null, ...facts }, issue.id);
   }
 
   updateIssue(actor: Actor, id: string, changes: IssueChanges): void {
-    this.log.update(actor, "issue", id, { ...changes });
+    const { priority, type, labels, assignees, repoId, ...rest } = changes;
+    const facts = factsData({ priority, type, labels, assignees, repoId });
+    this.assertRepo(facts.repo_id);
+    this.log.update(actor, "issue", id, { ...rest, ...facts });
   }
 
   getIssue(id: string): Issue | null {
     const row = this.log.db.query(`SELECT ${ISSUE_COLUMNS} FROM ${ISSUES_FROM} WHERE issues.id = ?`).get(id) as IssueRow | null;
-    return row ? toIssue(row) : null;
+    return row ? toIssue(row, this.linked([row.id])) : null;
   }
 
-  listIssues(filter: { state?: IssueState } = {}): IssueSummary[] {
-    const rows = (
-      filter.state === undefined
-        ? this.log.db.query(`SELECT ${SUMMARY_COLUMNS} FROM ${ISSUES_FROM} ORDER BY issues.id`).all()
-        : this.log.db.query(`SELECT ${SUMMARY_COLUMNS} FROM ${ISSUES_FROM} WHERE issues.state = ? ORDER BY issues.id`).all(filter.state)
-    ) as Pick<IssueRow, "id" | "title" | "state" | "milestone" | "body">[];
-    return rows.map(({ body, ...summary }) => ({ ...summary, snippet: clip(body) }));
+  /** The issues in the state given, or all, oldest first, or by priority when `order` says so. */
+  listIssues(filter: { state?: IssueState; order?: IssueOrder } = {}): IssueSummary[] {
+    const where = filter.state === undefined ? "" : "WHERE issues.state = ?";
+    const parameters = filter.state === undefined ? [] : [filter.state];
+    const rows = this.log.db.query(`SELECT ${SUMMARY_COLUMNS} FROM ${ISSUES_FROM} ${where} ORDER BY ${orderBy(filter.order ?? "id", "ASC")}`).all(...parameters) as SummaryRow[];
+    return this.summaries(rows);
   }
 
-  /** One page of the issues in the state given, or all, newest first. */
-  pageIssues(filter: { state?: IssueState; limit: number; offset: number }): IssuePage {
+  /** One page of the issues in the state given, or all, newest first, or by priority and then newest first when `order` says so. */
+  pageIssues(filter: { state?: IssueState; limit: number; offset: number; order?: IssueOrder }): IssuePage {
     const where = filter.state === undefined ? "" : "WHERE issues.state = ?";
     const parameters = filter.state === undefined ? [] : [filter.state];
     const { n } = this.log.db.query(`SELECT count(*) AS n FROM ${ISSUES_FROM} ${where}`).get(...parameters) as { n: number };
     const rows = this.log.db
-      .query(`SELECT ${SUMMARY_COLUMNS} FROM ${ISSUES_FROM} ${where} ORDER BY issues.id DESC LIMIT ? OFFSET ?`)
-      .all(...parameters, filter.limit, filter.offset) as Pick<IssueRow, "id" | "title" | "state" | "milestone" | "body">[];
-    return { issues: rows.map(({ body, ...summary }) => ({ ...summary, snippet: clip(body) })), total: n };
+      .query(`SELECT ${SUMMARY_COLUMNS} FROM ${ISSUES_FROM} ${where} ORDER BY ${orderBy(filter.order ?? "id", "DESC")} LIMIT ? OFFSET ?`)
+      .all(...parameters, filter.limit, filter.offset) as SummaryRow[];
+    return { issues: this.summaries(rows), total: n };
+  }
+
+  /**
+   * Links `issueId` to `targetId` (trustmybot/tmb#402). A link that is live already is kept as it is,
+   * and one removed before is brought back. Refused for a link to itself, an issue the record does not
+   * hold, and a blocked_by whose target is blocked by this issue already.
+   */
+  linkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor): string {
+    assertOneOf("an issue link's kind", ISSUE_LINK_KINDS, kind);
+    return this.log.transaction(() => {
+      if (issueId === targetId) throw new ValueError(`an issue cannot link to itself: ${issueId}`);
+      for (const id of [issueId, targetId]) {
+        if (this.log.db.query("SELECT 1 FROM issues WHERE id = ?").get(id) === null) throw new ValueError(`no issue ${id} in the record`);
+      }
+      if (kind === "blocked_by" && this.liveLink(targetId, "blocked_by", issueId) !== null) {
+        throw new ValueError(`issue ${targetId} is blocked by issue ${issueId} already, so ${issueId} cannot be blocked by it: two issues never block each other`);
+      }
+      const row = this.log.db.query("SELECT id, removed_at FROM issue_links WHERE issue_id = ? AND kind = ? AND target_id = ?").get(issueId, kind, targetId) as
+        | { id: string; removed_at: string | null }
+        | null;
+      if (row === null) return this.log.create(actor, "issue_link", { issue_id: issueId, kind, target_id: targetId });
+      if (row.removed_at !== null) this.log.update(actor, "issue_link", row.id, { removed_at: null });
+      return row.id;
+    });
+  }
+
+  /** Removes the live link; its row stays, with the time it was removed. Refused when there is no such live link. */
+  unlinkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor): void {
+    assertOneOf("an issue link's kind", ISSUE_LINK_KINDS, kind);
+    this.log.transaction(() => {
+      const id = this.liveLink(issueId, kind, targetId);
+      if (id === null) throw new ValueError(`issue ${issueId} has no live ${kind} link to issue ${targetId}`);
+      this.log.update(actor, "issue_link", id, { removed_at: this.log.now() });
+    });
+  }
+
+  private liveLink(issueId: string, kind: IssueLinkKind, targetId: string): string | null {
+    const row = this.log.db.query("SELECT id FROM issue_links WHERE issue_id = ? AND kind = ? AND target_id = ? AND removed_at IS NULL").get(issueId, kind, targetId) as { id: string } | null;
+    return row?.id ?? null;
+  }
+
+  private assertRepo(repoId: unknown): void {
+    if (repoId === undefined || repoId === null) return;
+    if (typeof repoId !== "string" || this.log.db.query("SELECT 1 FROM repos WHERE id = ?").get(repoId) === null) {
+      throw new ValueError(`an issue's repo must be a repos row the record holds, got ${JSON.stringify(repoId)}`);
+    }
+  }
+
+  private summaries(rows: SummaryRow[]): IssueSummary[] {
+    const linked = this.linked(rows.map((row) => row.id));
+    return rows.map((row) => toSummary(row, linked));
+  }
+
+  /** The live links on or to each of these issues, oldest first, and which of them a live blocked_by to an open issue blocks. */
+  private linked(ids: string[]): Linked {
+    const links = new Map<string, IssueLink[]>();
+    const blocked = new Set<string>();
+    if (ids.length === 0) return { links, blocked };
+    const list = JSON.stringify(ids);
+    const rows = this.log.db
+      .query(
+        `SELECT id, issue_id, kind, target_id, created_by, created_at FROM issue_links
+          WHERE removed_at IS NULL AND (issue_id IN (SELECT value FROM json_each(?1)) OR target_id IN (SELECT value FROM json_each(?1))) ORDER BY id`,
+      )
+      .all(list) as LinkRow[];
+    const wanted = new Set(ids);
+    for (const row of rows) {
+      const link = toLink(row);
+      for (const id of new Set([row.issue_id, row.target_id])) {
+        if (wanted.has(id)) links.set(id, [...(links.get(id) ?? []), link]);
+      }
+    }
+    const blockedRows = this.log.db
+      .query(
+        `SELECT DISTINCT issue_links.issue_id AS id FROM issue_links JOIN issues AS target ON target.id = issue_links.target_id
+          WHERE issue_links.kind = 'blocked_by' AND issue_links.removed_at IS NULL AND target.state = 'open'
+            AND issue_links.issue_id IN (SELECT value FROM json_each(?))`,
+      )
+      .all(list) as { id: string }[];
+    for (const row of blockedRows) blocked.add(row.id);
+    return { links, blocked };
   }
 
   /** A note or a decision; a comment comes only from the remote, through the syncer. */

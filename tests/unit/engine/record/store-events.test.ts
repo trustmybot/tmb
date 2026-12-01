@@ -90,6 +90,9 @@ describe("events", () => {
     const comment = s.mirror.createMirrored(synced, "discussion", { issue_id: mirrored, kind: "comment", body: "first words", remote_author: "octocat", remote_id: "C1", ...remote });
     s.mirror.updateMirrored({ kind: "tmb", source: "syncer" }, "discussion", comment, { body: "edited words", updated_at: "2026-11-18T00:00:03.000Z" });
     s.mirror.createMirrored(synced, "pull_request", { url: "https://github.com/o/r/pull/2", repo_id: repoId, author: "octocat", state: "open", draft: false, remote_id: "P2", ...remote });
+    s.linkIssues(issueId, "blocked_by", other, PLANNER);
+    s.linkIssues(issueId, "parent", mirrored, PLANNER);
+    s.unlinkIssues(issueId, "parent", mirrored, HUMAN);
 
     const before = peek(snapshot);
     for (const table of PROJECTION_TABLES) expect(before[table]!.length).toBeGreaterThan(0);

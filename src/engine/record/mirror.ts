@@ -11,6 +11,7 @@ import type { Actor } from "./actor.ts";
 import type { EventLog } from "./event-log.ts";
 import { tableOf } from "./projections.ts";
 import { PROJECT_FOLDER_PATH, repoIdOfPath } from "./repos.ts";
+import { ValueError } from "./values.ts";
 
 /** The record kinds that mirror an item on the remote. */
 export type MirrorKind = "issue" | "discussion" | "milestone" | "pull_request";
@@ -66,6 +67,9 @@ const SYNCER: Actor = { kind: "tmb", source: "syncer" };
 
 /** The SQL that reads rows of `table` with `remote` as the remote's text; the join's column comes last, so it wins over the id. */
 const withRemoteText = (table: string): string => `SELECT ${table}.*, remotes.url AS remote FROM ${table} LEFT JOIN remotes ON remotes.id = ${table}.remote`;
+
+/** Where a published issue now lives on the remote: the remote by its text, host/owner/name, the remote's id and its address. */
+export type PublishedIssue = { remote: string; remoteId: string; remoteUrl: string };
 
 /** Why a claim on a remote was not given: another poll holds it, or it ran too recently. */
 export type ClaimRefusal = { held: "claimed" | "floor" | "wait"; until: string };
@@ -170,6 +174,27 @@ export class MirrorRepository {
     if (row.remote_id === null && !adopted) throw new Error(`the ${kind} ${id} is local: the syncer never changes it`);
     if (kind === "discussion" && row.kind !== "comment") throw new Error(`the ${row.kind} ${id} is local: only a comment follows the remote`);
     this.log.transaction(() => this.log.update(actor, kind, id, this.withRemoteId(actor, data)));
+  }
+
+  /**
+   * Records that a local issue was published (trustmybot/tmb#409): fills its remote, remote id and
+   * address once, by one updated event, and from then on the syncer follows it. Refused for an issue
+   * that has a remote id already, and for an address or id another issue holds.
+   */
+  publishIssue(actor: Actor, id: string, published: PublishedIssue): void {
+    for (const [what, value] of Object.entries(published)) {
+      if (typeof value !== "string" || value.trim() === "") throw new ValueError(`a published issue's ${what} must be a non-blank text, got ${JSON.stringify(value)}`);
+    }
+    this.log.transaction(() => {
+      const row = this.rowOf("issue", id);
+      if (row === null) throw new ValueError(`no issue ${id} in the record`);
+      if (row.remote_id !== null) throw new ValueError(`issue ${id} is published already, as ${row.remote_url ?? row.remote_id}: an issue is published once`);
+      const holder = this.log.db
+        .query("SELECT issues.id FROM issues LEFT JOIN remotes ON remotes.id = issues.remote WHERE issues.remote_url = ? OR (remotes.url = ? AND issues.remote_id = ?) LIMIT 1")
+        .get(published.remoteUrl, published.remote, published.remoteId) as { id: string } | null;
+      if (holder !== null) throw new ValueError(`issue ${holder.id} holds ${published.remoteUrl} already, so issue ${id} cannot be published as it`);
+      this.log.update(actor, "issue", id, { remote: this.remoteOf(actor, published.remote), remote_id: published.remoteId, remote_url: published.remoteUrl });
+    });
   }
 
   // --- sync_state -------------------------------------------------------------------------

@@ -45,6 +45,11 @@ export class EventLog {
     return id;
   }
 
+  /** The time the next event is stamped at: now, or the time `backdated` gives. */
+  now(): string {
+    return this.clock();
+  }
+
   /** Records a change to a record: appends its updated event. */
   update(actor: Actor, recordKind: RecordKind, recordId: string, data: Record<string, unknown>): void {
     this.append(actor, recordKind, recordId, "updated", data);
@@ -58,7 +63,7 @@ export class EventLog {
   private append(actor: Actor, recordKind: RecordKind, recordId: string, type: EventType, data: Record<string, unknown>): StoredEvent {
     assertWriter(actor);
     const stored = asStoredData(data);
-    assertValues(recordKind, stored);
+    assertValues(recordKind, stored, actor);
     return this.db
       .transaction(() => {
         const newest = this.db.query("SELECT max(id) AS id FROM events").get() as { id: string | null };

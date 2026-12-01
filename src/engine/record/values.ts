@@ -8,6 +8,15 @@ export const CLOSED = "closed";
 export const MERGED = "merged";
 
 export const ISSUE_STATES = ["open", "closed"] as const;
+/**
+ * An issue's priority, most pressing first (trustmybot/tmb#402). It binds tmb's own writes; a value
+ * outside it that the syncer mirrors from the remote is kept as it is, and ordered after `low`.
+ */
+export const ISSUE_PRIORITIES = ["urgent", "high", "medium", "low"] as const;
+export type IssuePriority = (typeof ISSUE_PRIORITIES)[number];
+/** How an issue links to another (trustmybot/tmb#402): the other is its parent, blocks it, or is the issue it duplicates. */
+export const ISSUE_LINK_KINDS = ["parent", "blocked_by", "duplicate_of"] as const;
+export type IssueLinkKind = (typeof ISSUE_LINK_KINDS)[number];
 /** A note and a decision are local; a comment is mirrored from the remote. */
 export const DISCUSSION_KINDS = ["note", "decision", "comment"] as const;
 /** A milestone on the remote is open or closed. */

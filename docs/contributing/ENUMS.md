@@ -43,6 +43,7 @@ A vocabulary is owned in one of three places:
 | `milestone` | `milestones` |
 | `pull_request` | `pull_requests` |
 | `session` | `sessions` |
+| `issue_link` | `issue_links` |
 
 The engine checks it.
 
@@ -51,7 +52,7 @@ The engine checks it.
 | Value | Meaning |
 |---|---|
 | `created` | The record's first event; it makes the projection row |
-| `updated` | A change to the columns the record kind allows to change. A `guard_decision` changes once, from `asked` to its answer. A `session` changes its end and its cost. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `discussion` changes only when it is a mirrored comment |
+| `updated` | A change to the columns the record kind allows to change. A `guard_decision` changes once, from `asked` to its answer. A `session` changes its end and its cost. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `discussion` changes only when it is a mirrored comment |
 
 Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
 
@@ -77,6 +78,27 @@ The engine checks it. `runs.role` takes the same values. A `tmb` actor has no ro
 | `closed` | GitHub | Resolved |
 
 These two states deliberately match GitHub's issue states. The engine checks it.
+
+### `issues.priority` — how pressing an issue is
+
+| Value | Source | Meaning |
+|---|---|---|
+| `urgent` | tmb | Comes before everything else |
+| `high` | tmb | Comes next |
+| `medium` | tmb | Comes after high |
+| `low` | tmb | Comes last of the list |
+
+Owned by the code (`src/engine/record/values.ts`). The engine checks it on tmb's own writes. A value outside the list that the syncer mirrors from the remote is kept as it is and ordered after `low`; an issue with no priority comes last. NULL on an issue from before version 26 (trustmybot/tmb#402).
+
+### `issue_links.kind` — how one issue links to another
+
+| Value | Source | Meaning |
+|---|---|---|
+| `parent` | tmb | The target is the issue's parent |
+| `blocked_by` | tmb | The target blocks the issue: while the target is open, the issue reads as blocked. Two issues never block each other |
+| `duplicate_of` | tmb | The issue duplicates the target |
+
+Owned by the code (`src/engine/record/values.ts`). The engine checks it (trustmybot/tmb#402).
 
 ### `discussions.kind` — narrative kind in issue discussions
 
