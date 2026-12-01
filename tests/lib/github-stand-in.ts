@@ -4,7 +4,8 @@
 // protection requires a status check, and opens a pull request, which the remote holds once a
 // test asks it to. It also holds a remote's issues, pull requests, comments and milestones, and
 // answers the REST reads the syncer makes: the lists with state, since, sort, direction and pages,
-// single items, and ETag / If-None-Match → 304.
+// single items, and ETag / If-None-Match → 304; and its batched GraphQL ask for who closed an
+// item and what a pull request carries.
 // A project is pointed at it by giving its origin a GitHub address that git rewrites to the bare
 // repository, so pushes still go there.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -96,6 +97,33 @@ if (method === "GET" && relative.startsWith(ROOT)) {
 }
 `;
 
+// The syncer's batched ask, part of the fake gh's program: a POST to graphql with the query on
+// stdin, answered for the ids asked as GitHub's nodes(ids:) does. Every close and merge on this
+// remote is by its one account; a pull request closes no issue and has no review or checks.
+const GRAPHQL_READS = String.raw`
+if (method === "POST" && endpoint === "graphql") {
+  const asked = JSON.parse(readFileSync(0, "utf8"));
+  const remote = state.remote;
+  const closer = { nodes: [{ actor: { login: ${JSON.stringify(REMOTE_ACCOUNT)} } }] };
+  const node = (id) => {
+    const issue = remote.issues.find((one) => one.node_id === id);
+    if (issue !== undefined) return { id, state: issue.state.toUpperCase(), timelineItems: issue.state === "closed" ? closer : { nodes: [] } };
+    const pull = remote.pulls.find((one) => one.node_id === id);
+    if (pull === undefined) return null;
+    const pullState = pull.merged_at ? "MERGED" : pull.state.toUpperCase();
+    return {
+      id, state: pullState, mergedBy: pullState === "MERGED" ? { login: ${JSON.stringify(REMOTE_ACCOUNT)} } : null,
+      timelineItems: pullState === "OPEN" ? { nodes: [] } : closer, closingIssuesReferences: { nodes: [] }, reviewDecision: null,
+      commits: { nodes: [{ commit: { statusCheckRollup: null } }] },
+    };
+  };
+  const nodes = (asked.variables?.ids ?? []).map(node);
+  if (include) process.stdout.write("HTTP/2.0 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n\r\n");
+  process.stdout.write(JSON.stringify({ data: { nodes } }));
+  process.exit(0);
+}
+`;
+
 // The fake gh's program: `gh api` reads and writes the state file, `gh pr` opens a pull request.
 const PROGRAM = `
 const { appendFileSync, existsSync, readFileSync, writeFileSync } = require("node:fs");
@@ -158,6 +186,7 @@ if (method === "GET" && rule) {
 }
 ` +
   REST_READS +
+  GRAPHQL_READS +
   `
 fail("HTTP 404: Not Found (" + method + " " + endpoint + ")");
 `;

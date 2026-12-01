@@ -4,7 +4,13 @@
 // the remote says gets no event, so a poll that finds nothing new writes nothing. A local row,
 // with no remote id, is never found here and never changed; notes and decisions stay local.
 import { type Actor, type MirroredRow, settleFeatureByPullRequest, type Store } from "../engine/index.ts";
-import type { Changes, RemoteComment, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
+import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
+
+/**
+ * An item the batched ask is for: its kind, its remote id, and whether the fold writes, or wrote,
+ * its close or merge, whose event then names the account that did it.
+ */
+export type DetailsWanted = { kind: "issue" | "pull_request"; remoteId: string; close: boolean };
 
 /** What one fold did. A comment whose issue the record does not hold is skipped, as is a blank one, and a closed issue never held when only the open ones are copied. */
 export type FoldCount = { created: number; updated: number; skipped: number };
@@ -37,6 +43,15 @@ function differences(held: MirroredRow, next: Record<string, unknown>): Record<s
   return changed;
 }
 
+/** A pull request's columns the batched ask fills, in the record's shapes; a field it did not ask for is left out. */
+function detailColumns(details: RemoteDetails): Record<string, unknown> {
+  const columns: Record<string, unknown> = {};
+  if (details.closes !== undefined) columns.closes = details.closes;
+  if (details.reviewDecision !== undefined) columns.review_decision = details.reviewDecision;
+  if (details.checks !== undefined) columns.checks = details.checks;
+  return columns;
+}
+
 /** The issue number in an issue's address on the remote. */
 const NUMBER_IN_URL = /\/(?:issues|pull)\/(\d+)$/;
 export function numberInUrl(url: string | null): number | null {
@@ -58,8 +73,37 @@ export class Folder {
     private readonly openOnly = false,
   ) {}
 
-  /** Folds one answer in the order the rows refer to each other: milestones, issues, comments, pull requests. */
-  fold(changes: Changes): FoldCount {
+  /** What the batched ask found, by remote id; empty until `fold` is given it. */
+  private details: ReadonlyMap<string, RemoteDetails> = new Map();
+  /** The items whose close or merge this fold wrote with the account that did it. */
+  private readonly named = new Set<string>();
+
+  /**
+   * The items of this answer the batched ask is for, read before the fold writes anything: an issue
+   * the fold closes, and a pull request the list showed as new or changed. An issue whose state
+   * does not change is not asked for, and neither is an item the list showed unchanged.
+   */
+  wanted(changes: Changes): DetailsWanted[] {
+    const wanted: DetailsWanted[] = [];
+    for (const issue of changes.issues) {
+      const held = this.store.mirror.findMirrored("issue", issue.remoteId);
+      if (held !== null && held.state !== "closed" && issue.state === "closed") wanted.push({ kind: "issue", remoteId: issue.remoteId, close: true });
+    }
+    for (const pullRequest of changes.pullRequests) {
+      const held = this.store.mirror.findMirrored("pull_request", pullRequest.remoteId);
+      if (held !== null && held.remote_updated_at === pullRequest.remoteUpdatedAt) continue;
+      wanted.push({ kind: "pull_request", remoteId: pullRequest.remoteId, close: held !== null && held.state !== pullRequest.state && pullRequest.state !== "open" });
+    }
+    return wanted;
+  }
+
+  /**
+   * Folds one answer in the order the rows refer to each other: milestones, issues, comments, pull
+   * requests. `details` is what the batched ask found: the account a close or a merge names, and a
+   * pull request's closes, review decision and checks. An item it does not hold keeps those as they are.
+   */
+  fold(changes: Changes, details: ReadonlyMap<string, RemoteDetails> = new Map()): FoldCount {
+    this.details = details;
     this.store.transaction(() => {
       for (const milestone of changes.milestones) this.milestone(milestone);
       for (const issue of changes.issues) this.issue(issue);
@@ -67,6 +111,28 @@ export class Folder {
       for (const pullRequest of changes.pullRequests) this.pullRequest(pullRequest);
     });
     return this.count;
+  }
+
+  /**
+   * Folds what an earlier batched ask missed, now answered, into rows that fold already wrote. A
+   * pull request this read did not list gets its changed closes, review decision and checks. A
+   * close or a merge written with no account gets one event naming it, which changes no state:
+   * events are never rewritten. Nothing is written for a value already held.
+   */
+  settle(missed: readonly DetailsWanted[], details: ReadonlyMap<string, RemoteDetails>, listed: ReadonlySet<string>): void {
+    this.store.transaction(() => {
+      for (const entry of missed) {
+        const found = details.get(entry.remoteId);
+        const held = found === undefined ? null : this.store.mirror.findMirrored(entry.kind, entry.remoteId);
+        if (found === undefined || held === null) continue;
+        const changed = entry.kind === "pull_request" && !listed.has(entry.remoteId) ? differences(held, detailColumns(found)) : {};
+        const account = entry.close && !this.named.has(entry.remoteId) && held.state !== "open" ? found.closedBy : null;
+        if (Object.keys(changed).length === 0 && account === null) continue;
+        const data = Object.keys(changed).length > 0 ? changed : { remote_updated_at: held.remote_updated_at };
+        this.store.mirror.updateMirrored(syncerActor(account), entry.kind, held.id, data);
+        this.count.updated += 1;
+      }
+    });
   }
 
   /** Marks a held row gone from the remote: deleted, or out of reach. Nothing is deleted. */
@@ -87,8 +153,17 @@ export class Folder {
     return this.repoId;
   }
 
-  /** Creates the row, or writes only the columns the remote changed; one event either way, or none. */
-  private put(kind: "issue" | "discussion" | "milestone" | "pull_request", item: RemoteItem, next: Record<string, unknown>, firstOnly: Record<string, unknown> = {}): void {
+  /**
+   * Creates the row, or writes only the columns the remote changed; one event either way, or none.
+   * `closedBy` is the account an update that closes or merges the item names.
+   */
+  private put(
+    kind: "issue" | "discussion" | "milestone" | "pull_request",
+    item: RemoteItem,
+    next: Record<string, unknown>,
+    firstOnly: Record<string, unknown> = {},
+    closedBy: string | null = null,
+  ): void {
     const held = this.store.mirror.findMirrored(kind, item.remoteId);
     if (held === null) {
       this.store.mirror.createMirrored(syncerActor(item.author), kind, { ...firstOnly, ...next });
@@ -97,10 +172,13 @@ export class Folder {
     }
     const changed = differences(held, next);
     if (Object.keys(changed).length === 0) return;
-    // A list does not say who changed an item, only who wrote it, so an update names no account.
-    // A discussion has no updated_at of its own, so a comment's edit carries the remote's time.
+    // A list does not say who changed an item, only who wrote it, so an update names no account,
+    // unless it closes or merges the item and the batched ask said who did. A discussion has no updated_at of its own, so a comment's edit carries the remote's time.
     const edited = kind === "discussion" && "body" in changed ? { updated_at: item.remoteUpdatedAt } : {};
-    this.store.mirror.updateMirrored(syncerActor(null), kind, held.id, { ...changed, ...edited, remote_updated_at: item.remoteUpdatedAt });
+    const closing = "state" in changed && changed.state !== "open";
+    const account = closing ? closedBy : null;
+    this.store.mirror.updateMirrored(syncerActor(account), kind, held.id, { ...changed, ...edited, remote_updated_at: item.remoteUpdatedAt });
+    if (account !== null) this.named.add(item.remoteId);
     this.count.updated += 1;
   }
 
@@ -130,7 +208,7 @@ export class Folder {
       remote_url: issue.url,
       ...openedOnRemote(issue),
       ...remoteColumns(issue),
-    });
+    }, {}, this.details.get(issue.remoteId)?.closedBy ?? null);
   }
 
   private comment(comment: RemoteComment): void {
@@ -152,6 +230,7 @@ export class Folder {
     // A pull request is linked once to the feature branch or task that opened it, and stays linked.
     const link = held === null || (held.feature_id === null && held.task_id === null) ? { feature_id: opener.featureId, task_id: opener.taskId } : {};
     const featureId = held !== null && held.feature_id !== null ? String(held.feature_id) : opener.featureId;
+    const details = this.details.get(pullRequest.remoteId);
     this.put(
       "pull_request",
       pullRequest,
@@ -162,6 +241,7 @@ export class Folder {
         draft: pullRequest.draft,
         head_commit: pullRequest.headCommit,
         head_remote: pullRequest.headRemote,
+        ...(details === undefined ? {} : detailColumns(details)),
         ...remoteColumns(pullRequest),
       },
       {
@@ -174,6 +254,7 @@ export class Folder {
         base_branch: pullRequest.baseBranch,
         head_branch: pullRequest.headBranch,
       },
+      details?.closedBy ?? null,
     );
     // A merge or a close the syncer learns of moves the feature branch it belongs to, by the rule
     // `tmb feature list` applies; one already folded is not applied again. A task's is left alone (#458).

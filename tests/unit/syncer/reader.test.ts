@@ -1,6 +1,7 @@
 // The syncer's reader, on recorded answers: no network, no `gh`.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FLOOR_MS, NOTHING_KEPT, readItem, readRemote } from "../../../src/syncer/index.ts";
 import type { Answer, Ask, Kept, Request } from "../../../src/syncer/index.ts";
@@ -67,6 +68,25 @@ describe("reading gh's output", () => {
 
   test("only GET is sent, with the kept tag", () => {
     expect(ghArgs({ host: "github.com", path: "repos/a/b/issues", tag: 'W/"x"' })).toEqual(["api", "--include", "--hostname", "github.com", "--method", "GET", "-H", 'If-None-Match: W/"x"', "repos/a/b/issues"]);
+  });
+
+  test("a GraphQL ask is a POST to graphql with its query and variables as JSON on stdin, never as flags", async () => {
+    const graphql = { query: "query($ids: [ID!]!) { nodes(ids: $ids) { id } }", variables: { ids: ["-f x=@/etc/passwd"] } };
+    expect(ghArgs({ host: "github.com", path: "graphql", graphql })).toEqual(["api", "--include", "--hostname", "github.com", "--method", "POST", "--input", "-", "graphql"]);
+    // A stand-in gh that answers with what it read on stdin.
+    const bin = mkdtempSync(join(tmpdir(), "tmb-gh-"));
+    writeFileSync(join(bin, "gh"), `#!/bin/sh\nprintf 'HTTP/2.0 200 OK\\r\\n\\r\\n'\ncat\n`);
+    chmodSync(join(bin, "gh"), 0o755);
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}:${path}`;
+    try {
+      const answer = await askThroughGh(bin)({ host: "github.com", path: "graphql", graphql });
+      expect(answer).toMatchObject({ sent: true, status: 200 });
+      expect(JSON.parse((answer as Extract<Answer, { sent: true }>).body)).toEqual(graphql);
+    } finally {
+      process.env.PATH = path;
+      rmSync(bin, { recursive: true, force: true });
+    }
   });
 
   test("the wait the remote asks for", () => {

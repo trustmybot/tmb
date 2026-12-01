@@ -1,12 +1,12 @@
 // The read: what changed on the remote since the last one. Cheapest first — one conditional
 // request per list, and a list that answers "not modified" costs nothing. Requests go one after
 // another, a wait the remote asks for is handed back to be obeyed, and nothing here throws.
-import { firstPage, isGithubHost, isPullRequestInIssues, itemPath, laterPage, newestFirst, remoteName, sincePage, toComment, toIssue, toMilestone, toPullRequest } from "./github.ts";
+import { DETAILS_BATCH, DETAILS_QUERY, firstPage, GRAPHQL_PATH, isGithubHost, isPullRequestInIssues, itemPath, laterPage, newestFirst, remoteName, sincePage, toComment, toDetails, toIssue, toMilestone, toPullRequest } from "./github.ts";
 import type { ItemKind, Repo } from "./github.ts";
 import { nextPage, waitAsked } from "./transport.ts";
 import type { Answer, Ask } from "./transport.ts";
 import { LISTS } from "./types.ts";
-import type { Cannot, Changes, ItemAnswer, Kept, ListKept, ListName, ReadAnswer } from "./types.ts";
+import type { Cannot, Changes, DetailsAnswer, ItemAnswer, Kept, ListKept, ListName, ReadAnswer, RemoteDetails } from "./types.ts";
 
 /** No triggered read sooner than this after the last one. */
 export const FLOOR_MS = 2 * 60_000;
@@ -283,4 +283,66 @@ export async function readItem(options: { repo: Repo; ask: Ask; kind: ItemKind; 
     : kind === "milestone" ? toMilestone(raw as Raw, remote)
     : toComment(raw as Raw, remote, kind === "review_comment");
   return { ok: true, gone: false, item };
+}
+
+/**
+ * Asks for what a list leaves out of these items, by their remote ids, in batches of at most
+ * DETAILS_BATCH, one after another. An id asked twice is asked once. The first ask that fails, or
+ * that the remote answers with a wait, ends the asking: what came before it is kept, and every id
+ * not answered is handed back as missed. Never throws.
+ */
+export async function readDetails(options: { repo: Repo; ask: Ask; ids: readonly string[]; now?: Date }): Promise<DetailsAnswer> {
+  const { repo, ask } = options;
+  const now = options.now ?? new Date();
+  const ids = [...new Set(options.ids)];
+  const found = new Map<string, RemoteDetails>();
+  let requests = 0;
+  for (let at = 0; at < ids.length; at += DETAILS_BATCH) {
+    const batch = ids.slice(at, at + DETAILS_BATCH);
+    let refusal: Refusal | null;
+    let nodes: unknown[] = [];
+    try {
+      const answer = await ask({ host: repo.host, path: GRAPHQL_PATH, graphql: { query: DETAILS_QUERY, variables: { ids: batch } } });
+      requests += 1;
+      refusal = refusalOf(answer, repo, now);
+      if (refusal === null) {
+        const read = graphqlNodes(answer as Extract<Answer, { sent: true }>, now);
+        if ("refusal" in read) refusal = read.refusal;
+        else nodes = read.nodes;
+      }
+    } catch (error) {
+      refusal = { cannot: "failed", why: error instanceof Error ? error.message : String(error), waitUntil: null };
+    }
+    if (refusal !== null) return { found, missed: ids.slice(at), requests, failure: refusal };
+    for (const node of nodes) {
+      const details = toDetails(node);
+      if (details !== null) found.set(details.remoteId, details);
+    }
+  }
+  return { found, missed: [], requests, failure: null };
+}
+
+/**
+ * The nodes of a GraphQL answer. GraphQL answers 200 even for an error: a rate limit is a wait,
+ * an id the remote no longer has is a null node beside a NOT_FOUND error, and an answer with no
+ * nodes at all is a failure.
+ */
+function graphqlNodes(answer: Extract<Answer, { sent: true }>, now: Date): { nodes: unknown[] } | { refusal: Refusal } {
+  let body: Raw | null;
+  try {
+    body = JSON.parse(answer.body) as Raw;
+  } catch {
+    body = null;
+  }
+  const errors: Raw[] = Array.isArray(body?.errors) ? (body!.errors as Raw[]) : [];
+  if (errors.some((error) => error?.type === "RATE_LIMITED")) {
+    const waitUntil = waitAsked({ ...answer, status: 403, headers: { "x-ratelimit-remaining": "0", ...answer.headers } }, now) ?? new Date(now.getTime() + 60_000).toISOString();
+    return { refusal: { cannot: "rate_limited", why: `the remote asked for a wait until ${waitUntil}`, waitUntil } };
+  }
+  const nodes = body?.data?.nodes;
+  if (!Array.isArray(nodes)) {
+    const said = errors.map((error) => (typeof error?.message === "string" ? error.message : "")).filter((message) => message !== "").join("; ").slice(0, 200);
+    return { refusal: { cannot: "failed", why: `the remote's GraphQL answer held no nodes${said === "" ? "" : `: ${said}`}`, waitUntil: null } };
+  }
+  return { nodes };
 }

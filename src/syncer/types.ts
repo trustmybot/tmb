@@ -118,3 +118,31 @@ export type ItemAnswer =
   | { ok: true; gone: true }
   | { ok: true; gone: false; item: RemoteIssue | RemotePullRequest | RemoteMilestone | RemoteComment }
   | { ok: false; cannot: Cannot; why: string; waitUntil: string | null };
+
+/**
+ * What a list leaves out of an issue or a pull request, asked for in one batched ask for the items
+ * a list showed as changed. A field left out was not asked for; null is the remote naming none.
+ */
+export type RemoteDetails = {
+  remoteId: string;
+  /** The account that closed it, or merged a pull request; null while open or when the remote names none. */
+  closedBy: string | null;
+  /** A pull request's: the numbers of the issues it closes. */
+  closes?: number[];
+  /** A pull request's review decision, in the remote's words, such as approved. */
+  reviewDecision?: string | null;
+  /** The result of the checks on a pull request's head commit, in the remote's words, such as success. */
+  checks?: string | null;
+};
+
+/**
+ * What the batched ask found, by remote id. An item the remote no longer has is answered with
+ * nothing. `missed` lists the ids not answered, because an ask failed or the remote asked for a
+ * wait, with why; the caller asks for them again at the next read.
+ */
+export type DetailsAnswer = {
+  found: Map<string, RemoteDetails>;
+  missed: string[];
+  requests: number;
+  failure: { cannot: Cannot; why: string; waitUntil: string | null } | null;
+};

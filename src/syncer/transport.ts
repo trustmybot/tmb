@@ -1,6 +1,7 @@
 // The one place the syncer talks to the remote, through the user's own `gh`, as the engine's GitHub
-// client does: tmb reads no token and holds no login. A poll only asks, with GET, so the reader
-// cannot write; the one write is a change to a mirrored issue, sent apart from it.
+// client does: tmb reads no token and holds no login. A poll only asks: with GET, or with one POST
+// to GraphQL that holds a query, which reads; the one write is a change to a mirrored issue, sent
+// apart from it.
 import { execFile } from "node:child_process";
 
 const GH_TIMEOUT_MS = 30_000;
@@ -11,6 +12,11 @@ export type Request = {
   path: string;
   /** The tag kept from last time. With it the remote may answer "not modified". */
   tag?: string | null;
+  /**
+   * A GraphQL ask's query and variables. With it the request is a POST to `path`, `graphql`, with
+   * this as JSON on stdin; GraphQL reads with a POST, so it is still only an ask.
+   */
+  graphql?: { query: string; variables: Record<string, unknown> };
 };
 
 export type Answer =
@@ -21,6 +27,7 @@ export type Answer =
 export type Ask = (request: Request) => Promise<Answer>;
 
 export function ghArgs(request: Request): string[] {
+  if (request.graphql !== undefined) return ["api", "--include", "--hostname", request.host, "--method", "POST", "--input", "-", request.path];
   const args = ["api", "--include", "--hostname", request.host, "--method", "GET"];
   if (request.tag) args.push("-H", `If-None-Match: ${request.tag}`);
   args.push(request.path);
@@ -29,7 +36,7 @@ export function ghArgs(request: Request): string[] {
 
 /** `stop` ends the `gh` an ask is waiting on; that ask then never answers, as its poll was given up. */
 export function askThroughGh(cwd: string, stop?: AbortSignal): Ask {
-  return (request) => runGh(cwd, ghArgs(request), undefined, stop);
+  return (request) => runGh(cwd, ghArgs(request), request.graphql === undefined ? undefined : JSON.stringify(request.graphql), stop);
 }
 
 /** One change sent to the remote: the fields of one item, as JSON. */

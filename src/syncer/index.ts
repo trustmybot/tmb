@@ -8,8 +8,8 @@ import { askThroughGh } from "./transport.ts";
 import type { ItemAnswer, Kept, ReadAnswer } from "./types.ts";
 
 export { LISTS, NOTHING_KEPT } from "./types.ts";
-export type { Cannot, Changes, ItemAnswer, Kept, ListKept, ListName, ReadAnswer, RemoteComment, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
-export { FLOOR_MS, readItem, readRemote } from "./reader.ts";
+export type { Cannot, Changes, DetailsAnswer, ItemAnswer, Kept, ListKept, ListName, ReadAnswer, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
+export { FLOOR_MS, readDetails, readItem, readRemote } from "./reader.ts";
 export type { ReadOptions } from "./reader.ts";
 export { askThroughGh, sendThroughGh } from "./transport.ts";
 export { remoteIssueWriter, writeIssue } from "./writer.ts";
