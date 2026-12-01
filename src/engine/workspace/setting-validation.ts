@@ -7,6 +7,26 @@ import { AVAILABLE_REVIEW_MODES, HOST_ROLES, type HostRole, type HostRoles, ISSU
 
 export class SettingError extends Error {
   override name = "SettingError";
+  /**
+   * The key the refused value sits at, from the setting's name down, such as
+   * ["repos", "apps/web", "checks"]; null when the check names none, and the setting is the key.
+   */
+  readonly keyPath: readonly string[] | null;
+
+  constructor(message: string, keyPath: readonly string[] | null = null) {
+    super(message);
+    this.keyPath = keyPath;
+  }
+}
+
+/** Runs `check`, naming `keyPath` on a SettingError it throws that names no key of its own. */
+function atKey<T>(keyPath: readonly string[], check: () => T): T {
+  try {
+    return check();
+  } catch (error) {
+    if (error instanceof SettingError && error.keyPath === null) throw new SettingError(error.message, keyPath);
+    throw error;
+  }
 }
 
 function nonEmptyText(name: string, value: unknown): string {
@@ -36,7 +56,11 @@ export function validateHostRole(value: unknown): HostRole {
 function hostRoles(value: unknown): HostRoles {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`host roles must map each host to its role, got ${JSON.stringify(value)}`);
   const roles: HostRoles = {};
-  for (const host of Object.keys(value).sort()) roles[nonEmptyText("a host", host)] = validateHostRole((value as Record<string, unknown>)[host]);
+  for (const host of Object.keys(value).sort()) {
+    atKey(["host_roles", host], () => {
+      roles[nonEmptyText("a host", host)] = validateHostRole((value as Record<string, unknown>)[host]);
+    });
+  }
   return roles;
 }
 
@@ -77,14 +101,15 @@ function roleModels(value: unknown): RoleModels {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`role models must map each role to its model and effort, got ${JSON.stringify(value)}`);
   const models: RoleModels = {};
   for (const role of Object.keys(value).sort()) {
-    if (!isRoleName(role)) throw new SettingError(`a role is named in lowercase letters, digits and -, got ${JSON.stringify(role)}`);
+    const at = ["role_models", role];
+    if (!isRoleName(role)) throw new SettingError(`a role is named in lowercase letters, digits and -, got ${JSON.stringify(role)}`, at);
     const given = (value as Record<string, unknown>)[role];
-    if (typeof given !== "object" || given === null || Array.isArray(given)) throw new SettingError(`the role ${role}'s model must be an object with model and effort, got ${JSON.stringify(given)}`);
+    if (typeof given !== "object" || given === null || Array.isArray(given)) throw new SettingError(`the role ${role}'s model must be an object with model and effort, got ${JSON.stringify(given)}`, at);
     const fields = given as Record<string, unknown>;
     const unknown = Object.keys(fields).filter((key) => key !== "model" && key !== "effort");
-    if (unknown.length > 0) throw new SettingError(`the role ${role}'s model takes model and effort, not ${unknown.join(", ")}`);
-    const pair: RoleModel = { model: nonEmptyText(`the role ${role}'s model`, fields.model) };
-    if (fields.effort !== undefined) pair.effort = nonEmptyText(`the role ${role}'s effort`, fields.effort);
+    if (unknown.length > 0) throw new SettingError(`the role ${role}'s model takes model and effort, not ${unknown.join(", ")}`, [...at, unknown[0]!]);
+    const pair: RoleModel = { model: atKey([...at, "model"], () => nonEmptyText(`the role ${role}'s model`, fields.model)) };
+    if (fields.effort !== undefined) pair.effort = atKey([...at, "effort"], () => nonEmptyText(`the role ${role}'s effort`, fields.effort));
     models[role] = pair;
   }
   return models;
@@ -127,28 +152,31 @@ function repoPolicies(value: unknown): RepoPolicies {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`repos must map each repo to its policy, got ${JSON.stringify(value)}`);
   const repos: RepoPolicies = {};
   for (const raw of Object.keys(value).sort()) {
-    const name = validateRepoName(raw);
+    const at = ["repos", raw];
+    const name = atKey(at, () => validateRepoName(raw));
     const given = (value as Record<string, unknown>)[raw];
-    if (typeof given !== "object" || given === null || Array.isArray(given)) throw new SettingError(`the repo ${name}'s policy must be an object, got ${JSON.stringify(given)}`);
+    if (typeof given !== "object" || given === null || Array.isArray(given)) throw new SettingError(`the repo ${name}'s policy must be an object, got ${JSON.stringify(given)}`, at);
     const fields = given as Record<string, unknown>;
     const unknown = Object.keys(fields).filter((key) => !["base_branch", "checks", "shared_folders", "review_mode", "graph_resolution", "exempt", "git"].includes(key));
-    if (unknown.length > 0) throw new SettingError(`the repo ${name}'s policy takes base_branch, checks, shared_folders, review_mode, graph_resolution, exempt and git, not ${unknown.join(", ")}${renamedHint(unknown)}`);
+    if (unknown.length > 0) {
+      throw new SettingError(`the repo ${name}'s policy takes base_branch, checks, shared_folders, review_mode, graph_resolution, exempt and git, not ${unknown.join(", ")}${renamedHint(unknown)}`, [...at, unknown[0]!]);
+    }
     if (fields.git !== undefined) {
       // A folder that is no repo takes no policy: tmb records it and leaves it alone.
-      if (fields.git !== false) throw new SettingError(`git is given only as false, for a folder that is not a repo; got ${JSON.stringify(fields.git)} for ${name}`);
-      if (Object.keys(fields).length > 1) throw new SettingError(`the folder ${name} is not a repo, so it takes no base_branch, checks, shared_folders, review_mode, graph_resolution or exempt`);
+      if (fields.git !== false) throw new SettingError(`git is given only as false, for a folder that is not a repo; got ${JSON.stringify(fields.git)} for ${name}`, [...at, "git"]);
+      if (Object.keys(fields).length > 1) throw new SettingError(`the folder ${name} is not a repo, so it takes no base_branch, checks, shared_folders, review_mode, graph_resolution or exempt`, at);
       repos[name] = { git: false };
       continue;
     }
     const policy: RepoPolicy = {};
-    if (fields.exempt !== undefined && typeof fields.exempt !== "boolean") throw new SettingError(`the repo ${name}'s exempt must be true or false, got ${JSON.stringify(fields.exempt)}`);
+    if (fields.exempt !== undefined && typeof fields.exempt !== "boolean") throw new SettingError(`the repo ${name}'s exempt must be true or false, got ${JSON.stringify(fields.exempt)}`, [...at, "exempt"]);
     if (fields.exempt === true) policy.exempt = true;
-    if (fields.base_branch !== undefined) policy.base_branch = nonEmptyText(`the repo ${name}'s base branch`, fields.base_branch);
-    if (fields.checks !== undefined) policy.checks = checkList(fields.checks);
-    if (fields.shared_folders !== undefined) policy.shared_folders = folderList(fields.shared_folders);
-    if (fields.review_mode !== undefined) policy.review_mode = reviewMode(fields.review_mode);
-    if (fields.graph_resolution !== undefined) policy.graph_resolution = resolutionStrategy(fields.graph_resolution);
-    if (policy.exempt !== true && policy.base_branch === undefined) throw new SettingError(`the repo ${name} needs a base_branch, or exempt: true`);
+    if (fields.base_branch !== undefined) policy.base_branch = atKey([...at, "base_branch"], () => nonEmptyText(`the repo ${name}'s base branch`, fields.base_branch));
+    if (fields.checks !== undefined) policy.checks = atKey([...at, "checks"], () => checkList(fields.checks));
+    if (fields.shared_folders !== undefined) policy.shared_folders = atKey([...at, "shared_folders"], () => folderList(fields.shared_folders));
+    if (fields.review_mode !== undefined) policy.review_mode = atKey([...at, "review_mode"], () => reviewMode(fields.review_mode));
+    if (fields.graph_resolution !== undefined) policy.graph_resolution = atKey([...at, "graph_resolution"], () => resolutionStrategy(fields.graph_resolution));
+    if (policy.exempt !== true && policy.base_branch === undefined) throw new SettingError(`the repo ${name} needs a base_branch, or exempt: true`, at);
     repos[name] = policy;
   }
   return repos;

@@ -6,9 +6,9 @@ import path from "node:path";
 import { PROJECT_DIR_NAME } from "../platform/index.ts";
 import { CONFIG_FILE_NAME } from "./project.ts";
 import { RESOLUTION_KEY_BEFORE_RENAME, repoPolicyRenamed, resolutionRenamed } from "./setting-renames.ts";
-import { SETTING_NAMES, type Settings } from "./setting-types.ts";
-import { SettingError } from "./setting-validation.ts";
-import { emitToml, type TomlTable } from "./toml.ts";
+import { SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
+import { SettingError, validateSetting } from "./setting-validation.ts";
+import { emitToml, type TomlTable, tomlKeyLines } from "./toml.ts";
 
 /** The file's first line: the only fence around it (CONFIG.md, Example 6). */
 export const CONFIG_FILE_HEADER = "# Only the Human edits this file, or an agent with the Human's approval.";
@@ -47,8 +47,46 @@ function parseErrorLine(file: string): number | null {
 }
 
 /**
+ * The line of the key at `keyPath` in the file's text, else of the nearest table it sits in; a key
+ * read under the resolution strategy's new name is looked for under its old one too.
+ */
+function keyLine(lineOf: (path: readonly string[]) => number | null, keyPath: readonly string[]): number | null {
+  for (let length = keyPath.length; length > 0; length--) {
+    const path = keyPath.slice(0, length);
+    const line = lineOf(path) ?? (path.at(-1) === "graph_resolution" ? lineOf([...path.slice(0, -1), RESOLUTION_KEY_BEFORE_RENAME]) : null);
+    if (line !== null) return line;
+  }
+  return null;
+}
+
+/**
+ * Checks each key the file sets, in the file's order, by the rules a write is checked by, on the
+ * value as normalisedSettings reads it (CONFIG.md, Example 9). `labels` is left to its own rule: a
+ * list that breaks it reads as the default (Edge case 2). Throws SettingError naming the file, the
+ * key's line and the rule.
+ */
+function checkStoredSettings(file: string, text: string, stored: Record<string, unknown>, settings: Settings): void {
+  let lineOf: ((path: readonly string[]) => number | null) | null = null;
+  for (const key of Object.keys(stored)) {
+    // The old key is read only when the new one is not set; then its value is the new one's.
+    const name = key === RESOLUTION_KEY_BEFORE_RENAME && !Object.hasOwn(stored, "graph_resolution") ? "graph_resolution" : key;
+    if (name === RESOLUTION_KEY_BEFORE_RENAME || name === "labels") continue;
+    try {
+      validateSetting(name as SettingName, SETTING_NAMES.includes(name as SettingName) ? settings[name as SettingName] : stored[key]);
+    } catch (error) {
+      if (!(error instanceof SettingError)) throw error;
+      const keyPath = error.keyPath ?? [key];
+      lineOf ??= tomlKeyLines(text);
+      const line = keyLine(lineOf, keyPath);
+      throw new SettingError(line === null ? `${file}: ${keyPath.join(".")}: ${error.message}` : `${file}:${line}: ${error.message}`, keyPath);
+    }
+  }
+}
+
+/**
  * The settings in the config file in `folder`, every key null when the file is missing. Throws
- * SettingError naming the file and the line when the file does not parse: there is no fallback.
+ * SettingError naming the file and the line when the file does not parse, or when a key breaks the
+ * rule a write would check it by: there is no fallback.
  */
 export function readConfigFile(folder: string): Settings {
   const file = configFilePath(folder);
@@ -62,7 +100,9 @@ export function readConfigFile(folder: string): Settings {
     const reason = (error as Error).message.replace(/^TOML Parse error: /, "");
     throw new SettingError(`${file} does not parse as TOML${line === null ? "" : ` at line ${line}`}: ${reason}; fix that line, or ask the Human to`);
   }
-  return normalisedSettings(stored);
+  const settings = normalisedSettings(stored);
+  checkStoredSettings(file, text, stored, settings);
+  return settings;
 }
 
 /**
