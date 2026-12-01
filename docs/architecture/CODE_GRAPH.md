@@ -537,6 +537,11 @@ flowchart TD
 - **Edge case 3.** An empty file has no first line and nothing for a rule to match. Its name and ending decide: an empty `__init__.py` is Python.
 - **Edge case 4.** A rule names another language for a file tmb would read: a `.ts` file that holds `<TS` is XML to Linguist. Linguist's answer stands, as it does on GitHub.
 - **The repo's `.gitattributes` wins.** A `linguist-language` line there sets the language, the same line that fixes it on GitHub. It is the way out of edge case 4.
+- **Each file also stores its language's type**, as Linguist names it: programming, data, markup or prose (trustmybot/tmb#389). A file with no language has no type. The file's row keeps Linguist's name for its language in `language` and the type in `language_type`; `lang` names the module that reads it.
+- **An index shows the files per language** (trustmybot/tmb#389). Every file the graph keeps is counted, read or not, most files first, ties by name. Files with no language are counted together, last, as "no language". The dashboard's Code page shows the same counts at its top folder, one bar per language for its share of the files; they are the whole repo's, so a folder below the top does not show them.
+  - **Example.** `tmb index` prints "TypeScript 412, Markdown 96, JSON 31, YAML 12, no language 4".
+  - **Edge case 1.** A `.vue` file is counted as Vue, and also under the languages not read: the two counts answer different questions.
+  - **Edge case 2.** A file Linguist's rules leave as one of several languages, such as an `.inc` file, has no language and no type, and is counted under no language.
 - **A dialect keeps its module.** Linguist names a `.sql` file SQL, PLpgSQL, TSQL, PLSQL or SQLPL. The SQL module reads it under any of the five names.
 - **What is left out by rule does not change.** Linguist's longer list of vendored paths is not applied: it would drop files the graph reads now.
 - **Checked against Linguist's own samples.** tmb's copy of the rules must name no sample a language other than Linguist's. Where a rule cannot run in tmb, it gives no answer, never a different one.
@@ -895,7 +900,7 @@ Where an area shows:
 
 The cases of [Consumers](#consumers).
 
-- **The dashboard has a Code page**: folders, then files, then functions, one level at a time, and a view of one function with its callers and what it calls. It never draws every function at once. In a multi-repo workspace it opens on the list of repos, and the page's address names the repo, so a link to one repo's graph can be shared.
+- **The dashboard has a Code page**: folders, then files, then functions, one level at a time, and a view of one function with its callers and what it calls. It never draws every function at once. In a multi-repo workspace it opens on the list of repos, and the page's address names the repo, so a link to one repo's graph can be shared. Its top folder shows the repo's files per language ([What is not read, and a file's language](#what-is-not-read-and-a-files-language)).
 - **Each caller and each callee is listed once, with its lines**, in the tools' answers, on the command line and on the dashboard. A row shows at most 10 lines and counts the rest. The cap of 50 counts distinct rows, and the answer says how many were cut.
   - **Example.** A test file full of unnamed callbacks is one caller with many lines, not one row per call.
   - **Edge case.** A call and a construction of the same target are two rows.
@@ -1051,6 +1056,8 @@ erDiagram
         TEXT summary "NOT NULL"
         TEXT summary_source "NOT NULL"
         TEXT parse_error
+        TEXT language
+        TEXT language_type
     }
     symbols {
         INTEGER id PK
@@ -1190,6 +1197,8 @@ Table constraints:
 | `summary` | TEXT | NOT NULL | `''` |  |
 | `summary_source` | TEXT | NOT NULL | `'none'` |  |
 | `parse_error` | TEXT | nullable |  |  |
+| `language` | TEXT | nullable |  |  |
+| `language_type` | TEXT | nullable |  |  |
 
 Table constraints:
 
