@@ -6,7 +6,7 @@ import { firstRunSection } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { detectedSettings, emptySettings, featureBriefOf, refreshPullRequestStates, retryKeptCheckouts, reviewLine, tasksToCleanUp } from "../tools/handlers/index.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { fitted, joined, type ListSizes, listSizes, oneLineText, openWork, projectMapSection, reviewsHere, takeOutsideChanges } from "../session/index.ts";
+import { fitted, joined, type ListSizes, listSizes, oneLineText, openWork, projectMapSection, reviewsHere, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { DEFAULT_ISSUE_SYNC, hostRole, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, readSettings, REVIEW_MODE_COSTS, type ReviewMode } from "../workspace/index.ts";
@@ -238,11 +238,14 @@ class SessionStart {
       const session = startedSession(opened.store, host, hostSessionId);
       tidyClosedTasks(opened.store, projectDir);
       const ended = endedPullRequests(opened.store, projectDir, host, session);
+      // After the syncer's pass, which the hook runs before this, so it judges a fresh record (trustmybot/tmb#69).
+      const drift = taskDriftSection(opened.store, projectDir, runningName());
+      const changed = drift === "" ? "" : `\n\n${drift}`;
       const settings = emptySettingsSection(opened.store, projectDir);
       // Last, as it changes most often: what changed outside the chat since the planner was last told.
       const outside = takeOutsideChanges(opened.store);
       const told = outside === "" ? "" : `\n\n${outside}`;
-      return sizes.map((size) => `${openWork(opened.store, size.work)}${ended}${settings}${projectMapSection(projectDir, opened.store, size.dirs)}${told}`);
+      return sizes.map((size) => `${openWork(opened.store, size.work)}${changed}${ended}${settings}${projectMapSection(projectDir, opened.store, size.dirs)}${told}`);
     } catch (error) {
       return [`tmb could not read the record: ${oneLine(error)}`];
     } finally {

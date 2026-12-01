@@ -42,6 +42,8 @@ export type Run = {
   runner: string | null;
   /** The installed agent extension its runner names, when it opened; null for a shipped role (trustmybot/tmb#468). */
   extensionId: string | null;
+  /** The tmb that served it, when the record has it (trustmybot/tmb#406). */
+  tmbVersion: string | null;
   createdBy: Actor;
 };
 /** A run's end. A stop cause goes only with the stopped outcome; usage comes from the stop that carried it. */
@@ -125,6 +127,7 @@ type RunRow = {
   model: string | null;
   runner: string | null;
   extension_id: string | null;
+  tmb_version: string | null;
   created_by: string;
 };
 type CheckRunRow = {
@@ -159,6 +162,7 @@ function toRun(row: RunRow): Run {
     model: row.model,
     runner: row.runner,
     extensionId: row.extension_id,
+    tmbVersion: row.tmb_version ?? null,
     createdBy: actorOf(row.created_by),
   };
 }

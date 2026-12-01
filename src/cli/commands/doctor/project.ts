@@ -4,7 +4,7 @@ import path from "node:path";
 import { projectRootOf, runningName } from "../../../engine/index.ts";
 import { ghCheck, otherRecordsCheck } from "./place-checks.ts";
 import { finding, holdsRecord, oneLine, recordCheck, type RecordState } from "./record-check.ts";
-import { checkoutChecks, graphChecks, remoteSyncCheck, settingsCheck, unfinishedCheck } from "./state-checks.ts";
+import { checkoutChecks, graphChecks, openTasksCheck, remoteSyncCheck, settingsCheck, unfinishedCheck } from "./state-checks.ts";
 import type { Check, DoctorEnv, Finding, ProjectPlace, RecordContext } from "./types.ts";
 import { workAroundCheck } from "./use.ts";
 import { unwiredWorktreesCheck } from "./unwired-check.ts";
@@ -32,6 +32,7 @@ const RECORD_CHECKS: readonly Check<RecordContext>[] = [
   { name: "program tie", run: ({ env, projectDir, store, settings }) => programTieCheck(env, projectDir, store, settings) },
   { name: "settings", run: ({ env, projectDir, settings }) => settingsCheck(env, projectDir, settings) },
   { name: "unfinished work", run: ({ store }) => unfinishedCheck(store) },
+  { name: "open tasks", run: ({ projectDir, store }) => openTasksCheck(projectDir, store) },
   { name: "closed tasks", run: ({ env, projectDir, store }) => checkoutChecks(env, projectDir, store) },
   { name: "code graph", run: ({ env, projectDir, settings }) => graphChecks(env, projectDir, settings) },
   { name: "remote sync", run: ({ env, projectDir, store, settings }) => remoteSyncCheck(env, projectDir, store, settings) },

@@ -109,6 +109,12 @@ export class SessionRepository {
     });
   }
 
+  /** The session with this record id; null when the record has none. */
+  getSession(id: string): Session | null {
+    const row = this.log.db.query("SELECT * FROM sessions WHERE id = ?").get(id) as SessionRow | null;
+    return row === null ? null : toSession(row);
+  }
+
   /** The session the host names by its own id; null when the record has none. */
   sessionOf(host: string, hostSessionId: string): Session | null {
     const row = this.log.db.query("SELECT * FROM sessions WHERE host = ? AND host_session_id = ?").get(host, hostSessionId) as SessionRow | null;

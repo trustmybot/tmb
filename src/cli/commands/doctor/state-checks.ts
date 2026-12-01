@@ -4,7 +4,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { BASE_LAYER, baseCommit, configFilePath, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, githubRepoOf, graphDbPath, issueSyncOn, keptCheckouts, labelListInForce, MINIFIED, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewModeOf, type Settings, type Store, type SyncRow, type Task, tasksToCleanUp, unnamedRepos, workingRepos } from "../../../engine/index.ts";
+import { BASE_LAYER, baseCommit, configFilePath, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, githubRepoOf, graphDbPath, issueSyncOn, keptCheckouts, labelListInForce, MINIFIED, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewModeOf, type Settings, type Store, type SyncRow, type Task, taskDrift, taskDriftLines, tasksToCleanUp, unnamedRepos, workingRepos } from "../../../engine/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { unnamedFix, unnamedSummary } from "./wiring-checks.ts";
@@ -83,6 +83,22 @@ export function unfinishedCheck(store: Store): Finding {
     summary: `${lines.length} run${lines.length === 1 ? " or task has" : "s or tasks have"} a start and no end: still running, or stuck`,
     details: lines,
     fix: { say: "shown only: the planner decides whether to leave, resume or drop each" },
+  });
+}
+
+/**
+ * What changed under each task open, in review, ready or failed since its newest run, the same
+ * lines the session start gives, all of them (trustmybot/tmb#69). Reads only: it changes no task.
+ */
+export function openTasksCheck(projectDir: string, store: Store): Finding {
+  const found = taskDrift(store, projectDir);
+  if (found.length === 0) return finding("open tasks", { status: "ok", summary: "nothing changed under any unfinished task since its newest run" });
+  const act = found.some((drift) => drift.changes.some((change) => change.act));
+  return finding("open tasks", {
+    status: act ? "warn" : "ok",
+    summary: `${found.length} unfinished task${found.length === 1 ? "" : "s"} changed since ${found.length === 1 ? "its" : "their"} newest run`,
+    details: taskDriftLines(found, found.length).map((line) => line.replace(/^- /, "")),
+    fix: { say: "shown only: the planner decides whether to continue, reopen or drop each" },
   });
 }
 
