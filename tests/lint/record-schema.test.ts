@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { openStore } from "../../src/engine/record/index.ts";
 import { SCHEMA_VERSION } from "../../src/engine/record/schema.ts";
+import { backticked, cells, readSchema, section, tablesIn } from "./schema-doc.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -39,25 +40,6 @@ type CodeColumn = { name: string; type: string; notnull: boolean; pk: boolean };
 type CodeIndex = { name: string; table: string; columns: string[]; unique: boolean };
 type CodeSchema = { version: number; tables: Map<string, CodeColumn[]>; indexes: Map<string, CodeIndex> };
 
-/** The lines from a heading (exact text) to the next heading of the same or a higher level. */
-function section(markdown: string, heading: string): string {
-  const lines = markdown.split("\n");
-  const start = lines.findIndex((line) => line === heading);
-  if (start < 0) throw new Error(`${DOC} has no heading "${heading}"`);
-  const level = heading.indexOf(" ");
-  const end = lines.findIndex((line, i) => i > start && /^#+ /.test(line) && line.indexOf(" ") <= level);
-  return lines.slice(start + 1, end < 0 ? undefined : end).join("\n");
-}
-
-/** The cells of a Markdown table row, trimmed; null for a line that is no row or is the divider. */
-function cells(line: string): string[] | null {
-  if (!line.startsWith("|") || /^\|[-| ]+\|$/.test(line)) return null;
-  return line.slice(1, -1).split("|").map((cell) => cell.trim());
-}
-
-/** Every name in backticks in a cell, such as each column of "`remote`, `remote_id`". */
-const backticked = (cell: string): string[] => [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1] as string);
-
 /** A Planned cell: empty is built, "Goes…" is built and will be removed, anything else names the issue that builds it. */
 function markOf(cell: string | undefined): Mark {
   if (cell === undefined || cell === "") return "built";
@@ -77,28 +59,9 @@ const SHARED_COLUMNS: DocColumn[] = [
 ];
 const SHARED_SENTENCE = "also has `id` (PK), `created_by` and `created_at`";
 
-/** Each Markdown table in a block of text: its header and its rows, the divider left out. */
-function tablesIn(text: string): Array<{ header: string[]; rows: string[][] }> {
-  const blocks: Array<{ header: string[]; rows: string[][] }> = [];
-  let current: { header: string[]; rows: string[][] } | null = null;
-  for (const line of text.split("\n")) {
-    if (!line.startsWith("|")) {
-      current = null;
-      continue;
-    }
-    const row = cells(line);
-    if (row === null) continue;
-    if (current === null) {
-      current = { header: row, rows: [] };
-      blocks.push(current);
-    } else current.rows.push(row);
-  }
-  return blocks;
-}
-
 /** The tables of the "### Tables" section: one per `#### \`name\`` heading, and the tables of a combined section. */
 function parseTables(markdown: string): DocTable[] {
-  const body = section(markdown, "### Tables");
+  const body = section(markdown, "### Tables", DOC);
   const tables = new Map<string, DocTable>();
   for (const part of body.split(/^#### /m).slice(1)) {
     const [heading = "", ...rest] = part.split("\n");
@@ -137,7 +100,7 @@ function parseTables(markdown: string): DocTable[] {
 
 /** The rows of the Indexes table; a Table or Columns cell that is not one plain value is not compared. */
 function parseIndexes(markdown: string): DocIndex[] {
-  const rows = section(markdown, "### Indexes").split("\n").map(cells).filter((row): row is string[] => row !== null);
+  const rows = section(markdown, "### Indexes", DOC).split("\n").map(cells).filter((row): row is string[] => row !== null);
   rows.shift();
   return rows.flatMap((row) => {
     const names = backticked(row[0] as string);
@@ -160,28 +123,10 @@ function parseVersion(markdown: string): number | null {
 
 /** The Search section's FTS table and the columns it names, indexed and not. */
 function parseSearch(markdown: string): { name: string; columns: string[] } | null {
-  const rows = section(markdown, "### Search").split("\n").map(cells).filter((row): row is string[] => row !== null);
+  const rows = section(markdown, "### Search", DOC).split("\n").map(cells).filter((row): row is string[] => row !== null);
   const row = rows[1];
   if (row === undefined) return null;
   return { name: backticked(row[0] as string)[0] as string, columns: [...backticked(row[1] as string), ...backticked(row[2] as string)] };
-}
-
-/** The schema a fresh store has, read with PRAGMA table_info and index_list. */
-function readSchema(db: Database): CodeSchema {
-  const tables = new Map<string, CodeColumn[]>();
-  const indexes = new Map<string, CodeIndex>();
-  const names = db.query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[];
-  for (const { name } of names) {
-    const columns = db.query(`SELECT name, type, "notnull", pk FROM pragma_table_info(?)`).all(name) as { name: string; type: string; notnull: number; pk: number }[];
-    tables.set(name, columns.map((c) => ({ name: c.name, type: c.type, notnull: c.notnull === 1, pk: c.pk > 0 })));
-    const list = db.query("SELECT name, \"unique\" FROM pragma_index_list(?)").all(name) as { name: string; unique: number }[];
-    for (const index of list) {
-      const info = db.query("SELECT name FROM pragma_index_info(?) ORDER BY seqno").all(index.name) as { name: string }[];
-      indexes.set(index.name, { name: index.name, table: name, columns: info.map((c) => c.name), unique: index.unique === 1 });
-    }
-  }
-  const { user_version: version } = db.query("PRAGMA user_version").get() as { user_version: number };
-  return { version, tables, indexes };
 }
 
 const isInternalTable = (name: string): boolean => INTERNAL_TABLES.some((rule) => rule.match(name));

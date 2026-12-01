@@ -21,13 +21,13 @@ It is the middle of three levels ([README.md](README.md#three-layers-of-knowledg
 
 ## Hypotheses
 
-The graph is worth building if its hypotheses hold. H1 to H3 are the core: they decide how deep the graph goes ([Granularity](#granularity)). H4 to H9 are further gains from the same graph. Each is a hypothesis until its measure in [Benchmark](#benchmark) says otherwise, and none is measured yet.
+The graph is worth building if its hypotheses hold. H1 to H3 are the core: they decide how deep the graph goes ([Granularity](#granularity)). H4 to H9 are further gains from the same graph. Each is a hypothesis until its measure in [Benchmark](#benchmark) says otherwise. Only H3 has a measure yet, a first cut that is shown and not enforced.
 
 | | Hypothesis | What it needs from the graph | How it is tested |
 |---|---|---|---|
 | H1 | **The planner plans from the design and the graph, and rarely reads code.** So planning costs far fewer tokens | Structure: named symbols and the edges between them ([Granularity](#granularity)). Meaning: [Concepts](#concepts) and [Areas](#areas), because structure alone does not say what code is for | On merged pull requests: the files the planner puts in scope against the files the pull request changed, and the tokens spent with and without the graph |
 | H2 | **The graph shows where design and code no longer agree.** When one side moves, the bridge between them breaks, so both stay fresh | A concept tied to its design page, and a check of what the design states: a flow's order, a rule's guard, which area may depend on which | Drift is injected into a repo, and what the graph flags is counted |
-| H3 | **Against a text search, the graph returns fewer irrelevant matches.** A name such as `app` is written in many places and means many symbols; the graph knows which symbol each one means | Names resolved on proof ([Edges on proof](#edges-on-proof)), and every call it could not resolve reported as unresolved | The same "what uses X" questions asked of a text search and of the graph |
+| H3 | **Against a text search, the graph returns fewer irrelevant matches.** A name such as `app` is written in many places and means many symbols; the graph knows which symbol each one means | Names resolved on proof ([Edges on proof](#edges-on-proof)), and every call it could not resolve reported as unresolved | The same "what uses X" questions asked of two text searches, one for the name as a whole word and one for the name written as a call, and of the graph |
 
 | | Hypothesis | Who gains | What it needs from the graph |
 |---|---|---|---|
@@ -429,18 +429,18 @@ There are two kinds of measure, and both are kept: a graph can be right about ev
 
 | Kind | Question | State |
 |---|---|---|
-| Outcome measures | Does the graph do what each [hypothesis](#hypotheses) says? | Planned |
+| Outcome measures | Does the graph do what each [hypothesis](#hypotheses) says? | Built for H3's first cut: TypeScript and JavaScript, calls only, two text searches against the graph, shown and not enforced. Planned: the rest of H3, H1 and H2 |
 | The graph's own scores | Is what the graph says right, against each language's own tool? | Built, per call site, and for Python's runtime recall per relation between named symbols and per file pair. Planned: per relation for the compiler's ground truth and the other languages |
 
 ### Outcome measures
 
-One per hypothesis, on the benchmark's public repos at fixed commits. All three are Planned.
+One per hypothesis, on the benchmark's repos at fixed commits. H1 and H2 are Planned; H3 has a first cut.
 
 | | Method | Measures |
 |---|---|---|
 | H1 | Merged pull requests of a repo are replayed. The planner gets the pull request's title and description and the graph at its parent commit, and scopes the task. A second run gets a text search and file reads, and no graph | Of the files the pull request changed, the share in the planner's scope. The share of the scope the pull request did not change. Tokens spent, with and without the graph |
 | H2 | Concepts and areas are written for a repo. One change at a time is then made to its code: a step removed, two steps of a flow swapped, a guard bypassed, a dependency added that an area rule forbids | Of the injected drifts, the share flagged. Of the controls, a rename or a moved file, the share flagged in error |
-| H3 | "What uses X" is asked for a sample of named symbols, of a whole-word text search and of the graph. The sample includes names many symbols share. The answer key is the language's own tool and the calls seen at runtime | Precision and recall of each, at named-symbol and at file level. Of the uses the graph misses, the share it reported as unresolved |
+| H3 | "What uses X" is asked for a sample of named symbols, of three arms: a whole-word text search for X's simple name, the naive baseline; a call-shaped text search, the name followed by `(` on the same line, as an agent looking for callers writes it; and the graph. The call-shaped search misses a call with type arguments (`f<T>(x)`), an optional call (`f?.(x)`), a tagged template, a JSX element, a call through an alias and a call whose `(` is on the next line. It wrongly counts declarations of and calls to other symbols of the same name, and matches in comments and strings. The sample includes names many symbols share. The answer key is the language's own tool and the calls seen at runtime | Precision and recall of each arm, at named-symbol and at file level. Of the uses the graph misses, the share it reported as unresolved. Built: TypeScript and JavaScript against the compiler's calls, at named-symbol level, split by how many symbols share X's name, shown and not enforced ([the benchmark's README](../../tests/benchmark/README.md#what-uses-x-h3)). Planned: Python against the calls seen at runtime, uses that are no calls, file level, and the share reported as unresolved |
 
 - **H1, example.** A pull request changes 4 files. The planner scopes 6 files, 3 of them among the 4. Recall of the scope is 3 of 4; half the scope was not needed.
   - **Edge case.** A file the pull request adds did not exist at the parent commit. It is not counted: there was nothing to scope.
@@ -448,6 +448,7 @@ One per hypothesis, on the benchmark's public repos at fixed commits. All three 
   - **Edge case.** `deleteUser` is renamed `removeUser` and nothing else changes. That is a control: a flag here counts against the graph.
 - **H3, example.** "What uses `Flask.route`" in a repo where `route` is also a method of two other classes. A text search for `route` returns the uses of all three. The graph must return the uses of the one.
   - **Edge case.** A use the graph neither has nor reports as unresolved is the worst outcome, and it is counted on its own.
+  - **Known weakness of the first cut.** For TypeScript, type-based resolution asks the same compiler the answer key comes from, so the graph's score is partly agreement with its own source. Python against the calls seen at runtime is the independent test.
 - **H4 to H9 have no measure designed yet.** Planned ([Planned](#planned)). Each will be an outcome too: regressions that passed review, tests run per task, collisions between tasks, duplicates built, schema changes scoped, and what a new session rereads.
 - **The worker's reading is not measured on its own.** H1's scope measure covers it: the scope is what the worker reads.
 - **What agents record in use is shown beside these.** Every miss or wrong answer an agent reports is kept ([Schema](#schema)). It is a count from real work, not a score.
@@ -960,7 +961,7 @@ flowchart LR
 
 #### What the file holds
 
-**This section lists every table and column of the graph file.** A schema change updates it in the same pull request. Planned (trustmybot/tmb#440): a generator with a freshness test that fails when it drifts.
+**This section lists every table and column of the graph file.** A schema change updates it in the same pull request. [graph-schema.test.ts](../../tests/lint/graph-schema.test.ts) checks it against a fresh graph file in both directions, under `bun run lint:schema`, and names each drift (trustmybot/tmb#440).
 
 | Group | Tables | Rebuilt from |
 |---|---|---|
@@ -1341,7 +1342,7 @@ The research and tools the edge labels and the [Benchmark](#benchmark) rest on.
 | A task's scope follows table edges: a function in scope that reads or writes a table brings in the file that defines the table | trustmybot/tmb#309 |
 | The planner keeps concepts and areas written: a rule for when it writes them, and a view of the code not yet placed | trustmybot/tmb#310 |
 | The benchmark scores files and types found, as it scores functions | A local issue, not on GitHub yet |
-| The outcome measures of H1, H2 and H3, and a measure designed for each of H4 to H9 ([Outcome measures](#outcome-measures)) | A local issue, not on GitHub yet |
+| The outcome measures of H1 and H2; of H3, Python against the calls seen at runtime, uses that are no calls, file level, and whether a missed relation is reported as unresolved; and a measure designed for each of H4 to H9 ([Outcome measures](#outcome-measures)) | A local issue, not on GitHub yet |
 | Nested and unnamed functions stop being nodes; their calls move to the named symbol around them ([Granularity](#granularity)) | A local issue, not on GitHub yet |
 | Edge scores rolled up to relations between named symbols and between files for the compiler's ground truth and the other languages; Python's runtime recall has them ([The graph's own scores](#the-graphs-own-scores)) | A local issue, not on GitHub yet |
 | A concept's check reads a flow's order, a rule's guard and an area's dependencies, and follows a rename ([Concepts](#concepts)) | A local issue, not on GitHub yet |
