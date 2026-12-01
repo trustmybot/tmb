@@ -8,10 +8,10 @@ import path from "node:path";
 export type BrokenLink = { file: string; line: number; target: string; reason: string };
 
 // [text](target) and ![alt](target); the target may be <bracketed> and carry a "title".
-const INLINE_LINK = /!?\[(?:[^\]\\]|\\.)*\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)/g;
+export const INLINE_LINK = /!?\[(?:[^\]\\]|\\.)*\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)/g;
 // [label]: target
-const REFERENCE_DEFINITION = /^\s{0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)/;
-const SKIPPED_SCHEME = /^(?:https?:|mailto:)/i;
+export const REFERENCE_DEFINITION = /^\s{0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)/;
+export const SKIPPED_SCHEME = /^(?:https?:|mailto:)/i;
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
 const HEADING = /^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$/;
 
@@ -28,7 +28,7 @@ export function slugify(heading: string): string {
 }
 
 /** The lines outside fenced code blocks, with their 1-based numbers. */
-function proseLines(markdown: string): { text: string; line: number }[] {
+export function proseLines(markdown: string): { text: string; line: number }[] {
   const lines: { text: string; line: number }[] = [];
   let fence: string | null = null;
   markdown.split(/\r?\n/).forEach((text, index) => {

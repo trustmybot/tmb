@@ -37,6 +37,15 @@ flowchart LR
 - **Example 2.** The docs site is built from `docs/` on every merge to `dev`, by `.github/workflows/docs.yml`. Nothing is edited on the site: `docs/` is the one source.
 - **Edge case.** The docs and the code disagree. The disagreement goes to the Human before either side is changed ([docs/README.md](../README.md#when-two-things-disagree)).
 
+## The wiki mirror
+
+**The repo's GitHub wiki is a read-only copy of `docs/`, rebuilt on every push to `dev` that changes `docs/`. `docs/` stays the only place to edit** (trustmybot/tmb#304).
+
+- **Example 1.** A docs pull request merges to `dev`. `.github/workflows/wiki.yml` runs `bun scripts/wiki.ts`, which writes one page per file, and pushes the pages to the wiki with no manual step. A page is named by its path under `docs/`, `/` turned to `-`: `docs/architecture/ENGINE.md` is `architecture-ENGINE`, `docs/README.md` is `Home`, and a folder's `README.md` takes the folder's name, so this page is `contributing`.
+- **Example 2.** Each wiki page opens with a line saying it is generated, with a link to its file in `docs/`. A link between docs pages points to the wiki page; a link out of `docs/` points to the file on GitHub. The sidebar lists the pages by folder.
+- **Edge case 1.** Someone edits a wiki page. The next run replaces it with the page built from `docs/`, so the edit is lost: make it in `docs/` instead.
+- **Edge case 2.** The wiki is off. The run fails at its clone step until the Human turns the wiki on in the repo's settings and creates its first page; the next push to `dev` that changes `docs/`, or a run started by hand from the Actions tab, then fills it.
+
 ## Branches
 
 **Every change reaches `dev` through a pull request.**
