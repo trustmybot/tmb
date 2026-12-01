@@ -1,12 +1,15 @@
 // Schema 16 follows the rename of the code graph's tools to the code_graph_ prefix: a miss a
 // schema-15 tmb stored under a lookup's old tool name reads and counts under its new one.
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { GRAPH_SCHEMA_VERSION, openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import { countMisses, recordMiss } from "../../../../src/engine/graph/lookups.ts";
 import { GRAPH_LOOKUPS } from "../../../../src/engine/tools/handlers/graph.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
 
 const AGENT = { kind: "agent", role: "worker", host: "claude-code" } as const;
 
