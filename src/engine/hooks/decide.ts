@@ -6,6 +6,7 @@
 // was typed, and a step only the Human may take runs only on a terminal.
 // A record tmb cannot read denies, so nothing runs unguarded in a project whose record is broken.
 import { adoptWorktree, featureNameInPrompt, reviewTaskIdInPrompt, taskIdInPrompt, taskStartLine, TRUEST, worktreeReady } from "../tools/handlers/index.ts";
+import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { hostRole } from "../workspace/index.ts";
 import { FINISHED, type RunStart, STOPPED, startTaskRun } from "../team/index.ts";
@@ -167,6 +168,8 @@ class EventRules {
    * In truest mode rework is bounded (trustmybot/tmb#400): see reworkBound.
    */
   private workerStart(): Decision {
+    const frozen = this.frozen("a worker's start");
+    if (frozen !== null) return frozen;
     const deny = (why: string): Decision => ({
       decision: "deny",
       reason: `A worker starts only on an open task whose worktree is ready, named in its start prompt as ${taskStartLine("<id>")}. ${why} ${howToStart()}`,
@@ -184,6 +187,12 @@ class EventRules {
     const runId = startTaskRun(this.store, this.actor, taskId, WORKER, runStart(this.event));
     this.run = runId;
     return { decision: "allow", reason: `worker run ${runId} started on open task ${taskId}` };
+  }
+
+  /** A deny naming the freeze while the project is frozen (trustmybot/tmb#64), or null when it is not; it opens no run. */
+  private frozen(doing: string): Decision | null {
+    const freeze = this.store.activeFreeze();
+    return freeze === null ? null : { decision: "deny", reason: frozenRefusal(freeze, doing) };
   }
 
   /**
@@ -239,6 +248,8 @@ class EventRules {
    * feature= line, the task of its review_task= or task_id= line, or nothing, as for a name not in the record.
    */
   private reviewerStart(): Decision {
+    const frozen = this.frozen("a reviewer's start");
+    if (frozen !== null) return frozen;
     const target = this.reviewTarget();
     const runId = this.store.appendRun(this.actor, { role: REVIEWER, ...target, ...runStart(this.event) });
     this.run = runId;

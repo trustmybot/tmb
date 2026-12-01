@@ -82,12 +82,12 @@ flowchart LR
 | Two tasks change the same file | No lock. git settles it when the work is merged, and a clash holds back the later task's close. |
 
 - **The engine does the git steps itself.** It, not an agent, cuts branches and worktrees, folds, pushes and opens pull requests, so every step is recorded.
+- **A freeze stops all work in a project until the Human lifts it** (trustmybot/tmb#64). `tmb freeze --reason` and `tmb unfreeze` are the Human's alone. While a freeze is in force the gate denies worker and reviewer starts, and `task_start`, `task_close`, `task_pr` and `feature_pr` refuse, each with the one refusal text that names who froze, when, why and `tmb unfreeze` ([3_TASKS.md](../flows/3_TASKS.md#task-lifecycle)).
 - **Edge case: deliberate evasion.** It is out of the threat model. Agents make mistakes but do not attack tmb. The fences stop the plain path, and the record shows each deny.
 
 Planned:
 
 - **A skipped gate is found later.** The sync with the remote records it as a finding (trustmybot/tmb#70).
-- **Freeze.** One request stops all work in a project until the Human starts it again (trustmybot/tmb#64): `tmb freeze --reason` and `tmb unfreeze`, the Human's alone, refuse agent starts, task starts and closes and pull requests ([3_TASKS.md](../flows/3_TASKS.md)).
 
 ### tmb's own events
 

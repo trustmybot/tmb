@@ -255,6 +255,21 @@ describe("task_start", () => {
     }
     expectNothingWritten();
   });
+
+  test("while the project is frozen, refuses naming who froze it, when, why and unfreeze, writing nothing; after unfreeze it starts (trustmybot/tmb#64)", () => {
+    const freezeId = store.recordFreeze(HUMAN, { reason: "the release is out" });
+    const at = store.activeFreeze()!.createdAt;
+    const error = refusal(() => OPERATIONS.task_start.run(store, PLANNER, spec(), context()));
+    expect(error.code).toBe("refused");
+    expect(error.message).toContain("task_start is refused and nothing was done");
+    expect(error.message).toContain(`the Human froze it at ${at} (${freezeId}), because: the release is out`);
+    expect(error.message).toContain("`tmb unfreeze`");
+    expectNothingWritten();
+
+    store.liftFreeze(HUMAN, freezeId, new Date().toISOString());
+    const started = taskStart(store, PLANNER, spec(), context());
+    expect(store.getTask(started.id)!.state).toBe("open");
+  });
 });
 
 

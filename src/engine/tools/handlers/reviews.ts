@@ -5,6 +5,7 @@
 // never reaches the base branch by a push either.
 import { runningName } from "../../platform/index.ts";
 import { runGit } from "../../platform/index.ts";
+import { requireNotFrozen } from "../../gates/index.ts";
 import { endHostReviewerRun, ensureHostReviewerRun, FINISHED, isReviewerHost, openRunsOf, verdictRunOf } from "../../team/index.ts";
 import type { Actor, Feature, Store } from "../../record/index.ts";
 import { CLOSED_UNMERGED, endReadyLine, localMergeCommand, OPEN, type OperationContext, PR_OPEN, READY } from "./common.ts";
@@ -120,6 +121,7 @@ export class FeatureReviewService {
   pr(input: unknown): FeaturePrResult {
     const { store, actor } = this;
     const given = validateInput<{ feature: string; title: string; body?: string }>("feature_pr", featurePrSchema, input);
+    requireNotFrozen(store, "feature_pr");
     // A branch whose pull request closed without a merge takes a new one (trustmybot/tmb#152); a merged one is final.
     const feature = this.requireFeature(given.feature);
     // A ready branch (no remote) may ask again: for the merge command, or for a pull request once a remote was added.

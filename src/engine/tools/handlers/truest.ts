@@ -9,6 +9,7 @@
 // base branch reads and the tool schemas are in the truest-*.ts files beside it.
 import { runningName } from "../../platform/index.ts";
 import { runGit } from "../../platform/index.ts";
+import { requireNotFrozen } from "../../gates/index.ts";
 import { repoOfRow } from "../../workspace/index.ts";
 import type { Actor, Store, Task } from "../../record/index.ts";
 import { CLOSED, endReadyLine, IN_REVIEW, localMergeCommand, OPEN, type OperationContext, READY, TRUEST } from "./common.ts";
@@ -139,6 +140,7 @@ export class TruestService {
   async pr(input: unknown): Promise<TaskPrResult> {
     const { store, actor } = this;
     const given = validateInput<{ id: string; title: string; body?: string }>("task_pr", taskPrSchema, input);
+    requireNotFrozen(store, "task_pr");
     // A ready task (a repo with no remote) may ask again: for the merge command, or for its pull request once a remote was added.
     const asked = requireTask(store, given.id);
     const wasReady = asked.state === READY && asked.reviewMode === TRUEST;

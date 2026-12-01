@@ -7,6 +7,7 @@ import { taskClose, taskList, taskStart } from "../../../../../src/engine/tools/
 import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import { runCheck, runChecks } from "../../../../../src/engine/gates/checks.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
+import { git } from "../../../../lib/git.ts";
 import {
   HUMAN,
   PLANNER,
@@ -145,6 +146,27 @@ describe("task_close", () => {
     expect((await asyncRefusal(() => OPERATIONS.task_close.run(store, REVIEWER, { id: started.id }, context()))).message).toContain("the reviewer may not close a task (task.close)");
     rmSync(started.worktree, { recursive: true, force: true });
     expect((await asyncRefusal(() => taskClose(store, WORKER, { id: started.id }, context()))).message).toContain("is missing");
+  });
+
+  test("while the project is frozen, refuses naming who froze it, when, why and unfreeze, and runs nothing; after unfreeze it closes (trustmybot/tmb#64)", async () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+    const head = commitWork(started.worktree);
+    const freezeId = store.recordFreeze(HUMAN, { reason: "the release is out" });
+    const at = store.activeFreeze()!.createdAt;
+    const tip = git(project, "rev-parse", "feat/goal");
+
+    const error = await asyncRefusal(() => OPERATIONS.task_close.run(store, WORKER, { id: started.id }, context()) as Promise<unknown>);
+    expect(error.code).toBe("refused");
+    expect(error.message).toContain("task_close is refused and nothing was done");
+    expect(error.message).toContain(`the Human froze it at ${at} (${freezeId}), because: the release is out`);
+    expect(error.message).toContain("`tmb unfreeze`");
+    expect(store.getTask(started.id)!.state).toBe("open");
+    expect(store.listCheckRuns(started.id)).toEqual([]);
+    expect(git(project, "rev-parse", "feat/goal")).toBe(tip);
+
+    store.liftFreeze(HUMAN, freezeId, new Date().toISOString());
+    await taskClose(store, WORKER, { id: started.id }, context());
+    expect(store.getTask(started.id)).toMatchObject({ state: "closed", commitSha: head });
   });
 });
 

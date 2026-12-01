@@ -267,7 +267,13 @@ stateDiagram-v2
 - **Planned (trustmybot/tmb#438):** each move names a cause from a fixed list and the record it rests on, and the record refuses a move without it.
 - **Planned (trustmybot/tmb#438):** a move the planner takes by hand carries a note saying why, so no bypass is silent.
 - **Planned (trustmybot/tmb#438):** closing an issue ends its open tasks.
-- **Planned: freeze** (trustmybot/tmb#64). The Human stops all work in a project with one request: task and agent starts, closes and pull requests are denied until it is lifted. Reads stay allowed. The Human types `tmb freeze --reason <text>` on a terminal, and `tmb unfreeze` to lift it; no agent can freeze. While a freeze is in force, worker and reviewer starts, `task_start`, `task_close`, `task_pr` and `feature_pr` are refused, each naming who froze, why, when and how to lift it. Everything else stays allowed: reads, issues and their notes and decisions, reviews, waivers, drops, `feature_start` and `feature_update`. The syncer keeps polling. One freeze is in force at a time, and the session start names it.
+
+**A freeze stops the work until the Human lifts it** (trustmybot/tmb#64). The Human types `tmb freeze --reason <text>` on a terminal, and `tmb unfreeze` to lift it; no agent can freeze. Reads stay allowed.
+
+- **Refused while frozen:** worker and reviewer starts, at the gate as a recorded guard decision, and `task_start`, `task_close`, `task_pr` and `feature_pr`, before they change anything. Each refusal names who froze, when and why, and says the Human lifts it with `tmb unfreeze`.
+- **Allowed while frozen:** reads, issues and their notes and decisions, reviews, waivers, drops, `feature_start` and `feature_update`. The syncer keeps polling.
+- **One freeze is in force at a time**, and the session start names it.
+- **Edge case.** A `task_close` already running when the freeze lands is not interrupted.
 
 ## Debugging a stuck task
 
