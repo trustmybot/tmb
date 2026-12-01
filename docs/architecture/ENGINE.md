@@ -87,7 +87,7 @@ flowchart LR
 Planned:
 
 - **A skipped gate is found later.** The sync with the remote records it as a finding (trustmybot/tmb#70).
-- **Freeze.** One request stops all work in a project until the Human starts it again (trustmybot/tmb#64).
+- **Freeze.** One request stops all work in a project until the Human starts it again (trustmybot/tmb#64): `tmb freeze --reason` and `tmb unfreeze`, the Human's alone, refuse agent starts, task starts and closes and pull requests ([3_TASKS.md](../flows/3_TASKS.md)).
 
 ### tmb's own events
 
