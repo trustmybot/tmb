@@ -212,11 +212,19 @@
           },
           "edgeRecall": {
             "n": 455,
-            "of": 1207
+            "of": 1205
           },
           "runtimeEdgeRecall": {
             "n": 286,
             "of": 2503
+          },
+          "runtimeSymbolRecall": {
+            "n": 225,
+            "of": 1623
+          },
+          "runtimeFilePairRecall": {
+            "n": 42,
+            "of": 186
           },
           "classifiedCallSites": {
             "n": 3961,
@@ -226,8 +234,7 @@
             "a method on a name": 633,
             "a method on an expression (a chain, a call's result, an index)": 99,
             "a function's name called directly": 12,
-            "a method on `super()`": 6,
-            "a construction by a class's name": 2
+            "a method on `super()`": 6
           },
           "runtimeUnmappedByCause": {
             "the caller: its file has no node in the graph": 18,
@@ -253,16 +260,24 @@
             "note": "judged by Jedi 0.20.1"
           },
           "resolvedCallSites": {
-            "n": 1207,
-            "of": 2852
+            "n": 1655,
+            "of": 2839
           },
           "edgeRecall": {
-            "n": 1207,
-            "of": 1207
+            "n": 1205,
+            "of": 1205
           },
           "runtimeEdgeRecall": {
-            "n": 751,
+            "n": 852,
             "of": 2503
+          },
+          "runtimeSymbolRecall": {
+            "n": 871,
+            "of": 1623
+          },
+          "runtimeFilePairRecall": {
+            "n": 135,
+            "of": 186
           },
           "classifiedCallSites": {
             "n": 3961,
@@ -311,6 +326,14 @@
             "n": 3630,
             "of": 9384
           },
+          "runtimeSymbolRecall": {
+            "n": 2793,
+            "of": 7773
+          },
+          "runtimeFilePairRecall": {
+            "n": 336,
+            "of": 729
+          },
           "classifiedCallSites": {
             "n": 24078,
             "of": 24078
@@ -346,16 +369,24 @@
             "note": "judged by Jedi 0.20.1"
           },
           "resolvedCallSites": {
-            "n": 7100,
-            "of": 17865
+            "n": 8134,
+            "of": 17859
           },
           "edgeRecall": {
             "n": 7100,
             "of": 7102
           },
           "runtimeEdgeRecall": {
-            "n": 6079,
+            "n": 7112,
             "of": 9384
+          },
+          "runtimeSymbolRecall": {
+            "n": 5477,
+            "of": 7773
+          },
+          "runtimeFilePairRecall": {
+            "n": 397,
+            "of": 729
           },
           "classifiedCallSites": {
             "n": 24078,
@@ -406,6 +437,14 @@
             "n": 424,
             "of": 1206
           },
+          "runtimeSymbolRecall": {
+            "n": 372,
+            "of": 1052
+          },
+          "runtimeFilePairRecall": {
+            "n": 46,
+            "of": 73
+          },
           "classifiedCallSites": {
             "n": 2672,
             "of": 2672
@@ -449,6 +488,14 @@
           "runtimeEdgeRecall": {
             "n": 942,
             "of": 1206
+          },
+          "runtimeSymbolRecall": {
+            "n": 824,
+            "of": 1052
+          },
+          "runtimeFilePairRecall": {
+            "n": 59,
+            "of": 73
           },
           "classifiedCallSites": {
             "n": 2672,
@@ -498,6 +545,14 @@
             "n": 2300,
             "of": 4010
           },
+          "runtimeSymbolRecall": {
+            "n": 1504,
+            "of": 2743
+          },
+          "runtimeFilePairRecall": {
+            "n": 340,
+            "of": 434
+          },
           "classifiedCallSites": {
             "n": 9843,
             "of": 9843
@@ -534,7 +589,7 @@
             "note": "judged by Jedi 0.20.1"
           },
           "resolvedCallSites": {
-            "n": 6156,
+            "n": 6163,
             "of": 6984
           },
           "edgeRecall": {
@@ -542,8 +597,16 @@
             "of": 5947
           },
           "runtimeEdgeRecall": {
-            "n": 3613,
+            "n": 3620,
             "of": 4010
+          },
+          "runtimeSymbolRecall": {
+            "n": 2453,
+            "of": 2743
+          },
+          "runtimeFilePairRecall": {
+            "n": 368,
+            "of": 434
           },
           "classifiedCallSites": {
             "n": 9843,
@@ -597,6 +660,14 @@
             "n": 489,
             "of": 2215
           },
+          "runtimeSymbolRecall": {
+            "n": 415,
+            "of": 1860
+          },
+          "runtimeFilePairRecall": {
+            "n": 37,
+            "of": 151
+          },
           "classifiedCallSites": {
             "n": 4189,
             "of": 4189
@@ -630,16 +701,24 @@
             "note": "judged by Jedi 0.20.1"
           },
           "resolvedCallSites": {
-            "n": 2092,
-            "of": 2621
+            "n": 2108,
+            "of": 2619
           },
           "edgeRecall": {
             "n": 2092,
             "of": 2095
           },
           "runtimeEdgeRecall": {
-            "n": 2001,
+            "n": 2017,
             "of": 2215
+          },
+          "runtimeSymbolRecall": {
+            "n": 1685,
+            "of": 1860
+          },
+          "runtimeFilePairRecall": {
+            "n": 119,
+            "of": 151
           },
           "classifiedCallSites": {
             "n": 4189,
