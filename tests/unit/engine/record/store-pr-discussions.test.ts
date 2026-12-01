@@ -87,7 +87,7 @@ describe("an upgrade from v27 (trustmybot/tmb#472)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 29 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 30 });
       expect(db.query("SELECT * FROM discussions ORDER BY id").all()).toEqual(oldDiscussions.map((row) => ({ ...row, pull_request_id: null })));
       expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, model: null, runner: null, extension_id: null })));
       // No row changed, so no event was written, and the search index kept its rows.

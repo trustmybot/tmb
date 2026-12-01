@@ -40,9 +40,10 @@ export type HookRun = {
   refresh?: (projectDir: string) => string | null;
   /**
    * At a planner's session start: the one line on what \`tmb doctor\` would find, or null when it
-   * finds nothing (trustmybot/tmb#160). Never throws.
+   * finds nothing (trustmybot/tmb#160). `startingSession` is the record's id of the session the
+   * start opened, which it does not count as unfinished work. Never throws.
    */
-  doctor?: (projectDir: string) => string | null;
+  doctor?: (projectDir: string, startingSession: string | null) => string | null;
 };
 
 /**

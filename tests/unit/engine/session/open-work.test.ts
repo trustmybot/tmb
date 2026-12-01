@@ -1,5 +1,7 @@
 // A new session is told the open work in the record, and each extension whose wiring failed, so a
 // broken install is never silent (trustmybot/tmb#468, TRAJECTORY.md `extensions` Edge case 1).
+// Each open task's line names the host session that started the task (trustmybot/tmb#63), and each
+// truest task in review is listed apart, oldest first (trustmybot/tmb#71).
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,6 +13,7 @@ import { OPEN_WORK_MAX, openWork } from "../../../../src/engine/session/index.ts
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
+const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
 const HUMAN: Actor = { kind: "human" };
 
 let project: string;
@@ -26,6 +29,23 @@ beforeEach(() => {
 afterEach(() => {
   store.close();
   rmSync(project, { recursive: true, force: true });
+});
+
+const taskLine = (taskId: string) => openWork(store, OPEN_WORK_MAX).split("\n").find((line) => line.startsWith(`- ${taskId} `));
+
+describe("the open tasks at session start", () => {
+  test("a task started in a session names that session's host id", () => {
+    const session = store.openSession({ host: "claude-code", hostSessionId: "host-session-7", role: "planner" });
+    const issue = store.createIssue(PLANNER, { title: "Goal" });
+    const task = store.appendTask({ kind: "agent", role: "planner", host: "claude-code", session }, { issueId: issue, title: "Work", state: "open" });
+    expect(taskLine(task)).toBe(`- ${task} Work (issue ${issue}, worktree none) (session host-session-7)`);
+  });
+
+  test("a task with no session keeps its line unchanged", () => {
+    const issue = store.createIssue(PLANNER, { title: "Goal" });
+    const task = store.appendTask(PLANNER, { issueId: issue, title: "Work", state: "open" });
+    expect(taskLine(task)).toBe(`- ${task} Work (issue ${issue}, worktree none)`);
+  });
 });
 
 describe("broken extensions at session start (trustmybot/tmb#468)", () => {
@@ -84,5 +104,18 @@ describe("truest tasks in review at session start (trustmybot/tmb#71)", () => {
     const issueId = store.createIssue(HUMAN, { title: "Quiet" });
     store.appendTask(HUMAN, { issueId, title: "open only" });
     expect(openWork(store, OPEN_WORK_MAX)).not.toContain(HEADING);
+  });
+});
+
+describe("open tasks and broken extensions together", () => {
+  test("a task's line names its session and each broken extension keeps its own line", () => {
+    const session = store.openSession({ host: "claude-code", hostSessionId: "host-session-9", role: "planner" });
+    const issue = store.createIssue(PLANNER, { title: "Goal" });
+    const task = store.appendTask({ kind: "agent", role: "planner", host: "claude-code", session }, { issueId: issue, title: "Work", state: "open" });
+    store.recordExtensionInstall({ kind: "agent", name: "designer", source: null, broken: true }, HUMAN);
+
+    const lines = openWork(store, OPEN_WORK_MAX).split("\n");
+    expect(lines).toContain(`- ${task} Work (issue ${issue}, worktree none) (session host-session-9)`);
+    expect(lines).toContain("- agent designer (source written in the project)");
   });
 });
