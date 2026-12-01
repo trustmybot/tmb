@@ -55,7 +55,19 @@ export type TaskBrief = {
   replaces: string | null;
   /** The tasks started to replace this one, oldest first. */
   replacedBy: string[];
+  /** The commits on the task's branch past its base commit; absent when there are none or git cannot read them. */
+  commitsSinceBase?: CommitsSinceBase;
 };
+
+/** An earlier run's commits, so a worker whose run was cut short resumes from them. */
+export type CommitsSinceBase = {
+  resume: string;
+  /** Oldest first, each "<short sha> <subject>", capped with a closing "…and N more" line. */
+  commits: string[];
+};
+
+export const MAX_BRIEF_COMMITS = 20;
+const RESUME_LINE = "An earlier run on this task was cut short: read these commits and resume from them.";
 
 /** The line that names a task to the gate when a worker starts on it. */
 export function taskStartLine(id: string): string {
@@ -173,7 +185,22 @@ export function briefOf(store: Store, task: Task, projectDir: string | null): Ta
     dropReason: task.dropReason,
     replaces: task.replaces,
     replacedBy: store.listTasks().filter((other) => other.replaces === task.id).map((other) => other.id),
+    ...commitsSinceBaseOf(task),
   };
+}
+
+/**
+ * The commits in the task's worktree past its base commit, oldest first. A missing worktree or a
+ * git error leaves them out: the brief never fails over git.
+ */
+function commitsSinceBaseOf(task: Task): { commitsSinceBase?: CommitsSinceBase } {
+  if (task.baseCommit === null || task.worktree === null || !isDirectory(task.worktree)) return {};
+  const log = runGit(task.worktree, ["log", "--reverse", "--format=%h %s", `${task.baseCommit}..HEAD`]);
+  if (!log.ok || log.stdout === "") return {};
+  const lines = log.stdout.split("\n");
+  const shown = lines.slice(0, MAX_BRIEF_COMMITS);
+  const more = lines.length - shown.length;
+  return { commitsSinceBase: { resume: RESUME_LINE, commits: more > 0 ? [...shown, `…and ${more} more`] : shown } };
 }
 
 /**
