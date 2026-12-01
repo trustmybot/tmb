@@ -164,7 +164,7 @@ Each move of a task's state names one cause and the id of the record it rests on
 | `base_holds_change` | `in_review` to `closed` | the commit |
 | `environment_broken`, `spec_contradictory` | `open` to `failed` | the worker's run |
 | `reopened` | `in_review`, `failed` or `open` to `open`, by a reopen | the task itself, with the note saying why |
-| `dropped` | to `dropped` | the replacing task, or none; `drop_reason` is its note |
+| `dropped` | to `dropped` | none; `drop_reason` is its note |
 
 Owned by the code (`TASK_MOVE_CAUSES` in `src/engine/record/values.ts`). [`3_TASKS.md`](../flows/3_TASKS.md#task-lifecycle) holds the moves.
 

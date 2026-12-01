@@ -30,7 +30,7 @@ flowchart LR
 | `issue.*`, `feature.start`, `feature.update`, `feature.drop`, `feature.pr`, `settings.set`, `team.role_create`, `team.role_delete`, `feedback.send` | Issues and their notes and decisions, feature branches and their pull requests, other settings, the project's roles, feedback to tmb | ✓ | ✓ | | |
 | `doc.manage` | Add, update or retire a design doc with the `doc` tool; listing the docs is `record.read` | ✓ | ✓ | | |
 | `task.start`, `task.drop`, `task.pr`, `code_graph.write` | Start, reopen or drop a task, open its pull request, the code graph's knowledge | | ✓ | | |
-| `task.close` | Close a task, or mark it failed (Planned, trustmybot/tmb#438) | | ✓ any task | ✓ its own | |
+| `task.close` | Close a task, or mark it failed | | ✓ any task | ✓ its own | |
 | `review.record` | Record a review verdict | | | | ✓ |
 | `skill.eval` | Evaluate a skill: run its cases with it and without it in a throwaway copy of the project, and read the result | | ✓ | | |
 | `checks.dry-run` | Run the checks on a branch tip in a throwaway worktree, before a task starts; nothing is recorded | | ✓ | | |

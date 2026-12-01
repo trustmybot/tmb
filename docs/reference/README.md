@@ -389,7 +389,7 @@ What tmb does with a closed task's worktree depends on what is left in it:
 
 **A failed task.** `task_close` with `failed` set to `environment_broken` or `spec_contradictory`, and `detail`, marks the task failed instead of closing it. No step above runs, and the worktree stays. The worker marks its own task; the planner any.
 
-**Reopening a task.** `task_start` with `reopen` set to a task in review, failed or open, and `note`, moves it to open on its branch, or keeps an open task open, and records why. `intent`, `files`, `criteria` and `checks` are optional there; any given replace the task's, and the old ones stay in its events. `issue_id`, `kind`, `feature`, `repo` and `replaces` are refused: the task keeps its own. A missing worktree is added again from the branch; when the branch is gone too, the reopen is refused ([3_TASKS.md](../flows/3_TASKS.md#reopening-a-task)).
+**Reopening a task.** `task_start` with `reopen` set to a task in review, failed or open, and `note`, moves it to open on its branch, or keeps an open task open, and records why. `intent`, `files`, `criteria` and `checks` are optional there; any given replace the task's, and the old ones stay in its events. `issue_id`, `kind`, `feature`, `repo`, `replaces` and `doc` are refused: the task keeps its own. A missing worktree is added again from the branch; when the branch is gone too, the reopen is refused ([3_TASKS.md](../flows/3_TASKS.md#reopening-a-task)).
 
 ### What a docs task may change
 
