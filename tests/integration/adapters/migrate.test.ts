@@ -105,7 +105,7 @@ describe("a plugin project's records carry over", () => {
     try {
       const reviews = db
         .query("SELECT t.title, r.feature_id, r.commit_sha, r.verdict, r.findings, r.created_by FROM reviews r LEFT JOIN tasks t ON t.id = r.task_id ORDER BY r.id")
-        .all() as Record<string, string>[];
+        .all() as Record<string, string | null>[];
       expect(reviews.map((review) => [review.title, review.feature_id, review.commit_sha, review.verdict])).toEqual([
         ["Theme variables", null, "abc000", "fail"],
         ["Theme variables", null, "abc123", "pass"],
