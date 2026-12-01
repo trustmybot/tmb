@@ -68,7 +68,7 @@ describe("tmb init", () => {
   test("with no terminal, asks nothing, sets only the host and its role, and ends saying how the settings get filled and that no task starts without a review mode", async () => {
     writeFileSync(path.join(project, "go.mod"), "module x\n");
     await init({ flags: { base: "main", reviewMode: "truest", checks: ["x"] } });
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null });
+    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
     expect(output).toContain("Settings in the record:");
     expect(output.slice(-5)).toEqual([
       "tmb is set up for Host A. Next:",
@@ -84,7 +84,7 @@ describe("tmb init", () => {
     const ask = scripted(["truest"]);
     await init({ ask });
     expect(ask.prompts).toEqual([]);
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null });
+    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
     expect(chosenVia()).toBeNull();
     expect(output.at(-1)).toContain("bro asks you among its onboarding questions at the first session");
   });
@@ -113,7 +113,7 @@ describe("tmb init", () => {
     const recorded = auditCount();
     output.length = 0;
     await init({ ask: scripted(["agile"]) });
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "reviewer" }, base_branch: "trunk", review_mode: "truest", checks: ["make check"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null });
+    expect(settings()).toEqual({ host: "a", host_roles: { a: "reviewer" }, base_branch: "trunk", review_mode: "truest", checks: ["make check"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
     expect(auditCount()).toBe(recorded);
     expect(output).toContain("No setting changed, so nothing was recorded.");
     expect(output.slice(-3)).toEqual(["tmb is set up for Host A. Next:", "  1. Run `host-a` in this folder; it starts as the reviewer.", "To change the settings, run `tmb onboard`."]);
@@ -155,13 +155,13 @@ describe("tmb onboard", () => {
     const before = auditCount();
     // The base branch typed, Enter for the recommended review mode and for no checks, then input ends.
     await onboard({ ask: scripted(["release", "", ""]) });
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: "release", review_mode: "agile", checks: [], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null });
+    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: "release", review_mode: "agile", checks: [], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
     // Three settings; the review mode's change names which way it was chosen.
     expect(auditCount()).toBe(before + 3);
     expect(chosenVia()).toBe("onboard");
     // Enter keeps the stored base branch; the stored mode is 1 now, so truest is 2; a typed check, and Enter to finish the list.
     await onboard({ ask: scripted(["", "2", "make test", ""]) });
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: "release", review_mode: "truest", checks: ["make test"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null });
+    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: "release", review_mode: "truest", checks: ["make test"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
     expect(auditCount()).toBe(before + 5);
   });
 

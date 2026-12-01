@@ -8,7 +8,8 @@ import path from "node:path";
 import { adapter as claudeCode, roleFiles, settingsFile } from "../../../src/adapters/claude-code/index.ts";
 import { roleFileText } from "../../../src/adapters/claude-code/role-files.ts";
 import { hookCommand } from "../../../src/adapters/claude-code/settings.ts";
-import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
+import { conflictLogLine, HOST_ADAPTERS } from "../../../src/adapters/index.ts";
+import { conflictLogPath } from "../../../src/adapters/common/index.ts";
 import { handleEvent, HOST_FILES_HEADING, installPushGate, openProjectStore, plannerRole, recordProgramMove, SUBAGENT_ROLES, tiedProgram, tieProgram, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { refreshProject } from "../../../src/cli/updates/refresh.ts";
@@ -65,12 +66,16 @@ function withStore<T>(dir: string, use: (store: Store) => T): T {
   }
 }
 
+/** The command a program installed beside COMMAND's tmb runs. */
+const commandOf = (program: string): string[] => (program === "tmb" ? COMMAND : [path.join(path.dirname(COMMAND[0]!), program)]);
+
 /** What `tmb init` of `program` at `version` leaves: the host's wiring, git's push hook, the tie and the host setting. */
 function wire(dir: string, version: string, program = "tmb"): void {
-  claudeCode.setup(dir, COMMAND);
-  installPushGate(dir, COMMAND);
+  const command = commandOf(program);
+  claudeCode.setup(dir, command);
+  installPushGate(dir, command);
   withStore(dir, (store) => {
-    tieProgram(store, HUMAN, { program, version, command: COMMAND });
+    tieProgram(store, HUMAN, { program, version, command });
     writeSetting(store, HUMAN, "host", "claude-code");
     writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner" });
   });
@@ -140,6 +145,45 @@ describe("refreshing a project's host files after an update", () => {
     expect(withStore(old, tiedProgram)).toEqual({ program: "tmb", version: B, command: COMMAND });
   });
 
+  test("a role file tmb wrote and the Human edited survives the session-start refresh; an unchanged one is brought to B (trustmybot/tmb#461)", () => {
+    const old = newProject("old");
+    wire(old, A);
+    ageFiles(old);
+    const reviewer = roleFiles.filePath(old, SUBAGENT_ROLES[1]!.name);
+    const edited = `${readFileSync(reviewer, "utf8")}My own line.\n`;
+    writeFileSync(reviewer, edited);
+    const fresh = newProject("fresh");
+    wire(fresh, B);
+
+    const line = refresh(old);
+    expect(line).toContain(`tmb refreshed this project's host files from tmb ${A} to ${B}`);
+    expect(readFileSync(reviewer, "utf8")).toBe(edited);
+    const worker = path.join(".claude", "agents", `${SUBAGENT_ROLES[0]!.name}.md`);
+    expect(wiredFiles(old)[`.claude/agents/${SUBAGENT_ROLES[0]!.name}.md`]).toBe(wiredFiles(fresh)[`.claude/agents/${SUBAGENT_ROLES[0]!.name}.md`]);
+    expect(refreshes(old)[0]!.changed.join("\n")).toContain(worker);
+  });
+
+  test("the refresh writes the conflict log for an edited file, counts it as no change, and never fails for it (trustmybot/tmb#461)", () => {
+    const old = newProject("old");
+    wire(old, A);
+    const reviewerName = SUBAGENT_ROLES[1]!.name;
+    const reviewer = roleFiles.filePath(old, reviewerName);
+    writeFileSync(reviewer, `${readFileSync(reviewer, "utf8")}My own line.\n`);
+
+    const line = refresh(old)!;
+    // The kept file is the only thing that differs from B's wiring, so nothing counts as changed.
+    expect(line).toContain(`tmb refreshed this project's host files from tmb ${A} to ${B}: nothing in them needed to change.`);
+    expect(refreshes(old)[0]!.changed).toEqual([]);
+    expect(readFileSync(conflictLogPath(old), "utf8")).toStartWith(`.claude/agents/${reviewerName}.md: this version still ships it; `);
+    expect(conflictLogLine(old)).toContain(`.claude/agents/${reviewerName}.md`);
+
+    // Settled by deleting the file: the next refresh writes tmb's back and deletes the log.
+    rmSync(reviewer);
+    refresh(old, "1.2.0");
+    expect(existsSync(conflictLogPath(old))).toBe(false);
+    expect(conflictLogLine(old)).toBeNull();
+  });
+
   test("a second session start with B changes nothing and records nothing", () => {
     const dir = newProject("p");
     wire(dir, A);
@@ -204,6 +248,29 @@ describe("refreshing a project's host files after an update", () => {
     expect(refresh(dir)).toBeNull();
     expect(wiredFiles(dir)).toEqual(before);
     expect(withStore(dir, tiedProgram)?.program).toBe("tmb-dev");
+  });
+
+  test("the wiring names the program, not the record: a row naming another program does not stop the refresh", () => {
+    const dir = newProject("p");
+    wire(dir, A);
+    withStore(dir, (store) => tieProgram(store, HUMAN, { program: "tmb-dev", version: A, command: commandOf("tmb-dev") }));
+    expect(refresh(dir)).toContain(`from tmb ${A} to ${B}`);
+  });
+
+  test("a project wired by another program is left alone even when the record's newest row names this one", () => {
+    const dir = newProject("p");
+    wire(dir, A, "tmb-dev");
+    withStore(dir, (store) => tieProgram(store, HUMAN, { program: "tmb", version: A, command: COMMAND }));
+    const before = wiredFiles(dir);
+    expect(refresh(dir)).toBeNull();
+    expect(wiredFiles(dir)).toEqual(before);
+  });
+
+  test("a project with no wiring is left alone", () => {
+    const dir = newProject("p");
+    wire(dir, A);
+    claudeCode.remove(dir);
+    expect(refresh(dir)).toBeNull();
   });
 
   test("an older program refreshes a project a newer one wired", () => {

@@ -308,7 +308,7 @@ describe("edges and lookups in the common kinds", () => {
     db.close();
   });
 
-  test("graph_find and graph_symbol answer in the common kinds", async () => {
+  test("code_graph_find and code_graph_symbol answer in the common kinds", async () => {
     const sha = commit(LINKS);
     const db = openGraphDb(project, null);
     await buildLayer(db, project, sha, LAYER, { force: true, strategy: "name-based" });

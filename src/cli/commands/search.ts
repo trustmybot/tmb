@@ -15,7 +15,7 @@ ${JSON_NOTE}`;
 
   protected parse(args: readonly string[]): RecordRequest {
     const { values, positionals } = parseWithJson(args, {});
-    return { operation: "search", input: { query: words(positionals, "search query") }, json: values.json === true, format: formatHits };
+    return { operation: "issue_search", input: { query: words(positionals, "search query") }, json: values.json === true, format: formatHits };
   }
 }
 

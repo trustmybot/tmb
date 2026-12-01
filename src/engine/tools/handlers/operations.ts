@@ -210,19 +210,19 @@ export class IssueService {
   }
 
   appendDiscussion(input: unknown): Discussion {
-    const { issue_id: issueId, body, kind } = validateInput<{ issue_id: string; body: string; kind: (typeof DISCUSSION_KINDS)[number] }>("discussion_append", discussionAppendSchema, input);
+    const { issue_id: issueId, body, kind } = validateInput<{ issue_id: string; body: string; kind: (typeof DISCUSSION_KINDS)[number] }>("issue_note", discussionAppendSchema, input);
     this.requireIssue(issueId);
     const id = this.store.appendDiscussion(this.actor, { issueId, kind, body });
     return this.store.listDiscussions(issueId).find((discussion) => discussion.id === id)!;
   }
 
   search(input: unknown): SearchHit[] {
-    const { query, limit } = validateInput<{ query: string; limit?: number }>("search", searchSchema, input);
+    const { query, limit } = validateInput<{ query: string; limit?: number }>("issue_search", searchSchema, input);
     return this.store.search(query, limit);
   }
 
   history(input: unknown): StoredEvent[] {
-    const { id } = validateInput<{ id: string }>("history", historySchema, input);
+    const { id } = validateInput<{ id: string }>("issue_history", historySchema, input);
     const events = this.store.history(id);
     if (events.length === 0) throw new HandlerError("not_found", `no record ${id}`);
     return events;

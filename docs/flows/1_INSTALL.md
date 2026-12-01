@@ -97,7 +97,8 @@ The limits on each are in [ENGINE.md](../architecture/ENGINE.md).
 - **Example 1.** Init leaves the settings empty. It ends by saying so and how they get filled ([2_ONBOARD.md](2_ONBOARD.md)).
 - **Example 2.** Claude Code is not installed. Init stops, says it needs Claude Code and changes nothing.
 - **Example 3.** Init installs git's pre-push hook; session start does not. A repo marked exempt gets none, and a hook that is another tool's is kept ([3_GIT.md](3_GIT.md)).
-- **Edge case.** Run again, init replaces only what tmb wrote. It takes out what this version does not wire: role files for roles it does not have, and hooks under an event it does not use. The Human's own entries stay. Files marked as written by `tmb setup` count as tmb's. Planned (trustmybot/tmb#461): a file of tmb's that the Human edited is kept ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
+- **Example 4.** A tmb file you edited is in the way. Init keeps it, writes everything else and names it in `.tmb/init-conflicts.log` with how to settle it, then exits 1. Its last line names the log; the planner reads it and asks you. The session start names the file too, while the log holds it ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
+- **Edge case.** Run again, init replaces only what tmb wrote. It takes out what this version does not wire: role files for roles it does not have, and hooks under an event it does not use. The Human's own entries stay. Files marked as written by `tmb setup` count as tmb's. A file of tmb's that the Human edited is kept, init says so and exits 1 with the log, and the session start names it ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
 
 ## Session start
 
@@ -174,13 +175,13 @@ flowchart TD
 
 ### The host files follow at a session start
 
-**When another version of the same program last wired the project, a session start redoes init's wiring:** Claude Code's project files and git's push hook.
+**When another version of the same program last wired the project, a session start redoes init's wiring:** Claude Code's project files and git's push hook. The wiring names the program; the record keeps the version that last wired it.
 
 - **Example 1.** The refresh changes only what tmb wrote. It asks nothing and changes no setting.
 - **Example 2.** An older version refreshes as a newer one does, so the files match the program that runs.
 - **Example 3.** The record keeps each refresh as a change of the program tie: the program, from which version to which, and what changed.
 - **Edge case 1.** A task is open. The refresh waits; it never runs while a task is open.
-- **Edge case 2.** The project is tied to another channel's program. The refresh does not run: moving a project stays the Human's `init`.
+- **Edge case 2.** The project's wiring calls another channel's program. The refresh does not run: moving a project stays the Human's `init`.
 - **Edge case 3.** A refresh fails. It never stops the session: the line says what failed and names `init`.
 
 ### Switch channels

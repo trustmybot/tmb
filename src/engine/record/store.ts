@@ -2,6 +2,7 @@
 // write appends one event and applies it to the projections in the same transaction; reads
 // come from the projections and return small pieces.
 import type { Database } from "bun:sqlite";
+import path from "node:path";
 import type { Actor, Role } from "./actor.ts";
 import {
   AuditRepository,
@@ -68,6 +69,8 @@ export type ShapeWriter = { version: string; program: string };
 
 export class Store {
   private readonly log: EventLog;
+  // One list of undos per open transaction, the innermost last; a committed one's pass to its parent.
+  private readonly rollbackUndos: (() => void)[][] = [];
   readonly issues: IssueRepository;
   readonly tasks: TaskRepository;
   readonly features: FeatureRepository;
@@ -105,6 +108,11 @@ export class Store {
     this.db.close();
   }
 
+  /** The folder that holds the record's file, where the project's config file sits beside it. */
+  get folder(): string {
+    return path.dirname(this.db.filename);
+  }
+
   /** The tmb that wrote the record's current shape; null for a record from before it was signed. */
   shapeWriter(): ShapeWriter | null {
     const row = this.db.query("SELECT value FROM meta WHERE key = ?").get(SHAPE_WRITER_KEY) as { value: string } | null;
@@ -138,7 +146,31 @@ export class Store {
   outsideEvents(afterId: string, kinds: readonly RecordKind[]): StoredEvent[] { return this.log.outsideEvents(afterId, kinds); }
   newestEventId(): string | null { return this.log.newestEventId(); }
   rebuildProjections(): void { this.log.rebuildProjections(); }
-  transaction<T>(work: () => T): T { return this.log.transaction(work); }
+  /**
+   * Runs `work` in one transaction. When it throws, the undos registered with onRollback inside it
+   * run, newest first, so a file written beside the record stands or falls with the rows.
+   */
+  transaction<T>(work: () => T): T {
+    const undos: (() => void)[] = [];
+    this.rollbackUndos.push(undos);
+    try {
+      const result = this.log.transaction(work);
+      this.rollbackUndos.pop();
+      this.rollbackUndos.at(-1)?.push(...undos);
+      return result;
+    } catch (error) {
+      this.rollbackUndos.pop();
+      for (const undo of undos.reverse()) undo();
+      throw error;
+    }
+  }
+
+  /** Registers `undo` to run if the innermost open transaction rolls back. Throws outside a transaction. */
+  onRollback(undo: () => void): void {
+    const undos = this.rollbackUndos.at(-1);
+    if (undos === undefined) throw new Error("onRollback is called inside store.transaction only");
+    undos.push(undo);
+  }
   backdated<T>(at: string, work: () => T): T { return this.log.backdated(at, work); }
 
   // --- issues and discussions -----------------------------------------------------------

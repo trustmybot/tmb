@@ -12,3 +12,5 @@ export const TEST_FLAG_ENV = "TMB_TEST";
 export function isTestRun(env: NodeJS.ProcessEnv = process.env): boolean {
   return env[TEST_FLAG_ENV] === "1";
 }
+/** The file in that folder naming each file of tmb's the Human edited, kept as theirs by the last init or refresh, and how to settle it. */
+export const INIT_CONFLICTS_LOG_NAME = "init-conflicts.log";

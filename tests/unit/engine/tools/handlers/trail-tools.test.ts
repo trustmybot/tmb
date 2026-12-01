@@ -1,4 +1,4 @@
-// The record-read tools and the checks' dry run: run_list, task_history and check_dry_run. Each
+// The record-read tools and the checks' dry run: trajectory_runs, task_history and check_dry_run. Each
 // reads the record through its repositories, and the dry run leaves no worktree and no record
 // behind. Runs against a real git repository.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -89,7 +89,7 @@ function dryRunFolders(): string[] {
   return existsSync(dir) ? readdirSync(dir).filter((name) => name.startsWith("dry-run-")) : [];
 }
 
-describe("run_list", () => {
+describe("trajectory_runs", () => {
   test("an empty record lists no runs", () => {
     expect(runList(store, PLANNER, {})).toEqual({ runs: [], total: 0 });
     expect(runList(store, PLANNER, { state: "stale" })).toEqual({ runs: [], total: 0 });
@@ -152,7 +152,7 @@ describe("run_list", () => {
   });
 
   test("every role reads it", () => {
-    for (const actor of [PLANNER, WORKER, REVIEWER]) expect(OPERATIONS.run_list.run(store, actor, {})).toEqual({ runs: [], total: 0 });
+    for (const actor of [PLANNER, WORKER, REVIEWER]) expect(OPERATIONS.trajectory_runs.run(store, actor, {})).toEqual({ runs: [], total: 0 });
   });
 });
 

@@ -3,7 +3,7 @@
 import type { ResolutionStrategy } from "../graph/index.ts";
 import type { Role } from "../record/index.ts";
 
-export const SETTING_NAMES = ["host", "host_roles", "base_branch", "review_mode", "checks", "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models"] as const;
+export const SETTING_NAMES = ["host", "host_roles", "base_branch", "review_mode", "checks", "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels"] as const;
 export type SettingName = (typeof SETTING_NAMES)[number];
 
 /**
@@ -57,6 +57,17 @@ export type RoleModel = { model: string; effort?: string };
  */
 export type RoleModels = Record<string, RoleModel>;
 
+/**
+ * One group of the project's issue labels: how many of its labels one issue may carry, unlimited
+ * when at_most is left out, and each label, written `<group>/<value>`, with its description.
+ */
+export type LabelGroup = { at_most?: number; labels: Record<string, string> };
+/**
+ * The project's issue labels (ISSUES.md, "The list is a setting"; trustmybot/tmb#417): the groups
+ * by name, and an optional mapping from a label the project already has to a label in the list.
+ */
+export type LabelList = { groups: Record<string, LabelGroup>; mapping?: Record<string, string> };
+
 export type SettingValues = {
   host: string;
   host_roles: HostRoles;
@@ -68,6 +79,7 @@ export type SettingValues = {
   repos: RepoPolicies;
   issue_sync: IssueSync;
   role_models: RoleModels;
+  labels: LabelList;
 };
 /** Each setting's current value, null while it has never been set. */
 export type Settings = { [N in SettingName]: SettingValues[N] | null };

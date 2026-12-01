@@ -12,7 +12,7 @@ The base branch, the checks and the shared folders are yours to recommend. The r
 ## Instructions
 
 ### Step 1: Read what tmb found
-Call MCP tool: `onboard_questions`
+Call MCP tool: `settings_questions`
 Parameters: none
 Wait for: the questions for the Human, tmb's `recommended` values for the settings that have no question, and how to name the shared folders.
 
@@ -30,7 +30,7 @@ Wait for: the stored settings. Then install the dependencies in the main folder,
 
 | The run | What you do |
 |---|---|
-| Attended | Show the Human every question Step 1 gave, as it is written. Then Call MCP tool: `onboard_answer`, Parameters: answers (all of the Human's answers, in one call). Never answer for them. |
+| Attended | Show the Human every question Step 1 gave, as it is written. Then Call MCP tool: `settings_answer`, Parameters: answers (all of the Human's answers, in one call). Never answer for them. |
 | Unattended | Leave both unset. Say in your answer that `task_start` is refused until the Human runs `tmb onboard`, and that issue sync reads as its default until they answer. |
 
 ### Step 5: Report
@@ -41,15 +41,15 @@ Show the Human what you applied, that `tmb onboard` changes the settings at any 
 Example 1: a fresh Node project
 User says: "I just ran tmb init, set it up"
 Actions:
-1. `onboard_questions`; the CI runs `npm test` and `npm run lint` on pull requests into `main`.
+1. `settings_questions`; the CI runs `npm test` and `npm run lint` on pull requests into `main`.
 2. `settings_set` with base_branch `main` and checks `npm test`, `npm run lint`.
 3. `npm ci` in the main folder.
-4. The review mode question → `onboard_answer` with the Human's "agile".
+4. The review mode question → `settings_answer` with the Human's "agile".
 Result: `task_start` works, and the Human has seen each value.
 
 Example 2: changing the review mode
 User says: "switch this repo to truest"
-Actions: `onboard_questions` → `onboard_answer` with "truest", the Human's own word.
+Actions: `settings_questions` → `settings_answer` with "truest", the Human's own word.
 Result: new tasks follow the tmb-truest skill.
 
 ## Troubleshooting
@@ -58,7 +58,7 @@ Error: `settings_set` refuses a value
 Cause: the refusal names it.
 Solution: fix that value and call again.
 
-Error: `onboard_answer` refuses an answer
+Error: `settings_answer` refuses an answer
 Cause: it is not one its question takes; nothing was stored.
 Solution: ask the Human again with the question's options.
 

@@ -4,6 +4,8 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { skillFiles } from "../../../../src/adapters/claude-code/index.ts";
+import { CHECKSUM_LINE_PREFIX, MARKERS } from "../../../../src/adapters/claude-code/host.ts";
+import { withTmbChecksum } from "../../../../src/adapters/claude-code/role-files.ts";
 import { skillFileText } from "../../../../src/adapters/claude-code/skill-files.ts";
 import { parseSkillFolder, type Skill, skillOf } from "../../../../src/engine/index.ts";
 import { project, useTempProject, writeHumanSkill } from "./skill-fixture.ts";
@@ -16,9 +18,14 @@ useTempProject();
 const FIXTURE: Skill = { name: "tmb-fixture", description: "For a test: when a test runs, with a colon", prompt: "# Fixture\n\nDo the step.\n" };
 const OTHER: Skill = { name: "tmb-other", description: "Another", prompt: "Other." };
 
+/** The text with its checksum line taken out, as a build before checksums wrote it or a Human who deleted it. */
+function withoutChecksum(text: string): string {
+  return text.split("\n").filter((line) => !line.startsWith(CHECKSUM_LINE_PREFIX)).join("\n");
+}
+
 describe("skill files", () => {
   test("write each skill as SKILL.md in its own folder, with its name, description and procedure, marked as tmb's", () => {
-    expect(skillFiles.write(project, [FIXTURE, OTHER])).toEqual({ written: ["tmb-fixture", "tmb-other"], current: [], notOurs: [], removed: [] });
+    expect(skillFiles.write(project, [FIXTURE, OTHER])).toEqual({ written: ["tmb-fixture", "tmb-other"], current: [], notOurs: [], edited: [], removed: [], editedGone: [] });
     expect(skillFiles.filePath(project, "tmb-fixture")).toBe(path.join(project, ".claude", "skills", "tmb-fixture", "SKILL.md"));
 
     const text = readFileSync(skillFiles.filePath(project, "tmb-fixture"), "utf8");
@@ -32,7 +39,7 @@ describe("skill files", () => {
 
   test("a second write changes nothing, and a changed skill rewrites tmb's own file", () => {
     skillFiles.write(project, [FIXTURE]);
-    expect(skillFiles.write(project, [FIXTURE])).toEqual({ written: [], current: ["tmb-fixture"], notOurs: [], removed: [] });
+    expect(skillFiles.write(project, [FIXTURE])).toEqual({ written: [], current: ["tmb-fixture"], notOurs: [], edited: [], removed: [], editedGone: [] });
 
     const changed = { ...FIXTURE, prompt: "Changed." };
     expect(skillFiles.write(project, [changed]).written).toEqual(["tmb-fixture"]);
@@ -42,7 +49,7 @@ describe("skill files", () => {
   test("never overwrite or remove a skill file tmb did not write", () => {
     const human = "---\nname: tmb-fixture\ndescription: mine\n---\n\nThe Human's own skill.\n";
     const file = writeHumanSkill("tmb-fixture", human);
-    expect(skillFiles.write(project, [FIXTURE])).toEqual({ written: [], current: [], notOurs: ["tmb-fixture"], removed: [] });
+    expect(skillFiles.write(project, [FIXTURE])).toEqual({ written: [], current: [], notOurs: ["tmb-fixture"], edited: [], removed: [], editedGone: [] });
     expect(skillFiles.remove(project)).toEqual([]);
     expect(readFileSync(file, "utf8")).toBe(human);
   });
@@ -51,7 +58,7 @@ describe("skill files", () => {
     const human = writeHumanSkill("helper", "---\nname: helper\ndescription: mine\n---\n\nHelp.\n");
     skillFiles.write(project, [FIXTURE, OTHER]);
 
-    expect(skillFiles.write(project, [OTHER])).toEqual({ written: [], current: ["tmb-other"], notOurs: [], removed: [skillFiles.filePath(project, "tmb-fixture")] });
+    expect(skillFiles.write(project, [OTHER])).toEqual({ written: [], current: ["tmb-other"], notOurs: [], edited: [], removed: [skillFiles.filePath(project, "tmb-fixture")], editedGone: [] });
     expect(existsSync(path.dirname(skillFiles.filePath(project, "tmb-fixture")))).toBe(false);
     expect(existsSync(human)).toBe(true);
   });
@@ -126,7 +133,7 @@ describe("skill files", () => {
     expect(readFileSync(path.join(dir, "table.md"), "utf8")).toBe("| a | b |\n");
     expect(readFileSync(path.join(dir, "more", "notes.md"), "utf8")).toBe("Notes.\n");
     expect(skillFiles.gaps(project, [withRefs])).toEqual([]);
-    expect(skillFiles.write(project, [withRefs])).toEqual({ written: [], current: ["tmb-fixture"], notOurs: [], removed: [] });
+    expect(skillFiles.write(project, [withRefs])).toEqual({ written: [], current: ["tmb-fixture"], notOurs: [], edited: [], removed: [], editedGone: [] });
 
     // A changed or dropped reference file of tmb's is rewritten or taken out, and doctor names it first.
     const changed = withReferences({ "table.md": "| c |\n" });
@@ -190,18 +197,23 @@ describe("skill files", () => {
     writeFileSync(outside, "Keep.\n");
     const file = skillFiles.filePath(project, "tmb-fixture");
     skillFiles.write(project, [FIXTURE]);
-    writeFileSync(file, readFileSync(file, "utf8").replace("---\n# Written by tmb init and deleted by tmb remove; tmb init replaces any edit.\n", (head) => `${head}# tmb wrote these files beside this one: ["../../../keep.md"]\n`));
+    writeFileSync(file, readFileSync(file, "utf8").replace("---\n# Written by tmb init and deleted by tmb remove; tmb init keeps your edits.\n", (head) => `${head}# tmb wrote these files beside this one: ["../../../keep.md"]\n`));
     expect(readFileSync(file, "utf8")).toContain("../../../keep.md");
 
     skillFiles.remove(project);
     expect(readFileSync(outside, "utf8")).toBe("Keep.\n");
   });
 
-  /** Rewrites tmb's SKILL.md of the fixture so its frontmatter lists `refs` as the reference files tmb wrote. */
+  /** Rewrites tmb's SKILL.md of the fixture so its frontmatter lists `refs` as the reference files tmb wrote, with a checksum that matches, as tmb would write it. */
   function recordReferences(refs: readonly string[]): void {
     const file = skillFiles.filePath(project, "tmb-fixture");
-    const text = readFileSync(file, "utf8").replace(/^# tmb wrote these files beside this one: .*\n/m, "");
-    writeFileSync(file, text.replace("---\n# Written by tmb init and deleted by tmb remove; tmb init replaces any edit.\n", (head) => `${head}# tmb wrote these files beside this one: ${JSON.stringify(refs)}\n`));
+    const text = readFileSync(file, "utf8")
+      .replace(/^# tmb wrote these files beside this one: .*\n/m, "")
+      .split("\n")
+      .filter((line) => !line.startsWith(CHECKSUM_LINE_PREFIX))
+      .join("\n");
+    const listed = text.replace("---\n# Written by tmb init and deleted by tmb remove; tmb init keeps your edits.\n", (head) => `${head}# tmb wrote these files beside this one: ${JSON.stringify(refs)}\n`);
+    writeFileSync(file, withTmbChecksum(listed));
     expect(readFileSync(file, "utf8")).toContain(JSON.stringify(refs));
   }
 
@@ -268,6 +280,62 @@ describe("skill files", () => {
       expect(lstatSync(path.join(dir, "more")).isSymbolicLink()).toBe(true);
     } finally {
       rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  test("a SKILL.md tmb wrote and the Human edited is kept with its reference files as they are, and setUp says how to take tmb's back", () => {
+    const dir = path.dirname(skillFiles.filePath(project, "tmb-fixture"));
+    skillFiles.write(project, [withReferences({ "table.md": "| a |\n", "old.md": "Old.\n" })]);
+    const main = skillFiles.filePath(project, "tmb-fixture");
+    const edited = `${readFileSync(main, "utf8")}My own step.\n`;
+    writeFileSync(main, edited);
+
+    const newer = withReferences({ "table.md": "| b |\n" });
+    expect(skillFiles.write(project, [newer])).toEqual({ written: [], current: [], notOurs: [], edited: ["tmb-fixture"], removed: [], editedGone: [] });
+    expect(readFileSync(main, "utf8")).toBe(edited);
+    expect(readFileSync(path.join(dir, "table.md"), "utf8")).toBe("| a |\n");
+    expect(readFileSync(path.join(dir, "old.md"), "utf8")).toBe("Old.\n");
+    expect(skillFiles.setUp(project, [newer])).toEqual([
+      `${path.join(".claude", "skills", "tmb-fixture", "SKILL.md")} differs from what tmb wrote, so it was kept as yours; delete it and run tmb init to take tmb's tmb-fixture skill back.`,
+    ]);
+    expect(skillFiles.gaps(project, [newer])).toEqual([
+      `${path.join(".claude", "skills", "tmb-fixture", "SKILL.md")} differs from what tmb wrote and is kept as yours; delete it and run tmb init to take tmb's back`,
+    ]);
+
+    // No longer shipped, it is still kept; tmb remove takes it with the reference files it names.
+    expect(skillFiles.write(project, [OTHER]).editedGone).toEqual([main]);
+    expect(readFileSync(main, "utf8")).toBe(edited);
+    expect(skillFiles.remove(project)).toEqual([main, skillFiles.filePath(project, "tmb-other")]);
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  test("a SKILL.md tmb wrote and nobody edited is replaced, or removed once the skill is no longer shipped; one under an earlier marker with no checksum line counts as unchanged", () => {
+    skillFiles.write(project, [FIXTURE, OTHER]);
+    const main = skillFiles.filePath(project, "tmb-fixture");
+    expect(readFileSync(main, "utf8").split("\n")[2]).toMatch(/^# checksum: sha256:[0-9a-f]{64}$/);
+    writeFileSync(main, `${withoutChecksum(readFileSync(main, "utf8")).replace(MARKERS.current, MARKERS.earlier[0])}Older.\n`);
+    const changed = { ...FIXTURE, prompt: "Changed." };
+    expect(skillFiles.write(project, [changed, OTHER]).written).toEqual(["tmb-fixture"]);
+    expect(readFileSync(main, "utf8")).toBe(skillFileText(changed));
+    expect(skillFiles.write(project, [OTHER]).removed).toEqual([main]);
+    expect(existsSync(main)).toBe(false);
+  });
+
+  test("a SKILL.md whose checksum line was deleted along with an edit, or moved down by a line inserted after the marker, is kept as edited", () => {
+    const main = skillFiles.filePath(project, "tmb-fixture");
+    const edits = [
+      (text: string) => `${withoutChecksum(text)}My own step.\n`,
+      (text: string) => text.replace(`${MARKERS.current}\n`, `${MARKERS.current}\n# my own note\n`),
+    ];
+    for (const edit of edits) {
+      skillFiles.write(project, [FIXTURE]);
+      expect(skillFiles.write(project, [FIXTURE]).current).toEqual(["tmb-fixture"]);
+      const edited = edit(readFileSync(main, "utf8"));
+      writeFileSync(main, edited);
+      expect(skillFiles.write(project, [FIXTURE])).toEqual({ written: [], current: [], notOurs: [], edited: ["tmb-fixture"], removed: [], editedGone: [] });
+      expect(readFileSync(main, "utf8")).toBe(edited);
+      expect(skillFiles.conflicts(project, [FIXTURE])).toEqual([{ file: ".claude/skills/tmb-fixture/SKILL.md", shipped: true }]);
+      rmSync(main);
     }
   });
 

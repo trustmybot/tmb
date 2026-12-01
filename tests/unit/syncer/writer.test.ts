@@ -244,7 +244,7 @@ describe("a local issue", () => {
     const remote = takingRemote();
     const session = new ToolSession(dir, "claude-code", false, undefined, undefined, undefined, undefined, writerOf(remote));
     try {
-      await session.call("discussion_append", { issue_id: id, kind: "decision", body: "keep it local" });
+      await session.call("issue_note", { issue_id: id, kind: "decision", body: "keep it local" });
     } finally {
       session.close();
     }

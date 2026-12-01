@@ -3,7 +3,7 @@
 import { RESOLUTION_STRATEGIES, type ResolutionStrategy } from "../graph/index.ts";
 import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/index.ts";
 import { renamedHint } from "./setting-renames.ts";
-import { AVAILABLE_REVIEW_MODES, HOST_ROLES, type HostRole, type HostRoles, ISSUE_SYNC_MODES, type IssueSync, type RepoPolicies, type RepoPolicy, type ReviewMode, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type SettingValues } from "./setting-types.ts";
+import { AVAILABLE_REVIEW_MODES, HOST_ROLES, type HostRole, type HostRoles, ISSUE_SYNC_MODES, type IssueSync, type LabelGroup, type LabelList, type RepoPolicies, type RepoPolicy, type ReviewMode, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type SettingValues } from "./setting-types.ts";
 
 export class SettingError extends Error {
   override name = "SettingError";
@@ -96,14 +96,12 @@ function takesRoleModel(role: string, created: ReadonlySet<string>): boolean {
 }
 
 /**
- * The role models with each stored pair of a role that no longer exists dropped: a pair left from a
+ * The role models with each pair in force (`before`) of a role that no longer exists dropped: a pair left from a
  * deleted role is carried by every merge, and is not the caller's to answer for. A pair that differs
  * from the stored one is the caller's own, so it stays to be refused.
  */
-export function withoutStalePairs(store: Store, models: RoleModels): RoleModels {
-  const stored = store.newestSettingChange("role_models", null, true)?.newValue;
-  if (stored === undefined || stored === null) return models;
-  const before = JSON.parse(stored) as RoleModels;
+export function withoutStalePairs(store: Store, before: RoleModels | null, models: RoleModels): RoleModels {
+  if (before === null) return models;
   const created = new Set(store.listRoles().map((role) => role.name));
   const kept: RoleModels = {};
   for (const [role, pair] of Object.entries(models)) {
@@ -156,6 +154,67 @@ function repoPolicies(value: unknown): RepoPolicies {
   return repos;
 }
 
+/** A group's name, and a label's value after its group and slash: lower case, no spaces, no slash. */
+const LABEL_PART = /^[a-z0-9][a-z0-9._-]*$/;
+const LABEL_NAMING = "a label is written <group>/<value>, in lower case with no spaces, its group being the group it sits in";
+
+function labelTable(what: string, value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`${what} must be a table, got ${JSON.stringify(value)}`);
+  return value as Record<string, unknown>;
+}
+
+function labelGroup(name: string, value: unknown): LabelGroup {
+  if (!LABEL_PART.test(name)) throw new SettingError(`the label group ${JSON.stringify(name)} breaks the naming rule: a group's name is lower case with no spaces or slash, such as theme`);
+  const fields = labelTable(`the label group ${name}`, value);
+  const unknown = Object.keys(fields).filter((key) => key !== "at_most" && key !== "labels");
+  if (unknown.length > 0) throw new SettingError(`the label group ${name} takes at_most and labels, not ${unknown.join(", ")}`);
+  const group: LabelGroup = { labels: {} };
+  if (fields.at_most !== undefined) {
+    if (typeof fields.at_most !== "number" || !Number.isInteger(fields.at_most) || fields.at_most < 1) {
+      throw new SettingError(`the label group ${name}'s at_most must be a positive whole number, or left out for any number; got ${JSON.stringify(fields.at_most)}`);
+    }
+    group.at_most = fields.at_most;
+  }
+  const labels = labelTable(`the label group ${name}'s labels`, fields.labels ?? {});
+  for (const [label, description] of Object.entries(labels)) {
+    if (!label.startsWith(`${name}/`) || !LABEL_PART.test(label.slice(name.length + 1))) {
+      throw new SettingError(`the label ${JSON.stringify(label)} in the group ${name} breaks the naming rule: ${LABEL_NAMING}, such as ${name}/example`);
+    }
+    if (typeof description !== "string" || description.trim() === "") {
+      throw new SettingError(`the label ${label} has no description: every label has a description of what it means, got ${JSON.stringify(description)}`);
+    }
+    group.labels[label] = description.trim();
+  }
+  return group;
+}
+
+/**
+ * Checks the project's label list (ISSUES.md, "How a label is written"): each group and label
+ * named by the rule, each label described, each mapping target a label in the list. A mapping's
+ * keys are the project's own names, so the naming rule spares them. Throws SettingError.
+ */
+function labelList(value: unknown): LabelList {
+  const fields = labelTable("labels", value);
+  const unknown = Object.keys(fields).filter((key) => key !== "groups" && key !== "mapping");
+  if (unknown.length > 0) throw new SettingError(`labels takes groups and mapping, not ${unknown.join(", ")}`);
+  const groups: Record<string, LabelGroup> = {};
+  for (const [name, group] of Object.entries(labelTable("labels' groups", fields.groups ?? {}))) groups[name] = labelGroup(name, group);
+  const list: LabelList = { groups };
+  if (fields.mapping !== undefined) {
+    const known = new Set(Object.values(groups).flatMap((group) => Object.keys(group.labels)));
+    const mapping: Record<string, string> = {};
+    for (const [own, target] of Object.entries(labelTable("labels' mapping", fields.mapping))) {
+      const name = nonEmptyText("a mapped label", own);
+      if (typeof target !== "string" || !known.has(target)) {
+        throw new SettingError(`the mapping of ${JSON.stringify(name)} names ${JSON.stringify(target)}, which is not a label in the list: every mapping target is a label in the list`);
+      }
+      mapping[name] = target;
+    }
+    list.mapping = mapping;
+  }
+  return list;
+}
+
 /** Checks a value for a setting and returns it as it is stored: text trimmed. Throws SettingError. */
 export function validateSetting<N extends SettingName>(name: N, value: unknown): SettingValues[N] {
   switch (name) {
@@ -180,6 +239,8 @@ export function validateSetting<N extends SettingName>(name: N, value: unknown):
       return value as SettingValues[N];
     case "role_models":
       return roleModels(value) as SettingValues[N];
+    case "labels":
+      return labelList(value) as SettingValues[N];
   }
   throw new SettingError(`unknown setting ${JSON.stringify(name)}; the settings are ${SETTING_NAMES.join(", ")}`);
 }

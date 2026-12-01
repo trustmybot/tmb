@@ -1,5 +1,5 @@
 // Runs end with their task, and a verdict attaches to the run that reviewed it (trustmybot/tmb#459): a task's
-// close ends its open runs finished and its drop ends them stopped, and review_record and task_review pick the
+// close ends its open runs finished and its drop ends them stopped, and review_feature and review_task pick the
 // open reviewer run naming the reviewed feature branch or task before one naming nothing.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { decide, writeSetting } from "../../../../../src/engine/index.ts";

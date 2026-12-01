@@ -119,7 +119,7 @@ Planned:
 
 **A checkpoint never runs twice or at two versions.** Several things could answer for one project: two channels' programs, or an old build beside a new one. Three rules keep it to one:
 
-1. **One program per project.** The project is tied to the program whose init last wired it. Its host events, its tool server and git's push hook all call that program. Planned (trustmybot/tmb#305): a command typed with another channel's program still runs, with one warning line that names the project's program. tmb reads the tie from the wiring, never from the record.
+1. **One program per project.** The project is tied to the program whose init last wired it. Its host events, its tool server and git's push hook all call that program. A command typed with another channel's program still runs, with one warning line that names the project's program. These commands never say that line: `init`, `remove`, `mcp`, `hook`, `help`, `version`, `update` and `purge`; `pre-push` does. tmb reads the tie from the wiring, never from the record. To find the wiring it reads the hosts the settings name from `config.toml` alone, so the lookup never opens the record and never upgrades one at an older schema; when the settings name no host, it asks every host adapter in turn and takes the first wired one. The record keeps the version that last wired the project as history, which a refresh starts from.
 2. **One build per session.** While a session runs, every tmb call in its project runs the build the session started with. The host files are refreshed only at a session start with no task open ([1_INSTALL.md](../flows/1_INSTALL.md#upgrade)).
 3. **One engine.** Every way in asks the same engine.
 
@@ -179,22 +179,28 @@ flowchart TD
 
 ### A file tmb wrote, at an update
 
-**Planned (trustmybot/tmb#461). Each build carries the checksum of every version of each file tmb has shipped. A file on disk that matches one is unchanged, and an update replaces it. Any other is edited, and is the Human's.** tmb keeps no list of checksums in the project.
+**Each file tmb writes carries its own checksum, on the line after its marker: the sha256 of the file's whole text without that line. tmb reads the checksum line wherever it now sits, so a line inserted above it still counts as an edit. A file whose text matches it is unchanged, and an update replaces it. One whose text does not match is edited, and is the Human's. A file with no checksum line is replaced once only when it carries an earlier build's marker, written before checksums; a file under this build's marker with no checksum line had it deleted, and is kept as edited.** tmb keeps no list of checksums in the project.
 
 | The file | An update, a refresh, or init run again |
 |---|---|
 | Not written by tmb | Never touched |
 | tmb's, unchanged | Replaced by this version's |
-| tmb's, edited since | Kept. The session start and the health check say so, and that deleting it and running init brings tmb's back |
+| tmb's, edited since | Kept, and named in the conflict log. Init and the health check say so, and that deleting it and running init brings tmb's back; init then exits 1, and the session start names it |
 | tmb's, unchanged, for something this version no longer ships | Removed |
-| The same, edited | Kept, and named |
+| The same, edited | Kept, named in the conflict log, and named by init and the health check |
 | An agent or a skill the Human approved (Planned, trustmybot/tmb#437) | Never removed. It is in the record, and is written again from it when missing |
 | Missing | Written |
 
-- **Example.** The Human tunes the worker's prompt in its role file. The next update leaves the file, and the health check says it differs from this version's.
-- **Edge case 1.** A settings file holds the Human's entries and tmb's. tmb changes only its own entries.
+**The conflict log.** After writing tmb's files, `tmb init` and the session-start refresh both rewrite `.tmb/init-conflicts.log`, one line per edited file kept. A line gives the file's path from the project folder, whether this version still ships it, and the two ways to settle it. To take tmb's version back, delete the file and run `tmb init` again. To keep it as yours, delete tmb's marker line; tmb then never touches the file again. A run with no edited file deletes the log. The record keeps nothing of it: the file on disk is the truth.
 
-The skill files tmb ships follow the same table. Planned (trustmybot/tmb#437, trustmybot/tmb#112): the agent and cheatcode files the Human approves one by one ([4_EXTENDING.md](../flows/4_EXTENDING.md)).
+- **Init.** It writes everything else, then exits 1 while the log names any file. Its last line names the log and says the planner reads it and asks the Human.
+- **The session start.** The refresh never fails for an edited file and does not count it as a change. While the log names any file, the session start adds one line naming them and the log, or, from five files on, how many. The planner reads it and asks the Human.
+
+- **Example.** The Human tunes the worker's prompt in its role file. The next update leaves the file and logs it, the session start names it, and the health check says it differs from this version's.
+- **Edge case 1.** A settings file holds the Human's entries and tmb's. tmb changes only its own entries.
+- **Edge case 2.** A file under an earlier marker, written before init kept edits or by `tmb setup`, still counts as tmb's.
+
+The skill files tmb ships follow the same table; a skill whose SKILL.md is kept as edited keeps its reference files as they are. Planned (trustmybot/tmb#437, trustmybot/tmb#112): the agent and cheatcode files the Human approves one by one ([4_EXTENDING.md](../flows/4_EXTENDING.md)).
 
 **On the machine.** tmb is one program for every project, so two things live outside any project. Each channel's program has its own, and one never touches another's.
 

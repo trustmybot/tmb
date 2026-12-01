@@ -1,5 +1,5 @@
 // The two tools the planner reads onboard's questionnaire and answers it with (trustmybot/tmb#535):
-// onboard_questions and onboard_answer.
+// settings_questions and settings_answer.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { AskUserQuestionLayout } from "../../../../src/adapters/claude-code/ask-user-question.ts";
 import { OPERATIONS, onboardAnswer, onboardQuestions } from "../../../../src/engine/tools/handlers/index.ts";
@@ -10,7 +10,7 @@ import { context, PLANNER, questions, refusal, setUpEachTest, store, WORKER } fr
 setDefaultTimeout(30_000);
 setUpEachTest();
 
-describe("onboard_questions", () => {
+describe("settings_questions", () => {
   test("returns the whole questionnaire as one document, laid out for the host's question UI, with the recommended values", () => {
     const result = onboardQuestions(store, PLANNER, {}, context());
     const layout = result.ask as AskUserQuestionLayout;
@@ -19,7 +19,7 @@ describe("onboard_questions", () => {
     expect(layout.cards[0]!.questions.map((question) => question.header)).toEqual(["Review mode", "Issue sync"]);
     expect(result.recommended).toEqual({ base_branch: "trunk", checks: ["cargo test"] });
     expect(result.no_question).toContain("Apply `recommended` with settings_set");
-    expect(result.then).toContain("onboard_answer in one call");
+    expect(result.then).toContain("settings_answer in one call");
     // It is one JSON document: what the tool server sends is its text.
     expect(JSON.parse(JSON.stringify(result))).toEqual(result);
   });
@@ -38,7 +38,7 @@ describe("onboard_questions", () => {
   });
 });
 
-describe("onboard_answer", () => {
+describe("settings_answer", () => {
   /** The Human's picks on the cards: each question's text with the label picked. */
   function picks(labels: Record<string, string>): Record<string, string> {
     const layout = onboardQuestions(store, PLANNER, {}, context()).ask as AskUserQuestionLayout;
@@ -79,7 +79,7 @@ describe("onboard_answer", () => {
     expect(store.listSettingChanges()).toEqual([]);
     // A question that is not on the cards, and a call with no answer, are refused the same way.
     expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { "Which colour?": "blue", review_mode: "agile" } }, context())).code).toBe("invalid_input");
-    expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { base_branch: "main", review_mode: "agile" } }, context({ ui: false }))).message).toContain("is not one of the questions onboard_questions gave");
+    expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { base_branch: "main", review_mode: "agile" } }, context({ ui: false }))).message).toContain("is not one of the questions settings_questions gave");
     expect(refusal(() => onboardAnswer(store, PLANNER, { answers: {} }, context())).message).toContain("needs at least one answer");
     expect(readSettings(store).review_mode).toBeNull();
   });
@@ -94,7 +94,7 @@ describe("onboard_answer", () => {
   });
 
   test("is the planner's: another role is refused", () => {
-    expect(refusal(() => OPERATIONS.onboard_answer.run(store, WORKER, { answers: { review_mode: "agile" } }, context())).message).toContain("the worker may not set the review mode");
+    expect(refusal(() => OPERATIONS.settings_answer.run(store, WORKER, { answers: { review_mode: "agile" } }, context())).message).toContain("the worker may not set the review mode");
     expect(readSettings(store).review_mode).toBeNull();
   });
 });

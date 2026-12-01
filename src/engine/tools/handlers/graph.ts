@@ -12,7 +12,7 @@ import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
 import { AREA, FEATURE, filterFor, type GraphAnswer, REPO, SKIP_AREAS, TASK_ID, withView } from "./graph-view.ts";
 
-// --- graph_map ----------------------------------------------------------------------------
+// --- code_graph_map ----------------------------------------------------------------------------
 
 export const graphMapSchema: InputSchema = {
   type: "object",
@@ -28,11 +28,11 @@ export const graphMapSchema: InputSchema = {
 };
 
 export async function graphMap(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<GraphAnswer<MapResult>> {
-  const { path, depth, task_id, feature, repo } = validateInput<{ path?: string; depth?: number; task_id?: string; feature?: string; repo?: string }>("graph_map", graphMapSchema, input);
+  const { path, depth, task_id, feature, repo } = validateInput<{ path?: string; depth?: number; task_id?: string; feature?: string; repo?: string }>("code_graph_map", graphMapSchema, input);
   return withView(store, actor, context, { taskId: task_id, feature, repo }, (view) => projectMap(view.db, view.layer, { path, depth }));
 }
 
-// --- graph_find ---------------------------------------------------------------------------
+// --- code_graph_find ---------------------------------------------------------------------------
 
 export const graphFindSchema: InputSchema = {
   type: "object",
@@ -58,12 +58,12 @@ export async function graphFind(store: Store, actor: Actor, input: unknown, cont
     task_id?: string;
     feature?: string;
     repo?: string;
-  }>("graph_find", graphFindSchema, input);
+  }>("code_graph_find", graphFindSchema, input);
   return withView(store, actor, context, { taskId: task_id, feature, repo }, (view, miss) => {
     const filter = filterFor(view, area, skip_areas);
     const hits = find(view.db, view.layer, query, k, filter);
     if (hits.length === 0) {
-      miss("graph_find", query);
+      miss("code_graph_find", query);
       const nearest = nearestNames(view.db, view.layer, query, filter);
       return { hits, ...(nearest.length === 0 ? {} : { nearest }), ...notReadNote(view.db, view.layer) };
     }
@@ -71,7 +71,7 @@ export async function graphFind(store: Store, actor: Actor, input: unknown, cont
   });
 }
 
-// --- graph_symbol -------------------------------------------------------------------------
+// --- code_graph_symbol -------------------------------------------------------------------------
 
 export const graphSymbolSchema: InputSchema = {
   type: "object",
@@ -92,18 +92,18 @@ export async function graphSymbol(
   input: unknown,
   context: OperationContext,
 ): Promise<GraphAnswer<{ cards: SymbolCard[]; more: number; nearest?: NearName[] } & NotReadNote>> {
-  const { name, path, task_id, feature, repo } = validateInput<{ name: string; path?: string; task_id?: string; feature?: string; repo?: string }>("graph_symbol", graphSymbolSchema, input);
+  const { name, path, task_id, feature, repo } = validateInput<{ name: string; path?: string; task_id?: string; feature?: string; repo?: string }>("code_graph_symbol", graphSymbolSchema, input);
   return withView(store, actor, context, { taskId: task_id, feature, repo }, (view, miss) => {
     const result = lookupSymbol(view.db, view.layer, name, path);
     if (result.cards.length === 0) {
-      miss("graph_symbol", path === undefined ? name : `${path}#${name}`);
+      miss("code_graph_symbol", path === undefined ? name : `${path}#${name}`);
       return { ...result, ...notReadNote(view.db, view.layer, path ?? name) };
     }
     return result;
   });
 }
 
-// --- graph_scope --------------------------------------------------------------------------
+// --- code_graph_scope --------------------------------------------------------------------------
 
 export const graphScopeSchema: InputSchema = {
   type: "object",
@@ -136,25 +136,25 @@ export async function graphScope(store: Store, actor: Actor, input: unknown, con
     feature,
     repo,
   } = validateInput<{ objective?: string; anchors?: string[]; k?: number; area?: string; skip_areas?: string[]; task_id?: string; feature?: string; repo?: string }>(
-    "graph_scope",
+    "code_graph_scope",
     graphScopeSchema,
     input,
   );
-  if (objective.trim() === "" && anchors.length === 0) throw new HandlerError("invalid_input", "graph_scope needs an objective or at least one anchor");
+  if (objective.trim() === "" && anchors.length === 0) throw new HandlerError("invalid_input", "code_graph_scope needs an objective or at least one anchor");
   return withView(store, actor, context, { taskId: task_id, feature, repo, defaultToFeature: true }, (view, miss) => {
     const result = scope(view.db, view.layer, { objective, anchors, k, filter: filterFor(view, area, skip_areas) });
-    for (const anchor of result.unresolvedAnchors) miss("graph_scope", anchor, "anchor not found");
+    for (const anchor of result.unresolvedAnchors) miss("code_graph_scope", anchor, "anchor not found");
     if (result.files.length === 0 && result.tests.length === 0) {
-      miss("graph_scope", objective, "nothing in scope");
+      miss("code_graph_scope", objective, "nothing in scope");
       return { ...result, ...notReadNote(view.db, view.layer) };
     }
     return result;
   });
 }
 
-// --- graph_miss ---------------------------------------------------------------------------
+// --- code_graph_miss ---------------------------------------------------------------------------
 
-export const GRAPH_LOOKUPS = ["graph_map", "graph_find", "graph_symbol", "graph_scope"] as const;
+export const GRAPH_LOOKUPS = ["code_graph_map", "code_graph_find", "code_graph_symbol", "code_graph_scope"] as const;
 
 export const graphMissSchema: InputSchema = {
   type: "object",
@@ -169,7 +169,7 @@ export const graphMissSchema: InputSchema = {
 };
 
 export function graphMiss(store: Store, actor: Actor, input: unknown, context: OperationContext): { recorded: true } {
-  const { lookup, query, detail, repo } = validateInput<{ lookup: string; query: string; detail: string; repo?: string }>("graph_miss", graphMissSchema, input);
+  const { lookup, query, detail, repo } = validateInput<{ lookup: string; query: string; detail: string; repo?: string }>("code_graph_miss", graphMissSchema, input);
   const db = openGraphDb(context.projectDir, resolveRepo(store, context.projectDir, repo).name);
   try {
     recordMiss(db, actor, lookup, query, detail);

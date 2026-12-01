@@ -48,7 +48,7 @@ describe("adapter setup, doctor and remove with skills", () => {
     for (const role of SUBAGENT_ROLES) {
       const file = parseRoleFolder(role.name, readFileSync(path.join(REPO_ROOT, "prompts", "roles", role.name, "ROLE.md"), "utf8"), { subagent: true });
       const fromDisk = { ...role, description: file.description!, prompt: withRules(file.body) };
-      expect(readFileSync(roleFiles.filePath(project, role.name), "utf8")).toBe(roleFileText(fromDisk, { hostWorktree: false }));
+      expect(readFileSync(roleFiles.filePath(project, role.name), "utf8")).toBe(roleFileText(fromDisk, { hostWorktree: false, toolServer: { kind: "project" } }));
     }
     expect(readdirSync(skillFiles.dir(project)).sort()).toEqual(SKILLS.map((skill) => skill.name).sort());
     for (const skill of SKILLS) {

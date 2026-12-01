@@ -12,7 +12,7 @@ import { CALL_STATES, type CallState } from "../resolve.ts";
 import { NAME_BASED, RESOLUTION_STRATEGIES, type ResolutionStrategy } from "./strategies.ts";
 
 export const GRAPH_FILE_NAME = "graph.db";
-export const GRAPH_SCHEMA_VERSION = 15;
+export const GRAPH_SCHEMA_VERSION = 16;
 const BUSY_TIMEOUT_MS = 30_000;
 
 export const BASE_LAYER = "base";
@@ -356,6 +356,13 @@ const SCHEMA_1_TO_2 = [
 /** In a workspace, each repo's graph lives in this folder of the shared record folder, by the repo's name. */
 export const REPO_GRAPHS_DIR = "graphs";
 
+/**
+ * Schema 16 follows the rename of the code graph's tools to the code_graph_ prefix. A miss names
+ * the lookup that missed by its tool's name, so each miss stored before it, under a name of the
+ * graph_ family, is rewritten to that name with the prefix.
+ */
+const SCHEMA_15_TO_16 = [`UPDATE misses SET lookup = 'code_' || lookup WHERE lookup LIKE 'graph\\_%' ESCAPE '\\'`];
+
 /** The graph file of the project folder (repo null), or of one repo of a workspace. */
 export function graphDbPath(projectDir: string, repo: string | null = null): string {
   if (repo === null) return path.join(projectDir, PROJECT_DIR_NAME, GRAPH_FILE_NAME);
@@ -408,6 +415,7 @@ export function openGraphDb(projectDir: string, repo: string | null = null): Dat
         if (version >= 1 && version <= 14 && edgesHoldWay()) for (const statement of SCHEMA_14_TO_15_EDGES) db.run(statement);
         const layersHoldLinks = (db.query("SELECT 1 FROM pragma_table_info('layers') WHERE name = 'links'").get() ?? null) !== null;
         if (version >= 1 && version <= 14 && layersHoldLinks) for (const statement of SCHEMA_14_TO_15_LAYERS) db.run(statement);
+        if (version >= 1 && version <= 15) for (const statement of SCHEMA_15_TO_16) db.run(statement);
         ensureTestsArea(db);
         db.run(`PRAGMA user_version = ${GRAPH_SCHEMA_VERSION}`);
       }).immediate();

@@ -1,43 +1,63 @@
-// The project's configuration lives in the record: each change to a setting is one
-// setting_changes row, and a setting's current value is its newest row (trustmybot/tmb#408).
+// The project's configuration: the config file holds each setting's value in force, and each write
+// through tmb also records one setting_changes row, as history no reader takes a value from
+// (CONFIG.md, "Project settings live in a config file"; trustmybot/tmb#305).
+import { existsSync } from "node:fs";
 import { DEFAULT_RESOLUTION_STRATEGY, type ResolutionStrategy } from "../graph/index.ts";
 import type { Actor, Store } from "../record/index.ts";
-import { RESOLUTION_KEY_BEFORE_RENAME, repoPolicyRenamed, resolutionRenamed } from "./setting-renames.ts";
-import { DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, type HostRole, type HostRoles, type IssueSync, type ReviewMode, type ReviewModeChooser, type RoleModels, SETTING_NAMES, type Settings, type SettingValues, type SettingName } from "./setting-types.ts";
+import { configFilePath, configFileText, normalisedSettings, readConfigFile, restoreConfigFile, writeConfigFile } from "./config-file.ts";
+import { RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
+import { DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, type HostRole, type IssueSync, type ReviewMode, type ReviewModeChooser, type RoleModels, SETTING_NAMES, type Settings, type SettingValues, type SettingName } from "./setting-types.ts";
 import { roleModelsRefusal, SettingError, validateSetting, withoutStalePairs } from "./setting-validation.ts";
 
-/** The current value of every setting. */
-export function readSettings(store: Store): Settings {
-  const settings: Record<string, unknown> = {};
-  for (const name of SETTING_NAMES) {
-    const change = store.newestSettingChange(name, null, true) ?? (name === "graph_resolution" ? store.newestSettingChange(RESOLUTION_KEY_BEFORE_RENAME, null, true) : null);
-    settings[name] = change === null ? null : JSON.parse(change.newValue!);
+/** Each setting's value in its newest row, as the record held them before the config file. */
+function settingsFromRows(store: Store): Settings {
+  const stored: Record<string, unknown> = {};
+  for (const name of [...SETTING_NAMES, RESOLUTION_KEY_BEFORE_RENAME]) {
+    const change = store.newestSettingChange(name, null, true);
+    if (change !== null) stored[name] = JSON.parse(change.newValue!);
   }
-  if (settings.issue_sync === "on") settings.issue_sync = "all";
-  settings.graph_resolution = resolutionRenamed(settings.graph_resolution);
-  if (settings.repos !== null) {
-    const repos = settings.repos as Record<string, Record<string, unknown>>;
-    settings.repos = Object.fromEntries(Object.entries(repos).map(([name, policy]) => [name, repoPolicyRenamed(policy)]));
-  }
-  return settings as Settings;
+  return normalisedSettings(stored);
 }
 
 /**
- * Sets one setting, recording the change, from what and to what, by `actor`; `how` is the way the
- * Human chose a review mode. A value equal to the current one records nothing. Returns whether a
- * change was recorded.
+ * The value in force of every setting, from the config file beside the store's record. A project
+ * whose record holds settings and that has no file yet gets the file once, written from the newest
+ * rows, recording nothing; after that the rows are never read. Throws SettingError when the file
+ * does not parse.
+ */
+export function readSettings(store: Store): Settings {
+  const folder = store.folder;
+  if (!existsSync(configFilePath(folder))) {
+    const fromRows = settingsFromRows(store);
+    if (SETTING_NAMES.some((name) => fromRows[name] !== null)) writeConfigFile(folder, fromRows);
+    return fromRows;
+  }
+  return readConfigFile(folder);
+}
+
+/**
+ * Sets one setting: writes it to the config file and records the change, from what and to what, by
+ * `actor`, as history; `how` is the way the Human chose a review mode. A value equal to the one in
+ * force writes and records nothing. Returns whether it changed.
  */
 export function writeSetting<N extends SettingName>(store: Store, actor: Actor, name: N, value: unknown, how: ReviewModeChooser | null = null): boolean {
   let valid = validateSetting(name, value);
+  const settings = readSettings(store);
   if (name === "role_models") {
-    valid = withoutStalePairs(store, valid as RoleModels) as SettingValues[N];
+    valid = withoutStalePairs(store, settings.role_models, valid as RoleModels) as SettingValues[N];
     const refusal = roleModelsRefusal(store, valid as RoleModels);
     if (refusal !== null) throw new SettingError(refusal);
   }
-  const next = JSON.stringify(valid);
-  const current = store.newestSettingChange(name, null, true)?.newValue ?? null;
-  if (current === next) return false;
-  store.recordSettingChange(actor, { key: name, oldValue: current, newValue: next, how });
+  const current = settings[name];
+  if (current !== null && Bun.deepEquals(current, valid, true)) return false;
+  // The row first, so a file that cannot be written undoes it; a transaction around this one that
+  // rolls back puts the file back as it was.
+  store.transaction(() => {
+    store.recordSettingChange(actor, { key: name, oldValue: current === null ? null : JSON.stringify(current), newValue: JSON.stringify(valid), how });
+    const before = configFileText(store.folder);
+    writeConfigFile(store.folder, { ...settings, [name]: valid });
+    store.onRollback(() => restoreConfigFile(store.folder, before));
+  });
   return true;
 }
 
@@ -78,9 +98,8 @@ export function issueSyncOn(settings: Settings): boolean {
   return issueSyncOf(settings) !== "off";
 }
 
-/** The role the host's main agent takes in the project: its role in the record, else the planner. */
+/** The role the host's main agent takes in the project: its role in the settings, else the planner. */
 export function hostRole(store: Store, host: string): HostRole {
-  const change = store.newestSettingChange("host_roles", null, true);
-  const roles = change === null ? {} : (JSON.parse(change.newValue!) as HostRoles);
+  const roles = readSettings(store).host_roles ?? {};
   return Object.hasOwn(roles, host) ? roles[host]! : DEFAULT_HOST_ROLE;
 }

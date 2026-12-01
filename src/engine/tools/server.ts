@@ -7,7 +7,7 @@ import { runningName } from "../platform/index.ts";
 import type { QuestionUi } from "../session/index.ts";
 import type { ModelAdvice } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
-import { HandlerError, isOperationName, OPERATIONS, type RemoteIssueWriter, type SkillEvaluator } from "./handlers/index.ts";
+import { HandlerError, isOperationName, OPERATIONS, type RemoteIssueWriter, type RoleChangeResult, type SkillEvaluator } from "./handlers/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { HUMAN_ROLE, isRoleName } from "../gates/index.ts";
 import { type SubagentRole, subagentRolesOf } from "../team/index.ts";
@@ -24,6 +24,7 @@ export function listTools(): Tool[] {
   return Object.entries(OPERATIONS).map(([name, operation]) => ({
     name,
     description: operation.description,
+    annotations: { ...operation.annotations },
     inputSchema: {
       ...operation.inputSchema,
       properties: { ...operation.inputSchema.properties, role: ROLE_FIELD },
@@ -57,12 +58,12 @@ export type RolesListener = (projectDir: string, roles: readonly SubagentRole[])
 export type RecordReadListener = (projectDir: string) => Promise<void> | void;
 
 /** The tools that read the record's issues, which a poll of the remote may refresh first. */
-const RECORD_READ_TOOLS: readonly string[] = ["issue_list", "issue_get", "search"];
+const RECORD_READ_TOOLS: readonly string[] = ["issue_list", "issue_get", "issue_search"];
 /** The longest a read of the record waits for a poll of the remote. */
 export const RECORD_READ_WAIT_MS = 1_500;
 
 /** The reads whose answer says so when a poll of the remote is still running after the wait. */
-const LIST_READ_TOOLS: readonly string[] = ["issue_list", "search"];
+const LIST_READ_TOOLS: readonly string[] = ["issue_list", "issue_search"];
 /** Said after a list or search answered while a poll of the remote, above all a first import, still runs. */
 export const SYNC_RUNNING_NOTE = "A sync with the remote is still running, so issues from it may be missing here; ask again shortly.";
 
@@ -83,10 +84,10 @@ export async function briefly(work: Promise<void> | void): Promise<boolean> {
   }
 }
 
-/** The tools whose change to the project's roles reaches the host's agent files. */
-const ROLE_TOOLS: readonly string[] = ["role_create", "role_delete"];
+/** The tools whose change to the project's roles or their actions reaches the host's agent files. */
+const ROLE_TOOLS: readonly string[] = ["team_role_create", "team_role_delete", "team_role_change"];
 /** The tools that may change a role's model, which reaches the host's agent files too. */
-const ROLE_MODEL_TOOLS: readonly string[] = ["settings_set", "onboard_answer"];
+const ROLE_MODEL_TOOLS: readonly string[] = ["settings_set", "settings_answer"];
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -185,7 +186,9 @@ export class ToolSession {
           // The setting is recorded either way; tmb doctor's host-files check names a host file left behind.
         }
       }
-      if (ROLE_TOOLS.includes(name) || (modelsBefore !== null && modelsBefore !== JSON.stringify(readSettings(store).role_models))) {
+      // A grant or revoke that changed nothing leaves the agent files as they are.
+      const rolesChanged = ROLE_TOOLS.includes(name) && (name !== "team_role_change" || (result as RoleChangeResult).changed);
+      if (rolesChanged || (modelsBefore !== null && modelsBefore !== JSON.stringify(readSettings(store).role_models))) {
         try {
           this.onRoles?.(this.projectDir, subagentRolesOf(store));
         } catch {

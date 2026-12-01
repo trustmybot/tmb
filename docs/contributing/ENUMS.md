@@ -338,7 +338,7 @@ Schema enforces via `CHECK`.
 | `files.summary_source` | `header` (a parsed file), `heading` (a file not parsed), `none` |
 | `symbols.kind` | `function`, `method`, `class`, `interface`, `type`, `const`, `sh_function`, `sql_table`, `sql_index`, `sql_trigger`, `module`, `hook`, `runner` |
 | `edges.kind` | `calls`, `imports`, `instantiates`, `sources`, `runs`, `reads_table`, `writes_table`, `indexes`, `triggers_on`, `bundles`, `reads_config`, `covers` |
-| `misses.lookup` | `graph_map`, `graph_find`, `graph_symbol`, `graph_scope` |
+| `misses.lookup` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope` |
 
 Symbol and edge kinds are the one contract every language of the code graph meets (`src/engine/graph/languages/contract.ts`).
 

@@ -6,7 +6,7 @@ import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
 import { type GraphAnswer, REPO, withView } from "./graph-view.ts";
 
-// --- graph_area_upsert --------------------------------------------------------------------
+// --- code_graph_area_set --------------------------------------------------------------------
 
 export const graphAreaUpsertSchema: InputSchema = {
   type: "object",
@@ -28,7 +28,7 @@ export const graphAreaUpsertSchema: InputSchema = {
 
 export async function graphAreaUpsert(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<GraphAnswer<{ area: Area }>> {
   const { name, purpose, include, exclude = [], parent, repo } = validateInput<{ name: string; purpose: string; include: string[]; exclude?: string[]; parent?: string; repo?: string }>(
-    "graph_area_upsert",
+    "code_graph_area_set",
     graphAreaUpsertSchema,
     input,
   );
@@ -39,7 +39,7 @@ export async function graphAreaUpsert(store: Store, actor: Actor, input: unknown
   }, true);
 }
 
-// --- graph_area_remove --------------------------------------------------------------------
+// --- code_graph_area_remove --------------------------------------------------------------------
 
 export const graphAreaRemoveSchema: InputSchema = {
   type: "object",
@@ -52,7 +52,7 @@ export const graphAreaRemoveSchema: InputSchema = {
 };
 
 export async function graphAreaRemove(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<GraphAnswer<{ removed: string }>> {
-  const { name, repo } = validateInput<{ name: string; repo?: string }>("graph_area_remove", graphAreaRemoveSchema, input);
+  const { name, repo } = validateInput<{ name: string; repo?: string }>("code_graph_area_remove", graphAreaRemoveSchema, input);
   return withView(store, actor, context, { repo }, (view) => {
     const result = removeArea(view.db, name.trim());
     if ("reason" in result) throw new HandlerError(result.reason.startsWith("no area") ? "not_found" : "refused", result.reason);
@@ -60,7 +60,7 @@ export async function graphAreaRemove(store: Store, actor: Actor, input: unknown
   }, true);
 }
 
-// --- graph_areas --------------------------------------------------------------------------
+// --- code_graph_areas --------------------------------------------------------------------------
 
 export const graphAreasSchema: InputSchema = {
   type: "object",
@@ -78,6 +78,6 @@ export async function graphAreas(
   input: unknown,
   context: OperationContext,
 ): Promise<GraphAnswer<{ areas: Area[]; unplaced: { count: number; files: string[] } }>> {
-  const { unplaced = 50, repo } = validateInput<{ unplaced?: number; repo?: string }>("graph_areas", graphAreasSchema, input);
+  const { unplaced = 50, repo } = validateInput<{ unplaced?: number; repo?: string }>("code_graph_areas", graphAreasSchema, input);
   return withView(store, actor, context, { repo }, (view) => ({ areas: listAreas(view.db), unplaced: unplacedFiles(view.db, view.layer, unplaced) }));
 }

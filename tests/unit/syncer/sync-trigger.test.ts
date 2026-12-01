@@ -28,7 +28,7 @@ describe("when the syncer runs", () => {
       expect(listed.isError).toBeFalsy();
       expect(Date.now() - started).toBeLessThan(RECORD_READ_WAIT_MS + 1_000);
       await session.call("issue_create", { title: "local" });
-      await session.call("search", { query: "local" });
+      await session.call("issue_search", { query: "local" });
       expect(told).toEqual([dir, dir]);
     } finally {
       finish();
@@ -48,11 +48,11 @@ describe("when the syncer runs", () => {
         { type: "text", text: JSON.stringify({ issues: [], total: 0 }) },
         { type: "text", text: SYNC_RUNNING_NOTE },
       ]);
-      expect((await slow.call("search", { query: "anything" })).content).toContainEqual({ type: "text", text: SYNC_RUNNING_NOTE });
+      expect((await slow.call("issue_search", { query: "anything" })).content).toContainEqual({ type: "text", text: SYNC_RUNNING_NOTE });
       expect(SYNC_RUNNING_NOTE).not.toContain("\n");
       finish();
       expect((await quick.call("issue_list", {})).content).toHaveLength(1);
-      expect((await quick.call("search", { query: "anything" })).content).toHaveLength(1);
+      expect((await quick.call("issue_search", { query: "anything" })).content).toHaveLength(1);
     } finally {
       finish();
       slow.close();

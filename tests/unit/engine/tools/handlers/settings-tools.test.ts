@@ -49,6 +49,25 @@ describe("settings_get", () => {
     expect(view.detected.checks).toEqual(["cargo test"]);
     expect(view.detected.review_modes).toEqual(["agile", "truest"]);
   });
+
+  test("shows the label list in force: tmb's default while unset, the project's once set", () => {
+    const unset = settingsGet(store, PLANNER, {}, context());
+    expect(unset.settings.labels).toBeNull();
+    expect(unset.labels.default).toBe(true);
+    expect(Object.keys(unset.labels.list.groups)).toEqual(["status", "decision", "theme", "area"]);
+    const list = { groups: { area: { labels: { "area/cli": "The command line." } } } };
+    const set = settingsSet(store, PLANNER, { labels: list }, context());
+    expect(set.changed).toEqual(["labels"]);
+    expect(set.labels).toEqual({ list, default: false, problem: null });
+    expect(settingsGet(store, PLANNER, {}, context()).settings.labels).toEqual(list);
+  });
+
+  test("refuses a label list that breaks the rules, naming the entry and the rule", () => {
+    const error = refusal(() => settingsSet(store, PLANNER, { labels: { groups: { area: { labels: { "area/cli": "" } } } } }, context()));
+    expect(error.code).toBe("invalid_input");
+    expect(error.message).toContain("the label area/cli has no description");
+    expect(readSettings(store).labels).toBeNull();
+  });
 });
 
 describe("settings_set", () => {

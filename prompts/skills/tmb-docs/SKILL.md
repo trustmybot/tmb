@@ -28,12 +28,12 @@ Wait for: its intent, files, criteria and worktree. Work in that worktree, never
 
 ### Step 3: Find every place the fact lives
 Read the code and the docs the change touches, then find each page that already states the fact.
-Call MCP tool: `graph_find`
+Call MCP tool: `code_graph_find`
 Parameters: query (the fact's key terms)
 Wait for: the pages and symbols that hold them
 A page you know states the fact and the graph misses:
-Call MCP tool: `graph_miss`
-Parameters: lookup `graph_find`, query, detail (the page it missed)
+Call MCP tool: `code_graph_miss`
+Parameters: lookup `code_graph_find`, query, detail (the page it missed)
 Wait for: the miss recorded; then search the docs folder for the fact.
 
 ### Step 4: Write it by these rules
@@ -62,7 +62,7 @@ Example 1: a new option
 User says: "Document the new --preview option of import."
 Actions:
 1. tmb-planning starts a `docs` task; `task_brief` gives its worktree.
-2. `graph_find` "import options" finds the options table in the README and a word-for-word copy in `docs/guide/importing.md`.
+2. `code_graph_find` "import options" finds the options table in the README and a word-for-word copy in `docs/guide/importing.md`.
 3. Add --preview to the README's table, replace the guide's copy with a link, commit, `task_close`.
 Result: the README's table gains --preview with one example run; the guide links to that table instead of copying it.
 
@@ -81,6 +81,6 @@ Error: the doc and the code disagree, and nothing says which is meant
 Cause: the doc may be the design and the code the mistake.
 Solution: ask the Human before you change either.
 
-Error: `graph_find` misses a page you know states the fact
+Error: `code_graph_find` misses a page you know states the fact
 Cause: the graph did not index it.
-Solution: record it with `graph_miss`, and search the docs folder for it.
+Solution: record it with `code_graph_miss`, and search the docs folder for it.

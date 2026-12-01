@@ -25,13 +25,13 @@ flowchart LR
 | `permissions.manage` | Grant or revoke a role's actions | ✓ | ✓ | | |
 | `settings.review-mode` | Choose or change the review mode | ✓ | ✓ on the Human's ask | | |
 | `feature.waive`, `task.waive` | Waive a review | ✓ | ✓ on the Human's ask | | |
-| `issue.*`, `feature.start`, `feature.update`, `feature.drop`, `feature.pr`, `settings.set`, `role.create`, `role.delete`, `feedback.send` | Issues and their notes and decisions, feature branches and their pull requests, other settings, the project's roles, feedback to tmb | ✓ | ✓ | | |
-| `task.start`, `task.drop`, `task.pr`, `graph.write` | Start or drop a task, open its pull request, the code graph's knowledge | | ✓ | | |
+| `issue.*`, `feature.start`, `feature.update`, `feature.drop`, `feature.pr`, `settings.set`, `team.role_create`, `team.role_delete`, `feedback.send` | Issues and their notes and decisions, feature branches and their pull requests, other settings, the project's roles, feedback to tmb | ✓ | ✓ | | |
+| `task.start`, `task.drop`, `task.pr`, `code_graph.write` | Start or drop a task, open its pull request, the code graph's knowledge | | ✓ | | |
 | `task.close` | Close a task | | ✓ any task | ✓ its own | |
 | `review.record` | Record a review verdict | | | | ✓ |
 | `skill.eval` | Evaluate a skill: run its cases with it and without it in a throwaway copy of the project, and read the result | | ✓ | | |
 | `checks.dry-run` | Run the checks on a branch tip in a throwaway worktree, before a task starts; nothing is recorded | | ✓ | | |
-| `record.read`, `graph.read` | Read the record, a brief and the code graph: issues, tasks, agent runs, a task's whole trail | ✓ | ✓ | ✓ | ✓ |
+| `record.read`, `code_graph.read` | Read the record, a brief and the code graph: issues, tasks, agent runs, a task's whole trail | ✓ | ✓ | ✓ | ✓ |
 
 - **Example 1.** A worker calls `task_start`. The worker does not hold `task.start`, so the call is refused, naming the action.
 - **Example 2.** The reviewer reads a task's brief, or its whole trail of close attempts and verdicts. Either is reading the record, which every role may do.

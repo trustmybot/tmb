@@ -49,7 +49,7 @@ export class FeatureReviewService {
 
   record(input: unknown): ReviewRecordResult {
     const { store, actor } = this;
-    const given = validateInput<ReviewRecordInput>("review_record", reviewRecordSchema, input);
+    const given = validateInput<ReviewRecordInput>("review_feature", reviewRecordSchema, input);
     // The permission table lets only the reviewer, an agent, record a review.
     if (actor.kind !== "agent") {
       throw new HandlerError("refused", `only the reviewer records a review; the Human waives one instead, with \`${runningName()} feature waive <name> --reason <text>\``);

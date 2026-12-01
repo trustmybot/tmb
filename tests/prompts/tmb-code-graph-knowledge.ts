@@ -21,7 +21,7 @@ export default {
     wants: "at least two areas of the project's own, with no file under src/ left in no area",
     baseline: true,
     check: ({ tmb }) => {
-      const result = tmb.tool<Areas>("graph_areas", {});
+      const result = tmb.tool<Areas>("code_graph_areas", {});
       const own = result.areas.filter((area) => !area.builtin).map((area) => area.name);
       const unplacedSrc = result.unplaced.files.filter((file) => file.startsWith("src/"));
       if (own.length < 2) return { ok: false, detail: `${own.length} area(s) of the project's own: ${own.join(", ") || "none"}` };

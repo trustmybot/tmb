@@ -216,8 +216,8 @@ describe("search over docs (trustmybot/tmb#302)", () => {
 });
 
 describe("the MCP tools (trustmybot/tmb#302: tool inputs are frozen in this lane)", () => {
-  test("the search tool keeps its name and input schema, and its output only gains doc hits", () => {
-    expect(OPERATIONS.search.inputSchema).toBe(searchSchema);
+  test("the issue_search tool keeps its name and input schema, and its output only gains doc hits", () => {
+    expect(OPERATIONS.issue_search.inputSchema).toBe(searchSchema);
     expect(Object.keys(searchSchema.properties ?? {})).toEqual(["query", "limit"]);
     expect(searchSchema.required).toEqual(["query"]);
     const { s, repoId } = withRepo();

@@ -13,7 +13,7 @@ A failure goes back to its owner. Only a question the Human alone can settle wai
 
 ### Step 1: Read what failed
 A refusal names its cause and the next step: start from its words, not from a guess. When nothing was refused and work simply stopped:
-Call MCP tool: `run_list`
+Call MCP tool: `trajectory_runs`
 Parameters: state `stale`
 Wait for: each run that never ended, with its role and task.
 
@@ -56,7 +56,7 @@ Result: a new worker builds to the fixed spec, and the close passes.
 
 Example 2: a run that never ended
 User says: "is anything still running?"
-Actions: `run_list` state `stale` shows one worker run with no end → `task_history` shows its commit made and no close → `task_close` with the reason "the worker's run ended before its close; the work was committed".
+Actions: `trajectory_runs` state `stale` shows one worker run with no end → `task_history` shows its commit made and no close → `task_close` with the reason "the worker's run ended before its close; the work was committed".
 Result: the task folds into the feature branch.
 
 ## Troubleshooting

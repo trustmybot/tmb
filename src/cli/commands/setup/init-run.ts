@@ -2,8 +2,10 @@
 // indexes the code graph. It asks nothing and never waits for input, on a terminal or not
 // (trustmybot/tmb#162, trustmybot/tmb#414): it leaves the settings empty, the review mode for the
 // Human to choose and the others for the planner to fill at the first session start, and names the
-// languages whose tool is missing.
-import { type HostAdapter, SUPPORTED_HOST_IDS } from "../../../adapters/index.ts";
+// languages whose tool is missing. A file of tmb's the Human edited is kept as theirs and named in the
+// conflict log; init writes everything else, then ends with exit status 1 while the log names any
+// (trustmybot/tmb#461): the planner reads it and asks the Human.
+import { CONFLICT_LOG_SHOWN, type HostAdapter, type HostFileConflict, SUPPORTED_HOST_IDS, writeConflictLog } from "../../../adapters/index.ts";
 import {
   DEFAULT_HOST_ROLE,
   detectBaseBranch,
@@ -45,10 +47,15 @@ type Initialised = {
   readonly recorded: number;
   /** Said first and last when the host is not supported in this release. */
   readonly warning: string | null;
+  /** The files of tmb's the Human edited, kept as theirs and named in the conflict log. */
+  readonly conflicts: readonly HostFileConflict[];
 };
 
+/** How init ended, for its exit status: it fails while a file of tmb's the Human edited is in the way. */
+export type InitOutcome = { readonly conflicts: readonly HostFileConflict[] };
+
 export class InitRun extends SetupRun {
-  async run(): Promise<void> {
+  async run(): Promise<InitOutcome> {
     const { out } = this;
     const init = await this.wire();
     this.printSettings(init.recorded);
@@ -70,6 +77,15 @@ export class InitRun extends SetupRun {
     if (this.options.feedback !== undefined) firstRunAtInit(this.options.feedback, out);
     // Said again last, so it is not lost above init's other lines.
     if (init.warning) out(init.warning);
+    // The very last line, as init then fails on it.
+    if (init.conflicts.length > 0) out(this.conflictsLine(init.conflicts.length));
+    return { conflicts: init.conflicts };
+  }
+
+  /** init's last line while files of tmb's the Human edited are in the way: where the log is, and who settles it. */
+  private conflictsLine(count: number): string {
+    const files = count === 1 ? "1 file of tmb's you edited is" : `${count} files of tmb's you edited are`;
+    return `${files} kept as yours, so ${runningName()} init ends with exit status 1: ${CONFLICT_LOG_SHOWN} names each and how to settle it. The planner reads it at its session start and asks the Human.`;
   }
 
   /**
@@ -103,6 +119,8 @@ export class InitRun extends SetupRun {
     if (scan !== null && !workspace) this.initGit();
     // The wiring: the host's registrations, which create the record, then the workspace's repos, then git's push hooks.
     for (const line of adapter.setup(projectDir, options.tmbCommand)) out(line);
+    const conflicts = adapter.conflicts?.(projectDir) ?? [];
+    writeConflictLog(projectDir, conflicts);
     this.shareFolders([adapter], sharedFoldersOf(stored, null));
     const repos = workspace && scan !== null ? this.registerRepos(stored.repos, scan) : null;
     if (repos !== null) this.giveOldTasksRepos(repos);
@@ -120,7 +138,7 @@ export class InitRun extends SetupRun {
       // With no base branch set, the graph is built from the one tmb detects.
       await this.indexCodeGraph();
     }
-    return { adapter, role, recorded, warning };
+    return { adapter, role, recorded, warning, conflicts };
   }
 
   /** The host init wires: the one --host names, else the one installed, else the stored one, else the first. Never asks. */
