@@ -4,7 +4,7 @@ export { buildLayer, type BuildStats, EXTRACTOR_VERSION, FUNCTION_KINDS, MINIFIE
 export { type LanguageCount, languageCounts, laneOf } from "./knowledge/index.ts";
 export { type Concept, CONCEPT_KINDS, type ConceptKind, getConcept, listConcepts, parseAnchor, upsertConcept } from "./knowledge/index.ts";
 export { BASE_LAYER, dropLayer, featureLayer, graphDbPath, type LayerRow, layerRow, openGraphDb, taskLayer } from "./database/index.ts";
-export { baseCommit, resolveCommit } from "./git-source.ts";
+export { baseCommit, hasNoCommit, resolveCommit } from "./git-source.ts";
 export { languageNamed, machinePlaces, NODE_LABELS } from "./languages/index.ts";
 export { type CalleeRow, type CallCounts, type CallerFile, callerFiles, countsOf, find, FIND_MAX, type Hit, lookupSymbol, type MapResult, type NearName, nearestNames, type PathFilter, projectMap, recordMiss, type RefRow, scope, type ScopeResult, type SpanSymbol, type SymbolCard, symbolCard, symbolsInFile } from "./lookups.ts";
 export { layerNotRead, notReadLines, notReadNote, type NotReadNote, notReadSummary } from "./not-read.ts";

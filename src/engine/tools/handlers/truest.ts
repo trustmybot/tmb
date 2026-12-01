@@ -9,6 +9,7 @@
 // base branch reads and the tool schemas are in the truest-*.ts files beside it.
 import { runningName } from "../../platform/index.ts";
 import { runGit } from "../../platform/index.ts";
+import { requireNotFrozen } from "../../gates/index.ts";
 import { repoOfRow } from "../../workspace/index.ts";
 import type { Actor, Store, Task } from "../../record/index.ts";
 import { CLOSED, endReadyLine, IN_REVIEW, localMergeCommand, OPEN, type OperationContext, READY, TRUEST } from "./common.ts";
@@ -20,6 +21,7 @@ import { removeTaskCheckout } from "./fold-checkout-cleanup.ts";
 import { validateInput } from "../input.ts";
 import { markRequiredOn, markReviewed, trySendPendingMarks, waivedLine } from "./marks.ts";
 import { type Finding, summaryOf } from "./review-inputs.ts";
+import { requireUntouchedReview } from "./review-tree.ts";
 import { GH_PULL_REQUESTS, type PullRequests } from "./review-pull-requests.ts";
 import {
   type CheckRunOutcome,
@@ -99,6 +101,11 @@ export class TruestService {
         `task ${task.id} is in review at ${task.commitSha}, not at the commit reviewed (${given.commit}); read task_brief again and review the task at that commit`,
       );
     }
+    // The reviewer edits nothing (trustmybot/tmb#303): the task's worktree is clean and at the commit reviewed.
+    // With the worktree gone, the repo's folder, where the reviewer runs, must be clean; it holds another branch.
+    const ownFiles = this.context.hostOwnFiles?.(this.context.projectDir);
+    if (worktreeReady({ ...task, state: OPEN })) requireUntouchedReview(task.worktree!, task.commitSha!, ownFiles);
+    else requireUntouchedReview(dir, null, ownFiles);
     const findings: Finding[] = [...blocking.map((text) => ({ text, blocking: true })), ...notes.map((text) => ({ text, blocking: false }))];
     // The review names the run that wrote it: this host's open reviewer run naming the task, else one naming nothing; failing those, any host's by the same rule.
     const target = { taskId: task.id };
@@ -139,6 +146,7 @@ export class TruestService {
   async pr(input: unknown): Promise<TaskPrResult> {
     const { store, actor } = this;
     const given = validateInput<{ id: string; title: string; body?: string }>("task_pr", taskPrSchema, input);
+    requireNotFrozen(store, "task_pr");
     // A ready task (a repo with no remote) may ask again: for the merge command, or for its pull request once a remote was added.
     const asked = requireTask(store, given.id);
     const wasReady = asked.state === READY && asked.reviewMode === TRUEST;

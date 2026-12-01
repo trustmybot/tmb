@@ -14,6 +14,7 @@ export const ACTIONS = {
   "tmb.uninstall": "remove the tmb program from this machine",
   "project.remove": "remove tmb's wiring from this project, keeping its record",
   "project.purge": "remove tmb's wiring from this project and delete its record for good, so its trajectory cannot be recovered",
+  "project.freeze": "freeze all work in the project, and lift the freeze",
   "permissions.manage": "grant or revoke a role's actions",
   "team.role_create": "create a role, with its prompt and its actions",
   "team.role_delete": "delete a role the project created",
@@ -52,7 +53,7 @@ export const EVERY_ROLE: readonly Action[] = ["record.read", "code_graph.read"];
 /**
  * The command-line steps with no tool: the Human's alone, and no role may be granted one.
  */
-export const FIXED_HUMAN_ACTIONS: readonly Action[] = ["tmb.uninstall", "project.remove", "project.purge", "extension.install", "extension.remove"];
+export const FIXED_HUMAN_ACTIONS: readonly Action[] = ["tmb.uninstall", "project.remove", "project.purge", "project.freeze", "extension.install", "extension.remove"];
 
 /** The Human's own steps: the command line runs each only on a terminal, after the Human types yes. */
 const HUMAN_STEPS: readonly Action[] = [...FIXED_HUMAN_ACTIONS, "permissions.manage", "settings.review-mode", "feature.waive", "task.waive"];
