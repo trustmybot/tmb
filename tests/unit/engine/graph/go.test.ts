@@ -198,6 +198,8 @@ describe("nodes", () => {
         expect.arrayContaining([
           // A type declaration: a struct is a named shape; a lone declaration starts at `type`.
           { kind: "type", qualified_name: "Shelf", start_line: 6, end_line: 8, parent: file },
+          // Each name a struct type's field declaration declares is a field, held by the type (trustmybot/tmb#312).
+          { kind: "field", qualified_name: "Shelf.jars", start_line: 7, end_line: 7, parent: "Shelf" },
           // An interface type, and each of its method specs: a method declared in a type, with no body.
           { kind: "type", qualified_name: "Labeler", start_line: 11, end_line: 14, parent: file },
           { kind: "method", qualified_name: "Labeler.Label", start_line: 12, end_line: 12, parent: "Labeler" },
@@ -221,7 +223,7 @@ describe("nodes", () => {
       // The blank identifier declares nothing; nothing inside a function is a node, but an unnamed function.
       expect(rows.map((r) => r.qualified_name)).not.toContain("_");
       expect(rows.map((r) => r.qualified_name)).not.toContain("fill");
-      expect(rows.filter((r) => r.unnamed === 0)).toHaveLength(14);
+      expect(rows.filter((r) => r.unnamed === 0)).toHaveLength(15);
       // A function literal is an unnamed function, held by the function it is written in, which owns it.
       const unnamed = rows.filter((r) => r.unnamed === 1);
       expect(unnamed.map(({ kind, start_line, end_line, parent, owner }) => ({ kind, start_line, end_line, parent, owner }))).toEqual([

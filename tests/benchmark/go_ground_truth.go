@@ -2,9 +2,10 @@
 // go/parser, from the standard library, so it runs with any `go` and downloads nothing.
 //
 // It reads {"files": {path: text}} as JSON on stdin and writes, for each file, the functions
-// go/parser finds and how many calls each holds:
+// go/parser finds, how many calls each holds, and the lines of each field:
 //
-//	{"version": "go1.27.4", "files": {path: {"functions": ["start-end", ...], "calls": {"start-end" or "": n}}
+//	{"version": "go1.27.4", "files": {path: {"functions": ["start-end", ...], "calls": {"start-end" or "": n},
+//	                                         "fields": ["start-end", ...]}
 //	                                  or {"error": "why go/parser cannot parse it"}}}
 //
 // A function, by the Go spec (https://go.dev/ref/spec) and CODE_GRAPH.md's "Node labels":
@@ -15,6 +16,12 @@
 //   - a FunctionLit that is the one value of a package-level declaration of one name is that
 //     name's one callable node, which starts where the declaration starts ("A symbol's lines are
 //     its whole declaration"): at `var` for a lone declaration, else at the name.
+//
+// A field, by the Go spec's "Struct types" and CODE_GRAPH.md's "Node labels: cases" (trustmybot/tmb#312):
+// each name of an ast.Field of a struct type that a package-level type declaration names, or the
+// one embedded field an ast.Field with no names declares, over the ast.Field's lines; `_` declares
+// nothing. The fields of a struct type with no name of its own, as a field's `struct{ x int }`,
+// and of a type declared inside a function, are none: no type node holds them.
 //
 // A call is an ast.CallExpr, a conversion included, which Go writes the same way ("Calls",
 // "Conversions"). It belongs to the innermost function around it; outside every function, to the
@@ -35,12 +42,14 @@ import (
 type fileAnswer struct {
 	Functions []string       `json:"functions"`
 	Calls     map[string]int `json:"calls"`
+	Fields    []string       `json:"fields"`
 	Error     string         `json:"error,omitempty"`
 }
 
 func measure(fset *token.FileSet, f *ast.File) fileAnswer {
 	functions := []string{}
 	calls := map[string]int{}
+	fields := []string{}
 	span := func(from, to token.Pos) string {
 		return fmt.Sprintf("%d-%d", fset.Position(from).Line, fset.Position(to-1).Line)
 	}
@@ -65,6 +74,22 @@ func measure(fset *token.FileSet, f *ast.File) fileAnswer {
 					starts[lit] = start
 				}
 			case *ast.TypeSpec:
+				shape := s.Type
+				for p, ok := shape.(*ast.ParenExpr); ok; p, ok = shape.(*ast.ParenExpr) {
+					shape = p.X
+				}
+				if st, ok := shape.(*ast.StructType); ok {
+					for _, field := range st.Fields.List {
+						if len(field.Names) == 0 {
+							fields = append(fields, span(field.Pos(), field.End()))
+						}
+						for _, n := range field.Names {
+							if n.Name != "_" {
+								fields = append(fields, span(field.Pos(), field.End()))
+							}
+						}
+					}
+				}
 				if it, ok := s.Type.(*ast.InterfaceType); ok {
 					for _, m := range it.Methods.List {
 						if _, ok := m.Type.(*ast.FuncType); ok && len(m.Names) > 0 {
@@ -107,7 +132,8 @@ func measure(fset *token.FileSet, f *ast.File) fileAnswer {
 	}
 	visit(f, "")
 	sort.Strings(functions)
-	return fileAnswer{Functions: functions, Calls: calls}
+	sort.Strings(fields)
+	return fileAnswer{Functions: functions, Calls: calls, Fields: fields}
 }
 
 func main() {
