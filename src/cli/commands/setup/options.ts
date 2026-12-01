@@ -33,7 +33,7 @@ export type SetupFlags = {
   repo?: string;
   /** onboard in a workspace: the repo --repo names is one tmb does no work in. */
   exempt?: boolean;
-  /** onboard: the Human's yes to adding tmb's one line to each pre-push hook that is another tool's (trustmybot/tmb#184). --yes does not give it. */
+  /** init and onboard: the Human's yes to adding tmb's one line to each pre-push hook that is another tool's (trustmybot/tmb#184). --yes does not give it. */
   addPushGate?: boolean;
 };
 

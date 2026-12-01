@@ -16,12 +16,15 @@ export function hostName(adapters: readonly HostAdapter[], id: string): string {
   return adapters.find((adapter) => adapter.id === id)?.name ?? id;
 }
 
+/** The project's config file, where the Human sets a value outside a session. */
+export const CONFIG_FILE = ".tmb/config.toml";
+
 export const notInitialised = () => `tmb is not set up in this project; run ${runningName()} init first`;
 
 /** The refusal every task start meets until the review mode is chosen, said where the Human can act on it. */
 export const noReviewModeLine = () =>
   "No review mode is chosen, so no task starts yet: it is your choice, as it decides how many tokens the project uses. " +
-  `Run ${runningName()} onboard, or ${runningName()} onboard --review-mode <${AVAILABLE_REVIEW_MODES.join("|")}>, on a terminal.`;
+  `Ask the planner, or set review_mode to ${AVAILABLE_REVIEW_MODES.join(" or ")} in ${CONFIG_FILE}.`;
 
 /**
  * Whether some repo tmb works in has no review mode: none for the project, and in a workspace,
@@ -40,9 +43,10 @@ export function howEmptySettingsFill(role: HostRole): string {
 
 /**
  * Who chooses the review mode while none is: always the Human, as it decides how many tokens the
- * project uses (trustmybot/tmb#114). A planner host asks them before the first task.
+ * project uses (trustmybot/tmb#114). A planner host asks them before the first task; `config` is the
+ * config file, as the line shows it.
  */
-export function howReviewModeIsChosen(role: HostRole, onboard: string): string {
-  const who = role === "planner" ? `bro asks you among its onboarding questions at the first session, or run ${onboard}` : `run ${onboard}`;
+export function howReviewModeIsChosen(role: HostRole, config: string): string {
+  const who = role === "planner" ? `bro asks you at the first session, or edit ${config}` : `ask the planner at its first session, or edit ${config}`;
   return `No review mode is chosen yet: it is your choice, as it decides how many tokens the project uses. To choose it, ${who}; no task starts until it is set.`;
 }

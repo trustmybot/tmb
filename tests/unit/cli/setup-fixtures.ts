@@ -120,7 +120,7 @@ export const PICK_FOLDERS = "Type the numbers, separated by commas, or type a fo
 export const ANOTHER = "Type another, or its number, or press Enter to finish: ";
 export const TYPE_BRANCH = "Type another branch's name: ";
 export const NO_REVIEW_MODE_LINE =
-  "No review mode is chosen, so no task starts yet: it is your choice, as it decides how many tokens the project uses. Run tmb onboard, or tmb onboard --review-mode <agile|truest>, on a terminal.";
+  "No review mode is chosen, so no task starts yet: it is your choice, as it decides how many tokens the project uses. Ask the planner, or set review_mode to agile or truest in .tmb/config.toml.";
 export const auditCount = () => record((_, audit) => audit.length);
 
 /** Registers the per-test setup and cleanup in the calling test file. */

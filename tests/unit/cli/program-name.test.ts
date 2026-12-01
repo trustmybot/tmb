@@ -117,7 +117,7 @@ describe(`a tmb installed as ${NAME}`, () => {
     // A Claude Code on PATH that answers its version, so init finds a host.
     writeFileSync(path.join(bin, "claude"), '#!/bin/sh\necho "2.1.0 (Claude Code)"\n', { mode: 0o755 });
     const withHost = `${bin}${path.delimiter}${process.env.PATH}`;
-    expect(run(repo, ["init"], withHost)).toContain(`${NAME} onboard`);
+    expect(run(repo, ["init"], withHost)).toContain(`This project runs ${NAME}:`);
     run(repo, ["onboard", "--base", "main", "--check", "true", "--yes"], withHost);
     run(repo, ["doctor"], withHost);
     run(repo, ["task", "waive", "--help"], withHost);

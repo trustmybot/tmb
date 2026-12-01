@@ -1,9 +1,10 @@
 // What init and onboard share: the project they work on, where they write, and their way into the
 // project's record.
-import { chooseReviewMode, HandlerError, indexProject, notReadSummary, openProjectStore, projectSubagentRoles, readSettings, type Repo, repoDirOf, type RepoPolicy, type ReviewModeChooser, runningName, SETTING_NAMES, settingLines, type Settings, type SettingValues, writeRepos, writeSetting } from "../../../engine/index.ts";
+import { addToForeignHook, chooseReviewMode, foreignHooks, HandlerError, handCallLine, indexProject, notReadSummary, openProjectStore, projectSubagentRoles, readSettings, type Repo, repoDirOf, type RepoPolicies, type RepoPolicy, type ReviewModeChooser, runningName, SETTING_NAMES, settingLines, type Settings, type SettingValues, writeRepos, writeSetting } from "../../../engine/index.ts";
 import type { HostAdapter } from "../../../adapters/index.ts";
 import { HUMAN, Paint } from "../../program/index.ts";
-import { type SetupFlags, SetupError, type SetupOptions } from "./options.ts";
+import { wiredProgramAt } from "../../updates/index.ts";
+import { DEFAULT_PROGRAM_NAME, type SetupFlags, SetupError, type SetupOptions } from "./options.ts";
 
 export const NO_SETTINGS: Settings = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null };
 
@@ -112,6 +113,29 @@ export abstract class SetupRun {
     } finally {
       opened.store.close();
     }
+  }
+
+  /**
+   * A pre-push hook that is another tool's, as husky and lefthook write, leaves the push gate off
+   * (trustmybot/tmb#184). For each, tmb adds its one line first in it when `yes` holds for its folder,
+   * the Human's yes; else it says the gate is off and that `init --add-push-gate` adds the line. A hook
+   * in another language is left alone: tmb says how to call the gate from it.
+   */
+  protected gateForeignHooks(repos: RepoPolicies | null, yes: (dir: string) => boolean): void {
+    const { projectDir, out } = this;
+    const hooks = foreignHooks(projectDir, repos);
+    if (hooks.length === 0) return;
+    const program = this.tiedProgramName() ?? this.options.program?.name ?? DEFAULT_PROGRAM_NAME;
+    for (const hook of hooks) {
+      if (hook.program !== null) out(handCallLine(hook, program, projectDir));
+      else if (yes(hook.dir)) out(addToForeignHook(hook, program, projectDir));
+      else out(`The push gate stays off in ${hook.dir}: its pre-push hook ${hook.file} is another tool's. \`${program} init --add-push-gate\` adds tmb's one line to it.`);
+    }
+  }
+
+  /** The program the project's wiring calls, by name, as the line tmb adds to another tool's hook calls it. */
+  private tiedProgramName(): string | null {
+    return wiredProgramAt(this.projectDir, this.options.adapters)?.program ?? null;
   }
 
   /** A workspace repo as the code graph indexes it. */

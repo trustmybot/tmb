@@ -56,12 +56,15 @@ describe("a repo whose pre-push hook is another tool's (trustmybot/tmb#184)", ()
     expect(sessionStart(project)).toContain(`The push gate is off in ${project}`);
     const doctor = run(["doctor"], project).stdout;
     expect(doctor).toContain("is a node script, not a shell one");
-    expect(doctor).not.toContain("onboard --add-push-gate");
+    expect(doctor).not.toContain("--add-push-gate");
   });
 
   test("init, every session start and doctor say the gate is off; with the yes an unreviewed push is refused; remove takes the line out", () => {
     const project = setUpWithForeignHook();
-    expect(tmb(["init"], project)).toContain(`The push gate is off in ${project}`);
+    const initialised = tmb(["init"], project);
+    expect(initialised).toContain(`The push gate is off in ${project}`);
+    expect(initialised).toContain("`tmb init --add-push-gate`");
+    expect(initialised).not.toContain("tmb onboard");
     // --yes is not the yes to change another tool's hook.
     const onboarded = human(["onboard", "--base", BASE_BRANCH, "--review-mode", "agile", "--check", "true", "--yes"], project);
     expect(onboarded).toContain(`The push gate stays off in ${project}`);
@@ -69,9 +72,11 @@ describe("a repo whose pre-push hook is another tool's (trustmybot/tmb#184)", ()
     for (let start = 0; start < 2; start++) expect(sessionStart(project)).toContain(`The push gate is off in ${project}`);
     const doctor = run(["doctor"], project).stdout;
     expect(doctor).toContain("the push gate is off where git's pre-push hook is another tool's");
-    expect(doctor).toContain("onboard --add-push-gate");
+    expect(doctor).toContain("`tmb init --add-push-gate`");
 
-    expect(tmb(["onboard", "--add-push-gate", "--yes"], project)).toContain("Added tmb's line first in git's pre-push hook");
+    const gated = tmb(["init", "--add-push-gate"], project);
+    expect(gated).toContain("Added tmb's line first in git's pre-push hook");
+    expect(gated).not.toContain("The push gate is off");
     const text = readFileSync(hookFile(project), "utf8");
     // First, after the shebang, so nothing before it reads git's ref lines; the rest is the other tool's.
     const [shebang, line, ...rest] = text.split("\n");

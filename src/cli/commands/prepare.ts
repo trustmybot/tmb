@@ -4,7 +4,7 @@ import type { FeedbackEnv } from "../../engine/index.ts";
 import { type Ask, colourOn, ParsedCommand, type Runtime } from "../program/index.ts";
 import type { SetupFlags, SetupOptions } from "./setup.ts";
 
-export const INIT_OPTIONS = { host: { type: "string" }, role: { type: "string" } } as const;
+export const INIT_OPTIONS = { host: { type: "string" }, role: { type: "string" }, "add-push-gate": { type: "boolean" } } as const;
 
 export abstract class PrepareCommand extends ParsedCommand<SetupFlags> {
   constructor(protected readonly runtime: Runtime) {

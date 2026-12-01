@@ -1,11 +1,8 @@
 // `tmb onboard`: asks the questions the workflow needs and stores the answers; it can be run again
 // at any time.
 import {
-  addToForeignHook,
   checkOnboardAnswer,
   DEFAULT_HOST_ROLE,
-  foreignHooks,
-  handCallLine,
   mergedRoleModels,
   type HostRole,
   MARK_CONTEXT,
@@ -33,9 +30,8 @@ import {
 } from "../../../engine/index.ts";
 import type { HostAdapter } from "../../../adapters/index.ts";
 import type { Ask } from "../../program/index.ts";
-import { wiredProgramAt } from "../../updates/index.ts";
 import { hostName, noReviewModeLine, notInitialised, reviewModeMissing } from "./lines.ts";
-import { type Answered, DEFAULT_PROGRAM_NAME, FALLBACK_BASE_BRANCH, repoModeFlag, SetupError, validatedFlags } from "./options.ts";
+import { type Answered, FALLBACK_BASE_BRANCH, repoModeFlag, SetupError, validatedFlags } from "./options.ts";
 import { walkQuestions } from "./questions.ts";
 import { SetupRun } from "./run.ts";
 
@@ -59,7 +55,9 @@ export class OnboardRun extends SetupRun {
     if (reviewModeMissing(onboarded.reviewMode, onboarded.repos)) this.out(noReviewModeLine());
     if (onboarded.repos === undefined) this.sayMarkRule(projectDir, onboarded.base);
     else for (const name of workingRepos(onboarded.repos)) this.sayMarkRule(repoDirOf(projectDir, name), onboarded.repos[name]!.base_branch ?? null);
-    this.offerPushGate(onboarded.repos ?? null, onboarded.pushGates);
+    // The Human's yes is --add-push-gate, or a yes to onboard's question on the terminal; --yes does not give it.
+    const agreed = onboarded.pushGates;
+    this.gateForeignHooks(onboarded.repos ?? null, (dir) => this.flags.addPushGate === true || agreed.includes(dir));
   }
 
   /** The prompt questions are asked with; null when each takes its default. */
@@ -231,32 +229,6 @@ export class OnboardRun extends SetupRun {
 
   private sayNoBase(base: string | null): void {
     if (base === null) this.out(`No base branch is set: this folder is not a git work tree. Run ${runningName()} onboard --base <branch> to set one.`);
-  }
-
-  /**
-   * A pre-push hook that is another tool's, as husky and lefthook write, leaves the push gate off
-   * (trustmybot/tmb#184). tmb adds its one line to it only with the Human's yes: --add-push-gate,
-   * or a yes to onboard's question on the terminal; --yes does not give it. With neither, it says the gate is off.
-   */
-  private offerPushGate(repos: RepoPolicies | null, agreed: readonly string[]): void {
-    const { projectDir, flags, out } = this;
-    const hooks = foreignHooks(projectDir, repos);
-    if (hooks.length === 0) return;
-    const program = this.tiedProgramName() ?? this.options.program?.name ?? DEFAULT_PROGRAM_NAME;
-    for (const hook of hooks) {
-      // A hook in another language is left alone: tmb says how to call the gate from it.
-      if (hook.program !== null) {
-        out(handCallLine(hook, program, projectDir));
-        continue;
-      }
-      const yes = flags.addPushGate === true || agreed.includes(hook.dir);
-      out(yes ? addToForeignHook(hook, program, projectDir) : `The push gate stays off in ${hook.dir}: its pre-push hook ${hook.file} is another tool's. \`${program} onboard --add-push-gate\` adds tmb's one line to it.`);
-    }
-  }
-
-  /** The program the project's wiring calls, by name, as the line tmb adds to another tool's hook calls it. */
-  private tiedProgramName(): string | null {
-    return wiredProgramAt(this.projectDir, this.options.adapters)?.program ?? null;
   }
 
   /** Whether the base branch's protection requires tmb's mark on GitHub, and how to turn it on; nothing when origin is no GitHub repository. */

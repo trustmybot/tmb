@@ -36,7 +36,7 @@ import {
 } from "../../../engine/index.ts";
 import { HUMAN } from "../../program/index.ts";
 import { projectLanguages } from "../code-languages.ts";
-import { howEmptySettingsFill, howReviewModeIsChosen, listed, reviewModeMissing, supportedHosts } from "./lines.ts";
+import { CONFIG_FILE, howEmptySettingsFill, howReviewModeIsChosen, listed, reviewModeMissing, supportedHosts } from "./lines.ts";
 import { DEFAULT_PROGRAM_NAME, FALLBACK_BASE_BRANCH, SetupError, validatedFlags } from "./options.ts";
 import { NO_SETTINGS, SetupRun } from "./run.ts";
 
@@ -60,18 +60,19 @@ export class InitRun extends SetupRun {
     const init = await this.wire();
     this.printSettings(init.recorded);
     this.sayReady(init.adapter, init.role);
-    const onboard = this.code(`${this.programName()} onboard`);
+    // tmb has no settings command: the Human asks the planner, or edits the config file.
+    const config = this.code(CONFIG_FILE);
     const settings = this.storedSettings() ?? NO_SETTINGS;
     // The review mode is the Human's to choose; the planner applies only the others.
     const empty = emptySettings(settings)
       .filter((name) => name !== "review_mode")
       .map((name) => name.replace("_", " "));
     if (empty.length === 0) {
-      out(`To change the settings, run ${onboard}.`);
+      out(`To change the settings, ask the planner, or edit ${config}.`);
     } else {
-      out(`The settings are still empty: ${listed(empty)}; ${howEmptySettingsFill(init.role)}. To set them yourself, run ${onboard}.`);
+      out(`The settings are still empty: ${listed(empty)}; ${howEmptySettingsFill(init.role)}. To set them yourself, ask the planner, or edit ${config}.`);
     }
-    if (reviewModeMissing(settings.review_mode, settings.repos)) out(howReviewModeIsChosen(init.role, onboard));
+    if (reviewModeMissing(settings.review_mode, settings.repos)) out(howReviewModeIsChosen(init.role, config));
     this.nameMissingTools();
     // The feedback program's notice, once per program on this machine, only on a terminal; its question is the planner's.
     if (this.options.feedback !== undefined) firstRunAtInit(this.options.feedback, out);
@@ -90,7 +91,7 @@ export class InitRun extends SetupRun {
 
   /**
    * Wires one host into the project in its role. Asks nothing and sets none of the project's
-   * settings: those are the planner's at the first session start, or the Human's with onboard.
+   * settings: those are the planner's at the first session start, or the Human's in the config file.
    */
   private async wire(): Promise<Initialised> {
     const { projectDir, options, out } = this;
@@ -125,6 +126,8 @@ export class InitRun extends SetupRun {
     const repos = workspace && scan !== null ? this.registerRepos(stored.repos, scan) : null;
     if (repos !== null) this.giveOldTasksRepos(repos);
     this.recordRepoRows(repos);
+    // With --add-push-gate, tmb's line goes first in each hook another tool owns, so the install below finds the gate on there.
+    if (this.flags.addPushGate === true) this.gateForeignHooks(repos, () => true);
     for (const line of installPushGates(projectDir, repos, options.tmbCommand)) out(line);
     this.tieToProgram(options.program ?? { name: DEFAULT_PROGRAM_NAME, version: packageVersion });
 
