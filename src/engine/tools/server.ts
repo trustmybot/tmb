@@ -125,6 +125,8 @@ export class ToolSession {
     private readonly skillEvaluator?: SkillEvaluator,
     /** The host's own id for the session this server serves; each call's actor names its row. Null when the host gave none. */
     readonly hostSessionId: string | null = null,
+    /** The files tmb's wiring wrote for the host: the command line hands it the adapter's. */
+    private readonly hostOwnFiles?: (projectDir: string) => string[],
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -174,6 +176,7 @@ export class ToolSession {
         questionUi: this.questionUi,
         modelAdvice: this.modelAdvice,
         skillEvaluator: this.skillEvaluator,
+        hostOwnFiles: this.hostOwnFiles,
       });
       if (name === "settings_set" && (result as { changed: string[] }).changed.includes("shared_folders")) {
         try {
@@ -236,6 +239,8 @@ export async function serveTools(options: {
   questionUi?: QuestionUi;
   modelAdvice?: ModelAdvice;
   skillEvaluator?: SkillEvaluator;
+  /** The files tmb's wiring wrote for the host, from the project folder; none when not given. */
+  hostOwnFiles?: (projectDir: string) => string[];
   /** The host's own id for the session this server serves, which its adapter reads; none when not given. */
   hostSessionId?: string | null;
 }): Promise<void> {
@@ -252,6 +257,7 @@ export async function serveTools(options: {
     options.modelAdvice,
     options.skillEvaluator,
     options.hostSessionId ?? null,
+    options.hostOwnFiles,
   );
   const server = new Server({ name: SERVER_NAME, version: options.version }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listTools() }));

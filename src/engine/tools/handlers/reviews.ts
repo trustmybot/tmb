@@ -5,6 +5,7 @@
 // never reaches the base branch by a push either.
 import { runningName } from "../../platform/index.ts";
 import { runGit } from "../../platform/index.ts";
+import { requireNotFrozen } from "../../gates/index.ts";
 import { endHostReviewerRun, ensureHostReviewerRun, FINISHED, isReviewerHost, openRunsOf, verdictRunOf } from "../../team/index.ts";
 import type { Actor, Feature, Store } from "../../record/index.ts";
 import { CLOSED_UNMERGED, endReadyLine, localMergeCommand, OPEN, type OperationContext, PR_OPEN, READY } from "./common.ts";
@@ -13,6 +14,7 @@ import { featureDir, featureTip } from "./feature-branches.ts";
 import { hasOrigin, pushFeature } from "./fold.ts";
 import { markRequiredOn, markReviewed, trySendPendingMarks, waivedLine } from "./marks.ts";
 import { featureBriefOf, reviewLine } from "./review-brief.ts";
+import { featureReviewFolder, requireTipTmbMade, requireUntouchedReview } from "./review-tree.ts";
 import {
   type FeatureBrief,
   featureBriefSchema,
@@ -76,6 +78,10 @@ export class FeatureReviewService {
         `the feature branch ${feature.name} is at ${tip}, not at the commit reviewed (${given.commit}); read feature_brief again and review the branch at its tip`,
       );
     }
+    // The reviewer edits nothing (trustmybot/tmb#303): its folder is clean and at the tip, and the tip is the one tmb made.
+    const underReview = featureReviewFolder(dir, feature, tip);
+    requireUntouchedReview(underReview.folder, underReview.tip, this.context.hostOwnFiles?.(this.context.projectDir));
+    requireTipTmbMade(store, feature, tip);
 
     const findings: Finding[] = [...blocking.map((text) => ({ text, blocking: true })), ...notes.map((text) => ({ text, blocking: false }))];
     // The review names the run that wrote it: the open run naming this feature branch, else one naming nothing, which then
@@ -120,6 +126,7 @@ export class FeatureReviewService {
   pr(input: unknown): FeaturePrResult {
     const { store, actor } = this;
     const given = validateInput<{ feature: string; title: string; body?: string }>("feature_pr", featurePrSchema, input);
+    requireNotFrozen(store, "feature_pr");
     // A branch whose pull request closed without a merge takes a new one (trustmybot/tmb#152); a merged one is final.
     const feature = this.requireFeature(given.feature);
     // A ready branch (no remote) may ask again: for the merge command, or for a pull request once a remote was added.
