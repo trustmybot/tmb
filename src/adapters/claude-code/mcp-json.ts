@@ -5,9 +5,12 @@ import path from "node:path";
 import { deleteFile, ignoreInGit, isObject, type JsonObject, readJsonObject, writeJsonObject } from "../common/index.ts";
 import { FILES, HOST_ID, SERVER_KEY } from "./host.ts";
 
+/** The words tmb's entry puts after the tmb command: its tool server for this host. */
+const SERVER_WORDS = ["mcp", "--host", HOST_ID] as const;
+
 /** tmb's entry: the tmb command, then its tool server for this host. */
 export function serverEntry(tmbCommand: readonly string[]): JsonObject {
-  return { command: tmbCommand[0], args: [...tmbCommand.slice(1), "mcp", "--host", HOST_ID] };
+  return { command: tmbCommand[0], args: [...tmbCommand.slice(1), ...SERVER_WORDS] };
 }
 
 function serversOf(config: JsonObject, file: string): JsonObject {
@@ -79,6 +82,26 @@ export class McpJsonFile {
     const file = this.path(projectDir);
     const entry = serversOf(readJsonObject(file), file)[SERVER_KEY];
     return isObject(entry) ? entry : null;
+  }
+
+  /**
+   * The tmb command tmb's entry runs: its command and args without the tool server words
+   * `serverEntry` adds. Null when there is no entry, or the file or the entry cannot be read. Never throws.
+   */
+  wiredCommand(projectDir: string): string[] | null {
+    let entry: JsonObject | null;
+    try {
+      entry = this.entry(projectDir);
+    } catch {
+      return null;
+    }
+    if (entry === null || typeof entry.command !== "string" || entry.command === "") return null;
+    const args = entry.args ?? [];
+    if (!Array.isArray(args) || !args.every((arg) => typeof arg === "string")) return null;
+    const words = args as string[];
+    const tail = words.slice(-SERVER_WORDS.length);
+    const own = tail.length === SERVER_WORDS.length && tail.every((word, index) => word === SERVER_WORDS[index]);
+    return [entry.command, ...(own ? words.slice(0, -SERVER_WORDS.length) : words)];
   }
 
   /** What `tmb doctor` finds wrong with tmb's entry, or null when it is the one init writes. Never writes. */

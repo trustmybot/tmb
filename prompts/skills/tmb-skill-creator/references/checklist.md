@@ -66,7 +66,7 @@ Sources: **Spec** = the [Agent Skills specification](https://agentskills.io/spec
 | E5 | A command is ``Run `whole command` `` with what a pass and a fail look like | Guide p.13 | ``Run `npm test` `` | "Check the tests" |
 | E6 | Each step says what to do when it fails | Guide p.22-23 | "A refusal names the field: add it and call again." | No failure path |
 | E7 | A check that must never vary is a tool or a script, not prose | Guide p.26 | A tool refuses the bad input | "Make sure the frontmatter is valid." |
-| E8 | No step reaches tmb past its tools: no tmb command line, no read of tmb's files | tmb | ``Call MCP tool: `history` `` | "Run `tmb doctor`" |
+| E8 | No step reaches tmb past its tools: no tmb command line, no read of tmb's files | tmb | ``Call MCP tool: `issue_history` `` | "Run `tmb doctor`" |
 
 ## F. Body and wording
 

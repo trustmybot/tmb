@@ -165,7 +165,7 @@ Planned (trustmybot/tmb#441):
 
 ## Settings live in the config file
 
-**Planned (trustmybot/tmb#305). Onboarding writes its settings to tmb's config file, in tmb's own folder. Nothing lands in the repo's working tree beyond the ignore lines.** The file is in [CONFIG.md](../architecture/CONFIG.md).
+**Onboarding writes its settings to tmb's config file, `.tmb/config.toml`, in tmb's own folder. Nothing lands in the repo's working tree beyond the ignore lines.** The file is in [CONFIG.md](../architecture/CONFIG.md).
 
 - **Example.** The checks are a setting, not a file in the repo, so there is no file for the Human to commit.
 

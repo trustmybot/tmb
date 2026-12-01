@@ -1,0 +1,123 @@
+// The MCP annotations tools/list sends, and which tools a role may never call. Each hint was
+// checked against the tool's handler: the reason a tool may reach the remote is named beside it.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { listTools } from "../../../../src/engine/tools/server.ts";
+import { OPERATIONS, possibleActionsOf, settingsSetActions, toolsOutOfReach } from "../../../../src/engine/tools/handlers/index.ts";
+import { type Action, defaultActions } from "../../../../src/engine/gates/index.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+/** The tools that only read. */
+const READ_ONLY = [
+  "issue_list",
+  "issue_get",
+  "issue_search",
+  "issue_history",
+  "feature_list",
+  "feature_brief",
+  "task_brief",
+  "task_list",
+  "task_history",
+  "trajectory_runs",
+  "settings_get",
+  "settings_questions",
+  "team_roles",
+  "code_graph_map",
+  "code_graph_find",
+  "code_graph_symbol",
+  "code_graph_scope",
+  "code_graph_concepts",
+  "code_graph_areas",
+  "skill_eval_report",
+];
+
+/** The tools whose call may reach GitHub or another remote, and how. */
+const OPEN_WORLD: Record<string, string> = {
+  issue_list: "the server waits for a poll of the remote's issues first",
+  issue_get: "the server waits for a poll of the remote's issues first",
+  issue_search: "the server waits for a poll of the remote's issues first",
+  issue_update: "a mirrored issue is changed on its remote first",
+  feature_start: "fetches the base branch from origin",
+  feature_update: "fetches the base branch from origin and pushes the feature branch",
+  feature_drop: "reads the pull request's state with gh",
+  feature_list: "reads pull request states with gh",
+  review_feature: "sets the review mark on GitHub",
+  feature_waive: "sets the review mark on GitHub",
+  feature_pr: "pushes and opens the pull request with gh",
+  task_start: "in truest mode, fetches the base branch from origin",
+  task_close: "pushes the feature branch; in truest mode, fetches the base branch",
+  review_task: "sets the review mark on GitHub",
+  task_waive: "sets the review mark on GitHub",
+  task_pr: "fetches, pushes and opens the pull request with gh",
+  skill_eval: "runs the host's evaluation, which calls its model",
+  feedback_draft: "reads tmb's bug form from GitHub",
+  feedback_send: "opens an issue on tmb's repo through gh",
+};
+
+describe("tools/list annotations", () => {
+  const tools = listTools();
+
+  test("every tool states both hints, since a client takes a missing openWorldHint as true", () => {
+    for (const tool of tools) {
+      expect(typeof tool.annotations?.readOnlyHint).toBe("boolean");
+      expect(typeof tool.annotations?.openWorldHint).toBe("boolean");
+    }
+  });
+
+  test("readOnlyHint is true on exactly the tools that only read", () => {
+    expect(tools.filter((tool) => tool.annotations?.readOnlyHint === true).map((tool) => tool.name).sort()).toEqual([...READ_ONLY].sort());
+  });
+
+  test("openWorldHint is true on exactly the tools that may reach the remote", () => {
+    expect(tools.filter((tool) => tool.annotations?.openWorldHint === true).map((tool) => tool.name).sort()).toEqual(Object.keys(OPEN_WORLD).sort());
+  });
+
+  test("recording an issue or a note stays in the record, so neither is open-world", () => {
+    const byName = new Map(tools.map((tool) => [tool.name, tool]));
+    expect(byName.get("issue_create")?.annotations).toEqual({ readOnlyHint: false, openWorldHint: false });
+    expect(byName.get("issue_note")?.annotations).toEqual({ readOnlyHint: false, openWorldHint: false });
+  });
+});
+
+describe("tools out of a role's reach", () => {
+  test("the worker keeps task_brief, task_close and the code graph lookups, and loses feature_pr and review_feature", () => {
+    const denied: string[] = toolsOutOfReach(defaultActions("worker"));
+    for (const kept of ["task_brief", "task_close", "code_graph_map", "code_graph_find", "code_graph_symbol", "code_graph_scope", "code_graph_concepts", "code_graph_areas", "issue_get"]) {
+      expect(denied).not.toContain(kept);
+    }
+    for (const lost of ["feature_pr", "review_feature", "review_task", "task_start", "task_pr", "issue_create", "settings_set", "settings_answer"]) {
+      expect(denied).toContain(lost);
+    }
+  });
+
+  test("a role is denied exactly the tools none of whose actions it holds", () => {
+    for (const role of ["worker", "reviewer", "planner", "made-up"]) {
+      const actions = defaultActions(role);
+      const denied = new Set<string>(toolsOutOfReach(actions));
+      for (const [name, operation] of Object.entries(OPERATIONS)) {
+        expect(denied.has(name)).toBe(!possibleActionsOf(operation).some((action) => actions.has(action)));
+      }
+    }
+    expect(toolsOutOfReach(defaultActions("reviewer"))).not.toContain("review_feature");
+    expect(toolsOutOfReach(defaultActions("planner"))).toEqual(["review_feature", "review_task"]);
+  });
+
+  test("a tool whose action depends on its input stays for a role holding any action it can need", () => {
+    const base = [...defaultActions("worker")];
+    const withSet = new Set<Action>([...base, "settings.set"]);
+    expect(toolsOutOfReach(withSet)).not.toContain("settings_set");
+    expect(toolsOutOfReach(withSet)).not.toContain("settings_answer");
+    const withMode = new Set<Action>([...base, "settings.review-mode"]);
+    expect(toolsOutOfReach(withMode)).not.toContain("settings_set");
+    expect(toolsOutOfReach(new Set<Action>(base))).toContain("settings_set");
+  });
+
+  test("the actions read from a tool's input are always among its possible actions", () => {
+    const inputs: unknown[] = [null, {}, { base_branch: "main" }, { review_mode: "agile" }, { repos: { a: { review_mode: "truest", checks: [] } } }, { repos: { a: 1 } }];
+    for (const input of inputs) {
+      for (const action of settingsSetActions(input)) expect(possibleActionsOf(OPERATIONS.settings_set)).toContain(action);
+    }
+    for (const action of OPERATIONS.settings_answer.action()) expect(possibleActionsOf(OPERATIONS.settings_answer)).toContain(action);
+  });
+});

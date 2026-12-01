@@ -19,7 +19,7 @@ describe("flags", () => {
     expect(output).toContain(
       "--yes was given, so each question takes its default, except the review mode, which is yours to choose, and issue sync and each role's model, which stay as they are; --role, --base, --review-mode, --issue-sync, --check, --shared-folder and --role-model set them.",
     );
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: "release", review_mode: null, checks: ["make lint", "make test"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null });
+    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: "release", review_mode: null, checks: ["make lint", "make test"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
     expect(output.at(-1)).toBe(NO_REVIEW_MODE_LINE);
 
     // --review-mode with --yes sets it without a question, for scripts.

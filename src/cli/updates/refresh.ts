@@ -1,13 +1,15 @@
 // After an update, a project's host files catch up by themselves (trustmybot/tmb#128). The
-// record keeps the program and version that last wired the project; when a session starts under
-// the same program at another version, newer or older, tmb redoes init's wiring for each host the
+// project's wiring names its program, and the record keeps the version that last wired it; when a
+// session starts under the wired program at another version, newer or older, tmb redoes init's wiring for each host the
 // project is set up for, and git's push hook. That wiring replaces only what tmb wrote and leaves
 // the Human's own entries alone; it asks nothing and changes no setting. It waits while a task is
 // open, leaves a project tied to another program to the Human's `tmb init`, and never fails the
-// session: it says what failed and names `tmb init`.
-import type { HostAdapter } from "../../adapters/index.ts";
+// session: it says what failed and names `tmb init`. A file of tmb's the Human edited is kept as
+// theirs, never counted as a change, and named in the conflict log, as init does (trustmybot/tmb#461).
+import { type HostAdapter, writeConflictLog } from "../../adapters/index.ts";
 import { installPushGates, openProjectStore, type ProgramTie, readSettings, tiedProgram, tieProgram } from "../../engine/index.ts";
 import type { Actor } from "../../engine/index.ts";
+import { wiredProgram } from "./wired-program.ts";
 
 /** The refresh is tmb's own step, on the Human's behalf: the update was theirs, as is the tie init records. */
 const HUMAN: Actor = { kind: "human" };
@@ -24,6 +26,8 @@ export type RefreshOptions = {
 
 /** A wiring line that says nothing changed. The adapters and the push gate end those this way. */
 const UNCHANGED = /(?:nothing to (?:add|change|remove)\.|already holds the record; kept it\.|already runs the push gate\.)$/;
+/** A wiring line that says a file of tmb's the Human edited was kept as theirs: no change, and the conflict log names it. */
+const KEPT_AS_YOURS = /, so it was kept as yours; /;
 
 /** What a refresh found to do, read from the record before anything is written. */
 type Plan = { kind: "none" } | { kind: "wait"; from: ProgramTie } | { kind: "refresh"; from: ProgramTie; hosts: HostAdapter[] };
@@ -33,12 +37,16 @@ function planOf(options: RefreshOptions): Plan {
   // No record, or one this tmb cannot open: there is nothing to refresh, and session start names a bad record itself.
   if (!opened.ok) return { kind: "none" };
   try {
+    // The record keeps only the version that last wired the project; the wiring says which program it runs.
     const from = tiedProgram(opened.store);
-    if (from === null || from.program !== options.program.name || from.version === options.program.version) return { kind: "none" };
-    if (opened.store.listTasks("open").length > 0) return { kind: "wait", from };
+    if (from === null || from.version === options.program.version) return { kind: "none" };
     const settings = readSettings(opened.store);
+    if (wiredProgram(options.projectDir, options.adapters, settings)?.program !== options.program.name) return { kind: "none" };
+    if (opened.store.listTasks("open").length > 0) return { kind: "wait", from };
     const ids = new Set([...Object.keys(settings.host_roles ?? {}), ...(settings.host === null ? [] : [settings.host])]);
-    return { kind: "refresh", from, hosts: options.adapters.filter((adapter) => ids.has(adapter.id)) };
+    // Settings that name no host, as wiredProgram's fallback: the hosts whose wiring reads a command.
+    const hosts = ids.size === 0 ? options.adapters.filter((adapter) => (adapter.wiredCommand?.(options.projectDir)?.length ?? 0) > 0) : options.adapters.filter((adapter) => ids.has(adapter.id));
+    return { kind: "refresh", from, hosts };
   } finally {
     opened.store.close();
   }
@@ -73,12 +81,13 @@ export function refreshProject(options: RefreshOptions): string | null {
   }
   try {
     const lines = plan.hosts.flatMap((adapter) => adapter.setup(projectDir, tmbCommand));
+    writeConflictLog(projectDir, plan.hosts.flatMap((adapter) => adapter.conflicts?.(projectDir) ?? []));
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) throw new Error(opened.error.message);
     let changed: string[];
     try {
       lines.push(...installPushGates(projectDir, readSettings(opened.store).repos, tmbCommand));
-      changed = lines.filter((line) => !UNCHANGED.test(line));
+      changed = lines.filter((line) => !UNCHANGED.test(line) && !KEPT_AS_YOURS.test(line));
       // The refresh ties the project to the version it wired, and the row keeps what it changed (trustmybot/tmb#408).
       tieProgram(
         opened.store,

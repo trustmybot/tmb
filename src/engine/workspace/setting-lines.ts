@@ -1,5 +1,6 @@
 // Shows the settings as text, one line per setting, as the command line prints them.
-import { DEFAULT_ISSUE_SYNC, type HostRoles, type RepoPolicies, type RepoPolicy, type ReviewMode, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
+import { labelListInForce } from "./label-list.ts";
+import { DEFAULT_ISSUE_SYNC, type HostRoles, type LabelList, type RepoPolicies, type RepoPolicy, type ReviewMode, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
 
 const LABELS: Record<SettingName, string> = {
   host: "host",
@@ -12,6 +13,7 @@ const LABELS: Record<SettingName, string> = {
   repos: "repos",
   issue_sync: "issue sync",
   role_models: "role models",
+  labels: "labels",
 };
 
 /** A role's model as one text: the model, then a colon and the effort when one is named. */
@@ -34,6 +36,16 @@ export function repoPolicyLine(name: string, policy: RepoPolicy, workspaceMode: 
   return `${name} on ${policy.base_branch}${checks.length === 0 ? "" : `, checks ${checks.map((check) => JSON.stringify(check)).join(", ")}`}${shared}${mode}${strategy}`;
 }
 
+/** A label list in a line: each group with its limit and labels, then the mapping when there is one. */
+export function labelListText(list: LabelList): string {
+  const groups = Object.entries(list.groups).map(([name, group]) => {
+    const labels = Object.keys(group.labels);
+    return `${name}${group.at_most === undefined ? "" : ` (at most ${group.at_most})`}: ${labels.length === 0 ? "(none)" : labels.join(", ")}`;
+  });
+  const mapping = Object.entries(list.mapping ?? {}).map(([own, target]) => `${own} as ${target}`);
+  return [...groups, ...(mapping.length === 0 ? [] : [`mapping ${mapping.join(", ")}`])].join("; ");
+}
+
 /** One line per setting, as the command line shows them. */
 export function settingLines(settings: Settings): string[] {
   // repos shows only in a workspace, where it is set; a single-repo project never has it.
@@ -49,6 +61,11 @@ export function settingLines(settings: Settings): string[] {
       return `${LABELS[name]}: ${entries.length === 0 ? "(none)" : entries.map(([host, role]) => `${host} ${role}`).join(", ")}`;
     }
     if (name === "issue_sync" && value === null) return `${LABELS[name]}: ${DEFAULT_ISSUE_SYNC} (not set)`;
+    if (name === "labels") {
+      const inForce = labelListInForce(settings);
+      const why = inForce.problem !== null ? " (tmb's default: the list set fails the rules)" : inForce.default ? " (tmb's default, not set)" : "";
+      return `${LABELS[name]}: ${labelListText(inForce.list)}${why}`;
+    }
     if (name === "role_models") {
       const entries = Object.entries((value ?? {}) as RoleModels);
       return `${LABELS[name]}: ${entries.length === 0 ? "each role on its own default" : entries.map(([role, pair]) => `${role} ${roleModelText(pair)}`).join(", ")}${value === null ? " (not set)" : ""}`;

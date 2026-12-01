@@ -71,13 +71,16 @@ A person working with agents needs a memory that a remote has no place for: whic
 
 ### When the syncer runs
 
-**The syncer reads the remote when a session starts, when the planner reads the issues and when the dashboard reads a page's data, at most once in two minutes, and never holds the work up for it.** There is no daemon and no server.
+**The syncer reads the remote when a session starts, when the planner reads the issues and when the dashboard reads a page's data, at most once in two minutes, and never holds the work up for it. The Human's `tmb sync` reads it at once: it skips the two minutes, never another poll's claim or the remote's wait.** There is no daemon and no server.
 
 ```mermaid
 flowchart LR
     T["A session starts, the planner lists, reads or searches issues, or the dashboard reads a page's data"] --> C{"No other poll, past two minutes, past the remote's wait?"}
     C -->|no| N["The record answers as it is"]
     C -->|yes| R["Read what changed since the tags it kept"]
+    S["The Human runs tmb sync"] --> H{"No other poll, past the remote's wait?"}
+    H -->|no| N
+    H -->|yes| R
     R --> F["Each change becomes an event by tmb's syncer"]
     R -->|fails| D["The reason is kept, and tmb doctor shows it"]
 ```
@@ -86,6 +89,7 @@ flowchart LR
 - **Example 2.** Nothing changed on the remote. The remote answers "not modified" to the tags kept, and no event is written.
 - **Example 3.** Once a week a poll reads the issues, pull requests and milestones whole, to find what was deleted.
 - **Example 4.** The Human opens the dashboard after a day away. Its first read of the issues starts a read of the remote and waits the same moment for it. While the page stays open, its own check for new data starts each read that is due, and the page shows the changes once they are in.
+- **Example 5.** The Human runs `tmb sync` a minute after a session start polled. It reads the remote at once and prints one line per repo with what changed. Had another session held the claim, it would print until when, and leave the claim alone.
 - **Edge case 1.** The network is slow. The planner's read waits a moment at most, then answers from the record while the poll goes on.
 - **Edge case 2.** A new project's first import takes longer than that moment. The planner's list or search answers from the record and adds one line: a sync with the remote is still running, so ask again shortly. An empty list then does not read as "no issues".
 - **Edge case 3.** The remote is slow at a session start. The start waits a few seconds at most, then briefs from the record as it is. The read is given up with its claim, as nothing runs on after the start, so the planner's next read of the issues reads the remote at once.
@@ -93,6 +97,7 @@ flowchart LR
 - **Edge case 5.** A session starts inside another session's two minutes. Its first read is held; its next read after those two minutes polls, without waiting two minutes of its own.
 - **Edge case 6.** The `gh` program is missing, or no one is signed in. Nothing fails: `tmb doctor` names the reason and its fix.
 - **Edge case 7.** The Human turns issue sync off ([2_ONBOARD.md](../flows/2_ONBOARD.md#issue-sync-is-the-humans-choice)). The syncer reads nothing.
+- **Edge case 8.** A session start's poll cannot reach the remote, such as with no network. The brief from the record adds one line naming the reason and when the record was last synced. A poll that read, was held, is off or met an origin not on GitHub (`not_github`, nothing to sync) adds none.
 
 ### How much of the remote comes in
 
@@ -831,7 +836,7 @@ Planned (trustmybot/tmb#63, trustmybot/tmb#254). One row per host session. Recor
 - **Edge case 3.** tmb moved to a new program. Its row is history. The tie in force is the project's wiring itself, which tmb never reads from the record.
 - **Edge case 4.** An old review mark names a commit that no review and no waiver covers, so its parent cannot be found. It gets no row; its old event stays in `events`.
 - **Edge case 5.** An old entry holds a detail that has no column, such as a feedback report's title. The new event's data keeps it; the row takes only its columns.
-- **Planned (trustmybot/tmb#305).** A `setting_changes` row is history only. The value in force is in the config file ([CONFIG.md](CONFIG.md)).
+- **Edge case 6.** A `setting_changes` row is history only. The value in force is in the config file ([CONFIG.md](CONFIG.md#project-settings-live-in-a-config-file)).
 
 | An entry for | Is |
 |---|---|
@@ -1036,7 +1041,7 @@ Planned, with each table above: one index per new foreign key column, in the sam
 - A discussion belongs to one issue. Planned (trustmybot/tmb#405): or to one pull request.
 - A run links to what it worked on: a task, or a feature branch for a branch review. A review names the commit it judged, the run that wrote it, and its feature branch. Planned (trustmybot/tmb#406): or its task.
 - A feature branch and a task name the `repos` row of the repo they were cut in. Planned (trustmybot/tmb#466): every record that belongs to a repo names its `repos` row, so an issue, a milestone, a pull request, a task and a document of one repo join on it.
-- Settings are not in the record. Planned (trustmybot/tmb#305): the values are in the config file ([`CONFIG.md`](CONFIG.md)), and a `setting_changes` row is only the history of who changed one.
+- Settings are not in the record. The values are in the config file ([`CONFIG.md`](CONFIG.md#project-settings-live-in-a-config-file)), and a `setting_changes` row is only the history of who changed one.
 - A few references are soft: `reviews.target`, `tasks.branch`, every commit column and every remote account hold a name or a SHA with no declared foreign key.
 
 ### Rules the data keeps

@@ -15,7 +15,8 @@ export class InitCommand extends PrepareCommand {
                             wire one host in its role, add git's push hook and index the code
                             graph. Asks nothing and leaves the settings empty: the planner
                             applies the ones it recommends at its first session. Run it once
-                            per host to use two hosts on one record`;
+                            per host to use two hosts on one record. Exits 1 while a tmb file
+                            you edited is kept as yours: .tmb/init-conflicts.log names it`;
   }
 
   /** init takes only the host and its role, as it asks nothing and sets no other setting (trustmybot/tmb#162). */
@@ -29,7 +30,8 @@ export class InitCommand extends PrepareCommand {
     // init never asks or waits for input. The feedback program's notice at its end is for a person
     // at a terminal; with none, the planner gives it.
     const feedback = this.runtime.attended ? this.runtime.feedbackEnvironment() : undefined;
-    await runInit(this.setupOptions(flags, null, feedback));
-    return 0;
+    // A file of tmb's the Human edited fails init once everything else is written: the conflict log names it (trustmybot/tmb#461).
+    const { conflicts } = await runInit(this.setupOptions(flags, null, feedback));
+    return conflicts.length > 0 ? 1 : 0;
   }
 }

@@ -228,7 +228,7 @@ describe("issue_update", () => {
   });
 });
 
-describe("discussion_append", () => {
+describe("issue_note", () => {
   test("records a note or a decision with its actor", () => {
     const issue = issueCreate(store, HUMAN, { title: "x" });
     const note = discussionAppend(store, WORKER, { issue_id: issue.id, kind: "note", body: "seen" });

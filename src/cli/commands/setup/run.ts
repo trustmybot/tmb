@@ -5,7 +5,7 @@ import type { HostAdapter } from "../../../adapters/index.ts";
 import { HUMAN, Paint } from "../../program/index.ts";
 import { type SetupFlags, SetupError, type SetupOptions } from "./options.ts";
 
-export const NO_SETTINGS: Settings = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null };
+export const NO_SETTINGS: Settings = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null };
 
 export abstract class SetupRun {
   protected readonly projectDir: string;
@@ -18,8 +18,8 @@ export abstract class SetupRun {
     this.out = options.out;
   }
 
-  /** Throws SetupError or SettingError, before writing anything when it can. */
-  abstract run(): Promise<void>;
+  /** Throws SetupError or SettingError, before writing anything when it can; resolves to what the command's exit status needs, if anything. */
+  abstract run(): Promise<unknown>;
 
   /** The name of the program running setup, as the commands it names are written. */
   protected programName(): string {

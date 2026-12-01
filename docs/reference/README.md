@@ -96,6 +96,7 @@ At the first session the planner fills the settings init left empty ([Onboarding
 - **It wires tmb into Claude Code** ([Settings](#settings) lists what it writes) and stores the host. It takes no flag and sets no other setting: a setting stored before is kept, and the rest stay empty.
 - **It ends by printing the settings and the next steps:** the command that starts Claude Code in this folder and what to send first. The last line says which settings are still empty and how they get filled, or, with every setting stored, how to change them; it names the program to run `onboard` with, such as `tmb-dev`. With no review mode stored, it says that none is chosen, how to choose it, and that no task starts until it is. The commands are coloured as in [Help and mistyped commands](#help-and-mistyped-commands).
 - **Run again, it replaces what an earlier tmb wrote** and takes out what this version no longer uses: tmb's role files for roles that no longer exist, and tmb's hooks under an event they no longer use. Your own entries stay.
+- **It keeps a tmb file you edited, and then exits 1.** It writes everything else, and `.tmb/init-conflicts.log` names each such file, one line each: its path, whether this version still ships it, and how to settle it. Delete the file and run `tmb init` again to take tmb's version back, or delete tmb's marker line to keep it as yours; tmb then never touches it. The last line names the log, which the planner reads and asks you about. The session start names the files too, while the log holds any. With no such file, init exits 0 and deletes the log ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
 
 ### onboard
 
@@ -165,7 +166,7 @@ When a planner's session starts and the base branch, the review mode or the chec
 - **It applies the base branch and the checks it recommends** and shows them. It reminds you that `tmb onboard` can be run again and that it can change a value when you ask. In an unattended run it names each value it applied.
 - **It never applies the review mode.** It asks you with the host's question tool (AskUserQuestion in Claude Code), showing each mode with what it costs and marking agile as recommended, and stores your answer.
 
-`onboard_questions` gives the planner the questions as one document, and `onboard_answer` stores your answers, all or none. `settings_get` reads the settings and what tmb found; `settings_set` is the planner's alone.
+`settings_questions` gives the planner the questions as one document, and `settings_answer` stores your answers, all or none. `settings_get` reads the settings and what tmb found; `settings_set` is the planner's alone.
 
 ### The review mode is yours
 
@@ -195,7 +196,7 @@ The keys, and where they are kept, are in [CONFIG.md](../architecture/CONFIG.md)
 - Lists the project's shared folders under `worktree.symlinkDirectories` in `.claude/settings.local.json`, beside your own entries, so every worktree Claude Code makes links them; tmb's onboarding and `settings_set` keep the list current, and `tmb remove` takes only tmb's entries away.
 - Writes two agent files in `.claude/agents/`, marked as tmb's: `worker.md`, the worker that carries out one task, and `reviewer.md`, the reviewer that judges a finished change. The reviewer gets no tool that edits files, and keeps its shell to run checks. Both get tmb's tools.
 - Writes tmb's own skills in `.claude/skills/`, one folder each, marked as tmb's. A role loads one when its trigger fires.
-- Never overwrites an agent file in `.claude/agents/` that tmb did not write. Planned (trustmybot/tmb#461): nor one of its own that you edited.
+- Never overwrites an agent file in `.claude/agents/` that tmb did not write, nor one of its own that you edited since tmb wrote it.
 - In a git work tree, adds `.tmb/` and `.claude/settings.local.json` to `.gitignore`. It also adds `.mcp.json` if init created that file.
 - In a git work tree, writes git's pre-push hook, so every push asks tmb first, and tmb refuses only an unreviewed push to the base branch; in a multi-repo workspace, one in each repo tmb works in. A pre-push hook that is not tmb's is left alone, and init prints the line to add to it.
 - Indexes the code graph of the base branch, once it has a commit; in a multi-repo workspace, each repo's from its own base branch.
@@ -323,6 +324,7 @@ The planner records work through tmb's tools: issues and notes, feature branches
 | `tmb issue show <id>` | Show an issue with its notes and decisions |
 | `tmb search <query>` | Search issues, notes and decisions |
 | `tmb history <id>` | Show every recorded change to an issue or note |
+| `tmb sync` | Bring each repo's remote into the record now, without waiting two minutes since the last poll; another poll's claim or the remote's own wait still holds it back ([When the syncer runs](../architecture/TRAJECTORY.md#when-the-syncer-runs)). It prints one line per repo: changed or unchanged with its counts, held until when, or why it was not read; it exits 1 when a repo's remote could not be read, and 0 for an origin not on GitHub, which has nothing to sync. It takes no `--json`. |
 | `tmb config` | Show the project's settings: host, base branch, review mode, checks and, in a multi-repo workspace, the repos, one per line. In a project where `tmb init` has not run, it says so. |
 | `tmb feature list` | List the feature branches, each with the base branch and commit it was cut from, its state and the ids of its tasks. A branch whose pull request is open is checked on GitHub first, through `gh`: `merged` once the pull request merged, `closed` when it closed without a merge. A `ready` branch (a repo with no remote) shows as `merged` once the local base branch holds its work: merged, squashed or rebased onto it by hand. Its line says how to end it when tmb cannot see its merge. |
 | `tmb task list [--state open\|in_review\|ready\|closed\|dropped\|all]` | List the open tasks, or those in review, the ready ones (waiting for the Human's local merge in a repo with no remote), the closed ones, each with the commit it closed at, the dropped ones, or all |
@@ -415,6 +417,38 @@ It keeps the record in `.tmb/`, because that is your data. It does not remove th
 **`tmb purge <project-name>` also deletes the record, for good.** It does what `tmb remove` does for every host, then deletes `.tmb/`. Its question says the record cannot be recovered: the trajectory of every issue, task and review goes with it. If the removal fails, the record is kept.
 
 **Removing tmb from the machine** is Planned (trustmybot/tmb#498). Until then, delete the program from `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`) and its state folder ([Channels and updates](#channels-and-updates)).
+
+## Tools
+
+The agents work through tmb's tool server, registered as `tmb`. Each call is gated by the caller's role and its [actions](#roles-and-their-actions).
+
+**A subagent role is offered only the tools its actions allow.** Its agent file denies every tmb tool it can never call, read from the same permission table as the gate. Example: the worker keeps `task_brief`, `task_close` and the `code_graph_` lookups, and does not see `feature_pr` or `review_feature`. The planner is the session itself, so it sees every tool, and the gate still decides each call. Edge cases:
+- A tool whose action depends on its input, such as `settings_set`, stays listed when the role holds any action it can need.
+- A grant or revoke rewrites the agent files at once, through `team_role_change` or `tmb role grant` and `tmb role revoke`. A grant or revoke that changes nothing leaves them as they are.
+
+**Each tool carries two MCP annotations.** `readOnlyHint` is true for a tool that only reads. A read that records bookkeeping still counts, such as a code graph lookup recording a miss. `openWorldHint` is true for a tool that may reach GitHub, git's remote or a model, such as `feature_pr`, `task_close` (it pushes) or `issue_get` (it waits on a poll of the remote's issues).
+
+**A tool's name starts with the thing it acts on, in full words.** `issue_note` adds a note to an issue, and `code_graph_scope` reads the code graph. Edge cases:
+- A tool that only reads still takes its object's prefix: `trajectory_runs` lists runs and changes nothing.
+- Whether a tool reaches GitHub is not in its name, because a setting such as remote issue tracking can change it. Each tool's MCP annotations say it instead: `openWorldHint` for a tool that may reach GitHub, `readOnlyHint` for one that only reads.
+
+| Prefix | Tools |
+|---|---|
+| `issue_` | `issue_create`, `issue_get`, `issue_list`, `issue_update`, `issue_note`, `issue_search`, `issue_history` |
+| `feature_` | `feature_start`, `feature_list`, `feature_brief`, `feature_update`, `feature_drop`, `feature_waive`, `feature_pr` |
+| `task_` | `task_start`, `task_brief`, `task_list`, `task_close`, `task_drop`, `task_waive`, `task_pr`, `task_history` |
+| `review_` | `review_feature`, `review_task` |
+| `trajectory_` | `trajectory_runs` |
+| `check_` | `check_dry_run` |
+| `settings_` | `settings_get`, `settings_set`, `settings_questions`, `settings_answer` |
+| `team_` | `team_roles`, `team_role_create`, `team_role_change`, `team_role_delete` |
+| `code_graph_` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`, `code_graph_miss`, `code_graph_areas`, `code_graph_area_remove`, `code_graph_area_set`, `code_graph_concepts`, `code_graph_concept_set` |
+| `skill_` | `skill_eval`, `skill_eval_report` |
+| `feedback_` | `feedback_draft`, `feedback_send` |
+
+**Former names**, for reading older transcripts: `discussion_append` is `issue_note`; `search` and `history` are `issue_search` and `issue_history`; `review_record` and `task_review` are `review_feature` and `review_task`; `run_list` is `trajectory_runs`; `onboard_questions` and `onboard_answer` are `settings_questions` and `settings_answer`; `role_list` is `team_roles`, and `role_create`, `role_change` and `role_delete` take the `team_` prefix; each `graph_` tool takes the `code_graph_` prefix, with `graph_area_upsert` and `graph_concept_upsert` now `code_graph_area_set` and `code_graph_concept_set`. The actions `graph.read` and `graph.write` are `code_graph.read` and `code_graph.write`, and `role.create` and `role.delete` are `team.role_create` and `team.role_delete`. A grant or revoke recorded under a former action name still applies.
+
+Open, for the Human (trustmybot/tmb#566): whether `feature_pr` and `task_pr` keep "pr".
 
 ## Roles and their actions
 

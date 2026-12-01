@@ -1,11 +1,12 @@
-// The project's settings: stored as audit entries in the record, the newest in force.
+// The project's settings: the config file holds the value in force, and each write is also a setting change in the record.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { issueSyncOf, issueSyncOn, readSettings, SettingError, settingLines, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
+import { configFilePath } from "../../../../src/engine/workspace/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -29,7 +30,7 @@ afterEach(() => {
 
 describe("settings in the record", () => {
   test("start unset", () => {
-    expect(readSettings(store)).toEqual({ host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null });
+    expect(readSettings(store)).toEqual({ host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
   });
 
   test("each set is one setting change by the actor, and the current value is the newest", () => {
@@ -37,7 +38,7 @@ describe("settings in the record", () => {
     expect(writeSetting(store, HUMAN, "checks", ["bun run lint", "bun test"])).toBe(true);
     expect(writeSetting(store, HUMAN, "base_branch", "develop")).toBe(true);
 
-    expect(readSettings(store)).toEqual({ host: null, host_roles: null, base_branch: "develop", review_mode: null, checks: ["bun run lint", "bun test"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null });
+    expect(readSettings(store)).toEqual({ host: null, host_roles: null, base_branch: "develop", review_mode: null, checks: ["bun run lint", "bun test"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
     const audit = store.listSettingChanges();
     expect(audit).toHaveLength(3);
     expect(audit.every((entry) => entry.createdBy.kind === "human")).toBe(true);
@@ -124,7 +125,7 @@ describe("validation", () => {
   test("drops a stored pair of a role that no longer exists, and still refuses one the caller names", () => {
     store.createRole(HUMAN, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." });
     writeSetting(store, HUMAN, "role_models", { designer: { model: "m1" } });
-    // A role deleted before role_delete took its pair away leaves the pair stored.
+    // A role deleted before team_role_delete took its pair away leaves the pair stored.
     store.deleteRole(HUMAN, store.listRoles().find((role) => role.name === "designer")!.id);
     expect(writeSetting(store, HUMAN, "role_models", { designer: { model: "m1" }, worker: { model: "m2" } })).toBe(true);
     expect(readSettings(store).role_models).toEqual({ worker: { model: "m2" } });
@@ -141,7 +142,7 @@ describe("validation", () => {
 
 describe("settingLines", () => {
   test("shows one line per setting, quoting each check and naming what is unset", () => {
-    expect(settingLines({ host: "host-a", host_roles: { "host-a": "planner", "host-b": "reviewer" }, base_branch: "main", review_mode: "agile", checks: ["bun run lint", "go test ./..."], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null })).toEqual([
+    expect(settingLines({ host: "host-a", host_roles: { "host-a": "planner", "host-b": "reviewer" }, base_branch: "main", review_mode: "agile", checks: ["bun run lint", "go test ./..."], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null })).toEqual([
       "host: host-a",
       "host roles: host-a planner, host-b reviewer",
       "base branch: main",
@@ -151,11 +152,12 @@ describe("settingLines", () => {
       "graph resolution: (not set)",
       "issue sync: open (not set)",
       "role models: each role on its own default (not set)",
+      "labels: status (at most 1): status/triage; decision (at most 1): decision/needs-human, decision/reviewed; theme: theme/design-gap, theme/docs-drift, theme/regression, theme/tech-debt; area: (none) (tmb's default, not set)",
     ]);
-    const none = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null } as const;
-    expect(settingLines({ ...none, role_models: { worker: { model: "m", effort: "e" }, reviewer: { model: "n" } } }).at(-1)).toBe("role models: worker m:e, reviewer n");
-    expect(settingLines({ ...none, role_models: {} }).at(-1)).toBe("role models: each role on its own default");
-    expect(settingLines({ host: null, host_roles: null, base_branch: null, review_mode: null, checks: [], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null })).toEqual([
+    const none = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, labels: null } as const;
+    expect(settingLines({ ...none, role_models: { worker: { model: "m", effort: "e" }, reviewer: { model: "n" } } }).at(-2)).toBe("role models: worker m:e, reviewer n");
+    expect(settingLines({ ...none, role_models: {} }).at(-2)).toBe("role models: each role on its own default");
+    expect(settingLines({ host: null, host_roles: null, base_branch: null, review_mode: null, checks: [], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null })).toEqual([
       "host: (not set)",
       "host roles: (not set)",
       "base branch: (not set)",
@@ -165,6 +167,7 @@ describe("settingLines", () => {
       "graph resolution: (not set)",
       "issue sync: open (not set)",
       "role models: each role on its own default (not set)",
+      "labels: status (at most 1): status/triage; decision (at most 1): decision/needs-human, decision/reviewed; theme: theme/design-gap, theme/docs-drift, theme/regression, theme/tech-debt; area: (none) (tmb's default, not set)",
     ]);
   });
 });
@@ -179,17 +182,21 @@ describe("issue sync", () => {
     expect(issueSyncOn({ ...NO_SETTINGS_FOR_SYNC, issue_sync: "off" })).toBe(false);
   });
 
-  test("a record that says on reads as all, which is what on did; off stays off", () => {
+  test("a record that says on reads as all, which is what on did, and the file takes all", () => {
     store.recordSettingChange(HUMAN, { key: "issue_sync", oldValue: null, newValue: JSON.stringify("on"), how: null });
     expect(readSettings(store).issue_sync).toBe("all");
+    expect(readFileSync(configFilePath(dir), "utf8")).toContain('issue_sync = "all"');
     writeSetting(store, HUMAN, "issue_sync", "open");
     expect(readSettings(store).issue_sync).toBe("open");
-    store.recordSettingChange(HUMAN, { key: "issue_sync", oldValue: null, newValue: JSON.stringify("off"), how: null });
-    expect(readSettings(store).issue_sync).toBe("off");
+  });
+
+  test("a config file that says on reads as all", () => {
+    writeFileSync(configFilePath(dir), 'issue_sync = "on"\n');
+    expect(readSettings(store).issue_sync).toBe("all");
   });
 });
 
-const NO_SETTINGS_FOR_SYNC = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null } as const;
+const NO_SETTINGS_FOR_SYNC = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null } as const;
 
 describe("shared folders (trustmybot/tmb#286)", () => {
   test("are folders inside the repo, cleaned and named once", () => {
@@ -213,16 +220,16 @@ describe("shared folders (trustmybot/tmb#286)", () => {
 describe("graph resolution under its old name", () => {
   const PLANNER: Actor = { kind: "agent", role: "planner", host: "test" };
 
-  test("a record holding graph_links: built-in reads as graph_resolution: name-based, and the next save writes the new names", () => {
+  test("a record holding graph_links: built-in reads as graph_resolution: name-based, and the file takes the new names", () => {
     store.recordSettingChange(HUMAN, { key: "graph_links", oldValue: null, newValue: '"built-in"' });
     expect(readSettings(store).graph_resolution).toBe("name-based");
     expect(settingLines(readSettings(store))).toContain("graph resolution: name-based");
-
-    expect(writeSetting(store, HUMAN, "graph_resolution", readSettings(store).graph_resolution)).toBe(true);
-    const newest = store.listSettingChanges().at(-1)!;
-    expect(newest.key).toBe("graph_resolution");
-    expect(newest.newValue).toBe('"name-based"');
-    expect(readSettings(store).graph_resolution).toBe("name-based");
+    const text = readFileSync(configFilePath(dir), "utf8");
+    expect(text).toContain('graph_resolution = "name-based"');
+    expect(text).not.toContain("graph_links");
+    // The value in force is already the new name, so saving it again writes and records nothing.
+    expect(writeSetting(store, HUMAN, "graph_resolution", "name-based")).toBe(false);
+    expect(store.listSettingChanges()).toHaveLength(1);
   });
 
   test("language-tool reads as type-based, and a graph_resolution set later wins over the old row", () => {
@@ -237,10 +244,10 @@ describe("graph resolution under its old name", () => {
     const repos = readSettings(store).repos!;
     expect(repos).toEqual({ web: { base_branch: "main", graph_resolution: "type-based" }, api: { base_branch: "main" } });
 
-    expect(writeSetting(store, HUMAN, "repos", repos)).toBe(true);
-    const stored = store.listSettingChanges().at(-1)!.newValue!;
-    expect(stored).not.toContain("graph_links");
-    expect(JSON.parse(stored)).toEqual({ api: { base_branch: "main" }, web: { base_branch: "main", graph_resolution: "type-based" } });
+    const text = readFileSync(configFilePath(dir), "utf8");
+    expect(text).not.toContain("graph_links");
+    expect(text).toContain('repos.web.graph_resolution = "type-based"');
+    expect(writeSetting(store, HUMAN, "repos", repos)).toBe(false);
   });
 
   test("the old values and the old key are refused as new input, naming the new ones", () => {

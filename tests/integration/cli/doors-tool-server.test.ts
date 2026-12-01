@@ -26,7 +26,12 @@ describe("tool server", () => {
       for (const tool of tools) {
         expect(tool.description?.length ?? 0).toBeGreaterThan(40);
         expect(Object.keys(tool.inputSchema.properties ?? {})).toContain("role");
+        expect(typeof tool.annotations?.readOnlyHint).toBe("boolean");
+        expect(typeof tool.annotations?.openWorldHint).toBe("boolean");
       }
+      const served = new Map(tools.map((tool) => [tool.name, tool.annotations]));
+      expect(served.get("task_brief")).toEqual({ readOnlyHint: true, openWorldHint: false });
+      expect(served.get("feature_pr")).toEqual({ readOnlyHint: false, openWorldHint: true });
 
       const byWorker = await call(client, "issue_create", { title: "Served issue", role: "worker" });
       expect(byWorker.isError).toBe(true);
@@ -34,14 +39,14 @@ describe("tool server", () => {
       const issue = await callJson(client, "issue_create", { title: "Served issue", body: "From the tool server", role: "planner" });
       expect(issue.createdBy).toEqual({ kind: "agent", role: "planner", host: "test" });
       expect((await callJson<any>(client, "issue_list", {})).issues.map((summary: { id: string }) => summary.id)).toEqual([issue.id]);
-      const decision = await callJson(client, "discussion_append", { issue_id: issue.id, kind: "decision", body: "Serve over stdio" });
+      const decision = await callJson(client, "issue_note", { issue_id: issue.id, kind: "decision", body: "Serve over stdio" });
       expect(decision.createdBy).toEqual({ kind: "agent", role: "planner", host: "test" });
       expect((await callJson(client, "issue_get", { id: issue.id })).newestDecision.id).toBe(decision.id);
       expect((await callJson(client, "issue_update", { id: issue.id, milestone: "Level 1" })).changed).toEqual(["milestone"]);
-      expect((await callJson<any[]>(client, "search", { query: "stdio" }))[0].id).toBe(decision.id);
-      expect((await callJson<any[]>(client, "history", { id: issue.id })).map((event) => event.type)).toEqual(["created", "updated"]);
+      expect((await callJson<any[]>(client, "issue_search", { query: "stdio" }))[0].id).toBe(decision.id);
+      expect((await callJson<any[]>(client, "issue_history", { id: issue.id })).map((event) => event.type)).toEqual(["created", "updated"]);
 
-      expect(await callJson(client, "run_list", { state: "ended" })).toEqual({ runs: [], total: 0 });
+      expect(await callJson(client, "trajectory_runs", { state: "ended" })).toEqual({ runs: [], total: 0 });
       const noTask = await call(client, "task_history", { id: issue.id });
       expect(noTask.isError).toBe(true);
       expect(noTask.content[0]?.text).toContain(issue.id);

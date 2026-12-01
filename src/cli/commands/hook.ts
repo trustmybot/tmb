@@ -2,12 +2,12 @@
 // with a note on stderr.
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { adapterById, DEFAULT_HOST_ID, type HostAdapter } from "../../adapters/index.ts";
-import { pushGateOffLine } from "../../engine/index.ts";
-import { type BriefSync, syncBriefly } from "../../syncer/index.ts";
+import { adapterById, conflictLogLine, DEFAULT_HOST_ID, type HostAdapter } from "../../adapters/index.ts";
+import { openProjectStore, pushGateOffLine } from "../../engine/index.ts";
+import { type BriefSync, syncBriefly, type SyncOutcome } from "../../syncer/index.ts";
 import { unusedBuildsLine, type Updater } from "../updates/index.ts";
 import { HIDDEN, ParsedCommand, type Runtime } from "../program/index.ts";
-import { sessionStartLine } from "./doctor/index.ts";
+import { lastSynced, sessionStartLine } from "./doctor/index.ts";
 
 /** The one event that may tell the Human about the feedback program, or bring the project's host files to this tmb. */
 const SESSION_START_EVENT = "session-start";
@@ -65,7 +65,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     // The state's hook brings the remote's changes in first, so the brief is fresh; the role's hook only reads.
     const sync = event === SESSION_START_EVENT ? await this.syncFirst(adapter, stdinText) : null;
     try {
-      return this.answer(event, adapter, stdinText);
+      return this.answer(event, adapter, stdinText, sync);
     } finally {
       // This process ends with its answer, so a poll still running is given up: the session's next read of the issues polls.
       sync?.giveUp();
@@ -82,13 +82,13 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     }
   }
 
-  private answer(event: string, adapter: HostAdapter, stdinText: string): number {
+  private answer(event: string, adapter: HostAdapter, stdinText: string, sync: BriefSync | null): number {
     const run =
       event === SESSION_START_EVENT
         ? {
             ...this.runtime.hookRun(),
             feedback: this.runtime.feedbackEnvironment([adapter]),
-            refresh: (projectDir: string) => this.sessionStartLines(projectDir, adapter, stdinText),
+            refresh: (projectDir: string) => this.sessionStartLines(projectDir, adapter, stdinText, sync),
             doctor: (projectDir: string) => this.doctorLine(projectDir),
           }
         : this.runtime.hookRun();
@@ -98,10 +98,11 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     return 0;
   }
 
-  /** What a session start says about this tmb's own state: the host files' refresh and old builds; it also names the session. Never throws. */
-  private sessionStartLines(projectDir: string, adapter: HostAdapter, stdinText: string): string | null {
+  /** What a session start says about this tmb's own state: the host files' refresh, the files of tmb's the Human edited, and old builds; it also names the session. Never throws. */
+  private sessionStartLines(projectDir: string, adapter: HostAdapter, stdinText: string, sync: BriefSync | null): string | null {
     // A repo whose pre-push hook is another tool's has no push gate: said at every start until it has (trustmybot/tmb#184).
-    const lines = [this.runtime.hostFileRefresh(projectDir), pushGateOffLine(projectDir)];
+    // A file of tmb's the Human edited is named at every start while the conflict log, written after the refresh, holds it (trustmybot/tmb#461).
+    const lines = [this.runtime.hostFileRefresh(projectDir), conflictLogLine(projectDir), pushGateOffLine(projectDir), unreadRemoteLine(projectDir, sync)];
     try {
       const updater = this.runtime.updater();
       if (updater.tracksSessions) {
@@ -138,5 +139,31 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     } catch {
       return null;
     }
+  }
+}
+
+/**
+ * The session start's line when its poll ended and could not read a repo's remote, such as with no
+ * network: the brief is then from the record, as of its last sync. A poll that read, was held, is
+ * off, has no record, met an origin not on GitHub (nothing to sync) or did not end in time says
+ * nothing. Never throws.
+ */
+export function unreadRemoteLine(projectDir: string, sync: BriefSync | null): string | null {
+  try {
+    const unread = (sync?.outcomes() ?? []).filter((outcome): outcome is Extract<SyncOutcome, { ok: false }> => !outcome.ok && outcome.cannot !== "held" && outcome.cannot !== "off" && outcome.cannot !== "no_record" && outcome.cannot !== "not_github");
+    if (unread.length === 0) return null;
+    const opened = openProjectStore(projectDir, { create: false });
+    const syncedAt = (remote: string | null): string | null => (remote === null || !opened.ok ? null : lastSynced(opened.store.mirror.syncRows(remote)));
+    try {
+      const said = unread.map((outcome) => {
+        const synced = syncedAt(outcome.remote);
+        return `${outcome.remote ?? outcome.repo} (${outcome.cannot}: ${outcome.why}; ${synced === null ? "never synced" : `last synced ${synced}`})`;
+      });
+      return `The remote could not be read, so this brief is from the record as it is: ${said.join("; ")}.`;
+    } finally {
+      if (opened.ok) opened.store.close();
+    }
+  } catch {
+    return null;
   }
 }

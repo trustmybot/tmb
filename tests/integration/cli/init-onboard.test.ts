@@ -36,7 +36,7 @@ function snapshot(dir: string, base = dir): Record<string, string> {
 }
 
 describe("tmb init", () => {
-  test("the reviewer's agent file takes away exactly the three editing tools, and the worker's takes away none", () => {
+  test("the reviewer's agent file takes away exactly the three editing tools, and the worker's takes away none; both take away only tmb's tools they may not call, by the project server's names", () => {
     const project = newProject();
     expect(run(["init"], project).status).toBe(0);
     const frontmatter = (role: string) => readFileSync(path.join(project, ".claude", "agents", `${role}.md`), "utf8").split(/^---$/m)[1]!;
@@ -44,8 +44,14 @@ describe("tmb init", () => {
       const line = /^disallowedTools: (.*)$/m.exec(frontmatter(role));
       return line ? (JSON.parse(line[1]!) as string).split(", ") : [];
     };
-    expect(denied("reviewer")).toEqual(["Edit", "Write", "NotebookEdit"]);
-    expect(denied("worker")).toEqual([]);
+    const hostTools = (role: string) => denied(role).filter((name) => !name.startsWith("mcp__"));
+    expect(hostTools("reviewer")).toEqual(["Edit", "Write", "NotebookEdit"]);
+    expect(hostTools("worker")).toEqual([]);
+    expect(denied("worker")).toContain("mcp__tmb__feature_pr");
+    expect(denied("worker")).not.toContain("mcp__tmb__task_close");
+    expect(denied("reviewer")).toContain("mcp__tmb__task_close");
+    expect(denied("reviewer")).not.toContain("mcp__tmb__review_feature");
+    for (const role of ["reviewer", "worker"]) expect(denied(role).some((name) => name.startsWith("mcp__plugin_"))).toBe(false);
     for (const role of ["reviewer", "worker"]) expect(frontmatter(role)).not.toMatch(/^tools:/m);
   });
 
@@ -85,7 +91,7 @@ describe("tmb onboard", () => {
     expect(tmb(["onboard", "--base", "release"], project)).toContain("Recorded 2 changes in the record's setting changes.");
     expect(config(project)).toMatchObject({ base_branch: "release", review_mode: null, checks: ["bun run test"] });
     expect(human(["onboard", "--review-mode", "truest", "--role", "reviewer", "--yes"], project)).toContain("Recorded 2 changes in the record's setting changes.");
-    expect(config(project)).toEqual({ host: "claude-code", host_roles: { "claude-code": "reviewer" }, base_branch: "release", review_mode: "truest", checks: ["bun run test"], shared_folders: null, graph_resolution: null, issue_sync: null, role_models: null });
+    expect(config(project)).toEqual({ host: "claude-code", host_roles: { "claude-code": "reviewer" }, base_branch: "release", review_mode: "truest", checks: ["bun run test"], shared_folders: null, graph_resolution: null, issue_sync: null, role_models: null, labels: null });
     expect(tmb(["onboard"], project)).toContain("No setting changed, so nothing was recorded.");
   }, 30_000);
 });

@@ -1,15 +1,15 @@
 // The project's wiring checks: the host files and git's push gate, and the program the project
-// is tied to (trustmybot/tmb#160). Each reads only; a fix runs only after the Human's yes.
+// is tied to, which its wiring names (trustmybot/tmb#160). Each reads only; a fix runs only after the Human's yes.
 import path from "node:path";
-import { sessionEntries } from "../../updates/index.ts";
-import { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, pushGateGaps, type Settings, sharedFoldersOf, type Store, tiedProgram, unnamedRepos, unnamedReposFix } from "../../../engine/index.ts";
+import { sessionEntries, wiredProgram } from "../../updates/index.ts";
+import { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, pushGateGaps, type ProgramTie, type Settings, sharedFoldersOf, type Store, tiedProgram, unnamedRepos, unnamedReposFix } from "../../../engine/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 
-/** The command the project's wiring should run: the tied program's when another program is tied, else this one's. */
-export function wiredCommand(env: DoctorEnv, store: Store): readonly string[] {
-  const tie = tiedProgram(store);
-  return tie !== null && tie.program !== env.program.name ? tie.command : env.tmbCommand;
+/** The command the project's wiring should run: the wired program's when another program is wired, else this one's. */
+export function wiredCommand(env: DoctorEnv, projectDir: string, settings: Settings): readonly string[] {
+  const wired = wiredProgram(projectDir, env.adapters, settings);
+  return wired !== null && wired.program !== env.program.name ? wired.command : env.tmbCommand;
 }
 
 /** A finding's summary for a project folder that is no repo and holds repos the record does not name. */
@@ -23,7 +23,7 @@ export function unnamedFix(env: DoctorEnv): Finding["fix"] {
 
 export function hostFilesChecks(env: DoctorEnv, projectDir: string, state: { store: Store; settings: Settings }): Finding[] {
   const { settings } = state;
-  const command = wiredCommand(env, state.store);
+  const command = wiredCommand(env, projectDir, settings);
   const init = `${env.program.name} init`;
   const ids = [...new Set([...Object.keys(settings.host_roles ?? {}), ...(settings.host === null ? [] : [settings.host])])];
   const findings: Finding[] = [];
@@ -49,7 +49,7 @@ export function hostFilesChecks(env: DoctorEnv, projectDir: string, state: { sto
   const foreign = foreignHooks(projectDir, settings.repos);
   const gate = pushGateGaps(projectDir, settings.repos, command).filter((gap) => !foreign.some((hook) => gap.startsWith(`${FOREIGN_GAP} ${hook.file} `)));
   if (foreign.length > 0) {
-    const program = tiedProgram(state.store)?.program ?? env.program.name;
+    const program = wiredProgram(projectDir, env.adapters, settings)?.program ?? env.program.name;
     // A hook in another language is left alone: the finding says how to call the gate from it by hand.
     const shell = foreign.filter((hook) => hook.program === null);
     findings.push(
@@ -82,19 +82,27 @@ export function hostFilesChecks(env: DoctorEnv, projectDir: string, state: { sto
   return findings;
 }
 
-export function programTieCheck(env: DoctorEnv, projectDir: string, store: Store): Finding[] {
-  const tie = tiedProgram(store);
+/** The program the project's wiring calls, with the version that last wired it when the record's history names one for that program. */
+function wiredWithVersion(program: string, history: ProgramTie | null): string {
+  return history !== null && history.program === program ? `${program} ${history.version}` : program;
+}
+
+export function programTieCheck(env: DoctorEnv, projectDir: string, store: Store, settings: Settings): Finding[] {
+  // The wiring names the program; the record's history only the version that last wired it.
+  const wired = wiredProgram(projectDir, env.adapters, settings);
+  const history = tiedProgram(store);
   const findings: Finding[] = [];
-  if (tie === null) {
-    findings.push(finding("program tie", { status: "warn", summary: "the record names no program this project is tied to", fix: { say: `\`${env.program.name} init\`` } }));
-  } else if (tie.program !== env.program.name) {
+  if (wired === null) {
+    findings.push(finding("program tie", { status: "warn", summary: "no tmb program is wired in this project", fix: { say: `\`${env.program.name} init\`` } }));
+  } else if (wired.program !== env.program.name) {
+    const named = wiredWithVersion(wired.program, history);
     findings.push(finding("program tie", {
       status: "warn",
-      summary: `this project is tied to ${tie.program} ${tie.version}, not to ${env.program.name}; its hooks and tools run ${tie.program}`,
-      fix: { say: `run \`${tie.program} doctor\` here, or \`${env.program.name} init\` to move the project to ${env.program.name}` },
+      summary: `this project is tied to ${named}, not to ${env.program.name}; its hooks and tools run ${wired.program}`,
+      fix: { say: `run \`${wired.program} doctor\` here, or \`${env.program.name} init\` to move the project to ${env.program.name}` },
     }));
   } else {
-    findings.push(finding("program tie", { status: "ok", summary: `tied to ${tie.program} ${tie.version}` }));
+    findings.push(finding("program tie", { status: "ok", summary: `tied to ${wiredWithVersion(wired.program, history)}` }));
   }
   const root = path.resolve(projectDir);
   const pinned = sessionEntries(env.stateDir).filter((entry) => path.resolve(entry.project) === root && entry.build !== null && entry.build !== env.version && env.isRunning(entry.pid));
