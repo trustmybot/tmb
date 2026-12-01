@@ -78,8 +78,10 @@ export {
   SHAPE_WRITER_KEY,
   type ShapeWriter,
   Store,
+  type ClosedTaskCommit,
   type Task,
   type TaskChanges,
   clip,
 } from "./store.ts";
 export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./program-tie.ts";
+export { isConsultant } from "./extensions.ts";

@@ -123,6 +123,20 @@ export class ExtensionRepository {
     this.setState(id, "removed", actor, {});
   }
 
+  /**
+   * Replaces the attachments of an extension the record holds, such as a skill's roles when it is
+   * installed again with others. The same attachments write nothing.
+   */
+  setExtensionAttachments(id: string, attachments: unknown[], actor: Actor): void {
+    const replaced = attachmentsOf(attachments);
+    this.log.transaction(() => {
+      const held = this.getExtension(id);
+      if (held === null) throw new ValueError(`no extension ${id} in the record`);
+      if (JSON.stringify(held.attachments) === JSON.stringify(replaced)) return;
+      this.log.update(actor, "extension", id, { attachments: replaced });
+    });
+  }
+
   getExtension(id: string): Extension | null {
     const row = this.log.db.query("SELECT * FROM extensions WHERE id = ?").get(id) as ExtensionRow | null;
     return row === null ? null : toExtension(row);
@@ -159,4 +173,16 @@ export function installedAgentOf(log: EventLog, runner: string | null | undefine
   if (runner === undefined || runner === null || isShippedRole(runner)) return null;
   const row = log.db.query("SELECT id FROM extensions WHERE kind = 'agent' AND state = 'installed' AND name = ? ORDER BY id LIMIT 1").get(runner) as { id: string } | null;
   return row?.id ?? null;
+}
+
+/**
+ * True when `role` is a consultant: its agent row, still in force, carries the mark tmb wrote at
+ * team_role_create (`attachments: [{role, consultant: true}]`). Only that row counts, never a
+ * prompt's text; a shipped role, or one whose agent row is removed or missing, is no consultant.
+ */
+export function isConsultant(extensions: Pick<ExtensionRepository, "findExtension">, role: string): boolean {
+  if (isShippedRole(role)) return false;
+  const agent = extensions.findExtension("agent", role, null);
+  if (agent === null || agent.state === "removed") return false;
+  return agent.attachments.some((entry) => typeof entry === "object" && entry !== null && (entry as { role?: unknown }).role === role && (entry as { consultant?: unknown }).consultant === true);
 }
