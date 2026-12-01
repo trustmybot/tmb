@@ -1,7 +1,7 @@
 // The project's settings through the record's tools: the planner reads them, applies the ones
 // it recommends when a session starts with them empty, and changes one when the Human asks.
 // The review mode is the exception: the planner sets it only to the Human's answer.
-// The Human sets them with `tmb onboard`; both write the same setting changes.
+// The Human answers the planner's questions or edits .tmb/config.toml; both write the same settings.
 import type { Action } from "../../gates/index.ts";
 import { runningName } from "../../platform/index.ts";
 import { detectBaseBranch } from "../../workspace/index.ts";
@@ -33,7 +33,11 @@ import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
 
-/** The settings a project needs before work starts; empty until the planner or `tmb onboard` sets them. */
+/** The refusal when an unattended run would choose the review mode, which is the Human's alone. */
+export const UNATTENDED_REVIEW_MODE =
+  "the review mode is the Human's choice, and no one can answer in this run; the Human answers the planner's questions in a session they attend, or sets review_mode in .tmb/config.toml before the run";
+
+/** The settings a project needs before work starts; empty until the planner or the Human's .tmb/config.toml sets them. */
 export const PROJECT_SETTINGS = ["base_branch", "review_mode", "checks"] as const;
 export type ProjectSetting = (typeof PROJECT_SETTINGS)[number];
 
@@ -258,14 +262,14 @@ export class SettingsService {
     if (this.context.unattended === true && named.includes("review_mode") && values.review_mode !== readSettings(this.store).review_mode) {
       throw new HandlerError(
         "refused",
-        `the review mode is the Human's choice, and no one can answer in this run; the Human sets it with \`${runningName()} onboard\` (\`${runningName()} onboard --review-mode <mode>\`, once they type yes on their terminal)`,
+        UNATTENDED_REVIEW_MODE,
       );
     }
     const nextRepos = repos !== null && named.includes("repos") ? mergedRepos(repos, values.repos) : null;
     if (this.context.unattended === true && nextRepos !== null && reviewModeChanges(repos, nextRepos).length > 0) {
       throw new HandlerError(
         "refused",
-        `a repo's review mode is the Human's choice, and no one can answer in this run; the Human sets it with \`${runningName()} onboard\` (\`${runningName()} onboard --repo <repo> --review-mode <mode> --yes\` without a question)`,
+        `a repo's review mode is the Human's choice, and no one can answer in this run; the Human answers the planner's questions in a session they attend, or sets repos."<repo>".review_mode in .tmb/config.toml before the run`,
       );
     }
     const changed: SetName[] = [];

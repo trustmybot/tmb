@@ -1,5 +1,5 @@
 // Suggests the checks a project already runs, from the files its stack leaves behind.
-// A suggestion only: the Human confirms or replaces it with tmb onboard, or the planner with settings_set.
+// A suggestion only: the Human confirms or replaces it in .tmb/config.toml, or the planner with settings_set.
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 

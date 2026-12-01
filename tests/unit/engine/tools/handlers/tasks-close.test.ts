@@ -47,6 +47,8 @@ describe("task_close", () => {
     commitWork(started.worktree);
     const error = await asyncRefusal(() => taskClose(store, WORKER, { id: started.id }, context()));
     expect(error.message).toContain("no checks are set");
+    expect(error.message).toContain("the planner sets the project's with settings_set, or the Human sets checks in .tmb/config.toml");
+    expect(error.message).not.toContain("onboard");
     expect(store.getTask(started.id)!.state).toBe("open");
     expect(store.listCheckRuns(started.id)).toEqual([]);
   });

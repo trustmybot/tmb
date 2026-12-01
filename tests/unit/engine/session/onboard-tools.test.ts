@@ -88,7 +88,7 @@ describe("settings_answer", () => {
     const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { review_mode: "agile", issue_sync: "all" } }, context({ unattended: true })));
     expect(refused.code).toBe("refused");
     expect(refused.message).toBe(
-      "the review mode is the Human's choice, and no one can answer in this run; the Human sets it with `tmb onboard` (`tmb onboard --review-mode <mode>`, once they type yes on their terminal)",
+      "the review mode is the Human's choice, and no one can answer in this run; the Human answers the planner's questions in a session they attend, or sets review_mode in .tmb/config.toml before the run",
     );
     expect(readSettings(store)).toMatchObject({ review_mode: null, issue_sync: null });
   });

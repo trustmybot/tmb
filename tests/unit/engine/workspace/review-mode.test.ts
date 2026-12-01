@@ -162,6 +162,7 @@ describe("settings show and keep each repo's mode", () => {
       const context = { projectDir: workspace, unattended: true };
       const refused = refusal(() => settingsSet(store, PLANNER, { repos: { a: { base_branch: "dev", review_mode: "truest" } } }, context));
       expect(refused.message).toContain("a repo's review mode is the Human's choice, and no one can answer in this run");
+      expect(refused.message).toContain('sets repos."<repo>".review_mode in .tmb/config.toml');
       expect(refusal(() => settingsSet(store, PLANNER, { repos: { b: { base_branch: "main", review_mode: "workspace" } } }, context)).code).toBe("refused");
       // A change that leaves every repo's mode as it is goes through.
       expect(settingsSet(store, PLANNER, { repos: { b: { base_branch: "main", checks: ["true"] } } }, context).settings.repos?.b).toEqual({ base_branch: "main", checks: ["true"], review_mode: "truest" });

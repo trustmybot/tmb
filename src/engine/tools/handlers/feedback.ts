@@ -35,7 +35,7 @@ export const feedbackDraftSchema: InputSchema = {
       description: "What was being done when tmb broke, in plain words: the Human's, or yours for the Human to edit. No source code, file contents, prompts or messages.",
       pattern: NOT_BLANK,
     },
-    command: { type: "string", description: "The tmb command or tool that failed, as `task_close` or `tmb onboard`." },
+    command: { type: "string", description: "The tmb command or tool that failed, as `task_close` or `tmb init`." },
     error: { type: "string", description: "The error tmb gave, exactly, with tmb's own stack when it showed one." },
   },
   required: ["summary", "what_happened"],

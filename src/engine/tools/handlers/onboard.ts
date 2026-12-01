@@ -1,8 +1,6 @@
 // Onboard's questionnaire through the record's tools: the planner reads it whole, laid out for
 // its host's question UI, shows it to the Human, and passes every answer back in one call.
-// `tmb onboard` walks the same questionnaire on a terminal.
 import type { Action } from "../../gates/index.ts";
-import { runningName } from "../../platform/index.ts";
 import {
   AnswerError,
   type Answers,
@@ -23,7 +21,7 @@ import type { Actor, Store } from "../../record/index.ts";
 import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, validateInput } from "../input.ts";
-import { type ProjectSetting, emptySettings } from "./settings.ts";
+import { type ProjectSetting, UNATTENDED_REVIEW_MODE, emptySettings } from "./settings.ts";
 
 // --- settings_questions --------------------------------------------------------------------
 
@@ -67,7 +65,7 @@ export function onboardQuestions(store: Store, _actor: Actor, input: unknown, co
     return {
       questionnaire: ONBOARD,
       ask: [],
-      then: `No one can answer in this run, so ask nothing and store no answer: what is stored stays. The Human answers with \`${runningName()} onboard\` on their terminal.`,
+      then: `No one can answer in this run, so ask nothing and store no answer: what is stored stays. The Human answers the planner's questions in a session they attend, or sets the values in .tmb/config.toml.`,
       recommended,
       ...noQuestion,
     };
@@ -135,7 +133,7 @@ export function onboardAnswer(store: Store, actor: Actor, input: unknown, contex
   if (context.unattended === true && answers.review_mode !== undefined && answers.review_mode !== readSettings(store).review_mode) {
     throw new HandlerError(
       "refused",
-      `the review mode is the Human's choice, and no one can answer in this run; the Human sets it with \`${runningName()} onboard\` (\`${runningName()} onboard --review-mode <mode>\`, once they type yes on their terminal)`,
+      UNATTENDED_REVIEW_MODE,
     );
   }
   const stored: string[] = [];

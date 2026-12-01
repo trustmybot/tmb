@@ -74,8 +74,9 @@ describe("the review mode gate", () => {
     const refused = refusal(() => taskStart(store, PLANNER, spec(), attended()));
     expect(refused.code).toBe("refused");
     expect(refused.message).toContain("no review mode is chosen");
-    expect(refused.message).toContain("Ask the Human");
-    expect(refused.message).toContain("`tmb onboard`");
+    expect(refused.message).toContain("The planner asks the Human");
+    expect(refused.message).toContain("sets review_mode in .tmb/config.toml");
+    expect(refused.message).not.toContain("onboard");
     expectNoTask();
 
     // The planner passes on the Human's answer; the record says it came through the planner.
@@ -89,15 +90,17 @@ describe("the review mode gate", () => {
     expect(store.getTask(started.id)!.reviewMode).toBe("truest");
   });
 
-  test("with no review mode and no one to ask, the start is refused naming tmb onboard, and the planner cannot pick a mode", () => {
+  test("with no review mode and no one to ask, the start is refused naming review_mode in .tmb/config.toml, and the planner cannot pick a mode", () => {
     const refused = refusal(() => taskStart(store, PLANNER, spec(), unattended()));
     expect(refused.code).toBe("refused");
-    expect(refused.message).toContain("`tmb onboard`");
+    expect(refused.message).toContain("With no one to ask, the Human sets review_mode in .tmb/config.toml before the run");
 
     const picked = refusal(() => settingsSet(store, PLANNER, { review_mode: "agile" }, unattended()));
     expect(picked.code).toBe("refused");
     expect(picked.message).toContain("no one can answer in this run");
-    expect(picked.message).toContain("`tmb onboard`");
+    expect(picked.message).toContain("the Human answers the planner's questions");
+    expect(picked.message).toContain("sets review_mode in .tmb/config.toml before the run");
+    expect(picked.message).not.toContain("onboard");
     expect(readSettings(store).review_mode).toBeNull();
     expect(reviewModeChosenVia(store)).toBeNull();
     expect(refusal(() => taskStart(store, PLANNER, spec(), unattended())).message).toContain("no review mode is chosen");

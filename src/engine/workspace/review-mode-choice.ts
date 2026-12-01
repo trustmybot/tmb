@@ -1,6 +1,5 @@
 // The review mode as the Human's choice: what each mode costs, which way the Human chose it, and
 // the refusal while none is chosen.
-import { runningName } from "../platform/index.ts";
 import type { Actor, Store } from "../record/index.ts";
 import { readSettings, writeSetting } from "./settings.ts";
 import type { RepoPolicies, ReviewMode, ReviewModeChooser } from "./setting-types.ts";
@@ -61,12 +60,11 @@ export function reviewModeChosenVia(store: Store): ReviewModeChooser | null {
   return (newest?.how ?? null) as ReviewModeChooser | null;
 }
 
-/** The refusal of a task start while no review mode is chosen; it names `tmb onboard`. */
+/** The refusal of a task start while no review mode is chosen; it names the planner's card and the config key. */
 export function noReviewMode(): string {
-  const name = runningName();
   return (
     "no review mode is chosen, and it is the Human's choice, as it decides how many tokens the project uses. " +
-    "Ask the Human with the questions settings_questions gives, and store their answers with settings_answer; " +
-    `with no one to ask, the Human runs \`${name} onboard\` first (\`${name} onboard --review-mode <mode>\` sets it once they type yes on their terminal)`
+    "The planner asks the Human with the questions settings_questions gives, on its workflow card, and stores their answers with settings_answer; " +
+    "or the Human sets review_mode in .tmb/config.toml. With no one to ask, the Human sets review_mode in .tmb/config.toml before the run"
   );
 }

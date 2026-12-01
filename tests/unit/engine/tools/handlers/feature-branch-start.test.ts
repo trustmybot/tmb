@@ -2,7 +2,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import path from "node:path";
-import { featureList, featureStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { baseBranchTip, featureList, featureStart, noBaseBranch } from "../../../../../src/engine/tools/handlers/index.ts";
 import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
@@ -67,12 +67,19 @@ describe("feature_start", () => {
     expect(store.listFeatures().map((feature) => feature.name)).toEqual([FEATURE]);
   });
 
+  test("the no-base-branch refusals name the planner's settings_set and the key in .tmb/config.toml, never onboard", () => {
+    expect(noBaseBranch("api")).toBe('the repo api has no base branch set: the planner sets it in repos with settings_set, or the Human sets repos."api".base_branch in .tmb/config.toml');
+    const dashed = refusal(() => baseBranchTip(project, "-x", "the feature branch"));
+    expect(dashed.message).toBe("the base branch -x is not a branch name; the planner sets another with settings_set, or the Human sets base_branch in .tmb/config.toml");
+  });
+
   test("refuses a project with no base branch set, and the worker and the reviewer", () => {
     const fresh = openProjectStore(mkdtempSync(path.join(scratch, "fresh-")), { create: true });
     if (!fresh.ok) throw fresh.error;
     try {
       const error = refusal(() => featureStart(fresh.store, PLANNER, { name: FEATURE }, context()));
-      expect(error.message).toContain("no base branch is set");
+      expect(error.message).toContain("no base branch is set: the planner sets it with settings_set, or the Human sets base_branch in .tmb/config.toml");
+      expect(error.message).not.toContain("onboard");
       expect(fresh.store.listFeatures()).toEqual([]);
     } finally {
       fresh.store.close();
