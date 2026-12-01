@@ -168,7 +168,7 @@ The graph uses one set of node labels for every language. Each language module m
 | Constructor | The method that runs when an object is made | Yes, as a method |
 | Accessor | A method that is called like a field: a getter or a setter | Yes, as a method |
 | Unnamed function | A callable written as a value with no name | Yes, hidden: a function or a method, marked unnamed |
-| Field | Data stored on a type or on each of its objects | TypeScript, JavaScript, Python and Java. Planned (trustmybot/tmb#312): the other languages, and read and write edges |
+| Field | Data stored on a type or on each of its objects | TypeScript, JavaScript, Python, Java, C and C++. Planned (trustmybot/tmb#312): the other languages, and read and write edges |
 | Global variable | A constant or variable declared outside any type or function, each name a destructuring binds included | Yes |
 | Data source | A place the code reads or writes data: a table, a bucket, a collection, a queue ([Data sources](#data-sources)) | A table, a database and a queue. Planned (trustmybot/tmb#398): a bucket and a collection |
 | Local | A variable, a parameter or a statement inside a callable; a name bound by a block, a loop or a catch at file level, when the language's scope rule hides it from the rest of the file | No |
@@ -564,7 +564,7 @@ The cases of [Node labels](#node-labels). How two languages write each node labe
   - **Example 3.** Planned (trustmybot/tmb#312): `Cart.items` as a field node, so "who reads or writes `Cart.items`" has an answer.
   - **Edge case 1.** A field whose value is a function, `onChange = () => {}`. It is called like a method, so it is a callable node.
   - **Edge case 2.** A Python field has no declaration: `self.owner = owner` in any method creates it. The field's node is that name on the class, and each assignment is a write edge.
-  - **Planned (trustmybot/tmb#312): a C or C++ field is a name a data member declaration declares** in a class, a struct or a union. It is held by the type and named through it. A member function is a method, never a field.
+  - **A C or C++ field is a name a data member declaration declares** in a class, a struct or a union. It is held by the type and named through it. A member function is a method, never a field.
     - **Example.** `struct Cart { int count, limit; };` gives `Cart.count` and `Cart.limit`.
     - **Edge case 1.** A static data member, `static int total;`, is a field. Its definition outside the class, `int Cart::total = 0;`, is no second node.
     - **Edge case 2.** A bit-field, `unsigned paid : 1;`, is a field. One with no name, `int : 4;`, is no node.

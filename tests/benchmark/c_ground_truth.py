@@ -9,6 +9,7 @@ document:
   {"version": "clang version …",
    "units": [{"file", "errors", "first"}],          each unit the database names, its errors
    "functions": {path: ["start-end", …]},           each function in a file of the repo
+   "fields": {path: ["start-end", …]},              each field in a file of the repo
    "calls": [{"file", "line", "col", "name", "owner", "construction", "targets": [{"file", "start", "end"}]}]}
 
 A function, by CODE_GRAPH.md's "Node labels" and C11 6.9.1, C++ [dcl.fct.def.general] and
@@ -16,6 +17,15 @@ A function, by CODE_GRAPH.md's "Node labels" and C11 6.9.1, C++ [dcl.fct.def.gen
 template that is defined, a deleted or defaulted one included ([dcl.fct.def.delete],
 [dcl.fct.def.default]); a pure virtual method, which is a node though it has no body; and a lambda.
 Its lines are its extent, from its first token, a template's `template` included, to its last.
+
+A field, by CODE_GRAPH.md's "Node labels: cases", C11 6.7.2.1 and C++ [class.mem]: each named data
+member of a struct, a union or a class that has a type node, one with a tag or a typedef name; a
+static data member declared in its class, and not its definition outside it; and a variable of a
+named C++ namespace, one in an unnamed namespace inside it included, that is a definition: an
+`extern` declaration with no initial value is none. A bit-field with no name is none. The members of
+a struct or a union with no name and no declarator are the fields of the type around it; with a
+declarator, they are none. A member only a macro's expansion declares is none. Its lines are its
+extent, from its first token to its last.
 
 A call (CODE_GRAPH.md, "The three states of a call site") is a call expression whose callee's name is
 written where the compiler puts it, and a `new T(…)`, at the name of T. An implicit construction,
@@ -144,6 +154,89 @@ def in_global_namespace(c):
     return p is not None
 
 
+def place(cursor):
+    """A cursor's key: its file and the byte offset its extent starts at."""
+    e = cursor.extent
+    return (os.path.realpath(e.start.file.name) if e.start.file is not None else None, e.start.offset)
+
+
+def text_of(path):
+    if path not in line_cache:
+        try:
+            with open(path, "rb") as fh:
+                line_cache[path] = fh.read().split(b"\n")
+        except OSError:
+            line_cache[path] = []
+    return b"\n".join(line_cache[path])
+
+
+def no_declarator(record):
+    """Whether a struct or union's definition is followed by its `;`: it declares no member or variable."""
+    e = record.extent
+    if e.end.file is None:
+        return False
+    text = text_of(os.path.realpath(e.end.file.name))
+    i = e.end.offset
+    while i < len(text):
+        if text[i : i + 1].isspace():
+            i += 1
+        elif text[i : i + 2] == b"/*":
+            close = text.find(b"*/", i + 2)
+            i = len(text) if close < 0 else close + 2
+        elif text[i : i + 2] == b"//":
+            close = text.find(b"\n", i)
+            i = len(text) if close < 0 else close
+        else:
+            return text[i : i + 1] == b";"
+    return False
+
+
+def typedef_named(cursor, out):
+    """Every struct or union with no tag that a typedef names: the graph names its type node by that name."""
+    for c in cursor.get_children():
+        if c.kind == K.TYPEDEF_DECL:
+            d = c.underlying_typedef_type.get_declaration()
+            if d is not None and d.kind in CLASS_KINDS and d.is_anonymous():
+                out.add(place(d))
+        typedef_named(c, out)
+
+
+def holds_fields(record, named_by_typedef):
+    """Whether a record's members are fields of a type node: its own, or, for an anonymous member, the type around it."""
+    r = record
+    while r is not None and r.kind in CLASS_KINDS:
+        if not r.is_anonymous() or place(r) in named_by_typedef:
+            return True
+        if not no_declarator(r):
+            return False
+        r = r.semantic_parent
+    return False
+
+
+def from_macro(c):
+    """Whether a declaration's name is written in a macro's body, not where the declaration is."""
+    at = spelling(c.location)
+    return at is None or (at[1], at[2]) != (c.location.line, c.location.column)
+
+
+def is_field(c, named_by_typedef):
+    if not c.spelling or from_macro(c):
+        return False
+    if c.kind == K.FIELD_DECL:
+        return holds_fields(c.semantic_parent, named_by_typedef)
+    if c.kind != K.VAR_DECL or c.lexical_parent is None:
+        return False
+    if c.lexical_parent.kind in CLASS_KINDS:
+        return holds_fields(c.lexical_parent, named_by_typedef)
+    # A definition outside its class or namespace, `int Cart::total = 0;`, is no second node.
+    if not c.is_definition() or c.semantic_parent is None or c.semantic_parent != c.lexical_parent:
+        return False
+    p = c.lexical_parent
+    while p is not None and (p.kind == K.LINKAGE_SPEC or (p.kind == K.NAMESPACE and not p.spelling)):
+        p = p.semantic_parent
+    return p is not None and p.kind == K.NAMESPACE and bool(p.spelling)
+
+
 def own_declaration(c):
     """A file-level variable's declaration that is no `extern`: a definition, a tentative one included."""
     return extent(c) if c.storage_class != cindex.StorageClass.EXTERN else None
@@ -178,6 +271,7 @@ def units_of(cdb):
 def main():
     index = cindex.Index.create()
     functions = {}
+    fields = {}
     defs = {}
     calls = {}
     report = []
@@ -193,6 +287,8 @@ def main():
             os.chdir(cwd)
         errors = [d.spelling for d in tu.diagnostics if d.severity >= cindex.Diagnostic.Error]
         report.append({"file": rel(u["file"]) or u["file"], "errors": len(errors), "first": errors[:3]})
+        named_by_typedef = set()
+        typedef_named(tu.cursor, named_by_typedef)
 
         # `bound` is the line a file-level variable's declaration starts on, while the walk is in
         # its value: a lambda that is that value is paired with the declaration, the graph's
@@ -212,6 +308,10 @@ def main():
                         own = (ext["file"], span)
                         if c.kind != K.LAMBDA_EXPR and c.is_definition() and c.get_usr():
                             defs.setdefault(c.get_usr(), {})[(ext["file"], ext["start"], ext["end"])] = ext
+                if is_field(c, named_by_typedef):
+                    ext = extent(c)
+                    if ext is not None:
+                        fields.setdefault(ext["file"], set()).add((ext["start"], ext["end"], c.get_usr() or str(place(c))))
                 if file_level_variable(c) and c.get_usr():
                     ext = own_declaration(c)
                     if ext is not None:
@@ -313,6 +413,7 @@ def main():
         "version": lib.clang_getClangVersion(),
         "units": report,
         "functions": {f: sorted(s) for f, s in functions.items()},
+        "fields": {f: sorted(f"{start}-{end}" for start, end, _ in s) for f, s in fields.items()},
         "calls": out_calls,
     }
     json.dump(out, sys.stdout)

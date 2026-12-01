@@ -137,6 +137,9 @@ function compiledWith(target: Node, call: Node, kept: readonly Blank[]): boolean
   return groupsOf(target, kept).every((g) => around.has(g));
 }
 
+/** The members a body holds in order, those inside a conditional group included. */
+const membersOf = (body: Node): Node[] => named(body).flatMap((m) => (PASS_THROUGH.has(m.type) ? membersOf(m) : [m]));
+
 /** Whether a declaration has the storage class `word` (C11 6.7.1; [dcl.stc]). */
 const hasStorage = (decl: Node, word: string): boolean => named(decl).some((c) => c.type === 'storage_class_specifier' && c.text === word);
 
@@ -506,6 +509,31 @@ export function extractFamily(dialect: Dialect, root: Node, src: string, out: Co
     }
   };
 
+  // A data member declaration's fields (CODE_GRAPH.md, "Node labels: cases"; C11 6.7.2.1; C++
+  // [class.mem]): each name it declares that is no function is a field `T.f`, held by the type, over
+  // the whole declaration. A bit-field with no name declares none (C11 6.7.2.1 p12; [class.bit] p2).
+  // A member that is a struct or a union with no name and no declarator is an anonymous one: its
+  // members are members of the type around it (C11 6.7.2.1 p13; [class.union.anon]). With a
+  // declarator, only the declarator is a field: no type node holds the members of that struct.
+  const fieldsOf = (decl: Node, holder: { full: string; symbol: number }, exported: boolean): void => {
+    const declarators = decl.childrenForFieldName('declarator');
+    if (declarators.length === 0) {
+      const type = decl.childForFieldName('type');
+      const body = type?.childForFieldName('body');
+      if (type && body && (type.type === 'struct_specifier' || type.type === 'union_specifier') && !type.childForFieldName('name')) {
+        for (const m of membersOf(body)) if (m.type === 'field_declaration') fieldsOf(m, holder, exported);
+      }
+      return;
+    }
+    const anchor = spanOf(decl);
+    for (const d of declarators) {
+      const found = declared(d);
+      if (!found || found.fn || found.name.isMissing) continue;
+      const own = partsOf(found.name).parts.at(-1) ?? '';
+      if (own !== '') symbolOf(NODE_LABELS.field, `${holder.full}.${own}`, decl, anchor, holder.symbol, exported);
+    }
+  };
+
   // A type with a body: a class, structure, union or enumeration, named by its tag, else by the
   // typedef name it is given (C11 6.7.8; C++ [dcl.typedef] p9). A C tag is in the file's scope
   // wherever it is written (C11 6.2.1 p4); a C++ class is named through the scopes around it.
@@ -548,6 +576,8 @@ export function extractFamily(dialect: Dialect, root: Node, src: string, out: Co
       return;
     }
     if (!cpp) {
+      // Every member of a C structure or union is public: there is no access control in C.
+      for (const m of membersOf(body)) if (m.type === 'field_declaration') fieldsOf(m, { full: name, symbol }, true);
       visitChildren(body, { ...ctx, container: symbol, scope: symbol, owner: symbol });
       return;
     }
@@ -585,6 +615,7 @@ export function extractFamily(dialect: Dialect, root: Node, src: string, out: Co
           return;
         case 'field_declaration':
         case 'declaration': {
+          fieldsOf(m, cls, access === 'public');
           for (const d of m.childrenForFieldName('declarator')) {
             const found = declared(d);
             if (!found) continue;
@@ -719,9 +750,10 @@ export function extractFamily(dialect: Dialect, root: Node, src: string, out: Co
   // A declaration at namespace scope. In C and in C++'s global namespace each variable it declares
   // is a global variable, a node; a declaration that is no definition is none: a function's prototype
   // and an `extern` declaration with no initializer (C11 6.9.2; C++ [basic.def] p2). A variable of a
-  // named C++ namespace is a member of that namespace, which is a type: a field, no node
-  // (CODE_GRAPH.md, "Node labels"). A call in a variable's value is that variable's, or the file's
-  // when the declaration declares several.
+  // named C++ namespace is a member of that namespace, which is a type: a field `ns.x`, held by the
+  // namespace and exported as a global variable is (CODE_GRAPH.md, "Node labels: cases"). A call in
+  // a global variable's value is that variable's, or the file's when the declaration declares
+  // several; a call in a field's value stays the namespace's.
   const visitDeclaration = (node: Node, ctx: Ctx): void => {
     recordDeclaration(node, ctx);
     const fileLevel = !cpp || ctx.prefix.length === 0;
@@ -742,6 +774,10 @@ export function extractFamily(dialect: Dialect, root: Node, src: string, out: Co
       const symbol = symbolOf('function', data[0]!.name, node, node, ctx.container, !ctx.internal && !hasStorage(node, 'static'));
       visitChildren(lambda, { ...ctx, container: symbol, scope: symbol, owner: symbol });
       return;
+    }
+    if (!fileLevel) {
+      const exported = !ctx.internal && !hasStorage(node, 'static');
+      for (const { name } of data) symbolOf(NODE_LABELS.field, [...ctx.prefix, name].join('.'), node, spanOf(node), ctx.container, exported);
     }
     if (fileLevel) {
       const made = data.map(({ name }) => symbolOf(NODE_LABELS.globalVariable, name, node, node, ctx.container, !ctx.internal && !hasStorage(node, 'static')));
