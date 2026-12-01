@@ -23,6 +23,33 @@ setUpEachTest({
 });
 
 describe("session start", () => {
+  test("while a freeze is in force, shows one line naming who froze the project, when, why and tmb unfreeze; with none, nothing new (trustmybot/tmb#64)", () => {
+    withStore(onboarded);
+    const unfrozen = context();
+    expect(unfrozen).not.toContain("frozen");
+
+    let id = "";
+    withStore((store) => {
+      id = store.recordFreeze({ kind: "human" }, { reason: "the release\nis out" });
+    });
+    const text = context();
+    const lines = text.split("\n").filter((line) => line.includes("The project is frozen"));
+    expect(lines).toHaveLength(1);
+    let at = "";
+    withStore((store) => {
+      at = store.activeFreeze()!.createdAt;
+    });
+    expect(lines[0]).toBe(
+      `The project is frozen: the Human froze it at ${at}, because: the release is out. Starting a task, closing one and opening a pull request are refused until the Human lifts the freeze with \`tmb unfreeze\`.`,
+    );
+    // The line comes before the open work, and the rest of the state is as it was.
+    expect(text.indexOf(lines[0]!)).toBeLessThan(text.indexOf(OPEN_WORK_HEADING));
+    expect(text.replace(`${lines[0]}\n\n`, "")).toBe(unfrozen);
+
+    withStore((store) => store.liftFreeze({ kind: "human" }, id, new Date().toISOString()));
+    expect(context()).toBe(unfrozen);
+  });
+
   test("gives the role alone when the project has no record", () => {
     expect(context()).toBe(plannerRole);
   });

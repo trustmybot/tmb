@@ -22,7 +22,7 @@ flowchart LR
 | `tmb.uninstall` | Remove tmb from the machine. Planned (trustmybot/tmb#498) | ✓ | | | |
 | `project.remove` | Remove tmb's wiring from a project, keep the record | ✓ | | | |
 | `project.purge` | Remove the wiring and delete the record for good | ✓ | | | |
-| `project.freeze` | Freeze all work in a project, and lift the freeze. Planned (trustmybot/tmb#64) | ✓ | | | |
+| `project.freeze` | Freeze all work in a project, and lift the freeze | ✓ | | | |
 | `permissions.manage` | Grant or revoke a role's actions | ✓ | ✓ | | |
 | `settings.review-mode` | Choose or change the review mode | ✓ | ✓ on the Human's ask | | |
 | `feature.waive`, `task.waive` | Waive a review | ✓ | ✓ on the Human's ask | | |

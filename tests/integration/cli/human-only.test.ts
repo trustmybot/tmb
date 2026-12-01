@@ -2,10 +2,11 @@
 // (trustmybot/tmb#179). An agent's shell has no terminal: each such step run without one is
 // refused, and the record holds no entry by the Human from it.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { openProjectStore } from "../../../src/engine/index.ts";
+import { openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
 import { asHuman } from "../../lib/as-human.ts";
 import { BASE_BRANCH, CLI, tmbProcesses } from "../../lib/tmb-processes.ts";
 
@@ -52,6 +53,8 @@ const steps = (name: string): { args: string[]; command: string }[] => [
   { args: ["purge", name], command: "tmb purge" },
   { args: ["role", "grant", "worker", "task.drop"], command: "tmb role grant" },
   { args: ["role", "revoke", "planner", "task.waive"], command: "tmb role revoke" },
+  { args: ["freeze", "--reason", "an agent wants a pause"], command: "tmb freeze" },
+  { args: ["unfreeze"], command: "tmb unfreeze" },
 ];
 
 describe("a step only the Human may take", () => {
@@ -90,6 +93,50 @@ describe("a step only the Human may take", () => {
     expect(listed).toContain("worker  (changed)");
     expect(listed).toContain("+task.drop");
     expect(() => human(["role", "grant", "planner", "project.purge"], project)).toThrow("is the Human's alone");
+  }, 90_000);
+
+  test("tmb freeze and tmb unfreeze, on a terminal with yes: one freeze at a time, by the Human, with a reason; unfreeze lifts it (trustmybot/tmb#64)", () => {
+    const project = setUpProject("true");
+    const freezes = () => {
+      const opened = openProjectStore(project, { create: false });
+      if (!opened.ok) throw opened.error;
+      const db = new Database(projectDbPath(project), { readonly: true });
+      try {
+        return { active: opened.store.activeFreeze(), rows: db.query("SELECT id, lifted_by, lifted_at FROM freezes ORDER BY id").all() as { id: string; lifted_by: string | null; lifted_at: string | null }[] };
+      } finally {
+        db.close();
+        opened.store.close();
+      }
+    };
+
+    // With none in force, unfreeze says so and records nothing.
+    expect(human(["unfreeze"], project)).toContain("The project is not frozen; nothing was changed.");
+    expect(freezes().rows).toEqual([]);
+
+    // No reason, or an empty one, is refused.
+    for (const args of [["freeze"], ["freeze", "--reason", "  "]]) {
+      const refused = asHuman(process.execPath, [CLI, ...args], { cwd: project, env });
+      expect(refused.status).toBe(2);
+      expect(refused.output).toContain("freeze needs --reason <text>");
+    }
+    expect(freezes().rows).toEqual([]);
+
+    const frozen = human(["freeze", "--reason", "the release is out"], project);
+    expect(frozen).toContain("Only the Human may freeze all work in the project, and lift the freeze.");
+    expect(frozen).toContain("refused until you lift the freeze with `tmb unfreeze`");
+    const { active } = freezes();
+    expect(active).toMatchObject({ reason: "the release is out", createdBy: { kind: "human" } });
+
+    // A second freeze while one is in force is refused, naming it.
+    const again = asHuman(process.execPath, [CLI, "freeze", "--reason", "another"], { cwd: project, env });
+    expect(again.status).toBe(1);
+    expect(again.output).toContain(`the project is already frozen (${active!.id}, by the Human at ${active!.createdAt}, because: the release is out)`);
+    expect(freezes().rows).toHaveLength(1);
+
+    expect(human(["unfreeze"], project)).toContain(`Lifted the freeze ${active!.id}`);
+    const lifted = freezes();
+    expect(lifted.active).toBeNull();
+    expect(lifted.rows).toEqual([{ id: active!.id, lifted_by: JSON.stringify({ kind: "human" }), lifted_at: expect.any(String) }]);
   }, 90_000);
 
   test("with unattended mode on and no terminal, a run such as CI sets a review mode where none is set, never changes one, and lets nothing else through (trustmybot/tmb#223)", () => {
