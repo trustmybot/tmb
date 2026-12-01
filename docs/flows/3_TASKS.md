@@ -279,7 +279,7 @@ A truest task stays in review while its pull request is open, with its worktree,
 - Each move names a cause from a fixed list ([ENUMS.md](../contributing/ENUMS.md#task-move-causes)) and the record it rests on, and the record refuses a move without it.
 - A move the planner takes by hand, a reopen or a drop, carries a note saying why, so no bypass is silent.
 
-**Planned moves and stops:**
+**Closing an issue with open work:**
 
 - Closing an issue in tmb is refused while a task on it is open, in review, ready or failed, and the refusal names those tasks: abandon them with `task_drop` or finish them first, as with `feature_drop`. A close on GitHub cannot be refused, so it leaves the tasks as they are.
   - **Example.** An issue has one task in review. Closing it in tmb is refused and names the task; once its pull request merges, the close goes through.
@@ -288,7 +288,7 @@ A truest task stays in review while its pull request is open, with its worktree,
 **A freeze stops the work until the Human lifts it** (trustmybot/tmb#64). The Human types `tmb freeze --reason <text>` on a terminal, and `tmb unfreeze` to lift it; no agent can freeze. Reads stay allowed.
 
 - **Refused while frozen:** worker and reviewer starts, at the gate as a recorded guard decision, and `task_start`, `task_close`, `task_pr` and `feature_pr`, before they change anything. Each refusal names who froze, when and why, and says the Human lifts it with `tmb unfreeze`.
-- **Allowed while frozen:** reads, issues and their notes and decisions, reviews, waivers, drops, `feature_start` and `feature_update`. The syncer keeps polling.
+- **Allowed while frozen:** reads, issues and their notes and decisions, reviews, waivers, drops, a `task_close` that marks a task failed, `feature_start` and `feature_update`. The syncer keeps polling.
 - **One freeze is in force at a time**, and the session start names it.
 - **Edge case.** A `task_close` already running when the freeze lands is not interrupted.
 
