@@ -12,7 +12,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
 import { openGraphDb } from "../../../../src/engine/graph/database/db.ts";
-import { DECORATOR_NODE } from "../../../../src/engine/graph/languages/python/decorators.ts";
+import { DECORATOR_NODE, DecoratorModule } from "../../../../src/engine/graph/languages/python/decorators.ts";
+import { childrenOf, FIXTURE_NODE, type ParseNode } from "../../../../src/engine/graph/languages/python/fixtures.ts";
+import { FUNCTION_TYPE } from "../../../../src/engine/graph/languages/python/tool.ts";
 import { loadPyright } from "../../../../src/engine/graph/languages/python/load.ts";
 import { machinePlaces, toolFolder } from "../../../../src/engine/graph/tooling/tool-copy.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
@@ -113,7 +115,7 @@ describe("factory application: `@f(...)` calls what f returns", () => {
     db.close();
   });
 
-  test("the nested def is found as an argument of the return, never as the function it calls; `if fn is None` is read by branch", async () => {
+  test("`partial(decorator)` gives the nested def, `decorate(rule)` gives decorate's result; `if fn is None` is read by branch", async () => {
     const { db, rows } = await typeBased({
       "deco.py": lines(
         "import functools",
@@ -249,6 +251,250 @@ describe("wrapper: a call of a decorated def runs the wrapper its decorator retu
   });
 });
 
+describe("which nested def a def returns: pyright's answer or functools' documented result, never a syntax guess", () => {
+  test("rule 1: the def pyright's type of the returned expression names; a call whose result pyright does not type as the nested def adds nothing", async () => {
+    const { db, rows } = await typeBased({
+      "deco.py": lines(
+        "class Reg:",
+        "    def add(self, f) -> None:",
+        "        pass",
+        "",
+        "    def keep(self, f):",
+        "        self.items = [f]",
+        "",
+        "",
+        "REG = Reg()",
+        "",
+        "",
+        "def same(f):",
+        "    return f",
+        "",
+        "",
+        "def annotated(rule):",
+        "    def later(f):",
+        "        return f",
+        "    return REG.add(later)",
+        "",
+        "",
+        "def inferred(rule):",
+        "    def later(f):",
+        "        return f",
+        "    return REG.keep(later)",
+        "",
+        "",
+        "def outside(rule):",
+        "    def later(f):",
+        "        return f",
+        "    return id(later)",
+        "",
+        "",
+        "def through(rule):",
+        "    def inner(f):",
+        "        return f",
+        "    return same(inner)",
+        "",
+        "",
+        "@annotated('/')",
+        "def a():",
+        "    return 1",
+        "",
+        "",
+        "@inferred('/')",
+        "def b():",
+        "    return 1",
+        "",
+        "",
+        "@outside('/')",
+        "def c():",
+        "    return 1",
+        "",
+        "",
+        "@through('/')",
+        "def d():",
+        "    return 1",
+      ),
+    });
+    expect(targets(rows, "deco.py", 40, "annotated")).toEqual(["deco.py:16:annotated"]);
+    expect(targets(rows, "deco.py", 45, "inferred")).toEqual(["deco.py:22:inferred"]);
+    expect(targets(rows, "deco.py", 50, "outside")).toEqual(["deco.py:28:outside"]);
+    // pyright infers `same` returns its argument, so `same(inner)` is `inner`.
+    expect(targets(rows, "deco.py", 55, "through")).toEqual(["deco.py:34:through", "deco.py:35:inner"]);
+    db.close();
+  });
+
+  test("rule 2: `update_wrapper`, `wraps(f)(wrapper)` and `partial` give their documented argument, by pyright's declaration in functools whatever the name written", async () => {
+    const { db, rows } = await typeBased({
+      "deco.py": lines(
+        "import functools",
+        "from functools import partial as bind, update_wrapper",
+        "",
+        "",
+        "def partial(func, *args):",
+        "    return None",
+        "",
+        "",
+        "def updating(f):",
+        "    def wrapper_func(*args):",
+        "        return f(*args)",
+        "    return update_wrapper(wrapper_func, f)",
+        "",
+        "",
+        "def by_keyword(f):",
+        "    def wrapper_func(*args):",
+        "        return f(*args)",
+        "    return functools.update_wrapper(wrapped=f, wrapper=wrapper_func)",
+        "",
+        "",
+        "def wrapping(f):",
+        "    def wrapper_func(*args):",
+        "        return f(*args)",
+        "    return functools.wraps(f)(wrapper_func)",
+        "",
+        "",
+        "def replacing(x):",
+        "    def do_replace(f, y):",
+        "        return f",
+        "    return bind(do_replace, x)",
+        "",
+        "",
+        "def local_partial(x):",
+        "    def do_replace(f, y):",
+        "        return f",
+        "    return partial(do_replace, x)",
+        "",
+        "",
+        "@updating",
+        "def a():",
+        "    return 1",
+        "",
+        "",
+        "@by_keyword",
+        "def b():",
+        "    return 1",
+        "",
+        "",
+        "@wrapping",
+        "def c():",
+        "    return 1",
+        "",
+        "",
+        "@replacing('x')",
+        "def d():",
+        "    return 1",
+        "",
+        "",
+        "@local_partial('x')",
+        "def e():",
+        "    return 1",
+        "",
+        "",
+        "def main():",
+        "    a()",
+        "    b()",
+        "    c()",
+      ),
+    });
+    expect(targets(rows, "deco.py", 65, "a")).toEqual(["deco.py:10:wrapper_func", "deco.py:39:a"]);
+    expect(targets(rows, "deco.py", 66, "b")).toEqual(["deco.py:16:wrapper_func", "deco.py:44:b"]);
+    expect(targets(rows, "deco.py", 67, "c")).toEqual(["deco.py:22:wrapper_func", "deco.py:49:c"]);
+    expect(targets(rows, "deco.py", 54, "replacing")).toEqual(["deco.py:27:replacing", "deco.py:28:do_replace"]);
+    // A function of the repo named `partial` is not functools': its result is pyright's, None.
+    expect(targets(rows, "deco.py", 59, "local_partial")).toEqual(["deco.py:33:local_partial"]);
+    db.close();
+  });
+
+  test("`staticmethod` is known by pyright's declaration in builtins: no `self` is skipped, and `if fn is None` is read by branch", async () => {
+    const { db, rows } = await typeBased({
+      "deco.py": lines(
+        "import builtins",
+        "",
+        "",
+        "class Tools:",
+        "    @builtins.staticmethod",
+        "    def optional(fn=None):",
+        "        def decorate(f):",
+        "            return f",
+        "        if fn is None:",
+        "            return decorate",
+        "        return decorate(fn)",
+        "",
+        "",
+        "@Tools.optional",
+        "def a():",
+        "    return 1",
+        "",
+        "",
+        "def main():",
+        "    a()",
+      ),
+    });
+    // A bare `@Tools.optional` gives `fn`: the `fn is None` branch is skipped, and `decorate(fn)` returns `decorate`'s result.
+    expect(targets(rows, "deco.py", 20, "a")).toEqual(["deco.py:14:a"]);
+    db.close();
+  });
+});
+
+describe("the attribute lookup is asked only of a call that can gain nodes", () => {
+  /** The module over one file pyright parses, with a stand-in for pyright's answers that counts the attribute-lookup questions. */
+  function moduleOver(text: string, names: string[]): { module: DecoratorModule; tree: ParseNode; typeAsked: () => number; nameAt: (name: string, nth?: number) => ParseNode } {
+    const { exporting } = loadPyright(toolFolder(machinePlaces().stateDir, "pyright"));
+    const { Parser, ParseOptions } = exporting("Parser");
+    const { DiagnosticSink } = exporting("DiagnosticSink");
+    const tree = new Parser().parseSourceFile(text, new ParseOptions(), new DiagnosticSink()).parserOutput.parseTree as ParseNode;
+    const all: ParseNode[] = [];
+    const walk = (n: ParseNode): void => {
+      all.push(n);
+      for (const child of childrenOf(n)) walk(child);
+    };
+    walk(tree);
+    const nameAt = (name: string, nth = 0): ParseNode => all.filter((n) => n.nodeType === FIXTURE_NODE.Name && n.d.value === name)[nth]!;
+    const defs = names.map((name) => all.find((n) => n.nodeType === FIXTURE_NODE.Function && n.d.name.d.value === name)!);
+    let asked = 0;
+    const module = new DecoratorModule({
+      nodes: defs.map((d) => ({ path: "m.py", name: d.d.name.d.value, start: 1, end: 1 })),
+      tree: () => tree,
+      declaredAt: (_file, offset) => defs.flatMap((d, i) => (d.d.name.start === offset ? [i] : [])),
+      definedAt: (_file, offset) => {
+        const name = all.find((n) => n.nodeType === FIXTURE_NODE.Name && n.start === offset);
+        return defs.flatMap((d, i) => (d.d.name.d.value === name?.d.value ? [i] : []));
+      },
+      typeAt: () => {
+        asked += 1;
+        return null;
+      },
+      baseAt: () => null,
+      functionsOf: () => [],
+      stdlibAt: () => null,
+    });
+    return { module, tree, typeAsked: () => asked, nameAt };
+  }
+
+  test("a resolved `x.m()` of an undecorated def asks nothing; a decorator's call that gains a nested def asks once", () => {
+    const text = lines(
+      "def plain(a):",
+      "    return a",
+      "",
+      "def route(rule):",
+      "    def decorator(f):",
+      "        return f",
+      "    return decorator",
+      "",
+      "x.plain(1)",
+      "",
+      "@x.route('/')",
+      "def index():",
+      "    return 1",
+    );
+    const { module, typeAsked, nameAt } = moduleOver(text, ["plain", "route", "decorator", "index"]);
+    const plainCallee = nameAt("plain", 1).parent!;
+    expect(module.extend("m.py", plainCallee, { nodes: [0] })).toEqual({ nodes: [0] });
+    expect(typeAsked()).toBe(0);
+    const routeCallee = nameAt("route", 1).parent!;
+    expect(module.extend("m.py", routeCallee, { nodes: [1] })).toEqual({ nodes: [1, 2] });
+    expect(typeAsked()).toBe(1);
+  });
+});
+
 describe("the attribute-lookup rule", () => {
   // A `functools.wraps` wrapper makes pyright read `Blueprint.route` through to `Base.route`, which is not what runs.
   const LAZY = lines(
@@ -350,5 +596,9 @@ describe("what the module never does", () => {
     expect(second.d.testExpr.d.operator).toBe(DECORATOR_NODE.OperatorIsNot);
     expect(first.d.testExpr.d.rightExpr.nodeType).toBe(DECORATOR_NODE.Constant);
     expect(first.d.testExpr.d.rightExpr.d.constType).toBe(DECORATOR_NODE.KeywordNone);
+    // pyright's bundle keeps no `TypeCategory` by name; its `isFunction` reads the category.
+    const { isFunction } = exporting("isFunction");
+    expect(isFunction({ category: FUNCTION_TYPE })).toBe(true);
+    expect(isFunction({ category: FUNCTION_TYPE + 1 })).toBe(false);
   });
 });

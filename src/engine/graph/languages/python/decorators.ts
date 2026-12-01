@@ -10,6 +10,8 @@
 //    attribute lookup finds on X's class, along the class's method resolution order. When the first
 //    class that binds `attr` binds it to anything other than the def pyright named, as
 //    `route = lazy(Base.route)` does, the module adds nothing for that def.
+// Which nested def a def returns is pyright's answer too: the def pyright's declaration or type at
+// a `return`'s expression names, or the argument functools documents its wrapper or partial calls.
 // It infers no type: every def, receiver class and base it uses is pyright's answer (CODE_GRAPH.md,
 // "Complementary modules for dynamic languages"). It adds no call site, only nodes to an answer.
 import { c3Merge, childrenOf, classBindings, FIXTURE_NODE, type FixtureType, type ParseNode } from "./fixtures.ts";
@@ -47,6 +49,37 @@ export interface DecoratorTool {
   typeAt(file: string, offset: number): FixtureType | null;
   /** What a class's base names, by pyright's definition at an offset: a class, "external" when outside the repo, else null. */
   baseAt(file: string, offset: number): FixtureType | "external" | null;
+  /** The graph's nodes pyright's type of an expression names: the def its function type is declared by; else none. */
+  functionsOf(file: string, expr: ParseNode): number[];
+  /** The standard library's `module.name` pyright's definition of the name at an offset is, such as `functools.partial`; null for any other. */
+  stdlibAt(file: string, offset: number): string | null;
+}
+
+/**
+ * The standard library's callables whose documented result calls an argument they are given, and
+ * how to find it: `update_wrapper(wrapper, wrapped)` returns `wrapper`; `partial(func, ...)` returns
+ * a callable that calls `func` (https://docs.python.org/3/library/functools.html).
+ */
+const DOCUMENTED_ARGUMENT: ReadonlyMap<string, { keyword: string | null }> = new Map([
+  ["functools.update_wrapper", { keyword: "wrapper" }],
+  ["functools.partial", { keyword: null }],
+]);
+/** `wraps(wrapped)` returns a decorator that returns, from `update_wrapper`, the wrapper it is called with. */
+const WRAPS = "functools.wraps";
+const STATIC_METHOD = "builtins.staticmethod";
+
+/** pyright's `ArgCategory.Simple`: an argument that is no `*xs` or `**kw` unpacking. */
+const SIMPLE_ARGUMENT = 0;
+
+/** The argument a call gives a parameter: the first by position, or by its keyword; null when an unpacking may stand before it. */
+function argumentFor(call: ParseNode, keyword: string | null): ParseNode | null {
+  const args = call.d.args as ParseNode[];
+  if (keyword !== null) {
+    const named = args.find((a) => a.d.name?.d.value === keyword);
+    if (named !== undefined) return named.d.valueExpr as ParseNode;
+  }
+  const first = args[0];
+  return first === undefined || first.d.name !== undefined || first.d.argCategory !== SIMPLE_ARGUMENT ? null : (first.d.valueExpr as ParseNode);
 }
 
 /** A class of the repo the module reads: its file and its node. */
@@ -87,6 +120,8 @@ export class DecoratorModule {
   private readonly nodeOfDef = new Map<ParseNode, number>();
   /** Each class's method resolution order, itself first; null when unknown. */
   private readonly orders = new Map<ParseNode, ClassNode[] | null>();
+  /** Each class body's bindings, by name. */
+  private readonly bindings = new Map<ParseNode, Map<string, ParseNode>>();
 
   constructor(private readonly tool: DecoratorTool) {}
 
@@ -100,13 +135,17 @@ export class DecoratorModule {
     const call = callee.parent;
     const atDecorator = call?.nodeType === FIXTURE_NODE.Call && call.parent?.nodeType === FIXTURE_NODE.Decorator && call.parent.d.expr === call;
     for (const named of answer.nodes) {
-      if (!this.lookupKeeps(file, callee, named)) continue;
       const def = this.defOf(named);
-      if (def === null) continue;
-      // Rule 1: Python calls what the factory returns with the decorated function.
-      if (atDecorator) added.push(...this.returned(def, givesPositional(call!) ? null : false));
-      // Rule 2: the call runs the wrapper the def's outermost decorator put in its place.
-      added.push(...this.wrappers(def));
+      // Only a decorator's call or a call of a decorated def can gain nodes.
+      if (def === null || (!atDecorator && (def.fn.d.decorators as ParseNode[]).length === 0)) continue;
+      const gained = [
+        // Rule 1: Python calls what the factory returns with the decorated function.
+        ...(atDecorator ? this.returned(def, givesPositional(call!) ? null : false) : []),
+        // Rule 2: the call runs the wrapper the def's outermost decorator put in its place.
+        ...this.wrappers(def),
+      ];
+      // The attribute lookup is asked only of a call that gains nodes.
+      if (gained.length > 0 && this.lookupKeeps(file, callee, named)) added.push(...gained);
     }
     const nodes = [...new Set([...answer.nodes, ...added])];
     return { nodes: nodes as [number, ...number[]] };
@@ -124,35 +163,41 @@ export class DecoratorModule {
     // A node of another name is not the decorator: `@prop.setter` answered with the getter `prop`.
     const decorating = this.tool.definedAt(def.file, name.start).filter((g) => this.tool.nodes[g]!.name === name.d.value);
     for (const g of decorating) {
-      if (!this.lookupKeeps(def.file, callee, g)) continue;
       const decorator = this.defOf(g);
       if (decorator === null) continue;
+      const wrappers: number[] = [];
       if (expr.nodeType !== FIXTURE_NODE.Call) {
-        out.push(...this.returned(decorator, true));
-        continue;
+        wrappers.push(...this.returned(decorator, true));
+      } else {
+        for (const made of this.returned(decorator, givesPositional(expr) ? null : false)) {
+          const inner = this.defOf(made);
+          if (inner !== null) wrappers.push(...this.returned(inner, true));
+        }
       }
-      for (const made of this.returned(decorator, givesPositional(expr) ? null : false)) {
-        const inner = this.defOf(made);
-        if (inner !== null) out.push(...this.returned(inner, true));
-      }
+      if (wrappers.length > 0 && this.lookupKeeps(def.file, callee, g)) out.push(...wrappers);
     }
     return out;
   }
 
   /**
-   * The nested defs a def returns, as nodes: a name of a def directly inside it that a `return`
-   * gives, alone or as an argument (`update_wrapper(wrapper, f)`, `partial(inner, ...)`), never as
-   * the function called (`return decorate(fn)` returns decorate's result). `first`: whether the
-   * def's first parameter, past a method's `self` or `cls`, is given (true), not given (false) or
-   * unknown (null); a `return` under `if <first> is None`, or `is not None`, is read by that branch.
+   * The nested defs a def returns, as nodes, by its `return`s, each read by rule:
+   * 1. a def directly inside it that pyright's definition of the returned name, or pyright's type of
+   *    the returned expression, names: `return wrapper`, or `return same(inner)` when pyright infers
+   *    `same` returns its argument;
+   * 2. else, for a call pyright resolves to `functools.update_wrapper`, `functools.wraps(...)(...)` or
+   *    `functools.partial`, the nested def the argument they document as called gives, by rule 1 or 2;
+   * 3. else none: `return REG.add(later)` returns what `add` returns, not `later`.
+   * `first`: whether the def's first parameter, past a method's `self` or `cls`, is given (true), not
+   * given (false) or unknown (null); a `return` under `if <first> is None`, or `is not None`, is read
+   * by that branch.
    */
   private returned({ file, fn }: { file: string; fn: ParseNode }, first: boolean | null): number[] {
-    const owned = new Map<string, ParseNode>();
+    const owned = new Set<number>();
     const own = (node: ParseNode): void => {
       for (const child of childrenOf(node)) {
         if (child.nodeType === FIXTURE_NODE.Function) {
-          const prior = owned.get(child.d.name.d.value as string);
-          if (prior === undefined || prior.start < child.start) owned.set(child.d.name.d.value as string, child);
+          const index = this.nodeOf(file, child);
+          if (index !== undefined) owned.add(index);
           continue;
         }
         if (child.nodeType === FIXTURE_NODE.Class || child.nodeType === FIXTURE_NODE.Lambda) continue;
@@ -162,12 +207,11 @@ export class DecoratorModule {
     own(fn.d.suite as ParseNode);
     if (owned.size === 0) return [];
     const params = fn.d.params as ParseNode[];
-    const named = new Set(params.flatMap((p) => (p.d.name === undefined ? [] : [p.d.name.d.value as string])));
     // The positional parameters stop at the first `*`, `*args` or `**kwargs`; `/` names none.
     const stop = params.findIndex((p) => p.d.category !== SIMPLE_PARAMETER);
     const positional = (stop === -1 ? params : params.slice(0, stop)).filter((p) => p.d.name !== undefined);
-    const staticMethod = (fn.d.decorators as ParseNode[]).some((d) => (d.d.expr as ParseNode).nodeType === FIXTURE_NODE.Name && d.d.expr.d.value === "staticmethod");
-    const firstName = (isMethod(fn) && !staticMethod ? positional.slice(1) : positional)[0]?.d.name.d.value as string | undefined;
+    const skipsSelf = isMethod(fn) && !(fn.d.decorators as ParseNode[]).some((d) => this.stdlibOf(file, d.d.expr as ParseNode) === STATIC_METHOD);
+    const firstName = (skipsSelf ? positional.slice(1) : positional)[0]?.d.name.d.value as string | undefined;
     // "none" for `first is None`, "set" for `first is not None`, else null.
     const noneTest = (test: ParseNode): "none" | "set" | null => {
       if (firstName === undefined || test.nodeType !== DECORATOR_NODE.BinaryOperation) return null;
@@ -176,25 +220,7 @@ export class DecoratorModule {
       if (left.nodeType !== FIXTURE_NODE.Name || left.d.value !== firstName || right.nodeType !== DECORATOR_NODE.Constant || right.d.constType !== DECORATOR_NODE.KeywordNone) return null;
       return test.d.operator === DECORATOR_NODE.OperatorIs ? "none" : test.d.operator === DECORATOR_NODE.OperatorIsNot ? "set" : null;
     };
-    const out: number[] = [];
-    const give = (value: ParseNode): void => {
-      const walk = (n: ParseNode): void => {
-        if (n.nodeType === FIXTURE_NODE.Lambda) return;
-        // A name the expression reads: not the function a call calls, an attribute after a dot, or an argument's keyword.
-        const parent = n.parent;
-        const read =
-          !(parent?.nodeType === FIXTURE_NODE.Call && parent.d.leftExpr === n) &&
-          !(parent?.nodeType === FIXTURE_NODE.MemberAccess && parent.d.member === n) &&
-          !(parent?.nodeType === FIXTURE_NODE.Argument && parent.d.name === n);
-        if (n.nodeType === FIXTURE_NODE.Name && read && !named.has(n.d.value as string)) {
-          const inner = owned.get(n.d.value as string);
-          const node = inner === undefined ? undefined : this.nodeOf(file, inner);
-          if (node !== undefined && !out.includes(node)) out.push(node);
-        }
-        for (const child of childrenOf(n)) walk(child);
-      };
-      walk(value);
-    };
+    const out = new Set<number>();
     const visit = (node: ParseNode, taken: boolean): void => {
       if (node.nodeType === FIXTURE_NODE.Function || node.nodeType === FIXTURE_NODE.Class || node.nodeType === FIXTURE_NODE.Lambda) return;
       if (node.nodeType === DECORATOR_NODE.If) {
@@ -204,11 +230,33 @@ export class DecoratorModule {
         if (node.d.elseSuite !== undefined) visit(node.d.elseSuite as ParseNode, taken && !((kind === "set" && first === true) || (kind === "none" && first === false)));
         return;
       }
-      if (node.nodeType === FIXTURE_NODE.Return && taken && node.d.expr !== undefined) give(node.d.expr as ParseNode);
+      if (node.nodeType === FIXTURE_NODE.Return && taken && node.d.expr !== undefined) for (const made of this.returnedBy(file, node.d.expr as ParseNode, owned)) out.add(made);
       for (const child of childrenOf(node)) visit(child, taken);
     };
     visit(fn.d.suite as ParseNode, true);
-    return out;
+    return [...out];
+  }
+
+  /** The nested defs, of `owned`, an expression a `return` gives is, by rules 1 to 3 of `returned`. */
+  private returnedBy(file: string, expr: ParseNode, owned: ReadonlySet<number>): number[] {
+    // Rule 1: pyright's definition of the name, or pyright's type of the expression.
+    const named = [...(expr.nodeType === FIXTURE_NODE.Name ? this.tool.definedAt(file, expr.start) : []), ...this.tool.functionsOf(file, expr)].filter((n) => owned.has(n));
+    if (named.length > 0) return [...new Set(named)];
+    if (expr.nodeType !== FIXTURE_NODE.Call) return [];
+    // Rule 2: the argument the standard library documents as what its result calls.
+    const callee = expr.d.leftExpr as ParseNode;
+    const documented = DOCUMENTED_ARGUMENT.get(this.stdlibOf(file, callee) ?? "");
+    let arg: ParseNode | null = null;
+    if (documented !== undefined) arg = argumentFor(expr, documented.keyword);
+    else if (callee.nodeType === FIXTURE_NODE.Call && this.stdlibOf(file, callee.d.leftExpr as ParseNode) === WRAPS) arg = argumentFor(expr, null);
+    // Rule 3: nothing else is returned.
+    return arg === null ? [] : this.returnedBy(file, arg, owned);
+  }
+
+  /** The standard library's `module.name` pyright's definition of the name an expression ends in is; null for any other. */
+  private stdlibOf(file: string, expr: ParseNode): string | null {
+    const at = lastNameAt(expr);
+    return at === null ? null : this.tool.stdlibAt(file, at);
   }
 
   /**
@@ -227,11 +275,20 @@ export class DecoratorModule {
     if (order === null) return true;
     const attr = callee.d.member.d.value as string;
     for (const cls of order) {
-      const binding = classBindings(cls.node).get(attr);
+      const binding = this.bindingsOf(cls.node).get(attr);
       if (binding === undefined) continue;
       return binding.nodeType === FIXTURE_NODE.Function && this.nodeOf(cls.file, binding) === named;
     }
     return true;
+  }
+
+  /** A class body's bindings, by name, read once per class. */
+  private bindingsOf(cls: ParseNode): Map<string, ParseNode> {
+    const known = this.bindings.get(cls);
+    if (known !== undefined) return known;
+    const found = classBindings(cls);
+    this.bindings.set(cls, found);
+    return found;
   }
 
   /** A class pyright names, found in its file's tree by its names, outermost first; the last of a name binds it. */

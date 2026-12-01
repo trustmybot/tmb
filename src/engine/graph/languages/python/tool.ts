@@ -76,6 +76,12 @@ export const PYRIGHT_PIN: ToolRelease = npmRelease("pyright", "1.1.414", "FPZZb5
  */
 export const NODE = { Call: 9, Class: 10, Comprehension: 11, ImportFromAs: 26, Function: 31, Lambda: 33, MemberAccess: 35, Module: 36, Name: 38 } as const;
 
+/** pyright's `TypeCategory.Function`, the category of a function's type, as pyright 1.1.414 numbers it. A test reads it back. */
+export const FUNCTION_TYPE = 4;
+
+/** Where pyright reads the standard library's stubs: a declaration under it is the standard library's. */
+const STDLIB_STUBS = `${TYPESHED_ROOT}/stdlib/`;
+
 /** A node of pyright's syntax tree, as far as tool.ts reads it. */
 type ParseNode = { nodeType: number; start: number; length: number; parent?: ParseNode; d: Record<string, any> };
 type Position = { line: number; character: number };
@@ -623,6 +629,17 @@ function answerCalls(
       const parsed = program.getParseResults(uri);
       return parsed === undefined ? null : { uri, position: convertOffsetToPosition(offset, parsed.tokenizerOutput.lines) };
     };
+    /** The standard library's `module.name` a declaration in its stubs is, by the stub's path and the name declared; null for any other. */
+    const stdlibName = (uri: Uri, range: Range): string | null => {
+      const file = uri.getFilePath().split(path.sep).join("/");
+      if (!file.startsWith(STDLIB_STUBS) || !file.endsWith(STUB_EXTENSION)) return null;
+      const parsed = program.getParseResults(uri);
+      const offset = parsed === undefined ? undefined : convertPositionToOffset(range.start, parsed.tokenizerOutput.lines);
+      const name = offset === undefined ? undefined : (findNodeByOffset(parsed.parserOutput.parseTree, offset) as ParseNode | undefined);
+      if (name === undefined || name.nodeType !== NODE.Name || name.start !== offset) return null;
+      const module = file.slice(STDLIB_STUBS.length, -STUB_EXTENSION.length).replace(/\/__init__$/, "").split("/").join(".");
+      return `${module}.${name.d.value as string}`;
+    };
     const decorators = new DecoratorModule({
       nodes: input.nodes,
       tree: (file) => program.getParseResults(uriOf(file))?.parserOutput.parseTree as ParseNode | undefined,
@@ -636,6 +653,24 @@ function answerCalls(
       },
       typeAt: (file, offset) => classAt(file, offset, "type"),
       baseAt,
+      functionsOf: (file, expr) => {
+        // pyright reads the file's tree before its types are asked.
+        if (program.getParseResults(uriOf(file)) === undefined) return [];
+        const type = program.evaluator?.getType(expr) as { category: number; shared?: { declaration?: { uri: Uri; range: Range } } } | undefined;
+        const declaration = type?.category === FUNCTION_TYPE ? type.shared?.declaration : undefined;
+        return declaration === undefined || !inRepo(declaration.uri) ? [] : nodesOf(declaration.uri, declaration.range);
+      },
+      stdlibAt: (file, offset) => {
+        const at = positionIn(file, offset);
+        if (at === null) return null;
+        const names = new Set<string>();
+        for (const { uri, range } of definitionsAt(at.uri, at.position)) {
+          const name = stdlibName(uri, range);
+          if (name === null) return null;
+          names.add(name);
+        }
+        return names.size === 1 ? [...names][0]! : null;
+      },
     });
 
     /**

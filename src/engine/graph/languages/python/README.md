@@ -123,12 +123,26 @@ It infers no type: every def, receiver class and base it uses is pyright's answe
 They are Python's own ([Function definitions](https://docs.python.org/3/reference/compound_stmts.html#function-definitions), [The Python 2.3 Method Resolution Order](https://docs.python.org/3/howto/mro.html)).
 
 1. **Factory application.** A decorator written as a call, `@f(...)` or `@x.f(...)`, is a call the graph holds. When pyright resolves it to a def that returns a nested def, the call's answer also holds that nested def: Python calls what `f` returns with the decorated function.
-   - A def returns a nested def when a `return` names a def directly inside it, alone or as an argument (`update_wrapper(wrapper, f)`, `partial(inner, ...)`), never as the function called (`return decorate(fn)` returns `decorate`'s result).
+   - Which nested def a def returns is read from pyright's answers, as [Which nested def a def returns](#which-nested-def-a-def-returns) states.
    - The optional-argument idiom, `if fn is None: return decorate`, is read by branch: `@f()` passes nothing by position, so that branch is taken; a bare `@f` passes the function, so it is skipped.
 2. **Wrapper.** A call pyright resolves to a def whose outermost decorator returns a nested def also holds that nested def: the call runs the wrapper the decorator put in the def's place. A bare `@g` returns its wrapper directly; `@g(...)` returns a decorator, whose own nested def is the wrapper.
    - The decorator's def is pyright's definition at the decorator's name, kept only when the node's name is the name written: `@prop.setter`, answered with the getter `prop`, adds nothing.
-   - A method's `self` or `cls` is skipped when finding the decorated function's parameter, except under `@staticmethod`.
+   - A method's `self` or `cls` is skipped when finding the decorated function's parameter, except under a decorator pyright declares as `builtins.staticmethod`, however it is written (`@staticmethod`, `@builtins.staticmethod`).
 3. **Attribute lookup.** For `X.attr`, a decorator or a call rule 1 or 2 extends, Python runs what its attribute lookup finds on `X`'s class. The module asks pyright the type definition at `X`, orders that class's bases as Python does (C3 linearization), each base by pyright's definition at it, and the first class whose body binds `attr` decides, by its last binding in body order, `if` and `try` blocks included. The module adds a def's nested defs only when that binding is the def pyright named. With no single receiver class, no known order, or no class binding the name, it adds them.
+
+### Which nested def a def returns
+
+Rules 1 and 2 need the nested defs, defined directly inside a def, that the def returns. The module does not guess them from the syntax of a `return`: it takes pyright's answer, or the standard library's documented behaviour, and nothing else ("A module supplies what the run time decides, never what the tool could infer", CODE_GRAPH.md). For each `return EXPR`, in the branches rule 1's `if fn is None` reading takes:
+
+1. **pyright names the nested def.** pyright's definition of the name `EXPR`, or pyright's type of `EXPR`, a function type, is declared by a def nested in the def: that def is returned.
+   - Example: `return wrapper` returns `wrapper`, even when `@functools.wraps(f)` gives it another type. With `def same(f): return f`, unannotated, `return same(inner)` returns `inner`: pyright infers `same` returns its argument.
+   - Edge case: `return REG.add(later)` returns nothing, when `add` is annotated `-> None`, returns nothing pyright types as `later`, or is outside the repo, as `id(later)` is. Only when pyright's type of the call is `later` is `later` returned.
+2. **functools documents the result.** Else `EXPR` is a call pyright's definition of the callee places in the standard library's `functools`: `update_wrapper(wrapper, wrapped)` and `wraps(wrapped)(wrapper)` return `wrapper`, and `partial(func, ...)` returns a callable that calls `func` ([functools](https://docs.python.org/3/library/functools.html)). The nested def that argument gives, by rule 1 or 2, is returned.
+   - Example: `return update_wrapper(wrapper_func, f)`, `return functools.update_wrapper(wrapped=f, wrapper=wrapper_func)`, `return functools.wraps(f)(wrapper_func)` and, after `from functools import partial as bind`, `return bind(do_replace, x)` each return the nested def.
+   - Edge case: a function of the repo named `partial`, `return partial(do_replace, x)`, is not functools': pyright names the repo's def, and `do_replace` is returned only when rule 1 says so.
+3. **Else nothing is returned.**
+   - Example: `return decorate(fn)`, where `decorate(f)` returns `f` and `fn` is a parameter pyright does not type, returns nothing: `decorate`'s result is not `decorate`.
+   - Edge case: the bare optional-argument idiom `@retry`, whose `retry(func)` does `return decorator(func)`, returns what pyright types `decorator(func)` as, so the wrapper inside `decorator` is a missed edge.
 
 ### Example
 
