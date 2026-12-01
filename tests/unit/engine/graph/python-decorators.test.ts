@@ -537,6 +537,134 @@ describe("which nested def a def returns: pyright's answer or functools' documen
     db.close();
   });
 
+  test("a binding the scope walk once missed gives nothing: a walrus in a comprehension, a match capture or as-pattern, a `type` alias, `nonlocal` in a nested def, `global`", async () => {
+    const { db, rows } = await typeBased({
+      "deco.py": lines(
+        "GS = [1]",
+        "",
+        "",
+        "def walrus(f):",
+        "    def wrapper(*args):",
+        "        return f(*args)",
+        "    [wrapper := g for g in GS]",
+        "    return wrapper",
+        "",
+        "",
+        "def capture(f):",
+        "    def wrapper(*args):",
+        "        return f(*args)",
+        "    match f:",
+        "        case wrapper:",
+        "            pass",
+        "    return wrapper",
+        "",
+        "",
+        "def aspattern(f):",
+        "    def wrapper(*args):",
+        "        return f(*args)",
+        "    match f:",
+        "        case object() as wrapper:",
+        "            pass",
+        "    return wrapper",
+        "",
+        "",
+        "def alias(f):",
+        "    def wrapper(*args):",
+        "        return f(*args)",
+        "    type wrapper = int",
+        "    return wrapper",
+        "",
+        "",
+        "def rebinds(f):",
+        "    def wrapper(*args):",
+        "        return f(*args)",
+        "    def reset():",
+        "        def deeper():",
+        "            nonlocal wrapper",
+        "            wrapper = f",
+        "        deeper()",
+        "    reset()",
+        "    return wrapper",
+        "",
+        "",
+        "def declared(f):",
+        "    global wrapper",
+        "    def wrapper(*args):",
+        "        return f(*args)",
+        "    return wrapper",
+        "",
+        "",
+        "def single(f):",
+        "    def wrapper(*args):",
+        "        return f(*args)",
+        "    [other := g for g in GS]",
+        "    return wrapper",
+      ),
+      "use.py": lines(
+        "from deco import alias, aspattern, capture, declared, rebinds, single, walrus",
+        "",
+        "",
+        "@walrus",
+        "def a():",
+        "    return 1",
+        "",
+        "",
+        "@capture",
+        "def b():",
+        "    return 1",
+        "",
+        "",
+        "@aspattern",
+        "def c():",
+        "    return 1",
+        "",
+        "",
+        "@alias",
+        "def d():",
+        "    return 1",
+        "",
+        "",
+        "@rebinds",
+        "def e():",
+        "    return 1",
+        "",
+        "",
+        "@declared",
+        "def g():",
+        "    return 1",
+        "",
+        "",
+        "@single",
+        "def h():",
+        "    return 1",
+        "",
+        "",
+        "def main():",
+        "    a()",
+        "    b()",
+        "    c()",
+        "    d()",
+        "    e()",
+        "    g()",
+        "    h()",
+      ),
+    });
+    // PEP 572: a walrus in a comprehension binds in the def's scope, so `wrapper` is bound twice.
+    expect(targets(rows, "use.py", 40, "a")).toEqual(["use.py:4:a"]);
+    // A capture pattern and an as-pattern bind their name in the def's scope.
+    expect(targets(rows, "use.py", 41, "b")).toEqual(["use.py:9:b"]);
+    expect(targets(rows, "use.py", 42, "c")).toEqual(["use.py:14:c"]);
+    // A `type` statement binds its name.
+    expect(targets(rows, "use.py", 43, "d")).toEqual(["use.py:19:d"]);
+    // `nonlocal wrapper` in a def nested at any depth can rebind the def's `wrapper` from inside.
+    expect(targets(rows, "use.py", 44, "e")).toEqual(["use.py:24:e"]);
+    // `global wrapper` makes the name the module's, which another call may rebind.
+    expect(targets(rows, "use.py", 45, "g")).toEqual(["use.py:29:g"]);
+    // The control: one `def wrapper`, and a walrus in a comprehension that binds another name, still gets the edge.
+    expect(targets(rows, "use.py", 46, "h")).toEqual(["deco.py:56:wrapper", "use.py:34:h"]);
+    db.close();
+  });
+
   test("`staticmethod` is known by pyright's declaration in builtins: no `self` is skipped, and `if fn is None` is read by branch", async () => {
     const { db, rows } = await typeBased({
       "deco.py": lines(
@@ -730,6 +858,37 @@ describe("what the module never does", () => {
     expect(second.d.testExpr.d.operator).toBe(DECORATOR_NODE.OperatorIsNot);
     expect(first.d.testExpr.d.rightExpr.nodeType).toBe(DECORATOR_NODE.Constant);
     expect(first.d.testExpr.d.rightExpr.d.constType).toBe(DECORATOR_NODE.KeywordNone);
+    // The binding kinds the one-binding rule reads beyond the fixture module's first ones.
+    const binder = lines(
+      "def h(x):",
+      "    global a",
+      "    def inner():",
+      "        nonlocal x",
+      "    type t = int",
+      "    [w := g for g in x]",
+      "    match x:",
+      "        case object() as p:",
+      "            pass",
+      "        case {**rest}:",
+      "            pass",
+      "        case _:",
+      "            pass",
+    );
+    const found: ParseNode[] = [];
+    const walk = (n: ParseNode): void => {
+      found.push(n);
+      for (const child of childrenOf(n)) walk(child);
+    };
+    walk(new Parser().parseSourceFile(binder, new ParseOptions(), new DiagnosticSink()).parserOutput.parseTree);
+    const of = (kind: keyof typeof FIXTURE_NODE) => found.filter((n) => n.nodeType === FIXTURE_NODE[kind]);
+    expect(of("Global").map((n) => n.d.targets.map((t: ParseNode) => t.d.value))).toEqual([["a"]]);
+    expect(of("Nonlocal").map((n) => n.d.targets.map((t: ParseNode) => t.d.value))).toEqual([["x"]]);
+    expect(of("TypeAlias").map((n) => n.d.name.d.value)).toEqual(["t"]);
+    expect(of("Comprehension")).toHaveLength(1);
+    expect(of("AssignmentExpression").map((n) => n.d.name.d.value)).toEqual(["w"]);
+    expect(of("PatternAs").filter((n) => n.d.target !== undefined).map((n) => n.d.target.d.value)).toEqual(["p"]);
+    expect(of("PatternMappingExpandEntry").map((n) => n.d.target.d.value)).toEqual(["rest"]);
+    expect(of("PatternCapture").map((n) => n.d.isWildcard)).toEqual([true]);
     // pyright's bundle keeps no `TypeCategory` by name; its `isFunction` reads the category.
     const { isFunction } = exporting("isFunction");
     expect(isFunction({ category: FUNCTION_TYPE })).toBe(true);

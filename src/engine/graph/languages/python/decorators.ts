@@ -12,8 +12,9 @@
 //    `route = lazy(Base.route)` does, the module adds nothing for that def.
 // Which nested def a def returns is pyright's answer too: the def pyright's declaration or type at
 // a `return`'s expression names, or the argument functools documents its wrapper or partial calls.
-// A returned name counts only when the def's own scope binds it once, by that nested def: pyright's
-// declarations list every binding of the name, not the ones that reach the `return`.
+// A returned name counts only when the def's own scope binds it once, by that nested def, and no
+// `global` or `nonlocal` lets another scope rebind it: pyright's declarations list every binding of
+// the name, not the ones that reach the `return`.
 // It infers no type: every def, receiver class and base it uses is pyright's answer (CODE_GRAPH.md,
 // "Complementary modules for dynamic languages"). It adds no call site, only nodes to an answer.
 import { c3Merge, childrenOf, classBindings, FIXTURE_NODE, scopeBindings, type FixtureType, type ParseNode } from "./fixtures.ts";
@@ -126,6 +127,8 @@ export class DecoratorModule {
   private readonly bindings = new Map<ParseNode, Map<string, ParseNode>>();
   /** Each def's own scope's bindings, every one of each name, read once per def. */
   private readonly scopes = new Map<ParseNode, Map<string, (ParseNode | null)[]>>();
+  /** The names each def's `global` or `nonlocal` declarations reach, read once per def. */
+  private readonly declared = new Map<ParseNode, Set<string>>();
 
   constructor(private readonly tool: DecoratorTool) {}
 
@@ -264,13 +267,23 @@ export class DecoratorModule {
     return arg === null ? [] : this.returnedBy(file, fn, arg, owned);
   }
 
-  /** The nested def, as a node, that is a def's one binding of a name in its own scope; undefined when the scope binds the name otherwise or more than once. */
+  /**
+   * The nested def, as a node, that is a def's one binding of a name in its own scope; undefined
+   * when the scope binds the name otherwise or more than once, or a `global` or `nonlocal`
+   * declaration lets another scope rebind it.
+   */
   private onlyNestedDef(file: string, fn: ParseNode, name: string): number | undefined {
     let scope = this.scopes.get(fn);
     if (scope === undefined) {
       scope = scopeBindings(fn);
       this.scopes.set(fn, scope);
     }
+    let declared = this.declared.get(fn);
+    if (declared === undefined) {
+      declared = sharedNames(fn);
+      this.declared.set(fn, declared);
+    }
+    if (declared.has(name)) return undefined;
     const bindings = scope.get(name) ?? [];
     const only = bindings.length === 1 ? bindings[0]! : null;
     return only !== null && only.nodeType === FIXTURE_NODE.Function ? this.nodeOf(file, only) : undefined;
@@ -415,4 +428,23 @@ export class DecoratorModule {
     if (tree !== undefined) walk(tree);
     return out;
   }
+}
+
+/**
+ * The names of a def's own scope another scope may rebind: each one a `global` or `nonlocal` in
+ * the def's own body declares, and each one a `nonlocal` declares in a def or class nested in it at
+ * any depth, which can name the def's binding of it.
+ */
+function sharedNames(fn: ParseNode): Set<string> {
+  const out = new Set<string>();
+  const visit = (node: ParseNode, own: boolean): void => {
+    if (node.nodeType === FIXTURE_NODE.Nonlocal || (own && node.nodeType === FIXTURE_NODE.Global)) {
+      for (const name of node.d.targets as ParseNode[]) out.add(name.d.value as string);
+      return;
+    }
+    const nested = node.nodeType === FIXTURE_NODE.Function || node.nodeType === FIXTURE_NODE.Class || node.nodeType === FIXTURE_NODE.Lambda;
+    for (const child of childrenOf(node)) visit(child, own && !nested);
+  };
+  visit(fn.d.suite as ParseNode, true);
+  return out;
 }

@@ -48,10 +48,12 @@ export const FIXTURE_NODE = {
   For: 29,
   Index: 27,
   Function: 31,
+  Global: 32,
   Lambda: 33,
   List: 34,
   MemberAccess: 35,
   Name: 38,
+  Nonlocal: 39,
   Parameter: 41,
   Return: 44,
   StatementList: 47,
@@ -63,6 +65,10 @@ export const FIXTURE_NODE = {
   WithItem: 59,
   Yield: 60,
   YieldFrom: 61,
+  PatternAs: 66,
+  PatternCapture: 69,
+  PatternMappingExpandEntry: 72,
+  TypeAlias: 77,
 } as const;
 
 /** A node of pyright's syntax tree, as far as the module reads it. */
@@ -418,9 +424,11 @@ function targetNames(target: ParseNode): ParseNode[] {
 /**
  * Every binding of each name a scope's body makes, in place order, as Python's "Naming and binding"
  * lists the binding operations: a def or class, an assignment's targets, `+=` and the like, a
- * walrus, a `for` target, `with ... as`, `except ... as` and an import, each by its node, a def by
- * its own node; `del` by null. A nested def, class, lambda or comprehension is a scope of its own.
- * A def's parameters are bindings of its scope too, each by its `Parameter` node.
+ * walrus, a `for` target, `with ... as`, `except ... as`, an import, a `match` capture, as-pattern
+ * or `**rest` target, and a `type` alias, each by its node, a def by its own node; `del` by null.
+ * A nested def, class, lambda or comprehension is a scope of its own, except that a walrus inside a
+ * comprehension binds in the scope around it (PEP 572). A def's parameters are bindings of its
+ * scope too, each by its `Parameter` node.
  */
 export function scopeBindings(scope: ParseNode): Map<string, (ParseNode | null)[]> {
   const found: { at: number; name: string; node: ParseNode | null }[] = [];
@@ -434,7 +442,9 @@ export function scopeBindings(scope: ParseNode): Map<string, (ParseNode | null)[
         bind(node.d.name as ParseNode, node);
         return;
       case FIXTURE_NODE.Lambda:
+        return;
       case FIXTURE_NODE.Comprehension:
+        comprehensionWalruses(node);
         return;
       case FIXTURE_NODE.Assignment:
         for (const name of targetNames(node.d.leftExpr as ParseNode)) bind(name, node);
@@ -466,8 +476,25 @@ export function scopeBindings(scope: ParseNode): Map<string, (ParseNode | null)[
       case FIXTURE_NODE.Del:
         for (const target of node.d.targets as ParseNode[]) for (const name of targetNames(target)) bind(name, null);
         return;
+      case FIXTURE_NODE.PatternAs:
+      case FIXTURE_NODE.PatternMappingExpandEntry:
+        if (node.d.target !== undefined) bind(node.d.target as ParseNode, node);
+        break;
+      case FIXTURE_NODE.PatternCapture:
+        // `case _:` binds nothing.
+        if (!node.d.isWildcard) bind(node.d.target as ParseNode, node);
+        break;
+      case FIXTURE_NODE.TypeAlias:
+        bind(node.d.name as ParseNode, node);
+        return;
     }
     for (const child of childrenOf(node)) visit(child);
+  };
+  // A comprehension's own targets are its scope's, but a walrus in it, or in a comprehension nested in it, binds in the scope around it.
+  const comprehensionWalruses = (node: ParseNode): void => {
+    if (node.nodeType === FIXTURE_NODE.Function || node.nodeType === FIXTURE_NODE.Class || node.nodeType === FIXTURE_NODE.Lambda) return;
+    if (node.nodeType === FIXTURE_NODE.AssignmentExpression) bind(node.d.name as ParseNode, node);
+    for (const child of childrenOf(node)) comprehensionWalruses(child);
   };
   if (scope.nodeType === FIXTURE_NODE.Function) for (const param of scope.d.params as ParseNode[]) if (param.d.name !== undefined) bind(param.d.name as ParseNode, param);
   for (const statement of scope.d.suite.d.statements as ParseNode[]) visit(statement);
