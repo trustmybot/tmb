@@ -932,6 +932,33 @@ describe("the fixture module's parts", () => {
     expect(bound.get("h")!.nodeType).toBe(FIXTURE_NODE.AssignmentExpression);
   });
 
+  test("a class body's match captures and type alias each bind their name", () => {
+    const { exporting } = loadPyright(toolFolder(machinePlaces().stateDir, "pyright"));
+    const { Parser, ParseOptions } = exporting("Parser");
+    const { DiagnosticSink } = exporting("DiagnosticSink");
+    const text = lines(
+      "class C:",
+      "    type alias = int",
+      "    match x:",
+      "        case object() as app:",
+      "            pass",
+      "        case [cap, _]:",
+      "            pass",
+      "        case {**rest}:",
+      "            pass",
+      "        case _:",
+      "            pass",
+    );
+    const cls = new Parser().parseSourceFile(text, new ParseOptions(), new DiagnosticSink()).parserOutput.parseTree.d.statements[0];
+    const bound = classBindings(cls);
+    // `case _:` and the `_` in `[cap, _]` bind nothing.
+    expect([...bound.keys()].sort()).toEqual(["alias", "app", "cap", "rest"]);
+    expect(bound.get("alias")!.nodeType).toBe(FIXTURE_NODE.TypeAlias);
+    expect(bound.get("app")!.nodeType).toBe(FIXTURE_NODE.PatternAs);
+    expect(bound.get("cap")!.nodeType).toBe(FIXTURE_NODE.PatternCapture);
+    expect(bound.get("rest")!.nodeType).toBe(FIXTURE_NODE.PatternMappingExpandEntry);
+  });
+
   test("the kinds of pyright's syntax tree the module reads are the ones it numbers", () => {
     const { exporting } = loadPyright(toolFolder(machinePlaces().stateDir, "pyright"));
     const { Parser, ParseOptions } = exporting("Parser");
@@ -946,7 +973,9 @@ describe("the fixture module's parts", () => {
       "        return f'x'",
     );
     const found = new Map<number, { d: Record<string, any> }[]>();
+    const seen = new Set<number>();
     const walk = (n: { nodeType: number; d?: Record<string, any> }): void => {
+      seen.add(n.nodeType);
       found.set(n.nodeType, [...(found.get(n.nodeType) ?? []), n as { d: Record<string, any> }]);
       for (const v of Object.values(n.d ?? {})) for (const c of Array.isArray(v) ? v : [v]) if (c && typeof c === "object" && (c as { parent?: unknown }).parent === n) walk(c as typeof n);
     };
@@ -980,5 +1009,48 @@ describe("the fixture module's parts", () => {
     expect(of("Yield").map((n) => n.d.expr.d.value)).toEqual(["a"]);
     expect(of("Return")).toHaveLength(1);
     expect(of("Name").map((n) => n.d.value)).toEqual(expect.arrayContaining(["pytest", "pytestmark", "m"]));
+    // The binding kinds the class-body walk reads.
+    found.clear();
+    walk(
+      parse(
+        lines(
+          "def h(x):",
+          "    import os, a.b",
+          "    from m import n",
+          "    for i in x: pass",
+          "    with o as wi: pass",
+          "    try: pass",
+          "    except E as e: pass",
+          "    del i",
+          "    a, *b = x",
+          "    yield from x",
+          "    type t = int",
+          "    [w := g for g in x]",
+          "    match x:",
+          "        case object() as p:",
+          "            pass",
+          "        case {**rest}:",
+          "            pass",
+          "        case _:",
+          "            pass",
+        ),
+      ),
+    );
+    expect(of("ImportAs").map((n) => n.d.module.d.nameParts.map((p: { d: { value: string } }) => p.d.value))).toEqual([["os"], ["a", "b"]]);
+    expect(of("ImportFromAs").map((n) => n.d.name.d.value)).toEqual(["n"]);
+    expect(of("For").map((n) => n.d.targetExpr.d.value)).toEqual(["i"]);
+    expect(of("WithItem").map((n) => n.d.target.d.value)).toEqual(["wi"]);
+    expect(of("Except").map((n) => n.d.name.d.value)).toEqual(["e"]);
+    expect(of("Del").map((n) => n.d.targets.map((t: { d: { value: string } }) => t.d.value))).toEqual([["i"]]);
+    expect(of("Unpack").map((n) => n.d.expr.d.value)).toEqual(["b"]);
+    expect(of("YieldFrom").map((n) => n.d.expr.d.value)).toEqual(["x"]);
+    expect(of("TypeAlias").map((n) => n.d.name.d.value)).toEqual(["t"]);
+    expect(of("Comprehension")).toHaveLength(1);
+    expect(of("AssignmentExpression").map((n) => n.d.name.d.value)).toEqual(["w"]);
+    expect(of("PatternAs").filter((n) => n.d.target !== undefined).map((n) => n.d.target.d.value)).toEqual(["p"]);
+    expect(of("PatternMappingExpandEntry").map((n) => n.d.target.d.value)).toEqual(["rest"]);
+    expect(of("PatternCapture").map((n) => n.d.isWildcard)).toEqual([true]);
+    // Every number the module holds names a kind one of these trees has.
+    expect((Object.keys(FIXTURE_NODE) as (keyof typeof FIXTURE_NODE)[]).filter((kind) => !seen.has(FIXTURE_NODE[kind]))).toEqual([]);
   });
 });
