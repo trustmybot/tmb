@@ -5,6 +5,8 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { handleEvent, PULL_REQUESTS_ENDED_HEADING, settleFeatureByPullRequest, settleTaskByPullRequest } from "../../../../src/engine/index.ts";
 import { CLOSED_UNMERGED_TASKS_HEADING } from "../../../../src/engine/hooks/session-start.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
+import { git } from "../../../lib/git.ts";
+import { commitFiles, gitRepo, RECORD_IGNORE } from "../../../lib/project.ts";
 import { HUMAN, setUpEachTest, withStore } from "./session-start-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -93,6 +95,23 @@ describe("pull request ends since the previous planner session", () => {
     expect(lines[0]).toContain("https://github.com/o/r/pull/7");
     tick();
     expect(start("s3")).not.toContain(PULL_REQUESTS_ENDED_HEADING);
+  });
+
+  test("a local merge this start records is listed at this start and not again at the next", () => {
+    const base = gitRepo(project, { ".gitignore": RECORD_IGNORE, "a.txt": "a\n" });
+    git(project, "checkout", "-q", "-b", "feat/local");
+    commitFiles(project, { "b.txt": "b\n" }, "the feature's change");
+    git(project, "checkout", "-q", "main");
+    git(project, "merge", "-q", "--no-ff", "-m", "merge", "feat/local");
+    withStore((store) => {
+      const id = store.createFeature(HUMAN, { name: "feat/local", baseBranch: "main", baseCommit: base });
+      store.updateFeature(HUMAN, id, { state: "ready" });
+    });
+    const first = linesUnder(start("s1"), PULL_REQUESTS_ENDED_HEADING);
+    expect(first).toHaveLength(1);
+    expect(first[0]).toContain("feat/local");
+    tick();
+    expect(start("s2")).not.toContain(PULL_REQUESTS_ENDED_HEADING);
   });
 
   test("a reviewer's session does not count as the previous planner session", () => {
