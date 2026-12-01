@@ -3,7 +3,7 @@
 // or a transfer changes the row and never makes a second one. A held row that already says what
 // the remote says gets no event, so a poll that finds nothing new writes nothing. A local row,
 // with no remote id, is never found here and never changed; notes and decisions stay local.
-import type { Actor, MirroredRow, Store } from "../engine/index.ts";
+import { type Actor, type MirroredRow, settleFeatureByPullRequest, type Store } from "../engine/index.ts";
 import type { Changes, RemoteComment, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
 /** What one fold did. A comment whose issue the record does not hold is skipped, as is a blank one, and a closed issue never held when only the open ones are copied. */
@@ -151,6 +151,7 @@ export class Folder {
     const held = this.store.mirror.findMirrored("pull_request", pullRequest.remoteId);
     // A pull request is linked once to the feature branch or task that opened it, and stays linked.
     const link = held === null || (held.feature_id === null && held.task_id === null) ? { feature_id: opener.featureId, task_id: opener.taskId } : {};
+    const featureId = held !== null && held.feature_id !== null ? String(held.feature_id) : opener.featureId;
     this.put(
       "pull_request",
       pullRequest,
@@ -174,5 +175,9 @@ export class Folder {
         head_branch: pullRequest.headBranch,
       },
     );
+    // A merge or a close the syncer learns of moves the feature branch it belongs to, by the rule
+    // `tmb feature list` applies; one already folded is not applied again. A task's is left alone (#458).
+    const ended = held === null || held.state !== pullRequest.state;
+    if (featureId !== null && ended && pullRequest.state !== "open") settleFeatureByPullRequest(this.store, syncerActor(null), featureId, pullRequest.state);
   }
 }

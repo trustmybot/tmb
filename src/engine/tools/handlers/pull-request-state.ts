@@ -8,7 +8,7 @@
 // merge by hand (trustmybot/tmb#214).
 import { spawnSync } from "node:child_process";
 import { runGit } from "../../platform/index.ts";
-import { CLOSED, CLOSED_UNMERGED, MERGED, READY } from "./common.ts";
+import { CLOSED, CLOSED_UNMERGED, IN_REVIEW, MERGED, OPEN, READY } from "./common.ts";
 import { featureDir } from "./feature-branches.ts";
 import { branchRef, isAncestor } from "./fold.ts";
 import { PR_OPEN } from "./review-inputs.ts";
@@ -34,6 +34,38 @@ export const readPullRequestState: PullRequestReader = (projectDir, url) => {
   return state === "OPEN" || state === "MERGED" || state === "CLOSED" ? state : null;
 };
 
+/** A pull request's state as the record keeps it. */
+export type PullRequestEnd = "open" | "merged" | "closed";
+
+/**
+ * The feature states a pull request's end moves on. A merged or dropped feature is final, and a
+ * closed one waits for a task or a new pull request (trustmybot/tmb#152), so none of them moves.
+ */
+const MOVED_BY_PULL_REQUEST: ReadonlySet<string> = new Set([OPEN, PR_OPEN, READY, IN_REVIEW]);
+
+/**
+ * The state a feature in `current` takes when its pull request is `pullRequest`: `merged` after a
+ * merge, `closed` after a close without one; null when the feature stays as it is.
+ */
+export function featureStateAfterPullRequest(current: string, pullRequest: PullRequestEnd): string | null {
+  if (!MOVED_BY_PULL_REQUEST.has(current)) return null;
+  return pullRequest === "merged" ? MERGED : pullRequest === "closed" ? CLOSED_UNMERGED : null;
+}
+
+/**
+ * Applies featureStateAfterPullRequest to the feature `featureId` as `actor`, in one update.
+ * Returns the state it moved to, or null when it stayed or the record does not hold it. Shared by
+ * refreshPullRequestStates and tmb's syncer (trustmybot/tmb#70), so both move a feature alike.
+ */
+export function settleFeatureByPullRequest(store: Store, actor: Actor, featureId: string, pullRequest: PullRequestEnd): string | null {
+  const feature = store.getFeature(featureId);
+  if (feature === null) return null;
+  const next = featureStateAfterPullRequest(feature.state, pullRequest);
+  if (next === null) return null;
+  store.updateFeature(actor, feature.id, { state: next });
+  return next;
+}
+
 /**
  * Moves each feature in pr_open whose pull request merged or closed to `merged` or `closed`, as
  * `actor`. `shouldRead` picks which features to read now (the dashboard reads each at most once a
@@ -51,9 +83,9 @@ export function refreshPullRequestStates(
     for (const feature of store.listFeatures(PR_OPEN)) {
       if (feature.prUrl === null || !(options.shouldRead?.(feature) ?? true)) continue;
       const state = read(projectDir, feature.prUrl);
-      const next = state === "MERGED" ? MERGED : state === "CLOSED" ? CLOSED_UNMERGED : null;
+      if (state !== "MERGED" && state !== "CLOSED") continue;
+      const next = settleFeatureByPullRequest(store, actor, feature.id, state === "MERGED" ? "merged" : "closed");
       if (next === null) continue;
-      store.updateFeature(actor, feature.id, { state: next });
       moved.push(
         next === MERGED
           ? `${feature.name}: its pull request ${feature.prUrl} merged, so the feature branch is ${next}`
