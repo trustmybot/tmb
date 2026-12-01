@@ -5,6 +5,7 @@ import { namingProgram } from "../platform/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { readSettings, type RoleModels } from "../workspace/index.ts";
 import type { ProjectRole, Store } from "../record/index.ts";
+import { projectSkillsOf } from "./project-skills.ts";
 import { REVIEWER_FILE, WORKER_FILE, withRules } from "./prompt-files.ts";
 import { CAPABILITIES, type Capability, type RoleFile } from "./prompt-types.ts";
 import { isSessionModel, SESSION_MODEL } from "./role-models.ts";
@@ -96,12 +97,21 @@ export function withRoleModels(roles: readonly SubagentRole[], models: RoleModel
   });
 }
 
+/**
+ * A role's skills: its own, then each installed project skill attached to it, each once. Nothing
+ * when it has none, so a role with no skill is written as before.
+ */
+function skillsOf(store: Store, role: SubagentRole): { skills?: readonly string[] } {
+  const skills = [...new Set([...(role.skills ?? []), ...projectSkillsOf(store, role.name)])];
+  return skills.length === 0 ? {} : { skills };
+}
+
 /** Every subagent role in a project, each on the model the project set for it and with its actions there: the ones tmb ships, then the ones the project created. */
 export function subagentRolesOf(store: Store): SubagentRole[] {
   const changes = store.listRoleChanges();
   const roles = [...SUBAGENT_ROLES, ...store.listRoles().map(createdSubagentRole)];
   // Spread reads the prompt getter, so the prompt names the program running now.
-  const withActions = roles.map((role) => ({ ...role, prompt: role.prompt, actions: [...effectiveActions(role.name, changes)] }));
+  const withActions = roles.map((role) => ({ ...role, prompt: role.prompt, actions: [...effectiveActions(role.name, changes)], ...skillsOf(store, role) }));
   return withRoleModels(withActions, readSettings(store).role_models);
 }
 

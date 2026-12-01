@@ -15,6 +15,7 @@ type ItemObjectSchema = { type: "object"; properties: Record<string, Omit<TextSc
 export type FieldSchema =
   | TextSchema
   | { type: "integer"; description: string; minimum: number; maximum: number }
+  | { type: "boolean"; description: string }
   | { type: "array"; description: string; items: Omit<TextSchema, "description"> | ItemObjectSchema; minItems?: number }
   /** A map the operation checks itself; here only its shape, an object, is checked. */
   | { type: "object"; description: string; additionalProperties: Record<string, unknown> };
@@ -42,6 +43,7 @@ function describeItem(item: Omit<TextSchema, "description"> | ItemObjectSchema):
 
 function describeField(name: string, field: FieldSchema): string {
   if (field.type === "object") return `${name} must be an object`;
+  if (field.type === "boolean") return `${name} must be true or false`;
   if (field.type === "integer") return `${name} must be an integer from ${field.minimum} to ${field.maximum}`;
   if (field.type === "array") {
     const least = field.minItems === undefined || field.minItems === 0 ? "" : ` of at least ${field.minItems}`;
@@ -54,6 +56,10 @@ function fieldValue(name: string, field: FieldSchema, value: unknown): unknown {
   const refuse = () => new HandlerError("invalid_input", `${describeField(name, field)}, got ${JSON.stringify(value)}`);
   if (field.type === "integer") {
     if (typeof value !== "number" || !Number.isInteger(value) || value < field.minimum || value > field.maximum) throw refuse();
+    return value;
+  }
+  if (field.type === "boolean") {
+    if (typeof value !== "boolean") throw refuse();
     return value;
   }
   if (field.type === "object") {
