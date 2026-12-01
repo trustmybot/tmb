@@ -24,7 +24,7 @@ import {
   ValueError,
 } from "../../record/index.ts";
 import { checkIssueLabels, labelListInForce, readSettings } from "../../workspace/index.ts";
-import type { OperationContext, RemoteIssueEdit, RemoteIssueWriter } from "./common.ts";
+import { FAILED, IN_REVIEW, OPEN, type OperationContext, READY, type RemoteIssueEdit, type RemoteIssueWriter } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
 
@@ -36,6 +36,8 @@ const UPDATABLE = [...FIELDS, "link", "unlink"] as const;
 /** The fields tmb cannot write to a remote yet (trustmybot/tmb#70), so a mirrored issue's are not changed. */
 const LOCAL_ONLY_FIELDS = ["priority", "type", "labels", "assignees"] as const;
 const ISSUE_ORDERS = ["id", "priority"] as const;
+/** The task states that keep an issue from closing in tmb: work still under way or waiting on a decision. */
+const CLOSE_BLOCKING_TASK_STATES = [OPEN, IN_REVIEW, READY, FAILED] as const;
 
 /** A blank milestone, priority or type means none. */
 function noneIfBlank(text: string | undefined): string | null {
@@ -231,6 +233,7 @@ export class IssueService {
     for (const field of FIELDS) {
       if (wanted[field] !== undefined && JSON.stringify(wanted[field]) !== JSON.stringify(current[field])) Object.assign(changes, { [field]: wanted[field] });
     }
+    if (changes.state === "closed") this.refuseCloseWithBusyTasks(current.id);
     const links = request.link ?? [];
     const unlinks = request.unlink ?? [];
     const isLive = (link: IssueLinkInput) => current.links.some((live) => live.issueId === current.id && live.kind === link.kind && live.targetId === link.target);
@@ -273,6 +276,19 @@ export class IssueService {
     }
     recordWrite(() => this.store.transaction(writeLinks));
     return { issue: this.requireIssue(current.id), changed };
+  }
+
+  /**
+   * Refuses closing an issue while a task on it is open, in review, ready or failed, naming each, so
+   * no task is left working on a closed issue. A close folded from the remote does not come here.
+   */
+  private refuseCloseWithBusyTasks(issueId: string): void {
+    const busy = CLOSE_BLOCKING_TASK_STATES.flatMap((state) => this.store.listTasks(state)).filter((task) => task.issueId === issueId);
+    if (busy.length === 0) return;
+    throw new HandlerError(
+      "refused",
+      `issue ${issueId} has tasks still open, in review, ready or failed (${busy.map((task) => `${task.id} ${task.state}`).join(", ")}); abandon them with task_drop or finish them first. Nothing was written.`,
+    );
   }
 
   /** Refuses labels outside the project's list in force, or a group over its limit, with every reason. */

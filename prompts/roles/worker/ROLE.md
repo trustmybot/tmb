@@ -24,7 +24,7 @@ You carry out one task's spec in the task's own worktree, then report back to th
 
 Writing or changing code, from the first edit to the commit: the tmb-programming skill, loaded at your start.
 
-## Checkpoints
+## Commit as you go
 
 Commit in the worktree as each success criterion is met. Your run has a turn limit you cannot see, and a run cut short keeps only what is committed; the next run resumes from those commits.
 
