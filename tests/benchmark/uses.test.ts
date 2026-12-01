@@ -10,6 +10,7 @@ import {
   ARMS,
   callAnswers,
   callLines,
+  callLinks,
   graphUses,
   keyUses,
   locator,
@@ -31,7 +32,17 @@ import {
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-const row = (id: number, path: string, kind: string, name: string, parent: number | null, start: number, end: number, unnamed = false): SymbolRow => ({ id, path, kind, name, parent, unnamed, start, end });
+const row = (id: number, path: string, kind: string, name: string, parent: number | null, start: number, end: number, unnamed = false, named: number | null = null): SymbolRow => ({
+  id,
+  path,
+  kind,
+  name,
+  parent,
+  named,
+  unnamed,
+  start,
+  end,
+});
 
 // cart.ts
 //  1  // the total of a cart
@@ -181,6 +192,33 @@ describe("the named-symbol level", () => {
     expect([...question(2).answers.graph]).toEqual([14]);
   });
 
+  test("a call in an unnamed function in a global variable's value counts for the variable, in the key, the graph's answer and both text arms", () => {
+    // b.ts: 1 `const found = xs.find((x) => total(x));` The graph stores the callback under the file
+    // and names the variable as its named symbol.
+    const rows = [row(1, "a.ts", "file", "a.ts", null, 1, 1), row(2, "a.ts", "function", "total", 1, 1, 1), row(10, "b.ts", "file", "b.ts", null, 1, 1)];
+    rows.push(row(11, "b.ts", "global_variable", "found", 10, 1, 1), row(12, "b.ts", "function", "", 10, 1, 1, true, 11));
+    const texts = new Map([
+      ["a.ts", "export function total(x) { return x; }"],
+      ["b.ts", "const found = xs.find((x) => total(x));"],
+    ]);
+    const rolled = rollUp(rows, TS_CONSTRUCTORS);
+    expect(rolled.get(12)).toBe(11);
+    const at = locator(rows, rolled);
+    const key = keyUses([{ file: "b.ts", line: 1, callees: [2] }], at, rolled);
+    const graph = graphUses([{ src: 12, dst: 2 }], rolled);
+    const [q] = usesQuestions({ rows, rolled, key, graph, texts, at });
+    expect([...q!.key]).toEqual([11]);
+    expect([...q!.answers.graph]).toEqual([11]);
+    expect([...q!.answers["text-word"]]).toEqual([11]);
+    expect([...q!.answers["text-call"]]).toEqual([11]);
+  });
+
+  test("an unnamed function's stored named symbol is rolled up further when it is no named symbol itself", () => {
+    // A callback whose stored named symbol is a function nested in another counts for the outer one.
+    const rows = [row(1, "a.ts", "file", "a.ts", null, 1, 9), row(2, "a.ts", "function", "build", 1, 1, 9), row(3, "a.ts", "function", "inner", 2, 2, 8), row(4, "a.ts", "function", "", 1, 3, 3, true, 3)];
+    expect(rollUp(rows, TS_CONSTRUCTORS).get(4)).toBe(2);
+  });
+
   test("X calling a function nested in it is X calling itself: no question", () => {
     expect(QUESTIONS.some((q) => q.symbol === 14 || q.symbol === 15)).toBe(false);
   });
@@ -199,6 +237,26 @@ describe("the named-symbol level", () => {
     expect(nodeOfSpan(rows, { start: 25, end: 25 }, ["Server"])).toBe(2);
     expect(nodeOfSpan(rows, { start: 27, end: 28 }, ["f"])).toBe(4);
     expect(nodeOfSpan(rows, { start: 27, end: 28 }, ["g"])).toBeUndefined();
+  });
+});
+
+describe("the graph arm's edges", () => {
+  test("an edge with no call state, a use that is no call, is left out; an edge with any call state is kept", () => {
+    const edges = [
+      { src: 1, dst: 9, path: "a.ts", callState: null }, // rows.map(toTask): a function passed as a value
+      { src: 2, dst: 9, path: "a.ts", callState: null }, // class A extends B: a parent class
+      { src: 3, dst: 9, path: "a.ts", callState: "linked" },
+      { src: 4, dst: 9, path: "a.ts", callState: "outside" },
+    ];
+    expect(callLinks(edges, new Set(["a.ts"]))).toEqual([
+      { src: 3, dst: 9 },
+      { src: 4, dst: 9 },
+    ]);
+  });
+
+  test("an edge from a file not read is left out", () => {
+    expect(callLinks([{ src: 1, dst: 9, path: "b.ts", callState: "linked" }], new Set(["a.ts"]))).toEqual([]);
+    expect(callLinks([], new Set(["a.ts"]))).toEqual([]);
   });
 });
 
