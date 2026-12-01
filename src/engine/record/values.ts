@@ -20,6 +20,12 @@ export type IssueLinkKind = (typeof ISSUE_LINK_KINDS)[number];
 /** A design document is current, or retired and kept (trustmybot/tmb#302). */
 export const DOC_STATES = ["current", "retired"] as const;
 export type DocState = (typeof DOC_STATES)[number];
+/** What a project adds to its team (trustmybot/tmb#468): a created agent, a project skill, a tool server or a host plugin. */
+export const EXTENSION_KINDS = ["agent", "skill", "tool_server", "host_plugin"] as const;
+export type ExtensionKind = (typeof EXTENSION_KINDS)[number];
+/** An extension is installed, broken when its wiring failed, or removed and kept, since its runs still name it (trustmybot/tmb#468). */
+export const EXTENSION_STATES = ["installed", "broken", "removed"] as const;
+export type ExtensionState = (typeof EXTENSION_STATES)[number];
 /** A note and a decision are local; a comment is mirrored from the remote. */
 export const DISCUSSION_KINDS = ["note", "decision", "comment"] as const;
 /** A milestone on the remote is open or closed. */
