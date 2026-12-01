@@ -523,6 +523,10 @@ flowchart TD
 - **Edge case 3.** An empty file has no first line and nothing for a rule to match. Its name and ending decide: an empty `__init__.py` is Python.
 - **Edge case 4.** A rule names another language for a file tmb would read: a `.ts` file that holds `<TS` is XML to Linguist. Linguist's answer stands, as it does on GitHub.
 - **The repo's `.gitattributes` wins.** A `linguist-language` line there sets the language, the same line that fixes it on GitHub. It is the way out of edge case 4.
+- **Planned (trustmybot/tmb#389): each file also stores its language's type**, as Linguist names it: programming, data, markup or prose. A file with no language has no type.
+- **Planned (trustmybot/tmb#389): an index and the dashboard's Code page show the files per language.** Every file the graph keeps is counted, read or not, most files first. Files with no language are counted together.
+  - **Example.** `tmb index` prints "TypeScript 412, Markdown 96, JSON 31, YAML 12, no language 4".
+  - **Edge case.** A `.vue` file is counted as Vue, and also under the languages not read: the two counts answer different questions.
 - **A dialect keeps its module.** Linguist names a `.sql` file SQL, PLpgSQL, TSQL, PLSQL or SQLPL. The SQL module reads it under any of the five names.
 - **What is left out by rule does not change.** Linguist's longer list of vendored paths is not applied: it would drop files the graph reads now.
 - **Checked against Linguist's own samples.** tmb's copy of the rules must name no sample a language other than Linguist's. Where a rule cannot run in tmb, it gives no answer, never a different one.
