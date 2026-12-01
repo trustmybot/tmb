@@ -13,6 +13,7 @@ import {
   type IssueState,
   ISSUE_PAGE_DEFAULT,
   ISSUE_PAGE_MAX,
+  isConsultant,
   type IssueSummary,
   type MirroredRow,
   SEARCH_LIMIT_DEFAULT,
@@ -22,7 +23,6 @@ import {
   type StoredEvent,
   ValueError,
 } from "../../record/index.ts";
-import { isConsultant } from "../../record/extensions.ts";
 import { checkIssueLabels, labelListInForce, readSettings } from "../../workspace/index.ts";
 import type { OperationContext, RemoteIssueEdit, RemoteIssueWriter } from "./common.ts";
 import { HandlerError } from "../errors.ts";

@@ -6,7 +6,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore, type Store } from "../../../../src/engine/index.ts";
-import { isConsultant } from "../../../../src/engine/record/extensions.ts";
+import { isConsultant } from "../../../../src/engine/record/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 
 setDefaultTimeout(30_000);

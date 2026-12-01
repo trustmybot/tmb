@@ -3,8 +3,7 @@
 // naming who made it.
 import { ACTIONS, type Action, agentGrantRefusal, consultantRefusal, DEFAULT_ROLES, defaultActions, effectiveActions, EVERY_ROLE, isAction, isRoleName, isShippedRole, roleChangeRefusal } from "../../gates/index.ts";
 import { readSettings, writeSetting } from "../../workspace/index.ts";
-import { type Actor, MAIN_AGENT, type ProjectRole, type RoleChange, type Store, UNNAMED_AGENT } from "../../record/index.ts";
-import { isConsultant } from "../../record/extensions.ts";
+import { type Actor, isConsultant, MAIN_AGENT, type ProjectRole, type RoleChange, type Store, UNNAMED_AGENT } from "../../record/index.ts";
 import { detachRoleFromProjectSkills } from "../../team/index.ts";
 import type { OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";

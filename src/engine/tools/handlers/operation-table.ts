@@ -3,8 +3,7 @@
 // DEFINITIONS, the one constant that holds every operation, is what makes this file long.
 import { runningName } from "../../platform/index.ts";
 import { type Action, requirePermission } from "../../gates/index.ts";
-import type { Actor, Store } from "../../record/index.ts";
-import { isConsultant } from "../../record/extensions.ts";
+import { type Actor, isConsultant, type Store } from "../../record/index.ts";
 import * as feature from "./features.ts";
 import * as featureInputs from "./feature-inputs.ts";
 import * as feedback from "./feedback.ts";
