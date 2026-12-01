@@ -1,12 +1,24 @@
 // H3's outcome measure (CODE_GRAPH.md, "Outcome measures"), on small hand-written graphs and texts,
 // with no repo and no compiler: how a text hit and a call become answers at the named-symbol level,
 // and how precision and recall are counted, pooled and split by how many symbols share X's name.
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { resolveCommit } from "../../src/engine/graph/git-source.ts";
+import { NODE_LABELS } from "../../src/engine/graph/languages/contract.ts";
+import type { RuntimeFile } from "./python_runtime.ts";
 import { BENCH_REPOS } from "./repos.ts";
 import {
+  lineJudge,
+  measurePythonUses,
+  printPythonUses,
+  type PythonQuestion,
+  pythonQuestions,
+  pythonTable,
+  type SeenCall,
+  scorePython,
   ARMS,
   callAnswers,
   callLines,
@@ -357,11 +369,33 @@ describe("the scores", () => {
 });
 
 describe("the repos", () => {
-  test("every TypeScript repo of the set by default, or the one named; another name is refused", () => {
+  test("every TypeScript repo of the set by default, or the TypeScript or Python one named; another name is refused", () => {
     expect(usesRepos(undefined)).toEqual(BENCH_REPOS.filter((r) => r.language === "typescript"));
     const tmb = usesRepos("tmb");
     expect(Array.isArray(tmb) && tmb.map((r) => r.repo)).toEqual(["tmb"]);
-    expect(usesRepos("flask")).toEqual({ error: expect.stringContaining("no TypeScript repo") });
+    const python = BENCH_REPOS.find((r) => r.language === "python")!;
+    expect(usesRepos(python.repo)).toEqual([python]);
+    const other = BENCH_REPOS.find((r) => r.language !== "python" && r.language !== "typescript")!;
+    expect(usesRepos(other.repo)).toEqual({ error: expect.stringContaining("no TypeScript or Python repo") });
+  });
+
+  test("a Python repo with no runtime calls is named with the command that collects them, and is not scored", async () => {
+    const python = BENCH_REPOS.find((r) => r.language === "python")!;
+    const before = process.env.TMB_RUNTIME_DIR;
+    const empty = mkdtempSync(path.join(tmpdir(), "tmb-no-runtime-"));
+    process.env.TMB_RUNTIME_DIR = empty;
+    const errors: string[] = [];
+    const shown = console.error;
+    console.error = (m: string) => errors.push(m);
+    try {
+      expect(await printPythonUses({ repo: python.repo, folder: path.join(empty, "no-such-repo"), sha: python.pinned.commit })).toBe(false);
+    } finally {
+      console.error = shown;
+      if (before === undefined) delete process.env.TMB_RUNTIME_DIR;
+      else process.env.TMB_RUNTIME_DIR = before;
+      rmSync(empty, { recursive: true, force: true });
+    }
+    expect(errors).toEqual([expect.stringContaining(`bun tests/benchmark/python_runtime.ts ${python.repo}`)]);
   });
 
   test("a missing pinned repo is named with the command that fetches it, and is not fetched", () => {
@@ -380,5 +414,175 @@ describe("the repos", () => {
       if (before === undefined) delete process.env[hono.fetched!.env];
       else process.env[hono.fetched!.env] = before;
     }
+  });
+});
+
+// Python (CODE_GRAPH.md, "H3 for Python judges precision too against the calls seen at runtime,
+// only on call lines the tests ran"). The rules first, on plain data: one file, `m.py`, whose named
+// symbols are X (id 1), Y (id 2, another symbol of X's name) and the callers 10, 11 and 12.
+describe("Python: a use judged on its line against the calls the tests ran", () => {
+  const ROWS = [
+    row(100, "m.py", NODE_LABELS.file, "m.py", null, 1, 40),
+    row(1, "m.py", NODE_LABELS.function, "relay", 100, 1, 2),
+    row(2, "m.py", NODE_LABELS.function, "relay", 100, 3, 4),
+    row(10, "m.py", NODE_LABELS.function, "a", 100, 10, 19),
+    row(11, "m.py", NODE_LABELS.function, "b", 100, 20, 29),
+    row(12, "m.py", NODE_LABELS.function, "c", 100, 30, 39),
+  ];
+  const rolled = rollUp(ROWS, new Set(["__init__"]));
+  const at = locator(ROWS, rolled);
+  const call = (line: number, callees: number[], explicit = true, lines?: [number, number]): SeenCall => ({ file: "m.py", line, callees, explicit, ...(lines === undefined ? {} : { lines }) });
+
+  test("a use on a line no test ran is unjudged; one where a run call reached X is right; one where the run calls reached only others is wrong", () => {
+    const judge = lineJudge([call(11, [1]), call(21, [2])], rolled);
+    expect(judge({ file: "m.py", line: 11 }, 1)).toBe("right");
+    expect(judge({ file: "m.py", line: 21 }, 1)).toBe("wrong");
+    expect(judge({ file: "m.py", line: 31 }, 1)).toBe("unjudged");
+    expect(judge({ file: "other.py", line: 11 }, 1)).toBe("unjudged");
+  });
+
+  test("a use confirmed only by an implicit call on its line, such as a decorator's, is right", () => {
+    expect(lineJudge([call(12, [1], false)], rolled)({ file: "m.py", line: 12 }, 1)).toBe("right");
+  });
+
+  test("a line with several calls is right when any of them reached X", () => {
+    const judge = lineJudge([call(13, [2]), call(13, [1]), call(13, [])], rolled);
+    expect(judge({ file: "m.py", line: 13 }, 1)).toBe("right");
+  });
+
+  test("a call that spans lines stands on every line of its span", () => {
+    const judge = lineJudge([call(16, [1], true, [14, 16])], rolled);
+    expect([14, 15, 16, 17].map((line) => judge({ file: "m.py", line }, 1))).toEqual(["right", "right", "right", "unjudged"]);
+  });
+
+  test("an unjudged answer is in neither side of precision and is counted on its own; recall is of the runtime's callers", () => {
+    // The tests ran a call to X in `a`, and a call to Y in `b`; `c` never ran.
+    const seen = [call(11, [1]), call(21, [2])];
+    const q: PythonQuestion = {
+      symbol: 1,
+      name: "relay",
+      file: "m.py",
+      sharing: 2,
+      key: [{ file: "m.py", line: 11 }],
+      answers: {
+        "text-word": [{ file: "m.py", line: 11 }, { file: "m.py", line: 21 }, { file: "m.py", line: 31 }, { file: "m.py", line: 3 }],
+        "text-call": [{ file: "m.py", line: 21 }],
+        graph: [{ file: "m.py", line: 11 }, { file: "m.py", line: 31 }],
+      },
+    };
+    const s = scorePython([q], at, lineJudge(seen, rolled), () => false).symbols.pooled;
+    expect(s.questions).toBe(1);
+    // text-word: a right, b wrong, c and Y unjudged.
+    expect(s.arms["text-word"]).toEqual({ precision: { n: 1, of: 2 }, recall: { n: 1, of: 1 }, unjudged: 2 });
+    expect(s.arms["text-call"]).toEqual({ precision: { n: 0, of: 1 }, recall: { n: 0, of: 1 }, unjudged: 0 });
+    expect(s.arms.graph).toEqual({ precision: { n: 1, of: 1 }, recall: { n: 1, of: 1 }, unjudged: 1 });
+  });
+
+  test("an answer with several uses is right when any is right, and X's own uses are left out", () => {
+    const seen = [call(11, [1]), call(12, [2]), call(1, [2])];
+    const q: PythonQuestion = {
+      symbol: 1,
+      name: "relay",
+      file: "m.py",
+      sharing: 2,
+      key: [{ file: "m.py", line: 11 }],
+      answers: { "text-word": [{ file: "m.py", line: 12 }, { file: "m.py", line: 11 }, { file: "m.py", line: 1 }], "text-call": [], graph: [] },
+    };
+    expect(scorePython([q], at, lineJudge(seen, rolled), () => false).symbols.pooled.arms["text-word"].precision).toEqual({ n: 1, of: 1 });
+  });
+
+  test("of the runtime uses the graph misses, those at an unresolved call site of that caller are reported, the rest silent", () => {
+    const q: PythonQuestion = {
+      symbol: 1,
+      name: "relay",
+      file: "m.py",
+      sharing: 2,
+      key: [{ file: "m.py", line: 11 }, { file: "m.py", line: 21 }, { file: "m.py", line: 33, lines: [29, 33] }],
+      answers: { "text-word": [], "text-call": [], graph: [] },
+    };
+    // Line 11 is unresolved in `a`; line 29 is unresolved but in `b`, not in `c`, whose call spans 29 to 33.
+    const unresolved = (file: string, line: number) => file === "m.py" && (line === 11 || line === 29);
+    expect(scorePython([q], at, lineJudge([], rolled), unresolved).missed).toEqual({ n: 3, reported: 1, silent: 2 });
+  });
+
+  test("a question whose callers are only X itself is no question", () => {
+    const q: PythonQuestion = { symbol: 10, name: "a", file: "m.py", sharing: 1, key: [{ file: "m.py", line: 12 }], answers: { "text-word": [], "text-call": [], graph: [] } };
+    expect(scorePython([q], at, lineJudge([], rolled), () => false).symbols.pooled.questions).toBe(0);
+  });
+
+  test("the sample is drawn per split by a fixed seed, the same each time, and only from symbols an explicit run call reaches from another", () => {
+    const rows = [row(100, "m.py", NODE_LABELS.file, "m.py", null, 1, 400)];
+    const seen: SeenCall[] = [];
+    for (let i = 0; i < 30; i++) {
+      // Thirty symbols of one name and thirty of names their own, each called once from the next caller.
+      rows.push(row(1 + i, "m.py", NODE_LABELS.function, "shared", 100, 1 + i * 10, 2 + i * 10), row(200 + i, "m.py", NODE_LABELS.function, `own${i}`, 100, 3 + i * 10, 4 + i * 10));
+      rows.push(row(500 + i, "m.py", NODE_LABELS.function, `caller${i}`, 100, 5 + i * 10, 9 + i * 10));
+      seen.push(call(6 + i * 10, [1 + i]), call(7 + i * 10, [200 + i]));
+    }
+    seen.push(call(8, [500], false));
+    const rolledHere = rollUp(rows, new Set());
+    const input = { rows, rolled: rolledHere, at: locator(rows, rolledHere), seen, graph: [], texts: new Map([["m.py", ""]]), sample: { perSplit: 5, seed: 7 } };
+    const first = pythonQuestions(input);
+    expect(first.candidates).toBe(60);
+    expect(first.questions.filter((q) => q.sharing === 1)).toHaveLength(5);
+    expect(first.questions.filter((q) => q.sharing === 30)).toHaveLength(5);
+    expect(first.questions.some((q) => q.symbol >= 500)).toBe(false);
+    expect(pythonQuestions(input).questions.map((q) => q.symbol)).toEqual(first.questions.map((q) => q.symbol));
+  });
+
+  test("the table names each arm's precision, recall and unjudged answers at both levels, and the graph's misses", () => {
+    const table = pythonTable("fixture", scorePython([], at, lineJudge([], rolled), () => false));
+    for (const arm of ARMS) for (const head of [`${arm} precision`, `${arm} recall`, `${arm} unjudged`]) expect(table).toContain(head);
+    for (const head of ["named symbols, all", "named symbols, name shared by 2 to 4", "files, all", "reported as unresolved", "neither returned nor reported"]) expect(table).toContain(head);
+  });
+});
+
+// The same on a small Python package, tests/fixtures/benchmark-uses, whose graph tmb builds by
+// name-based resolution, against a hand-written runtime file. `relay` is a function of two modules,
+// pkg/a.py and pkg/b.py; pkg/app.py imports a's and reaches b's through its module. Each expectation
+// is counted by hand from the fixture's lines.
+describe("Python: what uses X on a fixture package", () => {
+  const FIXTURE = path.join(import.meta.dir, "..", "fixtures", "benchmark-uses");
+  let repo = "";
+  let sha = "";
+  const runtime = JSON.parse(readFileSync(path.join(FIXTURE, "runtime.json"), "utf8")) as RuntimeFile;
+
+  beforeAll(() => {
+    repo = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-benchmark-uses-")));
+    cpSync(FIXTURE, repo, { recursive: true });
+    for (const args of [["init", "-q"], ["add", "."], ["commit", "-q", "-m", "fixture"]]) {
+      const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo, encoding: "utf8" });
+      if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    }
+    sha = resolveCommit(repo, "HEAD")!;
+  });
+  afterAll(() => rmSync(repo, { recursive: true, force: true }));
+
+  test("a name two symbols share: the text searches return the callers of both, the graph those of the one", async () => {
+    const m = await measurePythonUses(repo, sha, "nameBased", runtime);
+    const relay = m.questions.filter((q) => q.name === "relay");
+    expect(relay.map((q) => q.file).sort()).toEqual(["pkg/a.py", "pkg/b.py"]);
+    const a = relay.find((q) => q.file === "pkg/a.py")!;
+    const linesIn = (uses: readonly { file: string; line: number }[]) => uses.map((u) => `${u.file}:${u.line}`).sort();
+    // Both text searches return b.py's own `def relay(` and `caller_b`'s call of b's relay.
+    for (const arm of ["text-word", "text-call"] as const) expect(linesIn(a.answers[arm])).toEqual(expect.arrayContaining(["pkg/b.py:1", "pkg/app.py:19"]));
+    expect(linesIn(a.answers.graph)).toEqual(["pkg/a.py:6", "pkg/app.py:11", "pkg/app.py:15", "pkg/app.py:40"]);
+  });
+
+  test("precision on run lines, recall of the runtime's callers, at named-symbol and file level, and the graph's misses", async () => {
+    const m = await measurePythonUses(repo, sha, "nameBased", runtime);
+    expect(m.questions.map((q) => q.name).sort()).toEqual(["deco", "go", "relay", "relay"]);
+    const s = m.scores;
+    expect(s.symbols.pooled.questions).toBe(4);
+    expect(s.symbols.pooled.arms["text-word"]).toEqual({ precision: { n: 8, of: 12 }, recall: { n: 7, of: 9 }, unjudged: 6 });
+    expect(s.symbols.pooled.arms["text-call"]).toEqual({ precision: { n: 7, of: 11 }, recall: { n: 7, of: 9 }, unjudged: 4 });
+    expect(s.symbols.pooled.arms.graph).toEqual({ precision: { n: 3, of: 4 }, recall: { n: 3, of: 9 }, unjudged: 1 });
+    expect(s.symbols.bySharing["2 to 4"].questions).toBe(2);
+    expect(s.files.arms["text-word"]).toEqual({ precision: { n: 2, of: 3 }, recall: { n: 2, of: 3 }, unjudged: 1 });
+    expect(s.files.arms.graph).toEqual({ precision: { n: 1, of: 1 }, recall: { n: 1, of: 3 }, unjudged: 0 });
+    // b's relay is missed at `greet`, `caller_b` and `shadow`, each unresolved there, and at `patched`,
+    // whose `relay` the tests rebound to b's while the graph links a's: silent. Runner.go is missed at
+    // two unresolved calls.
+    expect(s.missed).toEqual({ n: 6, reported: 5, silent: 1 });
   });
 });
