@@ -16,7 +16,8 @@ export const AWAITING_REVIEW_HEADING = "## Feature branches waiting for your rev
 export const PULL_REQUESTS_ENDED_HEADING = "## Pull requests and local merges that ended since the last session";
 export const EMPTY_SETTINGS_HEADING = "## The project's settings are not set";
 export const HOST_FILES_HEADING = "## tmb's files in this project";
-export const DOCTOR_HEADING = "## What tmb doctor finds";
+// Written with `tmb doctor` in backticks, so namingProgram names the running program in it (trustmybot/tmb#268).
+export const DOCTOR_HEADING = "## What `tmb doctor` finds";
 
 const SETTING_LABELS = { base_branch: "base branch", review_mode: "review mode", checks: "checks" } as const;
 
@@ -141,7 +142,7 @@ export function sessionStartContext(
   host?: string,
   feedback?: FeedbackEnv,
   refreshed: string | null = null,
-  doctor?: (projectDir: string) => string | null,
+  doctor?: (projectDir: string, startingSession: string | null) => string | null,
   texts: SessionStartTexts = { withRole: true },
   hostSessionId?: string,
 ): string {
@@ -192,13 +193,17 @@ type SessionStartOptions = {
   readonly feedback: FeedbackEnv | undefined;
   /** The line on the host files an update refreshed; null when none were. */
   readonly refreshed: string | null;
-  readonly doctor: ((projectDir: string) => string | null) | undefined;
+  /** The one line on what doctor finds; `startingSession` is the record's id of the session this start opened, null when it opened none. */
+  readonly doctor: ((projectDir: string, startingSession: string | null) => string | null) | undefined;
   /** The host's own id for the session that starts, when the host gives one (trustmybot/tmb#63). */
   readonly hostSessionId: string | undefined;
 };
 
 /** One session start: the texts its host is given, built from the options it was started with. */
 class SessionStart {
+  /** The record's id of the session this start opened, once the record is read; null when it opened none. */
+  private openedSession: string | null = null;
+
   constructor(private readonly options: SessionStartOptions) {}
 
   context(texts: SessionStartTexts): string {
@@ -236,6 +241,7 @@ class SessionStart {
     if (!opened.ok) return [opened.error.failure === "missing" ? "" : `tmb could not read the record: ${oneLine(opened.error)}`];
     try {
       const session = startedSession(opened.store, host, hostSessionId);
+      this.openedSession = session;
       tidyClosedTasks(opened.store, projectDir);
       const ended = endedPullRequests(opened.store, projectDir, host, session);
       const settings = emptySettingsSection(opened.store, projectDir);
@@ -268,12 +274,12 @@ class SessionStart {
     const { projectDir, doctor } = this.options;
     let line: string | null = null;
     try {
-      line = doctor?.(projectDir) ?? null;
+      line = doctor?.(projectDir, this.openedSession) ?? null;
     } catch {
       line = null;
     }
     if (line === null) return "";
-    return `${DOCTOR_HEADING}\n\n${oneLine(line)}`;
+    return `${namingProgram(DOCTOR_HEADING)}\n\n${oneLine(line)}`;
   }
 }
 

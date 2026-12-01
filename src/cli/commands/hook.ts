@@ -89,7 +89,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
             ...this.runtime.hookRun(),
             feedback: this.runtime.feedbackEnvironment([adapter]),
             refresh: (projectDir: string) => this.sessionStartLines(projectDir, adapter, stdinText, sync),
-            doctor: (projectDir: string) => this.doctorLine(projectDir),
+            doctor: (projectDir: string, startingSession: string | null) => this.doctorLine(projectDir, startingSession),
           }
         : this.runtime.hookRun();
     const output = adapter.answerHook(event, stdinText, run);
@@ -133,9 +133,9 @@ export class HookCommand extends ParsedCommand<HookOptions> {
   }
 
   /** The planner's one line on what doctor finds, at a session start (trustmybot/tmb#160). Never throws. */
-  private doctorLine(projectDir: string): string | null {
+  private doctorLine(projectDir: string, startingSession: string | null): string | null {
     try {
-      return sessionStartLine(this.runtime.doctorEnvironment(projectDir));
+      return sessionStartLine(this.runtime.doctorEnvironment(projectDir), startingSession);
     } catch {
       return null;
     }

@@ -70,7 +70,7 @@ describe("remotes: every mirrored row names its remote by foreign key (trustmybo
     const s = (store = result.store);
 
     const urlOf = peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 29 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 30 });
       for (const table of [...MIRRORED_TABLES, "sync_state"]) {
         expect(db.query(`PRAGMA foreign_key_list(${table})`).all()).toContainEqual(expect.objectContaining({ table: "remotes", from: "remote", to: "id" }));
       }
@@ -128,7 +128,8 @@ describe("remotes: every mirrored row names its remote by foreign key (trustmybo
     expect(upgradeKinds).toEqual([
       { record_kind: "repo", type: "created", n: 1 },
       { record_kind: "remote", type: "created", n: 3 },
-      { record_kind: "issue", type: "updated", n: 3 },
+      // Three from version 20's remotes, and three from version 30 naming each mirrored issue's repo.
+      { record_kind: "issue", type: "updated", n: 6 },
       { record_kind: "discussion", type: "updated", n: 1 },
       { record_kind: "milestone", type: "updated", n: 1 },
       { record_kind: "pull_request", type: "updated", n: 1 },

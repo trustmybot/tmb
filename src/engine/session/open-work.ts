@@ -28,7 +28,8 @@ function openTasks(store: Store, max: number): string {
   if (open.length === 0) return "";
   const lines = open.slice(0, max).map((task) => {
     const feature = task.featureId === null ? null : store.getFeature(task.featureId)?.name;
-    return `- ${task.id} ${task.title} (issue ${task.issueId}${feature ? `, feature branch ${feature}` : ""}, worktree ${task.worktree ?? "none"})`;
+    const session = store.sessionOfTask(task.id);
+    return `- ${task.id} ${task.title} (issue ${task.issueId}${feature ? `, feature branch ${feature}` : ""}, worktree ${task.worktree ?? "none"})${session === null ? "" : ` (session ${session.hostSessionId})`}`;
   });
   if (open.length > max) lines.push(`- …and ${open.length - max} newer open tasks; task_list shows them all.`);
   return `\n\nOpen tasks, oldest first:\n\n${lines.join("\n")}`;
