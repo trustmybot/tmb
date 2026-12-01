@@ -7,6 +7,7 @@ import { type NotReadNote, notReadNote } from "../../graph/index.ts";
 import { TESTS_AREA } from "../../graph/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { type OperationContext } from "./common.ts";
+import { type FileIssue, issuesOfFiles } from "./file-issues.ts";
 import { resolveRepo } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
@@ -91,15 +92,17 @@ export async function graphSymbol(
   actor: Actor,
   input: unknown,
   context: OperationContext,
-): Promise<GraphAnswer<{ cards: SymbolCard[]; more: number; nearest?: NearName[] } & NotReadNote>> {
+): Promise<GraphAnswer<{ cards: (SymbolCard & { issues: FileIssue[] })[]; more: number; nearest?: NearName[] } & NotReadNote>> {
   const { name, path, task_id, feature, repo } = validateInput<{ name: string; path?: string; task_id?: string; feature?: string; repo?: string }>("code_graph_symbol", graphSymbolSchema, input);
   return withView(store, actor, context, { taskId: task_id, feature, repo }, (view, miss) => {
     const result = lookupSymbol(view.db, view.layer, name, path);
     if (result.cards.length === 0) {
       miss("code_graph_symbol", path === undefined ? name : `${path}#${name}`);
-      return { ...result, ...notReadNote(view.db, view.layer, path ?? name) };
+      return { ...result, cards: [], ...notReadNote(view.db, view.layer, path ?? name) };
     }
-    return result;
+    // Each card names the issues whose closed tasks changed its file, joined from the record and git.
+    const issues = issuesOfFiles(store, view.repo, [...new Set(result.cards.map((card) => card.symbol.path))]);
+    return { ...result, cards: result.cards.map((card) => ({ ...card, issues: issues.get(card.symbol.path) ?? [] })) };
   });
 }
 

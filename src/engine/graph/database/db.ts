@@ -12,7 +12,7 @@ import { CALL_STATES, type CallState } from "../resolve.ts";
 import { NAME_BASED, RESOLUTION_STRATEGIES, type ResolutionStrategy } from "./strategies.ts";
 
 export const GRAPH_FILE_NAME = "graph.db";
-export const GRAPH_SCHEMA_VERSION = 16;
+export const GRAPH_SCHEMA_VERSION = 17;
 const BUSY_TIMEOUT_MS = 30_000;
 
 export const BASE_LAYER = "base";
@@ -142,6 +142,7 @@ CREATE TABLE IF NOT EXISTS concepts (
   name          TEXT NOT NULL UNIQUE,
   kind          TEXT NOT NULL CHECK (kind IN ('flow', 'rule')),
   body          TEXT NOT NULL,
+  design_page   TEXT,
   status        TEXT NOT NULL CHECK (status IN ('verified', 'broken')),
   status_reason TEXT,
   checked_at    TEXT,
@@ -363,6 +364,12 @@ export const REPO_GRAPHS_DIR = "graphs";
  */
 const SCHEMA_15_TO_16 = [`UPDATE misses SET lookup = 'code_' || lookup WHERE lookup LIKE 'graph\\_%' ESCAPE '\\'`];
 
+/**
+ * Schema 17 lets a concept name its design page, a doc of the repo as `path` or `path#heading`
+ * (CODE_GRAPH.md, "Concepts"; trustmybot/tmb#471). A concept written before it names none.
+ */
+const SCHEMA_16_TO_17 = ["ALTER TABLE concepts ADD COLUMN design_page TEXT"];
+
 /** The graph file of the project folder (repo null), or of one repo of a workspace. */
 export function graphDbPath(projectDir: string, repo: string | null = null): string {
   if (repo === null) return path.join(projectDir, PROJECT_DIR_NAME, GRAPH_FILE_NAME);
@@ -416,6 +423,9 @@ export function openGraphDb(projectDir: string, repo: string | null = null): Dat
         const layersHoldLinks = (db.query("SELECT 1 FROM pragma_table_info('layers') WHERE name = 'links'").get() ?? null) !== null;
         if (version >= 1 && version <= 14 && layersHoldLinks) for (const statement of SCHEMA_14_TO_15_LAYERS) db.run(statement);
         if (version >= 1 && version <= 15) for (const statement of SCHEMA_15_TO_16) db.run(statement);
+        // After the tables are made, as for schema 12: a concepts table the schema has just made holds the column.
+        const hasDesignPage = (db.query("SELECT 1 FROM pragma_table_info('concepts') WHERE name = 'design_page'").get() ?? null) !== null;
+        if (version >= 1 && version <= 16 && !hasDesignPage) for (const statement of SCHEMA_16_TO_17) db.run(statement);
         ensureTestsArea(db);
         db.run(`PRAGMA user_version = ${GRAPH_SCHEMA_VERSION}`);
       }).immediate();

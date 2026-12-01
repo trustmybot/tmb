@@ -148,6 +148,21 @@ describe("an install is one row per (kind, name, source) (trustmybot/tmb#468)", 
     expectRebuildEqual(s);
   });
 
+  test("replaces an extension's attachments; the same ones write nothing, and an unknown id or bad attachments is refused", () => {
+    const s = (store = openTestStore());
+    const skill = s.recordExtensionInstall({ kind: "skill", name: "tidy-css", source: "project", attachments: [{ roles: ["worker"] }] }, HUMAN);
+    s.setExtensionAttachments(skill.id, [{ roles: ["planner", "reviewer"] }], HUMAN);
+    expect(s.getExtension(skill.id)).toMatchObject({ state: "installed", attachments: [{ roles: ["planner", "reviewer"] }] });
+    expect(s.history(skill.id).at(-1)!.data).toEqual({ attachments: [{ roles: ["planner", "reviewer"] }] });
+    const events = eventCount();
+    s.setExtensionAttachments(skill.id, [{ roles: ["planner", "reviewer"] }], HUMAN);
+    expect(eventCount()).toBe(events);
+    expect(() => s.setExtensionAttachments(newId(), [], HUMAN)).toThrow(ValueError);
+    expect(() => s.setExtensionAttachments(skill.id, { roles: [] } as unknown as unknown[], HUMAN)).toThrow(ValueError);
+    expect(eventCount()).toBe(events);
+    expectRebuildEqual(s);
+  });
+
   test("lists by kind, by state or both, oldest first", () => {
     const s = (store = openTestStore());
     const a = s.recordExtensionInstall({ kind: "agent", name: "a", source: null }, HUMAN);

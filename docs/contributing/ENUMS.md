@@ -366,8 +366,8 @@ Schema enforces via `CHECK`. For a call, `edges.call_state` (`resolved`, `extern
 |---|---|---|
 | `kind` | `flow` | A flow through the code |
 | `kind` | `rule` | A rule the code keeps |
-| `status` | `verified` | Its anchors were found at the last check |
-| `status` | `broken` | An anchor is gone; `status_reason` says which |
+| `status` | `verified` | Its anchors, and its design page when it names one, were found at the last check |
+| `status` | `broken` | An anchor or its design page is gone; `status_reason` says which |
 
 Schema enforces via `CHECK`.
 

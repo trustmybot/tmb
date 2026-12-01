@@ -1,5 +1,5 @@
 // Agent runs and check runs: what ran, when, and how it ended.
-import { type Actor, type Role, sessionOfActor } from "./actor.ts";
+import { type Actor, ROLES, type RoleName, sessionOfActor } from "./actor.ts";
 import { version } from "../platform/index.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 import { installedAgentOf } from "./extensions.ts";
@@ -18,7 +18,8 @@ export type Run = {
   taskId: string | null;
   /** The feature branch a branch review's run reviewed; a worker's run reads its feature through its task. */
   featureId: string | null;
-  role: Role;
+  /** A role tmb ships, or one the project created (trustmybot/tmb#437). */
+  role: RoleName;
   startedAt: string;
   endedAt: string | null;
   outcome: string | null;
@@ -81,7 +82,8 @@ const UNENDED = "runs.ended_at IS NULL";
 export type NewRun = {
   id?: string;
   taskId?: string | null;
-  role: Role;
+  /** A shipped agent role, or a role the project created that is active; appendRun refuses any other (trustmybot/tmb#437). */
+  role: RoleName;
   startedAt?: string;
   endedAt?: string | null;
   outcome?: string | null;
@@ -111,7 +113,7 @@ type RunRow = {
   id: string;
   task_id: string | null;
   feature_id: string | null;
-  role: Role;
+  role: RoleName;
   started_at: string;
   ended_at: string | null;
   outcome: string | null;
@@ -205,6 +207,7 @@ export class RunRepository {
    * extension that agent is (trustmybot/tmb#468).
    */
   appendRun(actor: Actor, run: NewRun): string {
+    this.assertRunRole(run.role);
     assertName("model", run.model);
     assertName("runner", run.runner);
     const session = sessionOfActor(actor);
@@ -229,6 +232,15 @@ export class RunRepository {
       feature_id: run.featureId ?? null,
       tmb_version: version,
     }, run.id);
+  }
+
+  /** Refuses a run's role that is neither a shipped agent role nor an active role the project created (trustmybot/tmb#437). */
+  private assertRunRole(role: unknown): void {
+    if (typeof role === "string" && (ROLES as readonly string[]).includes(role)) return;
+    const created = typeof role === "string" && this.log.db.query("SELECT 1 FROM roles WHERE name = ? AND state = 'active' LIMIT 1").get(role) !== null;
+    if (!created) {
+      throw new ValueError(`a run's role must be one tmb ships (${ROLES.join(", ")}) or an active role the project created, got ${JSON.stringify(role)}; create the role with team_role_create first`);
+    }
   }
 
   /**
@@ -286,7 +298,7 @@ export class RunRepository {
   }
 
   /** Runs of a role that have a start and no end, oldest first; only those of `taskId` when given. */
-  openRuns(role: Role, taskId?: string): Run[] {
+  openRuns(role: RoleName, taskId?: string): Run[] {
     const rows = (
       taskId === undefined
         ? this.log.db.query("SELECT * FROM runs WHERE role = ? AND ended_at IS NULL ORDER BY id").all(role)
@@ -305,7 +317,7 @@ export class RunRepository {
   }
 
   /** Runs of a role that ended at or after `since`, an ISO time, oldest first. */
-  runsEndedSince(role: Role, since: string): Run[] {
+  runsEndedSince(role: RoleName, since: string): Run[] {
     return (this.log.db.query("SELECT * FROM runs WHERE role = ? AND ended_at IS NOT NULL AND ended_at >= ? ORDER BY id").all(role, since) as RunRow[]).map(toRun);
   }
 
@@ -313,7 +325,7 @@ export class RunRepository {
    * The newest run of a role an agent on `host` started, by start time; only on `taskId` when
    * given. Null when that host started none.
    */
-  latestHostRun(role: Role, host: string, taskId?: string): Run | null {
+  latestHostRun(role: RoleName, host: string, taskId?: string): Run | null {
     const where = "role = ? AND json_extract(created_by, '$.kind') = 'agent' AND json_extract(created_by, '$.host') = ?";
     const row = (
       taskId === undefined

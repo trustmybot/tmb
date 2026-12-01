@@ -1,9 +1,10 @@
 // Each role's actions in this project, the roles the project creates, and the grants and revokes
 // of their actions (docs/architecture/PERMISSIONS.md). A change is a row in the record
 // naming who made it.
-import { ACTIONS, type Action, agentGrantRefusal, DEFAULT_ROLES, defaultActions, effectiveActions, EVERY_ROLE, isAction, isRoleName, isShippedRole, roleChangeRefusal } from "../../gates/index.ts";
+import { ACTIONS, type Action, agentGrantRefusal, consultantRefusal, DEFAULT_ROLES, defaultActions, effectiveActions, EVERY_ROLE, isAction, isRoleName, isShippedRole, roleChangeRefusal } from "../../gates/index.ts";
 import { readSettings, writeSetting } from "../../workspace/index.ts";
-import { type Actor, MAIN_AGENT, type ProjectRole, type RoleChange, type Store, UNNAMED_AGENT } from "../../record/index.ts";
+import { type Actor, isConsultant, MAIN_AGENT, type ProjectRole, type RoleChange, type Store, UNNAMED_AGENT } from "../../record/index.ts";
+import { detachRoleFromProjectSkills } from "../../team/index.ts";
 import type { OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, validateInput } from "../input.ts";
@@ -66,6 +67,8 @@ function refuseChange(store: Store, actor: Actor, role: string, action: string, 
   if (!isKnownRole(store, role)) throw new HandlerError("refused", `there is no role ${role}; create it first with team_role_create`);
   const agent = change === "grant" ? agentGrantRefusal(actor, role, action as Action, changes) : null;
   if (agent !== null) throw new HandlerError("refused", agent);
+  const consultant = change === "grant" && isConsultant(store, role) ? consultantRefusal(role, action) : null;
+  if (consultant !== null) throw new HandlerError("refused", consultant);
 }
 
 export const roleChangeSchema: InputSchema = {
@@ -105,6 +108,7 @@ export const roleCreateSchema: InputSchema = {
       items: { type: "string" },
       description: "Actions beyond reading, as task.close; empty to only read.",
     },
+    consultant: { type: "boolean", description: "True for an adviser: it may only add notes to issues, and the planner decides." },
   },
   required: ["name", "purpose", "prompt", "actions"],
   additionalProperties: false,
@@ -114,19 +118,26 @@ export type RoleCreateResult = { id: string; role: RoleView };
 
 /** Records a new role with its prompt, and grants it its actions, all at once; the record names who created it. */
 export function roleCreate(store: Store, actor: Actor, input: unknown, _context?: OperationContext): RoleCreateResult {
-  const given = validateInput<{ name: string; purpose: string; prompt: string; actions: string[] }>("team_role_create", roleCreateSchema, input);
+  const given = validateInput<{ name: string; purpose: string; prompt: string; actions: string[]; consultant?: boolean }>("team_role_create", roleCreateSchema, input);
   const { name } = given;
   if (!isRoleName(name)) throw new HandlerError("refused", `a role is named in lowercase letters, digits and -, got ${JSON.stringify(name)}`);
   if (RESERVED_NAMES.includes(name)) throw new HandlerError("refused", `${name} is a name tmb keeps for its own roles; pick another`);
   if (given.purpose.trim() === "") throw new HandlerError("invalid_input", "team_role_create needs the role's purpose");
   if (given.prompt.trim() === "") throw new HandlerError("invalid_input", "team_role_create needs the role's prompt");
   const actions = [...new Set(given.actions)];
+  const consultant = given.consultant === true;
+  for (const action of consultant ? actions : []) {
+    const refusal = consultantRefusal(name, action);
+    if (refusal !== null) throw new HandlerError("refused", refusal);
+  }
   return store.transaction(() => {
     if (createdRole(store, name) !== null) throw new HandlerError("refused", `the role ${name} already exists; change its actions with team_role_change, or delete it with team_role_delete first`);
     const id = store.createRole(actor, { name, purpose: given.purpose.trim(), prompt: given.prompt });
     const changes = changesInForce(store);
     for (const action of actions) refuseChange(store, actor, name, action, "grant", changes);
     for (const action of actions.filter((action) => !EVERY_ROLE_SET.has(action))) store.recordRoleChange(actor, { role: name, action, change: "grant" });
+    // The role's agent is an extension the caller signs; one deleted earlier comes back as installed.
+    store.recordExtensionInstall({ kind: "agent", name, source: null, attachments: [consultant ? { role: name, consultant: true } : { role: name }] }, actor);
     return { id, role: viewOf(store, name, changesInForce(store)) };
   });
 }
@@ -150,6 +161,11 @@ export function roleDelete(store: Store, actor: Actor, input: unknown, _context?
     const granted = [...effectiveActions(name, changesInForce(store))].filter((action) => !EVERY_ROLE_SET.has(action));
     for (const action of granted) store.recordRoleChange(actor, { role: name, action, change: "revoke" });
     store.deleteRole(actor, role.id);
+    // The agent's row is kept as removed, because its runs still name it.
+    const agent = store.findExtension("agent", name, null);
+    if (agent !== null) store.markExtensionRemoved(agent.id, actor);
+    // Its skills stay installed; only its name leaves their roles.
+    detachRoleFromProjectSkills(store, name, actor);
     // The role's model goes with it, so the setting names only roles that exist.
     const models = readSettings(store).role_models;
     if (models?.[name] !== undefined) {

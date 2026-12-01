@@ -2,7 +2,7 @@
 
 What a project adds to its team: skills, cheatcodes (published capabilities), created agents and consultants. This page holds every case of flows 4.1 and 4.2 in [FLOWS.md](FLOWS.md). What each agent may do once it exists is in [ROLES.md](../architecture/ROLES.md).
 
-tmb ships three roles, planner, worker and reviewer, and its own skills, one folder each in [prompts/skills/](../../prompts/skills/). The rest of this page is **Planned**: the tmb skills not shipped yet (trustmybot/tmb#495), cheatcodes (trustmybot/tmb#112), and project skills, consultants and the recording of a created agent's runs (trustmybot/tmb#437).
+tmb ships three roles, planner, worker and reviewer, and its own skills, one folder each in [prompts/skills/](../../prompts/skills/). Project skills, created agents and consultants work as this page says; still **Planned** are the tmb skills not shipped yet (trustmybot/tmb#495) and cheatcodes (trustmybot/tmb#112).
 
 ```mermaid
 flowchart LR
@@ -21,13 +21,13 @@ flowchart LR
 
 ## Nothing is written without the Human's approval
 
-This rule holds for skills and cheatcodes. A created agent is the planner's own call, signed in the record ([Created agents](#created-agents)). The planner drafts or proposes, the Human approves each item, and only then does tmb record it and write it. The approval is the Human's: a yes typed on a terminal, like a waiver ([ENGINE.md](../architecture/ENGINE.md#ways-into-the-engine)).
+This rule holds for skills and cheatcodes. A created agent is the planner's own call, signed in the record ([Created agents](#created-agents)). The planner drafts or proposes, the Human approves each item, and only then does tmb record it and write it. The approval is the Human's: a command the planner names, run on a terminal with a typed yes, like a waiver. It takes the action `extension.install`, or `extension.remove` to uninstall, which only the Human holds ([PERMISSIONS.md](../architecture/PERMISSIONS.md#1-each-role-holds-a-set-of-actions-and-nothing-else)). A project skill's commands are `tmb skill install` and `tmb skill remove` ([docs/reference](../reference/README.md#set-up-a-project)). Planned (trustmybot/tmb#112): the cheatcode commands.
 
 - **Example 1.** The planner drafts a skill and the Human says yes. The skill lands in the project.
 - **Example 2.** The planner drafts a skill and the Human says no. The draft is discarded and nothing is written.
 - **Edge case 1.** The Human asks for a change to the draft. The planner revises it and asks again.
 - **Where.** Each recorded item is one `extensions` row ([TRAJECTORY.md](../architecture/TRAJECTORY.md#extensions)).
-- **Edge case 2.** An agent writes the file itself, around the approval. tmb watches no file write, but the file is not in the record, so tmb never routes work to it.
+- **Edge case 2.** An agent writes the file itself, around the approval. tmb watches no file write, but the file is not in the record, so tmb never routes work to it. `tmb doctor` names it as a file the record does not hold ([The record is checked against the disk](#the-record-is-checked-against-the-disk)).
 
 ## tmb's own skills
 
@@ -72,7 +72,7 @@ The procedures tmb's skills hold:
 
 ## Skills
 
-**Planned (trustmybot/tmb#437).** Flow 4.2. A recurring pattern becomes a project skill: the planner drafts it, the Human approves it, and it is attached to a role.
+Flow 4.2. A recurring pattern becomes a project skill: the planner drafts it, the Human approves it, and it is attached to a role.
 
 ```mermaid
 flowchart TD
@@ -87,6 +87,7 @@ flowchart TD
 ```
 
 - **Example 1.** The Human approves the draft. The skill lands in the project and is attached to a role ([Attachment](#attachment)).
+- **Where the text lives.** The skill's folder is a project file, committed like any other, with no tmb mark, so tmb's setup never replaces or deletes it. The record holds its row and the roles it is attached to.
 - **Example 2.** The Human downloaded a skill. The attach step takes it too.
 - **Edge case.** The draft's name is already registered. The Human picks another name, or edits the existing skill.
 
@@ -184,10 +185,10 @@ Installing loads a cheatcode; attachment decides which role can use it. A skill,
 
 ### The record is checked against the disk
 
-At each session start and each index, the reconcile checks the `extensions` rows against what is on disk and records drift.
+At each session start and in `tmb doctor`, the `extensions` rows are checked against what is on disk. A session start marks broken an installed project skill whose `SKILL.md` is gone, once. `tmb doctor`, and so the session start's doctor line, names every broken row with its detail and each file the record does not hold, with what settles it. Unlike the rest of this section, this check ships for project skills and agent files; it reads host plugins and tool servers once cheatcodes ship (trustmybot/tmb#112).
 
-- **Example 1.** An install left an entry recorded as broken. The next reconcile reports it.
-- **Example 2.** The project already has a capability tmb does not track yet: a local skill, an enabled host plugin or a configured tool server. Each index records it.
+- **Example 1.** An install left an entry recorded as broken. The next session start's doctor line and `tmb doctor` report it.
+- **Example 2.** The project already has a capability tmb does not track yet: a local skill with no tmb mark, or an agent file tmb did not write and no created role names. `tmb doctor` names it, and no work is routed to it until the Human installs it ([the rule](#nothing-is-written-without-the-humans-approval)). Planned (trustmybot/tmb#112): an enabled host plugin or a configured tool server.
 
 ### Teardown
 
@@ -212,13 +213,15 @@ flowchart TD
     C -- yes --> W["Role recorded: its purpose, prompt, actions and who created it"]
     W --> P["The adapter writes its agent file"]
     P --> R["Later sessions start it"]
-    W -. "deleted later" .-> D["Its grants are revoked and its file removed"]
+    W -. "deleted later" .-> D["Its grants are revoked, its file removed, and its skills detached"]
 ```
 
 - **Example 1.** The planner creates `designer` with a prompt and the action `task.close`. tmb records it, the adapter writes `designer`'s agent file, and the planner starts it on a task.
 - **Example 2.** The name is planner, bro, worker or reviewer. The create is refused: a project agent with that name would shadow the workflow backbone.
 - **Example 3.** The planner gives `designer` an action the planner does not hold, such as `review.record`. The create is refused; the Human grants such an action with `tmb role grant`.
-- **Edge case.** The project already has an agent file of that name that tmb did not write. Setup leaves it alone and says so ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
+- **Edge case 1.** The project already has an agent file of that name that tmb did not write. Setup leaves it alone and says so ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
+- **Edge case 2.** The role is deleted while skills are attached to it. Each skill loses the role from its attachments; a skill left on no role stays installed until the Human removes it.
+- **Where.** The create signs the agent's `extensions` row, with the planner as author; the delete marks it removed ([TRAJECTORY.md](../architecture/TRAJECTORY.md#extensions)).
 
 | Rule | What it means |
 |---|---|
@@ -229,7 +232,7 @@ flowchart TD
 
 ## Consultants
 
-**Planned (trustmybot/tmb#437).** Flow 4.2. A consultant is one kind of created agent: it advises, and never decides or writes workflow state ([ROLES.md](../architecture/ROLES.md)).
+Flow 4.2. A consultant is one kind of created agent: it advises, and never decides or writes workflow state ([ROLES.md](../architecture/ROLES.md)).
 
 ```mermaid
 flowchart TD
@@ -237,7 +240,7 @@ flowchart TD
     C -- yes --> S["The host starts the consultant on the question"]
     C -- no --> F["The planner creates it as a created agent"]
     F --> S
-    S --> R["Analysis recorded on the issue, checked when it stops"]
+    S --> R["Analysis recorded on the issue as a note"]
     R --> B["The planner reports; the Human decides"]
 ```
 
@@ -245,6 +248,8 @@ flowchart TD
 - **Example 2.** No consultant exists. The planner creates one as a created agent, then starts it on the question.
 - **Edge case.** The create is refused, as for a name tmb keeps. The planner answers the question itself and says so.
 
-**A consultant holds no workflow state.** Its run and its analysis are recorded; it starts no task, closes none and records no verdict.
+**A consultant holds no workflow state.** Its run and its analysis are recorded; it starts no task, closes none, records no verdict and records no decision. It writes its analysis as a note on the issue.
+
+**The engine marks a consultant, never its text.** The planner creates it with `team_role_create`'s `consultant` flag, and tmb writes the mark into the agent's `extensions` row, which only tmb writes ([TRAJECTORY.md](../architecture/TRAJECTORY.md#extensions)). The engine reads that row: a consultant's task, status, verdict and decision writes are refused, and no change grants it those actions. A prompt that calls itself a consultant changes nothing.
 
 **The planner judges when a question fits a consultant.** tmb's hooks are checkpoints, so nothing injects a routing hint on each prompt.

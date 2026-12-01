@@ -3,7 +3,7 @@
 // DEFINITIONS, the one constant that holds every operation, is what makes this file long.
 import { runningName } from "../../platform/index.ts";
 import { type Action, requirePermission } from "../../gates/index.ts";
-import type { Actor, Store } from "../../record/index.ts";
+import { type Actor, isConsultant, type Store } from "../../record/index.ts";
 import * as feature from "./features.ts";
 import * as featureInputs from "./feature-inputs.ts";
 import * as feedback from "./feedback.ts";
@@ -61,7 +61,7 @@ const DEFINITIONS = {
   issue_list: {
     action: "record.read",
     description:
-      "List the record's issues, newest first. Use it when the Human asks what work is open, and before planning.",
+      "List the record's issues, newest first or by priority. Use it when the Human asks what work is open, and before planning.",
     inputSchema: op.issueListSchema,
     run: op.issueList,
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -77,7 +77,7 @@ const DEFINITIONS = {
   issue_update: {
     action: "issue.update",
     description:
-      "Change an issue: close or reopen it, or change its title, body or milestone. Only the fields you pass change.",
+      "Change an issue: close or reopen it, change its fields or labels, or link it to other issues. Only the fields you pass change.",
     inputSchema: op.issueUpdateSchema,
     run: op.issueUpdate,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -345,7 +345,7 @@ const DEFINITIONS = {
   code_graph_symbol: {
     action: "code_graph.read",
     description:
-      "Look up a symbol, or a file by path, in the code graph: its definition, callers or importers, calls and tests. References link only on proof; the rest are listed unresolved. Use it before a change, to see what may break.",
+      "Look up a symbol, or a file by path, in the code graph: its definition, callers or importers, calls, tests and the issues whose tasks changed its file. References link only on proof; the rest are listed unresolved. Use it before a change, to see what may break.",
     inputSchema: graph.graphSymbolSchema,
     run: graph.graphSymbol,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -361,14 +361,14 @@ const DEFINITIONS = {
   code_graph_concept_set: {
     action: "code_graph.write",
     description:
-      "Record a flow or a rule in the code graph, anchored to the files and symbols carrying it out, so later sessions find the design. Anchors must exist on the base branch.",
+      "Record a flow or a rule in the code graph, anchored to the files and symbols carrying it out, and optionally to its design page, so later sessions find the design. Anchors and the page must exist on the base branch.",
     inputSchema: graphConcepts.graphConceptUpsertSchema,
     run: graphConcepts.graphConceptUpsert,
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
   code_graph_concepts: {
     action: "code_graph.read",
-    description: "List the code graph's concepts, or read one by name, with its anchors and whether its code still exists.",
+    description: "List the code graph's concepts, or read one by name, with its anchors, its design page and whether they still exist.",
     inputSchema: graphConcepts.graphConceptsSchema,
     run: graphConcepts.graphConcepts,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -448,7 +448,8 @@ function guarded(operation: Operation): Operation {
       const actions = typeof operation.action === "function" ? operation.action(input) : [operation.action];
       if (actions.length > 0) {
         const changes = roles.changesInForce(store);
-        for (const action of actions) requirePermission(actor, action, changes);
+        const consultant = actor.kind === "agent" && isConsultant(store, actor.role);
+        for (const action of actions) requirePermission(actor, action, changes, consultant);
       }
       return operation.run(store, actor, input, context);
     },

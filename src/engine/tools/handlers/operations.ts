@@ -6,9 +6,14 @@ import {
   type Discussion,
   type Issue,
   type IssueChanges,
+  ISSUE_LINK_KINDS,
+  ISSUE_PRIORITIES,
+  type IssueLinkKind,
+  type IssueOrder,
   type IssueState,
   ISSUE_PAGE_DEFAULT,
   ISSUE_PAGE_MAX,
+  isConsultant,
   type IssueSummary,
   type MirroredRow,
   SEARCH_LIMIT_DEFAULT,
@@ -16,19 +21,52 @@ import {
   type SearchHit,
   type Store,
   type StoredEvent,
+  ValueError,
 } from "../../record/index.ts";
+import { checkIssueLabels, labelListInForce, readSettings } from "../../workspace/index.ts";
 import type { OperationContext, RemoteIssueEdit, RemoteIssueWriter } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
 
 const ISSUE_STATES = ["open", "closed"] as const;
 const DISCUSSION_KINDS = ["note", "decision"] as const;
-const UPDATABLE = ["state", "title", "body", "milestone"] as const;
+/** The issue's own fields issue_update sets, in the order its result lists them. */
+const FIELDS = ["state", "title", "body", "milestone", "priority", "type", "labels", "assignees"] as const;
+const UPDATABLE = [...FIELDS, "link", "unlink"] as const;
+/** The fields tmb cannot write to a remote yet (trustmybot/tmb#70), so a mirrored issue's are not changed. */
+const LOCAL_ONLY_FIELDS = ["priority", "type", "labels", "assignees"] as const;
+const ISSUE_ORDERS = ["id", "priority"] as const;
 
-/** A blank milestone means none. */
-function milestoneOf(text: string | undefined): string | null {
+/** A blank milestone, priority or type means none. */
+function noneIfBlank(text: string | undefined): string | null {
   return text === undefined || text.trim() === "" ? null : text;
 }
+
+const TEXTS = { type: "string", pattern: NOT_BLANK } as const;
+const LINKS_ITEM = {
+  type: "object",
+  properties: { kind: { type: "string", enum: ISSUE_LINK_KINDS }, target: { type: "string", pattern: RECORD_ID } },
+  required: ["kind", "target"],
+  additionalProperties: false,
+} as const;
+
+type IssueLinkInput = { kind: IssueLinkKind; target: string };
+type IssueUpdateRequest = {
+  id: string;
+  state?: IssueState;
+  title?: string;
+  body?: string;
+  milestone?: string;
+  priority?: string;
+  type?: string;
+  labels?: string[];
+  assignees?: string[];
+  link?: IssueLinkInput[];
+  unlink?: IssueLinkInput[];
+};
+
+/** Thrown inside a transaction to roll back a trial run of writes. */
+class TrialRollback extends Error {}
 
 export const issueCreateSchema: InputSchema = {
   type: "object",
@@ -36,6 +74,10 @@ export const issueCreateSchema: InputSchema = {
     title: { type: "string", description: "A short title.", pattern: NOT_BLANK },
     body: { type: "string", description: "The goal and any context." },
     milestone: { type: "string", description: "Its milestone, if any." },
+    priority: { type: "string", description: "Its priority.", enum: ISSUE_PRIORITIES },
+    type: { type: "string", description: "Such as bug or feature.", pattern: NOT_BLANK },
+    labels: { type: "array", description: "From the project's label list.", items: TEXTS },
+    assignees: { type: "array", description: "Remote accounts.", items: TEXTS },
   },
   required: ["title"],
   additionalProperties: false,
@@ -49,6 +91,7 @@ export const issueListSchema: InputSchema = {
   type: "object",
   properties: {
     state: { type: "string", description: "open by default.", enum: ISSUE_LIST_STATES },
+    order: { type: "string", description: "id (newest first, the default) or priority.", enum: ISSUE_ORDERS },
     limit: { type: "integer", description: `At most this many issues; ${ISSUE_PAGE_DEFAULT} when left out.`, minimum: 1, maximum: ISSUE_PAGE_MAX },
     offset: { type: "integer", description: "How many to skip, for the next page.", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
   },
@@ -77,6 +120,12 @@ export const issueUpdateSchema: InputSchema = {
     title: { type: "string", description: "A new title.", pattern: NOT_BLANK },
     body: { type: "string", description: "A new body." },
     milestone: { type: "string", description: "A new milestone; \"\" clears it." },
+    priority: { type: "string", description: "\"\" clears it.", enum: ["", ...ISSUE_PRIORITIES] },
+    type: { type: "string", description: "\"\" clears it." },
+    labels: { type: "array", description: "Replaces the list.", items: TEXTS },
+    assignees: { type: "array", description: "Replaces the list.", items: TEXTS },
+    link: { type: "array", description: "Links to add.", items: LINKS_ITEM },
+    unlink: { type: "array", description: "Links to remove.", items: LINKS_ITEM },
   },
   required: ["id"],
   additionalProperties: false,
@@ -111,7 +160,8 @@ export const historySchema: InputSchema = {
 };
 
 export type IssueDetail = { issue: Issue; discussions: Discussion[]; newestDecision: Discussion | null };
-export type IssueUpdateResult = { issue: Issue; changed: (keyof IssueChanges)[] };
+/** What an update changed: the issue's fields, and "links" when a link was added or removed. */
+export type IssueUpdateResult = { issue: Issue; changed: (keyof IssueChanges | "links")[] };
 
 /** Issues, their notes and decisions, and the reads across them, for one caller. */
 export class IssueService {
@@ -123,14 +173,23 @@ export class IssueService {
   ) {}
 
   create(input: unknown): Issue {
-    const { title, body, milestone } = validateInput<{ title: string; body?: string; milestone?: string }>("issue_create", issueCreateSchema, input);
-    const id = this.store.createIssue(this.actor, { title, body: body ?? "", milestone: milestoneOf(milestone) });
+    const { title, body, milestone, ...fields } = validateInput<{ title: string; body?: string; milestone?: string; priority?: string; type?: string; labels?: string[]; assignees?: string[] }>(
+      "issue_create",
+      issueCreateSchema,
+      input,
+    );
+    if (fields.labels !== undefined) this.checkLabels(fields.labels, []);
+    const id = recordWrite(() => this.store.createIssue(this.actor, { title, body: body ?? "", milestone: noneIfBlank(milestone), ...fields }));
     return this.requireIssue(id);
   }
 
   list(input: unknown): IssueList {
-    const { state = "open", limit = ISSUE_PAGE_DEFAULT, offset = 0 } = validateInput<{ state?: IssueListState; limit?: number; offset?: number }>("issue_list", issueListSchema, input);
-    const page = this.store.pageIssues({ state: state === "all" ? undefined : state, limit, offset });
+    const { state = "open", order = "id", limit = ISSUE_PAGE_DEFAULT, offset = 0 } = validateInput<{ state?: IssueListState; order?: IssueOrder; limit?: number; offset?: number }>(
+      "issue_list",
+      issueListSchema,
+      input,
+    );
+    const page = this.store.pageIssues({ state: state === "all" ? undefined : state, order, limit, offset });
     const next = offset + page.issues.length;
     if (next >= page.total) return page;
     const kind = state === "all" ? "issues" : `${state} issues`;
@@ -144,31 +203,83 @@ export class IssueService {
   }
 
   /**
-   * Records only the fields that differ; a request that changes nothing records nothing. A change
-   * to a mirrored issue is written to its remote first and recorded only once the remote took it.
+   * Records only the fields that differ; a request that changes nothing records nothing. The
+   * fields and the links of one call are written together or not at all. A change to a mirrored
+   * issue is written to its remote first and recorded only once the remote took it; its priority,
+   * type, labels and assignees cannot be written there yet, so a change to them is refused.
    */
   async update(input: unknown): Promise<IssueUpdateResult> {
-    const request = validateInput<{ id: string } & Omit<IssueChanges, "milestone"> & { milestone?: string }>("issue_update", issueUpdateSchema, input);
+    const request = validateInput<IssueUpdateRequest>("issue_update", issueUpdateSchema, input);
     if (!UPDATABLE.some((field) => request[field] !== undefined)) {
       throw new HandlerError("invalid_input", `issue_update needs at least one of ${UPDATABLE.join(", ")}`);
     }
     const current = this.requireIssue(request.id);
+    const row = this.store.mirror.rowOf("issue", request.id);
+    const mirrored = row !== null && row.remote_id !== null ? row : null;
+    if (request.labels !== undefined) this.checkLabels(request.labels, mirrored === null ? [] : current.labels);
     const wanted: IssueChanges = {
       state: request.state,
       title: request.title,
       body: request.body,
-      milestone: request.milestone === undefined ? undefined : milestoneOf(request.milestone),
+      milestone: request.milestone === undefined ? undefined : noneIfBlank(request.milestone),
+      priority: request.priority === undefined ? undefined : noneIfBlank(request.priority),
+      type: request.type === undefined ? undefined : noneIfBlank(request.type),
+      labels: request.labels,
+      assignees: request.assignees,
     };
     const changes: IssueChanges = {};
-    for (const field of UPDATABLE) {
-      if (wanted[field] !== undefined && wanted[field] !== current[field]) Object.assign(changes, { [field]: wanted[field] });
+    for (const field of FIELDS) {
+      if (wanted[field] !== undefined && JSON.stringify(wanted[field]) !== JSON.stringify(current[field])) Object.assign(changes, { [field]: wanted[field] });
     }
-    const changed = Object.keys(changes) as (keyof IssueChanges)[];
+    const links = request.link ?? [];
+    const unlinks = request.unlink ?? [];
+    const isLive = (link: IssueLinkInput) => current.links.some((live) => live.issueId === current.id && live.kind === link.kind && live.targetId === link.target);
+    const linksChanged = unlinks.length > 0 || links.some((link) => !isLive(link));
+    const changed: IssueUpdateResult["changed"] = [...(Object.keys(changes) as (keyof IssueChanges)[]), ...(linksChanged ? (["links"] as const) : [])];
     if (changed.length === 0) return { issue: current, changed };
-    const row = this.store.mirror.rowOf("issue", request.id);
-    if (row !== null && row.remote_id !== null) await this.updateMirrored(row, changes);
-    else this.store.updateIssue(this.actor, request.id, changes);
-    return { issue: this.requireIssue(request.id), changed };
+    const writeLinks = () => {
+      for (const link of links) this.store.linkIssues(current.id, link.kind, link.target, this.actor);
+      for (const link of unlinks) this.store.unlinkIssues(current.id, link.kind, link.target, this.actor);
+    };
+    if (mirrored === null) {
+      recordWrite(() =>
+        this.store.transaction(() => {
+          if (Object.keys(changes).length > 0) this.store.updateIssue(this.actor, current.id, changes);
+          writeLinks();
+        }),
+      );
+      return { issue: this.requireIssue(current.id), changed };
+    }
+    const localOnly = LOCAL_ONLY_FIELDS.filter((field) => changes[field] !== undefined);
+    if (localOnly.length > 0) {
+      throw new HandlerError(
+        "refused",
+        `issue ${current.id} is mirrored from ${String(mirrored.remote)} and was not changed: tmb cannot write its ${localOnly.join(", ")} to the remote yet; change them on the remote. The record is unchanged.`,
+      );
+    }
+    if (Object.keys(changes).length > 0) {
+      // Try the links first and roll them back, so a refused link leaves the remote untouched too.
+      recordWrite(() => {
+        try {
+          this.store.transaction(() => {
+            writeLinks();
+            throw new TrialRollback();
+          });
+        } catch (error) {
+          if (!(error instanceof TrialRollback)) throw error;
+        }
+      });
+      await this.updateMirrored(mirrored, changes);
+    }
+    recordWrite(() => this.store.transaction(writeLinks));
+    return { issue: this.requireIssue(current.id), changed };
+  }
+
+  /** Refuses labels outside the project's list in force, or a group over its limit, with every reason. */
+  private checkLabels(labels: readonly string[], fromRemote: readonly string[]): void {
+    const { list } = labelListInForce(readSettings(this.store));
+    const { refusals } = checkIssueLabels(list, { labels, hasType: true, hasPriority: true, fromRemote });
+    if (refusals.length > 0) throw new HandlerError("invalid_input", `the labels are refused and nothing was written:\n- ${refusals.join("\n- ")}`);
   }
 
   /**
@@ -211,6 +322,9 @@ export class IssueService {
 
   appendDiscussion(input: unknown): Discussion {
     const { issue_id: issueId, body, kind } = validateInput<{ issue_id: string; body: string; kind: (typeof DISCUSSION_KINDS)[number] }>("issue_note", discussionAppendSchema, input);
+    if (kind === "decision" && this.actor.kind === "agent" && isConsultant(this.store, this.actor.role)) {
+      throw new HandlerError("refused", `the ${this.actor.role} is a consultant, so it records no decision: it writes its analysis as a note (kind note), and the planner decides`);
+    }
     this.requireIssue(issueId);
     const id = this.store.appendDiscussion(this.actor, { issueId, kind, body });
     return this.store.listDiscussions(issueId).find((discussion) => discussion.id === id)!;
@@ -232,6 +346,16 @@ export class IssueService {
     const issue = this.store.getIssue(id);
     if (!issue) throw new HandlerError("not_found", `no issue ${id} in the record`);
     return issue;
+  }
+}
+
+/** Runs a write, turning a value the record refuses into a refusal of the call that says why. */
+function recordWrite<T>(write: () => T): T {
+  try {
+    return write();
+  } catch (error) {
+    if (error instanceof ValueError) throw new HandlerError("invalid_input", error.message);
+    throw error;
   }
 }
 

@@ -37,7 +37,7 @@ export type Freshness = {
   statementsNotRead: number;
 };
 
-export type GraphView = { db: Database; layer: string; freshness: Freshness };
+export type GraphView = { db: Database; layer: string; freshness: Freshness; /** The repo the view reads. */ repo: Repo };
 
 /** The branch a repo's graph is built from: its base branch, else, in a single-repo project, the one tmb detects. */
 export function baseBranchOf(repo: Repo): string {
@@ -208,13 +208,13 @@ export async function openView(projectDir: string, store: Store, options: ViewTa
       const tip = featureTipCommit(repo, feature);
       const layer = featureLayer(feature.id);
       await bringForward(db, repo.dir, layer, tip, strategy);
-      return { db, layer, freshness: { ...freshness, feature: { name: feature.name, commit: tip }, statementsNotRead: layerNotRead(db, layer).statements ?? 0 } };
+      return { db, layer, repo, freshness: { ...freshness, feature: { name: feature.name, commit: tip }, statementsNotRead: layerNotRead(db, layer).statements ?? 0 } };
     }
-    if (options.taskId === undefined) return { db, layer: BASE_LAYER, freshness };
+    if (options.taskId === undefined) return { db, layer: BASE_LAYER, repo, freshness };
     const onTop = taskCommit(store, options.taskId);
     const layer = taskLayer(options.taskId);
     await bringForward(db, repo.dir, layer, onTop, strategy);
-    return { db, layer, freshness: { ...freshness, task: { id: options.taskId, commit: onTop }, statementsNotRead: layerNotRead(db, layer).statements ?? 0 } };
+    return { db, layer, repo, freshness: { ...freshness, task: { id: options.taskId, commit: onTop }, statementsNotRead: layerNotRead(db, layer).statements ?? 0 } };
   } catch (error) {
     db.close();
     throw error;

@@ -48,7 +48,7 @@ The graph is worth building if its hypotheses hold. H1 to H3 are the core: they 
   - **Edge case.** The graph says `chargeCard` calls `retry`, not what `retry` is for. Where no concept or summary says it, the planner reads that one function.
 - **H2 is about the design, not about names.** A function that is renamed still does what the design says. A flow whose steps now run in another order does not.
   - **Example.** The design says only an admin deletes a user. A new endpoint calls `deleteUser` without `requireAdmin`. That is drift, and the graph should flag it.
-  - **State.** Planned (trustmybot/tmb#471). Today a concept is checked only for whether each anchor is still there ([Concepts](#concepts)).
+  - **State.** Planned (trustmybot/tmb#471). Today a concept is checked only for whether each anchor, and its design page when it names one, is still there ([Concepts](#concepts)).
 - **H3 claims precision and the identity of a name, not more.**
   - **Example.** `import { total as sum }` then `sum(cart)`. A search for "total" misses the call; the graph resolves `sum` to `total`.
   - **Not claimed: higher recall for a name written as it is declared.** A text search already finds nearly every such use.
@@ -105,7 +105,15 @@ The code graph is not part of the record. It lives in its own file beside it, on
 - **It can always be rebuilt.** Everything except concepts and areas is derived from git. A rebuild throws the rest away, builds it again, keeps the concepts and areas and re-checks each against the new graph. One whose code is gone is marked broken, never dropped.
 - **One step per write.** An index reads and parses first, then applies the whole layer at once. A reader sees the old graph or the new one, never a mix.
 - **The commit and the graph are written together.** The commit a repo is indexed at, and the indexer version it was built with, are stored with the graph in one step. So an absent or emptied file always reads as never indexed.
-- **Issues and decisions are not in the graph.** The record already ties a commit to its task and its issue. Planned (trustmybot/tmb#470): a code answer also names the issues that changed that code, joined from the record at read time. Planned (trustmybot/tmb#471): a concept may name the design page it carries out.
+- **Issues and decisions are not in the graph.** The record already ties a commit to its task and its issue. A concept may name the design page it carries out, by the doc's path ([Concepts](#concepts)).
+- **A symbol's answer names the issues that changed its file (trustmybot/tmb#470).** The symbol lookup joins them from the record when it answers, and nothing is stored in the graph. A task's commit names the files it changed, and the task names its issue. The answer lists at most the 5 newest issues, by when the task closed, each once.
+  - **Example.** The planner looks up `chargeCard` in `src/pay/charge.ts`. The answer adds "Retry a declined card" and "Charge in the buyer's currency", the two issues whose tasks changed that file.
+  - **Only the symbol lookup names them.** Search and scope answers hold many files, and the issues of each would pass the answer's cap.
+  - **Edge case 1.** Three tasks of one issue changed the file. The issue is listed once, at its newest task.
+  - **Edge case 2.** Git no longer has a task's commit. That task names no file, and its issue is left out.
+  - **Edge case 3.** A task changed another function in the same file. Its issue is still listed: the join is by file. A join by the symbol's own lines is a possible later refinement.
+  - **Edge case 4.** A task is read at its closing commit, compared with that commit's first parent. A task with several commits names only the files of its last one.
+  - **Edge case 5.** One lookup reads only the repo's 200 newest closed tasks that have a commit, so its cost stays bounded. An issue whose tasks on the file all closed before those 200 is left out. Example: a file last changed 300 closed tasks ago names no issue.
 - **Indexing is not trajectory.** The record holds no entry for an index run. The graph file keeps, for each repo, the commit it was built at, when, and what it holds.
 - **It works offline.** Indexing needs no network. Search is by name and by the words in a name; search by meaning is left out ([MEMORY.md](MEMORY.md#search)).
 - **Edge case.** A newer tmb made the graph file. The graph is refused, and the refusal says to update tmb.
@@ -168,7 +176,7 @@ The graph uses one set of node labels for every language. Each language module m
 | Constructor | The method that runs when an object is made | Yes, as a method |
 | Accessor | A method that is called like a field: a getter or a setter | Yes, as a method |
 | Unnamed function | A callable written as a value with no name | Yes, hidden: a function or a method, marked unnamed |
-| Field | Data stored on a type or on each of its objects | TypeScript, JavaScript, Python and Java. Planned (trustmybot/tmb#312): the other languages, and read and write edges |
+| Field | Data stored on a type or on each of its objects | TypeScript, JavaScript, Python, Java and Go. Planned (trustmybot/tmb#312): the other languages, and read and write edges |
 | Global variable | A constant or variable declared outside any type or function, each name a destructuring binds included | Yes |
 | Data source | A place the code reads or writes data: a table, a bucket, a collection, a queue ([Data sources](#data-sources)) | A table, a database and a queue. Planned (trustmybot/tmb#398): a bucket and a collection |
 | Local | A variable, a parameter or a statement inside a callable; a name bound by a block, a loop or a catch at file level, when the language's scope rule hides it from the rest of the file | No |
@@ -347,12 +355,19 @@ A concept is a flow or a rule, written by an agent. It is the bridge from a desi
 - **Example 1.** The design says "an order is charged before it is saved". The planner asks for the concept "Checkout" and gets the four functions in that order, without searching.
 - **Example 2.** A worker changes `chargeCard`. The concept shows it is step two of "Checkout", so the reviewer knows which flow to probe.
 - **Area or concept.** An area answers "which part of the project is this code in". A concept answers "which code carries out this flow or rule, and in what order". One concept may cross several areas.
-- **Agents write concepts**, through one tool, with at least one anchor. Every anchor must be in the base branch's graph. Writing a name that exists replaces that concept. Any role may write one. Planned (trustmybot/tmb#471): only the planner writes a concept, and a worker proposes one in its report.
+- **Only the planner writes a concept**, through one tool, with at least one anchor. Every anchor must be in the base branch's graph. Writing a name that exists replaces that concept. Every role can read them.
+  - **Example.** A worker finds that `refundOrder` must run after `cancelShipment`. It says so in its report, and the planner writes the concept.
+- **A concept may name its design page** (trustmybot/tmb#471). The page is a doc in the repo: its path from the repo's top, with an optional `#heading`, such as `docs/design/checkout.md#order-of-steps`. The heading is matched as GitHub links to a Markdown heading.
+  - **Example.** "Checkout" names `docs/design/checkout.md#order-of-steps`. The planner reads the concept and opens the design it carries out.
+  - **Read from git.** The page and its headings are read at the base branch's commit, as the code is, never from the working folder. Writing a concept whose page or heading is not there is refused, and the refusal names which.
+  - **Edge case 1.** The page is renamed or its heading is reworded. The next index of the base branch no longer finds it, so the concept is marked broken for review, as with a lost anchor, and its status names the design page as what broke.
+  - **Edge case 2.** A concept names no page. Nothing is checked for it.
+  - **Not accepted yet:** a design document kept in the record (trustmybot/tmb#302).
 - **Every index of the base branch re-checks them.** A rebuild keeps and re-checks them too ([Substrate](#substrate)).
 - **Anchors are stable keys.** An anchor stores the path and the qualified name, not a row id.
   - **Example.** A file is parsed again. No anchor is orphaned.
   - **Edge case.** A function an anchor names is renamed. The anchor no longer finds it, so the concept is marked broken for review. Under H2 that is a false alarm: a rename is not drift ([Hypotheses](#hypotheses)).
-- **The re-check proves one thing today: each anchor is still there.** It does not prove that a flow's steps still run in their order, or that a rule's guard is still on the way to what it guards.
+- **The re-check proves two things today: each anchor is still there, and so is the design page and its heading when the concept names one.** It does not prove that a flow's steps still run in their order, or that a rule's guard is still on the way to what it guards.
   - **Example.** A refactor makes `saveOrder` run before `chargeCard`. All four anchors of "Checkout" are present, so the concept stays verified, and the drift is not seen.
 - **Planned: the checks H2 needs.** Each reads the edges the graph already has.
 
@@ -362,7 +377,6 @@ A concept is a flow or a rule, written by an agent. It is the bridge from a desi
 | A rule's guard | The callers of the guarded symbol | A caller reaches `deleteUser` and not `requireAdmin` |
 | An area's dependencies | The edges that cross from one area to another | Code in an area depends on an area the design says it must not |
 | A rename | The symbol's body and its edges, unchanged under a new name | Never: the anchor follows the symbol, and the answer says it was renamed |
-| The design page | The page a concept names (trustmybot/tmb#471) | The page or its section is gone |
 
 ## Areas
 
@@ -558,6 +572,13 @@ The cases of [Node labels](#node-labels). How two languages write each node labe
   - **Example 3.** Planned (trustmybot/tmb#312): `Cart.items` as a field node, so "who reads or writes `Cart.items`" has an answer.
   - **Edge case 1.** A field whose value is a function, `onChange = () => {}`. It is called like a method, so it is a callable node.
   - **Edge case 2.** A Python field has no declaration: `self.owner = owner` in any method creates it. The field's node is that name on the class, and each assignment is a write edge.
+  - **A Go field is a name in a named struct type's field declaration.** It is held by the type and named through it.
+    - **Example.** `type Cart struct { Items []Item; a, b int }` gives `Cart.Items`, `Cart.a` and `Cart.b`. `a` and `b` share the lines of their declaration.
+    - **Edge case 1.** An embedded field is named by its type's name without the package or the `*`: `io.Reader` in `Cart` is `Cart.Reader`, and `*Owner` is `Cart.Owner`.
+    - **Edge case 2.** `_` declares nothing, so `_ int` is no node.
+    - **Edge case 3.** A struct type with no name, as in `Pos struct{ X, Y int }` inside `Cart`. `Cart.Pos` is a field; `X` and `Y` are no nodes, since no type node can hold them.
+    - **Edge case 4.** A field of function type, `OnChange func()`. A struct type gives a field no value, so it stays a field and is no callable node.
+    - **Edge case 5.** An interface has no fields. Its methods are method nodes, and an interface it embeds is no member.
   - **Edge case 3.** A method written outside its type's body, as Go's `func (c Cart) Total()` or a C++ `Cart::total` in another file. It is still named through its type, `Cart.Total`. It is held by the type when the same file declares the type, else by its file.
   - **Edge case 4.** A method listed in a type that has no name, as Go's `func f(x interface{ M() })`. No type node can hold it, so it is no node.
 - **A C or C++ conditional is read as the compiler reads it: one group.** Name-based resolution runs no preprocessor and does not know which group is live. Where an `#if` cuts a construct in two, it reads its first group and skips the others, so the function around it is still a node.
@@ -1063,6 +1084,7 @@ erDiagram
         TEXT name "NOT NULL; UNIQUE"
         TEXT kind "NOT NULL"
         TEXT body "NOT NULL"
+        TEXT design_page
         TEXT status "NOT NULL"
         TEXT status_reason
         TEXT checked_at
@@ -1222,6 +1244,7 @@ Table constraints:
 | `name` | TEXT | NOT NULL |  | UNIQUE |
 | `kind` | TEXT | NOT NULL |  | CHECK `kind IN ('flow', 'rule')` |
 | `body` | TEXT | NOT NULL |  |  |
+| `design_page` | TEXT | nullable |  |  |
 | `status` | TEXT | NOT NULL |  | CHECK `status IN ('verified', 'broken')` |
 | `status_reason` | TEXT | nullable |  |  |
 | `checked_at` | TEXT | nullable |  |  |
@@ -1346,4 +1369,3 @@ The research and tools the edge labels and the [Benchmark](#benchmark) rest on.
 | Nested and unnamed functions stop being nodes; their calls move to the named symbol around them ([Granularity](#granularity)) | A local issue, not on GitHub yet |
 | Edge scores rolled up to relations between named symbols and between files for the compiler's ground truth and the other languages; Python's runtime recall has them ([The graph's own scores](#the-graphs-own-scores)) | A local issue, not on GitHub yet |
 | A concept's check reads a flow's order, a rule's guard and an area's dependencies, and follows a rename ([Concepts](#concepts)) | A local issue, not on GitHub yet |
-| A concept names the design page it carries out | trustmybot/tmb#471 |
