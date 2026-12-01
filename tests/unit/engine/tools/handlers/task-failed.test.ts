@@ -86,7 +86,7 @@ describe("each task move names its cause", () => {
     expect(events[0]!.data).toMatchObject({ state: "open", cause: "started", cause_ref: started.brief.issueId });
     expect(events.find((event) => event.data.state === "closed")!.data).toMatchObject({ cause: "folded", cause_ref: check!.id });
 
-    const trail = taskHistory(store, HUMAN, { id: started.id }, context()).trail;
+    const trail = taskHistory(store, HUMAN, { id: started.id }).trail;
     expect(trail.find((entry) => entry.what === "close")).toMatchObject({ detail: { cause: "folded", cause_ref: check!.id } });
   });
 
