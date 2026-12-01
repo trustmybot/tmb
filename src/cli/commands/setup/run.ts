@@ -18,8 +18,8 @@ export abstract class SetupRun {
     this.out = options.out;
   }
 
-  /** Throws SetupError or SettingError, before writing anything when it can. */
-  abstract run(): Promise<void>;
+  /** Throws SetupError or SettingError, before writing anything when it can; resolves to what the command's exit status needs, if anything. */
+  abstract run(): Promise<unknown>;
 
   /** The name of the program running setup, as the commands it names are written. */
   protected programName(): string {

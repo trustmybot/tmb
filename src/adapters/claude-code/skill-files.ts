@@ -2,13 +2,14 @@
 // files beside it. tmb writes one folder per skill of its own and marks its SKILL.md as its own. A
 // reference file carries no marker, so the marked SKILL.md names, on a comment line of its frontmatter,
 // the reference files tmb wrote beside it: those, and no other file in the folder, are tmb's. tmb never
-// touches a file it did not write, and leaves the folder while any other file or folder is in it.
+// touches a file it did not write, and leaves the folder while any other file or folder is in it. A SKILL.md
+// the Human edited since tmb wrote it is kept, and so are its reference files, until they delete it.
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Skill } from "../../engine/index.ts";
 import { MarkedFiles, type MarkedFilesResult } from "../common/index.ts";
 import { FILES, MARKERS } from "./host.ts";
-import { isTmbFile } from "./role-files.ts";
+import { isEditedTmbFile, isTmbFile, withTmbChecksum } from "./role-files.ts";
 
 /** Opens the frontmatter line that names the reference files tmb wrote beside the SKILL.md, as a JSON list of their paths. */
 const REFERENCES_LINE = "# tmb wrote these files beside this one: ";
@@ -37,7 +38,7 @@ function headerLines(skill: Skill): string[] {
  */
 export function skillFileText(skill: Skill, references: readonly string[] = (skill.references ?? []).map((reference) => reference.path)): string {
   const recorded = references.length > 0 ? [`${REFERENCES_LINE}${JSON.stringify([...references].sort())}`] : [];
-  return ["---", MARKERS.current, ...recorded, ...headerLines(skill), "---", "", skill.prompt.trimEnd(), ""].join("\n");
+  return withTmbChecksum(["---", MARKERS.current, ...recorded, ...headerLines(skill), "---", "", skill.prompt.trimEnd(), ""].join("\n"));
 }
 
 /** Whether `ref` is a plain relative path inside a skill's folder, other than SKILL.md: `/`-separated, with no backslash, colon, empty part, `.` or `..`. */
@@ -118,7 +119,7 @@ export class SkillFiles extends MarkedFiles<Skill> {
   /**
    * Writes each skill's SKILL.md, then the reference files tmb owns in each folder that is tmb's, and
    * removes the reference files tmb wrote earlier that the skill no longer has; a skill whose reference
-   * files changed counts as written.
+   * files changed counts as written. A skill whose SKILL.md was kept as edited keeps its reference files as they are.
    */
   override write(projectDir: string, skills: readonly Skill[]): MarkedFilesResult {
     const before = new Map(skills.map((skill) => [skill.name, { recorded: recordedReferences(this.filePath(projectDir, skill.name)), owned: this.ownedReferences(projectDir, skill) }]));
@@ -150,12 +151,12 @@ export class SkillFiles extends MarkedFiles<Skill> {
     return removed;
   }
 
-  /** The gaps of the SKILL.md files, then of tmb's reference files in each folder that is tmb's: missing, different, in the way, or no longer the skill's. */
+  /** The gaps of the SKILL.md files, then of tmb's reference files in each folder that is tmb's and not kept as edited: missing, different, in the way, or no longer the skill's. */
   override gaps(projectDir: string, skills: readonly Skill[]): string[] {
     const gaps = super.gaps(projectDir, skills);
     for (const skill of skills) {
       const main = this.filePath(projectDir, skill.name);
-      if (!existsSync(main) || !isTmbFile(main)) continue;
+      if (!existsSync(main) || !isTmbFile(main) || isEditedTmbFile(main)) continue;
       const folder = path.dirname(main);
       const owned = new Set(this.ownedReferences(projectDir, skill));
       for (const reference of skill.references ?? []) {
@@ -180,6 +181,10 @@ export class SkillFiles extends MarkedFiles<Skill> {
 
   protected override isOurs(file: string): boolean {
     return isTmbFile(file);
+  }
+
+  protected override isEdited(file: string): boolean {
+    return isEditedTmbFile(file);
   }
 
   /** The skill file in each folder under the skills folder that tmb marked as its own. */

@@ -97,7 +97,8 @@ The limits on each are in [ENGINE.md](../architecture/ENGINE.md).
 - **Example 1.** Init leaves the settings empty. It ends by saying so and how they get filled ([2_ONBOARD.md](2_ONBOARD.md)).
 - **Example 2.** Claude Code is not installed. Init stops, says it needs Claude Code and changes nothing.
 - **Example 3.** Init installs git's pre-push hook; session start does not. A repo marked exempt gets none, and a hook that is another tool's is kept ([3_GIT.md](3_GIT.md)).
-- **Edge case.** Run again, init replaces only what tmb wrote. It takes out what this version does not wire: role files for roles it does not have, and hooks under an event it does not use. The Human's own entries stay. Files marked as written by `tmb setup` count as tmb's. Planned (trustmybot/tmb#461): a file of tmb's that the Human edited is kept ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
+- **Example 4.** A tmb file you edited is in the way. Init keeps it, writes everything else and names it in `.tmb/init-conflicts.log` with how to settle it, then exits 1. Its last line names the log; the planner reads it and asks you. The session start names the file too, while the log holds it ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
+- **Edge case.** Run again, init replaces only what tmb wrote. It takes out what this version does not wire: role files for roles it does not have, and hooks under an event it does not use. The Human's own entries stay. Files marked as written by `tmb setup` count as tmb's. A file of tmb's that the Human edited is kept, init says so and exits 1 with the log, and the session start names it ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
 
 ## Session start
 

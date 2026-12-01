@@ -2,7 +2,7 @@
 // with a note on stderr.
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { adapterById, DEFAULT_HOST_ID, type HostAdapter } from "../../adapters/index.ts";
+import { adapterById, conflictLogLine, DEFAULT_HOST_ID, type HostAdapter } from "../../adapters/index.ts";
 import { openProjectStore, pushGateOffLine } from "../../engine/index.ts";
 import { type BriefSync, syncBriefly, type SyncOutcome } from "../../syncer/index.ts";
 import { unusedBuildsLine, type Updater } from "../updates/index.ts";
@@ -98,10 +98,11 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     return 0;
   }
 
-  /** What a session start says about this tmb's own state: the host files' refresh and old builds; it also names the session. Never throws. */
+  /** What a session start says about this tmb's own state: the host files' refresh, the files of tmb's the Human edited, and old builds; it also names the session. Never throws. */
   private sessionStartLines(projectDir: string, adapter: HostAdapter, stdinText: string, sync: BriefSync | null): string | null {
     // A repo whose pre-push hook is another tool's has no push gate: said at every start until it has (trustmybot/tmb#184).
-    const lines = [this.runtime.hostFileRefresh(projectDir), pushGateOffLine(projectDir), unreadRemoteLine(projectDir, sync)];
+    // A file of tmb's the Human edited is named at every start while the conflict log, written after the refresh, holds it (trustmybot/tmb#461).
+    const lines = [this.runtime.hostFileRefresh(projectDir), conflictLogLine(projectDir), pushGateOffLine(projectDir), unreadRemoteLine(projectDir, sync)];
     try {
       const updater = this.runtime.updater();
       if (updater.tracksSessions) {
