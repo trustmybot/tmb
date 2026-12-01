@@ -11,12 +11,12 @@ import { type GraphAnswer, REPO, withView } from "./graph-view.ts";
 export const graphConceptUpsertSchema: InputSchema = {
   type: "object",
   properties: {
-    name: { type: "string", description: "The concept's name; writing a name that exists replaces that concept.", pattern: NOT_BLANK },
-    kind: { type: "string", description: "flow: how something moves through the code. rule: something the code must always hold.", enum: CONCEPT_KINDS },
-    body: { type: "string", description: "The flow or rule in a few sentences, naming the design page it carries out, if any.", pattern: NOT_BLANK },
+    name: { type: "string", description: "Its name; an existing one is replaced.", pattern: NOT_BLANK },
+    kind: { type: "string", description: "flow: how something moves through the code; rule: what it must always hold.", enum: CONCEPT_KINDS },
+    body: { type: "string", description: "The flow or rule in a few sentences, naming its design page if any.", pattern: NOT_BLANK },
     anchors: {
       type: "array",
-      description: "The files (path) and symbols (path#QualifiedName) that carry it out, in order. Each must be in the graph of the base branch.",
+      description: "The files (path) and symbols (path#QualifiedName) that carry it out, in order.",
       items: { type: "string", pattern: NOT_BLANK },
       minItems: 1,
     },

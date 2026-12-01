@@ -40,36 +40,35 @@ export const taskStartSchema: InputSchema = {
     issue_id: { type: "string", description: "The id of the open issue the task serves.", pattern: RECORD_ID },
     kind: {
       type: "string",
-      description: "code when the change touches code, which a worker writes; docs when it changes only docs or prompts and no behaviour, which the planner writes itself.",
+      description: "code, which a worker writes; docs, for only docs or prompts and no behaviour, which you write.",
       enum: TASK_KINDS,
     },
     feature: {
       type: "string",
-      description: "The open feature branch to cut the task from and fold it into. Omit it when exactly one is open, and always in truest mode, which has no feature branches.",
+      description: "The feature branch to cut it from; omit it when only one is open, and in truest mode.",
       pattern: NOT_BLANK,
     },
     repo: {
       type: "string",
-      description:
-        "In a workspace of several repos, the repo the task works in, by its name in the workspace (settings_get lists them). In agile mode the task works in its feature branch's repo, so it may be omitted. Omit it in a project of one repo.",
+      description: "The repo, only in a workspace of several repos; agile mode takes the feature branch's.",
       pattern: NOT_BLANK,
     },
-    intent: { type: "string", description: "What the task is to change and why, in full.", pattern: NOT_BLANK },
+    intent: { type: "string", description: "What it changes and why, in full.", pattern: NOT_BLANK },
     files: {
       type: "array",
-      description: "The files and folders the task may touch, relative to the project root; no open task may hold any of them.",
+      description: "Files and folders it may touch, from the project root.",
       items: TEXT_ITEM,
       minItems: 1,
     },
-    criteria: { type: "array", description: "The success criteria the work is judged against, one per item.", items: TEXT_ITEM, minItems: 1 },
+    criteria: { type: "array", description: "One success criterion per item.", items: TEXT_ITEM, minItems: 1 },
     checks: {
       type: "array",
-      description: "Shell commands this task adds to the project's checks; all must pass before it closes.",
+      description: "Shell commands it adds to the project's checks.",
       items: TEXT_ITEM,
     },
     replaces: {
       type: "string",
-      description: "The id of the dropped task this one replaces, when it takes up that task's work another way. Drop the old task with task_drop first.",
+      description: "A dropped task whose work this one takes up another way.",
       pattern: RECORD_ID,
     },
   },
@@ -102,7 +101,7 @@ export type TaskListState = (typeof TASK_LIST_STATES)[number];
 export const taskListSchema: InputSchema = {
   type: "object",
   properties: {
-    state: { type: "string", description: "Which tasks to list: open (the default), in_review (truest tasks waiting for the reviewer or their pull request), ready (truest tasks in a repo with no remote, waiting for the Human to merge them locally), closed, dropped or all.", enum: TASK_LIST_STATES },
+    state: { type: "string", description: "open by default; in_review: truest tasks awaiting review or a pull request; ready: a local merge.", enum: TASK_LIST_STATES },
   },
   required: [],
   additionalProperties: false,
@@ -114,7 +113,7 @@ export const taskCloseSchema: InputSchema = {
   type: "object",
   properties: {
     id: { type: "string", description: "The task's id.", pattern: RECORD_ID },
-    reason: { type: "string", description: "Why you close the task. The planner must pass it when it closes a worker's task; tmb keeps it as a note on the task's issue." },
+    reason: { type: "string", description: "Why; the planner must give it to close a worker's task." },
   },
   required: ["id"],
   additionalProperties: false,
@@ -126,7 +125,7 @@ export const taskDropSchema: InputSchema = {
   type: "object",
   properties: {
     id: { type: "string", description: "The task's id.", pattern: RECORD_ID },
-    reason: { type: "string", description: "Why the task is dropped: the approach is wrong, or nobody will finish it.", pattern: NOT_BLANK },
+    reason: { type: "string", description: "Why: the approach is wrong, or nobody will finish it.", pattern: NOT_BLANK },
   },
   required: ["id", "reason"],
   additionalProperties: false,

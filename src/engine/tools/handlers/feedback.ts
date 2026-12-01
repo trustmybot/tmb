@@ -32,11 +32,11 @@ export const feedbackDraftSchema: InputSchema = {
     summary: { type: "string", description: "One sentence: what went wrong in tmb.", pattern: NOT_BLANK },
     what_happened: {
       type: "string",
-      description: "What was being done when tmb broke, in plain words: the Human's, or yours for the Human to edit. No source code, file contents, prompts or messages.",
+      description: "What was being done when tmb broke, in plain words. No source code, file contents, prompts or messages.",
       pattern: NOT_BLANK,
     },
     command: { type: "string", description: "The tmb command or tool that failed, as `task_close` or `tmb onboard`." },
-    error: { type: "string", description: "The error tmb gave, exactly, with tmb's own stack when it showed one." },
+    error: { type: "string", description: "tmb's error, exactly, with its stack if it showed one." },
   },
   required: ["summary", "what_happened"],
   additionalProperties: false,
@@ -74,15 +74,15 @@ function matchesNext(draft: Draft): string {
 export const feedbackSendSchema: InputSchema = {
   type: "object",
   properties: {
-    draft_id: { type: "string", description: "The draft_id feedback_draft returned for the report the Human read.", pattern: NOT_BLANK },
+    draft_id: { type: "string", description: "The draft_id of the report the Human read.", pattern: NOT_BLANK },
     human_answer: {
       type: "string",
-      description: "The Human's answer to sending this draft. Only `yes`, and only after the Human read the whole draft and said yes to it; never your own choice.",
+      description: "Only `yes`, after the Human read the whole draft and said yes to it; never your own choice.",
       enum: ["yes"],
     },
     add_to: {
       type: "string",
-      description: "The url of one of the draft's matches, when the Human chose to add this report to it instead of sending a new one: tmb comments on it with the draft's details, or opens it without gh.",
+      description: "The url of the draft's match the Human chose to add this report to, instead of a new one.",
       pattern: NOT_BLANK,
     },
   },

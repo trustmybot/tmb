@@ -48,9 +48,9 @@ type IssueListState = (typeof ISSUE_LIST_STATES)[number];
 export const issueListSchema: InputSchema = {
   type: "object",
   properties: {
-    state: { type: "string", description: "Which issues to list: open (the default), closed or all.", enum: ISSUE_LIST_STATES },
+    state: { type: "string", description: "open by default, closed or all.", enum: ISSUE_LIST_STATES },
     limit: { type: "integer", description: `At most this many issues; ${ISSUE_PAGE_DEFAULT} when left out.`, minimum: 1, maximum: ISSUE_PAGE_MAX },
-    offset: { type: "integer", description: "Skip this many of the newest first, to read the next page; 0 when left out.", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+    offset: { type: "integer", description: "How many to skip, to read the next page.", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
   },
   required: [],
   additionalProperties: false,

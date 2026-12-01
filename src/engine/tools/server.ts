@@ -17,7 +17,7 @@ import { type Actor, ROLES, type Store } from "../record/index.ts";
 export const SERVER_NAME = "tmb";
 const ROLE_FIELD = {
   type: "string",
-  description: `Your role in tmb's workflow: ${ROLES.join(", ")}, or a role the project created. Defaults to the role this host was set up in, the planner unless init or onboard named another; a subagent passes its own.`,
+  description: "Your role; a subagent must pass it.",
 } as const;
 
 export function listTools(): Tool[] {

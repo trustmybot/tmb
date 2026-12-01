@@ -11,11 +11,11 @@ import { type GraphAnswer, REPO, withView } from "./graph-view.ts";
 export const graphAreaUpsertSchema: InputSchema = {
   type: "object",
   properties: {
-    name: { type: "string", description: `The area's name, such as login or billing; writing a name that exists replaces that area. "${TESTS_AREA}" is built in: its patterns add to and take from the test rule.`, pattern: NOT_BLANK },
+    name: { type: "string", description: `The area's name; an existing one is replaced. "${TESTS_AREA}"'s patterns add to and take from the test rule.`, pattern: NOT_BLANK },
     purpose: { type: "string", description: "What this part of the project does, in one line.", pattern: NOT_BLANK },
     include: {
       type: "array",
-      description: "Path patterns of the files it holds: a folder (src/billing), or a glob where ** crosses folders and * stays in one (src/**/*.billing.ts). Each must match a file of the base branch.",
+      description: "Path patterns of its files: a folder (src/billing), or a glob where ** crosses folders and * stays in one.",
       items: { type: "string", pattern: NOT_BLANK },
     },
     exclude: { type: "array", description: "Path patterns of files to leave out of it.", items: { type: "string", pattern: NOT_BLANK } },
@@ -44,7 +44,7 @@ export async function graphAreaUpsert(store: Store, actor: Actor, input: unknown
 export const graphAreaRemoveSchema: InputSchema = {
   type: "object",
   properties: {
-    name: { type: "string", description: `The area to remove, by name or id. "${TESTS_AREA}" is built in and stays.`, pattern: NOT_BLANK },
+    name: { type: "string", description: "The area's name or id.", pattern: NOT_BLANK },
     repo: REPO,
   },
   required: ["name"],
@@ -65,7 +65,7 @@ export async function graphAreaRemove(store: Store, actor: Actor, input: unknown
 export const graphAreasSchema: InputSchema = {
   type: "object",
   properties: {
-    unplaced: { type: "integer", description: "How many of the files in no area to list; 50 when left out, 0 for the count alone.", minimum: 0, maximum: 1000 },
+    unplaced: { type: "integer", description: "How many files in no area to list; 0 for the count alone.", minimum: 0, maximum: 1000 },
     repo: REPO,
   },
   required: [],

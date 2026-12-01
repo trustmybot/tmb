@@ -13,19 +13,19 @@ const FINDING_ITEM = { type: "string", pattern: NOT_BLANK } as const;
 export const taskReviewSchema: InputSchema = {
   type: "object",
   properties: {
-    id: { type: "string", description: "The id of the task you reviewed, from the review_task=<id> line of your prompt.", pattern: RECORD_ID },
+    id: { type: "string", description: "The task's id, from your prompt's review_task=<id> line.", pattern: RECORD_ID },
     commit: {
       type: "string",
-      description: "The commit you reviewed the task at: the one its brief shows. A review counts only for that commit.",
+      description: "The commit you reviewed, as its brief shows it.",
       pattern: "^[0-9a-fA-F]{7,64}$",
     },
     verdict: { type: "string", description: "pass when no finding blocks, fail when one does.", enum: ["pass", "fail"] },
     blocking: {
       type: "array",
-      description: "Each blocking finding: file and line and the concrete failure scenario. A fail names at least one; a pass names none.",
+      description: "Each blocking finding: file and line and the concrete failure. A fail names one or more; a pass none.",
       items: FINDING_ITEM,
     },
-    notes: { type: "array", description: "Each finding that does not block, or that was already on the base, in the same form.", items: FINDING_ITEM },
+    notes: { type: "array", description: "Each finding that does not block or was on the base already.", items: FINDING_ITEM },
   },
   required: ["id", "commit", "verdict"],
   additionalProperties: false,
@@ -43,7 +43,7 @@ export const taskWaiveSchema: InputSchema = {
   type: "object",
   properties: {
     id: { type: "string", description: "The task's id.", pattern: RECORD_ID },
-    reason: { type: "string", description: "Why the review is waived, kept in the record.", pattern: NOT_BLANK },
+    reason: { type: "string", description: "Why the review is waived.", pattern: NOT_BLANK },
   },
   required: ["id", "reason"],
   additionalProperties: false,
@@ -56,7 +56,7 @@ export const taskPrSchema: InputSchema = {
   properties: {
     id: { type: "string", description: "The task's id.", pattern: RECORD_ID },
     title: { type: "string", description: "The pull request's title.", pattern: NOT_BLANK },
-    body: { type: "string", description: "The pull request's description; tmb adds how the review went." },
+    body: { type: "string", description: "Its description; tmb adds how the review went." },
   },
   required: ["id", "title"],
   additionalProperties: false,

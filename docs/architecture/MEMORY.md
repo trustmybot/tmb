@@ -53,7 +53,7 @@ Every agent pays for the role prompt and every tool description on every call. A
 - **Example 2.** Guidance needed for one kind of work loads when that work starts, not at session start. Planned, as skills (trustmybot/tmb#112).
 - **Edge case.** A tool few sessions call still costs every session its description. It is merged into another tool or cut.
 
-**Planned** (trustmybot/tmb#420): each role is offered only the tools it uses, with shorter descriptions. Today every role gets every tool.
+tmb's tool listing has a budget. Each tool's description is at most 600 characters. Each role's listing, counting only the tools the role can reach, is at most 40,000 characters for the planner and 20,000 each for the worker and the reviewer. [tool-budget.test.ts](../../tests/lint/tool-budget.test.ts) fails the build past either. A subagent's reach comes from its agent file, which denies it the tools its role may never call. The main agent's session still lists every tool; filtering it by role is Planned (trustmybot/tmb#472).
 
 ## 5. The engine enforces what it owns and advises the rest
 
