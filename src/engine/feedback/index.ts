@@ -7,6 +7,7 @@ export * from "./form.ts";
 export * from "./report.ts";
 export * from "./setting.ts";
 export * from "./environment.ts";
-export { type Draft, draftReport, draftReportFile, draftText, readDraft, RECENT_EVENT_KINDS, reportFacts, routeLine, type SendResult, sendDraft } from "./drafts.ts";
+export { type AddResult, addToMatch, type Draft, draftReport, draftReportFile, draftText, readDraft, RECENT_EVENT_KINDS, matchComment, reportFacts, routeLine, type SendResult, sendDraft, sentLine } from "./drafts.ts";
 export * from "./last-error.ts";
+export * from "./matches.ts";
 export { feedbackExplanation, FEEDBACK_HEADING, firstRunAtInit, firstRunSection } from "./first-run.ts";

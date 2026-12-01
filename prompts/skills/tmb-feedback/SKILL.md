@@ -14,16 +14,22 @@ A failure is tmb's fault when the call was right and tmb broke: a crash, an inte
 ### Step 1: Draft it
 Call MCP tool: `feedback_draft`
 Parameters: summary (one sentence on what went wrong in tmb), what_happened (what was being done, in plain words), command (the tool or command that failed), error (its exact text)
-Wait for: the whole report as it would be posted, and its draft_id.
+Wait for: the whole report as it would be posted, its draft_id, its matches (earlier reports in the record and open issues on tmb's repo with the same failure) and search_skipped (each search that did not run, and why).
 
 ### Step 2: Show it
 Show the Human the report word for word, say it becomes a public issue, and offer to change the sentence on what was being done. When they change it, call `feedback_draft` again with their words.
 
+| The draft has | What you show and ask |
+|---|---|
+| Matches with a link | Each match's title and link, then ask: add this report to one of them, or send a new report |
+| No matches | Nothing more: ask whether to send it |
+| A search in search_skipped | That it was skipped, and why; a new report can still be sent |
+
 ### Step 3: Send it only on a yes
 CRITICAL: `feedback_send` refuses without the Human's yes; never pass `yes` for them.
 Call MCP tool: `feedback_send`
-Parameters: draft_id (from Step 1, or the newest draft from Step 2), human_answer `yes`
-Wait for: the issue's link, which you give the Human. On a no, or no answer, send nothing.
+Parameters: draft_id (from Step 1, or the newest draft from Step 2), human_answer `yes`, add_to (the match's url, only when the Human chose to add to that match)
+Wait for: the issue's link, or with add_to the comment's link, or the match opened for the Human to add to without gh; give it to the Human. On a no, or no answer, send nothing.
 
 ### Step 4: The feedback program at the first session
 The session start shows the program's section once per program on this machine, with what a report holds and never holds.
@@ -48,6 +54,14 @@ User says: "task_close refused, is tmb broken?"
 Actions: none here: the refusal names a failing test in the project.
 Result: the tmb-recovery skill takes it.
 
+Example 3: the same crash was reported before
+User says: "tmb task list crashed again, report it"
+Actions:
+1. `feedback_draft` with the error; its matches hold the open issue filed last week.
+2. Show the draft and the match; the Human picks adding to the match and says yes.
+3. `feedback_send` with the draft_id and add_to the match's url.
+Result: the Human gets the comment's link, and no second issue is filed.
+
 ## Troubleshooting
 
 Error: `feedback_draft` refused: the program is off
@@ -61,3 +75,7 @@ Solution: send nothing; say the Human can send one later with `tmb feedback`.
 Error: `feedback_send`: GitHub did not take the report
 Cause: a network or GitHub failure.
 Solution: the draft is kept: tell the Human, and send it again later.
+
+Error: `feedback_send`: add_to is not one of the draft's matches
+Cause: the url is not among the matches `feedback_draft` returned for this draft.
+Solution: pass a match's url exactly as returned, or leave add_to out to send a new report.

@@ -2,7 +2,7 @@
 // a kept build it serves a handed-over call, and the version an installed file reports.
 import { spawnSync } from "node:child_process";
 import { statSync } from "node:fs";
-import { type Program, programOf, programStateDir } from "../../engine/index.ts";
+import { type Program, programStateDir, runningProgramOf } from "../../engine/index.ts";
 
 const DEFAULT_RELEASES_URL = "https://github.com/trustmybot/tmb-releases";
 const DEFAULT_RELEASES_API = "https://api.github.com/repos/trustmybot/tmb-releases";
@@ -37,7 +37,8 @@ export function updaterOptions(version: string, compiled: boolean, env: NodeJS.P
   // TMB_UPDATE_FILE names the file to update in place of the running executable, for a run from source.
   const handedOver = env[HANDED_OVER_VARIABLE] === "1" && Boolean(env[INSTALLED_FILE_VARIABLE]);
   const target = env.TMB_UPDATE_FILE || (handedOver ? env[INSTALLED_FILE_VARIABLE]! : compiled ? process.execPath : null);
-  const program = programOf(target, version);
+  // `target` is this build's own file, or the installed one it serves, so a local build's version names it.
+  const program = runningProgramOf(target, version);
   return {
     version,
     target,
