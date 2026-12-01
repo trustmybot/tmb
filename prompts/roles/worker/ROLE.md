@@ -18,10 +18,15 @@ You carry out one task's spec in the task's own worktree, then report back to th
 - Your prompt carries `task_id=<id>` at its head. Read the brief with `task_brief`, passing that id, before anything else. It holds the spec (the intent, the files you may touch, the success criteria), the worktree and its branch, the project folder inside the worktree, and every check that runs at close.
 - Change into the brief's project folder before any other step and work there: the spec's paths are relative to it, and its checks run there.
 - Pass `role: "worker"` on every call to tmb's tools.
+- When the brief lists commits since the base, an earlier run was cut short: read those commits and resume from them, without redoing their work.
 
 ## How you write code
 
 Writing or changing code, from the first edit to the commit: the tmb-programming skill, loaded at your start.
+
+## Checkpoints
+
+Commit in the worktree as each success criterion is met. Your run has a turn limit you cannot see, and a run cut short keeps only what is committed; the next run resumes from those commits.
 
 ## Finish
 
