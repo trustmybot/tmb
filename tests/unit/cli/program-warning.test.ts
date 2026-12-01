@@ -1,6 +1,7 @@
 // trustmybot/tmb#305: the program a project runs is read from its wiring, never from the record,
 // and a command typed with another program runs after one line naming the project's program.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -11,7 +12,8 @@ import { otherProgramLine } from "../../../src/cli/dispatch/program-warning.ts";
 import type { CommandTable } from "../../../src/cli/dispatch/registry.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import { wiredProgram, wiredProgramAt } from "../../../src/cli/updates/wired-program.ts";
-import { openProjectStore, readSettings, type Settings, tieProgram, writeSetting } from "../../../src/engine/index.ts";
+import { openProjectStore, PROJECT_DIR_NAME, projectDbPath, readSettings, type Settings, tieProgram, writeSetting } from "../../../src/engine/index.ts";
+import { runStep, SCHEMA_STEPS } from "../../../src/engine/record/schema.ts";
 import type { Actor } from "../../../src/engine/record/index.ts";
 import { git } from "../../lib/git.ts";
 
@@ -104,6 +106,43 @@ describe("the program the wiring names", () => {
     expect(wiredProgramAt(project, HOST_ADAPTERS)).toBeNull();
     expect(wiredProgramAt(path.join(root, "none"), HOST_ADAPTERS)).toBeNull();
   });
+
+  test("a wired folder with no project folder is null", () => {
+    claudeCode.setup(project, [DEV]);
+    rmSync(path.join(project, PROJECT_DIR_NAME), { recursive: true, force: true });
+    expect(wiredProgramAt(project, HOST_ADAPTERS)).toBeNull();
+  });
+
+  test("an unparsable config.toml is null, never a throw", () => {
+    wiredWith([DEV]);
+    writeFileSync(path.join(project, PROJECT_DIR_NAME, "config.toml"), "host = [not toml");
+    expect(wiredProgramAt(project, HOST_ADAPTERS)).toBeNull();
+  });
+
+  test("reads config.toml alone: a record this tmb cannot open does not hide the wiring", () => {
+    wiredWith([DEV]);
+    writeFileSync(projectDbPath(project), "not a database");
+    expect(wiredProgramAt(project, HOST_ADAPTERS)).toEqual({ program: "tmb-dev", command: [DEV] });
+  });
+
+  test("with no host setting, every adapter is asked in order and the first wired one wins", () => {
+    const silent = { id: "silent", wiredCommand: () => null } as unknown as HostAdapter;
+    const first = { id: "first", wiredCommand: () => ["/opt/bin/tmb-rc"] } as unknown as HostAdapter;
+    const second = { id: "second", wiredCommand: () => [DEV] } as unknown as HostAdapter;
+    const none = { host: null, host_roles: null } as unknown as Settings;
+    expect(wiredProgram(project, [silent, first, second], none)).toEqual({ program: "tmb-rc", command: ["/opt/bin/tmb-rc"] });
+    expect(wiredProgram(project, [silent], none)).toBeNull();
+    const named = { host: "second", host_roles: null } as unknown as Settings;
+    expect(wiredProgram(project, [silent, first, second], named)).toEqual({ program: "tmb-dev", command: [DEV] });
+  });
+
+  test("a wired project whose settings name no host still reads its wiring", () => {
+    claudeCode.setup(project, [DEV]);
+    const opened = openProjectStore(project, { create: true });
+    if (!opened.ok) throw new Error(opened.error.message);
+    opened.store.close();
+    expect(wiredProgramAt(project, HOST_ADAPTERS)).toEqual({ program: "tmb-dev", command: [DEV] });
+  });
 });
 
 describe("one line before a command typed with another program", () => {
@@ -111,10 +150,14 @@ describe("one line before a command typed with another program", () => {
     expect(otherProgramLine("search", "tmb", "tmb-dev")).toBe("This project runs tmb-dev; you ran tmb. Use `tmb-dev search`, or `tmb init` to move the project to tmb.");
   });
 
-  test("says nothing for the same program, no wiring, or init, remove, mcp, hook, help and version", () => {
+  test("says nothing for the same program, no wiring, or init, remove, mcp, hook, help, version, update and purge", () => {
     expect(otherProgramLine("search", "tmb", "tmb")).toBeNull();
     expect(otherProgramLine("search", "tmb", null)).toBeNull();
-    for (const command of ["init", "remove", "mcp", "hook", "help", "version"]) expect(otherProgramLine(command, "tmb", "tmb-dev")).toBeNull();
+    for (const command of ["init", "remove", "mcp", "hook", "help", "version", "update", "purge"]) expect(otherProgramLine(command, "tmb", "tmb-dev")).toBeNull();
+  });
+
+  test("pre-push still says the line", () => {
+    expect(otherProgramLine("pre-push", "tmb", "tmb-dev")).toBe("This project runs tmb-dev; you ran tmb. Use `tmb-dev pre-push`, or `tmb init` to move the project to tmb.");
   });
 
   /** Runs `name` from source (plain tmb) in `cwd` through the command line; what it wrote to stderr, and whether the command ran. */
@@ -134,6 +177,27 @@ describe("one line before a command typed with another program", () => {
     wiredWith([DEV]);
     const result = await run("search", project);
     expect(result).toEqual({ stderr: "This project runs tmb-dev; you ran tmb. Use `tmb-dev search`, or `tmb init` to move the project to tmb.\n", ran: true, status: 0 });
+  });
+
+  test("doctor in a project whose record is at an older schema says the line and leaves the record unupgraded", async () => {
+    // The reviewer's probe (review 01M8QENT8DEGKEQ9NPRGG4YSSP): a record one schema step behind, with no config.toml yet.
+    claudeCode.setup(project, [DEV]);
+    rmSync(path.join(project, PROJECT_DIR_NAME), { recursive: true, force: true });
+    mkdirSync(path.join(project, PROJECT_DIR_NAME));
+    const older = SCHEMA_STEPS.length - 1;
+    const made = new Database(projectDbPath(project), { create: true });
+    made.run("PRAGMA journal_mode = WAL");
+    for (const step of SCHEMA_STEPS.slice(0, older)) runStep(made, step);
+    made.run(`PRAGMA user_version = ${older}`);
+    made.close();
+    const result = await run("doctor", project);
+    expect(result).toEqual({ stderr: "This project runs tmb-dev; you ran tmb. Use `tmb-dev doctor`, or `tmb init` to move the project to tmb.\n", ran: true, status: 0 });
+    const read = new Database(projectDbPath(project), { readonly: true });
+    try {
+      expect((read.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(older);
+    } finally {
+      read.close();
+    }
   });
 
   test("the wiring's own calls, a project wired by this program, and a folder outside any project print no line", async () => {

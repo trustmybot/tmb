@@ -44,7 +44,9 @@ function planOf(options: RefreshOptions): Plan {
     if (wiredProgram(options.projectDir, options.adapters, settings)?.program !== options.program.name) return { kind: "none" };
     if (opened.store.listTasks("open").length > 0) return { kind: "wait", from };
     const ids = new Set([...Object.keys(settings.host_roles ?? {}), ...(settings.host === null ? [] : [settings.host])]);
-    return { kind: "refresh", from, hosts: options.adapters.filter((adapter) => ids.has(adapter.id)) };
+    // Settings that name no host, as wiredProgram's fallback: the hosts whose wiring reads a command.
+    const hosts = ids.size === 0 ? options.adapters.filter((adapter) => (adapter.wiredCommand?.(options.projectDir)?.length ?? 0) > 0) : options.adapters.filter((adapter) => ids.has(adapter.id));
+    return { kind: "refresh", from, hosts };
   } finally {
     opened.store.close();
   }
