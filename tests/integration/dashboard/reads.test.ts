@@ -102,6 +102,10 @@ describe("the API reads the code graph", () => {
     expect(top.baseBranch).toBe("main");
     expect(top.functions).toBe(3);
     expect(top.children.find((c: any) => c.path === "src")).toMatchObject({ kind: "dir", functions: 3 });
+    expect(top.languages).toEqual([
+      { language: "TypeScript", files: 1 },
+      { language: null, files: 1 },
+    ]);
     const src = await api("graph/tree?path=src");
     expect(src.children).toEqual([{ kind: "file", path: "src/theme.ts", name: "theme.ts", lang: "typescript", lane: "product", functions: 3, notParsed: null, area: null }]);
   });

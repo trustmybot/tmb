@@ -1,5 +1,5 @@
 // `tmb index`: index the base branch into the code graph now.
-import { HandlerError, indexProject, notReadSummary, openProjectStore, repoOfRow, runningName, workingRepos, workspaceRepos } from "../../engine/index.ts";
+import { BASE_LAYER, HandlerError, indexProject, type LanguageCount, languageCounts, notReadSummary, openGraphDb, openProjectStore, repoOfRow, runningName, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import { listed, ParsedCommand, parseWithJson, UsageError } from "../program/index.ts";
 import type { ProjectContext } from "./config.ts";
 import { cannotOpenLine } from "./record.ts";
@@ -46,7 +46,7 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
           try {
             const stats = await indexProject(projectDir, opened.store, { rebuild, repo: repoOfRow(opened.store, projectDir, { repo: name }) });
             all.push(stats);
-            if (!json) output.out(statsLine(stats));
+            if (!json) printStats(output, projectDir, stats);
           } catch (error) {
             if (!(error instanceof HandlerError)) throw error;
             failed = true;
@@ -59,7 +59,8 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
         return failed ? 1 : 0;
       }
       const stats = await indexProject(projectDir, opened.store, { rebuild });
-      output.out(json ? JSON.stringify(stats, null, 2) : statsLine(stats));
+      if (json) output.out(JSON.stringify(stats, null, 2));
+      else printStats(output, projectDir, stats);
       return 0;
     } catch (error) {
       if (!(error instanceof HandlerError)) throw error;
@@ -69,6 +70,23 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
       opened.store.close();
     }
   }
+}
+
+/** The index's line, then its files per language on a line of their own. */
+function printStats(output: ProjectContext["output"], projectDir: string, stats: IndexStats): void {
+  output.out(statsLine(stats));
+  const db = openGraphDb(projectDir, stats.repo);
+  try {
+    const line = languageCountsLine(languageCounts(db, BASE_LAYER));
+    if (line !== "") output.out(line);
+  } finally {
+    db.close();
+  }
+}
+
+/** "TypeScript 412, Markdown 96, no language 4": the counts in their order; "" when there are none. */
+export function languageCountsLine(counts: readonly LanguageCount[]): string {
+  return counts.map(({ language, files }) => `${language ?? "no language"} ${files}`).join(", ");
 }
 
 function statsLine(stats: IndexStats): string {

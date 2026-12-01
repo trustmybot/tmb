@@ -58,7 +58,9 @@ export async function startServer(): Promise<void> {
   // A git repository, so the code graph page has a base branch to read.
   mkdirSync(path.join(scratch, "src"), { recursive: true });
   writeFileSync(path.join(scratch, "src", "theme.ts"), GRAPH_SOURCE);
-  for (const args of [["init", "-q", "-b", "main"], ["add", "src"], ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "first"]]) {
+  // A file in no language Linguist knows, so the page's files per language has a "no language" row.
+  writeFileSync(path.join(scratch, "notes.zzqx"), "data\n");
+  for (const args of [["init", "-q", "-b", "main"], ["add", "src", "notes.zzqx"], ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "first"]]) {
     const result = spawnSync("git", args, { cwd: scratch, encoding: "utf8" });
     if (result.status !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
   }
