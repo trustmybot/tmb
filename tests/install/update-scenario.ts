@@ -62,6 +62,9 @@ export function prepareInstall(oldBinary: string, extraEnv: Record<string, strin
   const inherited: Record<string, string> = { ...(process.env as Record<string, string>) };
   delete inherited.TMB_NO_UPDATE;
   delete inherited.TMB_UPDATE_FILE;
+  // A handed-over tmb (one running the checks at a task's close) would make the build under test update the installed one.
+  delete inherited.TMB_HANDED_OVER;
+  delete inherited.TMB_INSTALLED_FILE;
   const env: Record<string, string> = { ...inherited, HOME: home, USERPROFILE: home, TMB_STATE_DIR: stateDir, ...extraEnv };
   return { scratch, installed, env, project, stateDir, sessions: new Set() };
 }
