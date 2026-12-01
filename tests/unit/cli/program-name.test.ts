@@ -33,6 +33,8 @@ const env = {
   // installed tmb into the project instead of this build.
   TMB_HANDED_OVER: undefined,
   TMB_INSTALLED_FILE: undefined,
+  // A host sets this to its own project, which a hook reads before the project on stdin: the session start would show that project's record.
+  CLAUDE_PROJECT_DIR: undefined,
   HOME: home,
   USERPROFILE: home,
   TMB_STATE_DIR: path.join(root, "state"),
