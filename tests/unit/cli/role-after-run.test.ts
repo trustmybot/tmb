@@ -31,14 +31,18 @@ afterEach(() => {
 /** A host the project is set up for, whose writeRoles is the test's. */
 const fakeHost = (writeRoles: () => string[]): HostAdapter => ({ id: "fake-host", name: "Fake Host", writeRoles }) as unknown as HostAdapter;
 
-/** A RoleCommand whose afterRun reads the record through a store whose setting reads throw. */
+/**
+ * A RoleCommand whose afterRun reads the record through a store whose role-change reads throw.
+ * Settings come from the config file since #626, so the throw sits on a store read that
+ * subagentRolesOf still takes.
+ */
 class UnreadableSettingsRoleCommand extends RoleCommand {
   protected override afterRun(store: Store, projectDir: string, request: RecordRequest, result: unknown): void {
     const unreadable = new Proxy(store, {
       get(target, key, receiver) {
-        if (key === "newestSettingChange") {
+        if (key === "listRoleChanges") {
           return () => {
-            throw new Error("the settings table is unreadable");
+            throw new Error("the role changes are unreadable");
           };
         }
         const value = Reflect.get(target, key, receiver);
@@ -65,7 +69,7 @@ describe("tmb role grant and revoke, after the change is recorded", () => {
     expect(granted.code).toBe(0);
     expect(granted.out).toContain("Granted task.drop to worker.");
     expect(granted.err).toHaveLength(1);
-    expect(granted.err[0]).toMatch(/^tmb role: the change is recorded, but the agent files were not rewritten: the settings table is unreadable\. Run `\S+ init` to write them again\.$/);
+    expect(granted.err[0]).toMatch(/^tmb role: the change is recorded, but the agent files were not rewritten: the role changes are unreadable\. Run `\S+ init` to write them again\.$/);
     expect(rewrites).toBe(0);
 
     const revoked = await role(UnreadableSettingsRoleCommand, [host], ["revoke", "worker", "task.drop"]);

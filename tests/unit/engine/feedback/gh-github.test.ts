@@ -77,3 +77,41 @@ describe("GH_FEEDBACK_GITHUB.createIssue", () => {
     expect(calls()).toHaveLength(2);
   });
 });
+
+describe("GH_FEEDBACK_GITHUB.searchIssues", () => {
+  test("searches the repo's open issues for the text, at most the limit, and returns each link and title", () => {
+    fakeGh(`echo '[{"url":"${LINK}","title":"A crash"},{"url":"https://github.com/trustmybot/tmb/issues/951","title":"Another"}]'`);
+    expect(GH_FEEDBACK_GITHUB.searchIssues(REPO, "-Error: boom", 5)).toEqual([
+      { url: LINK, title: "A crash" },
+      { url: "https://github.com/trustmybot/tmb/issues/951", title: "Another" },
+    ]);
+    // The log splits calls at `--`, which this call passes too: read its arguments from the raw log.
+    const made = readFileSync(path.join(bin, "calls"), "utf8").trimEnd().split("\n");
+    expect(made.slice(0, 2)).toEqual(["search", "issues"]);
+    expect(made[made.indexOf("--repo") + 1]).toBe("trustmybot/tmb");
+    expect(made[made.indexOf("--state") + 1]).toBe("open");
+    expect(made[made.indexOf("--limit") + 1]).toBe("5");
+    // The text comes after `--`, so an error that starts with a dash is not read as a flag.
+    expect(made.slice(-3)).toEqual(["--", "-Error: boom", "--"]);
+  });
+
+  test("throws GitHub's answer when the search fails or answers with no list", () => {
+    fakeGh(`echo "gh: HTTP 403: rate limit exceeded" >&2; exit 1`);
+    expect(() => GH_FEEDBACK_GITHUB.searchIssues(REPO, "boom", 5)).toThrow(/rate limit exceeded/);
+    fakeGh(`echo 'not json'`);
+    expect(() => GH_FEEDBACK_GITHUB.searchIssues(REPO, "boom", 5)).toThrow(/no list of issues/);
+  });
+});
+
+describe("GH_FEEDBACK_GITHUB.commentIssue", () => {
+  test("comments on the issue with the body and returns the comment's link", () => {
+    fakeGh(`echo '${LINK}#issuecomment-1'`);
+    expect(GH_FEEDBACK_GITHUB.commentIssue(LINK, "The details")).toBe(`${LINK}#issuecomment-1`);
+    expect(calls()[0]).toEqual(["issue", "comment", LINK, "--body", "The details"]);
+  });
+
+  test("throws GitHub's answer when it cannot comment", () => {
+    fakeGh(`echo "gh: issue is locked" >&2; exit 1`);
+    expect(() => GH_FEEDBACK_GITHUB.commentIssue(LINK, "The details")).toThrow(/issue is locked/);
+  });
+});

@@ -13,21 +13,21 @@ import { type KeptBuild, keptBuilds } from "./builds.ts";
 import { assetName, CHECK_INTERVAL_MS, compareVersions, DOWNLOAD_TIMEOUT_MS, fetchText, parseVersion, RC_TAG, type Release } from "./release-channel.ts";
 import { IS_WINDOWS, isRunning, type Lease, readdirSafe, readFileSafe, readJson, sha256Of, type Staged, writeJson } from "./update-state.ts";
 import type { UpdaterOptions } from "./updater-options.ts";
-import { type Channel, channelOf, openProjectStore, type Program, programOf, projectHasOpenTask } from "../../engine/index.ts";
+import { type Channel, channelOf, openProjectStore, type Program, projectHasOpenTask, runningProgramOf } from "../../engine/index.ts";
 
 export class Updater {
   readonly program: Program;
 
   constructor(readonly options: UpdaterOptions) {
-    this.program = options.program ?? programOf(options.target, options.version);
+    this.program = options.program ?? runningProgramOf(options.target, options.version);
   }
 
-  /** The channel this program updates from; a pinned one reports its version's, and never updates. */
+  /** The channel this program updates from; a pinned one, or tmb-local, reports its version's, and never updates. */
   get channel(): Channel {
     return this.program.channel ?? channelOf(this.options.version);
   }
 
-  /** True for a program pinned to one version: tmb-<version>. */
+  /** True for a program that follows no channel: tmb-<version>, pinned to one version, or tmb-local, built on this machine. */
   get pinned(): boolean {
     return this.program.channel === null;
   }
@@ -40,7 +40,7 @@ export class Updater {
     return this.file("sessions");
   }
 
-  /** False when this tmb cannot update itself: run from source, pinned to one version, updates turned off, or a kept build serving a handed-over call. */
+  /** False when this tmb cannot update itself: run from source, pinned to one version or tmb-local, updates turned off, or a kept build serving a handed-over call. */
   get active(): boolean {
     return this.options.enabled && this.options.target !== null && !this.pinned && this.options.handedOver !== true;
   }
