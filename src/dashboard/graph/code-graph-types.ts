@@ -1,5 +1,5 @@
 // The code graph page's data types: what each of CodeGraphView's reads returns.
-import type { CallCounts, SymbolCard } from "../../engine/index.ts";
+import type { CallCounts, LanguageCount, SymbolCard } from "../../engine/index.ts";
 
 /**
  * A child's area is its main area: for a file the first of its areas, for a folder the one main
@@ -14,7 +14,12 @@ export type TreeEdge = { from: string; to: string; calls: number; imports: numbe
 
 export type TreeArea = { name: string; purpose: string; parent: string | null; status: string };
 
-export type TreeResult = { path: string; functions: number; children: TreeChild[]; edges: TreeEdge[]; areas: TreeArea[] };
+/**
+ * `languages` is the whole layer's files per language, from the engine's `languageCounts`, in its
+ * order; it is filled at the top folder only, since it does not change with the folder open, and
+ * is empty below it.
+ */
+export type TreeResult = { path: string; functions: number; children: TreeChild[]; edges: TreeEdge[]; areas: TreeArea[]; languages: LanguageCount[] };
 
 export type FileSymbol = {
   id: number;

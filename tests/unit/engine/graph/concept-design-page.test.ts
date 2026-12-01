@@ -175,12 +175,12 @@ describe("each index of the base branch re-checks the page", () => {
   });
 });
 
-describe(`schema ${GRAPH_SCHEMA_VERSION}: a concept's design page`, () => {
+describe("schema 17: a concept's design page", () => {
   test("a graph of the schema before opens and keeps its concepts, each with no page", async () => {
     await graphConceptUpsert(store, PLANNER, concept("Checkout"), context());
     const before = openGraphDb(project, null);
     before.run("ALTER TABLE concepts DROP COLUMN design_page");
-    before.run(`PRAGMA user_version = ${GRAPH_SCHEMA_VERSION - 1}`);
+    before.run("PRAGMA user_version = 16");
     before.close();
 
     const db = openGraphDb(project, null);

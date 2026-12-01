@@ -13,7 +13,7 @@ export const runListSchema: InputSchema = {
   properties: {
     state: {
       type: "string",
-      description: "running: no end and its task open or none; stale: every run with no end; ended. All when left out.",
+      description: "running: no end, task open or none; stale: every run with no end; ended. All when left out.",
       enum: RUN_STATES,
     },
     task_id: { type: "string", description: "Only this task's runs.", pattern: RECORD_ID },
