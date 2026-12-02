@@ -81,6 +81,13 @@ type ParseNode = { nodeType: number; start: number; length: number; parent?: Par
 type Position = { line: number; character: number };
 type Range = { start: Position; end: Position };
 type Uri = { getFilePath(): string; isEmpty(): boolean };
+/** An alias step `f = recv.m` of a called value's bindings: where it is written, its receiver, and the declarations pyright's definition gives `m` there. */
+type AliasStep = { uri: Uri; receiver: ParseNode; decls: { uri: Uri; range: Range }[] };
+/** Where the bindings of a called value lead (boundFunction): one function node, one class declaration, or outside the repo. */
+type Bound =
+  | { kind: "function"; node: number; reachedBy: (AliasStep | null | "declared")[] }
+  | { kind: "class"; key: string; decl: { uri: Uri; range: Range } }
+  | { kind: "external" };
 
 /** The parts of pyright tool.ts uses, loaded on first use: type-based resolution alone needs them. */
 type Pyright = { part: Exporting; stdlib: ReadonlyMap<string, string> };
@@ -816,32 +823,133 @@ function answerCalls(
     };
 
     /**
-     * The one function node every declaration leads to, as pyright's definition provider names each
-     * step: a declaration of a function that functionNode takes is that node; a plain alias
+     * Where every declaration of a called value leads, as pyright's definition provider names each
+     * step: a declaration of a function that functionNode takes is that function node; a declaration
+     * of a class is that class; a declaration outside the repo is external; a plain alias
      * (aliasedValue) leads where the definition of its right-hand side leads, for at most `steps`
-     * aliases. Null when any declaration is of another shape, outside the repo, or leads elsewhere.
+     * aliases. Null when any declaration is of another shape or the declarations lead to different
+     * places. A function binding carries, per declaration, the alias step that reached the function:
+     * a member access `recv.m` as its receiver and that step's declarations, null for a plain name,
+     * and "declared" for a declaration that is the function itself.
      */
-    const boundFunction = (decls: readonly { uri: Uri; range: Range }[], steps: number): number | null => {
-      let found: number | null = null;
+    const boundFunction = (decls: readonly { uri: Uri; range: Range }[], steps: number): Bound | null => {
+      let found: Bound | null = null;
       for (const d of decls) {
-        const node = boundBy(d, steps);
-        if (node === null || (found !== null && node !== found)) return null;
-        found = node;
+        const bound = boundBy(d, steps);
+        found = bound === null ? null : found === null ? bound : sameBound(found, bound);
+        if (found === null) return null;
       }
       return found;
     };
-    const boundBy = (d: { uri: Uri; range: Range }, steps: number): number | null => {
-      if (!inRepo(d.uri)) return null;
-      if (declaredAt(d.uri, d.range) !== null) {
+    /** Two bindings of one called value as one: the same function, with both its alias steps; the same class; or both external. Null when they differ. */
+    const sameBound = (a: Bound, b: Bound): Bound | null => {
+      if (a.kind === "function") return b.kind === "function" && a.node === b.node ? { kind: "function", node: a.node, reachedBy: [...a.reachedBy, ...b.reachedBy] } : null;
+      if (a.kind === "class") return b.kind === "class" && a.key === b.key ? a : null;
+      return b.kind === "external" ? a : null;
+    };
+    const boundBy = (d: { uri: Uri; range: Range }, steps: number): Bound | null => {
+      if (!inRepo(d.uri)) return { kind: "external" };
+      const declared = declaredAt(d.uri, d.range);
+      if (declared?.nodeType === NODE.Class) return { kind: "class", key: `${d.uri.getFilePath()}:${declared.start}`, decl: d };
+      if (declared !== null) {
         const fn = functionNode([d]);
-        return "nodes" in fn ? fn.nodes[0]! : null;
+        return "nodes" in fn ? { kind: "function", node: fn.nodes[0]!, reachedBy: ["declared"] } : null;
       }
       if (steps === 0) return null;
       const value = aliasedValue(d.uri, d.range);
       const at = value === null ? null : lastNameAt(value);
       if (at === null) return null;
       const position = convertOffsetToPosition(at, program.getParseResults(d.uri)!.tokenizerOutput.lines);
-      return boundFunction(definitionsAt(d.uri, position), steps - 1);
+      const stepDecls = definitionsAt(d.uri, position);
+      const bound = boundFunction(stepDecls, steps - 1);
+      if (bound?.kind !== "function") return bound;
+      // The step that reached the function itself is this one: a member access is its receiver here.
+      const here: AliasStep | null = value!.nodeType === NODE.MemberAccess ? { uri: d.uri, receiver: value!.d.leftExpr as ParseNode, decls: stepDecls } : null;
+      return { ...bound, reachedBy: bound.reachedBy.map((by) => (by === "declared" ? here : by)) };
+    };
+
+    /**
+     * The names each class of the repo binds in its own body, as Python binds a class attribute: a
+     * def, a nested class, and an assignment or annotation of a plain name. Read once, on the first
+     * call that needs it.
+     */
+    let repoClassBindings: Map<ClassNode, Set<string>> | null = null;
+    const classBindingsOfRepo = (): ReadonlyMap<ClassNode, ReadonlySet<string>> => {
+      if (repoClassBindings !== null) return repoClassBindings;
+      const bindings = new Map<ClassNode, Set<string>>();
+      const nameOf = (target: ParseNode): string | null => {
+        const named = target.nodeType === FIXTURE_NODE.TypeAnnotation ? (target.d.valueExpr as ParseNode) : target;
+        return named.nodeType === NODE.Name ? (named.d.value as string) : null;
+      };
+      for (const file of input.files.keys()) {
+        const uri = uriOf(file);
+        const parsed = program.getParseResults(uri);
+        if (parsed === undefined) continue;
+        const lines = parsed.tokenizerOutput.lines;
+        const visit = (n: ParseNode): void => {
+          const own = n.nodeType === NODE.Class ? nodeNamed(uri, n.d.name as ParseNode, lines) : null;
+          if (own !== null) {
+            const names = new Set<string>();
+            for (const statement of n.d.suite.d.statements as ParseNode[]) {
+              if (statement.nodeType === NODE.Function || statement.nodeType === NODE.Class) names.add(statement.d.name.d.value as string);
+              if (statement.nodeType !== FIXTURE_NODE.StatementList) continue;
+              for (const simple of statement.d.statements as ParseNode[]) {
+                const target = simple.nodeType === FIXTURE_NODE.Assignment ? (simple.d.leftExpr as ParseNode) : simple.nodeType === FIXTURE_NODE.TypeAnnotation ? simple : null;
+                const named = target === null ? null : nameOf(target);
+                if (named !== null) names.add(named);
+              }
+            }
+            bindings.set(own, names);
+          }
+          for (const child of childrenOf(n)) visit(child);
+        };
+        visit(parsed.parserOutput.parseTree as ParseNode);
+      }
+      repoClassBindings = bindings;
+      return bindings;
+    };
+
+    /** Whether a class of the repo strictly below `start`, at any depth, binds `name` in its own body (classBindingsOfRepo). */
+    const boundBelow = (start: ClassNode, name: string): boolean => {
+      if (nameMangled(name)) return false;
+      const children = classChildrenOfRepo();
+      const seen = new Set<ClassNode>([start]);
+      const queue = [...(children.get(start) ?? [])];
+      while (queue.length > 0) {
+        const cls = queue.shift()!;
+        if (seen.has(cls)) continue;
+        seen.add(cls);
+        if (classBindingsOfRepo().get(cls)?.has(name)) return true;
+        queue.push(...(children.get(cls) ?? []));
+      }
+      return false;
+    };
+
+    /** The class of the repo whose body or method holds a declaration, the nearest one up from it; null for none. */
+    const ownerClass = (d: { uri: Uri; range: Range }): ClassNode | null => {
+      const parsed = program.getParseResults(d.uri);
+      const at = parsed === undefined ? undefined : convertPositionToOffset(d.range.start, parsed.tokenizerOutput.lines);
+      let n = at === undefined ? undefined : (findNodeByOffset(parsed!.parserOutput.parseTree, at) as ParseNode | undefined);
+      while (n !== undefined && n.nodeType !== NODE.Class) n = n.parent;
+      return n === undefined ? null : nodeNamed(d.uri, n.d.name as ParseNode, parsed!.tokenizerOutput.lines);
+    };
+
+    /**
+     * Whether a called attribute `recv.attr` may hold another value than the one its bindings give:
+     * a class of the repo below the receiver's class, the class pyright gives as the type of `recv`,
+     * else each class that holds a declaration of `attr`, binds `attr` in its own body. Never for a
+     * receiver whose declaration is a class or for `super()`, which pick no subclass.
+     */
+    const reboundBelow = (file: string, callee: ParseNode, decls: readonly { uri: Uri; range: Range }[]): boolean => {
+      if (callee.nodeType !== NODE.MemberAccess) return false;
+      const receiver = callee.d.leftExpr as ParseNode;
+      if (receiver.nodeType === NODE.Call && receiver.d.leftExpr.nodeType === NODE.Name && receiver.d.leftExpr.d.value === "super") return false;
+      const at = lastNameAt(receiver);
+      if (at !== null && declarationsAt(file, at, "definition").some(isClassDeclaration)) return false;
+      const name = callee.d.member.d.value as string;
+      const start = valueClass(receiver);
+      const starts = start !== null ? [start] : decls.filter((d) => inRepo(d.uri)).map(ownerClass);
+      return starts.some((cls) => cls !== null && boundBelow(cls, name));
     };
 
     /** Whether pyright's lookup skips instance attributes: Python looks a special method such as `__call__` up on the class. */
@@ -849,16 +957,21 @@ function answerCalls(
 
     /**
      * The answer for a call whose callee is a value, from the type pyright's evaluator gives the
-     * callee where the call is, as it narrows it there (CODE_GRAPH.md, "A called value resolves by its
-     * type"): one function or bound method, the function's node; an instance, the `__call__` its class
-     * gives through its method resolution order; a class object, what a direct call of the class gets;
-     * external when every declaration the type gives is outside the repo. Unresolved for anything
-     * else: a union, Unknown or Any, an overloaded function in the repo, a declaration that is no node.
-     * pyright compares functions by signature, so two functions of one signature may come back as one
-     * type: a function of the repo is the answer only when every one of the callee's declarations, as
-     * the definition provider gives them, leads to that same function's node (boundFunction).
+     * callee where the call is, as it narrows it there, and from the callee's bindings (CODE_GRAPH.md,
+     * "A called value resolves by its type"): one function or bound method, the function's node; an
+     * instance, the `__call__` its class gives through its method resolution order; a class object,
+     * what a direct call of the class gets; external when every declaration the type gives is outside
+     * the repo. Unresolved for anything else: a union, Unknown or Any, an overloaded function in the
+     * repo, a declaration that is no node. pyright compares functions by signature, so two functions
+     * of one signature may come back as one type, and a declared type such as `type[Base]` stands for
+     * any subclass: a function or a class is the answer only when every one of the callee's
+     * declarations, as the definition provider gives them, leads through plain aliases to that same
+     * function or class (boundFunction). A class leads outside the repo only as external. A called
+     * attribute `recv.attr` bound to a class stays unresolved when a class below the receiver's class
+     * binds `attr` in its own body (reboundBelow). A function reached by an alias whose last step is
+     * `recv.m` gets the may edges the direct call `recv.m()` gets there (overridesOf).
      */
-    const calledValue = (callee: ParseNode, decls: readonly { uri: Uri; range: Range }[]): ToolAnswer => {
+    const calledValue = (file: string, callee: ParseNode, decls: readonly { uri: Uri; range: Range }[]): ToolAnswer => {
       const type = program.evaluator?.getType(callee);
       if (type === undefined || isAnyOrUnknown(type)) return UNRESOLVED;
       const declarationsOf = (decls: readonly ({ uri: Uri; range: Range } | undefined)[]): { uri: Uri; range: Range }[] | null =>
@@ -869,7 +982,14 @@ function answerCalls(
         if (typed === null) return UNRESOLVED;
         if (outside(typed)) return EXTERNAL;
         const fn = functionNode(typed);
-        return "nodes" in fn && boundFunction(decls, MAX_ALIAS_STEPS) === fn.nodes[0] ? fn : UNRESOLVED;
+        const bound = boundFunction(decls, MAX_ALIAS_STEPS);
+        if (!("nodes" in fn) || bound?.kind !== "function" || bound.node !== fn.nodes[0]) return UNRESOLVED;
+        const may = new Set<number>();
+        for (const step of bound.reachedBy) {
+          if (step === null || step === "declared") continue;
+          for (const node of overridesOf(rel(step.uri), step.receiver, step.decls, bound.node)) may.add(node);
+        }
+        return may.size === 0 ? fn : { ...fn, may: [...may] };
       }
       if (isOverloaded(type)) {
         const each = [...OverloadedType.getOverloads(type), ...[OverloadedType.getImplementation(type)].filter((f) => f !== undefined && isFunction(f))];
@@ -883,8 +1003,10 @@ function answerCalls(
         return outside(decls) ? EXTERNAL : functionNode(decls);
       }
       if (isInstantiableClass(type)) {
-        const declaration = type.shared.declaration as { uri: Uri; range: Range } | undefined;
-        return declaration === undefined ? UNRESOLVED : answerFrom(sourcesOf(declaration));
+        const bound = boundFunction(decls, MAX_ALIAS_STEPS);
+        if (bound?.kind === "external") return EXTERNAL;
+        if (bound?.kind !== "class" || reboundBelow(file, callee, decls)) return UNRESOLVED;
+        return answerFrom([bound.decl]);
       }
       return UNRESOLVED;
     };
@@ -937,7 +1059,7 @@ function answerCalls(
       // an attribute, is a value: its type is asked, and only then, so a call that resolves asks nothing more.
       if (answer === UNRESOLVED) {
         const own = decls.filter((d) => inRepo(d.uri));
-        if (own.length > 0 && own.every((d) => nodesOf(d.uri, d.range).length === 0)) return calledValue(parent?.nodeType === NODE.MemberAccess ? parent : name, decls);
+        if (own.length > 0 && own.every((d) => nodesOf(d.uri, d.range).length === 0)) return calledValue(call.path, parent?.nodeType === NODE.MemberAccess ? parent : name, decls);
       }
       if (!("nodes" in answer) || answer.nodes.length !== 1 || parent?.nodeType !== NODE.MemberAccess) return answer;
       const may = overridesOf(call.path, parent.d.leftExpr as ParseNode, decls, answer.nodes[0]);

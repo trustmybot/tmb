@@ -4,7 +4,8 @@
 // callee where the call is. One function or bound method of the repo is that function's node when
 // every binding of the callee is a plain alias that pyright's definition names as it; an
 // instance is the `__call__` its class gives; a class object is what a direct call of the class
-// gets; a type declared only outside the repo is external; anything else stays unresolved. The
+// gets when its bindings prove that one class; an alias of a bound method gets the direct call's may
+// edges; a type declared only outside the repo is external; anything else stays unresolved. The
 // fixtures are small programs of their own; each expectation is read off the rule, not off the
 // graph's output.
 import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -341,7 +342,7 @@ describe("a callable instance and a class held in a variable", () => {
     db.close();
   });
 
-  test("a variable holding a class object, or a parameter typed type[C], gets the same answer as a direct call of the class", async () => {
+  test("a variable holding a class object gets the same answer as a direct call of the class; a parameter typed type[C] stays unresolved", async () => {
     const { db, rows } = await typeBased({
       "pkg/__init__.py": "",
       "pkg/make.py": lines(
@@ -364,10 +365,221 @@ describe("a callable instance and a class held in a variable", () => {
     });
     const direct = call(rows, "pkg/make.py:direct", "Thing");
     expect(direct).toMatchObject(resolvedTo("pkg/make.py:Thing"));
-    for (const [src, name] of [["pkg/make.py:held", "cls"], ["pkg/make.py:typed", "kind"]] as const) {
-      const row = call(rows, src, name);
-      expect({ dst: row.dst, call_state: row.call_state, resolution: row.resolution }).toEqual({ dst: direct.dst, call_state: direct.call_state, resolution: direct.resolution });
+    const row = call(rows, "pkg/make.py:held", "cls");
+    expect({ dst: row.dst, call_state: row.call_state, resolution: row.resolution }).toEqual({ dst: direct.dst, call_state: direct.call_state, resolution: direct.resolution });
+    // Any subclass of Thing may be passed: the declared type proves no class.
+    expect(call(rows, "pkg/make.py:typed", "kind")).toMatchObject(unresolved);
+    db.close();
+  });
+});
+
+describe("a class object is proven by its bindings, not by its declared type", () => {
+  const classes = lines(
+    "class Base:",
+    "    pass",
+    "",
+    "",
+    "class Sub(Base):",
+    "    pass",
+    "",
+    "",
+    "class Other:",
+    "    pass",
+    "",
+    "",
+    "def make():",
+    "    return Sub",
+  );
+
+  test("a name annotated type[Base] bound to Sub gets the answer Sub() gets, an alias of Base the answer Base() gets, and a parameter or a bare annotation stays unresolved", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/kinds.py": classes,
+      "pkg/use.py": lines(
+        "from pkg.kinds import Base, Sub",
+        "",
+        "",
+        "def direct():",
+        "    Base()",
+        "    return Sub()",
+        "",
+        "",
+        "def annotated():",
+        "    K: type[Base] = Sub",
+        "    return K()",
+        "",
+        "",
+        "def aliased():",
+        "    X = Base",
+        "    return X()",
+        "",
+        "",
+        "def parameter(k: type[Base]):",
+        "    return k()",
+        "",
+        "",
+        "class Factory:",
+        "    k: type[Base]",
+        "",
+        "    def build(self):",
+        "        return self.k()",
+      ),
+    });
+    const sub = call(rows, "pkg/use.py:direct", "Sub");
+    const base = call(rows, "pkg/use.py:direct", "Base");
+    expect(sub).toMatchObject(resolvedTo("pkg/kinds.py:Sub"));
+    for (const [src, name, expected] of [["annotated", "K", sub], ["aliased", "X", base]] as const) {
+      const row = call(rows, `pkg/use.py:${src}`, name);
+      expect({ dst: row.dst, call_state: row.call_state, resolution: row.resolution }).toEqual({ dst: expected.dst, call_state: expected.call_state, resolution: expected.resolution });
     }
+    expect(call(rows, "pkg/use.py:parameter", "k")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/use.py:Factory.build", "k")).toMatchObject(unresolved);
+    db.close();
+  });
+
+  test("a class bound by if/else to two classes, by a conditional expression, by a call result or by a for target stays unresolved", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/kinds.py": classes,
+      "pkg/pick.py": lines(
+        "from pkg.kinds import Base, Other, Sub, make",
+        "",
+        "",
+        "def branches(flag: bool):",
+        "    if flag:",
+        "        K = Base",
+        "    else:",
+        "        K = Other",
+        "    return K()",
+        "",
+        "",
+        "def ternary(flag: bool):",
+        "    K = Base if flag else Sub",
+        "    return K()",
+        "",
+        "",
+        "def from_call():",
+        "    K = make()",
+        "    return K()",
+        "",
+        "",
+        "def from_loop():",
+        "    for K in (Sub,):",
+        "        return K()",
+      ),
+    });
+    for (const src of ["branches", "ternary", "from_call", "from_loop"]) {
+      expect(call(rows, `pkg/pick.py:${src}`, "K")).toMatchObject(unresolved);
+    }
+    db.close();
+  });
+
+  test("self.attr() where the class body binds attr to a class resolves as that class's call, unless a class below rebinds attr", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/kinds.py": classes,
+      "pkg/hold.py": lines(
+        "from pkg.kinds import Base, Sub",
+        "",
+        "",
+        "class Kept:",
+        "    attr = Base",
+        "",
+        "    def build(self):",
+        "        return self.attr()",
+        "",
+        "",
+        "class Rebound:",
+        "    attr = Base",
+        "",
+        "    def build(self):",
+        "        return self.attr()",
+        "",
+        "",
+        "class Below(Rebound):",
+        "    attr = Sub",
+        "",
+        "",
+        "class Annotated:",
+        "    attr = Base",
+        "",
+        "    def build(self):",
+        "        return self.attr()",
+        "",
+        "",
+        "class AnnotatedBelow(Annotated):",
+        "    attr: type[Base]",
+      ),
+    });
+    expect(call(rows, "pkg/hold.py:Kept.build", "attr")).toMatchObject(resolvedTo("pkg/kinds.py:Base"));
+    expect(call(rows, "pkg/hold.py:Rebound.build", "attr")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/hold.py:Annotated.build", "attr")).toMatchObject(unresolved);
+    db.close();
+  });
+});
+
+describe("an alias of a bound method gets what the direct call gets", () => {
+  test("f = obj.m then f() has the must edge and the may edges of obj.m(), and an alias of a plain function has no may edges", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/disp.py": lines(
+        "class Base:",
+        "    def m(self):",
+        "        return 0",
+        "",
+        "",
+        "class Left(Base):",
+        "    def m(self):",
+        "        return 1",
+        "",
+        "",
+        "class Right(Base):",
+        "    def m(self):",
+        "        return 2",
+        "",
+        "",
+        "def g():",
+        "    return 3",
+        "",
+        "",
+        "def direct(obj: Base):",
+        "    return obj.m()",
+        "",
+        "",
+        "def aliased(obj: Base):",
+        "    f = obj.m",
+        "    return f()",
+        "",
+        "",
+        "def chained(obj: Base):",
+        "    f = obj.m",
+        "    h = f",
+        "    return h()",
+        "",
+        "",
+        "def plain():",
+        "    f = g",
+        "    return f()",
+      ),
+    });
+    const mayOf = (src: string, name: string): string[] =>
+      (
+        db
+          .query(
+            `SELECT d.path || ':' || d.qualified_name AS dst FROM may_edges m JOIN edges e ON e.layer = m.layer AND e.src_id = m.src_id AND e.pos = m.pos JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = m.dst_id
+             WHERE m.layer = 'b' AND s.path || ':' || s.qualified_name = ? AND e.dst_name = ? ORDER BY dst`,
+          )
+          .all(src, name) as { dst: string }[]
+      ).map((r) => r.dst);
+    const direct = call(rows, "pkg/disp.py:direct", "m");
+    expect(direct).toMatchObject(resolvedTo("pkg/disp.py:Base.m"));
+    expect(mayOf("pkg/disp.py:direct", "m")).toEqual(["pkg/disp.py:Left.m", "pkg/disp.py:Right.m"]);
+    for (const [src, name] of [["pkg/disp.py:aliased", "f"], ["pkg/disp.py:chained", "h"]] as const) {
+      expect(call(rows, src, name)).toMatchObject(resolvedTo("pkg/disp.py:Base.m"));
+      expect(mayOf(src, name)).toEqual(mayOf("pkg/disp.py:direct", "m"));
+    }
+    expect(call(rows, "pkg/disp.py:plain", "f")).toMatchObject(resolvedTo("pkg/disp.py:g"));
+    expect(mayOf("pkg/disp.py:plain", "f")).toEqual([]);
     db.close();
   });
 });
