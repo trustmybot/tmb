@@ -157,6 +157,19 @@ function refLines(title: string, refs: RefRow[], more: number): string[] {
   return lines;
 }
 
+/**
+ * May edges, apart from the must edges, each row with its label and rule: a caller with the lines it
+ * calls from, `paint  shapes.py:17  may, 1 of 2 (override)`; a callee with its file and the lines of
+ * the calls, `Circle.area  shapes.py  at 17  may, 1 of 2 (override)`.
+ */
+function mayLines(title: string, rows: SymbolCard["mayCallers"], more: number, side: "caller" | "callee"): string[] {
+  if (rows.length === 0) return [];
+  const where = (r: SymbolCard["mayCallers"][number]) => (side === "caller" ? `${r.path}:${linesText(r)}` : `${r.path}  at ${linesText(r)}`);
+  const lines = [`  ${title}:`, ...rows.map((r) => `    ${r.qualifiedName}  ${where(r)}  ${r.label} (${r.rule})`)];
+  if (more > 0) lines.push(`    …and ${more} more`);
+  return lines;
+}
+
 /** "calls written: 5 (3 resolved, 1 external, 1 unresolved)" (trustmybot/tmb#252). */
 function callCountsText(calls: CallCounts): string {
   const total = calls.resolved + calls.external + calls.unresolved;
@@ -181,6 +194,7 @@ export function formatCard(card: IssuedCard): string {
   const calls = card.callees.filter((c) => c.edge !== "imports");
   if (calls.length > 0) lines.push("  calls:", ...calls.map((c) => `    ${c.name}  ${calleeWhere(c)}  at ${linesText(c)}`));
   if (card.more.callees > 0) lines.push(`    …and ${card.more.callees} more`);
+  lines.push(...mayLines("may be called by", card.mayCallers, card.more.mayCallers, "caller"), ...mayLines("may call", card.mayCallees, card.more.mayCallees, "callee"));
   if (card.calls.resolved + card.calls.external + card.calls.unresolved > 0) lines.push(`  ${callCountsText(card.calls)}`);
   if (card.callsNote) lines.push(`  ${card.callsNote}`);
   if (card.tests.length > 0) lines.push("  tests:", ...card.tests.map((t) => `    ${t}`));
