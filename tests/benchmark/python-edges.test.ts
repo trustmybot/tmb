@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
 import { installPinnedTools, JEDI } from "../lib/pinned-tools.ts";
-import { agreedBySameVariable, checkerAnswers, JUDGED_BY, judgeEdge, EDGE_CAUSES, measurePython, pythonGroundTruth, groundTruthEdges } from "./python.ts";
+import { agreedBySameVariable, CALLED_VALUE, type CheckerAnswer, checkerAnswers, JUDGED_BY, judgeEdge, EDGE_CAUSES, measurePython, pythonGroundTruth, groundTruthEdges } from "./python.ts";
 import { judgeCannotRun, judgeDeclarations, NOT_WRITTEN } from "./python_judge.ts";
 import { isRatio } from "./score.ts";
 
@@ -506,5 +506,100 @@ describe("a tool's answer that is a node of another name than the one called", (
     expect(unnamed.get(`dish.py:${pos}`)).toMatchObject({ answered: true, nodes: [{ name: "serve", line: 11 }], nameMismatch: 0 });
     const named = await checkerAnswers(dishRepo, dishCommit, files, ref, [{ file: "dish.py", pos, names: ["stir"] }], { tool: standIn, sites: false });
     expect(named.get(`dish.py:${pos}`)).toEqual({ answered: true, nodes: [], nameMismatch: 1, outside: 0, inRepo: 1 });
+  });
+});
+
+// A call of a value: the callee is a variable that holds a function. Type-based resolution resolves it
+// by the variable's bindings and type (CODE_GRAPH.md, "A called value resolves by its type"); pyright
+// and Jedi, asked "go to definition", name the variable, which is no node. The references cannot
+// tell such an edge right from wrong, so it is counted apart, in neither side of edge precision.
+const POUR = [
+  "def steep(n):", // 1
+  "    return n", // 2
+  "", // 3
+  "def rinse():", // 4
+  "    return 0", // 5
+  "", // 6
+  "def brew():", // 7
+  "    infuse = steep", // 8: a local alias of a function, which is no node
+  "    steep(2)", // 9: a direct call, which the references judge
+  "    return infuse(1)", // 10: resolves to `steep` through the alias
+  "",
+].join("\n");
+
+describe("an edge whose callee is a value the references name, not what it holds", () => {
+  if (judgeMissing !== null) {
+    console.warn(`skipped: Python's called values: ${judgeMissing}`);
+    test.skip(`Python's called values (skipped: ${judgeMissing})`, () => {});
+    return;
+  }
+
+  const files = new Map([["pour.py", POUR]]);
+  let pourRepo: string;
+  let pourCommit: string;
+  beforeAll(() => {
+    pourRepo = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-benchmark-pyvalue-")));
+    writeFileSync(path.join(pourRepo, "pour.py"), POUR);
+    for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "first"]]) {
+      const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: pourRepo, encoding: "utf8" });
+      if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    }
+    pourCommit = resolveCommit(pourRepo, "HEAD")!;
+  });
+  afterAll(() => {
+    rmSync(pourRepo, { recursive: true, force: true });
+  });
+
+  const nodes = new Map([
+    [
+      "pour.py",
+      [
+        { name: "steep", start: 1, end: 2 },
+        { name: "rinse", start: 4, end: 5 },
+        { name: "brew", start: 7, end: 10 },
+      ],
+    ],
+  ]);
+  const alias = () => ({ file: "pour.py", pos: offsetOf(POUR, 10, "infuse") });
+  const direct = () => ({ file: "pour.py", pos: offsetOf(POUR, 9, "steep") });
+
+  test("is counted as a called value, neither right nor wrong, when both Jedi and pyright name only the variable", async () => {
+    const ref = pythonGroundTruth(files);
+    const asked = [alias(), direct()];
+    const jedi = await checkerAnswers(pourRepo, pourCommit, files, ref, asked, { tool: judgeDeclarations, sites: false });
+    const pyright = await checkerAnswers(pourRepo, pourCommit, files, ref, asked, { sites: false });
+    const toSteep = { ...alias(), dst: "pour.py", dstName: "steep", start: 1, end: 2 };
+    expect(judgeEdge(toSteep, jedi, nodes, pyright)).toBe(CALLED_VALUE);
+    expect(judgeEdge(toSteep, pyright, nodes)).toBe(CALLED_VALUE);
+    // The references cannot tell one target from another: an edge to `rinse` is not judged either.
+    expect(judgeEdge({ ...toSteep, dstName: "rinse", start: 4, end: 5 }, jedi, nodes, pyright)).toBe(CALLED_VALUE);
+    // A call the references name a node for is judged as before.
+    expect(judgeEdge({ ...direct(), dst: "pour.py", dstName: "steep", start: 1, end: 2 }, jedi, nodes, pyright)).toBe("right");
+    expect(judgeEdge({ ...direct(), dst: "pour.py", dstName: "rinse", start: 4, end: 5 }, jedi, nodes, pyright)).toBe("wrong");
+  });
+
+  test("stays wrong when a reference names a node or a place outside the repo, and right when it names the target", () => {
+    const key = `pour.py:${alias().pos}`;
+    const value: CheckerAnswer = { answered: true, nodes: [], nameMismatch: 0, outside: 0, inRepo: 1 };
+    const answers = (a: CheckerAnswer) => new Map([[key, a]]);
+    const toSteep = { ...alias(), dst: "pour.py", dstName: "steep", start: 1, end: 2 };
+    const naming = (name: string, line: number): CheckerAnswer => ({ answered: true, nodes: [{ file: "pour.py", name, kind: "function", line }], nameMismatch: 0, outside: 0, inRepo: 1 });
+    expect(judgeEdge(toSteep, answers(value), nodes, answers(naming("rinse", 4)))).toBe("wrong");
+    expect(judgeEdge(toSteep, answers(naming("rinse", 4)), nodes, answers(value))).toBe("wrong");
+    expect(judgeEdge(toSteep, answers(naming("steep", 1)), nodes, answers(value))).toBe("right");
+    expect(judgeEdge(toSteep, answers(value), nodes, answers({ answered: true, nodes: [], nameMismatch: 0, outside: 1, inRepo: 0 }))).toBe("wrong");
+    expect(judgeEdge(toSteep, answers({ ...value, outside: 1 }), nodes)).toBe("wrong");
+    // A node of another name than the one called is no variable: the edge stays wrong.
+    expect(judgeEdge(toSteep, answers({ ...value, nameMismatch: 1 }), nodes)).toBe("wrong");
+    // A reference that gives no answer says nothing against the value.
+    expect(judgeEdge(toSteep, answers(value), nodes, answers({ answered: false }))).toBe(CALLED_VALUE);
+  });
+
+  test("type-based resolution's edge through the alias is printed as a called value and left out of edge precision", async () => {
+    const { scores, detail } = await measurePython(pourRepo, pourCommit, "typeBased");
+    // Two edges, `steep(2)` and `infuse(1)`, both to `steep`: one right, one a called value.
+    expect(scores.edgePrecision).toMatchObject({ n: 1, of: 1 });
+    expect(detail.some((d) => d.startsWith(`edge precision, by Jedi ${JEDI.version}: 2 edges, 1 right, 0 wrong, `) && d.includes(`, 1 ${CALLED_VALUE}, such as pour.py:10 \`infuse\``))).toBe(true);
+    expect(detail.some((d) => d.startsWith("wrong edge: "))).toBe(false);
   });
 });

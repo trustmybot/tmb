@@ -332,13 +332,25 @@ export type PythonEdge = { file: string; pos: number; dst: string; dstName: stri
 export type NamedNodes = ReadonlyMap<string, readonly { name: string; start: number; end: number }[]>;
 
 /**
+ * The verdict on an edge whose callee is a value: every reference answer for it is a declaration in
+ * the repo that is no node, a variable, a parameter or an attribute. The references name the
+ * variable, not what it holds, so they cannot judge the edge; the runtime calls do.
+ */
+export const CALLED_VALUE = "not judged: a called value (the references name the variable, not what it holds)";
+
+/** Whether an answer gives only declarations in the repo that are no node: the callee is a value. */
+const namesOnlyNoNode = (a: CheckerAnswer): boolean => a.answered && a.nodes.length === 0 && a.nameMismatch === 0 && a.outside === 0 && a.inRepo > 0;
+
+/**
  * The verdict on one edge (CODE_GRAPH.md, Benchmark): right when the judging tool, at the edge's
  * position, gives a declaration that is the target node: in its file, of its name, on a line it
  * holds, and no smaller node of that name holds that line. Wrong when the tool gives declarations
- * and none is, those outside the repo included. Not judged when the tool gives none.
+ * and none is, those outside the repo included. Not judged when the tool gives none. A called value
+ * ({@link CALLED_VALUE}) when every declaration it gives, and every one `other` gives there, another
+ * reference such as pyright beside the second judge, is in the repo and no node.
  */
-export function judgeEdge(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes): "right" | "wrong" | "not judged" {
-  const v = verdictOf(edge, answers, nodes);
+export function judgeEdge(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes, other?: ReadonlyMap<string, CheckerAnswer>): "right" | "wrong" | "not judged" | typeof CALLED_VALUE {
+  const v = verdictOf(edge, answers, nodes, other);
   return v === SAME_VARIABLE ? "right" : v;
 }
 
@@ -353,9 +365,13 @@ export function agreedBySameVariable(edge: PythonEdge, answers: ReadonlyMap<stri
   return verdictOf(edge, answers, nodes) === SAME_VARIABLE;
 }
 
-function verdictOf(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes): "right" | "wrong" | "not judged" | typeof SAME_VARIABLE {
-  const a = answers.get(placeKey(edge.file, edge.pos));
+function verdictOf(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes, other?: ReadonlyMap<string, CheckerAnswer>): "right" | "wrong" | "not judged" | typeof SAME_VARIABLE | typeof CALLED_VALUE {
+  const key = placeKey(edge.file, edge.pos);
+  const a = answers.get(key);
   if (a === undefined || !a.answered) return "not judged";
+  // A reference that gives no answer says nothing against the value; one that names a node or a place outside the repo does.
+  const second = other?.get(key);
+  if (namesOnlyNoNode(a) && (second === undefined || !second.answered || namesOnlyNoNode(second))) return CALLED_VALUE;
   const holds = (n: { start: number; end: number }, line: number) => n.start <= line && n.end >= line;
   const agreeing = a.nodes.filter(
     (d) =>
@@ -716,11 +732,12 @@ export async function measurePython(repoDir: string, sha: string, strategy: Stra
     const judging = strategy === "typeBased" ? await checkerAnswers(repoDir, sha, texts, ref, edges, { tool: judgeDeclarations, sites: false }) : answers;
     const judge = strategy === "typeBased" ? JUDGE : `pyright ${CHECKER_VERSION}`;
     const nodes = namedNodes(db);
-    const verdicts = { right: 0, sameVariable: [] as string[], wrong: [] as string[], notJudged: [] as string[], notWritten: [] as string[] };
+    const verdicts = { right: 0, sameVariable: [] as string[], wrong: [] as string[], notJudged: [] as string[], notWritten: [] as string[], calledValue: [] as string[] };
     for (const edge of edges) {
-      const v = verdictOf(edge, judging, nodes);
+      const v = verdictOf(edge, judging, nodes, strategy === "typeBased" ? answers : undefined);
       const at = `${edge.file}:${edge.line} \`${edge.name}\``;
       if (v === "right") verdicts.right++;
+      else if (v === CALLED_VALUE) verdicts.calledValue.push(at);
       else if (v === SAME_VARIABLE) {
         verdicts.right++;
         verdicts.sameVariable.push(at);
@@ -753,7 +770,7 @@ export async function measurePython(repoDir: string, sha: string, strategy: Stra
     };
     const c = groundTruth.counts;
     const detail = [
-      `edge precision, by ${judge}: ${edges.length} edges, ${verdicts.right} right, ${verdicts.wrong.length} wrong, ${verdicts.notJudged.length} not judged (${judge} gives no answer)${verdicts.notJudged.length > 0 ? `, such as ${verdicts.notJudged.slice(0, EXAMPLES).join(", ")}` : ""}, ${verdicts.notWritten.length} not judged (${judge}'s answer is ${NOT_WRITTEN})${verdicts.notWritten.length > 0 ? `, such as ${verdicts.notWritten.slice(0, EXAMPLES).join(", ")}` : ""}`,
+      `edge precision, by ${judge}: ${edges.length} edges, ${verdicts.right} right, ${verdicts.wrong.length} wrong, ${verdicts.notJudged.length} not judged (${judge} gives no answer)${verdicts.notJudged.length > 0 ? `, such as ${verdicts.notJudged.slice(0, EXAMPLES).join(", ")}` : ""}, ${verdicts.notWritten.length} not judged (${judge}'s answer is ${NOT_WRITTEN})${verdicts.notWritten.length > 0 ? `, such as ${verdicts.notWritten.slice(0, EXAMPLES).join(", ")}` : ""}, ${verdicts.calledValue.length} ${CALLED_VALUE}${verdicts.calledValue.length > 0 ? `, such as ${verdicts.calledValue.slice(0, EXAMPLES).join(", ")}` : ""}`,
       ...(strategy === "typeBased" ? [`edge precision, agreed by same variable: ${verdicts.sameVariable.length} of the ${verdicts.right} right, by another binding of the name in the same scope as the one ${judge} names${verdicts.sameVariable.length > 0 ? `, such as ${verdicts.sameVariable.slice(0, EXAMPLES).join(", ")}` : ""}`] : []),
       `ground truth edges: ${c.sites} calls whose callee is a name, ${groundTruth.calls.length} declared as a node, ${c.misplaced} not where Python's parser places them (not judged), ${c.noAnswer} no answer (not judged), ${c.outside} outside the repo, ${c.noNode} declared in the repo as no node, ${groundTruth.nameMismatch} declared only as a node of another name than the one called`,
       `calls: ${graph.resolved + graph.external + graph.unresolved} with a state, ${graph.resolved} resolved, ${graph.external} external, ${graph.unresolved} unresolved`,
