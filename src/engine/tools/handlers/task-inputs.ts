@@ -55,7 +55,7 @@ export const taskStartSchema: InputSchema = {
     },
     feature: {
       type: "string",
-      description: "Omit if only one is open, or in truest mode.",
+      description: "Omit if one is open, or for branch per task.",
       pattern: NOT_BLANK,
     },
     repo: {
