@@ -12,7 +12,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer, EXTRACTOR_VERSION } from "../../../../src/engine/graph/build.ts";
 import { dropLayer, GRAPH_SCHEMA_VERSION, graphDbPath, openGraphDb } from "../../../../src/engine/graph/database/db.ts";
-import { callCounts, lookupSymbol } from "../../../../src/engine/graph/lookups.ts";
+import { CARD_LIST_MAX, callCounts, lookupSymbol, type SymbolCard } from "../../../../src/engine/graph/lookups.ts";
+import { formatCard } from "../../../../src/cli/commands/graph.ts";
 import { type ClassFacts, nameMangled, overridesBelow } from "../../../../src/engine/graph/languages/python/overrides.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
 import { git } from "../../../lib/git.ts";
@@ -420,17 +421,95 @@ describe("may edges to overrides, Python, type-based resolution", () => {
 
   test("the must edges, the call-state counts and the lookups' answers are the same with and without the may edges", async () => {
     const { db } = await typeBased();
+    const symbols = db.query("SELECT id, name, path FROM symbols WHERE layer = 'b' ORDER BY id").all() as { id: number; name: string; path: string }[];
+    const cardsNow = () => symbols.flatMap((s) => lookupSymbol(db, "b", s.name, s.path || undefined).cards);
+    // Every field of a card but the may lists and their counts.
+    const mustOnly = ({ mayCallers: _callers, mayCallees: _callees, more: { mayCallers: _moreCallers, mayCallees: _moreCallees, ...more }, ...card }: SymbolCard) => ({ ...card, more });
     const snapshot = () => {
       const edges = db.query("SELECT src_id, dst_id, dst_name, kind, resolution, line, pos, hint, call_state, strategy FROM edges WHERE layer = 'b' ORDER BY rowid").all();
-      const symbols = db.query("SELECT id, name, path FROM symbols WHERE layer = 'b' ORDER BY id").all() as { id: number; name: string; path: string }[];
       const counts = symbols.map((s) => callCounts(db, s.id));
-      const cards = symbols.map((s) => lookupSymbol(db, "b", s.name, s.path || undefined));
-      return { edges, counts, cards };
+      return { edges, counts, cards: cardsNow().map(mustOnly) };
     };
     expect((db.query("SELECT COUNT(*) AS n FROM may_edges WHERE layer = 'b'").get() as { n: number }).n).toBeGreaterThan(0);
     const withMay = snapshot();
+    expect(cardsNow().some((c) => c.mayCallers.length > 0 || c.mayCallees.length > 0)).toBe(true);
     db.run("DELETE FROM may_edges");
     expect(snapshot()).toEqual(withMay);
+    // With no may edges, a card's may lists are empty and counted zero.
+    for (const card of cardsNow()) expect([card.mayCallers, card.mayCallees, card.more.mayCallers, card.more.mayCallees]).toEqual([[], [], 0, 0]);
+    db.close();
+  });
+
+  test("the card of an override lists each call site's may edge under mayCallers, and the caller's card the same edges under mayCallees", async () => {
+    const { db } = await typeBased();
+    const card = (name: string, file: string) => lookupSymbol(db, "b", name, file).cards[0]!;
+    const may = (qualifiedName: string, file: string, lines: number[], candidates: number) => ({
+      qualifiedName,
+      kind: qualifiedName.includes(".") ? "method" : "function",
+      path: file,
+      lines,
+      moreLines: 0,
+      edge: "calls",
+      rule: "override",
+      candidates,
+      label: `may, 1 of ${candidates}`,
+    });
+    const circle = card("Circle.area", "shapes.py");
+    expect(circle.mayCallers).toEqual([may("paint", "shapes.py", [17], 2)]);
+    expect(circle.more.mayCallers).toBe(0);
+    const paint = card("paint", "shapes.py");
+    expect(paint.mayCallees).toEqual([may("Circle.area", "shapes.py", [17], 2), may("Square.area", "shapes.py", [17], 2)]);
+    // The must edge stays where it was: paint calls Shape.area, and the may edges are no callers of the overrides.
+    expect(paint.callees.map((c) => c.target?.qualifiedName)).toEqual(["Shape.area"]);
+    expect(circle.callers).toEqual([]);
+    // Each call site with its own N: Low.step is 1 of 1 from three callers and 1 of 2 from the union.
+    expect(card("Low.step", "layers.py").mayCallers).toEqual([
+      may("Middle.run", "layers.py", [21], 1),
+      may("through_call", "layers.py", [46], 1),
+      may("through_index", "layers.py", [50], 1),
+      may("through_union", "layers.py", [54], 2),
+    ]);
+    // The CLI shows them apart, labelled.
+    const text = formatCard(paint);
+    expect(text).toContain("  may call:\n    Circle.area  shapes.py  at 17  may, 1 of 2 (override)");
+    expect(formatCard(circle)).toContain("  may be called by:\n    paint  shapes.py:17  may, 1 of 2 (override)");
+    db.close();
+  });
+
+  test("one caller whose call sites have different N gives one row per N; a file's card lists may callers of its symbols from other files", async () => {
+    const mixed = lines("from layers import Middle, Side", "", "", "def both(m: Middle, v: Middle | Side):", "    m.step()", "    v.step()", "    return m.step()");
+    const { db } = await typeBased({ ...FILES, "mixed.py": mixed });
+    const fromBoth = lookupSymbol(db, "b", "Low.step", "layers.py").cards[0]!.mayCallers.filter((r) => r.qualifiedName === "both");
+    expect(fromBoth.map((r) => [r.lines, r.label])).toEqual([
+      [[5, 7], "may, 1 of 1"],
+      [[6], "may, 1 of 2"],
+    ]);
+    const both = lookupSymbol(db, "b", "both", "mixed.py").cards[0]!;
+    expect(both.mayCallees.map((r) => [r.qualifiedName, r.lines, r.label])).toEqual([
+      ["Low.step", [5, 7], "may, 1 of 1"],
+      ["Low.step", [6], "may, 1 of 2"],
+      ["Other.step", [6], "may, 1 of 2"],
+    ]);
+    // The file layers.py: its may callers come from other files only, as its callers do.
+    const module = lookupSymbol(db, "b", "layers.py").cards[0]!;
+    expect(module.mayCallers.map((r) => `${r.path}:${r.qualifiedName} ${r.label}`)).toEqual(["mixed.py:both may, 1 of 1", "mixed.py:both may, 1 of 2"]);
+    db.close();
+  });
+
+  test("more may callers than the card's list limit give the limit and count the rest in more", async () => {
+    const extra = 5;
+    const callers = lines(
+      "from shapes import Shape",
+      ...Array.from({ length: CARD_LIST_MAX + extra }, (_, i) => `\n\ndef caller${i}(s: Shape):\n    return s.area()`),
+    );
+    const { db } = await typeBased({ "shapes.py": SHAPES, "callers.py": callers });
+    const circle = lookupSymbol(db, "b", "Circle.area", "shapes.py").cards[0]!;
+    expect(circle.mayCallers).toHaveLength(CARD_LIST_MAX);
+    expect(new Set(circle.mayCallers.map((r) => `${r.path}:${r.qualifiedName}`)).size).toBe(CARD_LIST_MAX);
+    // paint in shapes.py and the callers in callers.py, one row each.
+    expect(circle.more.mayCallers).toBe(CARD_LIST_MAX + extra + 1 - CARD_LIST_MAX);
+    expect(circle.callers).toEqual([]);
+    expect(circle.more.callers).toBe(0);
     db.close();
   });
 

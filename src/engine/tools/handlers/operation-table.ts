@@ -355,7 +355,7 @@ const DEFINITIONS = {
   code_graph_symbol: {
     action: "code_graph.read",
     description:
-      "Look up a symbol, or a file by path, in the code graph: definition, callers or importers, calls, tests and the issues whose tasks changed its file. References link only on proof; the rest are listed unresolved. Use it before a change to see what may break.",
+      "Look up a symbol, or a file by path, in the code graph: definition, callers or importers, calls, tests and the issues whose tasks changed its file. References link only on proof; the rest are listed unresolved. May edges, possible but unproven calls such as to an override, are listed apart as mayCallers and mayCallees, labelled \"may, 1 of N\" (CODE_GRAPH.md, \"Edges on proof\"). Use it before a change to see what may break.",
     inputSchema: graph.graphSymbolSchema,
     run: graph.graphSymbol,
     annotations: { readOnlyHint: true, openWorldHint: false },
