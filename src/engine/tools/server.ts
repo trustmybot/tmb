@@ -16,10 +16,9 @@ import { hostRole, readSettings, sharedFoldersOf } from "../workspace/index.ts";
 import { type Actor, ROLES, type Store } from "../record/index.ts";
 
 export const SERVER_NAME = "tmb";
-const ROLE_FIELD = {
-  type: "string",
-  description: "A subagent must pass it.",
-} as const;
+// No description: every subagent's prompt says to pass its role (src/engine/team/roles.ts), and
+// one on each tool would cost the listing about 2,000 characters.
+const ROLE_FIELD = { type: "string" } as const;
 
 export function listTools(): Tool[] {
   return Object.entries(OPERATIONS).map(([name, operation]) => ({

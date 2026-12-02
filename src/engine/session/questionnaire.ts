@@ -10,8 +10,12 @@ export type QuestionOption = {
   value: string;
   /** The option in a few words. */
   label: string;
-  /** Its benefit and its cost, in one line. */
+  /** What the Human reads beside the label: its benefit and its cost, as `benefit` and `cost` join them where a card gives both. */
   detail: string;
+  /** On a card the planner shows (trustmybot/tmb#441): the option's benefit, one short line. */
+  benefit?: string;
+  /** On a card the planner shows: the option's risk or cost, one short line. */
+  cost?: string;
   /** The option tmb recommends, with `reason`. A consent question has none. */
   recommended?: true;
   /** Why tmb recommends it, as the rest of a sentence. */

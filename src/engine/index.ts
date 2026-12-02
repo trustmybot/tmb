@@ -97,7 +97,7 @@ export { openProjectStore, projectDbPath, projectHasOpenTask, projectRootOf } fr
 export { detectBaseBranch, FALLBACK_BASE_BRANCH } from "./workspace/index.ts";
 export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./record/index.ts";
 export { detectChecks } from "./gates/index.ts";
-export { chooseReviewMode, RECOMMENDED_REVIEW_MODE, REVIEW_MODE_COSTS, reviewModeChosenVia } from "./workspace/index.ts";
+export { chooseReviewMode, REVIEW_MODE_COSTS, reviewModeChosenVia } from "./workspace/index.ts";
 export { roleModelText, settingLines } from "./workspace/index.ts";
 export { AREA_GROUP, checkIssueLabels, DEFAULT_LABEL_LIST, type IssueLabelFacts, type LabelCheck, type LabelGroup, type LabelList, labelListInForce, type LabelListInForce, labelListOf } from "./workspace/index.ts";
 export { AVAILABLE_REVIEW_MODES, DEFAULT_HOST_ROLE, HOST_ROLES, type HostRole, type HostRoles, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, DEFAULT_ISSUE_SYNC, type IssueSync, REVIEW_MODES, type ReviewMode, type ReviewModeChooser, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./workspace/index.ts";
@@ -105,7 +105,7 @@ export { validateHostRole, SettingError, validateSetting } from "./workspace/ind
 export { hostRole, issueSyncOf, issueSyncOn, readSettings, reviewModeOf, sharedFoldersOf, writeSetting } from "./workspace/index.ts";
 export { detectBaseBranchWithEvidence } from "./workspace/index.ts";
 export { type Answer, AnswerError, type Answers, checkAnswer, defaultAnswer, foundSentence, NO, optionMark, type Question, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, unansweredAnswer, YES } from "./session/index.ts";
-export { onboardPassedOver, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, sessionQuestions } from "./session/index.ts";
+export { type OnboardInputs, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, sessionQuestions } from "./session/index.ts";
 export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./session/index.ts";
 export { checkOnboardAnswer, type OnboardAnswers, onboardAnswers, type RepoAnswers } from "./session/index.ts";
 export { feedbackExplanation } from "./feedback/index.ts";
@@ -118,14 +118,13 @@ export { endReadyLine, type OperationContext, type RemoteIssueAnswer, type Remot
 export { HandlerError } from "./tools/index.ts";
 export { keptCheckouts, removeTaskCheckout, tasksToCleanUp } from "./tools/handlers/index.ts";
 export { type FeatureBrief, type FeatureDropResult, type FeaturePrResult, type FeatureSummary, type FeatureUpdateResult, type GraphAnswer, type IssueDetail, type IssueList, type IssueUpdateResult, markLine, markRequiredLine, type OperationName, type RoleChangeResult, type RoleView, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskPrResult, type TaskStartResult, type TaskSummary, type TaskWaiveResult, type WaiveResult } from "./tools/handlers/index.ts";
-export { MARK_CONTEXT, requiredMarkOn, requireMarkHowTo } from "./tools/handlers/index.ts";
 export { emptySettings } from "./tools/handlers/index.ts";
 export { ACTIONS, type Action, DEFAULT_ROLES, defaultActions, effectiveActions, EVERY_ROLE, FIXED_HUMAN_ACTIONS, HUMAN_ROLE, isAction, isHumanStep, mayTake, requirePermission, type RoleActionChange, roleChangeRefusal, type RoleName } from "./gates/index.ts";
-export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal, unattendedChangeRefusal } from "./gates/index.ts";
+export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal } from "./gates/index.ts";
 export { createIdFactory } from "./platform/index.ts";
 export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, programName, programOf, programStateDir, runningName, runningProgram, runningProgramOf } from "./platform/index.ts";
 export { INIT_CONFLICTS_LOG_NAME, PROJECT_DIR_NAME } from "./platform/index.ts";
-export { configFilePath, readProjectSettings } from "./workspace/index.ts";
+export { configFileContents, configFilePath, readProjectSettings } from "./workspace/index.ts";
 export { featureStateAfterPullRequest, type PullRequestEnd, refreshPullRequestStates, settleFeatureByPullRequest, settleTaskByPullRequest } from "./tools/handlers/index.ts";
 export { pushActorFrom } from "./gates/index.ts";
 export { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, pushGateOffLine } from "./gates/index.ts";

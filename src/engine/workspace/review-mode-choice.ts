@@ -1,6 +1,4 @@
-// The review mode as the Human's choice: what each mode costs, which way the Human chose it, and
-// the refusal while none is chosen.
-import { runningName } from "../platform/index.ts";
+// The review mode: what each mode costs, which way it was chosen, and the refusal while none is set.
 import type { Actor, Store } from "../record/index.ts";
 import { readSettings, writeSetting } from "./settings.ts";
 import type { RepoPolicies, ReviewMode, ReviewModeChooser } from "./setting-types.ts";
@@ -11,12 +9,10 @@ export const REVIEW_MODE_COSTS: Record<ReviewMode, string> = {
   truest: "a review of every task before its push; more tokens, as every task is reviewed",
 };
 
-/** The mode tmb recommends when it asks, the documented default. */
-export const RECOMMENDED_REVIEW_MODE: ReviewMode = "agile";
-
 /**
- * Sets the review mode as the Human chose it, and records which way they chose: init, onboard or
- * the planner. A value equal to the current one records nothing. Returns whether it changed.
+ * Sets the review mode, and records which way it was set: init, the
+ * planner, or the removed `onboard` command in older records.
+ * A value equal to the current one records nothing. Returns whether it changed.
  */
 export function chooseReviewMode(store: Store, actor: Actor, value: unknown, via: ReviewModeChooser): boolean {
   return store.transaction(() => writeSetting(store, actor, "review_mode", value, via));
@@ -61,12 +57,7 @@ export function reviewModeChosenVia(store: Store): ReviewModeChooser | null {
   return (newest?.how ?? null) as ReviewModeChooser | null;
 }
 
-/** The refusal of a task start while no review mode is chosen; it names `tmb onboard`. */
+/** The refusal of a task start while no review mode is set; it names the scan, the setting tool and the config key. */
 export function noReviewMode(): string {
-  const name = runningName();
-  return (
-    "no review mode is chosen, and it is the Human's choice, as it decides how many tokens the project uses. " +
-    "Ask the Human with the questions settings_questions gives, and store their answers with settings_answer; " +
-    `with no one to ask, the Human runs \`${name} onboard\` first (\`${name} onboard --review-mode <mode>\` sets it once they type yes on their terminal)`
-  );
+  return "no review mode is set; the planner applies the workflow branching_strategy_scan recommends with settings_set, or set review_mode in .tmb/config.toml";
 }

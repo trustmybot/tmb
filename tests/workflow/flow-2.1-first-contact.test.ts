@@ -2,6 +2,7 @@
 // At the first session the planner is told the settings are not set and applies what tmb
 // recommends; the review mode is the Human's answer, and no task starts before it.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { writeSettings } from "../lib/config.ts";
 import { callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -18,7 +19,7 @@ describe("onboarding at the first session", () => {
     expect(context).toContain("## The project's settings are not set");
     expect(context).toContain("- base branch: `trunk`");
     expect(context).toContain("- checks: `bun run test`");
-    expect(context).toContain("`tmb onboard` changes the settings at any time.");
+    expect(context).toContain("The planner changes the settings when the Human asks, or the Human edits .tmb/config.toml.");
 
     const client = await connect(project);
     try {
@@ -32,11 +33,11 @@ describe("onboarding at the first session", () => {
   });
 });
 
-describe("the review mode is the Human's choice (trustmybot/tmb#114)", () => {
-  test("no task starts until it is chosen; in an unattended run the planner cannot choose it, and the Human's tmb onboard --review-mode --yes can", async () => {
+describe("no task starts until the review mode is set (trustmybot/tmb#114)", () => {
+  test("in an unattended run the planner sets the mode where none is set, a set one it cannot change, and the Human's review_mode in .tmb/config.toml can", async () => {
     const project = newProject();
     tmb(["init"], project);
-    tmb(["onboard", "--base", "trunk", "--check", "true", "--yes"], project);
+    writeSettings(project, { base_branch: "trunk", checks: ["true"] });
     expect(config(project).review_mode).toBeNull();
 
     const client = await connect(project, "test", { unattended: true });
@@ -44,12 +45,20 @@ describe("the review mode is the Human's choice (trustmybot/tmb#114)", () => {
       const issue = await callJson(client, "issue_create", { title: "A goal" });
       await callJson(client, "feature_start", { name: "feat/goal" });
       const spec = { issue_id: issue.id, kind: "code", intent: "Do it", files: ["a.txt"], criteria: ["SC1: done"] };
-      expect(await callRefused(client, "task_start", spec)).toContain("`tmb onboard`");
-      expect(await callRefused(client, "settings_set", { review_mode: "agile" })).toContain("no one can answer in this run");
-      expect(config(project).review_mode).toBeNull();
+      const refused = await callRefused(client, "task_start", spec);
+      expect(refused).toContain("no review mode is set; ");
+      expect(refused).toContain("branching_strategy_scan");
+      expect(refused).toContain("set review_mode in .tmb/config.toml");
 
-      human(["onboard", "--review-mode", "agile", "--yes"], project);
+      // The planner applies the workflow it recommends; a set mode is the Human's to change.
+      await callJson(client, "settings_set", { review_mode: "agile" });
+      expect(config(project).review_mode).toBe("agile");
+      expect(await callRefused(client, "settings_set", { review_mode: "truest" })).toContain("only the Human changes it");
       expect((await callJson(client, "task_start", spec)).brief).toMatchObject({ state: "open", feature: "feat/goal" });
+
+      // The Human changes the mode by editing the config file.
+      writeSettings(project, { review_mode: "truest" });
+      expect(config(project).review_mode).toBe("truest");
     } finally {
       await client.close();
     }

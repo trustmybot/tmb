@@ -90,7 +90,7 @@ describe("the project", () => {
     expect(findings.some((finding) => finding.summary.includes("keeps this project on tmb 1.1.0"))).toBe(true);
   });
 
-  test("the review mode not chosen names `tmb onboard`", () => {
+  test("the review mode not set names the planner and the config file", () => {
     const other = path.join(root, "unchosen");
     mkdirSync(other);
     git(other, "init", "-q");
@@ -99,8 +99,9 @@ describe("the project", () => {
       writeSetting(store, HUMAN, "checks", ["bun test"]);
     });
     const [settings] = notOk(of(runChecks(env({ cwd: other })), "settings"));
-    expect(settings!.summary).toContain("review mode is not chosen");
-    expect(settings!.fix!.say).toBe("`tmb onboard`");
+    expect(settings!.summary).toContain("review mode is not set");
+    expect(settings!.fix!.say).toBe(`ask the planner to set it, or edit ${path.join(other, ".tmb", "config.toml")}`);
+    expect(settings!.fix!.say).not.toContain("onboard");
   });
 
   test("a hand-edited label list that fails the rules is named with the rule, and tmb reads its default", () => {

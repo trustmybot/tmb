@@ -7,8 +7,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Actor, type Store } from "../../../../src/engine/record/index.ts";
-import { CONFIG_FILE_HEADER, configFilePath, openProjectStore, readProjectSettings, readSettings, SETTING_NAMES, SettingError, type Settings, writeSetting } from "../../../../src/engine/workspace/index.ts";
-import { emitToml, type TomlTable } from "../../../../src/engine/workspace/toml.ts";
+import { CONFIG_FILE_HEADER, configFilePath, DEFAULT_LABEL_LIST, labelListInForce, openProjectStore, readProjectSettings, readSettings, SETTING_NAMES, SettingError, type Settings, writeSetting } from "../../../../src/engine/workspace/index.ts";
+import { emitToml, type TomlTable, tomlKeyLines } from "../../../../src/engine/workspace/toml.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -190,6 +190,117 @@ describe("a file that does not parse", () => {
     expect(() => readSettings(store)).toThrow(/line 1/);
     writeFileSync(configFilePath(tmbDir), 'base_branch = "main"\n');
     expect(readSettings(store).base_branch).toBe("main");
+  });
+});
+
+describe("a hand edit a write would refuse", () => {
+  // The file's lines after the header, which is line 1.
+  const handEdit = (...lines: string[]): void => {
+    mkdirSync(tmbDir, { recursive: true });
+    writeFileSync(configFilePath(tmbDir), `${CONFIG_FILE_HEADER}\n${lines.join("\n")}\n`);
+  };
+  const refusal = (): SettingError => {
+    try {
+      readSettings(store);
+    } catch (error) {
+      expect(error).toBeInstanceOf(SettingError);
+      expect(() => readProjectSettings(projectDir)).toThrow((error as Error).message);
+      return error as SettingError;
+    }
+    throw new Error("the read was not refused");
+  };
+  const file = (): string => configFilePath(tmbDir);
+
+  test("an unknown key is refused, naming the file, its line and the known keys", () => {
+    handEdit('base_branch = "main"', 'reveiw_mode = "agile"');
+    expect(refusal().message).toBe(`${file()}:3: unknown setting "reveiw_mode"; the settings are ${SETTING_NAMES.join(", ")}`);
+  });
+
+  test("a value of the wrong type is refused", () => {
+    handEdit('base_branch = "main"', 'checks = "bun test"');
+    expect(refusal().message).toBe(`${file()}:3: checks must be a list of commands, got "bun test"`);
+  });
+
+  test("a blank text is refused", () => {
+    handEdit('base_branch = "  "');
+    expect(refusal().message).toBe(`${file()}:2: base branch must be a non-empty text, got "  "`);
+  });
+
+  test("a value not allowed is refused", () => {
+    handEdit('base_branch = "main"', 'checks = ["bun test"]', "", 'review_mode = "agil"');
+    expect(refusal().message).toBe(`${file()}:5: review mode must be agile or truest, got "agil"`);
+  });
+
+  test("a bad repos policy field is refused at the field's own dotted line", () => {
+    handEdit('repos.api.base_branch = "main"', 'repos."apps/web".base_branch = "main"', 'repos."apps/web".checks = "bun test"');
+    const error = refusal();
+    expect(error.message).toBe(`${file()}:4: checks must be a list of commands, got "bun test"`);
+    expect(error.keyPath).toEqual(["repos", "apps/web", "checks"]);
+  });
+
+  test("a field a repo's policy does not take is refused at its line, under a table header too", () => {
+    handEdit('[repos."apps/web"]', 'base_branch = "main"', "# a comment", 'chekcs = ["bun test"]');
+    expect(refusal().message).toMatch(new RegExp(`^${file().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:5: the repo apps/web's policy takes base_branch, .* not chekcs$`));
+  });
+
+  test("a repo without a base branch is named at the first line of the repo", () => {
+    handEdit('base_branch = "main"', 'repos."apps/web".checks = ["bun test"]');
+    expect(refusal().message).toBe(`${file()}:3: the repo apps/web needs a base_branch, or exempt: true`);
+  });
+
+  test("the first bad key in the file's order is the one named, and nothing reads past it", () => {
+    handEdit('review_mode = "agil"', "checks = 1");
+    expect(refusal().message).toStartWith(`${file()}:2: review mode`);
+    expect(() => writeSetting(store, HUMAN, "base_branch", "main")).toThrow(SettingError);
+  });
+
+  test("a hand-edited labels list that breaks the list's rules is no refusal: it reads as the default list", () => {
+    handEdit('base_branch = "main"', 'labels.groups.Bad.labels."x" = ""');
+    const settings = readSettings(store);
+    expect(settings.base_branch).toBe("main");
+    const inForce = labelListInForce(settings);
+    expect(inForce.default).toBe(true);
+    expect(inForce.list).toEqual(DEFAULT_LABEL_LIST);
+    expect(inForce.problem).toContain("Bad");
+  });
+
+  test("legacy values read as before: issue sync on as all, the resolution strategy's old key and values", () => {
+    handEdit('issue_sync = "on"', 'graph_links = "built-in"', 'repos.api.base_branch = "main"', 'repos.api.graph_links = "language-tool"');
+    const settings = readSettings(store);
+    expect(settings.issue_sync).toBe("all");
+    expect(settings.graph_resolution).toBe("name-based");
+    expect(settings.repos).toEqual({ api: { base_branch: "main", graph_resolution: "type-based" } });
+  });
+
+  test("a bad value under the resolution strategy's old key is named at that key's line", () => {
+    handEdit('base_branch = "main"', 'graph_links = "guess"');
+    expect(refusal().message).toBe(`${file()}:3: graph resolution must be name-based or type-based, got "guess"`);
+  });
+
+  test("a valid file written by tmb reads back as written", () => {
+    writeSetting(store, HUMAN, "repos", { "apps/web": { base_branch: "main", checks: ["bun test"] }, api: { exempt: true } });
+    writeSetting(store, HUMAN, "role_models", { worker: { model: "opus", effort: "high" } });
+    expect(readSettings(store).repos).toEqual({ api: { exempt: true }, "apps/web": { base_branch: "main", checks: ["bun test"] } });
+  });
+});
+
+describe("TOML key lines", () => {
+  test("names each key's line: plain, dotted, quoted, under a header, and the tables they pass through", () => {
+    const lineOf = tomlKeyLines(['# header', 'base_branch = "main" # note', "checks = [", '  "a = b",', '  """x', 'y = z""",', "]", 'repos."apps/web".checks = []', "[role_models.'my-role']", 'model = "opus"', ""].join("\n"));
+    expect(lineOf(["base_branch"])).toBe(2);
+    expect(lineOf(["checks"])).toBe(3);
+    expect(lineOf(["y"])).toBeNull();
+    expect(lineOf(["repos"])).toBe(8);
+    expect(lineOf(["repos", "apps/web", "checks"])).toBe(8);
+    expect(lineOf(["role_models", "my-role"])).toBe(9);
+    expect(lineOf(["role_models", "my-role", "model"])).toBe(10);
+    expect(lineOf(["nowhere"])).toBeNull();
+  });
+
+  test("a key in an inline table has no line of its own", () => {
+    const lineOf = tomlKeyLines('repos = { api = { exempt = true } }\n');
+    expect(lineOf(["repos"])).toBe(1);
+    expect(lineOf(["repos", "api"])).toBeNull();
   });
 });
 

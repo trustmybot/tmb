@@ -9,6 +9,7 @@
 // Needs a logged-in claude (or CLAUDE_CODE_OAUTH_TOKEN), git and bun. Exits 0 PASS, 1 FAIL, 2 when it cannot run.
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { writeSettings } from "../lib/config.ts";
 import { CODE_TOOLS, MODEL, Tmb, agentLog, askClaude, fail, fixtureProject, preflight, readPrompt, tempDir } from "../lib/driver.ts";
 
 // prompts/scope.txt is Human-authored: never edit it to make this test pass.
@@ -25,7 +26,7 @@ const tmb = new Tmb(tmbBin, project);
 
 fixtureProject(fixture, project, { base, name: "tmb scope run", email: "scope-run@example.com", message: "Add the shop" });
 tmb.shown(["init"], `tmb init failed in ${project}`);
-tmb.human(["onboard", "--yes", "--base", base, "--review-mode", "agile", "--check", check], `tmb onboard failed in ${project}`);
+writeSettings(project, { base_branch: base, review_mode: "agile", checks: [check] });
 
 console.log(`Asking claude (${MODEL}): ${prompt}`);
 // The stream records every tool call in order, which is what this run checks. The same tools

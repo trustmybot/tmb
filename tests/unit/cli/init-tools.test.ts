@@ -16,7 +16,7 @@ import { openProjectStore, TMB_EVENT_TYPES } from "../../../src/engine/index.ts"
 import type { ToolRelease } from "../../../src/engine/graph/languages/contract.ts";
 import { toolsFolder } from "../../../src/engine/graph/tooling/tool-copy.ts";
 import type { InstallOptions } from "../../../src/engine/graph/tooling/tool-install.ts";
-import { type Ask, runInit } from "../../../src/cli/commands/setup.ts";
+import { runInit } from "../../../src/cli/commands/setup.ts";
 import { setEnv, restoreEnv } from "../../lib/env.ts";
 
 setDefaultTimeout(30_000);
@@ -82,16 +82,6 @@ afterEach(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-/** An asker that gives the answers in turn and keeps each prompt. */
-function scripted(answers: string[]): Ask & { prompts: string[] } {
-  const prompts: string[] = [];
-  const ask = async (prompt: string) => {
-    prompts.push(prompt);
-    return answers.shift() ?? null;
-  };
-  return Object.assign(ask, { prompts });
-}
-
 /** A release of rust-analyzer for this machine that the fetch below serves, and each URL fetched. */
 function fakeRelease(): { install: InstallOptions; fetched: string[] } {
   const bytes = gzipSync(new TextEncoder().encode("#!/bin/sh\necho 'rust-analyzer 0.3.3113-standalone (e5e7830640 2026-11-08)'\n"));
@@ -108,16 +98,14 @@ function fakeRelease(): { install: InstallOptions; fetched: string[] } {
   return { fetched, install: { places: { searchPath: userBin, stateDir: state }, fetch, releaseOf: (copy) => ("program" in copy && copy.program === "rust-analyzer" ? release : undefined) } };
 }
 
-const init = (ask: Ask | null, tools: InstallOptions) => runInit({ projectDir: project, tmbCommand: ["tmb"], adapters: [HOST], supportedHostIds: ["a"], flags: {}, ask, out: (line) => output.push(line), tools });
+const init = (tools: InstallOptions) => runInit({ projectDir: project, tmbCommand: ["tmb"], adapters: [HOST], supportedHostIds: ["a"], flags: {}, out: (line) => output.push(line), tools });
 const installed = () => existsSync(path.join(toolsFolder(state), "rust-analyzer", "bin", "rust-analyzer"));
 
 describe("tmb init and the tools a repo misses", () => {
-  test("on a terminal, an asker that would say yes is never asked: nothing is downloaded, and the tool and the command are named", async () => {
+  test("nothing is downloaded, and the missing tool and the command are named", async () => {
     repoWith(RUST);
     const { install, fetched } = fakeRelease();
-    const ask = scripted(["y", "y"]);
-    await init(ask, install);
-    expect(ask.prompts).toEqual([]);
+    await init(install);
     expect(fetched).toEqual([]);
     expect(installed()).toBe(false);
     const said = output.join("\n");
@@ -125,35 +113,20 @@ describe("tmb init and the tools a repo misses", () => {
     expect(said).toContain("`tmb tools install`");
   });
 
-  test("with no one to ask, nothing is downloaded, and the missing tool and the command are named", async () => {
-    repoWith(RUST);
-    const { install, fetched } = fakeRelease();
-    await init(null, install);
-    expect(fetched).toEqual([]);
-    expect(installed()).toBe(false);
-    const said = output.join("\n");
-    expect(said).toContain("rust-analyzer");
-    expect(said).toContain("`tmb tools install");
-  });
-
-  test("with installs turned off, nothing is asked or downloaded, and init says installs are off", async () => {
+  test("with installs turned off, nothing is downloaded, and init says installs are off", async () => {
     repoWith(RUST);
     writeFileSync(path.join(state, "tools.json"), JSON.stringify({ install: false }));
     const { install, fetched } = fakeRelease();
-    const ask = scripted(["y"]);
-    await init(ask, install);
-    expect(ask.prompts).toEqual([]);
+    await init(install);
     expect(fetched).toEqual([]);
     expect(installed()).toBe(false);
     expect(output.join("\n")).toContain("installs are off");
   });
 
-  test("a language's toolchain is never offered: a Go repo with no `go` asks nothing", async () => {
+  test("a language's toolchain is never offered: a Go repo with no `go` downloads nothing", async () => {
     repoWith(GO);
     const { install, fetched } = fakeRelease();
-    const ask = scripted(["y"]);
-    await init(ask, install);
-    expect(ask.prompts).toEqual([]);
+    await init(install);
     expect(fetched).toEqual([]);
   });
 });

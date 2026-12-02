@@ -7,7 +7,7 @@ import type { HostAdapter } from "../../../../src/adapters/index.ts";
 import { HandlerError } from "../../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, TMB_EVENT_TYPES, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { type Ask, runInit, type SetupFlags } from "../../../../src/cli/commands/setup.ts";
+import { runInit, type SetupFlags } from "../../../../src/cli/commands/setup.ts";
 import { TMB_COMMAND } from "../../../lib/paths.ts";
 import { git } from "../../../lib/git.ts";
 
@@ -59,8 +59,8 @@ export const HOST: HostAdapter = {
   answerHook: () => "",
 };
 
-export function setupOptions(flags: SetupFlags = {}, ask: Ask | null = null) {
-  return { projectDir: shared.workspace, tmbCommand: TMB_COMMAND, adapters: [HOST], supportedHostIds: ["a"], flags, ask, out: (line: string) => shared.output.push(line) };
+export function setupOptions(flags: SetupFlags = {}) {
+  return { projectDir: shared.workspace, tmbCommand: TMB_COMMAND, adapters: [HOST], supportedHostIds: ["a"], flags, out: (line: string) => shared.output.push(line) };
 }
 
 export function withStore<T>(use: (store: Store) => T): T {
@@ -81,14 +81,6 @@ export function refusal(call: () => unknown): HandlerError {
     throw error;
   }
   throw new Error("expected a HandlerError, but the call succeeded");
-}
-
-/** Answers each question in turn, and records the prompts. */
-export function scripted(answers: string[], prompts: string[]): Ask {
-  return async (prompt) => {
-    prompts.push(prompt);
-    return answers.shift() ?? null;
-  };
 }
 
 /** The per-test setup every test file of this subject runs; bun runs all files in one process, so each file calls it. */

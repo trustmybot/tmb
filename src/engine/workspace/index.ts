@@ -1,11 +1,11 @@
 // The door to the project on disk: its folder, repos and settings. Other engine folders import this folder only through this file.
-export { CONFIG_FILE_HEADER, configFilePath, readProjectSettings } from "./config-file.ts";
+export { CONFIG_FILE_HEADER, configFileContents, configFilePath, readProjectSettings } from "./config-file.ts";
 export { detectBaseBranch, detectBaseBranchWithEvidence, FALLBACK_BASE_BRANCH } from "./base-branch.ts";
 export { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile } from "./docs-files.ts";
 export { type Freshness, type GraphView, indexProject, openView, type ViewTarget } from "./fresh.ts";
 export { openProjectStore, projectDbPath, projectHasOpenTask, projectRootOf } from "./project.ts";
 export { inGitWorkTree, isManaged, type Repo, repoChecks, repoDirOf, repoOf, repoOfRow, resolveRepo, type Scan, scanRepos, scanWorkspace, unnamedRepos, unnamedReposFix, workingRepos, workspaceRepos } from "./repos.ts";
-export { chooseReviewMode, noReviewMode, RECOMMENDED_REVIEW_MODE, REVIEW_MODE_COSTS, reviewModeChanges, reviewModeChosenVia, WORKSPACE_REVIEW_MODE, writeRepos } from "./review-mode-choice.ts";
+export { chooseReviewMode, noReviewMode, REVIEW_MODE_COSTS, reviewModeChanges, reviewModeChosenVia, WORKSPACE_REVIEW_MODE, writeRepos } from "./review-mode-choice.ts";
 export { AREA_GROUP, checkIssueLabels, type IssueLabelFacts, type LabelCheck } from "./label-check.ts";
 export { DEFAULT_LABEL_LIST, labelListInForce, type LabelListInForce, labelListOf } from "./label-list.ts";
 export { labelListText, repoPolicyLine, roleModelText, settingLines } from "./setting-lines.ts";
@@ -15,3 +15,5 @@ export { SettingError, validateHostRole, validateRepoName, validateSetting } fro
 export { hostRole, issueSyncOf, issueSyncOn, readSettings, reviewModeOf, sharedFoldersOf, writeSetting } from "./settings.ts";
 export { SharedFolders } from "./shared-folders.ts";
 export { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "./task-repos.ts";
+export { collectWorkflowEvidence, type GithubQuery, MERGED_PULL_REQUESTS_READ, scanWorkflow, TAGS_LISTED } from "./workflow-evidence.ts";
+export { branchNames, builtPresetOf, type BuiltPresetId, ENVIRONMENT_BRANCH_NAMES, type MatchedRow, type MergedPullRequest, recommendWorkflow, type WorkflowEvidence, WORKFLOW_PRESETS, type WorkflowPreset, type WorkflowPresetId, type WorkflowRecommendation } from "./workflow-presets.ts";
