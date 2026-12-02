@@ -20,7 +20,7 @@ Wait for: each run that never ended, with its role and task.
 ### Step 2: Check whether it failed before
 Call MCP tool: `task_history`
 Parameters: id (the task, from the refusal or Step 1)
-Wait for: its close attempts, check results, reviews and gate denials, oldest first. Two fails for one cause mean the spec is wrong, not the work: row 9 below.
+Wait for: its close attempts, check results, reviews and gate denials, oldest first. Two fails for one cause mean the spec is wrong, not the work: row 11 below.
 
 ### Step 3: Act on the case
 Find the row, and call its tool.
@@ -33,9 +33,11 @@ Find the row, and call its tool.
 | 4 | `task_close` refused on a conflict with the feature branch | The rebase is already undone. The task stays open: its worker settles the files the refusal names in the worktree and closes again. |
 | 5 | `feature_update` conflicts | Nothing changed. Call MCP tool: `task_start` for a task whose worker merges the base in its worktree, or raise it to the Human; then Call MCP tool: `feature_update` again. |
 | 6 | The reviewer fails the feature branch | Call MCP tool: `task_start` for each blocking finding, then review again once they land. |
-| 7 | A check or a review comment fails an open pull request | Start fix tasks on its feature branch with `task_start`; `feature_pr` updates the same pull request once the new tip is reviewed or waived. When a cheap check would have caught it before review, add it to the project's checks: Call MCP tool: `settings_set`, Parameters: checks. |
+| 7 | A check or a review comment fails an open pull request | Truest: reopen its task: Call MCP tool: `task_start`, Parameters: reopen (the task), note (what failed); `task_pr` updates the same pull request once the new commit is reviewed or waived. Agile: start fix tasks on its feature branch with `task_start`; `feature_pr` updates the same pull request once the new tip is reviewed or waived. When a cheap check would have caught it before review, add it to the project's checks: Call MCP tool: `settings_set`, Parameters: checks. |
 | 8 | A run never ended (Step 1) | Resume the task with a new worker started with the same `task_id=<id>` line, or drop it (Step 4). When `task_history` shows its work committed and only the close missing: Call MCP tool: `task_close`, Parameters: id, reason (why you closed it and not its worker). |
-| 9 | The same task failed its close or its review twice for one cause (Step 2) | Fix the spec: drop the task (Step 4), then Call MCP tool: `task_start` with the fixed spec and `replaces` naming the old task. |
+| 9 | A worker marked its task failed: a broken environment or a contradictory spec | Fix the cause the task names. Then Call MCP tool: `task_start`, Parameters: reopen (the task), note (what you fixed), and the corrected spec fields when the spec was wrong. Or drop it (Step 4). |
+| 10 | A truest task's pull request merged while the task was being reworked (named at session start) | Carry its unmerged work into a new task with `task_start`, or drop it (Step 4). |
+| 11 | The same task failed its close or its review twice for one cause (Step 2) | Fix the spec: drop the task (Step 4), then Call MCP tool: `task_start` with the fixed spec and `replaces` naming the old task. |
 
 Never end a run that is still working: a silent run is a judgment, not a timeout.
 

@@ -90,7 +90,7 @@ The code graph follows the branches ([2_CODE_GRAPH.md](2_CODE_GRAPH.md)).
 **There is no planner-side merge. A fold moves the feature branch to the task's commit, and the close then removes the task's worktree and branch.**
 
 - **Example 1.** Another task folded first. The engine rebases the later task onto the new tip and runs every check again ([3_WORKFLOW.md](3_WORKFLOW.md#safe-close)).
-- **Example 2.** The worktree holds uncommitted changes. The close keeps the worktree and its branch and names what holds them. The engine tries again at the planner's session start, when no task is open or in review.
+- **Example 2.** The worktree holds uncommitted changes. The close keeps the worktree and its branch and names what holds them. The engine tries again at the planner's session start, with no task open, and no task in review without a pull request yet (a truest task waiting on its open pull request does not hold it back).
 - **Edge case.** The worktree holds only files git ignores. They go with the worktree.
 
 What stays after a close or a drop:
