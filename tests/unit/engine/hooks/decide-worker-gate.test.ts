@@ -120,7 +120,7 @@ describe("the worker gate", () => {
     const taskId = openTask();
     workerStart(`task_id=${taskId}`);
     const [run] = withStore((store) => store.openRuns("worker"));
-    withStore((store) => store.updateTask(PLANNER, taskId, { state: "in_review" }));
+    withStore((store) => store.updateTask(PLANNER, taskId, { state: "in_review", move: { cause: "checks_passed", causeRef: null } }));
     const cost = [{ model: "claude-opus-5-5", inputTokens: 5, outputTokens: 6, cacheReadTokens: 7, cacheWriteTokens: 8 }];
     expect(decide(event({ type: "after-agent-stop", role: "worker", action: "worker", cost })).reason).toBe(`worker run ${run!.id} ended, finished`);
     withStore((store) => expect(store.getRun(run!.id)).toMatchObject({ outcome: "finished", cost }));

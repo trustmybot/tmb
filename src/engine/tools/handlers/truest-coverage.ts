@@ -90,6 +90,16 @@ function coverageRecords(store: Store, taskId: string, audits: AuditCoverage = a
  * pass, or a waiver or a review a rebase carried to it. A waiver is the Human's call, so a later
  * fail does not undo it; a fail on a commit undoes a pass or a waiver carried to it.
  */
+/** The id of the review or the waiver that covers the task's commit, the newest when several do; null when none does. */
+export function coveringRecordOf(store: Store, task: Task): string | null {
+  const commit = task.commitSha;
+  const coveredBy = truestReviewOf(store, task).coveredBy;
+  if (commit === null || coveredBy === null) return null;
+  const records = coverageRecords(store, task.id);
+  if (coveredBy === "waiver") return records.waivers.filter((waiver) => waiver.commit === commit).at(-1)?.id ?? null;
+  return records.reviews.filter((review) => review.commitSha === commit && review.verdict === "pass").at(-1)?.id ?? null;
+}
+
 function coverageAt(records: TaskCoverage, commit: string): "review" | "waiver" | null {
   const onCommit = (carried: boolean) => ({
     waived: records.waivers.some((waiver) => waiver.commit === commit && (waiver.carriedFrom !== null) === carried),

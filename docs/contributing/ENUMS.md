@@ -70,7 +70,7 @@ Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
 | `actor_role` | `reviewer` | The agent that judges a branch or a task it did not write |
 | `actor_role` | a created role's name | An agent of a role the project created, in lowercase letters, digits and `-` |
 
-The engine checks it. `runs.role` takes the same values. A `tmb` actor has no role and names its source in `actor_source`: `syncer` or `upgrade`. Only the syncer's events may name a remote account in `actor_remote`, and only an agent's may name its session in `actor_session`.
+The engine checks it. `runs.role` takes the same values. A `tmb` actor has no role and names its source in `actor_source`: `syncer`, `upgrade`, or `lifecycle`, for a move tmb makes on its own after another one, such as closing an issue whose work is all on the base branch. Only the syncer's events may name a remote account in `actor_remote`, and only an agent's may name its session in `actor_session`.
 
 ### `issues.state` — issue lifecycle
 
@@ -140,8 +140,33 @@ The engine checks it.
 | `ready` | tmb | A truest task in a repo with no remote whose review passed or was waived; the Human merges it locally |
 | `closed` | tmb | Done |
 | `dropped` | tmb | Ended by the planner or the Human without its work; `drop_reason` says why |
+| `failed` | tmb | Its worker stopped on a broken environment or a contradictory spec; the planner reopens it or drops it |
 
 Owned by the code (`src/engine/tools/handlers/common.ts`); no `CHECK`. [`3_TASKS.md`](../flows/3_TASKS.md) holds the lifecycle. `task_list` also takes `all` as a filter; it is not a state.
+
+### Task move causes
+
+Each move of a task's state names one cause and the id of the record it rests on. They are kept in the task event's data as `cause` and `cause_ref`, with `note` for a move by hand; there is no column. The engine refuses a move without them.
+
+| Value | Move | Rests on |
+|---|---|---|
+| `started` | to `open` | the issue |
+| `folded` | `open` to `closed`, agile | the check run |
+| `checks_passed` | `open` to `in_review`, truest | the check run |
+| `review_failed` | `in_review` to `open` | the review |
+| `rebase_conflict` | `in_review` to `open` | the task's base commit |
+| `rebase_checks_failed` | `in_review` to `open` | the check run |
+| `pull_request_fix` | `in_review` to `open`, by a reopen | the pull request |
+| `passed_no_remote` | `in_review` to `ready` | the review or the waiver |
+| `merged` | to `closed`: its pull request merged, or the base branch holds a covered commit | the pull request, or the commit |
+| `merged_unreviewed` | to `closed`, a merge no pass or waiver covered: a bypass | the pull request, or the commit |
+| `merged_locally` | `ready` to `closed` | the commit |
+| `base_holds_change` | `in_review` to `closed` | the commit |
+| `environment_broken`, `spec_contradictory` | `open` to `failed` | the worker's run |
+| `reopened` | `in_review`, `failed` or `open` to `open`, by a reopen | the task itself, with the note saying why |
+| `dropped` | to `dropped` | none; `drop_reason` is its note |
+
+Owned by the code (`TASK_MOVE_CAUSES` in `src/engine/record/values.ts`). [`3_TASKS.md`](../flows/3_TASKS.md#task-lifecycle) holds the moves.
 
 ### `tasks.kind` — who writes the task
 

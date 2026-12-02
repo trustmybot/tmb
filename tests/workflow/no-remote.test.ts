@@ -79,7 +79,12 @@ describe("a project with no remote ends with a local merge by the Human", () => 
       expect(sessionStart(project)).toContain("feat/greet: the base branch main holds the work of its tip");
       expect(await list()).toMatchObject({ state: "merged" });
       expect(await callRefused(client, "feature_pr", { feature: "feat/greet", title: "Greet" })).toContain("is merged");
-      expect(await callRefused(client, "task_start", { issue_id: issue.id, kind: "code", feature: "feat/greet", intent: "More", files: ["src"], criteria: ["SC1: x"] })).toContain("is merged");
+
+      // 6. The merge closed the issue itself, as tmb (docs/flows/3_TASKS.md, "The issue closes itself"); more work on the merged branch is refused even for another issue.
+      const issueEvents = tmbJson<{ type: string; data: Record<string, unknown>; actor: { kind: string } }[]>(["history", issue.id], project);
+      expect(issueEvents.findLast((event) => event.type === "updated" && event.data.state === "closed")).toMatchObject({ actor: { kind: "tmb" } });
+      const other = await callJson(client, "issue_create", { title: "Greet in French" });
+      expect(await callRefused(client, "task_start", { issue_id: other.id, kind: "code", feature: "feat/greet", intent: "More", files: ["src"], criteria: ["SC1: x"] })).toContain("is merged");
     } finally {
       await client.close();
     }
@@ -118,9 +123,11 @@ describe("a project with no remote ends with a local merge by the Human", () => 
       expect(await callJson(client, "task_brief", { id: task.id })).toMatchObject({ state: "closed" });
       expect(readFileSync(path.join(project, "src/lines.txt"), "utf8")).toBe("one\nTWO\n");
 
-      // 4. A ready task the Human will not merge as it is is dropped; its branch is kept.
+      // 4. The merge closed the issue, so the next tasks work a new one. A ready task the Human will not merge as it is is dropped; its branch is kept.
+      expect(await callJson(client, "issue_get", { id: issue.id })).toMatchObject({ issue: { state: "closed" } });
+      const next = await callJson(client, "issue_create", { title: "Add more lines" });
       const readyTask = async (intent: string, file: string): Promise<{ id: string; branch: string; localMerge: { dir: string; command: string } }> => {
-        const started = await callJson(client, "task_start", { issue_id: issue.id, kind: "code", intent, files: ["src"], criteria: ["SC1: it works"] });
+        const started = await callJson(client, "task_start", { issue_id: next.id, kind: "code", intent, files: ["src"], criteria: ["SC1: it works"] });
         commitFile(started.worktree, file, `${intent}\n`, intent);
         await callJson(client, "task_close", { id: started.id, role: "worker" });
         human(["task", "waive", started.id, "--reason", "The Human read it"], project);
@@ -142,7 +149,8 @@ describe("a project with no remote ends with a local merge by the Human", () => 
       const opened = await callJson(client, "task_pr", { id: later.id, title: "Add four" });
       expect(opened).toMatchObject({ url: PR, localMerge: null });
       expect(git(project, "ls-remote", "origin", later.branch)).toContain(opened.commit);
-      expect((await callJson(client, "task_list", { state: "closed" })).find((t: { id: string }) => t.id === later.id)).toMatchObject({ prUrl: PR });
+      // Opening the pull request moves no task (trustmybot/tmb#458): it stays as it was, with its pull request recorded.
+      expect((await callJson(client, "task_list", { state: "ready" })).find((t: { id: string }) => t.id === later.id)).toMatchObject({ prUrl: PR });
     } finally {
       await client.close();
     }
@@ -169,9 +177,10 @@ describe("a project with no remote ends with a local merge by the Human", () => 
       expect(git(project, "branch", "--contains", git(project, "rev-parse", "feat/squash"))).not.toContain("main");
       expect(await list()).toMatchObject({ state: "merged" });
 
-      // A ready branch whose work is only partly on main stays ready.
+      // A ready branch whose work is only partly on main stays ready. The merge closed the first issue, so it works a new one.
+      const second = await callJson(client, "issue_create", { title: "Add c" });
       await callJson(client, "feature_start", { name: "feat/part" });
-      const part = await callJson(client, "task_start", { issue_id: issue.id, kind: "code", feature: "feat/part", intent: "Add c", files: ["src"], criteria: ["SC1: x"] });
+      const part = await callJson(client, "task_start", { issue_id: second.id, kind: "code", feature: "feat/part", intent: "Add c", files: ["src"], criteria: ["SC1: x"] });
       commitFile(part.worktree, "src/c.ts", "export const c = 3;\n", "add c");
       await callJson(client, "task_close", { id: part.id, role: "worker" });
       human(["feature", "waive", "feat/part", "--reason", "The Human read it"], project);

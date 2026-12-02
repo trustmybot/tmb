@@ -115,9 +115,10 @@ export const onboard: Step = {
     const typed = world.tmb(["onboard", "--repo", "api", "--review-mode", "agile", "--yes"]);
     checks.ok("onboard --review-mode with no terminal is refused as the Human's step (trustmybot/tmb#179)", typed.status !== 0 && /only the Human/.test(typed.output), typed.output);
 
-    // The Human onboards, on a terminal, one repo at a time.
+    // The Human onboards, on a terminal, one repo at a time. Issue sync is off: the fake gh serves
+    // pull requests only, never the syncer, so a merge counts once the fetched base branch holds it.
     const steps: [string, string[]][] = [
-      ["api", ["--repo", "api", "--review-mode", "agile", "--check", "bun test"]],
+      ["api", ["--repo", "api", "--review-mode", "agile", "--check", "bun test", "--issue-sync", "off"]],
       ["tools", ["--repo", "tools", "--review-mode", "truest", "--check", "python3 -m unittest", "--add-push-gate"]],
       ["notes", ["--repo", "notes", "--review-mode", "agile"]],
     ];

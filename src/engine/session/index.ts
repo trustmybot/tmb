@@ -4,6 +4,7 @@ export { fitted, joined, type ListSizes, listSizes } from "./fit.ts";
 export { frozenLine } from "./freeze-line.ts";
 export { OPEN_WORK_HEADING, OPEN_WORK_MAX, openWork } from "./open-work.ts";
 export { oneLineText, projectMapSection } from "./project-map.ts";
+export { DRIFT_STATES, type DriftChange, TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDriftLines, taskDriftSection } from "./task-drift.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./outside-changes.ts";
 export { plannerTurnContext, reviewsHere } from "./turn-context.ts";
 export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./onboard-question-ids.ts";

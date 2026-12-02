@@ -2,7 +2,7 @@
 // starts, a task is cut from the base branch, its close waits for review, and what covers its
 // commit for the push gate. The whole flow with origin and the push hook is in tests/workflow.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -18,6 +18,8 @@ import {
   truestCoveredCommits,
 } from "../../../../../src/engine/tools/handlers/index.ts";
 import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
+import type { PullRequests } from "../../../../../src/engine/tools/handlers/review-pull-requests.ts";
+import { TruestService } from "../../../../../src/engine/tools/handlers/truest.ts";
 import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
@@ -147,6 +149,42 @@ describe("truest mode", () => {
     review(task.id, task.sha, "pass");
     expect(await taskPr(store, PLANNER, { id: task.id, title: "x" }, context())).toMatchObject({ url: null, push: expect.stringContaining("no remote named origin") });
     expect(taskBrief(store, PLANNER, { id: task.id }, context()).state).toBe("ready");
+  });
+
+  test("task_pr leaves the task in review with its worktree and records its pull request; after a reopen and a new reviewed commit it updates the same one (trustmybot/tmb#458)", async () => {
+    const origin = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-truest-origin-")));
+    try {
+      git(origin, "init", "-q", "--bare", "-b", "main");
+      git(project, "remote", "add", "origin", origin);
+      git(project, "push", "-q", "origin", "main");
+      const URL = "https://github.com/o/r/pull/5";
+      let open = 0;
+      // GitHub opens one pull request per branch: a second create fails, and the open one is found.
+      const pullRequests: PullRequests = {
+        open: () => (open++ === 0 ? { ok: true, url: URL } : { ok: false, why: "a pull request already exists" }),
+        existing: () => (open > 0 ? URL : null),
+      };
+      const service = new TruestService(store, PLANNER, context(), pullRequests);
+      const task = await inReview();
+      review(task.id, task.sha, "pass");
+      const first = await service.pr({ id: task.id, title: "x" });
+      expect(first).toMatchObject({ url: URL, commit: task.sha, cleanedUp: [], cleanupProblems: [] });
+      expect(store.getTask(task.id)).toMatchObject({ state: "in_review", worktree: task.worktree, prUrl: URL });
+      expect(existsSync(task.worktree)).toBe(true);
+      expect(store.history(task.id).some((event) => (event.data as { cause?: string }).cause === "merged")).toBe(false);
+
+      taskStart(store, PLANNER, { reopen: task.id, note: "a review comment asks for a fix" }, context());
+      const fix = commit(task.worktree, "a.txt", "work, fixed\n");
+      await taskClose(store, WORKER, { id: task.id }, context());
+      review(task.id, fix, "pass");
+      const second = await service.pr({ id: task.id, title: "x" });
+      expect(second).toMatchObject({ url: URL, commit: fix });
+      expect(git(project, "ls-remote", "origin", `refs/heads/${task.branch}`)).toStartWith(fix);
+      expect(store.getTask(task.id)).toMatchObject({ state: "in_review", prUrl: URL });
+      expect(store.mirror.openerOf(URL)).toEqual({ featureId: null, taskId: task.id });
+    } finally {
+      rmSync(origin, { recursive: true, force: true });
+    }
   });
 
   test("the mode is fixed at the task's start: an agile task stays agile when the mode changes", async () => {

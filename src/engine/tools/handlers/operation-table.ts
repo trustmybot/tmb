@@ -62,7 +62,7 @@ const DEFINITIONS = {
   issue_list: {
     action: "record.read",
     description:
-      "List issues, newest first or by priority. Use it when the Human asks what is open, and before planning.",
+      "List issues, newest first or by priority: when the Human asks what is open, and before planning.",
     inputSchema: op.issueListSchema,
     run: op.issueList,
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -78,7 +78,7 @@ const DEFINITIONS = {
   issue_update: {
     action: "issue.update",
     description:
-      "Close, reopen, edit, label or link an issue; only the fields you pass change.",
+      "Change an issue's state, fields, labels or links; only the fields passed change.",
     inputSchema: op.issueUpdateSchema,
     run: op.issueUpdate,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -184,7 +184,7 @@ const DEFINITIONS = {
   task_start: {
     action: "task.start",
     description:
-      "Start a task on an open issue once its spec is written: tmb branches from the feature branch's tip (the base in truest mode), adds a worktree and returns the brief with the task_id=<id> line for the worker's prompt and open tasks sharing its files; a same-line clash reopens the later one. For the planner.",
+      "Start a task on an open issue: tmb cuts its branch from the feature branch (the base branch in truest mode), adds its worktree and returns the brief with the worker's task_id=<id> line, and the open tasks sharing its files (a same-line clash reopens the later one). With reopen, reopens a task instead. For the planner.",
     inputSchema: taskInputs.taskStartSchema,
     run: task.taskStart,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -192,7 +192,7 @@ const DEFINITIONS = {
   task_brief: {
     action: "record.read",
     description:
-      "Read a task's brief: spec, worktree, branch, project folder and every check its close runs. A worker reads it first and works only in that folder.",
+      "A task's spec, worktree, branch, project folder and close checks. A worker reads it first and works only in that folder.",
     inputSchema: taskInputs.taskBriefSchema,
     run: task.taskBrief,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -200,9 +200,9 @@ const DEFINITIONS = {
   task_close: {
     action: "task.close",
     description:
-      "Close a committed task: tmb runs the project's and task's checks on the commit, refusing on failure. A pass folds it into the feature branch (rebased and rechecked if it moved), removes the worktree and pushes; in truest mode it waits for review. The worker closes its own; the planner its docs tasks, or a worker's with a reason.",
+      "Close a committed task: tmb runs the checks on the commit and refuses on a failure; on a pass it folds the commit into the feature branch (rebasing and rechecking if it moved), removes the worktree and pushes, or in truest mode puts the task in review. With failed, marks an open task failed instead. Workers close their own; the planner docs tasks, or a worker's with a reason.",
     inputSchema: taskInputs.taskCloseSchema,
-    run: task.taskClose,
+    run: task.taskCloseOrFail,
     annotations: { readOnlyHint: false, openWorldHint: true },
   },
   review_task: {
@@ -233,7 +233,7 @@ const DEFINITIONS = {
   task_drop: {
     action: "task.drop",
     description:
-      "Drop an open or in-review task whose approach is wrong or that nobody will finish, with the reason. tmb removes its worktree unless it holds uncommitted work; a branch with commits stays. For the planner.",
+      "Abandon an open, in-review or failed task that is wrong or nobody will finish. tmb removes its worktree unless it has uncommitted work, and keeps a branch with commits. For the planner.",
     inputSchema: taskInputs.taskDropSchema,
     run: task.taskDrop,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -241,7 +241,7 @@ const DEFINITIONS = {
   task_list: {
     action: "record.read",
     description:
-      "List tasks with state, branch, worktree, files and, once closed, commit. Use it before task_start to see which tasks hold the same files.",
+      "Tasks with state, branch, worktree, files and, once closed, commit; check it before task_start for tasks sharing files.",
     inputSchema: taskInputs.taskListSchema,
     run: task.taskList,
     annotations: { readOnlyHint: true, openWorldHint: false },
