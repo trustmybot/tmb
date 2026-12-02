@@ -16,8 +16,8 @@ export const DOCTOR_USAGE = `  tmb doctor [--json] [--fix]
                             Check this machine and this project: the program and its old
                             builds, its update, the state folder, the record, the host files,
                             the settings, unfinished work, closed tasks' checkouts, the code
-                            graph, gh, work that went around tmb, plugin history left behind,
-                            runs with no cost, tasks with no repo and unwired worktrees. Prints one line per check with its fix, and exits 1
+                            graph, gh, work that went around tmb, runs with no cost, tasks
+                            with no repo and unwired worktrees. Prints one line per check with its fix, and exits 1
                             when a check failed. Changes nothing. --json prints the same as
                             data. --fix asks about each fix in turn and does only what you say
                             yes to; with no terminal it changes nothing`;

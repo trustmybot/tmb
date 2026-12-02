@@ -46,7 +46,7 @@ describe("work follows its repo's review mode", () => {
   test("a feature branch starts in the agile repo and is refused in the truest one", () => {
     expect(featureStart(store, PLANNER, { name: "feat/a", repo: "a" }, context())).toMatchObject({ repo: "a" });
     const refused = refusal(() => featureStart(store, PLANNER, { name: "feat/b", repo: "b" }, context()));
-    expect(refused.message).toContain("the repo b is in truest mode, which has no feature branches");
+    expect(refused.message).toContain("the repo b follows github-flow, which has no feature branches");
     expect(git(b, "branch", "--list", "feat/b")).toBe("");
   });
 
@@ -87,7 +87,7 @@ describe("work follows its repo's review mode", () => {
     expect(reviewModeOf(readSettings(store), "a")).toBe("agile");
     writeSetting(store, HUMAN, "branching_strategy", "github-flow");
     expect(reviewModeOf(readSettings(store), "a")).toBe("truest");
-    expect(refusal(() => featureStart(store, PLANNER, { name: "feat/a", repo: "a" }, context())).message).toContain("the repo a is in truest mode");
+    expect(refusal(() => featureStart(store, PLANNER, { name: "feat/a", repo: "a" }, context())).message).toContain("the repo a follows github-flow, which has no feature branches");
     // b's own mode does not follow the workspace's back to agile.
     writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
     expect(reviewModeOf(readSettings(store), "b")).toBe("truest");
