@@ -201,7 +201,7 @@ const DEFINITIONS = {
   task_close: {
     permission: "task.close",
     description:
-      "Close a committed task: tmb runs the checks on the commit, refusing on failure; on a pass it folds the commit into the feature branch (rebased and rechecked if moved), removes the worktree and pushes, or puts it in review if a branch per task. With failed, fails a task in progress instead. Workers close their own; the planner docs tasks, or a worker's with a reason.",
+      "Close a committed task: tmb runs the checks on the commit, refusing on failure; a pass fast-forward merges it into the feature branch (rebased and rechecked if moved), drops the worktree, pushes, or puts it in review if a branch per task. With failed, fails a task in progress instead. Workers close their own; the planner docs tasks, or a worker's with a reason.",
     inputSchema: taskInputs.taskCloseSchema,
     run: task.taskCloseOrFail,
     annotations: { readOnlyHint: false, openWorldHint: true },

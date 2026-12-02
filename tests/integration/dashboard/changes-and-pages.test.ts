@@ -77,7 +77,7 @@ describe("the Human's changes", () => {
   test("offers no change to a task: tasks run between the planner and its agents", async () => {
     const t = await token();
     const before = (await api(`tasks/${ids.taskId}`)).task;
-    for (const change of ["close", "drop", "start", "pr", "edit"]) {
+    for (const change of ["close", "drop", "abandon", "start", "pr", "edit"]) {
       expect((await post(`tasks/${ids.taskId}/${change}`, { reason: "from the page" }, { "x-tmb-token": t })).status).not.toBe(200);
     }
     expect((await api(`tasks/${ids.taskId}`)).task).toMatchObject({ state: before.state, title: before.title });

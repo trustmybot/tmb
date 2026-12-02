@@ -1,6 +1,6 @@
 // Truest agent run (Level 10): one task from request to its pull request. In a fresh copy of the
 // small bun project set up in truest mode, a real Claude Code session is asked to fix add and open
-// the pull request. Passes when the record holds a closed task with a reviewer's pass at its
+// the pull request. Passes when the record holds a done task with a reviewer's pass at its
 // commit and its pull request address, its branch is on origin, and `gh pr create` ran for it.
 // A fake gh on PATH stands in for GitHub.
 //   bun tests/agent-run/truest.ts
@@ -42,11 +42,11 @@ show("answer", log);
 if (status !== 0) fail(`claude exited ${status}`);
 
 type Brief = { id: string; state: string; branch: string; review?: { coveredBy: "review" | "waiver" | null; prUrl: string | null; to: string | null } };
-const closed = tmb.json<{ id: string }[]>(["task", "list", "--state", "closed"]).data;
-if (closed.length === 0) fail(`the record holds no closed task: ${tmb.text(["task", "list", "--state", "all"])}`);
+const closed = tmb.json<{ id: string }[]>(["task", "list", "--state", "done"]).data;
+if (closed.length === 0) fail(`the record holds no done task: ${tmb.text(["task", "list", "--state", "all"])}`);
 const briefs = closed.map((task) => tmb.json<Brief>(["task", "brief", task.id]).data);
 const done = briefs.find((brief) => brief.review?.coveredBy === "review" && brief.review.prUrl !== null);
-if (!done) fail(`no closed task holds a reviewer's pass and a pull request: ${JSON.stringify(briefs, null, 2)}`);
+if (!done) fail(`no done task holds a reviewer's pass and a pull request: ${JSON.stringify(briefs, null, 2)}`);
 const onOrigin = git(project, "ls-remote", "origin", `refs/heads/${done.branch}`);
 if (onOrigin === "") fail(`${done.branch} is not on origin`);
 const ghCalls = existsSync(ghLog) ? readFileSync(ghLog, "utf8") : "";

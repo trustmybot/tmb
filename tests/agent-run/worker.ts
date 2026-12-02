@@ -43,15 +43,15 @@ if (tasks.data.length === 0) fail("the record holds no task, so no task was star
 let closed: { brief: Brief; text: string } | undefined;
 for (const { id } of tasks.data) {
   const brief = tmb.json<Brief>(["task", "brief", id]);
-  if (brief.data.state === "closed") {
+  if (brief.data.state === "done") {
     closed = { brief: brief.data, text: brief.text };
     break;
   }
 }
-if (!closed) fail(`a task was started but none closed, so its checks never passed at close; the record holds: ${tasks.text}`);
+if (!closed) fail(`a task was started but none is done, so its checks never passed at close; the record holds: ${tasks.text}`);
 const { id } = closed.brief;
 const commit = closed.brief.commitSha;
-if (!commit) fail(`task ${id} is closed but records no commit: ${closed.text}`);
+if (!commit) fail(`task ${id} is done but records no commit: ${closed.text}`);
 console.log(`Task ${id} closed at commit ${commit}.`);
 
 const atCommit = path.join(work, "at-commit");
