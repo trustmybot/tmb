@@ -260,8 +260,8 @@ flowchart TD
 | No role, tools or events in a session | Init has not run here, the session started before init, or the worktree is one the host files do not wire | `tmb init`, then start a new session; `tmb doctor` lists unwired worktrees |
 | Writes and agent starts denied: `tmb cannot read the project's record, so it allows nothing` | The record is damaged, empty, or not a tmb database | `tmb doctor --fix` repairs it on a yes and keeps the damaged file beside it |
 | `has schema version N, made by a newer tmb` | Another program, or a newer build, reshaped the record | Run the program the message names, or `tmb update` |
-| `task_start` is refused: no review mode | The review mode is the Human's choice and none is set | Answer the planner's question, or `tmb onboard` on a terminal |
-| Session start says the push gate is off in a repo | The repo's pre-push hook is another tool's, or the record names none of the folder's repos | `tmb onboard --add-push-gate`; or `tmb init` again in the project folder |
+| `task_start` is refused: no review mode | None is set yet | Ask the planner to set the workflow it recommends, or set `review_mode` in `.tmb/config.toml` |
+| Session start says the push gate is off in a repo | The repo's pre-push hook is another tool's, or the record names none of the folder's repos | `tmb init --add-push-gate`; or `tmb init` again in the project folder |
 | Host files are still an older version's | A task is open, so the refresh waits | Close or drop the task; the next session start refreshes |
 | A session stays on an old build | A task is open in its project, or the move failed | `tmb update` says which and why; reconnect the tool server as the session says (`/mcp`, then Reconnect on tmb) |
 | A Homebrew install on macOS does not run | The build is not notarized | Use the installer script |

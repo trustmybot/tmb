@@ -42,7 +42,8 @@ describe("pushGateOffLine", () => {
     const file = writeHook(FOREIGN);
     const line = pushGateOffLine(project);
     expect(line).toStartWith(`The push gate is off in ${project} (its hook ${file} is another tool's): a push from there reaches the remote without tmb's review.`);
-    expect(line).toContain("onboard --add-push-gate");
+    expect(line).toContain("init --add-push-gate");
+    expect(line).not.toContain("onboard");
   });
 
   test("returns its line when tmb's added line comes after a command that could read git's ref lines", () => {

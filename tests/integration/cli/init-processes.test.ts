@@ -1,7 +1,8 @@
-// `tmb init`, `tmb onboard` and `tmb remove` as separate processes, the way the Human runs them:
-// init writes the roles' agent files and takes only the host and its role, onboard changes the
-// settings as often as asked, and remove takes back what init added. Init's ideal case is flow
-// 1.1's test and the first session's is flow 2.1's (tests/workflow).
+// `tmb init` and `tmb remove` as separate processes, the way the Human runs them: init writes the
+// roles' agent files and takes only the host and its role, and remove takes back what init added.
+// The settings are the planner's onboarding (settings_answer, settings_set) or the Human's own edit
+// of .tmb/config.toml. Init's ideal case is flow 1.1's test and the first session's is flow 2.1's
+// (tests/workflow).
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync, writeFileSync, mkdtempSync } from "node:fs";
 import path from "node:path";
@@ -14,7 +15,7 @@ setDefaultTimeout(30_000);
 // A machine with tmb's pinned tools installed: init then names no missing tool.
 beforeAll(installPinnedTools);
 
-const { scratch, git, run, tmb, human, newProject, config, cleanup } = tmbProcesses("tmb-init-onboard-");
+const { scratch, git, run, tmb, human, newProject, cleanup } = tmbProcesses("tmb-init-processes-");
 
 afterAll(cleanup);
 
@@ -75,27 +76,6 @@ describe("tmb init", () => {
   });
 });
 
-describe("tmb onboard", () => {
-  test("refuses a project init has not prepared, and writes nothing", () => {
-    const project = newProject();
-    const before = snapshot(project);
-    const result = run(["onboard", "--base", "main"], project);
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("tmb is not set up in this project; run tmb init first");
-    expect(snapshot(project)).toEqual(before);
-  });
-
-  test("changes a setting, and can be run again to change another", () => {
-    const project = newProject();
-    tmb(["init"], project);
-    expect(tmb(["onboard", "--base", "release"], project)).toContain("Recorded 2 changes in the record's setting changes.");
-    expect(config(project)).toMatchObject({ base_branch: "release", review_mode: null, checks: ["bun run test"] });
-    expect(human(["onboard", "--review-mode", "truest", "--role", "reviewer", "--yes"], project)).toContain("Recorded 2 changes in the record's setting changes.");
-    expect(config(project)).toEqual({ host: "claude-code", host_roles: { "claude-code": "reviewer" }, base_branch: "release", review_mode: "truest", checks: ["bun run test"], shared_folders: null, graph_resolution: null, issue_sync: null, role_models: null, labels: null });
-    expect(tmb(["onboard"], project)).toContain("No setting changed, so nothing was recorded.");
-  }, 30_000);
-});
-
 describe("tmb remove", () => {
   test("undoes what init added, keeping the record and the .gitignore lines", () => {
     const project = newProject();
@@ -110,13 +90,16 @@ describe("tmb remove", () => {
   });
 });
 
-describe("tmb setup", () => {
-  test("is gone: it is refused as an unknown command, and writes nothing", () => {
-    const project = newProject();
-    const before = snapshot(project);
-    const result = run(["setup", "--yes"], project);
-    expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain("setup");
-    expect(snapshot(project)).toEqual(before);
-  });
+describe("the removed setup commands", () => {
+  for (const command of ["setup", "onboard"]) {
+    test(`tmb ${command} is gone: it is refused as an unknown command, and writes nothing`, () => {
+      const project = newProject();
+      tmb(["init"], project);
+      const before = snapshot(project);
+      const result = run([command, "--yes"], project);
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(`unrecognized command '${command}'`);
+      expect(snapshot(project)).toEqual(before);
+    });
+  }
 });

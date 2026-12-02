@@ -7,6 +7,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { writeSettings } from "../../lib/config.ts";
 import { BASE_BRANCH, callJson } from "../../lib/tmb-processes.ts";
 import { pushGateProcesses } from "./push-gate-harness.ts";
 
@@ -112,7 +113,7 @@ describe("the push gate", () => {
 
   test("truest: a task branch pushes freely unreviewed, and only a covered task commit reaches the base branch", async () => {
     const project = setUpProject("true", undefined, { origin: true });
-    human(["onboard", "--base", BASE_BRANCH, "--review-mode", "truest", "--check", "true", "--yes"], project);
+    writeSettings(project, { review_mode: "truest" });
     const remoteBase = git(project, "rev-parse", `origin/${BASE_BRANCH}`);
     const issue = tool(project, "issue_create", { title: "Greet the user" });
     const client = await connect(project, "claude-code");

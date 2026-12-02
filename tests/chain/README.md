@@ -14,7 +14,7 @@ One story on one record, from install to a shipped demo app ([all layers](../REA
 
 - **One empty Linux container.** It holds git, bun and Claude Code, and no tmb. tmb is installed inside by its real install script, so install is the first step. GitHub is not reached: each repo's remote is a bare repo in the container, and a fake `gh` stands in for pull requests.
 - **One demo app of three repos, kept with the tests** in [demo-app/](demo-app/) and built with fixed dates: one in TypeScript in agile mode, one in Python and bash in truest mode, and one with no remote. `expected.json` holds the graph counts it should index.
-- **One chain of steps on one record,** from install, init, doctor, onboard and index to features asked for in new sessions, a review, a refused push, pull requests, an update and the dashboard. The runner is [run.ts](run.ts) and the steps are in [steps/](steps/). The chain stops at the first failed step.
+- **One chain of steps on one record,** from install, init, doctor, the review modes in `.tmb/config.toml` and index to features asked for in new sessions, a review, a refused push, pull requests, an update and the dashboard. The runner is [run.ts](run.ts) and the steps are in [steps/](steps/). The chain stops at the first failed step.
 - **A feature is done when the chain covers it.** Each new feature adds a step or a check, or its pull request says why not.
 
 Not done yet (trustmybot/tmb#260): the [agent run](../agent-run/README.md) and [agent chain](../agent-chain/README.md) tests become steps of the chain. Until then they stay separate scripts, each with its own small project. Windows and macOS stay outside the chain.
@@ -23,7 +23,7 @@ Not done yet (trustmybot/tmb#260): the [agent run](../agent-run/README.md) and [
 
 | Steps | Use a model | When they run |
 |---|---|---|
-| 0 to 4 (install, init, doctor, onboard, index), 9 (a push typed by hand), 15 (update), 16 (the dashboard's Code page), 17 (the end check) | No | In CI on every pull request. |
+| 0 to 4 (install, init, doctor, the review modes, index), 9 (a push typed by hand), 15 (update), 16 (the dashboard's Code page), 17 (the end check) | No | In CI on every pull request. |
 | 5 to 8 and 10 to 14 (the session steps) | Yes, with `--with-model` | On request in the `agent run` workflow, which needs the `CLAUDE_CODE_OAUTH_TOKEN` repository secret, or on a developer's machine with that login in the environment. |
 
 - **A session step** is a real `claude -p` session as bro, a new session or the next turn of one, in tmb's unattended mode. Each prompt is in [prompts/](prompts/), in a user's words. The chain holds no scripted reply: in steps 6, 12 and 14 bro must start the work on its defaults without stopping to ask.

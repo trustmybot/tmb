@@ -1,5 +1,6 @@
 // Writes the project's settings as TOML: the shapes tmb's settings take, and nothing more. Bun's
-// built-in parser reads the text back (trustmybot/tmb#305); tmb takes no TOML package.
+// built-in parser reads the text back (trustmybot/tmb#305), and names no key's line, so the lines
+// come from a scan of the text here; tmb takes no TOML package.
 
 /** A value the settings hold: a text, a flag, a number, a list of texts, or a table of these. */
 export type TomlValue = string | boolean | number | string[] | TomlTable;
@@ -42,4 +43,125 @@ function lines(prefix: string, value: TomlValue): string[] {
 export function emitToml(table: TomlTable): string {
   const text = Object.keys(table).flatMap((key) => lines(tomlKey(key), table[key]!));
   return text.length === 0 ? "" : `${text.join("\n")}\n`;
+}
+
+const BARE_KEY_CHAR = /[A-Za-z0-9_-]/;
+
+/** A quoted key's text: a basic string's escapes read as JSON's, which they are but for a few. */
+function basicStringText(quoted: string): string {
+  try {
+    return JSON.parse(quoted) as string;
+  } catch {
+    return quoted.slice(1, -1);
+  }
+}
+
+/**
+ * The 1-based line each key of a TOML text is set on, by its path of keys: a table's header line,
+ * a key's own line, and for each table a dotted key or header passes through, the first line that
+ * names it, so `repos."apps/web".checks` on line 4 gives ["repos", "apps/web", "checks"] line 4.
+ * A key inside an inline table has no line of its own: its table's is the nearest. Meant for a
+ * text that parses; it never throws, and a path it did not see reads null.
+ */
+export function tomlKeyLines(text: string): (path: readonly string[]) => number | null {
+  const found = new Map<string, number>();
+  const record = (path: readonly string[], line: number): void => {
+    for (let length = 1; length <= path.length; length++) {
+      const key = JSON.stringify(path.slice(0, length));
+      if (!found.has(key)) found.set(key, line);
+    }
+  };
+  let at = 0;
+  let line = 1;
+  const skipBlanks = (): void => {
+    while (text[at] === " " || text[at] === "\t") at++;
+  };
+  const skipToLineEnd = (): void => {
+    while (at < text.length && text[at] !== "\n") at++;
+  };
+  const skipString = (quote: string): void => {
+    const triple = quote.repeat(3);
+    if (text.startsWith(triple, at)) {
+      at += 3;
+      while (at < text.length && !text.startsWith(triple, at)) {
+        if (quote === '"' && text[at] === "\\") at++;
+        if (text[at] === "\n") line++;
+        at++;
+      }
+      at += 3;
+      // Up to two quotes may close the content just before the closing three.
+      for (let extra = 0; extra < 2 && text[at] === quote; extra++) at++;
+      return;
+    }
+    at++;
+    while (at < text.length && text[at] !== quote && text[at] !== "\n") {
+      if (quote === '"' && text[at] === "\\") at++;
+      at++;
+    }
+    at++;
+  };
+  const readKey = (): string[] => {
+    const path: string[] = [];
+    for (;;) {
+      skipBlanks();
+      const start = at;
+      if (text[at] === '"') {
+        skipString('"');
+        path.push(basicStringText(text.slice(start, at)));
+      } else if (text[at] === "'") {
+        skipString("'");
+        path.push(text.slice(start + 1, at - 1));
+      } else {
+        while (at < text.length && BARE_KEY_CHAR.test(text[at]!)) at++;
+        path.push(text.slice(start, at));
+      }
+      skipBlanks();
+      if (text[at] !== ".") return path;
+      at++;
+    }
+  };
+  // A value ends at the first line end outside its brackets and strings.
+  const skipValue = (): void => {
+    let depth = 0;
+    while (at < text.length) {
+      const char = text[at]!;
+      if (char === "\n" && depth === 0) return;
+      if (char === '"' || char === "'") {
+        skipString(char);
+        continue;
+      }
+      if (char === "#") {
+        skipToLineEnd();
+        continue;
+      }
+      if (char === "\n") line++;
+      else if (char === "[" || char === "{") depth++;
+      else if (char === "]" || char === "}") depth--;
+      at++;
+    }
+  };
+  let table: string[] = [];
+  while (at < text.length) {
+    skipBlanks();
+    const start = at;
+    const char = text[at];
+    if (char === "\n") {
+      line++;
+      at++;
+    } else if (char === "#" || char === "\r") {
+      skipToLineEnd();
+    } else if (char === "[") {
+      at += text[at + 1] === "[" ? 2 : 1;
+      table = readKey();
+      record(table, line);
+      skipToLineEnd();
+    } else {
+      record([...table, ...readKey()], line);
+      skipBlanks();
+      if (text[at] === "=") at++;
+      skipValue();
+    }
+    if (at === start) at++;
+  }
+  return (path) => found.get(JSON.stringify(path)) ?? null;
 }

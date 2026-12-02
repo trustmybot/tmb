@@ -175,7 +175,7 @@ Error: `<n> feature branches are open (<names>); name the one this task belongs 
 Cause: more than one branch is open and `task_start` named none.
 Solution: pass `feature`; a request that adds to an open branch's work goes on that branch.
 
-Error: `no review mode is chosen, and it is the Human's choice, …`
+Error: `no review mode is set; …`
 Cause: onboarding is not done.
 Solution: the tmb-onboarding skill.
 

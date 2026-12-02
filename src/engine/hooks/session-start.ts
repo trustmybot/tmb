@@ -46,7 +46,7 @@ function emptySettingsSection(store: Store, projectDir: string): string {
   const facts = [`Not set yet: ${empty.map((name) => SETTING_LABELS[name]).join(", ")}.`];
   if (empty.includes("review_mode")) facts.push("task_start is refused until the review mode is set.");
   if (settings.issue_sync === null) facts.push(`Issue sync is not answered yet; until it is, it reads as ${DEFAULT_ISSUE_SYNC}.`);
-  facts.push(`\`${runningName()} onboard\` changes the settings at any time.`);
+  facts.push("The planner changes the settings when the Human asks, or the Human edits .tmb/config.toml.");
   return `\n\n${EMPTY_SETTINGS_HEADING}\n\n${facts.join(" ")}\n\nWhat tmb found in the project:\n\n${found.map((line) => `- ${line}`).join("\n")}`;
 }
 

@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore } from "../../../src/engine/index.ts";
+import { writeSettings } from "../../lib/config.ts";
 import { pathWithFakeClaude } from "../../lib/fake-host.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
@@ -42,10 +43,10 @@ afterAll(() => {
 function setUpProject(): string {
   const project = mkdtempSync(path.join(scratch, "project-"));
   expect(spawnSync("git", ["init", "-q"], { cwd: project, env, timeout: 10_000 }).status).toBe(0);
-  for (const command of [["init"], ["onboard", "--yes"]]) {
-    const result = spawnSync(process.execPath, [CLI, ...command], { cwd: project, env, encoding: "utf8", timeout: 30_000 });
-    expect(result.status).toBe(0);
-  }
+  const result = spawnSync(process.execPath, [CLI, "init"], { cwd: project, env, encoding: "utf8", timeout: 30_000 });
+  expect(result.status).toBe(0);
+  const branch = spawnSync("git", ["symbolic-ref", "--short", "HEAD"], { cwd: project, env, encoding: "utf8", timeout: 10_000 }).stdout.trim();
+  writeSettings(project, { base_branch: branch });
   return project;
 }
 

@@ -8,7 +8,7 @@ import { graphDbPath } from "../../../../src/engine/graph/database/db.ts";
 import { settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, readSettings, removePushGates } from "../../../../src/engine/index.ts";
 import { resolveRepo, scanWorkspace } from "../../../../src/engine/workspace/repos.ts";
-import { runInit, runOnboard } from "../../../../src/cli/commands/setup.ts";
+import { runInit } from "../../../../src/cli/commands/setup.ts";
 import { SRC } from "../../../lib/paths.ts";
 import { git } from "../../../lib/git.ts";
 import { a, b, hookOf, makeRepo, PLANNER, refusal, scratch, setUpEachTest, setupOptions, withStore, workspace } from "./workspace-fixtures.ts";
@@ -61,19 +61,6 @@ describe("init in a workspace", () => {
     removePushGates(workspace);
     expect(existsSync(hookOf("a"))).toBe(false);
     expect(existsSync(hookOf("b"))).toBe(false);
-  });
-
-  test("onboard sets one repo by --repo, and refuses --base without one", async () => {
-    await expect(runOnboard(setupOptions({ base: "release" }))).rejects.toThrow("name the one --base, --check, --shared-folder or --exempt sets with --repo");
-    await runOnboard(setupOptions({ repo: "b", base: "release", checks: ["true"] }));
-    expect(withStore((store) => readSettings(store).repos)).toEqual({
-      a: { base_branch: "dev", checks: ["touch checked-in-a"] },
-      b: { base_branch: "release", checks: ["true"] },
-      notes: { git: false },
-    });
-    await expect(runOnboard(setupOptions({ repo: "notes", base: "main" }))).rejects.toThrow("the folder notes is not a repo");
-    await runOnboard(setupOptions({ repo: "b", exempt: true }));
-    expect(withStore((store) => readSettings(store).repos?.b?.exempt)).toBe(true);
   });
 });
 

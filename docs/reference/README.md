@@ -80,7 +80,6 @@ tmb is set up for Claude Code. Next:
 | Command | Does | Asks questions |
 |---|---|---|
 | `tmb init` | Prepares the project: creates its record, wires the host, adds git's push hook and indexes the code graph. It leaves tmb's other settings empty. | None |
-| `tmb onboard` | Sets tmb's settings for the project: the base branch, the review mode, the checks and the shared folders; in a multi-repo workspace, each repo's base branch, checks and shared folders. Run it again at any time. | Yes |
 | `tmb remove <project-name>` | Undoes what `tmb init` added ([Remove](#remove)). | Yes, a typed yes |
 | `tmb purge <project-name>` | Does what remove does, then deletes the record for good ([Remove](#remove)). | Yes, a typed yes |
 | `tmb role list` | Lists each role's actions in this project. A role the project changed is marked, a granted action with `+` and a revoked one with `-` ([Roles and their actions](#roles-and-their-actions)). | None |
@@ -91,42 +90,23 @@ tmb is set up for Claude Code. Next:
 | `tmb skill install <name> --role <role> [--role <role>...]` | Installs the project skill in the host's project skill folder and attaches it to the roles; run again with other roles, it replaces them. Refused with no `SKILL.md`, one of tmb's own skills, no `--role`, or a role the project does not have. | Yes, a typed yes |
 | `tmb skill remove <name>` | Deletes the skill's folder and marks it removed; you commit the deletion. A failed delete marks it broken and says so. | Yes, a typed yes |
 
-At the first session the planner fills the settings init left empty ([Onboarding by itself](#onboarding-by-itself)) and asks you for the review mode ([The review mode is yours](#the-review-mode-is-yours)). `tmb onboard` sets them yourself instead.
+At the first session the planner fills the settings init left empty ([Onboarding by itself](#onboarding-by-itself)) and applies the workflow it recommends, telling you which and why ([Changing the review mode is yours](#changing-the-review-mode-is-yours)). To set a value yourself, ask the planner, or edit `.tmb/config.toml` ([CONFIG.md](../architecture/CONFIG.md)).
 
 ### init
 
 `tmb init` asks nothing and never waits for input, on a terminal or not.
 
 - **It looks for Claude Code.** Without it, init stops, says it needs Claude Code and changes nothing.
-- **It wires tmb into Claude Code** ([Settings](#settings) lists what it writes) and stores the host. It takes no flag and sets no other setting: a setting stored before is kept, and the rest stay empty.
-- **It ends by printing the settings and the next steps:** the command that starts Claude Code in this folder and what to send first. The last line says which settings are still empty and how they get filled, or, with every setting stored, how to change them; it names the program to run `onboard` with, such as `tmb-dev`. With no review mode stored, it says that none is chosen, how to choose it, and that no task starts until it is. The commands are coloured as in [Help and mistyped commands](#help-and-mistyped-commands).
+- **It wires tmb into Claude Code** ([Settings](#settings) lists what it writes) and stores the host. It sets no other setting: a setting stored before is kept, and the rest stay empty.
+- **It takes two flags:**
+
+  | Flag | Does |
+  |---|---|
+  | `--add-push-gate` | Adds tmb's one line first in a pre-push hook another tool owns. Without it tmb leaves that hook alone, prints the line to add, and the push gate is off in that repo. |
+  | `--role <planner\|reviewer>` | The role this host's main agent takes in the project. Without it, a host keeps its stored role, and a new one is the planner. |
+- **It ends by printing the settings and the next steps:** the command that starts Claude Code in this folder and what to send first. The last line says which settings are still empty and how they get filled, or, with every setting stored, how to change them: ask the planner, or edit `.tmb/config.toml`. With no review mode stored, it says that none is set, that the planner applies one at the first session, and that no task starts until it is. The commands are coloured as in [Help and mistyped commands](#help-and-mistyped-commands).
 - **Run again, it replaces what an earlier tmb wrote** and takes out what this version no longer uses: tmb's role files for roles that no longer exist, and tmb's hooks under an event they no longer use. Your own entries stay.
 - **It keeps a tmb file you edited, and then exits 1.** It writes everything else, and `.tmb/init-conflicts.log` names each such file, one line each: its path, whether this version still ships it, and how to settle it. Delete the file and run `tmb init` again to take tmb's version back, or delete tmb's marker line to keep it as yours; tmb then never touches it. The last line names the log, which the planner reads and asks you about. The session start names the files too, while the log holds any. With no such file, init exits 0 and deletes the log ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
-
-### onboard
-
-`tmb onboard` asks its questions as numbered choices, each offering the value stored now first. Its main ones:
-
-| Question | Default | Flag |
-|---|---|---|
-| The base branch, the branch pull requests merge into | The branch origin names as its default, else the current branch, else `main`. Outside a git repository there is no default. | `--base <branch>` |
-| The review mode | `agile` or `truest`. | `--review-mode <mode>` |
-| The checks, the shell commands that must pass before a task closes | The commands it finds in the project: the `lint`, `typecheck` and `test` scripts of `package.json`, run with bun, npm, pnpm or yarn as the lockfile shows; `pytest` for a Python project; `cargo test` for Rust; `go test ./...` for Go. | `--check <command>`, once per command; the commands given replace the list |
-| The shared folders, the folders every task worktree links from the main folder, such as `node_modules` ([CONFIG.md](../architecture/CONFIG.md#shared-folders-are-linked-not-installed)) | None: tmb detects none, and the planner names them. Without a terminal or the flag, they stay as they are. | `--shared-folder <folder>`, once per folder; the folders given replace the list |
-| Each role's model, the model and effort the worker and the reviewer run on | The pair recommended for your host: in Claude Code, Opus at medium effort for both. Without a terminal or the flag, it stays as it is. | `--role-model <role>=<model>[:<effort>]`, once per role; `--role-model <role>=session` runs it on your session's model and effort |
-
-- A flag answers its question without asking, and `--yes` takes the default of every question no flag answers.
-- Onboard asks only when it runs in a terminal. Without one, each question takes its default, so it never waits for input.
-- The review mode has no default. `--review-mode` is a [step only you may take](#steps-only-you-may-take): it asks you to type yes on the terminal, also when `--yes` is given. Without a terminal it is refused, unless unattended mode is on for the run (`TMB_UNATTENDED=1`), as in CI, and no review mode is set yet: unattended mode sets one, never changes one. Without the flag and with no terminal, the review mode stays as it is and onboard says so.
-- In a project where `tmb init` has not run, it says so and changes nothing.
-- Where you run it decides what you see, and the questions are the same in each place:
-
-  | Where | What you see |
-  |---|---|
-  | On a terminal | One question at a time. Each option has a number and one line on what it does. The recommended option is 1, and Enter takes it. |
-  | Inside a Claude Code session | No question on the command line. One line says the planner asks, and the planner shows the questions as choice cards, with the recommended option first. |
-
-- `--add-push-gate` adds tmb's one line to a pre-push hook another tool owns. Without it tmb leaves that hook alone, and the push gate is off in that repo.
 
 ### One repo or a workspace of several
 
@@ -144,22 +124,14 @@ In a workspace init also:
 - Writes git's pre-push hook into each repo that is not exempt, and `tmb remove` deletes each. The hook is shared by every worktree of that repo, so a session already working there meets the gate at its next push.
 - Indexes each repo's code graph from its own base branch.
 
-**A record that names no repos, in a folder that holds several.** Run `tmb init` there again: it finds and stores them as above. Until then `tmb onboard --repo` is refused, `tmb index` is refused and names the repos it found, and no push is gated. `tmb doctor` and the planner's session start say that the gate is off.
+**A record that names no repos, in a folder that holds several.** Run `tmb init` there again: it finds and stores them as above. Until then `tmb index` is refused and names the repos it found, and no push is gated. `tmb doctor` and the planner's session start say that the gate is off.
 
 A project of one repo whose folder later becomes a workspace keeps its tasks. `tmb init` run again gives each task that names no repo the one its branch or its pull request shows, and says how many it gave and left, and each one given. Proofs that name different repos give none. The task's runs and checks follow it. A task nothing points to keeps no repo, and `tmb doctor` lists it.
 
-`tmb onboard --repo <name>` sets one repo:
+Each repo's policy is set by the planner, or in `.tmb/config.toml` under `repos`, such as `repos."apps/web".base_branch = "main"`. The fields are in [CONFIG.md](../architecture/CONFIG.md#the-repos-policy).
 
-| Flag | Sets |
-|---|---|
-| `--base <branch>`, `--check <command>`, `--shared-folder <folder>` | The repo's base branch, checks and shared folders |
-| `--exempt` | tmb does no work in the repo |
-| `--review-mode <mode>` | A review mode of the repo's own. A [step only you may take](#steps-only-you-may-take), as the workspace's is; refused in unattended mode |
-| `--review-mode workspace` | Takes the repo's own mode away, so it follows the workspace's again |
-
-- With one repo tmb works in, `--repo` may be left out.
-- On a terminal without `--repo`, onboard asks for each repo's base branch and checks in turn. It asks for the workspace's review mode once, then asks once whether any repo takes its own, and asks each repo only on a yes.
-- The planner sets the same with `settings_set` and `repos`. A repo it names keeps no part of its old policy except its review mode, which stays unless the planner names one or `workspace`. Repos it does not name keep theirs.
+- At onboarding the planner asks for the workspace's workflow once, then once whether any repo takes its own, and asks each repo only on a yes.
+- The planner sets a repo's policy with `settings_set` and `repos`. A repo it names keeps no part of its old policy except its review mode, which stays unless the planner names one or `workspace`. Repos it does not name keep theirs.
 - `base_branch`, `checks` and `shared_folders` are not used in a multi-repo workspace: each repo has its own in `repos`, and `settings_set` refuses them.
 - The planner names the repo when it starts a feature branch or a task; with several repos, one that names none is refused with the list.
 - Each repo works in its own review mode: a feature branch is refused in a repo in truest mode, and a task there goes into review at close. `tmb config` and the session start show each repo's mode.
@@ -168,24 +140,31 @@ A project of one repo whose folder later becomes a workspace keeps its tasks. `t
 
 When a planner's session starts and the base branch, the review mode or the checks is empty, the session start lists them with what tmb found, and the planner fills them before other work, following its onboarding skill ([2_ONBOARD.md](../flows/2_ONBOARD.md)):
 
-- **It applies the base branch and the checks it recommends** and shows them. It reminds you that `tmb onboard` can be run again and that it can change a value when you ask. In an unattended run it names each value it applied.
-- **It never applies the review mode.** It asks you with the host's question tool (AskUserQuestion in Claude Code), showing each mode with what it costs and marking agile as recommended, and stores your answer.
+- **It applies the base branch and the checks it recommends** and shows them. It tells you it changes a value when you ask, and that `.tmb/config.toml` holds them all. In an unattended run it names each value it applied.
+- **It applies the workflow it recommends** from `branching_strategy_scan`, as the review mode, and tells you which preset and why, citing what the scan found ([The planner recommends the workflow](../flows/2_ONBOARD.md#the-planner-recommends-the-workflow)). It asks nothing about it.
+- **It asks you issue sync and each role's model** on cards, with the host's question tool (AskUserQuestion in Claude Code).
 
-`settings_questions` gives the planner the questions as one document, and `settings_answer` stores your answers, all or none. `settings_get` reads the settings and what tmb found; `settings_set` is the planner's alone.
+| Tool | Does |
+|---|---|
+| `settings_questions` | The onboarding questions as one document: issue sync and each role's model, with tmb's recommendation for each, and the values it recommends for the settings that get no card |
+| `branching_strategy_scan` | Reads the repo and recommends a workflow preset, with the facts: local branches, remotes and tags from git, and merged pull requests from GitHub when `gh` is signed in. It names each source it could not read. It only reads, and the same repo gives the same answer. The planner applies the preset it picks with `settings_set` |
+| `settings_answer` | Stores your answers, all or none |
+| `settings_get`, `settings_set` | Read the settings and what tmb found; set one, the planner's alone |
 
-### The review mode is yours
+The checks tmb finds in a project, to suggest: the `lint`, `typecheck` and `test` scripts of `package.json`, run with bun, npm, pnpm or yarn as the lockfile shows; `pytest` for a Python project; `cargo test` for Rust; `go test ./...` for Go. The base branch it suggests is the one origin names as its default, else the current branch, else `main`. For each role's model it suggests the pair recommended for your host: in Claude Code, Opus at medium effort for both.
 
-The review mode decides how many tokens a project uses, so tmb recommends one and never picks it. While none is set, tmb refuses to start a task and says how to choose. There are three ways:
+### Changing the review mode is yours
 
-- answer the planner's onboarding question at the first session. It stores your answer;
-- run `tmb onboard` on a terminal;
-- run `tmb onboard --review-mode <mode>` on a terminal and type yes.
+At the first session the planner sets the review mode to the workflow it recommends and tells you which and why. After that it changes only when you say so:
 
-In an unattended run nobody can answer, so the task start is refused, the refusal names `tmb onboard`, and the planner cannot set or change the mode. Set it before the run. The record keeps which way the mode was chosen.
+- ask the planner to change it, in your own words, which it quotes;
+- set `review_mode` in `.tmb/config.toml` yourself.
+
+While none is set, tmb refuses to start a task. In an unattended run the planner applies its recommendation the same way, but never changes a mode already set. The record keeps which way the mode was chosen when the planner set it; a hand edit has no history.
 
 ### Settings
 
-The keys, and where they are kept, are in [CONFIG.md](../architecture/CONFIG.md). Init and onboard print the settings in force, and `tmb config` shows them later.
+The keys, and where they are kept, are in [CONFIG.md](../architecture/CONFIG.md). Init prints the settings in force, and `tmb config` shows them later.
 
 `tmb init` also:
 
@@ -206,7 +185,7 @@ The keys, and where they are kept, are in [CONFIG.md](../architecture/CONFIG.md)
 - In a git work tree, writes git's pre-push hook, so every push asks tmb first, and tmb refuses only an unreviewed push to the base branch; in a multi-repo workspace, one in each repo tmb works in. A pre-push hook that is not tmb's is left alone, and init prints the line to add to it.
 - Indexes the code graph of the base branch, once it has a commit; in a multi-repo workspace, each repo's from its own base branch.
 
-Running init or onboard again with the same answers changes no file and records nothing.
+Running init again changes no file and records nothing.
 
 Once the project is set up:
 
@@ -220,14 +199,14 @@ Once the project is set up:
 When no one can answer during a run, such as in CI, a scheduled job or an agent test, start it with `TMB_UNATTENDED=1` set, for example `TMB_UNATTENDED=1 claude -p "<prompt>"`. Only the value `1` turns this on. The rules are in [ENGINE.md](../architecture/ENGINE.md).
 
 - **The planner applies its defaults and names each one it used.** A recommended answer counts as the answer: the planner records it as a decision on the issue and goes on to start the feature branch and its first task. It stops only when no default is safe, and says why.
-- **The review mode is never a default.** With none set, the run's first task is refused ([The review mode is yours](#the-review-mode-is-yours)).
+- **The review mode is set only where none is.** With none set, the planner applies the workflow it recommends; one already set is never changed ([Changing the review mode is yours](#changing-the-review-mode-is-yours)).
 - **Nothing is stored in the project,** so your next session is a normal one. tmb allows and refuses actions exactly as in a normal session.
 
 ## Help and mistyped commands
 
 `tmb --help` lists the commands in four groups, one line each. `tmb help <command>` and `tmb <command> --help` give that command's detail, and the same works one level down, as in `tmb task waive --help`. The commands only a host or git calls are left out; `tmb help --all` lists them last.
 
-Planned (trustmybot/tmb#594): a command that asks you questions, such as `tmb onboard`, takes `--plan`. It runs nothing and prints, as JSON, what the command would do and the questions it needs answered, so the planner can ask you with cards. The format is in [COMMAND_PLAN.md](../architecture/COMMAND_PLAN.md#the-plan-document).
+Planned (trustmybot/tmb#594): a command that asks you questions, such as `tmb doctor --fix`, takes `--plan`. It runs nothing and prints, as JSON, what the command would do and the questions it needs answered, so the planner can ask you with cards. The format is in [COMMAND_PLAN.md](../architecture/COMMAND_PLAN.md#the-plan-document).
 
 A command tmb does not know is answered with the closest one, a usage line and where to read more, never with the full help:
 
@@ -272,7 +251,7 @@ For more information, try 'tmb --help'.
 | The host files and git's pre-push hook match what this tmb wires | `tmb init` |
 | A project folder that is not a git repo and holds repos the record does not name: the push gate is off there, the repos are not set and no code graph can be built | `tmb init`, run again in the project folder |
 | The program the project is tied to, and any running session that keeps it on an older build | Shown only |
-| Empty settings, and the review mode not chosen | `tmb onboard` |
+| Empty settings, and the review mode not set | Ask the planner, or edit `.tmb/config.toml` |
 | Runs, check runs and sessions with a start and no end, and open code tasks no agent run is on | Shown only: the planner decides |
 | Worktrees and branches of closed and dropped tasks still on disk | Removes each on your yes, by the same rules as closing a task: a worktree with work nobody committed stays |
 | The code graph behind its base branch, built by an older indexer, or with files not parsed | `tmb index` |
@@ -452,6 +431,7 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 | `trajectory_` | `trajectory_runs` |
 | `check_` | `check_dry_run` |
 | `settings_` | `settings_get`, `settings_set`, `settings_questions`, `settings_answer` |
+| `branching_strategy_` | `branching_strategy_scan` |
 | `team_` | `team_roles`, `team_role_create`, `team_role_change`, `team_role_delete` |
 | `code_graph_` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`, `code_graph_miss`, `code_graph_areas`, `code_graph_area_remove`, `code_graph_area_set`, `code_graph_concepts`, `code_graph_concept_set` |
 | `skill_` | `skill_eval`, `skill_eval_report` |
@@ -478,8 +458,8 @@ Each role takes the actions in tmb's [permission table](../architecture/PERMISSI
 
 ## Steps only you may take
 
-Some commands are rows of yours in the [permission table](../architecture/PERMISSIONS.md): `tmb feature waive`, `tmb task waive`, setting the review mode with `tmb onboard --review-mode`, `tmb role grant`, `tmb role revoke`, `tmb issue publish`, with or without `--note`, `tmb skill install`, `tmb skill remove`, `tmb remove`, `tmb purge`, `tmb freeze` and `tmb unfreeze`. `tmb update` is not one. The planner may also waive and set the review mode through tmb's tools, when you ask it to; the record names who waived. The rule is in [ENGINE.md](../architecture/ENGINE.md#ways-into-the-engine).
+Some commands are rows of yours in the [permission table](../architecture/PERMISSIONS.md): `tmb feature waive`, `tmb task waive`, `tmb role grant`, `tmb role revoke`, `tmb issue publish`, with or without `--note`, `tmb skill install`, `tmb skill remove`, `tmb remove`, `tmb purge`, `tmb freeze` and `tmb unfreeze`. `tmb update` is not one. The planner may also waive and change the review mode through tmb's tools, when you ask it to; the record names who waived. The rule is in [ENGINE.md](../architecture/ENGINE.md#ways-into-the-engine).
 
 - Each runs only on a terminal, and asks you to type yes first. Anything else changes nothing.
 - Without a terminal, as in an agent's shell, it is refused, does nothing and records nothing.
-- A run that is yours with no terminal, such as CI, may set the review mode with `tmb onboard --review-mode <mode> --yes` when unattended mode is on for it (`TMB_UNATTENDED=1`), only while none is set. A mode you chose is changed only on a terminal, where you type yes.
+- Changing the review mode is yours too, but no command sets it: you ask the planner, or edit `.tmb/config.toml`. The planner sets it by itself only where none is set.

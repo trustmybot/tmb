@@ -39,7 +39,7 @@ export function runsAddedLineFirst(text: string): boolean {
 
 /** What init and refresh say about a hook that is not tmb's: the gate is off there, and how to turn it on. */
 export function foreignHookLine(dir: string, file: string): string {
-  return `The push gate is off in ${dir}: git's pre-push hook ${file} is not tmb's, so it was left alone. \`${runningName()} onboard --add-push-gate\` or \`${runningName()} doctor --fix\` adds tmb's one line to it, with your yes.`;
+  return `The push gate is off in ${dir}: git's pre-push hook ${file} is not tmb's, so it was left alone. \`${runningName()} init --add-push-gate\` or \`${runningName()} doctor --fix\` adds tmb's one line to it, with your yes.`;
 }
 
 /**
@@ -130,7 +130,7 @@ export function pushGateOffLine(projectDir: string): string | null {
     const off = foreignHooks(projectDir, repos);
     if (off.length === 0) return null;
     const where = off.map((hook) => `${hook.dir} (its hook ${hook.file} is another tool's)`).join(", ");
-    return `The push gate is off in ${where}: a push from there reaches the remote without tmb's review. \`${runningName()} onboard --add-push-gate\` or \`${runningName()} doctor --fix\` adds tmb's one line to the hook, with the Human's yes.`;
+    return `The push gate is off in ${where}: a push from there reaches the remote without tmb's review. \`${runningName()} init --add-push-gate\` or \`${runningName()} doctor --fix\` adds tmb's one line to the hook, with the Human's yes.`;
   } catch {
     return null;
   }

@@ -1,6 +1,6 @@
-// The review mode is the Human's choice (trustmybot/tmb#114): no task starts until it is chosen.
-// With a Human to ask, the planner is refused and asks; with no one to ask, the task is refused
-// and the planner cannot pick the mode itself. The record keeps which way it was chosen.
+// No task starts until the review mode is set (trustmybot/tmb#114). The planner sets it, attended or
+// not, to the workflow branching_strategy_scan recommends (decision 01M8SGKZ6QY63BXTHAESYF7MB8); a
+// set mode only the Human changes, so an unattended run cannot. The record keeps which way it was chosen.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -70,15 +70,14 @@ describe("the review mode gate", () => {
     expect(reviewModeChosenVia(store)).toBe("onboard");
   });
 
-  test("with no review mode and a Human to ask, the start is refused; the planner asks and sets the answer, and the task starts", () => {
+  test("with no review mode, the start is refused naming the scan, settings_set and .tmb/config.toml; the planner sets it, and the task starts", () => {
     const refused = refusal(() => taskStart(store, PLANNER, spec(), attended()));
     expect(refused.code).toBe("refused");
-    expect(refused.message).toContain("no review mode is chosen");
-    expect(refused.message).toContain("Ask the Human");
-    expect(refused.message).toContain("`tmb onboard`");
+    expect(refused.message).toBe("no review mode is set; the planner applies the workflow branching_strategy_scan recommends with settings_set, or set review_mode in .tmb/config.toml");
+    expect(refused.message).not.toContain("onboard");
     expectNoTask();
 
-    // The planner passes on the Human's answer; the record says it came through the planner.
+    // The planner applies the workflow it recommends; the record names the planner.
     const set = settingsSet(store, PLANNER, { review_mode: "truest" }, attended());
     expect(set.changed).toEqual(["review_mode"]);
     expect(reviewModeChosenVia(store)).toBe("planner");
@@ -89,19 +88,13 @@ describe("the review mode gate", () => {
     expect(store.getTask(started.id)!.reviewMode).toBe("truest");
   });
 
-  test("with no review mode and no one to ask, the start is refused naming tmb onboard, and the planner cannot pick a mode", () => {
-    const refused = refusal(() => taskStart(store, PLANNER, spec(), unattended()));
-    expect(refused.code).toBe("refused");
-    expect(refused.message).toContain("`tmb onboard`");
+  test("with no review mode and no one to ask, the start is refused the same way, and the planner sets the mode so a task can start", () => {
+    expect(refusal(() => taskStart(store, PLANNER, spec(), unattended())).message).toStartWith("no review mode is set; ");
 
-    const picked = refusal(() => settingsSet(store, PLANNER, { review_mode: "agile" }, unattended()));
-    expect(picked.code).toBe("refused");
-    expect(picked.message).toContain("no one can answer in this run");
-    expect(picked.message).toContain("`tmb onboard`");
-    expect(readSettings(store).review_mode).toBeNull();
-    expect(reviewModeChosenVia(store)).toBeNull();
-    expect(refusal(() => taskStart(store, PLANNER, spec(), unattended())).message).toContain("no review mode is chosen");
-    expectNoTask();
+    expect(settingsSet(store, PLANNER, { review_mode: "agile" }, unattended()).changed).toEqual(["review_mode"]);
+    expect(readSettings(store).review_mode).toBe("agile");
+    expect(reviewModeChosenVia(store)).toBe("planner");
+    expect(taskStart(store, PLANNER, spec(), unattended()).brief.state).toBe("open");
 
     // The other settings stay the planner's, unattended too.
     expect(settingsSet(store, PLANNER, { checks: ["echo ok"] }, unattended()).changed).toEqual(["checks"]);
@@ -110,7 +103,10 @@ describe("the review mode gate", () => {
   test("an unattended run keeps a mode the Human chose, and the planner may repeat it but not change it", () => {
     chooseReviewMode(store, HUMAN, "agile", "init");
     expect(settingsSet(store, PLANNER, { review_mode: "agile" }, unattended()).changed).toEqual([]);
-    expect(refusal(() => settingsSet(store, PLANNER, { review_mode: "truest" }, unattended())).code).toBe("refused");
+    const changed = refusal(() => settingsSet(store, PLANNER, { review_mode: "truest" }, unattended()));
+    expect(changed.code).toBe("refused");
+    expect(changed.message).toBe("the review mode is already set, and only the Human changes it: they ask the planner in a session they attend, or edit review_mode in .tmb/config.toml");
+    expect(readSettings(store).review_mode).toBe("agile");
     expect(reviewModeChosenVia(store)).toBe("init");
     expect(taskStart(store, PLANNER, spec(), unattended()).brief.state).toBe("open");
   });

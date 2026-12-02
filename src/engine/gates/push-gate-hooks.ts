@@ -26,6 +26,8 @@ export function installPushGate(dir: string, tmbCommand: readonly string[], proj
   const other = otherProjectInRepo(dir, projectDir);
   if (other !== null) return [`git's pre-push hook ${file} is the push gate of the tmb project in ${other}, and one repo holds one tmb project for now, so it was left alone; the push gate is off for this project.`];
   if (existsSync(file) && !isOurs(file)) {
+    // Another tool's hook that runs tmb's added line first has the gate on: init --add-push-gate or doctor --fix put it there.
+    if (runsAddedLineFirst(readFileSync(file, "utf8"))) return [`git's pre-push hook ${file} is another tool's and runs the push gate first.`];
     return [foreignHookLine(dir, file)];
   }
   const script = `#!/bin/sh\n${HOOK_MARK} tmb init wrote this file and tmb remove deletes it.\nexec ${command} "$@"\n`;

@@ -1,13 +1,13 @@
-// Onboard's questionnaire through the record's tools: the planner reads it whole, laid out for
-// its host's question UI, shows it to the Human, and passes every answer back in one call.
-// `tmb onboard` walks the same questionnaire on a terminal.
+// Onboard's questionnaire through the record's tools: the planner reads the Human's questions,
+// laid out for its host's question UI, shows them, and passes every answer back in one call. The
+// workflow is no question: the planner applies the one branching_strategy_scan recommends.
 import type { Action } from "../../gates/index.ts";
-import { runningName } from "../../platform/index.ts";
 import {
   AnswerError,
   type Answers,
   checkOnboardAnswer,
   ONBOARD,
+  type OnboardAnswers,
   onboardAnswers,
   onboardQuestionnaire,
   onboardQuestionOf,
@@ -18,7 +18,7 @@ import {
   sessionQuestions,
 } from "../../session/index.ts";
 import { mergedRoleModels, sameRoleModel } from "../../team/index.ts";
-import { chooseReviewMode, readSettings, type RoleModels, SettingError, writeSetting } from "../../workspace/index.ts";
+import { readSettings, type RoleModels, SettingError, type Settings, writeSetting } from "../../workspace/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
@@ -37,37 +37,45 @@ export type OnboardQuestionsResult = {
   then: string;
   /** tmb's values for the empty settings that have no question here, as settings_set takes them. */
   recommended: OnboardRecommended;
-  /** What to do with `recommended`; left out when no setting without a question is empty. */
+  /** What to do with `recommended` and the workflow; left out when no setting without a question is empty. */
   no_question?: string;
 };
 
-/** The questions a session asks, with the stored answers first. */
-function sessionQuestionnaire(store: Store, context: OperationContext): Questionnaire {
-  return sessionQuestions(onboardQuestionnaire(context.projectDir, readSettings(store), context.modelAdvice));
+/** The Human's questions as `settings` holds them, with the host's advice on models. */
+function wholeQuestionnaire(settings: Settings, context: OperationContext): Questionnaire {
+  return onboardQuestionnaire(context.projectDir, settings, { models: context.modelAdvice });
+}
+
+/** What the planner does with the empty settings no question covers: apply its own values, the workflow among them. */
+function noQuestionText(empty: readonly ProjectSetting[]): string {
+  const lines: string[] = [];
+  if (empty.some((name) => name !== "review_mode")) {
+    lines.push(
+      "Apply `recommended` with settings_set, changed where what you read of the project says otherwise, " +
+        "with the shared folders you name from the repo's own toolchain: the folders its install step fills, such as node_modules or .venv, as paths inside the repo. " +
+        "Then install the dependencies in the main folder.",
+    );
+  }
+  if (empty.includes("review_mode")) {
+    lines.push("Run branching_strategy_scan, judge its preset, and set the review mode it maps to with settings_set.");
+  }
+  return `The Human gets no question for these. ${lines.join(" ")} Tell the Human what you applied and why.`;
 }
 
 export function onboardQuestions(store: Store, _actor: Actor, input: unknown, context: OperationContext): OnboardQuestionsResult {
   validateInput("settings_questions", onboardQuestionsSchema, input);
   const settings = readSettings(store);
-  const whole = onboardQuestionnaire(context.projectDir, settings, context.modelAdvice);
+  const whole = wholeQuestionnaire(settings, context);
   const session = sessionQuestions(whole);
-  const others = emptySettings(settings).filter((name: ProjectSetting) => name !== "review_mode");
+  const empty = emptySettings(settings);
   const recommended = onboardRecommended(whole, settings);
-  const noQuestion =
-    others.length === 0
-      ? {}
-      : {
-          no_question:
-            "The Human gets no question for the base branch, the checks or the shared folders. Apply `recommended` with settings_set, changed where what you read of the project says otherwise, " +
-            "with the shared folders you name from the repo's own toolchain: the folders its install step fills, such as node_modules or .venv, as paths inside the repo. " +
-            "Then install the dependencies in the main folder, and show the Human what you applied.",
-        };
+  const noQuestion = empty.length === 0 ? {} : { no_question: noQuestionText(empty) };
   // With no one to answer, no question is asked: each one here is the Human's alone.
   if (context.unattended === true) {
     return {
       questionnaire: ONBOARD,
       ask: [],
-      then: `No one can answer in this run, so ask nothing and store no answer: what is stored stays. The Human answers with \`${runningName()} onboard\` on their terminal.`,
+      then: "No one can answer in this run, so ask nothing and store no answer: what is stored stays. The Human answers these questions in a session they attend, or sets the values in .tmb/config.toml.",
       recommended,
       ...noQuestion,
     };
@@ -77,8 +85,8 @@ export function onboardQuestions(store: Store, _actor: Actor, input: unknown, co
     ask: context.questionUi === undefined ? session.questions : context.questionUi.layOut(session),
     then:
       "Show the Human every question as it is written, all of them before you store anything, then pass all their answers to settings_answer in one call: " +
-      (context.questionUi === undefined ? "each under its question's id." : "each under its question's text, as the question UI gave it.") +
-      " An answer is the Human's own: never answer for them, and leave out a question they did not answer.",
+      (context.questionUi === undefined ? "each under its question's id" : "each under its question's text, as the question UI gave it") +
+      ". An answer is the Human's own: never answer for them, and leave out a question they did not answer.",
     recommended,
     ...noQuestion,
   };
@@ -101,20 +109,34 @@ export const onboardAnswerSchema: InputSchema = {
 
 export type OnboardAnswerResult = { stored: string[]; unchanged: string[] };
 
-/** Storing an answer is setting what it is for: both of the settings actions, as a call may answer any question. */
-export const ONBOARD_ANSWER_ACTIONS: readonly Action[] = ["settings.review-mode", "settings.set"];
+/** Storing an answer is setting what it is for; no answer sets the review mode. */
+export const ONBOARD_ANSWER_ACTIONS: readonly Action[] = ["settings.set"];
+
+/** The ids of the workflow card and the review-mode question before it, neither asked now: `workflow`, `review_mode`, or either with `:<repo>`. */
+function isWorkflowAnswer(id: string): boolean {
+  const kind = id.includes(":") ? id.slice(0, id.indexOf(":")) : id;
+  return kind === "workflow" || kind === "review_mode";
+}
 
 /**
  * Stores the Human's answers to onboard's questions: all of them, or none when one is not an
- * answer its question takes. The record names the caller, and says the review mode came from the
- * Human through the planner.
+ * answer its question takes. The record names the caller.
  */
 export function onboardAnswer(store: Store, actor: Actor, input: unknown, context: OperationContext): OnboardAnswerResult {
   const { answers: given } = validateInput<{ answers: Record<string, unknown> }>("settings_answer", onboardAnswerSchema, input);
   if (Object.keys(given).length === 0) throw new HandlerError("invalid_input", "settings_answer needs at least one answer; settings_questions gives the questions");
-  const questionnaire = sessionQuestionnaire(store, context);
+  const workflow = Object.keys(given).find(isWorkflowAnswer);
+  if (workflow !== undefined) {
+    throw new HandlerError(
+      "invalid_input",
+      `${JSON.stringify(workflow)} is no question: the planner applies the workflow branching_strategy_scan recommends with settings_set, as review_mode or repos.<repo>.review_mode. Nothing was stored.`,
+    );
+  }
+  const settings = readSettings(store);
+  const questionnaire = sessionQuestions(wholeQuestionnaire(settings, context));
   const byId = new Map<string, Question>(questionnaire.questions.map((question) => [question.id, question]));
   const checked: Answers = {};
+  let answers: OnboardAnswers;
   try {
     const read: Record<string, unknown> = context.questionUi === undefined ? given : context.questionUi.readAnswers(questionnaire, given);
     for (const [id, answer] of Object.entries(read)) {
@@ -124,17 +146,10 @@ export function onboardAnswer(store: Store, actor: Actor, input: unknown, contex
       }
       checked[id] = checkOnboardAnswer(question, answer);
     }
+    answers = onboardAnswers(checked);
   } catch (error) {
     if (error instanceof AnswerError) throw new HandlerError("invalid_input", `${error.message} Nothing was stored.`);
     throw error;
-  }
-  const answers = onboardAnswers(checked);
-  // With no one to ask, no one chose: the planner never picks the review mode for the Human.
-  if (context.unattended === true && answers.review_mode !== undefined && answers.review_mode !== readSettings(store).review_mode) {
-    throw new HandlerError(
-      "refused",
-      `the review mode is the Human's choice, and no one can answer in this run; the Human sets it with \`${runningName()} onboard\` (\`${runningName()} onboard --review-mode <mode>\`, once they type yes on their terminal)`,
-    );
   }
   const stored: string[] = [];
   const unchanged: string[] = [];
@@ -152,14 +167,7 @@ export function onboardAnswer(store: Store, actor: Actor, input: unknown, contex
       };
       for (const id of Object.keys(checked)) {
         const question = onboardQuestionOf(id)!;
-        const wrote =
-          id === "review_mode"
-            ? chooseReviewMode(store, actor, answers.review_mode, "planner")
-            : id === "issue_sync"
-              ? writeSetting(store, actor, "issue_sync", answers.issue_sync)
-              : question.kind === "role_model"
-                ? roleChanged(question.about!)
-                : false;
+        const wrote = id === "issue_sync" ? writeSetting(store, actor, "issue_sync", answers.issue_sync) : question.kind === "role_model" ? roleChanged(question.about!) : false;
         (wrote ? stored : unchanged).push(byId.get(id)!.topic);
       }
     });

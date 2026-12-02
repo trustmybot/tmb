@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { TOOLS, call, callJson, connect, env, newGitProject, openScratch, removeScratch, tmb } from "./doors-harness.ts";
+import { call, callJson, connect, env, newGitProject, openScratch, removeScratch, tmb, TOOLS, writeBaseBranch } from "./doors-harness.ts";
 import { runningName } from "../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -17,7 +17,7 @@ describe("tool server", () => {
   test("answers initialize, lists every tool and runs each one", async () => {
     const project = newGitProject();
     tmb(["init"], project);
-    tmb(["onboard", "--yes"], project);
+    writeBaseBranch(project);
     const client = await connect(project);
     try {
       expect(client.getServerVersion()?.name).toBe("tmb");

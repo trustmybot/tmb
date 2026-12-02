@@ -9,6 +9,7 @@
 // Needs a logged-in claude (or CLAUDE_CODE_OAUTH_TOKEN), git and bun. Exits 0 PASS, 1 FAIL, 2 when it cannot run.
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { writeSettings } from "../lib/config.ts";
 import { CODE_TOOLS, MODEL, Tmb, agentLog, askClaude, bunTest, checkoutTree, fail, fixtureProject, preflight, readPrompt, show, tempDir } from "../lib/driver.ts";
 
 // prompts/worker.txt is Human-authored: never edit it to make this test pass.
@@ -28,7 +29,7 @@ if (bunTest(project, path.join(work, "base.log"))) {
   fail(`the fixture's tests already pass before any fix, so this run would prove nothing: ${readFileSync(path.join(work, "base.log"), "utf8")}`);
 }
 tmb.shown(["init"], `tmb init failed in ${project}`);
-tmb.human(["onboard", "--yes", "--base", base, "--review-mode", "agile", "--check", check], `tmb onboard failed in ${project}`);
+writeSettings(project, { base_branch: base, review_mode: "agile", checks: [check] });
 
 console.log(`Asking claude (${MODEL}): ${prompt}`);
 const status = askClaude(project, prompt, log, { allowedTools: CODE_TOOLS });

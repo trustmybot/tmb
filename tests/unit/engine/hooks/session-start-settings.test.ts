@@ -90,7 +90,7 @@ describe("empty settings", () => {
     const text = contextWith(false);
     expect(text).toContain(
       `${EMPTY_SETTINGS_HEADING}\n\nNot set yet: base branch, review mode, checks. task_start is refused until the review mode is set. ` +
-        "Issue sync is not answered yet; until it is, it reads as open. `tmb onboard` changes the settings at any time.",
+        "Issue sync is not answered yet; until it is, it reads as open. The planner changes the settings when the Human asks, or the Human edits .tmb/config.toml.",
     );
     expect(text).toContain("What tmb found in the project:");
     expect(text).toContain("- checks: `go test ./...`");
@@ -106,12 +106,13 @@ describe("empty settings", () => {
     // The skill's meaning, not its wording: what the planner applies, what it shows, and what stays the Human's.
     expect(onboarding.prompt).toContain("`recommended`");
     expect(onboarding.prompt).toContain("Call MCP tool: `settings_set`");
-    expect(onboarding.prompt).toContain("Show the Human what you applied");
-    expect(onboarding.prompt).toContain("`tmb onboard` changes the settings at any time");
+    expect(onboarding.prompt).toContain("Tell the Human what you applied");
+    expect(onboarding.prompt).toContain("Say you change any value when they ask");
     expect(onboarding.prompt).toContain("In an unattended run, name each value");
     expect(onboarding.prompt).toContain("Call MCP tool: `settings_answer`");
-    expect(onboarding.prompt).toContain("Leave both unset");
-    expect(onboarding.prompt).toContain("`task_start` is refused until the Human runs `tmb onboard`");
+    expect(onboarding.prompt).toContain("Ask nothing and store no answer");
+    expect(onboarding.prompt).toContain("only the Human changes it");
+    expect(onboarding.prompt).not.toContain("tmb onboard");
     expect(onboarding.prompt).not.toContain("?");
   });
 

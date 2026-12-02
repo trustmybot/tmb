@@ -69,7 +69,7 @@ Where a source allows more than one value, as GitHub Flow does for squash or a m
 - **Example 1.** A preset's axes can be changed later, through settings. tmb's own repo runs one per topic with two base branches: `dev` where work lands, `main` for releases.
 - **Example 2.** A repo runs GitFlow. The planner starts `release/1.2` from `develop`, and its pull requests go into `main` and back into `develop`, because the preset says so; no GitFlow code decides it.
 - **Example 3.** A repo runs one per topic. A lane works on one branch until its topic is done, then ships one pull request. The engine refuses a second open branch in that lane, and a pull request before the topic is done unless the planner names the branch that needs its code.
-- **Edge case.** A repo's history fits no preset. The planner recommends the nearest one and names the axis that differs ([The workflow card](2_ONBOARD.md#the-workflow-card)).
+- **Edge case.** A repo's history fits no preset. The planner recommends the nearest one and names the axis that differs ([The planner recommends the workflow](2_ONBOARD.md#the-planner-recommends-the-workflow)).
 
 ## Where the review mode is set
 
@@ -83,15 +83,15 @@ flowchart TD
     R -- yes --> RM["Use the repo's mode"]
     R -- no --> P{"A mode is set for the project?"}
     P -- yes --> PM["Use the project's mode"]
-    P -- no --> X["Refused: the Human chooses a mode first"]
+    P -- no --> X["Refused: the planner sets a mode first"]
     RM --> T["The task keeps that mode from its start"]
     PM --> T
 ```
 
-- **The Human chooses the mode,** because it decides how many tokens the project uses. tmb marks agile as recommended and shows what each mode costs. It never picks. The Human sets it on a terminal, or asks the planner to ([PERMISSIONS.md](../architecture/PERMISSIONS.md)).
-- **The Human is asked at onboarding** ([2_ONBOARD.md](2_ONBOARD.md)).
+- **The planner sets the mode at onboarding,** to the workflow it recommends from the repo, and tells the Human which and why ([2_ONBOARD.md](2_ONBOARD.md#the-planner-recommends-the-workflow)). The Human is asked nothing.
+- **A change is the Human's.** The Human asks the planner to change it, or edits `.tmb/config.toml` ([PERMISSIONS.md](../architecture/PERMISSIONS.md)).
 - **A repo that names no mode follows the workspace's,** and follows it when it changes ([3_GIT.md](3_GIT.md#multi-repo-workspaces)).
-- **The mode lives in the record,** and every change is kept as a setting change ([CONFIG.md](../architecture/CONFIG.md)).
+- **The mode lives in `.tmb/config.toml`,** and every change made through tmb is kept in the record as a setting change ([CONFIG.md](../architecture/CONFIG.md)).
 
 - **Example 1.** The project's mode is agile and the repo names none. The task starts agile.
 - **Example 2.** The workspace is agile and one repo names truest. A task in that repo starts truest.

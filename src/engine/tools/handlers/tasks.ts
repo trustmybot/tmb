@@ -107,7 +107,7 @@ export class TaskService {
     if (request.replaces !== undefined) this.requireDropped(request.replaces);
     if (request.doc !== undefined) this.requireCurrentDoc(request.doc);
     const settings = readSettings(store);
-    // The review mode decides how many tokens the project uses, so no task starts until the Human chose it.
+    // The review mode decides how many tokens the project uses, so no task starts until it is set.
     // In a workspace each repo follows its own mode, or the workspace's (trustmybot/tmb#216).
     const mode = this.reviewModeFor(settings, request.repo, request.feature);
     const truest = mode.reviewMode === TRUEST;
