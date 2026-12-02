@@ -1,4 +1,4 @@
-// What the doors tests share: tmb run from source as separate processes in a scratch folder, the
+// What the entry-point tests share: tmb run from source as separate processes in a scratch folder, the
 // way a host and the Human use it, the command line and the tool server over stdio. Each test file
 // calls openScratch before its tests and removeScratch after them.
 import { expect } from "bun:test";
@@ -72,7 +72,7 @@ export let scratch: string;
 export let env: Record<string, string>;
 
 export function openScratch(): void {
-  scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-doors-")));
+  scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-entry-points-")));
   // Keep the machine's global git ignore rules out of the project under test.
   env = {
     ...(process.env as Record<string, string>),
@@ -133,7 +133,7 @@ export function readJson(file: string): any {
 
 /** A connected MCP client on `tmb mcp --host test --project <dir>`: connecting sends initialize. */
 export async function connect(project: string): Promise<Client> {
-  const client = new Client({ name: "doors-test", version: "0.0.0" });
+  const client = new Client({ name: "entry-points-test", version: "0.0.0" });
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [CLI, "mcp", "--host", "test", "--project", project],

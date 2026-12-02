@@ -291,7 +291,7 @@ describe("a run's runner and model (trustmybot/tmb#411)", () => {
   });
 });
 
-describe("the MCP tools (lane constraint)", () => {
+describe("the MCP tools (parallel session constraint)", () => {
   test("no tool name or input schema changed: the runs list and search take the inputs they took", () => {
     expect(Object.keys(OPERATIONS)).toContain("trajectory_runs");
     expect(Object.keys(OPERATIONS)).toContain("issue_search");

@@ -120,7 +120,7 @@ describe("feature_drop", () => {
     expect(refusal(() => featurePr(store, PLANNER, { feature: FEATURE, title: "x" }, context())).message).toContain("is abandoned");
   });
 
-  test("is an operation of both doors", () => {
+  test("is an operation of both entry points", () => {
     expect(Object.keys(OPERATIONS)).toContain("feature_drop");
   });
 });

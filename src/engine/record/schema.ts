@@ -1,4 +1,4 @@
-// The trajectory schema: one append-only events table, the projections of current state
+// The record schema: one append-only events table, the projections of current state
 // derived from it, and a full-text index over issues, comments, tasks and docs. Version 1 is the
 // baseline; each later version is one step on top of the one before, so a new database
 // and an upgraded one end up with the same tables.

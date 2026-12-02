@@ -1,5 +1,5 @@
 // What the language tools share about tmb's tools folder and versions, kept inside languages/ so a
-// language's tool reads it as a sibling; tool-copy.ts uses it through the folder's door.
+// language's tool reads it as a sibling; tool-copy.ts uses it through the folder's entry point.
 import { accessSync, constants, statSync } from "node:fs";
 import path from "node:path";
 import { programStateDir, runningName } from "../../platform/index.ts";

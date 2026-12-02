@@ -1,12 +1,12 @@
 # Integration tests
 
-The real engine process through a real door: the tool server, the command line, a host event passed through the adapter. They use no model and run with `bun test` on every pull request ([all layers](../README.md)). A test not listed here says what it proves in its header comment.
+The real engine process through a real entry point: the tool server, the command line, a host event passed through the adapter. They use no model and run with `bun test` on every pull request ([all layers](../README.md)). A test not listed here says what it proves in its header comment.
 
-## Setup and the record's doors
+## Setup and the record's entry points
 
 | Test | What it proves |
 |---|---|
-| [cli/doors-init-remove.test.ts](cli/doors-init-remove.test.ts), [cli/doors-tool-server.test.ts](cli/doors-tool-server.test.ts), [cli/doors-command-line.test.ts](cli/doors-command-line.test.ts), [cli/doors-session-start.test.ts](cli/doors-session-start.test.ts) | Both ways into the record, as separate processes: init and remove, the tool server over stdio, the record commands, and session start. They share [cli/doors-harness.ts](cli/doors-harness.ts). |
+| [cli/entry-points-init-remove.test.ts](cli/entry-points-init-remove.test.ts), [cli/entry-points-tool-server.test.ts](cli/entry-points-tool-server.test.ts), [cli/entry-points-command-line.test.ts](cli/entry-points-command-line.test.ts), [cli/entry-points-session-start.test.ts](cli/entry-points-session-start.test.ts) | Both ways into the record, as separate processes: init and remove, the tool server over stdio, the record commands, and session start. They share [cli/entry-points-harness.ts](cli/entry-points-harness.ts). |
 | [cli/init-remove.test.ts](cli/init-remove.test.ts) | init writes the three registrations (the tool server, the role files, the event hooks) and the record; remove takes back only what init added and leaves every file the Human wrote as it was. Remove and purge take the project's home folder name and refuse any other name, a path, or a folder in no project; purge deletes the record. |
 | [cli/init-processes.test.ts](cli/init-processes.test.ts) | `tmb init` refuses any flag but the host, the role and `--add-push-gate`, runs git init in a folder with no repo, and writes a reviewer agent file with no editing tools; `tmb remove` undoes `tmb init`, keeping the record and the `.gitignore` lines; `tmb setup` and `tmb onboard` are refused as unknown commands and write nothing. Init's ideal case and the first session are flows 1.1 and 2.1 ([workflow](../workflow/README.md#flows)). |
 | [cli/settings.test.ts](cli/settings.test.ts) | `tmb init` and `tmb config` as the Human runs them: init finds the host on PATH, the settings written in .tmb/config.toml are what `tmb config` shows, and a re-run of init keeps them and changes no file. |

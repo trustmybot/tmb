@@ -1,4 +1,4 @@
-// The tests every host adapter must pass, run once per host through the real doors: tmb init and
+// The tests every host adapter must pass, run once per host through the real entry points: tmb init and
 // tmb remove as processes with the settings written in .tmb/config.toml, the hooks init wired run
 // by a shell as the host runs them, and the tool server init registered. A new adapter adds a harness to HARNESSES and passes all of it.
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";

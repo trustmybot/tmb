@@ -20,14 +20,14 @@ describe("a healthy machine and project", () => {
     expect(text).toContain("This machine");
     expect(text).toContain("This project");
     expect(text).toContain("Everything is fine.");
-    const { out, io: doors } = io(null);
-    expect(await runDoctorCommand([], env(), doors)).toBe(0);
+    const { out, io: streams } = io(null);
+    expect(await runDoctorCommand([], env(), streams)).toBe(0);
     expect(out.join("\n")).toContain("✓ record: readable");
   });
 
   test("--json prints the same findings as data", async () => {
-    const { out, io: doors } = io(null);
-    expect(await runDoctorCommand(["--json"], env(), doors)).toBe(0);
+    const { out, io: streams } = io(null);
+    expect(await runDoctorCommand(["--json"], env(), streams)).toBe(0);
     const data = JSON.parse(out.join("\n")) as { check: string; status: string }[];
     expect(data.map((finding) => finding.check)).toContain("old builds");
     expect(data.every((finding) => finding.status === "ok")).toBe(true);

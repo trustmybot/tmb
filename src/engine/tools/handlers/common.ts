@@ -9,13 +9,13 @@ import { HandlerError } from "../errors.ts";
 
 /** Where an operation runs: the project's folder, and how long each check may take. */
 /** `unattended` is true when no one can answer in the run the call comes from. */
-/** `feedback` is the feedback program's environment, given by the door that runs the planner's tools. */
-/** `remoteIssues` writes a change to a mirrored issue on its remote; given by the door, which wires the syncer. */
-/** `questionUi` is the host's own way to ask the Human, given by the door from the host's adapter; without it a questionnaire goes out as tmb words it. */
-/** `modelAdvice` is the host's advice on the models its subagents run on, given by the door from the host's adapter; without it no role's model is asked. */
-/** `skillEvaluator` runs a skill's evaluation, given by the door from the host's adapter; without it the skill_eval tools refuse. */
-/** `hostOwnFiles` names the files tmb's wiring wrote for the host, from the project folder, given by the door from the host's adapter; without it only tmb's folder and its .gitignore lines are tmb's own at a verdict. */
-/** `hostCheckVariables` names the host's environment variables a check must not inherit, given by the door from the host's adapter; without it a check loses only tmb's own. */
+/** `feedback` is the feedback program's environment, given by the entry point that runs the planner's tools. */
+/** `remoteIssues` writes a change to a mirrored issue on its remote; given by the entry point, which wires the syncer. */
+/** `questionUi` is the host's own way to ask the Human, given by the entry point from the host's adapter; without it a questionnaire goes out as tmb words it. */
+/** `modelAdvice` is the host's advice on the models its subagents run on, given by the entry point from the host's adapter; without it no role's model is asked. */
+/** `skillEvaluator` runs a skill's evaluation, given by the entry point from the host's adapter; without it the skill_eval tools refuse. */
+/** `hostOwnFiles` names the files tmb's wiring wrote for the host, from the project folder, given by the entry point from the host's adapter; without it only tmb's folder and its .gitignore lines are tmb's own at a verdict. */
+/** `hostCheckVariables` names the host's environment variables a check must not inherit, given by the entry point from the host's adapter; without it a check loses only tmb's own. */
 export type OperationContext = {
   projectDir: string;
   checkTimeoutMs?: number;

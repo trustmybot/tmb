@@ -1,4 +1,4 @@
-// The door to builds and updates: the updater, the builds kept for running sessions, the host
+// The entry point to builds and updates: the updater, the builds kept for running sessions, the host
 // files' refresh after an update, and the tool server's front that moves a session to a new
 // build. Other cli folders import this folder only through this file.
 export { buildsDir, formatBytes, isProcessRunning, keptBuilds, sessionEntries } from "./builds.ts";

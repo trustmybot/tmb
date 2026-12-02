@@ -1,4 +1,4 @@
-// The door to what the pages share: tables, columns, labels, help, routes and the list. Other web folders import this folder only through this file.
+// The entry point to what the pages share: tables, columns, labels, help, routes and the list. Other web folders import this folder only through this file.
 export { Avatar } from './Avatar.tsx';
 export { Badge, statusVariant } from './Badge.tsx';
 export { FIELD } from './classes.ts';

@@ -215,7 +215,7 @@ describe("search over docs (trustmybot/tmb#302)", () => {
   });
 });
 
-describe("the MCP tools (trustmybot/tmb#302: tool inputs are frozen in this lane)", () => {
+describe("the MCP tools (trustmybot/tmb#302: tool inputs are frozen in this parallel session)", () => {
   test("the issue_search tool keeps its name and input schema, and its output only gains doc hits", () => {
     expect(OPERATIONS.issue_search.inputSchema).toBe(searchSchema);
     expect(Object.keys(searchSchema.properties ?? {})).toEqual(["query", "limit"]);

@@ -1,5 +1,5 @@
 // Values the engine's folders share are defined once, low in the import order: HandlerError in
-// platform, the feature states in record. The doors above re-export the same objects.
+// platform, the feature states in record. The entry points above re-export the same objects.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { HandlerError as PlatformHandlerError } from "../../../../src/engine/platform/index.ts";
 import { HandlerError as ToolsHandlerError } from "../../../../src/engine/tools/errors.ts";
@@ -19,7 +19,7 @@ import {
 setDefaultTimeout(30_000);
 
 describe("HandlerError", () => {
-  test("is one class, whichever door it is imported from", () => {
+  test("is one class, whichever entry point it is imported from", () => {
     expect(ToolsHandlerError).toBe(PlatformHandlerError);
     expect(EngineHandlerError).toBe(PlatformHandlerError);
   });

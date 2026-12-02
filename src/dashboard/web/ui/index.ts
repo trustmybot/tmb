@@ -1,4 +1,4 @@
-// The door to the page's building blocks, which know nothing of tmb. Other web folders import this folder only through this file.
+// The entry point to the page's building blocks, which know nothing of tmb. Other web folders import this folder only through this file.
 export { AppHeader } from './AppHeader.tsx';
 export { Blankslate } from './Blankslate.tsx';
 export { Box, BoxHeader, BoxRow } from './Box.tsx';

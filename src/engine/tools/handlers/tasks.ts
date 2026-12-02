@@ -431,7 +431,7 @@ export class TaskService {
     });
     const task = requireTask(store, id);
     // Abandoning the issue's last unfinished task can leave its work all merged. A mirrored issue
-    // closes on the remote through this door's writer, in the background, so the drop never waits on it.
+    // closes on the remote through this entry point's writer, in the background, so the drop never waits on it.
     void closeIssuesIfDone(store, lifecycleActor(actor), [task.issueId], this.context?.remoteIssues);
     const leftAlone = checkoutLeftAlone(store, task);
     if (leftAlone !== null) return { brief: briefOf(store, task, this.projectDir()), cleanupProblems: [], cleanedUp: [], keptBranch: null, leftAlone };

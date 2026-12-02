@@ -133,7 +133,7 @@ export class Store {
     return row ? (JSON.parse(row.value) as string) : null;
   }
 
-  /** Marks every event up to `eventId` as told to the planner. Not an event: it changes nothing in the trajectory. */
+  /** Marks every event up to `eventId` as told to the planner. Not an event: it changes nothing in the record. */
   setPlannerToldThrough(eventId: string): void {
     this.db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(PLANNER_TOLD_KEY, JSON.stringify(eventId));
   }

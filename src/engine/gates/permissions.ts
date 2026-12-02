@@ -13,7 +13,7 @@ export { HUMAN_ROLE, isRoleName, isShippedRole, type RoleName };
 export const PERMISSIONS = {
   "tmb.uninstall": "remove the tmb program from this machine",
   "project.remove": "remove tmb's wiring from this project, keeping its record",
-  "project.purge": "remove tmb's wiring from this project and delete its record for good, so its trajectory cannot be recovered",
+  "project.purge": "remove tmb's wiring from this project and delete its record for good, so it cannot be recovered",
   "project.freeze": "freeze all work in the project, and lift the freeze",
   "permissions.manage": "grant or revoke a role's permissions",
   "team.role_create": "create a role, with its prompt and its permissions",

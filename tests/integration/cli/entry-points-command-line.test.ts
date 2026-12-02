@@ -1,9 +1,9 @@
 // The command line reads the record an agent writes through the tool server, and keeps no
-// command that writes an issue: one record, two doors. Run as separate processes.
+// command that writes an issue: one record, two entry points. Run as separate processes.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { callJson, connect, human, newGitProject, openScratch, removeScratch, run, tmb, tmbJson, writeBaseBranch } from "./doors-harness.ts";
+import { callJson, connect, human, newGitProject, openScratch, removeScratch, run, tmb, tmbJson, writeBaseBranch } from "./entry-points-harness.ts";
 import { CHECKSUM_LINE_PREFIX } from "../../../src/adapters/claude-code/host.ts";
 import { withTmbChecksum } from "../../../src/adapters/claude-code/role-files.ts";
 import { runningName } from "../../../src/engine/index.ts";
@@ -92,8 +92,8 @@ describe("tmb role grant and revoke", () => {
   }, 90_000);
 });
 
-describe("one record, two doors", () => {
-  test("a record written through one door reads back through the other", async () => {
+describe("one record, two entry points", () => {
+  test("a record written through one entry point reads back through the other", async () => {
     const project = newGitProject();
     tmb(["init"], project);
     writeBaseBranch(project);

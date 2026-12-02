@@ -1,4 +1,4 @@
-// The door to the code graph. Other engine folders import this folder only through this file.
+// The entry point to the code graph. Other engine folders import this folder only through this file.
 export { type Area, type AreaFlags, areaFilter, areaFlags, areasOf, listAreas, mainAreasOfPaths, removeArea, TESTS_AREA, UnknownAreaError, unplacedFiles, upsertArea } from "./knowledge/index.ts";
 export { buildLayer, type BuildStats, EXTRACTOR_VERSION, FUNCTION_KINDS, MINIFIED, stillBuiltWith } from "./build.ts";
 export { type LanguageCount, languageCounts, laneOf } from "./knowledge/index.ts";

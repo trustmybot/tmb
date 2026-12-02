@@ -1,4 +1,4 @@
-// The door to everything that can refuse an outcome. Other engine folders import this folder only through this file.
+// The entry point to everything that can refuse an outcome. Other engine folders import this folder only through this file.
 export { detectChecks } from "./check-detection.ts";
 export { type ActiveFreeze, frozenRefusal, requireNotFrozen } from "./freeze.ts";
 export { CHECK_TIMEOUT_MS, type CheckCommandResult, overallResult, runCheck, runChecks } from "./checks.ts";

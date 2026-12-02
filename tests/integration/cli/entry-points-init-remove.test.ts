@@ -1,9 +1,9 @@
-// The first door: init registers and enables the tool server and is idempotent, and remove
+// The first entry point: init registers and enables the tool server and is idempotent, and remove
 // undoes it, keeping the record and every file the Human wrote. Run as separate processes.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { CLI, human, newGitProject, openScratch, readJson, removeScratch, tmb, writeBaseBranch } from "./doors-harness.ts";
+import { CLI, human, newGitProject, openScratch, readJson, removeScratch, tmb, writeBaseBranch } from "./entry-points-harness.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);

@@ -1,4 +1,4 @@
-// The door to the commands, one per file. Other cli folders import this folder only through this file.
+// The entry point to the commands, one per file. Other cli folders import this folder only through this file.
 export { ConfigCommand } from "./config.ts";
 export { DashboardCommand } from "./dashboard.ts";
 export { DoctorCommand } from "./doctor/index.ts";
