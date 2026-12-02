@@ -21,6 +21,7 @@ import { refreshLocalMerges } from "./pull-request-state.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { truestClose } from "./truest.ts";
 import { truestBase } from "./truest-base.ts";
+import { changedFilesOf, reviewGroupsOf, reviewQueueTasks } from "./review-queue.ts";
 import { briefOf, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskWorktreePath, worktreeReady } from "./task-brief.ts";
 import { type CheckRunOutcome, checkCommit, closeChecks, closeFindings, type CloseFindings, closeResult, committedHead, recordFindings, requireHeadAt, type TaskCloseResult, undoRebaseAndRethrow } from "./task-close.ts";
 import { type TaskDropResult, type TaskFailResult, type TaskKind, type TaskListState, type TaskStartResult, type TaskSummary, NEW_TASK_FIELDS, NOT_ON_REOPEN, taskBriefSchema, taskCloseSchema, taskDropSchema, taskListSchema, taskStartSchema } from "./task-inputs.ts";
@@ -259,6 +260,9 @@ export class TaskService {
     const { state = OPEN } = validateInput<{ state?: TaskListState }>("task_list", taskListSchema, input);
     // A ready task the Human merged locally moves on first (trustmybot/tmb#183).
     if (this.context !== undefined) refreshLocalMerges(store, this.actor, this.context.projectDir);
+    // Over every task in review, whatever the state asked for, so a task's group number never depends on the filter;
+    // its git diffs run only when the filter can show a task in review.
+    const queue = state === IN_REVIEW || state === "all" ? this.reviewQueue() : new Map<string, { changedFiles: string[]; reviewGroup: number }>();
     return store.listTasks(state === "all" ? undefined : state).map((task) => ({
       id: task.id,
       issueId: task.issueId,
@@ -274,7 +278,24 @@ export class TaskService {
       prUrl: task.prUrl,
       dropReason: task.dropReason,
       replaces: task.replaces,
+      ...queue.get(task.id),
     }));
+  }
+
+  /**
+   * The review queue (trustmybot/tmb#442): each truest task in review with the files its commit
+   * changed and its review group. Git never fails the list: a task git cannot read has no changed
+   * files, so it shares no file and stands in a group of its own.
+   */
+  private reviewQueue(): Map<string, { changedFiles: string[]; reviewGroup: number }> {
+    const projectDir = this.context?.projectDir;
+    const changed = reviewQueueTasks(this.store).map((task) => ({
+      id: task.id,
+      repo: task.repo,
+      changedFiles: projectDir === undefined ? [] : changedFilesOf(this.store, this.git, projectDir, task),
+    }));
+    const groups = reviewGroupsOf(changed);
+    return new Map(changed.map((task) => [task.id, { changedFiles: task.changedFiles, reviewGroup: groups.get(task.id)! }]));
   }
 
   /**

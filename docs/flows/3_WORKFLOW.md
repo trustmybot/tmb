@@ -185,7 +185,7 @@ flowchart TD
 - **A group per task.** The branch's brief lists each closed task's commits in the order they landed. The reviewer reads each group against its spec before it reads what the tasks break together.
 - **Whole diff.** The review reads what the feature branch adds to the base branch.
 - **Docs tasks are in the same review** ([3_TASKS.md](3_TASKS.md#docs-task)).
-- **The planner judges the design fit once,** on the whole branch after the reviewer, not at each close.
+- **The planner judges the design fit once,** on the whole branch after the reviewer, not at each close. Each task is judged against the design doc its spec names, which `feature_brief` shows on that task's group; a task that names none is judged against the issue's decisions.
 
 - **Example 1.** A later task undid an earlier task's change. That change is never reviewed.
 - **Example 2.** A conflict was settled on the branch. The reviewer reads it in its settled form.
@@ -307,4 +307,19 @@ The gates are the same as in agile mode ([Merge gate](#merge-gate)). Every failu
 
 The task stays in review, with its worktree, while its pull request is open, and closes when it merges: the sync with the remote (trustmybot/tmb#70) records the merge and who made it, and the task's worktree goes while its branch stays. With issue sync off, the task is done once the fetched base branch holds its commit. A fix reopens the same task on the same branch ([3_TASKS.md](3_TASKS.md#reopening-a-task)), and its new commit is reviewed or waived before `task_pr` pushes it to the same pull request. A pull request closed without a merge leaves the task in review. The session start names it at every start while it stays so, with its pull request, and it is taken up like [a closed feature branch](#a-closed-feature-branch-taken-up-again): a new pull request with `task_pr` once the task is reopened and its new commit reviewed, a reopen with `task_start`, or abandoning it with `task_drop`.
 
-**Planned (trustmybot/tmb#442).** The review queue: the tasks waiting for review, proposed in groups by the files they changed, one reviewer per group in parallel.
+### The review queue
+
+**Tasks waiting for review are reviewed in groups by the files they changed, one reviewer per group, in parallel** (trustmybot/tmb#442). Tasks that change the same files are read together, so a reviewer sees how they meet; groups that share no file cannot break each other, so their reviews run at once.
+
+| Step | Owner | Method | What it guarantees |
+|---|---|---|---|
+| Group | engine | deterministic | `task_list` shows each task in review with `changedFiles`, the files its commit changed since its base commit, and `reviewGroup`. Tasks in review in one repo that share a changed file, directly or through another task in review, share a group. Groups are numbered from 1 by their oldest task, and the number is the same whatever state the list asked for |
+| Propose | planner | judgment | The groups to review. The planner starts from the engine's groups and may split one that is too large to read in one run, saying why. It never joins two: tasks in different groups get their own reviewers, since a verdict finds its run through the task's group |
+| Review | reviewer | judgment | One reviewer per group, started at once, with one `review_task=<id>` line per task in its group. It records a verdict for each task with `review_task`, at each task's own commit |
+
+- **Example 1.** Three tasks wait for review: two change `src/billing/invoice.ts` and the third changes only `src/auth/login.ts`. `task_list` shows two groups, and the planner starts two reviewers at once.
+- **Example 2.** Task A shares a file with B, and B with C, but A shares none with C. All three are one group.
+- **Example 3.** A group's reviewer passes one task and fails the other. Each verdict is that task's own: the passed task goes on to its pull request, the failed one reopens.
+- **Edge case 1.** git cannot read a task's commit. Its `changedFiles` is empty and it is a group of its own; `task_list` never fails over git.
+- **Edge case 2.** A reviewer's start prompt that names two or more `review_task=<id>` lines is a group review. Its run names the first task, so it ends when that task ends, as a run on one task does. A verdict on another task in the group names that run: when no open run names the task, tmb takes this host's newest open reviewer run whose task is in the same review group, counting the run's own task even after a fail reopened it. A verdict on a task in no open run's group is refused.
+- **Edge case 3.** A task that renames a file counts both the old and the new path, so it shares a group with a task that edits the old one. `task_list` reads the changed files only when it lists tasks in review (`in_review` or `all`).
