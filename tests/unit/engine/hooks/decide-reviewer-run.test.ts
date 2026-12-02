@@ -79,6 +79,21 @@ describe("the reviewer's run names its target from the start prompt", () => {
     expect(openReviewerRuns()[0]).toMatchObject({ taskId });
   });
 
+  test("two distinct review_task= lines are a group review: the run names no task nor feature branch (trustmybot/tmb#442)", () => {
+    const { taskId } = seed();
+    const other = withStore((store) => store.appendTask(PLANNER, { issueId: store.getTask(taskId)!.issueId, title: "other", spec: "{}", state: "in_review" }));
+    const answer = reviewerStart(`Review the group.\nfeature=feat/goal\nreview_task=${taskId}\nreview_task=${other.toLowerCase()}`);
+    expect(answer.decision).toBe("allow");
+    expect(openReviewerRuns()[0]).toMatchObject({ role: "reviewer", taskId: null, featureId: null });
+    expect(answer.reason).toMatch(/^reviewer run \S+ started$/);
+  });
+
+  test("the same review_task= line twice names its one task, as one line does", () => {
+    const { taskId } = seed();
+    reviewerStart(`review_task=${taskId}\nreview_task=${taskId.toLowerCase()}`);
+    expect(openReviewerRuns()[0]).toMatchObject({ taskId, featureId: null });
+  });
+
   test("a prompt naming neither opens a run naming nothing, as before", () => {
     seed();
     const answer = reviewerStart("Review whatever changed.");

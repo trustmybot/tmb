@@ -29,8 +29,16 @@ export function featureNameInPrompt(prompt: string): string | null {
  * upper case, or null when it names none.
  */
 export function reviewTaskIdInPrompt(prompt: string): string | null {
-  const match = /(?<![0-9A-Za-z_])review_task=([0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25})(?![0-9A-Za-z])/u.exec(prompt);
-  return match ? match[1]!.toUpperCase() : null;
+  return reviewTaskIdsInPrompt(prompt)[0] ?? null;
+}
+
+/**
+ * Every distinct task id a reviewer's start prompt names with review_task=<id> lines, upper case,
+ * in the order they first appear; two or more make a group review (trustmybot/tmb#442).
+ */
+export function reviewTaskIdsInPrompt(prompt: string): string[] {
+  const lines = prompt.matchAll(/(?<![0-9A-Za-z_])review_task=([0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25})(?![0-9A-Za-z])/gu);
+  return [...new Set([...lines].map((match) => match[1]!.toUpperCase()))];
 }
 
 /**
