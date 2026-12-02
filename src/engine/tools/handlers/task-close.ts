@@ -232,7 +232,7 @@ export async function checkCommit(
   let results: CheckCommandResult[];
   try {
     // The checks run in the project folder, which may be below the top of the worktree's repo.
-    results = await runChecks(commands, projectInWorktree(task, repoDirOf(context.projectDir, task.repo)), context.checkTimeoutMs ?? CHECK_TIMEOUT_MS);
+    results = await runChecks(commands, projectInWorktree(task, repoDirOf(context.projectDir, task.repo)), context.checkTimeoutMs ?? CHECK_TIMEOUT_MS, context.hostCheckVariables);
   } catch (error) {
     const reason = `the checks could not run: ${error instanceof Error ? error.message : String(error)}`;
     store.endCheckRun(actor, checkRunId, { result: "not_run", commands: commands.map((command) => ({ command, status: "not_run", reason })) });

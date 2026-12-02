@@ -159,6 +159,8 @@ Every record names the role that made it. How the role is checked is in [ROLES.m
 | Can it deny an action? | Yes, from the project's settings, inside subagents too |
 | When does it ask tmb? | Only for the tools named in [tmb's own events](ENGINE.md#tmbs-own-events) |
 | Does it name the agent that makes a call? | Yes |
+| Which project does an event belong to? | The one the host opened, `CLAUDE_PROJECT_DIR`; the `cwd` in the event's input only when the host names none |
 
 - **Example.** The engine refuses a worker's start. The adapter turns the refusal into the host's own deny, with the reason.
-- **Edge case.** The host raises no event for an action. The close and the push check every change, whatever the host raised.
+- **Edge case 1.** The host raises no event for an action. The close and the push check every change, whatever the host raised.
+- **Edge case 2.** An event's input names a `cwd` outside the project the host opened, such as a test's temporary folder. The adapter still answers for the opened project. A folder with no record is allowed with nothing recorded, so trusting that `cwd` would let the gates fail open; the opened project's record makes them fail closed ([ENGINE.md](ENGINE.md#gates-fail-closed)).

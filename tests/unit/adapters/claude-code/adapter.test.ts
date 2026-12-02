@@ -100,6 +100,12 @@ describe("the tool server's host session id (trustmybot/tmb#63)", () => {
   });
 });
 
+describe("the variables a check must not inherit", () => {
+  test("hold CLAUDE_PROJECT_DIR, which names the real project", () => {
+    expect(adapter.checkHiddenVariables).toContain("CLAUDE_PROJECT_DIR");
+  });
+});
+
 describe("tmb's own files (trustmybot/tmb#303)", () => {
   test("none before setup; after it, the agent and skill files, .mcp.json tmb made and the settings file", () => {
     gitInit(project);

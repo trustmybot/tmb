@@ -15,6 +15,7 @@ import { HandlerError } from "../errors.ts";
 /** `modelAdvice` is the host's advice on the models its subagents run on, given by the door from the host's adapter; without it no role's model is asked. */
 /** `skillEvaluator` runs a skill's evaluation, given by the door from the host's adapter; without it the skill_eval tools refuse. */
 /** `hostOwnFiles` names the files tmb's wiring wrote for the host, from the project folder, given by the door from the host's adapter; without it only tmb's folder and its .gitignore lines are tmb's own at a verdict. */
+/** `hostCheckVariables` names the host's environment variables a check must not inherit, given by the door from the host's adapter; without it a check loses only tmb's own. */
 export type OperationContext = {
   projectDir: string;
   checkTimeoutMs?: number;
@@ -25,6 +26,7 @@ export type OperationContext = {
   modelAdvice?: ModelAdvice;
   skillEvaluator?: SkillEvaluator;
   hostOwnFiles?: (projectDir: string) => string[];
+  hostCheckVariables?: readonly string[];
 };
 
 /** What a skill evaluation starts with: the project, the skill's folder in it, and the host's options, passed as given. */
