@@ -89,7 +89,7 @@ describe("an upgrade from v24 (trustmybot/tmb#256)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 30 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 31 });
       const nulls = Object.fromEntries(MEASURES.map((column) => [column, null]));
       expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, ...nulls, model: null, runner: null, extension_id: null })));
       // No row changed, so no event was written.
@@ -241,7 +241,7 @@ describe("the transcript's tool calls (trustmybot/tmb#256)", () => {
 
   test("a worker's stop writes the transcript's usage source, tool calls and tools onto its run", () => {
     const worktree = mkdtempSync(path.join(project, "wt-"));
-    const taskId = withProject((s) => s.appendTask(PLANNER, { issueId: s.createIssue(PLANNER, { title: "Goal" }), title: "Work", spec: "{}", state: "open", worktree }), true);
+    const taskId = withProject((s) => s.appendTask(PLANNER, { issueId: s.createIssue(PLANNER, { title: "Goal" }), title: "Work", spec: "{}", state: "in_progress", worktree }), true);
     expect(decide({ type: "before-agent-start", projectDir: project, host: HOST_ID, role: "worker", action: `task_id=${taskId}` }).decision).toBe("allow");
     const transcript = path.join(project, "agent.jsonl");
     writeFileSync(transcript, TRANSCRIPT);
@@ -261,7 +261,7 @@ describe("the transcript's tool calls (trustmybot/tmb#256)", () => {
 
   test("a stop with no transcript writes not_measured and no tool counts", () => {
     const worktree = mkdtempSync(path.join(project, "wt-"));
-    const taskId = withProject((s) => s.appendTask(PLANNER, { issueId: s.createIssue(PLANNER, { title: "Goal" }), title: "Work", spec: "{}", state: "open", worktree }), true);
+    const taskId = withProject((s) => s.appendTask(PLANNER, { issueId: s.createIssue(PLANNER, { title: "Goal" }), title: "Work", spec: "{}", state: "in_progress", worktree }), true);
     decide({ type: "before-agent-start", projectDir: project, host: HOST_ID, role: "worker", action: `task_id=${taskId}` });
     adapter.answerHook("subagent-stop", JSON.stringify({ cwd: project, agent_type: "worker" }), { unattended: false });
     withProject((s) => expect(s.listTaskRuns(taskId)[0]).toMatchObject({ usageSource: "not_measured", toolCalls: null, tools: null, cost: null }));

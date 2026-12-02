@@ -437,7 +437,7 @@ describe("a task's overlay", () => {
     expect(onTask.freshness.task).toMatchObject({ id: task.id, commit: git(task.worktree!, "rev-parse", "HEAD") });
 
     await taskClose(store, WORKER, { id: task.id }, context());
-    expect(store.getTask(task.id)?.state).toBe("closed");
+    expect(store.getTask(task.id)?.state).toBe("done");
     // Its work is folded into feat/tax, still open: the task's id now reads that branch.
     const afterClose = await graphSymbol(store, WORKER, { name: "addTax", task_id: task.id }, context());
     expect(afterClose.cards[0]?.symbol.path).toBe("src/pricing/tax.ts");
@@ -486,7 +486,7 @@ describe("a feature branch", () => {
     );
     commit(task.worktree!, { "src/pricing/tax.ts": "export function addTax(total: number) { return total * 1.2; }\n" }, "tax");
     await taskClose(store, WORKER, { id: task.id }, context());
-    expect(store.getTask(task.id)?.state).toBe("closed");
+    expect(store.getTask(task.id)?.state).toBe("done");
     return store.findFeature("feat/tax")!.id;
   }
 

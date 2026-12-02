@@ -24,7 +24,7 @@ export function startsWork(world: World, checks: Checks, turn: Turn, repo: RepoN
 
 /** The one open feature branch in `repo`; stops the step when there is not exactly one. */
 export function openFeature(world: World, checks: Checks, repo: RepoName): FeatureRow {
-  const open = features(world).filter((feature) => feature.repo === repo && feature.state !== "merged" && feature.state !== "dropped");
+  const open = features(world).filter((feature) => feature.repo === repo && feature.state !== "merged" && feature.state !== "abandoned");
   checks.must(`the record holds one feature branch in ${repo}`, open.length === 1, show(features(world)));
   return open[0]!;
 }

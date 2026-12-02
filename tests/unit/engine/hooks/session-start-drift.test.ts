@@ -34,7 +34,7 @@ function tasks(count: number, move: boolean): void {
     const tip = git(project, "rev-parse", FEATURE);
     const feature = store.createFeature(HUMAN, { name: FEATURE, baseBranch: "main", baseCommit: tip });
     for (let index = 0; index < count; index++) {
-      const id = store.appendTask(HUMAN, { issueId: issue, title: `Task ${index}`, state: "open", baseCommit: tip, featureId: feature });
+      const id = store.appendTask(HUMAN, { issueId: issue, title: `Task ${index}`, state: "in_progress", baseCommit: tip, featureId: feature });
       store.updateTask(HUMAN, id, { reviewMode: "agile" });
     }
   });
@@ -69,7 +69,7 @@ describe("the session start's open-task check (trustmybot/tmb#69)", () => {
     tasks(0, false);
     withStore((store) => {
       const issue = store.createIssue(HUMAN, { title: "No base" });
-      const id = store.appendTask(HUMAN, { issueId: issue, title: "On no feature branch", state: "open", baseCommit: "0".repeat(40) });
+      const id = store.appendTask(HUMAN, { issueId: issue, title: "On no feature branch", state: "in_progress", baseCommit: "0".repeat(40) });
       store.updateTask(HUMAN, id, { reviewMode: "agile" });
     });
     const told = context();

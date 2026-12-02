@@ -11,7 +11,7 @@ export type FeatureChanges = {
   prUrl?: string | null;
   /** The commit the pull request opened at, when known. */
   prHeadCommit?: string | null;
-  dropReason?: string | null;
+  abandonReason?: string | null;
   baseMergedCommit?: string | null;
 };
 export type Feature = {
@@ -24,8 +24,8 @@ export type Feature = {
   prUrl: string | null;
   /** The repo the feature branch was cut in, by its name in the workspace; null for the project folder itself. */
   repo: string | null;
-  /** Why the feature branch was dropped; null unless it is. */
-  dropReason: string | null;
+  /** Why the feature branch was abandoned; null unless it is. */
+  abandonReason: string | null;
   /** The base branch's commit last brought into the branch; null until one is. */
   baseMergedCommit: string | null;
   createdBy: Actor;
@@ -41,7 +41,7 @@ type FeatureRow = {
   state: string;
   pr_url: string | null;
   repo?: string | null;
-  drop_reason?: string | null;
+  abandon_reason?: string | null;
   base_merged_commit?: string | null;
   created_by: string;
   created_at: string;
@@ -57,7 +57,7 @@ function toFeature(row: FeatureRow): Feature {
     state: row.state,
     prUrl: row.pr_url,
     repo: row.repo ?? null,
-    dropReason: row.drop_reason ?? null,
+    abandonReason: row.abandon_reason ?? null,
     baseMergedCommit: row.base_merged_commit ?? null,
     createdBy: actorOf(row.created_by),
     createdAt: row.created_at,
@@ -86,7 +86,7 @@ export class FeatureRepository {
     const columns = {
       ...(changes.baseMergedCommit === undefined ? {} : { base_merged_commit: changes.baseMergedCommit }),
       ...(changes.state === undefined ? {} : { state: changes.state }),
-      ...(changes.dropReason === undefined ? {} : { drop_reason: changes.dropReason }),
+      ...(changes.abandonReason === undefined ? {} : { abandon_reason: changes.abandonReason }),
     };
     const prUrl = changes.prUrl ?? null;
     this.log.transaction(() => {

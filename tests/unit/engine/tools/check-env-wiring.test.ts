@@ -100,7 +100,7 @@ describe("task_close", () => {
     const on = session([HOST_VARIABLE]);
     const id = await committedTask(on);
     const closed = await call(on, "task_close", { role: "worker", id });
-    expect(closed.answer).not.toContain("stays open");
+    expect(closed.answer).not.toContain("stays in progress");
     expect(closed.isError).toBe(false);
   });
 
@@ -110,6 +110,6 @@ describe("task_close", () => {
     const closed = await call(on, "task_close", { role: "worker", id });
     expect(closed.isError).toBe(true);
     expect(closed.answer).toContain("exited 1");
-    expect(closed.answer).toContain("stays open");
+    expect(closed.answer).toContain("stays in progress");
   });
 });

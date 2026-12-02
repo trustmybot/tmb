@@ -1,7 +1,8 @@
 // Reads of the record's trail: agent runs, and one task's history from its start to its end, so an
 // agent answers "what ran" and "why did this task fail" with a tool and never with a query of its own.
 import type { Actor, CheckRun, Run, RunState, StoredEvent, Store } from "../../record/index.ts";
-import { RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_STATES } from "../../record/index.ts";
+import { ABANDONED, APPROVED, DONE, RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_STATES } from "../../record/index.ts";
+import { IN_REVIEW } from "./common.ts";
 import type { CheckCommandResult } from "../../gates/index.ts";
 import { type InputSchema, RECORD_ID, validateInput } from "../input.ts";
 import { requireTask } from "./task-brief.ts";
@@ -122,12 +123,12 @@ export type CheckCommandView = {
 
 /**
  * One step of a task's trail. `what` says which: its start; a change, a close (its state then,
- * with the commit) or a drop (with the reason); the backup push after a close; a check run, which
+ * with the commit) or an abandon (with the reason); the backup push after a close; a check run, which
  * is a close attempt; an agent run on it; a review verdict or a waiver of its commit; a denial by
  * the gate that names it; a task started to replace it.
  */
 export type TrailEntry =
-  | { what: "start" | "change" | "close" | "drop" | "push"; at: string; by: Actor; detail: Record<string, unknown> }
+  | { what: "start" | "change" | "close" | "abandon" | "push"; at: string; by: Actor; detail: Record<string, unknown> }
   | {
       what: "check_run";
       at: string;
@@ -149,14 +150,14 @@ export type TrailEntry =
 
 export type TaskHistory = { id: string; title: string; state: string; trail: TrailEntry[] };
 
-const CLOSE_STATES: readonly string[] = ["closed", "in_review", "ready"];
+const CLOSE_STATES: readonly string[] = [DONE, IN_REVIEW, APPROVED];
 
 /** A task's own events: the start without its spec, which task_brief shows, then each change by what it did. */
 function eventEntry(event: StoredEvent): TrailEntry {
   const { spec: _spec, ...detail } = event.data;
   if (event.type === "created") return { what: "start", at: event.at, by: event.actor, detail };
   const state = typeof event.data.state === "string" ? event.data.state : null;
-  if (state === "dropped") return { what: "drop", at: event.at, by: event.actor, detail };
+  if (state === ABANDONED) return { what: "abandon", at: event.at, by: event.actor, detail };
   if (state !== null && CLOSE_STATES.includes(state)) return { what: "close", at: event.at, by: event.actor, detail };
   if (event.data.push_result !== undefined) return { what: "push", at: event.at, by: event.actor, detail };
   return { what: "change", at: event.at, by: event.actor, detail };

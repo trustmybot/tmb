@@ -3,7 +3,7 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import type { Actor } from "./actor.ts";
 import type { ProjectionTable } from "./schema.ts";
-import { DISCUSSION_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GUARD_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, USAGE_SOURCES, ValueError, assertOneOf } from "./values.ts";
+import { DISCUSSION_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GUARD_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_STATES, USAGE_SOURCES, ValueError, assertOneOf } from "./values.ts";
 
 export const RECORD_KINDS = [
   "issue",
@@ -115,7 +115,7 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     // The doc it implements is named when it is made (trustmybot/tmb#302).
     columns: ["issue_id", "title", "spec", "state", "branch", "commit_sha", "worktree", "base_commit", "feature_id", "kind", "main_snapshot", "repo_id", "replaces", "session_id", "doc_id"],
     // A reopen amends its title and spec (trustmybot/tmb#438).
-    updatable: ["state", "title", "spec", "commit_sha", "review_mode", "push_result", "push_detail", "base_commit", "worktree", "drop_reason", "repo_id"],
+    updatable: ["state", "title", "spec", "commit_sha", "review_mode", "push_result", "push_detail", "base_commit", "worktree", "abandon_reason", "repo_id"],
     // Before version 18 a task named its repo by path; an update that set only that changes nothing now.
     // Before version 21 it kept its pull request's address, now a pull_requests row (trustmybot/tmb#405).
     retired: ["repo", "pr_url"],
@@ -165,7 +165,7 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   feature: {
     table: "features",
     columns: ["name", "base_branch", "base_commit", "repo_id"],
-    updatable: ["state", "drop_reason", "base_merged_commit", "repo_id"],
+    updatable: ["state", "abandon_reason", "base_merged_commit", "repo_id"],
     // Before version 21 a feature kept its pull request's address, now a pull_requests row (trustmybot/tmb#405).
     retired: ["pr_url"],
     initial: { state: "open" },
@@ -246,6 +246,26 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     lists: { state: ROLE_STATES },
   },
 };
+
+/**
+ * An event's data as it reads today: a task's or a feature branch's event written before schema
+ * version 31 sets a state, or `drop_reason`, by its old name, and reads as the new one.
+ * The stored event stays as it was written.
+ */
+export function currentEventData(recordKind: string, data: Record<string, unknown>): Record<string, unknown> {
+  if (recordKind !== "task" && recordKind !== "feature") return data;
+  const states = RENAMED_STATES[recordKind];
+  const renamedState = typeof data.state === "string" ? states[data.state] : undefined;
+  const oldColumns = Object.keys(RENAMED_COLUMNS).filter((column) => column in data);
+  if (renamedState === undefined && oldColumns.length === 0) return data;
+  const current = { ...data };
+  if (renamedState !== undefined) current.state = renamedState;
+  for (const column of oldColumns) {
+    current[RENAMED_COLUMNS[column]!] = current[column];
+    delete current[column];
+  }
+  return current;
+}
 
 /** The record kind `audit` had before version 13: its old events stay, and the fold skips them (trustmybot/tmb#408). */
 export const RETIRED_RECORD_KINDS: readonly string[] = ["audit"];

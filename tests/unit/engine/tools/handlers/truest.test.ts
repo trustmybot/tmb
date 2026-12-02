@@ -112,7 +112,7 @@ describe("truest mode", () => {
 
   test("a fail reopens the task, and a later pass covers only the commit it names", async () => {
     const task = await inReview();
-    expect(review(task.id, task.sha, "fail")).toMatchObject({ state: "open", covered: false });
+    expect(review(task.id, task.sha, "fail")).toMatchObject({ state: "in_progress", covered: false });
     expect(truestCoveredCommits(store)).toEqual([]);
     const rework = commit(task.worktree, "a.txt", "better\n");
     await taskClose(store, WORKER, { id: task.id }, context());
@@ -148,7 +148,7 @@ describe("truest mode", () => {
     expect((await refusal(() => taskPr(store, PLANNER, { id: task.id, title: "x" }, context()))).message).toContain("no reviewer has reviewed it");
     review(task.id, task.sha, "pass");
     expect(await taskPr(store, PLANNER, { id: task.id, title: "x" }, context())).toMatchObject({ url: null, push: expect.stringContaining("no remote named origin") });
-    expect(taskBrief(store, PLANNER, { id: task.id }, context()).state).toBe("ready");
+    expect(taskBrief(store, PLANNER, { id: task.id }, context()).state).toBe("approved");
   });
 
   test("task_pr leaves the task in review with its worktree and records its pull request; after a reopen and a new reviewed commit it updates the same one (trustmybot/tmb#458)", async () => {
@@ -194,7 +194,7 @@ describe("truest mode", () => {
     writeSetting(store, HUMAN, "review_mode", "truest");
     commit(agile.worktree, "b.txt", "b\n");
     await taskClose(store, WORKER, { id: agile.id }, context());
-    expect(store.getTask(agile.id)?.state).toBe("closed");
+    expect(store.getTask(agile.id)?.state).toBe("done");
     expect((await refusal(() => taskWaive(store, HUMAN, { id: agile.id, reason: "x" }, context()))).message).toContain("agile mode");
   });
 
@@ -214,6 +214,6 @@ describe("truest mode", () => {
 
     store.liftFreeze(HUMAN, freezeId, new Date().toISOString());
     expect(await taskPr(store, PLANNER, { id: task.id, title: "x" }, context())).toMatchObject({ url: null });
-    expect(store.getTask(task.id)!.state).toBe("ready");
+    expect(store.getTask(task.id)!.state).toBe("approved");
   });
 });

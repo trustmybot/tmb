@@ -129,7 +129,7 @@ Example 1: a feature
 User says: "add a CSV download to the orders report"
 Actions:
 1. Phase 1: `issue_get` → `code_graph_find` shows the project already depends on a CSV library → `issue_note` decision "build on the CSV library" → `code_graph_scope` drafts `src/reports/orders/` and its tests → dry-run the checks → `task_start` → worker.
-2. Phase 2: `task_brief` shows the task open with no commit yet: wait.
+2. Phase 2: `task_brief` shows the task in progress with no commit yet: wait.
 3. Phase 3: the close passes → `feature_update` → reviewer → `feature_pr`.
 Result: one pull request with the button and its tests, from this spec:
 
@@ -154,7 +154,7 @@ Result: you ask the Human for the steps and the Safari version that fail.
 
 Example 3: checking on a worker
 User says: "is the export task done yet?"
-Actions: `task_brief` shows the task open with no commit; `trajectory_runs` shows its worker's run still going.
+Actions: `task_brief` shows the task in progress with no commit; `trajectory_runs` shows its worker's run still going.
 Result: you tell the Human it is in progress; no action yet.
 
 ## Troubleshooting

@@ -90,10 +90,10 @@ The code graph follows the branches ([2_CODE_GRAPH.md](2_CODE_GRAPH.md)).
 **There is no planner-side merge. A fast-forward merge moves the feature branch to the task's commit, and the close then removes the task's worktree and branch.**
 
 - **Example 1.** Another task was merged first. The engine rebases the later task onto the new tip and runs every check again ([3_WORKFLOW.md](3_WORKFLOW.md#safe-close)).
-- **Example 2.** The worktree holds uncommitted changes. The close keeps the worktree and its branch and names what holds them. The engine tries again at the planner's session start, when no task is open or in review.
+- **Example 2.** The worktree holds uncommitted changes. The close keeps the worktree and its branch and names what holds them. The engine tries again at the planner's session start, when no task is in progress or in review.
 - **Edge case.** The worktree holds only files git ignores. They go with the worktree.
 
-What stays after a task is closed or abandoned:
+What stays after a task is done or abandoned:
 
 | Thing | Stays when |
 |---|---|
@@ -125,7 +125,7 @@ flowchart TD
 - **Example 1.** The base moved, and the rebased commit is the same change. It keeps its pass, the way Gerrit carries a vote across a trivial rebase.
 - **Example 2.** The rebased commit is a different change. Like any other new commit, it needs a fresh review.
 - **Example 3.** The rebase fails. The engine leaves the worktree as it was.
-- **Edge case.** The project has no remote. The engine rebases the task onto the local base branch the same way, then records it ready: its worktree goes, its branch stays, and the Human merges it locally ([3_WORKFLOW.md](3_WORKFLOW.md#a-project-with-no-remote)).
+- **Edge case.** The project has no remote. The engine rebases the task onto the local base branch the same way, then records it approved: its worktree goes, its branch stays, and the Human merges it locally ([3_WORKFLOW.md](3_WORKFLOW.md#a-project-with-no-remote)).
 
 ## The push gate at git's own hook
 

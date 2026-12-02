@@ -370,13 +370,13 @@ flowchart TD
     B --> C["Named to the planner in one line, and listed in full by the health check"]
     C --> D{The planner decides}
     D --> E["Leave it: still working"]
-    D --> F["Resume: start a worker on the open task again"]
+    D --> F["Resume: start a worker on the task in progress again"]
     D --> G[Abandon the task with a reason]
 ```
 
-- **What is listed.** At a session start, and by the health check: runs and check runs with a start and no end, and open code tasks with no run. A docs task has no run, because the planner writes it, so it is not listed. The planner is told in one line, and the health check lists them in full ([1_INSTALL.md](../flows/1_INSTALL.md)). The health check also lists each session with a start and no end, by its host's session id, role and host. At a session start, an open task's line names the session its run is in.
+- **What is listed.** At a session start, and by the health check: runs and check runs with a start and no end, and code tasks in progress with no run. A docs task has no run, because the planner writes it, so it is not listed. The planner is told in one line, and the health check lists them in full ([1_INSTALL.md](../flows/1_INSTALL.md)). The health check also lists each session with a start and no end, by its host's session id, role and host. At a session start, the line of a task in progress names the session its run is in.
 - **One rule for "never ended".** A run with a start and no end. The session start, the health check and the planner's list of stale runs all read that one rule, so they never disagree.
-- **The planner decides.** Leave it, because it is still working. Resume it: start a worker on the open task again. Or abandon the task with a reason ([3_TASKS.md](../flows/3_TASKS.md#debugging-a-stuck-task)).
+- **The planner decides.** Leave it, because it is still working. Resume it: start a worker on the task again. Or abandon the task with a reason ([3_TASKS.md](../flows/3_TASKS.md#debugging-a-stuck-task)).
 - **Last activity needs no heartbeat.** It is the newest record under the run.
 - **Nothing is ended for the agent.** tmb lists what has no end and deletes nothing.
 
@@ -426,7 +426,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 30` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 31` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -700,9 +700,9 @@ One row per pull request, made when tmb opens the pull request, linked to the fe
 | `base_branch` | TEXT | NOT NULL |  |  |
 | `base_commit` | TEXT | NOT NULL | The commit the branch was cut from. It never changes |  |
 | `base_merged_commit` | TEXT | nullable | The base branch's commit last brought into the branch |  |
-| `state` | TEXT | NOT NULL | Default `'open'` |  |
+| `state` | TEXT | NOT NULL | Default `'open'`. `open`, `approved`, `pr_open`, `merged`, `closed` or `abandoned` ([ENUMS.md](../contributing/ENUMS.md)); the upgrade to version 31 renamed `ready` to `approved` and `dropped` to `abandoned` |  |
 | `repo_id` | TEXT | nullable | FK → `repos.id`. The repo it was cut in; the project folder itself is the row with path `.` |  |
-| `drop_reason` | TEXT | nullable |  |  |
+| `abandon_reason` | TEXT | nullable | Why it was abandoned. `drop_reason` before version 31 |  |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
 | `updated_at` | TEXT | NOT NULL |  |  |
@@ -714,12 +714,12 @@ One row per pull request, made when tmb opens the pull request, linked to the fe
 | `id` | TEXT | PK |  |  |
 | `issue_id` | TEXT | NOT NULL | FK → `issues.id`. No task lives without an issue |  |
 | `feature_id` | TEXT | nullable | FK → `features.id` |  |
-| `replaces` | TEXT | nullable | FK → `tasks.id`. The dropped task it replaces |  |
+| `replaces` | TEXT | nullable | FK → `tasks.id`. The abandoned task it replaces |  |
 | `session_id` | TEXT | nullable | FK → `sessions.id`. The session that started it. NULL on a task from before version 23 or started where the host gave no session id |  |
 | `doc_id` | TEXT | nullable | FK → `docs.id`. The design it implements: a `current` doc when the task is made. NULL on a task from before version 27 or that names none |  |
 | `title` | TEXT | NOT NULL | CHECK `length(trim(title)) > 0` |  |
 | `spec` | TEXT | NOT NULL | Default `''` |  |
-| `state` | TEXT | NOT NULL |  |  |
+| `state` | TEXT | NOT NULL | `in_progress`, `in_review`, `approved`, `done`, `failed` or `abandoned` ([ENUMS.md](../contributing/ENUMS.md)); the upgrade to version 31 renamed `open` to `in_progress`, `closed` to `done`, `ready` to `approved` and `dropped` to `abandoned`. An event an older tmb wrote keeps the old name and is read by the new one |  |
 | `kind` | TEXT | nullable |  |  |
 | `review_mode` | TEXT | nullable |  |  |
 | `repo_id` | TEXT | nullable | FK → `repos.id`. The repo it was cut in; the project folder itself is the row with path `.` |  |
@@ -730,7 +730,7 @@ One row per pull request, made when tmb opens the pull request, linked to the fe
 | `main_snapshot` | TEXT | nullable |  |  |
 | `push_result` | TEXT | nullable |  |  |
 | `push_detail` | TEXT | nullable |  |  |
-| `drop_reason` | TEXT | nullable |  |  |
+| `abandon_reason` | TEXT | nullable | Why it was abandoned. `drop_reason` before version 31 |  |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
 | `updated_at` | TEXT | NOT NULL |  |  |
@@ -766,7 +766,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `feature_id` | TEXT | nullable | FK → `features.id`, for a branch review |  |
 | `session_id` | TEXT | nullable | FK → `sessions.id`. The session that started the run. NULL on a run older than the session record, or started where the host gave no session id |  |
 | `resumed_from` | TEXT | nullable | FK → `runs.id`, checked when its transaction ends. The latest earlier run of its role on its task, or feature branch, when that one stopped. NULL on a run from before version 25 |  |
-| `role` | TEXT | NOT NULL | `planner`, `worker` or `reviewer`, or a role the project created that is not deleted, checked by the engine. A created role's agent opens its run at its start, never gated, naming the open task of its start prompt's `task_id=` line, if any; its stop or failed start ends the one run of it its host has open |  |
+| `role` | TEXT | NOT NULL | `planner`, `worker` or `reviewer`, or a role the project created that is not deleted, checked by the engine. A created role's agent opens its run at its start, never gated, naming the task in progress of its start prompt's `task_id=` line, if any; its stop or failed start ends the one run of it its host has open |  |
 | `host` | TEXT | nullable | The host that ran the agent, the event's host when the run opens. It can differ from the host of the session that started it. NULL on a run from before version 25 |  |
 | `model`, `runner` | TEXT | nullable | The model that ran, and the name of the configured agent that ran it (trustmybot/tmb#411). Which agent serves which role is a setting; which one ran is a fact of the run. `runner` is set when the run opens; on Claude Code it is the Agent call's `subagent_type`. `model` is set when the run opens from the model the host names for it, such as the Agent call's `model`, else at its stop from its transcript: the model with the most output tokens. A model set already is not overwritten. Both NULL where the host gives neither, and on a run from before version 28 |  |
 | `extension_id` | TEXT | nullable | FK → `extensions.id`. The created agent that ran: the `installed` agent extension whose name is the run's `runner` when it opens. NULL for a shipped role, and on a run from before version 29 |  |
@@ -1078,7 +1078,7 @@ Planned, with each table above: one index per new foreign key column, in the sam
 - **Verdicts are append-only.** A new review adds a row. A review names the exact commit it judged, so a later commit is never taken as reviewed.
 - **Checks are recorded, not re-run.** Each run of a task's checks is a `check_runs` row with each command it ran and the commit it ran at.
 - **Cost is metered, not stored as totals.** A run's `cost` holds the tokens it used per model, filled when the run ends.
-- **Nothing is dropped silently.** An abandoned task or feature branch keeps its row and its `drop_reason`.
+- **Nothing is dropped silently.** An abandoned task or feature branch keeps its row and its `abandon_reason`.
 - **Roles are enforced by the engine, not the schema.** Each operation checks that the caller's role may take its action: tmb's defaults with the project's `role_changes` on top ([`PERMISSIONS.md`](PERMISSIONS.md)).
 
 ### Schema migration policy

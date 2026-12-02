@@ -118,9 +118,9 @@ describe("session start", () => {
       const human = { kind: "human" } as const;
       issue = store.createIssue(human, { title: "Has tasks" });
       const feature = store.createFeature(human, { name: "feat/goal", baseBranch: "main", baseCommit: "0".repeat(40) });
-      older = store.appendTask(human, { issueId: issue, title: "Older task", state: "open", worktree: "/w/older", featureId: feature });
-      store.appendTask(human, { issueId: issue, title: "Closed task", state: "closed", featureId: feature });
-      newer = store.appendTask(human, { issueId: issue, title: "Newer task", state: "open", worktree: "/w/newer" });
+      older = store.appendTask(human, { issueId: issue, title: "Older task", state: "in_progress", worktree: "/w/older", featureId: feature });
+      store.appendTask(human, { issueId: issue, title: "Closed task", state: "done", featureId: feature });
+      newer = store.appendTask(human, { issueId: issue, title: "Newer task", state: "in_progress", worktree: "/w/newer" });
     });
     const work = context().split(OPEN_WORK_HEADING)[1]!;
     expect(work).toContain(`- ${older} Older task (issue ${issue}, feature branch feat/goal, worktree /w/older)`);

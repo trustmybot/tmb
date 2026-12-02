@@ -26,9 +26,9 @@ function open(): Store {
 describe("openStore", () => {
   test("creates a database at the current schema version with WAL and foreign keys", () => {
     open();
-    expect(SCHEMA_VERSION).toBe(30);
+    expect(SCHEMA_VERSION).toBe(31);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 30 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 31 });
       expect(db.query("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
     });
     const s = store!;
@@ -75,7 +75,7 @@ describe("openStore", () => {
       expect(store.getIssue(records.issueId)).toMatchObject({ title: "kept goal", body: "from before", state: "open" });
       expect(store.newestDecision(records.issueId)).toMatchObject({ id: records.discussionId, body: "kept decision" });
       expect(store.search("decision").map((hit) => hit.id)).toEqual([records.discussionId]);
-      expect(store.getTask(records.taskId)).toMatchObject({ title: "kept task", state: "closed", commitSha: "abc1234", featureId: null, kind: null });
+      expect(store.getTask(records.taskId)).toMatchObject({ title: "kept task", state: "done", commitSha: "abc1234", featureId: null, kind: null });
       // Version 18 points the task at the project folder's repos row, by a new event of tmb's upgrade.
       expect(store.history(records.taskId)).toHaveLength(2);
       expect(store.history(records.taskId)[1]).toMatchObject({ type: "updated", actor: { kind: "tmb", source: "upgrade" } });

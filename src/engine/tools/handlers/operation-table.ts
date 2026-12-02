@@ -136,7 +136,7 @@ const DEFINITIONS = {
   feature_drop: {
     action: "feature.drop",
     description:
-      "End an unmerged feature branch, with the reason; the git branch is kept. Refused while its pull request is open or a task on it is open or in review.",
+      "End an unmerged feature branch, with the reason; the git branch is kept. Refused while its pull request is open or a task on it is in progress or in review.",
     inputSchema: featureInputs.featureDropSchema,
     run: feature.featureDrop,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -185,7 +185,7 @@ const DEFINITIONS = {
   task_start: {
     action: "task.start",
     description:
-      "Start a task on an open issue: tmb cuts its branch from the feature branch (the base branch in truest mode), adds its worktree and returns the brief with the worker's task_id=<id> line, and the open tasks sharing its files (a same-line clash reopens the later one). With reopen, reopens a task instead. For the planner.",
+      "Start a task on an open issue: tmb cuts its branch from the feature branch (the base branch in truest mode), adds its worktree and returns the brief with the worker's task_id=<id> line, and the tasks in progress sharing its files (a same-line clash reopens the later one). With reopen, reopens a task instead. For the planner.",
     inputSchema: taskInputs.taskStartSchema,
     run: task.taskStart,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -201,7 +201,7 @@ const DEFINITIONS = {
   task_close: {
     action: "task.close",
     description:
-      "Close a committed task: tmb runs the checks on the commit and refuses on a failure; on a pass it folds the commit into the feature branch (rebasing and rechecking if it moved), removes the worktree and pushes, or in truest mode puts the task in review. With failed, marks an open task failed instead. Workers close their own; the planner docs tasks, or a worker's with a reason.",
+      "Close a committed task: tmb runs the checks on the commit and refuses on a failure; on a pass it folds the commit into the feature branch (rebasing and rechecking if it moved), removes the worktree and pushes, or in truest mode puts the task in review. With failed, marks a task in progress failed instead. Workers close their own; the planner docs tasks, or a worker's with a reason.",
     inputSchema: taskInputs.taskCloseSchema,
     run: task.taskCloseOrFail,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -234,7 +234,7 @@ const DEFINITIONS = {
   task_drop: {
     action: "task.drop",
     description:
-      "Abandon an open, in-review or failed task that is wrong or nobody will finish. tmb removes its worktree unless it has uncommitted work, and keeps a branch with commits. For the planner.",
+      "Abandon an in-progress, in-review or failed task that is wrong or nobody will finish. tmb removes its worktree unless it has uncommitted work, and keeps a branch with commits. For the planner.",
     inputSchema: taskInputs.taskDropSchema,
     run: task.taskDrop,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -242,7 +242,7 @@ const DEFINITIONS = {
   task_list: {
     action: "record.read",
     description:
-      "Tasks with state, branch, worktree, files and, once closed, commit; check it before task_start for tasks sharing files.",
+      "Tasks with state, branch, worktree, files and, once done, commit; check it before task_start for tasks sharing files.",
     inputSchema: taskInputs.taskListSchema,
     run: task.taskList,
     annotations: { readOnlyHint: true, openWorldHint: false },

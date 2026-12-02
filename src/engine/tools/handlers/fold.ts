@@ -36,7 +36,7 @@ export function rebaseOnto(worktree: string, featureName: string, tip: string, t
   if (!rebased.ok) {
     const conflicted = runGit(worktree, ["diff", "--name-only", "--diff-filter=U"]).stdout;
     runGit(worktree, ["rebase", "--abort"]);
-    const undone = `The rebase was undone, so the worktree is as it was, and task ${taskId} stays open.`;
+    const undone = `The rebase was undone, so the worktree is as it was, and task ${taskId} stays in progress.`;
     if (conflicted !== "") {
       throw new HandlerError(
         "refused",

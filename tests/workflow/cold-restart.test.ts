@@ -46,7 +46,7 @@ describe("a cold restart: a new session resumes from the record", () => {
     const second = await connect(project);
     try {
       expect((await callJson(second, "task_list", {})).map((open: any) => open.id)).toEqual([task.id]);
-      expect(await callJson(second, "task_brief", { id: task.id })).toMatchObject({ state: "open", checks: ["true"] });
+      expect(await callJson(second, "task_brief", { id: task.id })).toMatchObject({ state: "in_progress", checks: ["true"] });
     } finally {
       await second.close();
     }

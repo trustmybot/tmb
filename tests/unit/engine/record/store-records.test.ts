@@ -85,10 +85,10 @@ describe("task, run and check run updates", () => {
     const s = open();
     const issueId = s.createIssue(HUMAN, { title: "parent" });
     const presetId = newId();
-    const taskId = s.appendTask(PLANNER, { id: presetId, issueId, title: "a task", state: "open", branch: "tmb/x", worktree: "/w", baseCommit: "b0" });
+    const taskId = s.appendTask(PLANNER, { id: presetId, issueId, title: "a task", state: "in_progress", branch: "tmb/x", worktree: "/w", baseCommit: "b0" });
     expect(taskId).toBe(presetId);
     expect(() => s.appendTask(PLANNER, { id: "not-an-id", issueId, title: "x" })).toThrow(/record id/);
-    expect(s.listTasks("open").map((task) => task.id)).toEqual([taskId]);
+    expect(s.listTasks("in_progress").map((task) => task.id)).toEqual([taskId]);
 
     const first = s.appendRun(WORKER, { taskId, role: "worker" });
     const other = s.appendRun(WORKER, { role: "worker" });
@@ -100,10 +100,10 @@ describe("task, run and check run updates", () => {
     const checkId = s.appendCheckRun(WORKER, { taskId, commitSha: "c1" });
     expect(s.listCheckRuns(taskId)[0]).toMatchObject({ endedAt: null, result: null, commands: [] });
     s.endCheckRun(WORKER, checkId, { result: "passed", commands: [{ command: "true", status: "passed", exitCode: 0 }] });
-    s.updateTask(WORKER, taskId, { state: "closed", move: { cause: "folded", causeRef: null }, commitSha: "c1" });
+    s.updateTask(WORKER, taskId, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: "c1" });
 
-    expect(s.getTask(taskId)).toMatchObject({ state: "closed", commitSha: "c1", worktree: "/w", baseCommit: "b0" });
-    expect(s.listTasks("open")).toEqual([]);
+    expect(s.getTask(taskId)).toMatchObject({ state: "done", commitSha: "c1", worktree: "/w", baseCommit: "b0" });
+    expect(s.listTasks("in_progress")).toEqual([]);
     expect(s.listCheckRuns(taskId)[0]).toMatchObject({ result: "passed", commands: [{ command: "true", status: "passed", exitCode: 0 }] });
     expect(s.history(taskId).map((event) => event.type)).toEqual(["created", "updated"]);
     expect(s.history(checkId).map((event) => event.type)).toEqual(["created", "updated"]);

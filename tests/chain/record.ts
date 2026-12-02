@@ -4,7 +4,7 @@ import { Database } from "bun:sqlite";
 import path from "node:path";
 import type { World } from "./world.ts";
 
-export type FeatureRow = { id: string; name: string; repo: string | null; state: string; base_commit: string; pr_url: string | null; drop_reason: string | null; created_at: string };
+export type FeatureRow = { id: string; name: string; repo: string | null; state: string; base_commit: string; pr_url: string | null; abandon_reason: string | null; created_at: string };
 export type TaskRow = {
   id: string;
   issue_id: string;
@@ -19,7 +19,7 @@ export type TaskRow = {
   pr_url: string | null;
   repo: string | null;
   worktree: string | null;
-  drop_reason: string | null;
+  abandon_reason: string | null;
   created_at: string;
 };
 export type ReviewRow = { id: string; task_id: string | null; verdict: string; feature_id: string | null; commit_sha: string | null; run_id: string | null; created_by: string; created_at: string };

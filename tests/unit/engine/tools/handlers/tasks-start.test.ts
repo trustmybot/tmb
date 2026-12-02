@@ -89,7 +89,7 @@ describe("task_start", () => {
     expect(store.getTask(started.id)).toMatchObject({
       issueId,
       title: "Add the feature",
-      state: "open",
+      state: "in_progress",
       branch: started.branch,
       worktree: started.worktree,
       baseCommit: tip,
@@ -126,7 +126,7 @@ describe("task_start", () => {
       expect(error.code).toBe("refused");
       expect(error.message).toContain("no base branch is set");
       expect(error.message).toContain("tmb init");
-      expect(opened.store.listTasks("open")).toEqual([]);
+      expect(opened.store.listTasks("in_progress")).toEqual([]);
     } finally {
       opened.store.close();
     }
@@ -268,7 +268,7 @@ describe("task_start", () => {
 
     store.liftFreeze(HUMAN, freezeId, new Date().toISOString());
     const started = taskStart(store, PLANNER, spec(), context());
-    expect(store.getTask(started.id)!.state).toBe("open");
+    expect(store.getTask(started.id)!.state).toBe("in_progress");
   });
 });
 

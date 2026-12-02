@@ -54,7 +54,7 @@ describe("events", () => {
     s.appendDiscussion(PLANNER, { issueId, kind: "note", body: "a note" });
     const featureId = s.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "abc1234" });
     const taskId = s.appendTask(PLANNER, { issueId, title: "Build the store", spec: "## Goal", branch: "tmb/x", featureId, kind: "code" });
-    s.updateTask(WORKER, taskId, { state: "closed", move: { cause: "folded", causeRef: null }, commitSha: "def5678", reviewMode: "agile", pushResult: "skipped", pushDetail: "no origin" });
+    s.updateTask(WORKER, taskId, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: "def5678", reviewMode: "agile", pushResult: "skipped", pushDetail: "no origin" });
     const session = s.openSession({ host: "host-b", hostSessionId: "host-session-1", role: "planner" });
     s.appendRun({ kind: "agent", role: "worker", host: "host-b", session }, { taskId, role: "worker", outcome: "completed", cost: { tokens: 1200 } });
     s.endSession("host-b", "host-session-1");

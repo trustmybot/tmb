@@ -28,9 +28,9 @@ Find the row, and call its tool.
 | # | What failed | What you do |
 |---|---|---|
 | 1 | `task_start` says a shared folder is missing, or a worker reports its worktree not ready, such as a dependency that does not resolve | Install or fix the dependencies in the main folder, then start the worker again. Never fix it inside the worktree: its dependency folders are links to the main folder's. |
-| 2 | `task_close` refused on a check or on uncommitted work | The task stays open: its worker fixes the cause the refusal names and closes again. For a docs task, you do. |
+| 2 | `task_close` refused on a check or on uncommitted work | The task stays in progress: its worker fixes the cause the refusal names and closes again. For a docs task, you do. |
 | 3 | `task_close` refused on a file that is not a docs type, in a docs task | That part is code: take it out of the docs task and give it to a worker in a code task (Call MCP tool: `task_start`, kind `code`). |
-| 4 | `task_close` refused on a conflict with the feature branch | The rebase is already undone. The task stays open: its worker settles the files the refusal names in the worktree and closes again. |
+| 4 | `task_close` refused on a conflict with the feature branch | The rebase is already undone. The task stays in progress: its worker settles the files the refusal names in the worktree and closes again. |
 | 5 | `feature_update` conflicts | Nothing changed. Call MCP tool: `task_start` for a task whose worker merges the base in its worktree, or raise it to the Human; then Call MCP tool: `feature_update` again. |
 | 6 | The reviewer fails the feature branch | Call MCP tool: `task_start` for each blocking finding, then review again once they land. |
 | 7 | A check or a review comment fails an open pull request | Start fix tasks on its feature branch with `task_start`; `feature_pr` updates the same pull request once the new tip is reviewed or waived. When a cheap check would have caught it before review, add it to the project's checks: Call MCP tool: `settings_set`, Parameters: checks. |
@@ -40,7 +40,7 @@ Find the row, and call its tool.
 Never end a run that is still working: a silent run is a judgment, not a timeout.
 
 ### Step 4: Abandon what nobody will finish
-An open task holds back tmb's updates, so end it rather than leave it.
+A task in progress holds back tmb's updates, so end it rather than leave it.
 Call MCP tool: `task_drop`
 Parameters: id, reason
 For a feature branch nobody will merge, or whose work reached the base branch another way:
@@ -69,6 +69,6 @@ Error: `task_close` by you: a reason is needed
 Cause: you are closing a worker's task.
 Solution: pass `reason` with why the worker did not.
 
-Error: `feature_drop` refused: a task is open or in review
+Error: `feature_drop` refused: a task is in progress or in review
 Cause: the branch still has work on it.
 Solution: close or abandon that task first (Step 4).

@@ -52,7 +52,7 @@ describe("pushing the feature branch as a backup", () => {
   test("with no origin, the push is skipped and recorded so", async () => {
     const { closed, id } = await closeOne("src/a/one.ts");
     expect(closed.push).toEqual({ result: "skipped", detail: "the repository has no remote named origin" });
-    expect(store.getTask(id)).toMatchObject({ state: "closed", pushResult: "skipped" });
+    expect(store.getTask(id)).toMatchObject({ state: "done", pushResult: "skipped" });
   });
 
   test("a rejected push is recorded as failed with git's message, and the task still closes", async () => {
@@ -64,7 +64,7 @@ describe("pushing the feature branch as a backup", () => {
     const { closed, id, head } = await closeOne("src/a/one.ts");
     expect(closed.push!.result).toBe("failed");
     expect(closed.push!.detail).toContain("rejected");
-    expect(store.getTask(id)).toMatchObject({ state: "closed", commitSha: head, pushResult: "failed", pushDetail: closed.push!.detail });
+    expect(store.getTask(id)).toMatchObject({ state: "done", commitSha: head, pushResult: "failed", pushDetail: closed.push!.detail });
     expect(tip()).toBe(head);
     expect(git(origin, "rev-parse", `refs/heads/${FEATURE}`)).toBe(unrelated);
   });

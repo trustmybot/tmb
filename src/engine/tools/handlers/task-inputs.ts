@@ -1,6 +1,6 @@
 // The task operations' input schemas and the results they return: task_start, task_brief,
 // task_list, task_close and task_drop.
-import { CLOSED, DROPPED, FAILED, FAILURE_CAUSES, IN_REVIEW, OPEN, READY } from "./common.ts";
+import { DONE, ABANDONED, FAILED, FAILURE_CAUSES, IN_REVIEW, IN_PROGRESS, APPROVED } from "./common.ts";
 import { type InputSchema, NOT_BLANK, RECORD_ID } from "../input.ts";
 import type { SharedFile, TaskBrief } from "./task-brief.ts";
 
@@ -24,9 +24,9 @@ export type TaskSummary = {
   files: string[];
   /** The pull request a truest task opened; null until then. */
   prUrl: string | null;
-  /** Why the task was dropped; null unless it is. */
-  dropReason: string | null;
-  /** The dropped task this one replaces; null when it replaces none. */
+  /** Why the task was abandoned; null unless it is. */
+  abandonReason: string | null;
+  /** The abandoned task this one replaces; null when it replaces none. */
   replaces: string | null;
   /**
    * A truest task in review only: the files its commit changed since its base commit, repo-relative
@@ -78,12 +78,12 @@ export const taskStartSchema: InputSchema = {
     },
     replaces: {
       type: "string",
-      description: "A dropped task it redoes.",
+      description: "An abandoned task it redoes.",
       pattern: RECORD_ID,
     },
     reopen: {
       type: "string",
-      description: "A task in review, failed or open to reopen; spec fields replace its own. Needs note; no issue_id, kind, feature, repo, replaces, doc.",
+      description: "A task in review, failed or in progress to reopen; spec fields replace its own. Needs note; no issue_id, kind, feature, repo, replaces, doc.",
       pattern: RECORD_ID,
     },
     note: { type: "string", description: "Why.", pattern: NOT_BLANK },
@@ -118,13 +118,13 @@ export const taskBriefSchema: InputSchema = {
 
 // --- task_list ----------------------------------------------------------------------------
 
-export const TASK_LIST_STATES = [OPEN, IN_REVIEW, READY, FAILED, CLOSED, DROPPED, "all"] as const;
+export const TASK_LIST_STATES = [IN_PROGRESS, IN_REVIEW, APPROVED, FAILED, DONE, ABANDONED, "all"] as const;
 export type TaskListState = (typeof TASK_LIST_STATES)[number];
 
 export const taskListSchema: InputSchema = {
   type: "object",
   properties: {
-    state: { type: "string", description: "Default open; in_review: truest, awaiting review or pull request; ready: local merge.", enum: TASK_LIST_STATES },
+    state: { type: "string", description: "Default in_progress; in_review: truest, awaiting review or pull request; approved: local merge.", enum: TASK_LIST_STATES },
   },
   required: [],
   additionalProperties: false,
@@ -161,7 +161,7 @@ export type TaskFailResult = { brief: TaskBrief; failed: string; detail: string 
 
 export type TaskDropResult = {
   brief: TaskBrief;
-  /** What could not be cleaned up; the task stays dropped. */
+  /** What could not be cleaned up; the task stays abandoned. */
   cleanupProblems: string[];
   /** What the cleanup dropped with the task's worktree: files git ignores, one line. */
   cleanedUp: string[];

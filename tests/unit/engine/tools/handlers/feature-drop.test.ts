@@ -69,13 +69,13 @@ describe("feature_drop", () => {
 
   test("the planner drops an open feature branch with its reason; the branch is kept and named with how to delete it", () => {
     const dropped = featureDrop(store, PLANNER, { feature: FEATURE, reason: "  nobody will merge it  " }, context());
-    expect(dropped.feature).toMatchObject({ name: FEATURE, state: "dropped", dropReason: "nobody will merge it" });
+    expect(dropped.feature).toMatchObject({ name: FEATURE, state: "abandoned", abandonReason: "nobody will merge it" });
     expect(dropped.keptBranch).toBe(`the branch ${FEATURE} was kept. Delete it once nothing there is needed: git branch -D ${FEATURE}`);
     expect(git(project, "branch", "--list", FEATURE)).toContain(FEATURE);
     const last = store.history(featureId).at(-1)!;
-    expect(last.data).toEqual({ state: "dropped", drop_reason: "nobody will merge it" });
+    expect(last.data).toEqual({ state: "abandoned", abandon_reason: "nobody will merge it" });
     expect(last.actor).toEqual(PLANNER);
-    expect(featureList(store, HUMAN, {}, context()).find((f) => f.name === FEATURE)).toMatchObject({ state: "dropped", dropReason: "nobody will merge it" });
+    expect(featureList(store, HUMAN, {}, context()).find((f) => f.name === FEATURE)).toMatchObject({ state: "abandoned", abandonReason: "nobody will merge it" });
   });
 
   test("the Human may drop one; a worker and the reviewer are refused; a reason is required", () => {
@@ -85,23 +85,23 @@ describe("feature_drop", () => {
     expect(refusal(() => featureDrop(store, PLANNER, { feature: FEATURE, reason: "  " }, context())).code).toBe("invalid_input");
     expect(refusal(() => featureDrop(store, PLANNER, { feature: "feat/none", reason: "x" }, context())).code).toBe("not_found");
     expect(store.getFeature(featureId)!.state).toBe("open");
-    expect(featureDrop(store, HUMAN, { feature: FEATURE, reason: "the Human squashed it" }, context()).feature.state).toBe("dropped");
+    expect(featureDrop(store, HUMAN, { feature: FEATURE, reason: "the Human squashed it" }, context()).feature.state).toBe("abandoned");
   });
 
-  test("an open pull request is refused, a closed or ready branch is dropped, and a merged or dropped one is refused", () => {
+  test("an open pull request is refused, a closed or approved branch is abandoned, and a merged or abandoned one is refused", () => {
     store.updateFeature(HUMAN, featureId, { state: "pr_open" });
     expect(refusal(() => featureDrop(store, PLANNER, { feature: FEATURE, reason: "x" }, context())).message).toContain("close the pull request first");
     store.updateFeature(HUMAN, featureId, { state: "closed" });
-    expect(featureDrop(store, PLANNER, { feature: FEATURE, reason: "closed for good" }, context()).feature.state).toBe("dropped");
+    expect(featureDrop(store, PLANNER, { feature: FEATURE, reason: "closed for good" }, context()).feature.state).toBe("abandoned");
     expect(refusal(() => featureDrop(store, PLANNER, { feature: FEATURE, reason: "again" }, context())).message).toContain(
-      "is dropped; only an open one, a closed one or one ready for a local merge is dropped",
+      "is abandoned; only an open one, a closed one or one approved for a local merge is abandoned",
     );
 
     // A ready branch with no commit of its own is never taken as merged, even though the base holds its tip.
     const ready = featureStart(store, HUMAN, { name: "feat/ready" }, context()).id;
-    store.updateFeature(HUMAN, ready, { state: "ready" });
-    expect(featureList(store, HUMAN, {}, context()).find((f) => f.name === "feat/ready")).toMatchObject({ state: "ready" });
-    expect(featureDrop(store, PLANNER, { feature: "feat/ready", reason: "nothing in it" }, context()).feature.state).toBe("dropped");
+    store.updateFeature(HUMAN, ready, { state: "approved" });
+    expect(featureList(store, HUMAN, {}, context()).find((f) => f.name === "feat/ready")).toMatchObject({ state: "approved" });
+    expect(featureDrop(store, PLANNER, { feature: "feat/ready", reason: "nothing in it" }, context()).feature.state).toBe("abandoned");
 
     const merged = featureStart(store, HUMAN, { name: "feat/merged" }, context()).id;
     store.updateFeature(HUMAN, merged, { state: "merged" });
@@ -110,14 +110,14 @@ describe("feature_drop", () => {
 
   test("a branch with an open task is refused; a dropped branch takes no task, no base and no pull request", () => {
     const task = taskStart(store, PLANNER, { issue_id: issueId, kind: "code", feature: FEATURE, intent: "Add it", files: ["src/a"], criteria: ["SC1: x"] }, context());
-    expect(refusal(() => featureDrop(store, PLANNER, { feature: FEATURE, reason: "x" }, context())).message).toContain(`tasks still open or in review (${task.id} open)`);
-    store.updateTask(HUMAN, task.id, { state: "dropped", move: { cause: "dropped", causeRef: null, note: "dropped by hand" } });
+    expect(refusal(() => featureDrop(store, PLANNER, { feature: FEATURE, reason: "x" }, context())).message).toContain(`tasks still in progress or in review (${task.id} in_progress)`);
+    store.updateTask(HUMAN, task.id, { state: "abandoned", move: { cause: "dropped", causeRef: null, note: "dropped by hand" } });
 
     featureDrop(store, PLANNER, { feature: FEATURE, reason: "the goal changed" }, context());
     const start = { issue_id: issueId, kind: "code", feature: FEATURE, intent: "More", files: ["src/a"], criteria: ["SC1: x"] };
-    expect(refusal(() => taskStart(store, PLANNER, start, context())).message).toContain("is dropped");
-    expect(refusal(() => featureUpdate(store, PLANNER, { feature: FEATURE }, context())).message).toContain("is dropped");
-    expect(refusal(() => featurePr(store, PLANNER, { feature: FEATURE, title: "x" }, context())).message).toContain("is dropped");
+    expect(refusal(() => taskStart(store, PLANNER, start, context())).message).toContain("is abandoned");
+    expect(refusal(() => featureUpdate(store, PLANNER, { feature: FEATURE }, context())).message).toContain("is abandoned");
+    expect(refusal(() => featurePr(store, PLANNER, { feature: FEATURE, title: "x" }, context())).message).toContain("is abandoned");
   });
 
   test("is an operation of both doors", () => {

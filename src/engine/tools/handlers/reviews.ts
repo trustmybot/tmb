@@ -8,7 +8,7 @@ import { runGit } from "../../platform/index.ts";
 import { requireNotFrozen } from "../../gates/index.ts";
 import { endHostReviewerRun, ensureHostReviewerRun, FINISHED, isReviewerHost, openRunsOf, verdictRunOf } from "../../team/index.ts";
 import type { Actor, Feature, Store } from "../../record/index.ts";
-import { CLOSED_UNMERGED, endReadyLine, localMergeCommand, OPEN, type OperationContext, PR_OPEN, READY } from "./common.ts";
+import { CLOSED_UNMERGED, endReadyLine, localMergeCommand, FEATURE_OPEN, type OperationContext, PR_OPEN, APPROVED } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { featureDir, featureTip } from "./feature-branches.ts";
 import { hasOrigin, pushFeature } from "./fold.ts";
@@ -105,7 +105,7 @@ export class FeatureReviewService {
     const next = covered
       ? hasOrigin(dir)
         ? `the pull request may open: the planner calls feature_pr for ${feature.name}`
-        : `the repository has no remote, so no pull request opens: the planner calls feature_pr for ${feature.name}, which records it ready for the Human to merge locally`
+        : `the repository has no remote, so no pull request opens: the planner calls feature_pr for ${feature.name}, which records it approved for the Human to merge locally`
       : `the planner reworks each blocking finding as a task on ${feature.name}, then starts the reviewer again`;
     return { review, feature: feature.name, covered, next, mark };
   }
@@ -130,7 +130,7 @@ export class FeatureReviewService {
     // A branch whose pull request closed without a merge takes a new one (trustmybot/tmb#152); a merged one is final.
     const feature = this.requireFeature(given.feature);
     // A ready branch (no remote) may ask again: for the merge command, or for a pull request once a remote was added.
-    if (feature.state !== OPEN && feature.state !== CLOSED_UNMERGED && feature.state !== PR_OPEN && feature.state !== READY) {
+    if (feature.state !== FEATURE_OPEN && feature.state !== CLOSED_UNMERGED && feature.state !== PR_OPEN && feature.state !== APPROVED) {
       throw new HandlerError("refused", `the feature branch ${feature.name} is ${feature.state}, so its pull request does not open again`);
     }
     const brief = featureBriefOf(store, this.context.projectDir, feature);
@@ -151,7 +151,7 @@ export class FeatureReviewService {
     const dir = featureDir(store, this.context.projectDir, feature);
     if (!hasOrigin(dir)) {
       // No remote (trustmybot/tmb#183): nothing is pushed and no pull request opens; the Human merges locally.
-      store.updateFeature(actor, feature.id, { state: READY });
+      store.updateFeature(actor, feature.id, { state: APPROVED });
       const localMerge = { dir, command: localMergeCommand(feature.baseBranch, feature.name), otherwise: endReadyLine("feature", feature.name) };
       return { feature: feature.name, url: null, localMerge, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: "skipped: the repository has no remote named origin", markRequired: null };
     }
@@ -192,7 +192,7 @@ export class FeatureReviewService {
   /** A feature branch that takes work: open, or with its pull request open, where fix tasks land (trustmybot/tmb#168). */
   private requireOpenFeature(name: string, doing: string): Feature {
     const feature = this.requireFeature(name);
-    if (feature.state !== OPEN && feature.state !== PR_OPEN && feature.state !== READY) throw new HandlerError("refused", `the feature branch ${name} is ${feature.state}, so ${doing}`);
+    if (feature.state !== FEATURE_OPEN && feature.state !== PR_OPEN && feature.state !== APPROVED) throw new HandlerError("refused", `the feature branch ${name} is ${feature.state}, so ${doing}`);
     return feature;
   }
 }

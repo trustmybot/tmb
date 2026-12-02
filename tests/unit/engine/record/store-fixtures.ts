@@ -53,3 +53,15 @@ export function snapshot(db: Database): Record<string, unknown[]> {
   tables.search = db.query("SELECT * FROM search ORDER BY record_id").all();
   return tables;
 }
+
+const V31_TASK_STATES: Record<string, string> = { open: "in_progress", closed: "done", ready: "approved", dropped: "abandoned" };
+const V31_FEATURE_STATES: Record<string, string> = { ready: "approved", dropped: "abandoned" };
+
+/** A task or feature row from before version 31 as the upgrade leaves it: the adopted state name, and `drop_reason` as `abandon_reason`. */
+export function atV31(kind: "task" | "feature", row: Record<string, unknown>): Record<string, unknown> {
+  const states = kind === "task" ? V31_TASK_STATES : V31_FEATURE_STATES;
+  const { drop_reason: dropReason, ...rest } = row;
+  const upgraded: Record<string, unknown> = { ...rest, state: states[row.state as string] ?? row.state };
+  if ("drop_reason" in row) upgraded.abandon_reason = dropReason;
+  return upgraded;
+}

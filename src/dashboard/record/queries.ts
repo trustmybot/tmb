@@ -51,7 +51,7 @@ const ISSUE_LIST_SQL = `
 SELECT i.id, i.title, i.state, i.milestone, i.created_by, i.created_at, i.updated_at, r.url AS remote, i.remote_url, i.remote_created_at,
   COALESCE(i.remote_created_at, i.created_at) AS opened_at,
   (SELECT count(*) FROM tasks t WHERE t.issue_id = i.id) AS task_count,
-  (SELECT count(*) FROM tasks t WHERE t.issue_id = i.id AND t.state = 'closed') AS tasks_done,
+  (SELECT count(*) FROM tasks t WHERE t.issue_id = i.id AND t.state = 'done') AS tasks_done,
   (SELECT count(*) FROM discussions d WHERE d.issue_id = i.id) AS discussion_count
 FROM issues i LEFT JOIN remotes r ON r.id = i.remote ORDER BY i.id`;
 
@@ -131,7 +131,7 @@ export class RecordQueries {
     return this.all(`SELECT f.*,
          (SELECT p.url FROM pull_requests p WHERE p.feature_id = f.id ORDER BY p.id DESC LIMIT 1) AS pr_url,
          (SELECT count(*) FROM tasks t WHERE t.feature_id = f.id) AS task_count,
-         (SELECT count(*) FROM tasks t WHERE t.feature_id = f.id AND t.state <> 'closed') AS open_task_count
+         (SELECT count(*) FROM tasks t WHERE t.feature_id = f.id AND t.state <> 'done') AS open_task_count
        FROM features f ORDER BY f.id`,
     ).map((r) => shape(r));
   }

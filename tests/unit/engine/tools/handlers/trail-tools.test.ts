@@ -165,7 +165,7 @@ describe("task_history", () => {
   test("a task with nothing done holds its start alone", () => {
     const started = taskStart(store, PLANNER, spec(), context());
     const history = taskHistory(store, PLANNER, { id: started.id });
-    expect(history).toMatchObject({ id: started.id, state: "open" });
+    expect(history).toMatchObject({ id: started.id, state: "in_progress" });
     expect(history.trail.map((entry) => entry.what)).toEqual(["start", "change"]);
     expect((history.trail[0] as { detail: Record<string, unknown> }).detail.spec).toBeUndefined();
   });
@@ -214,8 +214,8 @@ describe("task_history", () => {
     const replacement = taskStart(store, PLANNER, spec({ replaces: started.id }), context());
 
     const trail = taskHistory(store, REVIEWER, { id: started.id }).trail;
-    const drop = trail.find((entry) => entry.what === "drop") as { detail: Record<string, unknown> };
-    expect(drop.detail).toEqual({ state: "dropped", cause: "dropped", cause_ref: null, note: "the approach is wrong", drop_reason: "the approach is wrong" });
+    const drop = trail.find((entry) => entry.what === "abandon") as { detail: Record<string, unknown> };
+    expect(drop.detail).toEqual({ state: "abandoned", cause: "dropped", cause_ref: null, note: "the approach is wrong", abandon_reason: "the approach is wrong" });
     expect(trail.at(-1)).toMatchObject({ what: "replaced_by", task: replacement.id });
   });
 });

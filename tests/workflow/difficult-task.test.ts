@@ -53,7 +53,7 @@ describe("a difficult task: its questions, answers and decision are on the recor
         files: ["auth"],
         criteria: ["SC1: tokens verify with RS256", "SC2: the session code is gone"],
       });
-      expect(started.brief).toMatchObject({ issueId: issue.id, state: "open", feature: "feat/jwt-auth" });
+      expect(started.brief).toMatchObject({ issueId: issue.id, state: "in_progress", feature: "feat/jwt-auth" });
       expect((await callJson(client, "issue_get", { id: issue.id })).newestDecision).toEqual(decision);
     } finally {
       await client.close();

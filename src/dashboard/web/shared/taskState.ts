@@ -2,13 +2,13 @@ import { CheckCircleFillIcon, CircleIcon, DotFillIcon, EyeIcon, type Icon } from
 import { LABEL_COLORS } from '../ui/index.ts';
 import { statusVariant } from './Badge.tsx';
 
-export const TASK_STATES = ['open', 'in_review', 'closed'] as const;
+export const TASK_STATES = ['in_progress', 'in_review', 'done'] as const;
 export type TaskState = (typeof TASK_STATES)[number];
 
 export const TASK_STATE_ICON: Record<TaskState, Icon> = {
-  open: DotFillIcon,
+  in_progress: DotFillIcon,
   in_review: EyeIcon,
-  closed: CheckCircleFillIcon,
+  done: CheckCircleFillIcon,
 };
 
 const textClass = (classes: string) => classes.split(' ').find((c) => c.startsWith('text-')) ?? 'text-fg';

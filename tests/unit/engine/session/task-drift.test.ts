@@ -26,7 +26,7 @@ function commit(message: string): string {
 }
 
 /** An agile task on the feature branch, cut at its tip, with a live worktree and branch and one run under this tmb. */
-function agileTask(state = "open", name = "t1"): string {
+function agileTask(state = "in_progress", name = "t1"): string {
   const branch = `tmb/${name}`;
   const worktree = path.join(project, ".wt", name);
   const tip = git(project, "rev-parse", FEATURE);
@@ -74,7 +74,7 @@ describe("each change under a task (trustmybot/tmb#69)", () => {
 
   test("with no run, the version is the one of the session that started the task", () => {
     const session = store.openSession({ host: "claude-code", hostSessionId: "s-1", role: "planner" });
-    store.appendTask({ kind: "agent", role: "planner", host: "claude-code", session }, { issueId: issue, title: "No run", state: "open" });
+    store.appendTask({ kind: "agent", role: "planner", host: "claude-code", session }, { issueId: issue, title: "No run", state: "in_progress" });
     const [found] = taskDrift(store, project, "99.0.0");
     expect(found!.line).toContain(`${version} at its start`);
   });
@@ -108,8 +108,8 @@ describe("each change under a task (trustmybot/tmb#69)", () => {
   });
 
   test("a missing worktree or branch gives: reopen it or abandon it with task_drop", () => {
-    agileTask("open", "a");
-    agileTask("open", "b");
+    agileTask("in_progress", "a");
+    agileTask("in_progress", "b");
     git(project, "worktree", "remove", "--force", path.join(project, ".wt", "a"));
     rmSync(path.join(project, ".wt", "b"), { recursive: true, force: true });
     git(project, "worktree", "prune");
@@ -124,7 +124,7 @@ describe("each change under a task (trustmybot/tmb#69)", () => {
     writeSetting(store, HUMAN, "review_mode", "truest");
     const base = git(project, "rev-parse", "main");
     const ids: Record<string, string> = {};
-    for (const state of ["ready", "open", "in_review"]) {
+    for (const state of ["approved", "in_progress", "in_review"]) {
       const branch = `tmb/${state}`;
       const worktree = path.join(project, ".wt", state);
       git(project, "worktree", "add", "-q", "-b", branch, worktree, "main");
@@ -136,7 +136,7 @@ describe("each change under a task (trustmybot/tmb#69)", () => {
     }
     const found = taskDrift(store, project);
     expect(found.map((each) => each.task.id)).not.toContain(ids.ready);
-    for (const state of ["open", "in_review"]) {
+    for (const state of ["in_progress", "in_review"]) {
       const drift = found.find((each) => each.task.id === ids[state]);
       expect(drift!.line).toContain(`its worktree ${path.join(project, ".wt", state)} is gone (reopen it`);
     }
@@ -147,7 +147,7 @@ describe("each change under a task (trustmybot/tmb#69)", () => {
     const base = git(project, "rev-parse", "main");
     const worktree = path.join(project, ".wt", "r");
     git(project, "worktree", "add", "-q", "-b", "tmb/r", worktree, "main");
-    const id = store.appendTask(HUMAN, { issueId: issue, title: "Ready", state: "ready", branch: "tmb/r", worktree, baseCommit: base });
+    const id = store.appendTask(HUMAN, { issueId: issue, title: "Ready", state: "approved", branch: "tmb/r", worktree, baseCommit: base });
     store.updateTask(HUMAN, id, { reviewMode: "truest" });
     store.appendRun(HUMAN, { taskId: id, role: "worker" });
     git(project, "worktree", "remove", "--force", worktree);
@@ -162,9 +162,9 @@ describe("each change under a task (trustmybot/tmb#69)", () => {
   });
 
   test("tasks open, in review, ready or failed are checked; closed and dropped are not", () => {
-    for (const state of ["open", "in_review", "ready", "failed", "closed", "dropped"]) agileTask(state, state);
+    for (const state of ["in_progress", "in_review", "approved", "failed", "done", "abandoned"]) agileTask(state, state);
     const states = taskDrift(store, project, "99.0.0").map((found) => found.task.state);
-    expect(states).toEqual(["open", "in_review", "ready", "failed"]);
+    expect(states).toEqual(["in_progress", "in_review", "approved", "failed"]);
   });
 
   test("a base that cannot be read is a finding naming why, never an error", () => {
@@ -172,7 +172,7 @@ describe("each change under a task (trustmybot/tmb#69)", () => {
     git(project, "branch", "-D", FEATURE);
     const [found] = taskDrift(store, project);
     expect(found!.line).toContain(`its base cannot be read: git in ${project} has no feature branch ${FEATURE}`);
-    const notGit = store.appendTask(HUMAN, { issueId: issue, title: "In a folder that is no repo", state: "open", repo: "gone", baseCommit: "0".repeat(40) });
+    const notGit = store.appendTask(HUMAN, { issueId: issue, title: "In a folder that is no repo", state: "in_progress", repo: "gone", baseCommit: "0".repeat(40) });
     store.updateTask(HUMAN, notGit, { reviewMode: "truest" });
     expect(() => taskDrift(store, project)).not.toThrow();
     expect(taskDrift(store, project).map((each) => each.task.id)).toContain(notGit);
@@ -190,7 +190,7 @@ describe("each change under a task (trustmybot/tmb#69)", () => {
 
 describe("the lines a session start gives", () => {
   test(`at most ${TASK_DRIFT_MAX} lines, then one counting the rest for tmb doctor`, () => {
-    for (let index = 0; index < TASK_DRIFT_MAX + 2; index++) agileTask("open", `n${index}`);
+    for (let index = 0; index < TASK_DRIFT_MAX + 2; index++) agileTask("in_progress", `n${index}`);
     const found = taskDrift(store, project, "99.0.0");
     const lines = taskDriftLines(found);
     expect(lines).toHaveLength(TASK_DRIFT_MAX + 1);
@@ -199,14 +199,14 @@ describe("the lines a session start gives", () => {
   });
 
   test("one line per finding under its heading, oldest task first", () => {
-    const first = agileTask("open", "x");
+    const first = agileTask("in_progress", "x");
     const second = agileTask("failed", "y");
     expect(taskDriftSection(store, project)).toBe("");
     git(project, "checkout", "-q", FEATURE);
     commit("moved");
     const lines = taskDriftSection(store, project).split("\n").slice(2);
     expect(lines).toHaveLength(2);
-    expect(lines[0]).toStartWith(`- task ${first} "Task x" (open): the base moved`);
+    expect(lines[0]).toStartWith(`- task ${first} "Task x" (in_progress): the base moved`);
     expect(lines[1]).toStartWith(`- task ${second} "Task y" (failed): the base moved`);
   });
 });

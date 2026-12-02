@@ -42,7 +42,7 @@ describe("the freeze at the tools", () => {
 
     store.liftFreeze(HUMAN, freezeId, new Date().toISOString());
     OPERATIONS.feature_pr.run(store, PLANNER, { feature: FEATURE, title: "The goal" }, context());
-    expect(store.findFeature(FEATURE)!.state).toBe("ready");
+    expect(store.findFeature(FEATURE)!.state).toBe("approved");
   });
 
   test("while frozen, issue tools, notes, review verdicts, waivers, drops, feature_start and feature_update still work", async () => {
@@ -63,7 +63,7 @@ describe("the freeze at the tools", () => {
     await OPERATIONS.feature_waive.run(store, HUMAN, { feature: FEATURE, reason: "small" }, context());
 
     await OPERATIONS.task_drop.run(store, PLANNER, { id: toDrop.id, reason: "not needed" }, context());
-    expect(store.getTask(toDrop.id)!.state).toBe("dropped");
+    expect(store.getTask(toDrop.id)!.state).toBe("abandoned");
 
     await OPERATIONS.feature_start.run(store, PLANNER, { name: "feat/other" }, context());
     expect(store.findFeature("feat/other")).toBeTruthy();

@@ -37,13 +37,13 @@ describe("the open tasks at session start", () => {
   test("a task started in a session names that session's host id", () => {
     const session = store.openSession({ host: "claude-code", hostSessionId: "host-session-7", role: "planner" });
     const issue = store.createIssue(PLANNER, { title: "Goal" });
-    const task = store.appendTask({ kind: "agent", role: "planner", host: "claude-code", session }, { issueId: issue, title: "Work", state: "open" });
+    const task = store.appendTask({ kind: "agent", role: "planner", host: "claude-code", session }, { issueId: issue, title: "Work", state: "in_progress" });
     expect(taskLine(task)).toBe(`- ${task} Work (issue ${issue}, worktree none) (session host-session-7)`);
   });
 
   test("a task with no session keeps its line unchanged", () => {
     const issue = store.createIssue(PLANNER, { title: "Goal" });
-    const task = store.appendTask(PLANNER, { issueId: issue, title: "Work", state: "open" });
+    const task = store.appendTask(PLANNER, { issueId: issue, title: "Work", state: "in_progress" });
     expect(taskLine(task)).toBe(`- ${task} Work (issue ${issue}, worktree none)`);
   });
 });
@@ -111,7 +111,7 @@ describe("open tasks and broken extensions together", () => {
   test("a task's line names its session and each broken extension keeps its own line", () => {
     const session = store.openSession({ host: "claude-code", hostSessionId: "host-session-9", role: "planner" });
     const issue = store.createIssue(PLANNER, { title: "Goal" });
-    const task = store.appendTask({ kind: "agent", role: "planner", host: "claude-code", session }, { issueId: issue, title: "Work", state: "open" });
+    const task = store.appendTask({ kind: "agent", role: "planner", host: "claude-code", session }, { issueId: issue, title: "Work", state: "in_progress" });
     store.recordExtensionInstall({ kind: "agent", name: "designer", source: null, broken: true }, HUMAN);
 
     const lines = openWork(store, OPEN_WORK_MAX).split("\n");

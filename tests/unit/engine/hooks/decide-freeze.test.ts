@@ -29,7 +29,7 @@ function openTask(): string {
   const worktree = mkdtempSync(path.join(project, "wt-"));
   return withStore((store) => {
     const issueId = store.createIssue(PLANNER, { title: "goal" });
-    return store.appendTask(PLANNER, { issueId, title: "task", spec: "{}", state: "open", worktree });
+    return store.appendTask(PLANNER, { issueId, title: "task", spec: "{}", state: "in_progress", worktree });
   });
 }
 

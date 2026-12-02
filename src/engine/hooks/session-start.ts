@@ -70,7 +70,7 @@ export const UNATTENDED_VARIABLE = "TMB_UNATTENDED";
 function awaitingReview(store: Store, projectDir: string): string {
   const lines: string[] = [];
   // A branch whose pull request is open takes fix tasks, and its new tip waits for a review too (trustmybot/tmb#168).
-  for (const feature of [...store.listFeatures("open"), ...store.listFeatures("pr_open"), ...store.listFeatures("ready")]) {
+  for (const feature of [...store.listFeatures("open"), ...store.listFeatures("pr_open"), ...store.listFeatures("approved")]) {
     const brief = featureBriefOf(store, projectDir, feature);
     if (brief.groups.length === 0 || brief.covered || brief.reviews.some((review) => review.commit === brief.tip)) continue;
     lines.push(`- ${reviewLine(feature.name)} at ${brief.tip.slice(0, 12)}: ${brief.groups.length} task${brief.groups.length === 1 ? "" : "s"} onto ${brief.baseBranch}`);
@@ -162,16 +162,16 @@ function feedbackSection(feedback: FeedbackEnv): string {
 }
 
 /**
- * With no task open, tries again to remove the worktrees and branches closed and dropped tasks
+ * With no task in progress, tries again to remove the worktrees and branches done and abandoned tasks
  * kept (trustmybot/tmb#132, trustmybot/tmb#170), so one goes once its files are gone or ignored.
  * Only those tmb made, in a repo it works in. Never throws.
  */
 function tidyClosedTasks(store: Store, projectDir: string): void {
   try {
-    if (store.listTasks("open").length > 0 || store.listTasks("in_review").length > 0) return;
+    if (store.listTasks("in_progress").length > 0 || store.listTasks("in_review").length > 0) return;
     // Each repo's git holds its own tasks' worktrees and branches. A migrated task's, and those in an exempt repo, are left alone.
     const byRepo = new Map<string | null, Task[]>();
-    for (const task of tasksToCleanUp(store, [...store.listTasks("closed"), ...store.listTasks("dropped")])) byRepo.set(task.repo, [...(byRepo.get(task.repo) ?? []), task]);
+    for (const task of tasksToCleanUp(store, [...store.listTasks("done"), ...store.listTasks("abandoned")])) byRepo.set(task.repo, [...(byRepo.get(task.repo) ?? []), task]);
     for (const [repo, tasks] of byRepo) retryKeptCheckouts(repoDirOf(projectDir, repo), tasks);
   } catch {
     // A session start never fails over a cleanup; the next one tries again.
@@ -208,8 +208,8 @@ function endedPullRequests(store: Store, projectDir: string, host: string | unde
   }
 }
 
-/** The task states that still hold work: a task closed or dropped is never named as left behind. */
-const UNFINISHED_TASK_STATES = ["open", "in_review", "ready", "failed"] as const;
+/** The task states that still hold work: a task done or abandoned is never named as left behind. */
+const UNFINISHED_TASK_STATES = ["in_progress", "in_review", "approved", "failed"] as const;
 
 /** Record text on one line and quoted, so a title cannot forge a heading or a line of a list. */
 function quoted(text: string): string {
@@ -231,7 +231,7 @@ const taskList = (tasks: readonly Task[]): string => tasks.map((task) => `task $
 
 /**
  * The tasks a close or a merge outside the flow left behind, from the record alone, at every start
- * while they stay so (trustmybot/tmb#438): each closed issue with a task open, in review, ready or
+ * while they stay so (trustmybot/tmb#438): each closed issue with a task in progress, in review, approved or
  * failed, and each merged feature branch with such a task, with the way out. Empty when there is
  * none. Never throws.
  */

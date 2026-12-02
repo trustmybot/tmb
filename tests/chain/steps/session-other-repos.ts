@@ -79,7 +79,7 @@ export const notesTask: Step = {
     const made = since(features(world), at).filter((feature) => feature.repo === "notes");
     checks.must("a feature branch in notes", made.length === 1, show(features(world)));
     const branch = made[0]!;
-    checks.ok(`with no remote, ${branch.name} waits ready for the Human's merge (trustmybot/tmb#183)`, branch.state === "ready", show([branch]));
+    checks.ok(`with no remote, ${branch.name} waits ready for the Human's merge (trustmybot/tmb#183)`, branch.state === "approved", show([branch]));
     checks.ok("nothing opened a pull request for notes", new Github(world).pulls().every((pull) => pull.repo !== "notes"));
     const tip = tipOf(world, "notes", branch.name);
     const passed = reviews(world).filter((review) => review.feature_id === branch.id && review.verdict === "pass" && review.commit_sha === tip);

@@ -1,7 +1,7 @@
 // Truest mode's review coverage of a task: its reviews, the Human's waivers and the carries a
 // rebase made, and which of the task's commits a pass or a waiver covers.
 import type { Actor, Review, Store, Task } from "../../record/index.ts";
-import { OPEN, TRUEST } from "./common.ts";
+import { IN_PROGRESS, TRUEST } from "./common.ts";
 import { type ReviewSummary, summaryOf } from "./review-inputs.ts";
 
 /** A Human waiver of one task's review at a commit; `carriedFrom` names the waiver a rebase carried to it. */
@@ -116,10 +116,10 @@ function coverageAt(records: TaskCoverage, commit: string): "review" | "waiver" 
 
 export function truestReviewOf(store: Store, task: Task): TruestReview {
   const records = coverageRecords(store, task.id);
-  const coveredBy = task.commitSha === null || task.state === OPEN ? null : coverageAt(records, task.commitSha);
+  const coveredBy = task.commitSha === null || task.state === IN_PROGRESS ? null : coverageAt(records, task.commitSha);
   return {
     from: task.baseCommit,
-    to: task.state === OPEN ? null : task.commitSha,
+    to: task.state === IN_PROGRESS ? null : task.commitSha,
     reviews: records.reviews.map(summaryOf),
     waivers: records.waivers,
     carries: records.carries,

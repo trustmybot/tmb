@@ -5,7 +5,7 @@ import { refreshLocalMerges, refreshPullRequestStates } from "./pull-request-sta
 import { resolveRepo } from "../../workspace/index.ts";
 import { readSettings, reviewModeOf } from "../../workspace/index.ts";
 import type { Actor, Feature, Store } from "../../record/index.ts";
-import { CLOSED_UNMERGED, DROPPED, IN_REVIEW, OPEN, type OperationContext, PR_OPEN, READY, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
+import { ABANDONED, APPROVED, CLOSED_UNMERGED, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, type OperationContext, PR_OPEN, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { backupPush, branchRef, isAncestor, moveFeature, type PushOutcome } from "./fold.ts";
 import { validateInput } from "../input.ts";
@@ -21,7 +21,7 @@ function summaryOf(store: Store, feature: Feature): FeatureSummary {
     state: feature.state,
     repo: feature.repo,
     tasks: store.listFeatureTasks(feature.id).map((task) => task.id),
-    dropReason: feature.dropReason,
+    abandonReason: feature.abandonReason,
   };
 }
 
@@ -88,8 +88,8 @@ export class FeatureService {
     refreshLocalMerges(store, actor, this.projectDir());
     const feature = store.findFeature(given.feature);
     if (!feature) throw new HandlerError("not_found", `no feature branch ${given.feature} in the record; feature_list lists them`);
-    if (feature.state !== OPEN && feature.state !== PR_OPEN && feature.state !== READY) {
-      throw new HandlerError("refused", `the feature branch ${feature.name} is ${feature.state}; only an open one, one whose pull request is open, or one ready for a local merge takes the base branch in`);
+    if (feature.state !== FEATURE_OPEN && feature.state !== PR_OPEN && feature.state !== APPROVED) {
+      throw new HandlerError("refused", `the feature branch ${feature.name} is ${feature.state}; only an open one, one whose pull request is open, or one approved for a local merge takes the base branch in`);
     }
     const dir = featureDir(store, this.projectDir(), feature);
     const from = featureTip(dir, feature);
@@ -128,7 +128,7 @@ export class FeatureService {
       store.transaction(() => {
         // The base commit brought in is the feature's own column; from, to and how stay in the event (trustmybot/tmb#408).
         // A ready branch's tip moved: it is open again until a pass or a waiver covers the new tip and feature_pr makes it ready.
-        store.updateFeature(actor, feature.id, { baseMergedCommit: base, ...(feature.state === READY ? { state: OPEN } : {}) }, { from, to, how });
+        store.updateFeature(actor, feature.id, { baseMergedCommit: base, ...(feature.state === APPROVED ? { state: FEATURE_OPEN } : {}) }, { from, to, how });
       });
     } catch (error) {
       undo();
@@ -148,7 +148,7 @@ export class FeatureService {
    * Ends a feature branch without a merge tmb saw, with the reason (trustmybot/tmb#214): one nobody
    * will merge, or one whose work reached the base branch in a way tmb cannot tell. Open, closed and
    * ready branches are dropped; one whose pull request is open is not, since GitHub could still merge
-   * it: the Human closes the pull request first. Refused while a task on it is open or in review. The
+   * it: the Human closes the pull request first. Refused while a task on it is in progress or in review. The
    * branch itself is kept, so nothing committed is lost.
    */
   drop(input: unknown): FeatureDropResult {
@@ -162,20 +162,20 @@ export class FeatureService {
       if (feature.state === PR_OPEN) {
         throw new HandlerError(
           "refused",
-          `the feature branch ${feature.name} has an open pull request${feature.prUrl === null ? "" : ` (${feature.prUrl})`}, which GitHub could still merge; close the pull request first, then drop the branch once tmb records it closed`,
+          `the feature branch ${feature.name} has an open pull request${feature.prUrl === null ? "" : ` (${feature.prUrl})`}, which GitHub could still merge; close the pull request first, then abandon the branch once tmb records it closed`,
         );
       }
-      if (feature.state !== OPEN && feature.state !== CLOSED_UNMERGED && feature.state !== READY) {
-        throw new HandlerError("refused", `the feature branch ${feature.name} is ${feature.state}; only an open one, a closed one or one ready for a local merge is dropped`);
+      if (feature.state !== FEATURE_OPEN && feature.state !== CLOSED_UNMERGED && feature.state !== APPROVED) {
+        throw new HandlerError("refused", `the feature branch ${feature.name} is ${feature.state}; only an open one, a closed one or one approved for a local merge is abandoned`);
       }
-      const busy = store.listFeatureTasks(feature.id).filter((task) => task.state === OPEN || task.state === IN_REVIEW);
+      const busy = store.listFeatureTasks(feature.id).filter((task) => task.state === IN_PROGRESS || task.state === IN_REVIEW);
       if (busy.length > 0) {
         throw new HandlerError(
           "refused",
-          `the feature branch ${feature.name} has tasks still open or in review (${busy.map((task) => `${task.id} ${task.state}`).join(", ")}); close or drop them first`,
+          `the feature branch ${feature.name} has tasks still in progress or in review (${busy.map((task) => `${task.id} ${task.state}`).join(", ")}); close or abandon them first`,
         );
       }
-      store.updateFeature(actor, feature.id, { state: DROPPED, dropReason: given.reason.trim() });
+      store.updateFeature(actor, feature.id, { state: ABANDONED, abandonReason: given.reason.trim() });
     });
     const feature = store.findFeature(given.feature)!;
     const dir = featureDir(store, this.projectDir(), feature);

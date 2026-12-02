@@ -12,8 +12,8 @@ export type FeatureSummary = {
   repo: string | null;
   /** The ids of the tasks started on it, oldest first. */
   tasks: string[];
-  /** Why it was dropped; null unless it is. */
-  dropReason: string | null;
+  /** Why it was abandoned; null unless it is. */
+  abandonReason: string | null;
 };
 
 // --- schemas --------------------------------------------------------------------------------

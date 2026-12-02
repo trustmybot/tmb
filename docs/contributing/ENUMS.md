@@ -135,14 +135,14 @@ The engine checks it.
 
 | Value | Source | Meaning |
 |---|---|---|
-| `open` | tmb | Started: its worktree is cut and a worker may run on it |
+| `in_progress` | tmb | Started: its worktree is cut and a worker may run on it |
 | `in_review` | tmb | A truest task whose checks passed at its commit; it waits for the reviewer, or for its pull request once passed |
-| `ready` | tmb | A truest task in a repo with no remote whose review passed or was waived; the Human merges it locally |
-| `closed` | tmb | Done |
-| `dropped` | tmb | Ended by the planner or the Human without its work; `drop_reason` says why |
-| `failed` | tmb | Its worker stopped on a broken environment or a contradictory spec; the planner reopens it or drops it |
+| `approved` | tmb | A truest task in a repo with no remote whose review passed or was waived; the Human merges it locally |
+| `done` | tmb | Its work is fast-forward merged into its feature branch, or merged |
+| `abandoned` | tmb | Ended by the planner or the Human without its work; `abandon_reason` says why |
+| `failed` | tmb | Its worker stopped on a broken environment or a contradictory spec; the planner reopens it or abandons it |
 
-Owned by the code (`src/engine/tools/handlers/common.ts`); no `CHECK`. [`3_TASKS.md`](../flows/3_TASKS.md) holds the lifecycle. `task_list` also takes `all` as a filter; it is not a state.
+Owned by the code (`TASK_STATES` in `src/engine/record/values.ts`, named in `src/engine/tools/handlers/common.ts`); no `CHECK`. Before schema version 31 they were `open`, `closed`, `ready` and `dropped`, and `abandon_reason` was `drop_reason`; an older event reads with the new names. [`3_TASKS.md`](../flows/3_TASKS.md) holds the lifecycle. `task_list` also takes `all` as a filter; it is not a state.
 
 ### Task move causes
 
@@ -150,21 +150,21 @@ Each move of a task's state names one cause and the id of the record it rests on
 
 | Value | Move | Rests on |
 |---|---|---|
-| `started` | to `open` | the issue |
-| `folded` | `open` to `closed`, agile | the check run |
-| `checks_passed` | `open` to `in_review`, truest | the check run |
-| `review_failed` | `in_review` to `open` | the review |
-| `rebase_conflict` | `in_review` to `open` | the task's base commit |
-| `rebase_checks_failed` | `in_review` to `open` | the check run |
-| `pull_request_fix` | `in_review` to `open`, by a reopen | the pull request |
-| `passed_no_remote` | `in_review` to `ready` | the review or the waiver |
-| `merged` | to `closed`: its pull request merged, or the base branch holds a covered commit | the pull request, or the commit |
-| `merged_unreviewed` | to `closed`, a merge no pass or waiver covered: a bypass | the pull request, or the commit |
-| `merged_locally` | `ready` to `closed` | the commit |
-| `base_holds_change` | `in_review` to `closed` | the commit |
-| `environment_broken`, `spec_contradictory` | `open` to `failed` | the worker's run |
-| `reopened` | `in_review`, `failed` or `open` to `open`, by a reopen | the task itself, with the note saying why |
-| `dropped` | to `dropped` | none; `drop_reason` is its note |
+| `started` | to `in_progress` | the issue |
+| `folded` | `in_progress` to `done`, agile | the check run |
+| `checks_passed` | `in_progress` to `in_review`, truest | the check run |
+| `review_failed` | `in_review` to `in_progress` | the review |
+| `rebase_conflict` | `in_review` to `in_progress` | the task's base commit |
+| `rebase_checks_failed` | `in_review` to `in_progress` | the check run |
+| `pull_request_fix` | `in_review` to `in_progress`, by a reopen | the pull request |
+| `passed_no_remote` | `in_review` to `approved` | the review or the waiver |
+| `merged` | to `done`: its pull request merged, or the base branch holds a covered commit | the pull request, or the commit |
+| `merged_unreviewed` | to `done`, a merge no pass or waiver covered: a bypass | the pull request, or the commit |
+| `merged_locally` | `approved` to `done` | the commit |
+| `base_holds_change` | `in_review` to `done` | the commit |
+| `environment_broken`, `spec_contradictory` | `in_progress` to `failed` | the worker's run |
+| `reopened` | `in_review`, `failed` or `in_progress` to `in_progress`, by a reopen | the task itself, with the note saying why |
+| `dropped` | to `abandoned` | none; `abandon_reason` is its note |
 
 Owned by the code (`TASK_MOVE_CAUSES` in `src/engine/record/values.ts`). [`3_TASKS.md`](../flows/3_TASKS.md#task-lifecycle) holds the moves.
 
@@ -201,20 +201,20 @@ Owned by the code (`src/engine/tools/handlers/fold.ts`).
 | Value | Source | Meaning |
 |---|---|---|
 | `open` | tmb | Takes tasks |
-| `ready` | tmb | In a repo with no remote, its review passed or was waived; the Human merges it locally |
+| `approved` | tmb | In a repo with no remote, its review passed or was waived; the Human merges it locally |
 | `pr_open` | tmb | Its pull request is open; it still takes fix tasks |
 | `merged` | GitHub | Its pull request merged, or the local base branch holds its tip; final |
 | `closed` | GitHub | Its pull request closed without a merge; a task or a new pull request reopens it |
-| `dropped` | tmb | Ended without its work; `drop_reason` says why |
+| `abandoned` | tmb | Ended without its work; `abandon_reason` says why |
 
-Owned by the code (`src/engine/tools/handlers/common.ts`); no `CHECK`.
+Owned by the code (`FEATURE_STATES` in `src/engine/record/values.ts`, named in `src/engine/tools/handlers/common.ts`); no `CHECK`. Before schema version 31 `approved` was `ready` and `abandoned` was `dropped`; an older event reads with the new names.
 
 ### `reviews.verdict` — reviewer verdict
 
 | Value | Source | Meaning |
 |---|---|---|
 | `pass` | tmb | The commit may go on to its pull request |
-| `fail` | tmb | Blocking findings; a truest task goes back to `open` |
+| `fail` | tmb | Blocking findings; a truest task goes back to `in_progress` |
 
 Owned by the code (`VERDICTS` in `src/engine/tools/handlers/review-inputs.ts`). There is no `escalate`. Each entry of `reviews.findings` is `{text, blocking}`.
 
@@ -222,7 +222,7 @@ Owned by the code (`VERDICTS` in `src/engine/tools/handlers/review-inputs.ts`). 
 
 | Value | Meaning |
 |---|---|
-| `finished` | The run did what it was started for: a worker's task left `open`, or a reviewer recorded a verdict |
+| `finished` | The run did what it was started for: a worker's task left `in_progress`, or a reviewer recorded a verdict |
 | `stopped` | The run ended any other way, including a reviewer host's session that ended before a verdict |
 
 Owned by the code (`src/engine/team/host-runs.ts`). NULL while the run is open.

@@ -1,5 +1,5 @@
-// The checks of the work the record holds: the settings, unfinished work, closed tasks'
-// checkouts, the code graph and the remote's sync (trustmybot/tmb#160). Each reads only; a fix
+// The checks of the work the record holds: the settings, unfinished work, done and
+// abandoned tasks' checkouts, the code graph and the remote's sync (trustmybot/tmb#160). Each reads only; a fix
 // runs only after the Human's yes.
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
@@ -70,9 +70,9 @@ export function unfinishedWork(store: Store, now: Date = new Date(), startingSes
       .map((session) => `session ${session.hostSessionId} (${session.role}, ${session.host}) started ${session.startedAt} and has no end`),
     ...store.unendedCheckRuns().map((check) => `check run ${check.id} (task ${check.taskId}) started ${check.startedAt} and has no end`),
     ...store
-      .listTasks("open")
+      .listTasks("in_progress")
       .filter((task) => task.kind !== "docs" && !withRuns.has(task.id))
-      .map((task) => `task ${task.id} "${task.title}" is open and no agent run is on it`),
+      .map((task) => `task ${task.id} "${task.title}" is in progress and no agent run is on it`),
     ...store
       .unansweredGuardDecisions(new Date(now.getTime() - UNANSWERED_GUARD_AFTER_MS).toISOString())
       .map((guard) => `guard decision ${guard.id} for ${guardEventType(guard.event)} was asked at ${guard.createdAt} and never answered`),
@@ -92,7 +92,7 @@ export function unfinishedCheck(store: Store, startingSession: string | null = n
 }
 
 /**
- * What changed under each task open, in review, ready or failed since its newest run, the same
+ * What changed under each task in progress, in review, approved or failed since its newest run, the same
  * lines the session start gives, all of them (trustmybot/tmb#69). Reads only: it changes no task.
  */
 export function openTasksCheck(projectDir: string, store: Store): Finding {
@@ -110,13 +110,13 @@ export function openTasksCheck(projectDir: string, store: Store): Finding {
 export function checkoutChecks(env: DoctorEnv, projectDir: string, store: Store): Finding[] {
   const byRepo = new Map<string | null, Task[]>();
   // A migrated task's branch and worktree, and those in a repo tmb does no work in, are not tmb's to remove.
-  for (const task of tasksToCleanUp(store, [...store.listTasks("closed"), ...store.listTasks("dropped")])) byRepo.set(task.repo, [...(byRepo.get(task.repo) ?? []), task]);
+  for (const task of tasksToCleanUp(store, [...store.listTasks("done"), ...store.listTasks("abandoned")])) byRepo.set(task.repo, [...(byRepo.get(task.repo) ?? []), task]);
   const findings: Finding[] = [];
   for (const [repo, tasks] of byRepo) {
     const repoDir = repoDirOf(projectDir, repo);
     for (const kept of keptCheckouts(repoDir, tasks)) {
       const what = [kept.listed ? `the worktree ${kept.worktree}` : null, kept.branch === null ? null : `the branch ${kept.branch}`].filter((part) => part !== null).join(" and ");
-      findings.push(finding("closed tasks", {
+      findings.push(finding("done tasks", {
         status: "warn",
         summary: `task ${kept.task.id} is ${kept.task.state} and ${what} ${kept.listed && kept.branch !== null ? "are" : "is"} still on disk`,
         fix: {
@@ -131,7 +131,7 @@ export function checkoutChecks(env: DoctorEnv, projectDir: string, store: Store)
       }));
     }
   }
-  if (findings.length === 0) findings.push(finding("closed tasks", { status: "ok", summary: "no closed or dropped task left a worktree or a branch on disk" }));
+  if (findings.length === 0) findings.push(finding("done tasks", { status: "ok", summary: "no done or abandoned task left a worktree or a branch on disk" }));
   return findings;
 }
 

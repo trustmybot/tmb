@@ -55,9 +55,9 @@ The examples on this page say `tmb`; use the name of the program you installed.
 Each program keeps itself up to date on its own channel ([1_INSTALL.md](../flows/1_INSTALL.md) has the steps):
 
 - **A look at session start,** at most once an hour. A newer build is downloaded in the background and checked against the published checksums. `tmb update`, or the end of any session, installs it at once. With no network tmb runs the version it has.
-- **A running session keeps its build** until its next tool call with no task open in the project. It then moves by itself and says so in one line; the conversation is kept. If the move fails, it says how to restart tmb's tool server (in Claude Code: `/mcp`, then Reconnect on tmb).
+- **A running session keeps its build** until its next tool call with no task in progress in the project. It then moves by itself and says so in one line; the conversation is kept. If the move fails, it says how to restart tmb's tool server (in Claude Code: `/mcp`, then Reconnect on tmb).
 - **Old builds are kept.** tmb says how many no session uses and their size; [`tmb doctor`](#check-this-machine-and-project) deletes them on your yes.
-- **Each project catches up by itself.** Its record is upgraded the first time tmb opens it. The files `tmb init` wrote are refreshed at the next session start with no task open, the session says so in one line, and they apply from the session after. If a refresh fails, the session goes on and the line names `tmb init`. A project set up with another channel's program is left alone.
+- **Each project catches up by itself.** Its record is upgraded the first time tmb opens it. The files `tmb init` wrote are refreshed at the next session start with no task in progress, the session says so in one line, and they apply from the session after. If a refresh fails, the session goes on and the line names `tmb init`. A project set up with another channel's program is left alone.
 - **`TMB_NO_UPDATE=1` turns updates off.** A tmb run from source never updates itself.
 - **Each program has a state folder of its own name,** such as `~/.local/state/tmb-dev` (`$XDG_STATE_HOME/tmb-dev` when that is set; Windows: `%LOCALAPPDATA%\tmb-dev`), so one never swaps another.
 
@@ -191,7 +191,7 @@ Once the project is set up:
 
 - tmb records each subagent start and subagent end that the hooks report.
 - tmb refuses subagent starts, saying why, while it cannot read the record or the record was made by a newer tmb. A record file that is there but empty counts as one it cannot read.
-- tmb lets a worker start only when its start prompt names an open task as `task_id=<id>` and that task's worktree exists. It records the worker's run from its start to its end.
+- tmb lets a worker start only when its start prompt names a task in progress as `task_id=<id>` and that task's worktree exists. It records the worker's run from its start to its end.
 - When tmb allows an action it says nothing, so Claude Code still asks you for permission as it would without tmb.
 
 ## Unattended runs
@@ -312,8 +312,8 @@ The planner records work through tmb's tools: issues and notes, feature branches
 | `tmb history <id>` | Show every recorded change to an issue or note |
 | `tmb sync` | Bring each repo's remote into the record now, without waiting two minutes since the last poll; another poll's claim or the remote's own wait still holds it back ([When the syncer runs](../architecture/TRAJECTORY.md#when-the-syncer-runs)). It prints one line per repo: changed or unchanged with its counts, held until when, or why it was not read; it exits 1 when a repo's remote could not be read, and 0 for an origin not on GitHub, which has nothing to sync. It takes no `--json`. |
 | `tmb config` | Show the project's settings: host, base branch, review mode, checks and, in a multi-repo workspace, the repos, one per line. In a project where `tmb init` has not run, it says so. |
-| `tmb feature list` | List the feature branches, each with the base branch and commit it was cut from, its state and the ids of its tasks. A branch whose pull request is open is checked on GitHub first, through `gh`: `merged` once the pull request merged, `closed` when it closed without a merge. A `ready` branch (a repo with no remote) shows as `merged` once the local base branch holds its work: merged, squashed or rebased onto it by hand. Its line says how to end it when tmb cannot see its merge. |
-| `tmb task list [--state open\|in_review\|ready\|closed\|dropped\|all]` | List the open tasks, or those in review, the ready ones (waiting for the Human's local merge in a repo with no remote), the closed ones, each with the commit it closed at, the dropped ones, or all |
+| `tmb feature list` | List the feature branches, each with the base branch and commit it was cut from, its state and the ids of its tasks. A branch whose pull request is open is checked on GitHub first, through `gh`: `merged` once the pull request merged, `closed` when it closed without a merge. An `approved` branch (a repo with no remote) shows as `merged` once the local base branch holds its work: merged, squashed or rebased onto it by hand. Its line says how to end it when tmb cannot see its merge. |
+| `tmb task list [--state in_progress\|in_review\|approved\|failed\|done\|abandoned\|all]` | List the tasks in progress, or those in review, the approved ones (waiting for the Human's local merge in a repo with no remote), the failed ones, the done ones, each with the commit it closed at, the abandoned ones, or all |
 | `tmb task brief <id>` | Show a task's kind, feature branch, spec, branch, worktree and the checks that run when it closes |
 | `tmb feature brief <name>` | Show a feature branch's tip, its tasks, reviews and waivers |
 | `tmb feature waive <name> --reason <text>` | Waive the review of a feature branch at its tip. The Human only, on a terminal: it asks you to type yes. |
@@ -332,7 +332,7 @@ Add `--json` to any of them for JSON output. A change you make here is recorded 
 |---|---|
 | `--area <name>` | On `find` and `scope`: stay inside one area and the areas nested in it. An unknown area is refused with the list of areas |
 | `--skip-area <name>` | On `find` and `scope`: leave an area out, such as `tests`. It can be repeated |
-| `--task <id>` | Read as that open task sees the code; a closed task's id reads its feature branch |
+| `--task <id>` | Read as that task in progress sees the code; a done task's id reads its feature branch |
 | `--feature <name>` | Read a feature branch at its tip, with the work already merged into it. Refused together with `--task` |
 | `--repo <name>` | In a workspace of several repos: the repo whose graph to read. Left out, it is the repo whose folder the command runs in; in the workspace folder itself a lookup that names none is refused with the list of repos. A task or a feature branch reads its own repo |
 
@@ -340,7 +340,7 @@ With neither `--task` nor `--feature`, `scope` reads the repo's only open featur
 
 ### Closing a task
 
-A task's close goes through these steps, whoever closes it, and a refusal at any of them leaves the task open, the feature branch where it was and the worktree as it was. The design is in [3_WORKFLOW.md](../flows/3_WORKFLOW.md) and [3_GIT.md](../flows/3_GIT.md).
+A task's close goes through these steps, whoever closes it, and a refusal at any of them leaves the task in progress, the feature branch where it was and the worktree as it was. The design is in [3_WORKFLOW.md](../flows/3_WORKFLOW.md) and [3_GIT.md](../flows/3_GIT.md).
 
 | Step | Refused when | tmb says |
 |---|---|---|
@@ -351,9 +351,9 @@ A task's close goes through these steps, whoever closes it, and a refusal at any
 
 - Every check run is recorded with its start, its end, each command's exit code and the end of its output.
 - If the feature branch is checked out somewhere, tmb moves it there too.
-- The closed task records its kind, the review mode it was started in and the commit it merged.
+- The done task records its kind, the review mode it was started in and the commit it merged.
 
-What tmb does with a closed task's worktree depends on what is left in it:
+What tmb does with a done task's worktree depends on what is left in it:
 
 | Left in the worktree | tmb |
 |---|---|
@@ -364,13 +364,13 @@ What tmb does with a closed task's worktree depends on what is left in it:
 | A lock set by the host | Keeps both, and the close says so. |
 
 - A file nobody ignored may be work that was not committed, so tmb never deletes it by itself.
-- tmb tries a kept worktree again when the planner's session starts with no task open or in review. It goes once its files are gone or ignored, or the lock is lifted.
+- tmb tries a kept worktree again when the planner's session starts with no task in progress or in review. It goes once its files are gone or ignored, or the lock is lifted.
 - The main folder is never removed.
 - In truest mode, where a task opens its own pull request, the worktree follows the same rules and the branch is kept for the pull request.
 
 **A failed task.** `task_close` with `failed` set to `environment_broken` or `spec_contradictory`, and `detail`, marks the task failed instead of closing it. No step above runs, and the worktree stays. The worker marks its own task; the planner any.
 
-**Reopening a task.** `task_start` with `reopen` set to a task in review, failed or open, and `note`, moves it to open on its branch, or keeps an open task open, and records why. `intent`, `files`, `criteria` and `checks` are optional there; any given replace the task's, and the old ones stay in its events. `issue_id`, `kind`, `feature`, `repo`, `replaces` and `doc` are refused: the task keeps its own. A missing worktree is added again from the branch; when the branch is gone too, the reopen is refused ([3_TASKS.md](../flows/3_TASKS.md#reopening-a-task)).
+**Reopening a task.** `task_start` with `reopen` set to a task in review, failed or in progress, and `note`, moves it to `in_progress` on its branch, or keeps a task in progress there, and records why. `intent`, `files`, `criteria` and `checks` are optional there; any given replace the task's, and the old ones stay in its events. `issue_id`, `kind`, `feature`, `repo`, `replaces` and `doc` are refused: the task keeps its own. A missing worktree is added again from the branch; when the branch is gone too, the reopen is refused ([3_TASKS.md](../flows/3_TASKS.md#reopening-a-task)).
 
 ### What a docs task may change
 

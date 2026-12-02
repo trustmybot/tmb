@@ -32,11 +32,11 @@ describe("task_start with reopen: the move", () => {
 
       const reopened = reopen(started.id);
 
-      expect(store.getTask(started.id)!.state).toBe("open");
-      expect(newestMove(started.id)).toMatchObject({ state: "open", cause: "reopened", cause_ref: started.id, note: "the check failed on its pull request" });
+      expect(store.getTask(started.id)!.state).toBe("in_progress");
+      expect(newestMove(started.id)).toMatchObject({ state: "in_progress", cause: "reopened", cause_ref: started.id, note: "the check failed on its pull request" });
       expect(reopened).toMatchObject({ id: started.id, branch: started.branch, worktree: started.worktree, sharedFiles: [] });
       expect(reopened.brief.startLine).toBe(`task_id=${started.id}`);
-      expect(reopened.brief.state).toBe("open");
+      expect(reopened.brief.state).toBe("in_progress");
     });
   }
 
@@ -46,9 +46,9 @@ describe("task_start with reopen: the move", () => {
 
     reopen(started.id, { note: "the design drifted" });
 
-    expect(store.getTask(started.id)!.state).toBe("open");
+    expect(store.getTask(started.id)!.state).toBe("in_progress");
     expect(store.history(started.id)).toHaveLength(events + 1);
-    expect(newestMove(started.id)).toMatchObject({ state: "open", cause: "reopened", cause_ref: started.id, note: "the design drifted" });
+    expect(newestMove(started.id)).toMatchObject({ state: "in_progress", cause: "reopened", cause_ref: started.id, note: "the design drifted" });
   });
 
   test("refuses a closed task and a dropped task, naming the state", async () => {
@@ -60,10 +60,10 @@ describe("task_start with reopen: the move", () => {
 
     const closedRefusal = refusal(() => reopen(closed.id));
     expect(closedRefusal.code).toBe("refused");
-    expect(closedRefusal.message).toContain(`task ${closed.id} is closed`);
-    expect(refusal(() => reopen(dropped.id)).message).toContain(`task ${dropped.id} is dropped`);
-    expect(store.getTask(closed.id)!.state).toBe("closed");
-    expect(store.getTask(dropped.id)!.state).toBe("dropped");
+    expect(closedRefusal.message).toContain(`task ${closed.id} is done`);
+    expect(refusal(() => reopen(dropped.id)).message).toContain(`task ${dropped.id} is abandoned`);
+    expect(store.getTask(closed.id)!.state).toBe("done");
+    expect(store.getTask(dropped.id)!.state).toBe("abandoned");
   });
 
   test("refuses a reopen with no note or a blank one, and records nothing", () => {
@@ -92,7 +92,7 @@ describe("task_start with reopen: the move", () => {
 
     store.liftFreeze(HUMAN, freezeId, new Date().toISOString());
     reopen(started.id);
-    expect(store.getTask(started.id)!.state).toBe("open");
+    expect(store.getTask(started.id)!.state).toBe("in_progress");
   });
 
   test("refuses the fields the task keeps as its own, a note without reopen, and a task not in the record", () => {
@@ -162,7 +162,7 @@ describe("task_start with reopen: the worktree", () => {
     expect(existsSync(started.worktree)).toBe(true);
     expect(git(started.worktree, "rev-parse", "HEAD")).toBe(work);
     expect(git(started.worktree, "symbolic-ref", "--short", "HEAD")).toBe(started.branch);
-    expect(store.getTask(started.id)!.state).toBe("open");
+    expect(store.getTask(started.id)!.state).toBe("in_progress");
   });
 
   test("is refused naming the branch when the branch is gone too, and leaves the task as it was", () => {

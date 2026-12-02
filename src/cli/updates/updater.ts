@@ -277,7 +277,7 @@ export class Updater {
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) return false;
     try {
-      return opened.store.listTasks("open").length > 0;
+      return opened.store.listTasks("in_progress").length > 0;
     } finally {
       opened.store.close();
     }

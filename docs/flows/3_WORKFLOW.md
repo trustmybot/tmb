@@ -1,6 +1,6 @@
 # Workflow modes
 
-The two review modes, agile and truest: how the mode is set and changed, and how each mode takes a closed task through the review and the pull request to the base branch. The common git workflows tmb is to support, of which the two modes are two, are in [Workflows](#workflows). These are flows 3.9 and 3.10 in [FLOWS.md](FLOWS.md). A task's steps up to its close are in [3_TASKS.md](3_TASKS.md), and branches, worktrees and the push gate are in [3_GIT.md](3_GIT.md).
+The two review modes, agile and truest: how the mode is set and changed, and how each mode takes a done task through the review and the pull request to the base branch. The common git workflows tmb is to support, of which the two modes are two, are in [Workflows](#workflows). These are flows 3.9 and 3.10 in [FLOWS.md](FLOWS.md). A task's steps up to its close are in [3_TASKS.md](3_TASKS.md), and branches, worktrees and the push gate are in [3_GIT.md](3_GIT.md).
 
 ```mermaid
 flowchart TD
@@ -103,7 +103,7 @@ flowchart TD
 
 - **Example 1.** The Human changes the project's mode. Tasks started later use it, in every repo that names no mode of its own.
 - **Example 2.** The Human changes one repo's mode. Tasks started later in that repo use it.
-- **Edge case.** A task is open when the mode changes. It keeps the mode it started in and finishes under it.
+- **Edge case.** A task is in progress when the mode changes. It keeps the mode it started in and finishes under it.
 
 ## Agile mode
 
@@ -135,7 +135,7 @@ flowchart TD
 - **Pushed only as a backup.** No pull request opens before the review, so no CI runs on the branch.
 - **One pull request, when the topic is done.** The branch does not open one per issue or per stage. The reviewer may judge it mid-way, but the pull request waits for the end. It opens early only when another branch needs its code, and the planner decides that ([the planner role](../../prompts/roles/planner/ROLE.md)). Planned (a local issue, not on GitHub yet): the engine refuses a pull request before the topic is done.
 - **The base branch is brought in before the review.** The planner asks the engine for it when the topic is done, and earlier whenever the base moved ([3_GIT.md](3_GIT.md#keeping-the-base-fresh)).
-- **How it ends.** Merged, closed or dropped ([Merge gate](#merge-gate)). tmb never deletes the branch.
+- **How it ends.** Merged, closed or abandoned ([Merge gate](#merge-gate)). tmb never deletes the branch.
 
 - **Example 1.** A task closes. Its branch was cut from the feature branch's tip and is fast-forward merged back into it, so the next task builds on the last.
 - **Example 2.** A request adds to an open branch's work. It becomes the next task on that branch. A new branch is only for separate work.
@@ -152,14 +152,14 @@ flowchart TD
     G -- no --> P["The feature branch moves to the task's commit"]
     G -- yes --> I["Rebase onto its tip; every check runs again"]
     I -- pass --> P
-    I -- "conflict or failing check" --> X["Close refused; the task stays open"]
+    I -- "conflict or failing check" --> X["Close refused; the task stays in progress"]
     P --> W["The task's worktree and branch are removed"]
     W --> U["Backup push"]
 ```
 
 - **Example 1.** The feature branch has not moved since the task was cut. The branch moves to the task's commit, and the task's worktree and branch are removed. What keeps a worktree is in [3_GIT.md](3_GIT.md#closing-a-task).
 - **Example 2.** Another task was merged first. The later task is rebased onto the new tip and every check runs again, so a concurrent merge is never lost.
-- **Example 3.** The rebase hits a conflict, or a check fails after it. The close is refused, and the task stays open until the clash is settled.
+- **Example 3.** The rebase hits a conflict, or a check fails after it. The close is refused, and the task stays in progress until the clash is settled.
 - **Edge case.** The backup push is never forced, and a failed push does not reopen the task. It is skipped when there is no remote, and while the branch's pull request is open.
 
 ### Feature branch review
@@ -182,7 +182,7 @@ flowchart TD
     J --> P["One pull request into the base branch"]
 ```
 
-- **A group per task.** The branch's brief lists each closed task's commits in the order they landed. The reviewer reads each group against its spec before it reads what the tasks break together.
+- **A group per task.** The branch's brief lists each done task's commits in the order they landed. The reviewer reads each group against its spec before it reads what the tasks break together.
 - **Whole diff.** The review reads what the feature branch adds to the base branch.
 - **Docs tasks are in the same review** ([3_TASKS.md](3_TASKS.md#docs-task)).
 - **The planner judges the design fit once,** on the whole branch after the reviewer, not at each close. Each task is judged against the design doc its spec names, which `feature_brief` shows on that task's group; a task that names none is judged against the issue's decisions.
@@ -194,7 +194,7 @@ flowchart TD
 
 ### Review state
 
-**tmb keeps no review state per task.** An agile task is open, closed or dropped, and review is a fact about one commit: the feature branch's tip.
+**tmb keeps no review state per task.** An agile task is in progress, done or abandoned, and review is a fact about one commit: the feature branch's tip.
 
 ```mermaid
 flowchart LR
@@ -202,13 +202,13 @@ flowchart LR
     C -- "a new task merge or a merge of the base moves the tip" --> O
     O -- "a fail at the tip" --> O
     C -- "pull request step" --> PR["Pull request open"]
-    C -- "pull request step, no remote" --> RD["Ready for a local merge"]
+    C -- "pull request step, no remote" --> RD["Approved: waiting for a local merge"]
     PR -- merged --> M["Merged: final"]
     RD -- "the local base branch holds the work" --> M
     PR -- "closed without a merge" --> CL["Closed"]
     CL -- "a new task, or a new pull request" --> O
-    O -- "dropped with a reason" --> D["Dropped: final"]
-    CL -- "dropped with a reason" --> D
+    O -- "abandoned with a reason" --> D["Abandoned: final"]
+    CL -- "abandoned with a reason" --> D
 ```
 
 - **Example 1.** The newest verdict on the tip is a pass, or the Human waived the review on it. The tip is covered.
@@ -228,7 +228,7 @@ flowchart TD
     R -- yes --> O{"A pull request is already open from the branch?"}
     O -- no --> N["Engine pushes the branch and opens one pull request"]
     O -- yes --> S["Engine pushes the covered tip to the same pull request"]
-    R -- no --> RD["Branch recorded ready; the Human gets the command to merge it locally"]
+    R -- no --> RD["Branch recorded approved; the Human gets the command to merge it locally"]
     N --> M["Human merges"]
     S --> M
     RD --> M
@@ -237,11 +237,11 @@ flowchart TD
 - **Waivers.** A waiver is the Human's call ([PERMISSIONS.md](../architecture/PERMISSIONS.md)). A waiver names one feature branch at its tip, so it covers one repo and nothing merged in later. The record keeps it as a waiver, and the commit's mark on GitHub says the review was waived.
 - **What tmb does not gate.** A pull request the Human opens by hand, and the merge button. The commit's mark on GitHub stops a merge only when the Human makes it a required check ([3_GIT.md](3_GIT.md#beyond-the-local-hook)).
 - **Merged is final.** The sync with the remote (trustmybot/tmb#70) reads the pull request's state and records its end. The session start, `feature_list`, `feature_drop` and the dashboard report it from the record without calling GitHub. With issue sync off nothing reads GitHub: a merge counts once the fetched base branch holds the commit, and a fetch that fails changes nothing. The session start names each pull request that ended since the previous planner session, and the local merges it records itself.
-- **Dropped is final.** The planner or the Human abandons a branch nobody will merge, with a reason. The branch is kept in git.
+- **Abandoned is final.** The planner or the Human abandons a branch nobody will merge, with a reason. The branch is kept in git.
 
 - **Example 1.** A pass covers the tip and no pull request is open. The engine pushes the branch and opens one pull request, and the Human merges it.
 - **Example 2.** Nothing covers the tip. The engine refuses the pull request: the branch is reviewed first.
-- **Edge case.** Abandoning is refused while a task on the branch is open or in review, and while its pull request is open. The Human closes the pull request first.
+- **Edge case.** Abandoning is refused while a task on the branch is in progress or in review, and while its pull request is open. The Human closes the pull request first.
 
 ### New work on a branch whose pull request is open
 
@@ -256,14 +256,14 @@ flowchart TD
 
 ### A project with no remote
 
-**Nothing is pushed and no pull request opens.** A close skips the backup push and says so. Once the tip is covered, the pull request step records the branch ready and gives the Human the command to merge it locally.
+**Nothing is pushed and no pull request opens.** A close skips the backup push and says so. Once the tip is covered, the pull request step records the branch approved and gives the Human the command to merge it locally.
 
 - **Example 1.** The Human merges with that command. Once the local base branch holds the tip, tmb records the branch as merged.
 - **Example 2.** The Human squashes or rebases by hand. That also counts, when merging the branch into the base would change nothing. A branch with no commit of its own never counts.
-- **Example 3.** A ready branch takes a fix task. The first one opens it again, and its new tip needs a new pass or waiver.
-- **Edge case.** The base changed the same lines again after the merge, so tmb cannot tell. The branch stays ready until it is abandoned with a reason that says where the work went.
+- **Example 3.** An approved branch takes a fix task. The first one opens it again, and its new tip needs a new pass or waiver.
+- **Edge case.** The base changed the same lines again after the merge, so tmb cannot tell. The branch stays approved until it is abandoned with a reason that says where the work went.
 
-A truest task is recorded ready the same way ([3_GIT.md](3_GIT.md#rebasing-a-reviewed-task)).
+A truest task is recorded approved the same way ([3_GIT.md](3_GIT.md#rebasing-a-reviewed-task)).
 
 ### A closed feature branch taken up again
 
@@ -286,7 +286,7 @@ flowchart TD
     C -- no --> B
     C -- yes --> D["Task in review at its commit<br/>worktree kept, nothing pushed"]
     D --> E{"Reviewer's verdict on that commit"}
-    E -- fail --> F["Task open again in the same worktree"]
+    E -- fail --> F["Task in progress again in the same worktree"]
     F --> B
     E -- "pass, or the Human waives this task" --> G{"Base branch moved?"}
     G -- no --> P["Engine pushes the task branch and opens its pull request"]
@@ -294,7 +294,7 @@ flowchart TD
     R -- "conflict, or checks fail" --> F
     R -- "same change" --> P
     R -- "change differs" --> D
-    P --> H["Human merges; the task closes"]
+    P --> H["Human merges; the task is done"]
     P -- "a check or a comment asks for a fix" --> F
 ```
 

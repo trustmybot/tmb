@@ -76,14 +76,14 @@ describe("a plugin project's records carry over", () => {
     }
   });
 
-  test("tasks carry their branch, commits, kind and spec, not the plugin's status; finished ones are closed", () => {
+  test("tasks carry their branch, commits, kind and spec, not the plugin's status; finished ones are done", () => {
     const store = openRecord(project);
     try {
       const tasks = store.listTasks();
       expect(tasks.map((task) => [task.title, task.state, task.branch, task.kind, task.commitSha, task.baseCommit, task.reviewMode])).toEqual([
-        ["Theme variables", "closed", "feat/dark-mode", "code", "abc123", "base000", "agile"],
-        ["Document the toggle", "closed", "docs/dark-mode", "docs", null, null, null],
-        ["Index search", "open", "perf/search", "code", null, "base111", null],
+        ["Theme variables", "done", "feat/dark-mode", "code", "abc123", "base000", "agile"],
+        ["Document the toggle", "done", "docs/dark-mode", "docs", null, null, null],
+        ["Index search", "in_progress", "perf/search", "code", null, "base111", null],
       ]);
       expect(tasks[0]!.spec).toBe("## Spec\nAdd CSS variables.");
       expect(tasks[1]!.spec).toBe("Document the toggle");

@@ -6,7 +6,7 @@
 // an issue's work calls closeIssuesIfDone: a task closing by a merge, a feature branch moving to
 // merged, and a task abandoned.
 import type { Actor, MirroredRow, Store, Task } from "../../record/index.ts";
-import { CLOSED, DROPPED, MERGED, type RemoteIssueWriter } from "./common.ts";
+import { DONE, ABANDONED, MERGED, type RemoteIssueWriter } from "./common.ts";
 
 /** The close causes that put a task's own commit on the base branch. */
 const MERGE_CAUSES: ReadonlySet<string> = new Set(["merged", "merged_unreviewed", "merged_locally"]);
@@ -21,7 +21,7 @@ export function lifecycleActor(actor: Actor): TmbActor {
 
 /** The cause of the newest move that closed `task`; null when no event says. */
 function closeCause(store: Store, task: Task): string | null {
-  const event = store.history(task.id).findLast((each) => each.type === "updated" && each.data.state === CLOSED);
+  const event = store.history(task.id).findLast((each) => each.type === "updated" && each.data.state === DONE);
   const cause = event?.data.cause;
   return typeof cause === "string" ? cause : null;
 }
@@ -34,8 +34,8 @@ function workMerged(store: Store, task: Task): boolean {
 
 /** Whether the issue's work is all on the base branch: at least one task that is not abandoned, each closed with its work merged. */
 export function issueWorkDone(store: Store, issueId: string): boolean {
-  const tasks = store.listTasks().filter((task) => task.issueId === issueId && task.state !== DROPPED);
-  return tasks.length > 0 && tasks.every((task) => task.state === CLOSED && workMerged(store, task));
+  const tasks = store.listTasks().filter((task) => task.issueId === issueId && task.state !== ABANDONED);
+  return tasks.length > 0 && tasks.every((task) => task.state === DONE && workMerged(store, task));
 }
 
 /**

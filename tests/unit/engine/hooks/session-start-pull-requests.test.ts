@@ -105,7 +105,7 @@ describe("pull request ends since the previous planner session", () => {
     git(project, "merge", "-q", "--no-ff", "-m", "merge", "feat/local");
     withStore((store) => {
       const id = store.createFeature(HUMAN, { name: "feat/local", baseBranch: "main", baseCommit: base });
-      store.updateFeature(HUMAN, id, { state: "ready" });
+      store.updateFeature(HUMAN, id, { state: "approved" });
     });
     const first = linesUnder(start("s1"), PULL_REQUESTS_ENDED_HEADING);
     expect(first).toHaveLength(1);

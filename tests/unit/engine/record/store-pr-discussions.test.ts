@@ -87,7 +87,7 @@ describe("an upgrade from v27 (trustmybot/tmb#472)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 30 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 31 });
       expect(db.query("SELECT * FROM discussions ORDER BY id").all()).toEqual(oldDiscussions.map((row) => ({ ...row, pull_request_id: null })));
       expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, model: null, runner: null, extension_id: null })));
       // No row changed, so no event was written, and the search index kept its rows.
@@ -204,7 +204,7 @@ function withProject<T>(use: (s: Store) => T, create = false): T {
 /** An open task with a ready worktree, for a worker to start on. */
 function openTask(): string {
   const worktree = mkdtempSync(path.join(project, "wt-"));
-  return withProject((s) => s.appendTask(PLANNER, { issueId: s.createIssue(PLANNER, { title: "Goal" }), title: "Work", spec: "{}", state: "open", worktree }), true);
+  return withProject((s) => s.appendTask(PLANNER, { issueId: s.createIssue(PLANNER, { title: "Goal" }), title: "Work", spec: "{}", state: "in_progress", worktree }), true);
 }
 
 /** A transcript in Claude Code's JSON lines, one assistant message per model and output tokens given. */
@@ -258,7 +258,7 @@ describe("a run's runner and model (trustmybot/tmb#411)", () => {
   test("a late stop's transcript gives its model to the run that ended with its task, and a run with a model keeps it", () => {
     const taskId = openTask();
     decide({ type: "before-agent-start", projectDir: project, host: HOST_ID, role: "worker", runner: "worker", action: `task_id=${taskId}` });
-    withProject((s) => s.updateTask(PLANNER, taskId, { state: "closed", move: { cause: "folded", causeRef: null } }));
+    withProject((s) => s.updateTask(PLANNER, taskId, { state: "done", move: { cause: "folded", causeRef: null } }));
     withProject((s) => {
       const [run] = s.listTaskRuns(taskId);
       s.endRun(PLANNER, run!.id, { outcome: "finished", cost: null });

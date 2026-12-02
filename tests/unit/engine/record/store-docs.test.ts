@@ -7,7 +7,7 @@ import { type Store, ValueError, openStore } from "../../../../src/engine/record
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { OPERATIONS } from "../../../../src/engine/tools/handlers/operation-table.ts";
 import { search, searchSchema } from "../../../../src/engine/tools/handlers/operations.ts";
-import { HUMAN, PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, atV31, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -69,8 +69,8 @@ describe("an upgrade from v26 (trustmybot/tmb#472)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 30 });
-      expect(db.query("SELECT * FROM tasks ORDER BY id").all()).toEqual(oldTasks.map((row) => ({ ...row, doc_id: null })));
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 31 });
+      expect(db.query("SELECT * FROM tasks ORDER BY id").all()).toEqual(oldTasks.map((row) => ({ ...atV31("task", row), doc_id: null })));
       expect(db.query("SELECT * FROM docs").all()).toEqual([]);
       // No row changed, so no event was written and the search index gained no row; version 30's event naming the issue's repo aside.
       expect(db.query("SELECT * FROM events WHERE NOT (coalesce(actor_source, '') = 'upgrade' AND record_kind = 'issue') ORDER BY id").all()).toEqual(oldEvents);

@@ -51,7 +51,7 @@ describe("folding the remote into the record", () => {
     withStore((store) => new Folder(store, ".").fold(changes()));
     const taskId = withStore((store) => {
       const [summary] = store.listIssues();
-      return store.appendTask({ kind: "agent", role: "planner", host: "host-a" }, { issueId: summary!.id, title: "under way", state: "open" });
+      return store.appendTask({ kind: "agent", role: "planner", host: "host-a" }, { issueId: summary!.id, title: "under way", state: "in_progress" });
     });
     const closed = changes();
     closed.issues[0] = { ...closed.issues[0]!, state: "closed", stateReason: "completed", remoteUpdatedAt: "2026-11-28T00:00:00Z" };
@@ -59,7 +59,7 @@ describe("folding the remote into the record", () => {
     withStore((store) => {
       const [summary] = store.listIssues();
       expect(store.getIssue(summary!.id)!.state).toBe("closed");
-      expect(store.getTask(taskId)!.state).toBe("open");
+      expect(store.getTask(taskId)!.state).toBe("in_progress");
     });
   });
 

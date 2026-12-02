@@ -108,7 +108,7 @@ export function afterStep(world: World, checks: Checks): void {
 type TaskRow = { id: string; state: string; commit_sha: string | null; repo: string | null; title: string; kind: string | null; feature_id: string | null; review_mode: string | null };
 
 /** Feature states past the review: the branch was passed, so its tasks must be covered. */
-const REVIEWED_STATES = ["pr_open", "ready", "merged"];
+const REVIEWED_STATES = ["pr_open", "approved", "merged"];
 
 /**
  * What keeps the record from being whole:

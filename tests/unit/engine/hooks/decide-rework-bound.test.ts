@@ -30,7 +30,7 @@ function openTask(reviewMode: string): { taskId: string; issueId: string } {
   const worktree = mkdtempSync(path.join(project, "wt-"));
   return withStore((store) => {
     const issueId = store.createIssue(PLANNER, { title: "goal" });
-    const taskId = store.appendTask(PLANNER, { issueId, title: "task", spec: "{}", state: "open", worktree });
+    const taskId = store.appendTask(PLANNER, { issueId, title: "task", spec: "{}", state: "in_progress", worktree });
     store.updateTask(PLANNER, taskId, { reviewMode });
     return { taskId, issueId };
   });

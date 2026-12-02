@@ -118,7 +118,7 @@ export function copyRecords(
         issueId: issue,
         title: task.title.trim() !== "" ? task.title : firstLine(task.description) || `Plugin task ${task.id}`,
         spec: taskSpec(task),
-        state: closed ? "closed" : "open",
+        state: closed ? "done" : "in_progress",
         branch: task.branch_id,
         commitSha: task.commit_sha,
         worktree: task.worktree_path,

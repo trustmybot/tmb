@@ -44,7 +44,7 @@ describe("a docs task is checked by file type at its close", () => {
       expect(refused).toContain(`task ${docs.id} is a docs task, but its change touches files that are not prose, data or images`);
       expect(refused).toContain("src/greet.ts (TypeScript)");
       expect(refused).not.toContain("docs/greeting.md");
-      expect(await callJson(client, "task_brief", { id: docs.id })).toMatchObject({ state: "open", commitSha: null });
+      expect(await callJson(client, "task_brief", { id: docs.id })).toMatchObject({ state: "in_progress", commitSha: null });
 
       // 2. Markup and query files that Linguist does not call programming are refused too: they are not on the list (trustmybot/tmb#185).
       git(docs.worktree, "rm", "-q", "src/greet.ts");
@@ -52,7 +52,7 @@ describe("a docs task is checked by file type at its close", () => {
       const markup = await callRefused(client, "task_close", { id: docs.id });
       for (const file of ["docs/site.html", "web/App.vue", "web/Card.svelte", "db/q.sql"]) expect(markup).toContain(file);
       expect(markup).not.toContain("docs/greeting.md");
-      expect(await callJson(client, "task_brief", { id: docs.id })).toMatchObject({ state: "open", commitSha: null });
+      expect(await callJson(client, "task_brief", { id: docs.id })).toMatchObject({ state: "in_progress", commitSha: null });
 
       // 3. Those are taken out again, and prose, data, an image and a license added: the change is on the list, so it closes.
       git(docs.worktree, "rm", "-q", "docs/site.html", "web/App.vue", "web/Card.svelte", "db/q.sql");
@@ -62,7 +62,7 @@ describe("a docs task is checked by file type at its close", () => {
         "docs only",
       );
       const closed = await callJson(client, "task_close", { id: docs.id });
-      expect(closed.brief).toMatchObject({ state: "closed", kind: "docs", commitSha: clean });
+      expect(closed.brief).toMatchObject({ state: "done", kind: "docs", commitSha: clean });
 
       // 4. A code task touching the same kind of file is never checked this way.
       const code = await callJson(client, "task_start", {
@@ -74,7 +74,7 @@ describe("a docs task is checked by file type at its close", () => {
       });
       const codeCommit = commitFiles(code.worktree, { "src/greet.ts": "export const greet = () => 'hi';\n" }, "add greet");
       const codeClosed = await callJson(client, "task_close", { id: code.id, role: "worker" });
-      expect(codeClosed.brief).toMatchObject({ state: "closed", kind: "code", commitSha: codeCommit });
+      expect(codeClosed.brief).toMatchObject({ state: "done", kind: "code", commitSha: codeCommit });
     } finally {
       await client.close();
     }

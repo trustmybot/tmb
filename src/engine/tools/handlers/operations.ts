@@ -24,7 +24,7 @@ import {
   ValueError,
 } from "../../record/index.ts";
 import { checkIssueLabels, labelListInForce, readSettings } from "../../workspace/index.ts";
-import { FAILED, IN_REVIEW, OPEN, type OperationContext, READY, type RemoteIssueEdit, type RemoteIssueWriter } from "./common.ts";
+import { FAILED, IN_REVIEW, IN_PROGRESS, type OperationContext, APPROVED, type RemoteIssueEdit, type RemoteIssueWriter } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
 
@@ -37,7 +37,7 @@ const UPDATABLE = [...FIELDS, "link", "unlink"] as const;
 const LOCAL_ONLY_FIELDS = ["priority", "type", "labels", "assignees"] as const;
 const ISSUE_ORDERS = ["id", "priority"] as const;
 /** The task states that keep an issue from closing in tmb: work still under way or waiting on a decision. */
-const CLOSE_BLOCKING_TASK_STATES = [OPEN, IN_REVIEW, READY, FAILED] as const;
+const CLOSE_BLOCKING_TASK_STATES = [IN_PROGRESS, IN_REVIEW, APPROVED, FAILED] as const;
 
 /** A blank milestone, priority or type means none. */
 function noneIfBlank(text: string | undefined): string | null {
@@ -279,7 +279,7 @@ export class IssueService {
   }
 
   /**
-   * Refuses closing an issue while a task on it is open, in review, ready or failed, naming each, so
+   * Refuses closing an issue while a task on it is in progress, in review, approved or failed, naming each, so
    * no task is left working on a closed issue. A close folded from the remote does not come here.
    */
   private refuseCloseWithBusyTasks(issueId: string): void {
@@ -287,7 +287,7 @@ export class IssueService {
     if (busy.length === 0) return;
     throw new HandlerError(
       "refused",
-      `issue ${issueId} has tasks still open, in review, ready or failed (${busy.map((task) => `${task.id} ${task.state}`).join(", ")}); abandon them with task_drop or finish them first. Nothing was written.`,
+      `issue ${issueId} has tasks still in progress, in review, approved or failed (${busy.map((task) => `${task.id} ${task.state}`).join(", ")}); abandon them with task_drop or finish them first. Nothing was written.`,
     );
   }
 

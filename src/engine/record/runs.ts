@@ -355,7 +355,7 @@ export class RunRepository {
     const parameters: (string | number)[] = [];
     if (filter.state === "ended") where.push(`NOT (${UNENDED})`);
     else if (filter.state === "stale") where.push(UNENDED);
-    else if (filter.state === "running") where.push(`${UNENDED} AND (runs.task_id IS NULL OR runs.task_id IN (SELECT id FROM tasks WHERE state = 'open'))`);
+    else if (filter.state === "running") where.push(`${UNENDED} AND (runs.task_id IS NULL OR runs.task_id IN (SELECT id FROM tasks WHERE state = 'in_progress'))`);
     if (filter.taskId !== undefined) {
       where.push("runs.task_id = ?");
       parameters.push(filter.taskId);

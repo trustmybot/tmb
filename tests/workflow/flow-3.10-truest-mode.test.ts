@@ -110,9 +110,9 @@ describe("Truest mode: every task is reviewed before its own pull request", () =
       expect(await callRefused(client, "review_task", { ...fail, role: "reviewer" })).toContain("no reviewer run is open");
       expect(startSubagent(project, "reviewer", `${brief.review.reviewLine}\nReview the task.`)).toBeNull();
       expect(await callRefused(client, "review_task", { ...fail, role: "planner" })).toContain("the planner may not record a review verdict");
-      expect(await callJson(client, "review_task", { ...fail, role: "reviewer" })).toMatchObject({ state: "open", covered: false });
+      expect(await callJson(client, "review_task", { ...fail, role: "reviewer" })).toMatchObject({ state: "in_progress", covered: false });
       stopSubagent(project, "reviewer");
-      expect((await callJson(client, "task_brief", { id: task.id })).state).toBe("open");
+      expect((await callJson(client, "task_brief", { id: task.id })).state).toBe("in_progress");
       expect(await callRefused(client, "task_pr", { id: task.id, title: "Fix" })).toContain("not in review");
 
       // 5. Rework in the same worktree, close again, and the reviewer passes the new commit only.
@@ -194,7 +194,7 @@ describe("Truest mode: every task is reviewed before its own pull request", () =
       await passAt(clash.id, clashCommit);
       landOnOrigin(project, "src/lines.txt", LINES.replace("four", "FOUR").replace("six", "6"));
       expect(await callRefused(client, "task_pr", { id: clash.id, title: "Six" })).toContain("open again");
-      expect((await callJson(client, "task_brief", { id: clash.id })).state).toBe("open");
+      expect((await callJson(client, "task_brief", { id: clash.id })).state).toBe("in_progress");
       expect(git(clash.worktree, "rev-parse", "HEAD")).toBe(clashCommit);
 
       // The Human waives a task's review from the command line; the worker cannot.
@@ -224,7 +224,7 @@ describe("Truest mode: every task is reviewed before its own pull request", () =
       git(other, "commit", "-q", "-m", "the same guide, landed apart");
       git(other, "push", "-q", "origin", "main");
       expect(await callRefused(client, "task_pr", { id: twin.id, title: "Guide" })).toContain("already holds the change");
-      expect((await callJson(client, "task_brief", { id: twin.id })).state).toBe("closed");
+      expect((await callJson(client, "task_brief", { id: twin.id })).state).toBe("done");
       await startTask("Edit the guide again", ["guide"]);
     } finally {
       await client.close();

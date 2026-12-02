@@ -81,7 +81,7 @@ export const resume: Step = {
     const at = now();
     const next = askBro(world, prompt("07-next-task"), "07-next-task", { resume: where.sessionId });
     turnRan(checks, next, "the next task");
-    const after = features(world).filter((feature) => feature.repo === "api" && feature.state !== "dropped");
+    const after = features(world).filter((feature) => feature.repo === "api" && feature.state !== "abandoned");
     checks.ok("the next task goes on the same feature branch: no second one", after.length === 1 && after[0]!.id === branch.id, show(after));
     const added = tasksOf(world, branch).filter((task) => task.state === "closed" && task.created_at >= at);
     checks.must(`a second task on ${branch.name} closed`, added.length >= 1 && closedBefore + added.length >= 2, show(tasksOf(world, branch)));
@@ -124,9 +124,9 @@ export const drop: Step = {
     const turn = askBro(world, prompt("08-drop"), "08-drop");
     turnRan(checks, turn, "the drop");
     const task = tasks(world).find((each) => each.id === id)!;
-    checks.ok(`bro drops task ${id}, with the reason (trustmybot/tmb#170)`, task.state === "dropped" && (task.drop_reason ?? "").trim() !== "", show([task]));
+    checks.ok(`bro drops task ${id}, with the reason (trustmybot/tmb#170)`, task.state === "abandoned" && (task.abandon_reason ?? "").trim() !== "", show([task]));
     checks.ok("its worktree is gone: it held no work", task.worktree === null || !existsSync(task.worktree), task.worktree ?? "");
-    const others = tasksOf(world, branch).filter((each) => each.id !== id && each.state === "dropped");
+    const others = tasksOf(world, branch).filter((each) => each.id !== id && each.state === "abandoned");
     checks.ok("no other task is dropped", others.length === 0, show(others));
     // Open, or with its pull request open: bro may open it once the first task reaches the milestone (prompts/roles/planner/ROLE.md).
     checks.ok(`${branch.name} is still open`, ["open", "pr_open"].includes(features(world).find((each) => each.id === branch.id)?.state ?? ""), show(features(world)));

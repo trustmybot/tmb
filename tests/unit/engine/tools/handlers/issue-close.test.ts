@@ -1,5 +1,5 @@
 // Closing an issue in tmb while a task on it is still under way (trustmybot/tmb#438): issue_update
-// refuses the close, names the tasks and writes nothing; once each task is closed or dropped the
+// refuses the close, names the tasks and writes nothing; once each task is done or abandoned the
 // close goes through.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -45,7 +45,7 @@ const update = (input: Record<string, unknown>, remoteIssues?: RemoteIssueWriter
 const task = (issueId: string, state: string) => store.appendTask(PLANNER, { issueId, title: `a task ${state}`, state });
 
 describe("closing an issue with tasks under way", () => {
-  for (const state of ["open", "in_review", "ready", "failed"]) {
+  for (const state of ["in_progress", "in_review", "approved", "failed"]) {
     test(`a task ${state} refuses the close, names the task and the way out, and writes nothing`, async () => {
       const issue = issueCreate(store, HUMAN, { title: "x" });
       const id = task(issue.id, state);
@@ -59,23 +59,23 @@ describe("closing an issue with tasks under way", () => {
     });
   }
 
-  test("the refusal names every busy task and leaves out closed, dropped and other issues' tasks", async () => {
+  test("the refusal names every busy task and leaves out done, abandoned and other issues' tasks", async () => {
     const issue = issueCreate(store, HUMAN, { title: "x" });
     const other = issueCreate(store, HUMAN, { title: "y" });
-    const open = task(issue.id, "open");
+    const open = task(issue.id, "in_progress");
     const review = task(issue.id, "in_review");
-    const closed = task(issue.id, "closed");
-    const dropped = task(issue.id, "dropped");
-    const elsewhere = task(other.id, "open");
+    const closed = task(issue.id, "done");
+    const dropped = task(issue.id, "abandoned");
+    const elsewhere = task(other.id, "in_progress");
     const { message } = await refused(update({ id: issue.id, state: "closed" }));
-    expect(message).toContain(`${open} open`);
+    expect(message).toContain(`${open} in_progress`);
     expect(message).toContain(`${review} in_review`);
     for (const id of [closed, dropped, elsewhere]) expect(message).not.toContain(id);
   });
 
   test("a mirrored issue's close is refused before the remote is written", async () => {
     const id = store.mirror.createMirrored(SYNCER, "issue", { title: "From the remote", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1" });
-    task(id, "open");
+    task(id, "in_progress");
     let remoteCalls = 0;
     const writer: RemoteIssueWriter = async () => {
       remoteCalls += 1;
@@ -86,13 +86,13 @@ describe("closing an issue with tasks under way", () => {
     expect(issueGet(store, HUMAN, { id }).issue.state).toBe("open");
   });
 
-  test("the close goes through once every task on the issue is closed or dropped", async () => {
+  test("the close goes through once every task on the issue is done or abandoned", async () => {
     const issue = issueCreate(store, HUMAN, { title: "x" });
     const review = task(issue.id, "in_review");
-    const open = task(issue.id, "open");
+    const open = task(issue.id, "in_progress");
     await refused(update({ id: issue.id, state: "closed" }));
-    store.updateTask(PLANNER, review, { state: "closed", move: { cause: "merged", causeRef: null } });
-    store.updateTask(PLANNER, open, { state: "dropped", move: { cause: "dropped", causeRef: null, note: "not needed" } });
+    store.updateTask(PLANNER, review, { state: "done", move: { cause: "merged", causeRef: null } });
+    store.updateTask(PLANNER, open, { state: "abandoned", move: { cause: "dropped", causeRef: null, note: "not needed" } });
     expect((await update({ id: issue.id, state: "closed" })).changed).toEqual(["state"]);
     expect(issueGet(store, HUMAN, { id: issue.id }).issue.state).toBe("closed");
   });
@@ -101,7 +101,7 @@ describe("closing an issue with tasks under way", () => {
     const plain = issueCreate(store, HUMAN, { title: "x" });
     expect((await update({ id: plain.id, state: "closed" })).changed).toEqual(["state"]);
     const busy = issueCreate(store, HUMAN, { title: "y" });
-    task(busy.id, "open");
+    task(busy.id, "in_progress");
     expect((await update({ id: busy.id, title: "renamed" })).changed).toEqual(["title"]);
   });
 });

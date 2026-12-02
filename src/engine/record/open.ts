@@ -117,7 +117,8 @@ export function peekOpenTask(dbPath: string): boolean | null {
   try {
     db = new Database(dbPath, { readonly: true, strict: true });
     if (readHeader(db).version > SCHEMA_VERSION) return null;
-    return db.query("SELECT 1 FROM tasks WHERE state = 'open' LIMIT 1").get() !== null;
+    // A record before schema version 31 names a task in progress `open`; no later task holds that state.
+    return db.query("SELECT 1 FROM tasks WHERE state IN ('in_progress', 'open') LIMIT 1").get() !== null;
   } catch {
     return null;
   } finally {

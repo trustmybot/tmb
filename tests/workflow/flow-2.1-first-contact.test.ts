@@ -54,7 +54,7 @@ describe("no task starts until the review mode is set (trustmybot/tmb#114)", () 
       await callJson(client, "settings_set", { review_mode: "agile" });
       expect(config(project).review_mode).toBe("agile");
       expect(await callRefused(client, "settings_set", { review_mode: "truest" })).toContain("only the Human changes it");
-      expect((await callJson(client, "task_start", spec)).brief).toMatchObject({ state: "open", feature: "feat/goal" });
+      expect((await callJson(client, "task_start", spec)).brief).toMatchObject({ state: "in_progress", feature: "feat/goal" });
 
       // The Human changes the mode by editing the config file.
       writeSettings(project, { review_mode: "truest" });

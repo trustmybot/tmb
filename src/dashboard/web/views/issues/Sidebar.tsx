@@ -20,7 +20,7 @@ const None = ({ children }: { children: ReactNode }) => <span className="text-fg
 
 export function Sidebar({ issue, tasks }: { issue: Row; tasks: Row[] }) {
   const features = [...new Map(tasks.filter((t) => t['feature_id']).map((t) => [String(t['feature_id']), String(t['feature_name'] ?? t['feature_id'])]))];
-  const done = tasks.filter((t) => t['state'] === 'closed').length;
+  const done = tasks.filter((t) => t['state'] === 'done').length;
   const pct = tasks.length ? Math.round((done / tasks.length) * 100) : 0;
   return (
     <aside aria-label="Issue details" className="min-w-0">

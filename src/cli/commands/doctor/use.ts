@@ -52,14 +52,14 @@ export const WALK_CAP = 5000;
 
 /**
  * The commits the record holds as its own in a repo: tasks' recorded commits, and what each feature
- * branch not dropped holds over its base. A project with no remote merges locally (trustmybot/tmb#183),
+ * branch not abandoned holds over its base. A project with no remote merges locally (trustmybot/tmb#183),
  * so a pull request number alone would not prove it.
  */
 function recordedCommits(store: Store, repoDir: string, repo: string | null): Set<string> {
   const own = new Set<string>();
   for (const task of store.listTasks()) if (task.repo === repo && task.commitSha !== null) own.add(task.commitSha);
   for (const feature of store.listFeatures()) {
-    if (feature.repo !== repo || feature.state === "dropped") continue;
+    if (feature.repo !== repo || feature.state === "abandoned") continue;
     const held = runGit(repoDir, ["rev-list", `refs/heads/${feature.name}`, `^${feature.baseCommit}`, "--"]);
     if (held.ok && held.stdout !== "") for (const sha of held.stdout.split("\n")) own.add(sha);
   }

@@ -6,7 +6,7 @@ import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Actor, ActorError, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { assertActor } from "../../../../src/engine/record/actor.ts";
 import { PROJECTION_TABLES, SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
-import { HUMAN, PLANNER, dbPath, dir, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, atV31, dbPath, dir, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -86,7 +86,8 @@ describe("value lists in the engine, and tmb as an actor (trustmybot/tmb#404)", 
     for (const key of Object.keys(before)) {
       const rows = key === "events" ? after.events!.slice(0, before.events!.length) : after[key]!;
       out[key] = rows.map((row, i) => {
-        const columns = Object.keys((before[key]![i] ?? {}) as object);
+        // Version 31 renames `drop_reason` to `abandon_reason`.
+        const columns = Object.keys((before[key]![i] ?? {}) as object).map((column) => (column === "drop_reason" ? "abandon_reason" : column));
         return Object.fromEntries(Object.entries(row as object).filter(([column]) => columns.includes(column)));
       });
     }
@@ -104,7 +105,7 @@ describe("value lists in the engine, and tmb as an actor (trustmybot/tmb#404)", 
     const withoutRepo = (rows: unknown[]) => rows.map((row) => Object.fromEntries(Object.entries(row as object).filter(([column]) => column !== "repo" && column !== "pr_url")));
     // Version 24 drops each review's `target_kind` and `target`, and indexes the task for search, a row the old database had none of.
     const withoutTarget = (rows: unknown[]) => rows.map((row) => Object.fromEntries(Object.entries(row as object).filter(([column]) => column !== "target_kind" && column !== "target")));
-    expect(kept(before, upgraded)).toEqual({ ...before, features: withoutRepo(before.features!), tasks: withoutRepo(before.tasks!), reviews: withoutTarget(before.reviews!), search: [...before.search!, {}] });
+    expect(kept(before, upgraded)).toEqual({ ...before, features: withoutRepo(before.features!).map((row) => atV31("feature", row as Record<string, unknown>)), tasks: withoutRepo(before.tasks!).map((row) => atV31("task", row as Record<string, unknown>)), reviews: withoutTarget(before.reviews!), search: [...before.search!, {}] });
     // The old waiver is a waivers row now, and the NULL repo is the project folder's repos row,
     // each written as a new event by tmb's upgrade.
     const projectFolder = (upgraded.repos as { id: string; path: string }[]).find((row) => row.path === ".")!;

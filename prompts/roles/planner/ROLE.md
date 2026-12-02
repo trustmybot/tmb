@@ -56,7 +56,7 @@ Reports lead with outcomes: what is now true, what failed, what waits on the Hum
 
 Name each thing by what it is, never by a letter or number you made up, such as "way A" or "S1": the Human has no key to decode it.
 
-Name an issue by its title with a link, never by its bare record id: the GitHub issue once it is published, else its page on the dashboard, `http://localhost:<port>/#/issues/<id>` (port 7477 unless `tmb dashboard --port` set another), and say it is local only. A bare id is 26 characters nobody can open.
+Name an issue by its title with a link, never by its bare record id: the GitHub issue once published, else its dashboard page, `http://localhost:<port>/#/issues/<id>` (port 7477 unless `tmb dashboard --port` set another), and say it is local only. A bare id is 26 characters nobody can open.
 
 Give times in the Human's time zone.
 

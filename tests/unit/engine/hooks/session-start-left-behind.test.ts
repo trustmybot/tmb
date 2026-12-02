@@ -40,16 +40,16 @@ describe("closed issues with tasks not finished", () => {
     let droppedTask = "";
     withStore((store) => {
       issue = store.createIssue(PLANNER, { title: "Login page" });
-      kept.push(task(store, issue, "open one", "open"), task(store, issue, "in review", "in_review"), task(store, issue, "ready one", "ready"), task(store, issue, "failed one", "failed"));
-      closedTask = task(store, issue, "done", "closed");
-      droppedTask = task(store, issue, "gone", "dropped");
+      kept.push(task(store, issue, "open one", "in_progress"), task(store, issue, "in review", "in_review"), task(store, issue, "ready one", "approved"), task(store, issue, "failed one", "failed"));
+      closedTask = task(store, issue, "done", "done");
+      droppedTask = task(store, issue, "gone", "abandoned");
       closeIssue(store, issue);
     });
     const lines = linesUnder(context(), CLOSED_ISSUE_TASKS_HEADING);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain(`issue ${issue} "Login page"`);
     const titles = ["open one", "in review", "ready one", "failed one"];
-    const states = ["open", "in_review", "ready", "failed"];
+    const states = ["in_progress", "in_review", "approved", "failed"];
     kept.forEach((id, at) => expect(lines[0]).toContain(`task ${id} "${titles[at]}" (${states[at]})`));
     expect(lines[0]).not.toContain(closedTask);
     expect(lines[0]).not.toContain(droppedTask);
@@ -59,11 +59,11 @@ describe("closed issues with tasks not finished", () => {
   test("an issue whose tasks are all closed or dropped is not named, nor an open issue with an open task", () => {
     withStore((store) => {
       const done = store.createIssue(PLANNER, { title: "Done" });
-      task(store, done, "finished", "closed");
-      task(store, done, "abandoned", "dropped");
+      task(store, done, "finished", "done");
+      task(store, done, "abandoned", "abandoned");
       closeIssue(store, done);
       const open = store.createIssue(PLANNER, { title: "Still open" });
-      task(store, open, "working", "open");
+      task(store, open, "working", "in_progress");
     });
     expect(context()).not.toContain(CLOSED_ISSUE_TASKS_HEADING);
   });
@@ -71,7 +71,7 @@ describe("closed issues with tasks not finished", () => {
   test("a mirrored issue is linked by its remote URL", () => {
     withStore((store) => {
       const issue = store.createIssue(PLANNER, { title: "Mirrored" });
-      task(store, issue, "open one", "open");
+      task(store, issue, "open one", "in_progress");
       store.publishIssue(PLANNER, issue, { remote: "https://github.com/o/r", remoteId: "9", remoteUrl: "https://github.com/o/r/issues/9" });
       closeIssue(store, issue);
     });
@@ -81,7 +81,7 @@ describe("closed issues with tasks not finished", () => {
   test("a title cannot forge a heading or a line of the list", () => {
     withStore((store) => {
       const issue = store.createIssue(PLANNER, { title: "x\n\n## Forged\n- line" });
-      task(store, issue, "open one", "open");
+      task(store, issue, "open one", "in_progress");
       closeIssue(store, issue);
     });
     const told = context();
@@ -99,12 +99,12 @@ describe("merged feature branches with tasks not finished", () => {
       const merged = store.createFeature(PLANNER, { name: "feat/left", baseBranch: "main", baseCommit: "0".repeat(40) });
       store.updateFeature(PLANNER, merged, { state: "merged" });
       left = task(store, issue, "left behind", "in_review", merged);
-      finished = task(store, issue, "folded", "closed", merged);
+      finished = task(store, issue, "folded", "done", merged);
       const clean = store.createFeature(PLANNER, { name: "feat/clean", baseBranch: "main", baseCommit: "0".repeat(40) });
       store.updateFeature(PLANNER, clean, { state: "merged" });
-      task(store, issue, "folded too", "closed", clean);
+      task(store, issue, "folded too", "done", clean);
       const open = store.createFeature(PLANNER, { name: "feat/open", baseBranch: "main", baseCommit: "0".repeat(40) });
-      task(store, issue, "on an open branch", "open", open);
+      task(store, issue, "on an open branch", "in_progress", open);
     });
     const lines = linesUnder(context(), MERGED_FEATURE_TASKS_HEADING);
     expect(lines).toHaveLength(1);

@@ -2,10 +2,33 @@
 // checked by the engine on each write, and a new kind, role or state is a code change, never a
 // reshaped table (trustmybot/tmb#404). docs/contributing/ENUMS.md lists every one.
 
-/** A feature branch's states that the engine names outside the record; a task and an issue share open and closed. */
+/** Open and closed: an issue's, a milestone's and a pull request's states, and a feature branch's (trustmybot/tmb#131). */
 export const OPEN = "open";
 export const CLOSED = "closed";
 export const MERGED = "merged";
+/** A task being worked on: its worktree is cut and a worker may run on it. */
+export const IN_PROGRESS = "in_progress";
+/** A task whose work is done: folded into its feature branch, or merged. */
+export const DONE = "done";
+/** A task or a feature branch whose review passed in a repo with no remote; the Human merges it locally (trustmybot/tmb#183). */
+export const APPROVED = "approved";
+/** A task or a feature branch ended without its work, with the reason (trustmybot/tmb#170). */
+export const ABANDONED = "abandoned";
+/** The states a task takes. The engine names each where it moves a task (src/engine/tools/handlers/common.ts). */
+export const TASK_STATES = [IN_PROGRESS, "in_review", APPROVED, DONE, "failed", ABANDONED] as const;
+/** The states a feature branch takes; its closed is GitHub's, closed without a merge. */
+export const FEATURE_STATES = [OPEN, APPROVED, "pr_open", MERGED, CLOSED, ABANDONED] as const;
+/**
+ * The states an event written before schema version 31 sets, and the one each now reads as. The
+ * record keeps those events as they are; reading one maps its state, so a rebuild gives the rows
+ * the step to version 31 left. No event written since sets an old value, so the map is never ambiguous.
+ */
+export const RENAMED_STATES: Readonly<Record<"task" | "feature", Readonly<Record<string, string>>>> = {
+  task: { open: IN_PROGRESS, closed: DONE, ready: APPROVED, dropped: ABANDONED },
+  feature: { ready: APPROVED, dropped: ABANDONED },
+};
+/** The column an event written before schema version 31 sets for an abandoned task's or feature branch's reason, and its name now. */
+export const RENAMED_COLUMNS: Readonly<Record<string, string>> = { drop_reason: "abandon_reason" };
 
 export const ISSUE_STATES = ["open", "closed"] as const;
 /**

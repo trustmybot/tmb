@@ -210,10 +210,10 @@ describe("a multi-repo plugin project into a workspace", () => {
 
       // The copied task still shows its branch and its worktree, as history.
       const task = taskOfBranch(workspace, "docs/dark-mode");
-      expect(task).toMatchObject({ state: "closed", repo: "app", branch: "docs/dark-mode", worktree: escalated.worktree });
+      expect(task).toMatchObject({ state: "done", repo: "app", branch: "docs/dark-mode", worktree: escalated.worktree });
       const store = openRecord(workspace);
       try {
-        expect(store.listTasks("open")).toEqual([]);
+        expect(store.listTasks("in_progress")).toEqual([]);
       } finally {
         store.close();
       }
@@ -239,12 +239,12 @@ describe("a multi-repo plugin project into a workspace", () => {
       if (exempt) makeExempt(workspace, "app");
       t.tmb(["migrate", "--repo", "app"], workspace);
       const task = taskOfBranch(workspace, "perf/search");
-      expect(task).toMatchObject({ state: "open", worktree: running.worktree });
+      expect(task).toMatchObject({ state: "in_progress", worktree: running.worktree });
 
       const dropped = t.tool(workspace, "task_drop", { id: task.id, reason: "nobody will finish it" });
       expect(dropped.leftAlone).toBe(`task ${task.id} was migrated from the plugin, so tmb did not make its branch or its worktree and leaves them as they are`);
       expect(dropped).toMatchObject({ cleanupProblems: [], cleanedUp: [], keptBranch: null });
-      expect(dropped.brief).toMatchObject({ state: "dropped", dropReason: "nobody will finish it", branch: "perf/search", worktree: running.worktree });
+      expect(dropped.brief).toMatchObject({ state: "abandoned", abandonReason: "nobody will finish it", branch: "perf/search", worktree: running.worktree });
       expect(checkoutIntact(repoDir, "perf/search", running)).toBe(true);
 
       // With no task open now, a session start leaves the dropped task's checkout too.

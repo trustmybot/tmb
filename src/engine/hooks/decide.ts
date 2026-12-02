@@ -10,7 +10,7 @@ import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { hostRole } from "../workspace/index.ts";
 import { FINISHED, type RunStart, STOPPED, startTaskRun } from "../team/index.ts";
-import { type Actor, MAIN_AGENT, OPEN, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type RoleName, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource } from "../record/index.ts";
+import { type Actor, IN_PROGRESS, MAIN_AGENT, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type RoleName, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource } from "../record/index.ts";
 
 export { MAIN_AGENT, UNNAMED_AGENT };
 
@@ -181,14 +181,14 @@ class EventRules {
   private createdStart(role: RoleName): Decision {
     const taskId = taskIdInPrompt(this.event.action);
     const task = taskId === null ? null : this.store.getTask(taskId);
-    const openTask = task !== null && task.state === OPEN ? task.id : undefined;
+    const openTask = task !== null && task.state === IN_PROGRESS ? task.id : undefined;
     const runId = this.store.appendRun(this.actor, { role, ...(openTask === undefined ? {} : { taskId: openTask }), ...runStart(this.event) });
     this.run = runId;
     return { decision: "allow", reason: `${role} run ${runId} started${openTask === undefined ? "" : ` on open task ${openTask}`}` };
   }
 
   /**
-   * A worker starts only when its start prompt names an open task whose worktree is ready; the start is recorded as a run.
+   * A worker starts only when its start prompt names a task in progress whose worktree is ready; the start is recorded as a run.
    * In truest mode rework is bounded (trustmybot/tmb#400): see reworkBound.
    */
   private workerStart(): Decision {
@@ -196,13 +196,13 @@ class EventRules {
     if (frozen !== null) return frozen;
     const deny = (why: string): Decision => ({
       decision: "deny",
-      reason: `A worker starts only on an open task whose worktree is ready, named in its start prompt as ${taskStartLine("<id>")}. ${why} ${howToStart()}`,
+      reason: `A worker starts only on a task in progress whose worktree is ready, named in its start prompt as ${taskStartLine("<id>")}. ${why} ${howToStart()}`,
     });
     const taskId = taskIdInPrompt(this.event.action);
     if (taskId === null) return deny("This start prompt names no task.");
     const task = this.store.getTask(taskId);
     if (!task) return deny(`No task ${taskId} is in the record.`);
-    if (task.state !== "open") return deny(`Task ${taskId} is ${task.state}.`);
+    if (task.state !== IN_PROGRESS) return deny(`Task ${taskId} is ${task.state}.`);
     if (!worktreeReady(task)) return deny(`Task ${taskId}'s worktree ${task.worktree ?? "(none)"} is missing.`);
     if (task.reviewMode === TRUEST) {
       const bound = this.reworkBound(task.id, task.issueId);
@@ -321,7 +321,7 @@ class EventRules {
     if (event.task === undefined) {
       const endedWithTask = this.store
         .runsEndedSince(role, run.startedAt)
-        .find((other) => ownHost(other) && other.taskId !== null && this.store.getTask(other.taskId)?.state !== OPEN);
+        .find((other) => ownHost(other) && other.taskId !== null && this.store.getTask(other.taskId)?.state !== IN_PROGRESS);
       if (endedWithTask !== undefined) {
         return {
           decision: "allow",
@@ -356,7 +356,7 @@ class EventRules {
       .runsEndedSince(role, newest.startedAt)
       .filter((run) => run.createdBy.kind === "agent" && run.createdBy.host === event.host)
       .filter((run) => event.task === undefined || run.taskId === event.task)
-      .filter((run) => run.cost === null && run.taskId !== null && this.store.getTask(run.taskId)?.state !== OPEN);
+      .filter((run) => run.cost === null && run.taskId !== null && this.store.getTask(run.taskId)?.state !== IN_PROGRESS);
     if (candidates.length === 0) return { decision: "allow", reason: none };
     if (candidates.length > 1) {
       const ids = candidates.map((run) => run.id).join(", ");
@@ -388,12 +388,12 @@ class EventRules {
   private outcomeOf(run: Run): string {
     if (run.role === WORKER) {
       const task = run.taskId === null ? null : this.store.getTask(run.taskId);
-      return task !== null && task.state !== OPEN ? FINISHED : STOPPED;
+      return task !== null && task.state !== IN_PROGRESS ? FINISHED : STOPPED;
     }
     if (run.role === REVIEWER) return this.store.listRunReviews(run.id).length > 0 ? FINISHED : STOPPED;
     // A created role's agent with no task ends its work when it stops; with a task, when the task left open.
     if (run.taskId === null) return FINISHED;
-    return this.store.getTask(run.taskId)?.state === OPEN ? STOPPED : FINISHED;
+    return this.store.getTask(run.taskId)?.state === IN_PROGRESS ? STOPPED : FINISHED;
   }
 
   /** A worker named its task from a folder: tmb adopts the folder as the task's worktree when its host made it for the worker. Never denies. */

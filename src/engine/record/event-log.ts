@@ -3,7 +3,7 @@
 import type { Database } from "bun:sqlite";
 import { isId, newId } from "../platform/index.ts";
 import { type Actor, type ActorColumns, actorColumns, actorFromColumns, assertWriter } from "./actor.ts";
-import { type EventType, type RecordKind, type StoredEvent, applyEvent, assertValues } from "./projections.ts";
+import { type EventType, type RecordKind, type StoredEvent, applyEvent, assertValues, currentEventData } from "./projections.ts";
 import { PROJECTION_TABLES } from "./schema.ts";
 
 /** Details an entry keeps in its event's data, beyond its columns (trustmybot/tmb#408). */
@@ -22,7 +22,8 @@ function toEvent(row: EventRow): StoredEvent {
     recordKind: row.record_kind,
     recordId: row.record_id,
     type: row.type,
-    data: JSON.parse(row.data) as Record<string, unknown>,
+    // An event written before schema version 31 reads with today's state names.
+    data: currentEventData(row.record_kind, JSON.parse(row.data) as Record<string, unknown>),
     actor: actorFromColumns(row),
     at: row.at,
   };

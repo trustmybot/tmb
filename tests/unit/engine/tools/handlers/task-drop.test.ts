@@ -98,8 +98,8 @@ describe("task_drop", () => {
     const started = taskStart(store, PLANNER, spec(), context());
     const dropped = taskDrop(store, PLANNER, { id: started.id, reason: "  the approach is wrong  " }, context());
 
-    expect(dropped.brief.state).toBe("dropped");
-    expect(dropped.brief.dropReason).toBe("the approach is wrong");
+    expect(dropped.brief.state).toBe("abandoned");
+    expect(dropped.brief.abandonReason).toBe("the approach is wrong");
     expect(dropped.cleanupProblems).toEqual([]);
     expect(dropped.keptBranch).toBeNull();
     expect(existsSync(started.worktree)).toBe(false);
@@ -109,7 +109,7 @@ describe("task_drop", () => {
 
     const last = store.history(started.id).at(-1)!;
     expect(last.type).toBe("updated");
-    expect(last.data).toEqual({ state: "dropped", cause: "dropped", cause_ref: null, note: "the approach is wrong", drop_reason: "the approach is wrong" });
+    expect(last.data).toEqual({ state: "abandoned", cause: "dropped", cause_ref: null, note: "the approach is wrong", abandon_reason: "the approach is wrong" });
     expect(last.actor).toEqual(PLANNER);
   });
 
@@ -117,23 +117,23 @@ describe("task_drop", () => {
     const started = taskStart(store, PLANNER, spec(), context());
     expect(refusal(() => OPERATIONS.task_drop.run(store, WORKER, { id: started.id, reason: "x" }, context())).message).toContain("the worker may not drop a task (task.drop)");
     expect(refusal(() => OPERATIONS.task_drop.run(store, REVIEWER, { id: started.id, reason: "x" }, context())).code).toBe("refused");
-    expect(store.getTask(started.id)!.state).toBe("open");
-    expect(taskDrop(store, HUMAN, { id: started.id, reason: "nobody will finish it" }, context()).brief.state).toBe("dropped");
+    expect(store.getTask(started.id)!.state).toBe("in_progress");
+    expect(taskDrop(store, HUMAN, { id: started.id, reason: "nobody will finish it" }, context()).brief.state).toBe("abandoned");
   });
 
-  test("a reason is required, and only an open task or one in review is dropped", async () => {
+  test("a reason is required, and only a task in progress or in review is abandoned", async () => {
     const started = taskStart(store, PLANNER, spec(), context());
     expect(refusal(() => taskDrop(store, PLANNER, { id: started.id }, context())).code).toBe("invalid_input");
     expect(refusal(() => taskDrop(store, PLANNER, { id: started.id, reason: "   " }, context())).code).toBe("invalid_input");
     expect(refusal(() => taskDrop(store, PLANNER, { id: "01KA0000000000000000000000", reason: "x" }, context())).code).toBe("not_found");
 
     taskDrop(store, PLANNER, { id: started.id, reason: "wrong" }, context());
-    expect(refusal(() => taskDrop(store, PLANNER, { id: started.id, reason: "again" }, context())).message).toContain("is dropped; only an open task, one in review, a ready one or a failed one is dropped");
+    expect(refusal(() => taskDrop(store, PLANNER, { id: started.id, reason: "again" }, context())).message).toContain("is abandoned; only a task in progress, in review, approved or failed is abandoned");
 
     const closing = taskStart(store, PLANNER, spec(), context());
     commitWork(closing.worktree);
     await taskClose(store, WORKER, { id: closing.id }, context());
-    expect(refusal(() => taskDrop(store, PLANNER, { id: closing.id, reason: "late" }, context())).message).toContain("is closed");
+    expect(refusal(() => taskDrop(store, PLANNER, { id: closing.id, reason: "late" }, context())).message).toContain("is done");
   });
 
   test("a branch that holds the task's commits is kept, and said so, while the worktree goes", () => {
@@ -153,7 +153,7 @@ describe("task_drop", () => {
     writeFileSync(path.join(started.worktree, "notes.txt"), "half done\n");
     const dropped = taskDrop(store, PLANNER, { id: started.id, reason: "wrong" }, context());
 
-    expect(dropped.brief.state).toBe("dropped");
+    expect(dropped.brief.state).toBe("abandoned");
     expect(existsSync(path.join(started.worktree, "notes.txt"))).toBe(true);
     expect(dropped.cleanupProblems[0]).toContain("holds files git does not ignore");
 
@@ -171,7 +171,7 @@ describe("task_drop", () => {
     taskDrop(store, PLANNER, { id: started.id, reason: "wrong" }, context());
     rmSync(path.join(started.worktree, "notes.txt"));
 
-    expect(retryKeptCheckouts(project, store.listTasks("dropped"))).toEqual([`task ${started.id}: ${started.worktree}`]);
+    expect(retryKeptCheckouts(project, store.listTasks("abandoned"))).toEqual([`task ${started.id}: ${started.worktree}`]);
     expect(existsSync(started.worktree)).toBe(false);
     expect(branches()).toContain(started.branch);
   });
@@ -181,7 +181,7 @@ describe("task_drop", () => {
     commitWork(started.worktree);
     taskDrop(store, PLANNER, { id: started.id, reason: "wrong" }, context());
 
-    expect(store.listTasks("open")).toEqual([]);
+    expect(store.listTasks("in_progress")).toEqual([]);
     expect(sessionStartContext(project, false)).not.toContain(started.id);
     const brief = featureBrief(store, HUMAN, { feature: FEATURE }, context());
     expect(brief.groups).toEqual([]);
@@ -204,13 +204,13 @@ describe("replaces", () => {
 
     expect(next.brief.replaces).toBe(old.id);
     expect(taskBrief(store, HUMAN, { id: old.id }, context()).replacedBy).toEqual([next.id]);
-    expect(taskList(store, HUMAN, { state: "dropped" }).map((task) => [task.id, task.dropReason])).toEqual([[old.id, "the approach is wrong"]]);
+    expect(taskList(store, HUMAN, { state: "abandoned" }).map((task) => [task.id, task.abandonReason])).toEqual([[old.id, "the approach is wrong"]]);
     expect(taskList(store, HUMAN, {}).map((task) => [task.id, task.replaces])).toEqual([[next.id, old.id]]);
   });
 
   test("a task replaces only a dropped one, and nothing is started otherwise", () => {
     const open = taskStart(store, PLANNER, spec(), context());
-    expect(refusal(() => taskStart(store, PLANNER, spec({ replaces: open.id }), context())).message).toContain(`task ${open.id} is open, not dropped`);
+    expect(refusal(() => taskStart(store, PLANNER, spec({ replaces: open.id }), context())).message).toContain(`task ${open.id} is in_progress, not abandoned`);
     expect(refusal(() => taskStart(store, PLANNER, spec({ replaces: "01KA0000000000000000000000" }), context())).code).toBe("not_found");
     expect(store.listTasks()).toHaveLength(1);
   });
@@ -226,7 +226,7 @@ describe("in truest mode", () => {
     expect(store.getTask(started.id)!.state).toBe("in_review");
 
     const dropped = taskDrop(store, PLANNER, { id: started.id, reason: "nobody will finish it" }, context());
-    expect(dropped.brief.state).toBe("dropped");
+    expect(dropped.brief.state).toBe("abandoned");
     expect(existsSync(started.worktree)).toBe(false);
     expect(git(project, "rev-parse", started.branch)).toBe(commit);
     expect(store.listTasks("in_review")).toEqual([]);

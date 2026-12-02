@@ -4,8 +4,16 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { HandlerError as PlatformHandlerError } from "../../../../src/engine/platform/index.ts";
 import { HandlerError as ToolsHandlerError } from "../../../../src/engine/tools/errors.ts";
 import { HandlerError as EngineHandlerError } from "../../../../src/engine/index.ts";
-import { CLOSED, MERGED, OPEN } from "../../../../src/engine/record/index.ts";
-import { CLOSED as HANDLER_CLOSED, CLOSED_UNMERGED, MERGED as HANDLER_MERGED, OPEN as HANDLER_OPEN } from "../../../../src/engine/tools/handlers/common.ts";
+import { ABANDONED, APPROVED, CLOSED, DONE, IN_PROGRESS, MERGED, OPEN } from "../../../../src/engine/record/index.ts";
+import {
+  ABANDONED as HANDLER_ABANDONED,
+  APPROVED as HANDLER_APPROVED,
+  CLOSED_UNMERGED,
+  DONE as HANDLER_DONE,
+  FEATURE_OPEN,
+  IN_PROGRESS as HANDLER_IN_PROGRESS,
+  MERGED as HANDLER_MERGED,
+} from "../../../../src/engine/tools/handlers/common.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -26,9 +34,14 @@ describe("HandlerError", () => {
   });
 });
 
-describe("feature states", () => {
+describe("feature and task states", () => {
   test("keep their strings, and the handlers use the record's", () => {
     expect([OPEN, CLOSED, MERGED]).toEqual(["open", "closed", "merged"]);
-    expect([HANDLER_OPEN, HANDLER_CLOSED, HANDLER_MERGED, CLOSED_UNMERGED]).toEqual([OPEN, CLOSED, MERGED, CLOSED]);
+    expect([FEATURE_OPEN, HANDLER_MERGED, CLOSED_UNMERGED]).toEqual([OPEN, MERGED, CLOSED]);
+  });
+
+  test("a task is in_progress where a feature branch is open, and done where it is merged or closed", () => {
+    expect([IN_PROGRESS, DONE, APPROVED, ABANDONED]).toEqual(["in_progress", "done", "approved", "abandoned"]);
+    expect([HANDLER_IN_PROGRESS, HANDLER_DONE, HANDLER_APPROVED, HANDLER_ABANDONED]).toEqual([IN_PROGRESS, DONE, APPROVED, ABANDONED]);
   });
 });

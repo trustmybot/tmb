@@ -137,7 +137,7 @@ describe("hook post-tool-use-failure (trustmybot/tmb#285)", () => {
     if (!opened.ok) throw opened.error;
     try {
       const issueId = opened.store.createIssue(PLANNER, { title: "goal" });
-      return opened.store.appendTask(PLANNER, { issueId, title: "task", spec: "{}", state: "open", worktree, repo: "api" });
+      return opened.store.appendTask(PLANNER, { issueId, title: "task", spec: "{}", state: "in_progress", worktree, repo: "api" });
     } finally {
       opened.store.close();
     }
