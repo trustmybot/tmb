@@ -4,7 +4,7 @@ import type { HookRun } from "../host-adapter.ts";
 import { isObject, type JsonObject } from "../common/index.ts";
 import { DEFAULT_SUBAGENT, HOST_ID, MODELS, SESSION_TEXT_BUDGET } from "./host.ts";
 import { START_ON_ANOTHER_MODEL } from "./models.ts";
-import { type ToolCounts, toolsOfTranscriptFile } from "./usage.ts";
+import { firstPromptOfTranscriptFile, type ToolCounts, toolsOfTranscriptFile } from "./usage.ts";
 import { type HookName, type SettingsFile, TASK_NAMING_TOOLS } from "./settings.ts";
 
 /**
@@ -157,11 +157,19 @@ export class HookTranslator {
     const agentType = stringField(input, "agent_type");
     // A stop that names no agent cannot be matched to a run; read as the main agent's, it would end the host's own.
     if (agentType === undefined) return "";
-    // The subagent's own transcript holds its usage and tool calls; the input's transcript_path is the main session's.
+    // The subagent's own transcript holds its usage, tool calls and start prompt; the input's transcript_path is the main session's.
+    // Claude Code's stop names no task or feature, so the start prompt is what matches the stop to its run.
     const transcript = stringField(input, "agent_transcript_path");
     const cost = this.readUsage(transcript);
     const tools = this.readTools(transcript);
-    decide({ ...eventOf(input, "after-agent-stop", agentType), cost, ...(cost === null ? {} : { usageSource: "transcript" as const }), ...(tools ?? {}) });
+    const prompt = firstPromptOfTranscriptFile(transcript);
+    decide({
+      ...eventOf(input, "after-agent-stop", agentType),
+      cost,
+      ...(cost === null ? {} : { usageSource: "transcript" as const }),
+      ...(tools ?? {}),
+      ...(prompt === null ? {} : { prompt }),
+    });
     return "";
   }
 

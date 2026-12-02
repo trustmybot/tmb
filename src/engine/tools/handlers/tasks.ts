@@ -130,7 +130,7 @@ export class TaskService {
       const base = resolveRepo(store, projectDir, request.repo).baseBranch ?? "base branch";
       throw new HandlerError(
         "refused",
-        `${mode.repo === null ? "the project is" : `the repo ${mode.repo} is`} in truest mode, which has no feature branches: each task is cut from the base branch ${base} and reaches it through its own pull request. Start the task without feature.`,
+        `${mode.repo === null ? "the project follows" : `the repo ${mode.repo} follows`} ${presetOf(settings, mode.repo)?.id ?? "a branch per task"}, which has no feature branches: each task is cut from the base branch ${base} and reaches it through its own pull request. Start the task without feature.`,
       );
     }
     // A repo with no commit refuses before anything is recorded (trustmybot/tmb#464). With several repos and

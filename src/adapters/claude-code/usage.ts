@@ -3,7 +3,8 @@
 // several lines that each repeat its usage, so each message is counted once, by its id. The same
 // transcript gives the run's tool calls, per tool with the characters of their results
 // (trustmybot/tmb#256), each counted once by its block's id. The format is Claude Code's own and
-// may change: anything unreadable gives no cost and no count, never an error.
+// may change: anything unreadable gives no cost and no count, never an error. Its first user line
+// gives the prompt the subagent started with, which its stop is matched to its run by.
 import { readFileSync } from "node:fs";
 import type { ModelUsage, ToolUse } from "../../engine/index.ts";
 import { isObject } from "../common/index.ts";
@@ -111,6 +112,47 @@ export function usageOfTranscriptFile(file: string | undefined): ModelUsage[] | 
   if (file === undefined) return null;
   try {
     return usageOfTranscript(readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/** The text of a user message's content: the content as text, or its text parts joined by line; empty when it holds none. */
+function promptText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter(isObject)
+    .filter((part) => part.type === "text" && typeof part.text === "string")
+    .map((part) => part.text as string)
+    .join("\n");
+}
+
+/**
+ * The prompt a subagent started with: the text of its transcript's first user line, which names
+ * what its start prompt named, such as its task. Null when the text holds no user line with text.
+ */
+export function firstPromptOfTranscript(text: string): string | null {
+  for (const line of text.split("\n")) {
+    if (line.trim() === "") continue;
+    let entry: unknown;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!isObject(entry) || entry.type !== "user" || !isObject(entry.message)) continue;
+    const prompt = promptText(entry.message.content);
+    return prompt.trim() === "" ? null : prompt;
+  }
+  return null;
+}
+
+/** The prompt the subagent of the transcript at `file` started with, or null when it cannot be read. */
+export function firstPromptOfTranscriptFile(file: string | undefined): string | null {
+  if (file === undefined) return null;
+  try {
+    return firstPromptOfTranscript(readFileSync(file, "utf8"));
   } catch {
     return null;
   }
