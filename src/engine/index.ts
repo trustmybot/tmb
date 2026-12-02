@@ -111,11 +111,11 @@ export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQue
 export { checkOnboardAnswer, type OnboardAnswers, onboardAnswers, type RepoAnswers } from "./session/index.ts";
 export { feedbackExplanation } from "./feedback/index.ts";
 export { addToMatch, channelFor, type Draft, draftReport, draftText, GH_FEEDBACK_GITHUB, keepLastError, matchLine, recentLastError, routeLine, sendDraft, setFeedback, skippedLine, statusOf } from "./feedback/index.ts";
-export { runGit } from "./platform/index.ts";
+export { gitFailure, runGit } from "./platform/index.ts";
 export { githubRepoOf, parseRemoteUrl } from "./platform/index.ts";
 export { type Area, areasOf, baseCommit, baseLanguages, BASE_LAYER, type CalleeRow, type CallCounts, type CallState, type Concept, countsOf, DEFAULT_RESOLUTION_STRATEGY, EXTRACTOR_VERSION, FUNCTION_KINDS, graphDbPath, hasNoCommit, type Hit, type InstallOptions, installsOff, installTool, type LanguageCount, languageCounts, languageNamed, listAreas, machinePlaces, type MapResult, MINIFIED, missingTools, notReadLines, type NotReadNote, notReadSummary, openGraphDb, type RefRow, type ScopeResult, symbolCard, NODE_LABELS, type SymbolCard, toolLine, type ToolRow, toolRows } from "./graph/index.ts";
 export { indexProject, openView } from "./workspace/index.ts";
-export { endReadyLine, type OperationContext, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter } from "./tools/handlers/index.ts";
+export { endReadyLine, FIRST_COMMIT_EXAMPLE, type OperationContext, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter } from "./tools/handlers/index.ts";
 export { HandlerError } from "./tools/index.ts";
 export { keptCheckouts, removeTaskCheckout, tasksToCleanUp } from "./tools/handlers/index.ts";
 export { type FeatureBrief, type FeatureDropResult, type FeaturePrResult, type FeatureSummary, type FeatureUpdateResult, type GraphAnswer, type IssueDetail, type IssueList, type IssueUpdateResult, markLine, markRequiredLine, type OperationName, type RoleChangeResult, type RoleView, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskPrResult, type TaskStartResult, type TaskSummary, type TaskWaiveResult, type WaiveResult } from "./tools/handlers/index.ts";

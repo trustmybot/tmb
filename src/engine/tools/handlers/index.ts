@@ -2,7 +2,7 @@
 // outside tools/handlers imports this folder only through this file.
 export { isOperationName, type Operation, type OperationName, OPERATIONS, possibleActionsOf, type ToolAnnotations, toolsOutOfReach } from "./operation-table.ts";
 export { adoptWorktree } from "./adopt.ts";
-export { endReadyLine, type OperationContext, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, TRUEST } from "./common.ts";
+export { endReadyLine, FIRST_COMMIT_EXAMPLE, type OperationContext, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, TRUEST } from "./common.ts";
 export { type SkillEvalCase, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./common.ts";
 export * from "./skill-eval.ts";
 export { keptCheckouts, removeTaskCheckout, retryKeptCheckouts, tasksToCleanUp } from "./fold-checkout-cleanup.ts";
