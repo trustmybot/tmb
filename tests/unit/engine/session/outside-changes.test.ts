@@ -91,6 +91,32 @@ describe("what the planner is told", () => {
     expect(lines[1]).toContain(`${id} "Synced": comment edited: "edited words", by the remote`);
   });
 
+  test("the Human's body, milestone and assignee changes name what changed (trustmybot/tmb#71)", () => {
+    const id = store.createIssue(PLANNER, { title: "Edited", milestone: "Level 1" });
+    takeOutsideChanges(store);
+    store.updateIssue(HUMAN, id, { body: "new words" });
+    store.updateIssue(HUMAN, id, { milestone: null });
+    store.updateIssue(HUMAN, id, { assignees: ["octocat"] });
+    const lines = takeOutsideChanges(store).split("\n").filter((line) => line.startsWith("- "));
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toContain(`${id} "Edited": body changed, by the Human at`);
+    expect(lines[1]).toContain(`${id} "Edited": milestone removed, by the Human at`);
+    expect(lines[2]).toContain(`${id} "Edited": assignees changed, by the Human at`);
+  });
+
+  test("the syncer's mirrored milestone removed and an issue gone from the remote name what changed (trustmybot/tmb#71)", () => {
+    const repo = store.mirror.repoId(SYNCER, ".");
+    const milestone = store.mirror.createMirrored(SYNCER, "milestone", { title: "Level 2", state: "open", repo_id: repo, remote: "github.com/o/r", remote_id: "M2" });
+    const id = store.mirror.createMirrored(SYNCER, "issue", { title: "Synced", body: "", milestone_id: milestone, remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1" });
+    takeOutsideChanges(store);
+    store.mirror.updateMirrored(SYNCER, "issue", id, { milestone_id: null });
+    store.mirror.updateMirrored(SYNCER, "issue", id, { remote_gone_at: "2026-12-01T00:00:00.000Z" });
+    const lines = takeOutsideChanges(store).split("\n").filter((line) => line.startsWith("- "));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain(`${id} "Synced": milestone removed, by the remote, through tmb's syncer at`);
+    expect(lines[1]).toContain(`${id} "Synced": gone from the remote, by the remote, through tmb's syncer at`);
+  });
+
   test("a long list is cut, and the rest is counted as told", () => {
     const id = store.createIssue(PLANNER, { title: "Busy" });
     takeOutsideChanges(store);

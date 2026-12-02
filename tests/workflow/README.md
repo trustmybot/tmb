@@ -32,6 +32,7 @@ A whole flow as a scripted sequence of tool calls through the tool server, with 
 | [issue-update.test.ts](issue-update.test.ts) | The planner moves an issue to another milestone and rewrites its title and body; history shows each change with who made it. An update naming no field is refused, and one that changes nothing records nothing. |
 | [docs-task-check.test.ts](docs-task-check.test.ts) | A docs task whose change touches a source file cannot close, and the refusal names the file; once its change touches only docs, markup and data it closes; a code task is never checked this way. |
 | [close-checks.test.ts](close-checks.test.ts) | A commit outside the task's files closes, and the close names those files and leaves the spec as written; a file added, changed or deleted in the main folder during the task is named at close with a command that puts it back, and one left there before the task is not; the host's worktree is adopted as the task's on the worker's first call and removed at close, and a worker in the main folder or the task's own worktree changes nothing. |
+| [freeze-across-sessions.test.ts](freeze-across-sessions.test.ts) | A freeze the Human makes on a terminal while one session runs holds in a second session: its start names the freeze, who made it and why, its worker start is refused at the gate, and task_start through the tool server is refused with nothing recorded; once the Human unfreezes, a third session's start names no freeze and a worker start is allowed. |
 
 ## Feature branches and review
 

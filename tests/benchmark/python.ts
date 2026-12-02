@@ -452,9 +452,30 @@ export function runtimeEndNode(end: RuntimeEnd, role: "caller" | "callee", nodes
  * spans lines, its first and last), and the nodes it may be recorded to, the function started and,
  * for a construction, the class constructed, found by its file and its qualified name, else, when
  * that file holds no type of the name, by the one type of that qualified name in the repo; several
- * are no match. Implicit edges are not mapped: they are reported, not scored.
+ * are no match. Implicit edges are not mapped unless `kinds` asks for them: runtime edge recall
+ * reports them and does not score them. The answer holds one entry per edge of those kinds, in order.
  */
-export function runtimeCalls(edges: readonly RuntimeEdge[], nodes: ReadonlyMap<string, readonly RuntimeNode[]>): RuntimeCall[] {
+export function runtimeCalls(edges: readonly RuntimeEdge[], nodes: ReadonlyMap<string, readonly RuntimeNode[]>, kinds: ReadonlySet<RuntimeEdge["kind"]> = new Set(["explicit"])): RuntimeCall[] {
+  const calleeOf = runtimeCallee(nodes);
+  return edges
+    .filter((e) => kinds.has(e.kind))
+    .map((e) => {
+      const caller = runtimeEndNode(e.caller, "caller", nodes);
+      if ("unmapped" in caller) return { unmapped: `the caller: ${caller.unmapped}` };
+      const callee = calleeOf(e);
+      if ("unmapped" in callee) return { unmapped: `the callee: ${callee.unmapped}` };
+      const { started, constructed } = callee;
+      return { caller: caller.id, line: e.line, callees: constructed === undefined ? [started.id] : [started.id, constructed.id], ...(e.lines === undefined ? {} : { lines: e.lines }) };
+    });
+}
+
+/**
+ * What a runtime edge started, mapped on its own, whatever its caller maps to: the function started
+ * and, for a construction, the class constructed when it maps to a node, found by its file and its
+ * qualified name, else, when that file holds no type of the name, by the one type of that qualified
+ * name in the repo; several are no match. `runtimeCalls` maps an edge's callee this way.
+ */
+export function runtimeCallee(nodes: ReadonlyMap<string, readonly RuntimeNode[]>): (e: RuntimeEdge) => { started: RuntimeNode; constructed?: RuntimeNode } | { unmapped: string } {
   const types = new Map<string, RuntimeNode[]>();
   for (const list of nodes.values()) for (const n of list) if (n.kind === NODE_LABELS.type) types.set(n.qualified, [...(types.get(n.qualified) ?? []), n]);
   const constructedClass = ([file, qualname]: [string | null, string]): RuntimeNode | undefined => {
@@ -463,16 +484,12 @@ export function runtimeCalls(edges: readonly RuntimeEdge[], nodes: ReadonlyMap<s
     const named = types.get(qualname) ?? [];
     return named.length === 1 ? named[0] : undefined;
   };
-  return edges
-    .filter((e) => e.kind === "explicit")
-    .map((e) => {
-      const caller = runtimeEndNode(e.caller, "caller", nodes);
-      if ("unmapped" in caller) return { unmapped: `the caller: ${caller.unmapped}` };
-      const callee = runtimeEndNode(e.callee, "callee", nodes);
-      if ("unmapped" in callee) return { unmapped: `the callee: ${callee.unmapped}` };
-      const constructed = e.class === undefined ? undefined : constructedClass(e.class);
-      return { caller: caller.id, line: e.line, callees: constructed === undefined ? [callee.id] : [callee.id, constructed.id], ...(e.lines === undefined ? {} : { lines: e.lines }) };
-    });
+  return (e) => {
+    const started = runtimeEndNode(e.callee, "callee", nodes);
+    if ("unmapped" in started) return started;
+    const constructed = e.class === undefined ? undefined : constructedClass(e.class);
+    return constructed === undefined ? { started } : { started, constructed };
+  };
 }
 
 /**
@@ -511,7 +528,7 @@ const ROLLED_FUNCTIONS: ReadonlySet<string> = new Set([NODE_LABELS.function, NOD
  * The methods a construction runs: `C()` runs `C.__new__` and `C.__init__`, so a call reaching the
  * class and either method is one relation, to the class.
  */
-const CONSTRUCTORS: ReadonlySet<string> = new Set(["__init__", "__new__"]);
+export const CONSTRUCTORS: ReadonlySet<string> = new Set(["__init__", "__new__"]);
 
 /**
  * Every node of the graph, with the named symbol it counts for and its file: an unnamed function, or
