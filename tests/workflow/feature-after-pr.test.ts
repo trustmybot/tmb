@@ -168,7 +168,8 @@ describe("a feature branch after its pull request", () => {
       const late = await callJson(client, "task_start", { issue_id: issue.id, kind: "code", intent: "Add shake", files: ["src/shake.ts"], criteria: ["SC1: it shakes"] });
       human(["feature", "waive", "feat/nod", "--reason", "The Human read it"], project);
       github({ create: PR_1, existing: null });
-      await callJson(client, "feature_pr", { feature: "feat/nod", title: "Nod" });
+      // The late task is still open, so the pull request opens early only for a branch that needs the code now.
+      await callJson(client, "feature_pr", { feature: "feat/nod", title: "Nod", needed_by: "feat/next" });
       const opened = onOrigin();
 
       commitFile(late.worktree, "src/shake.ts", "export const shake = () => 'no';\n", "add shake");
