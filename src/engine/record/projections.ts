@@ -3,7 +3,7 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import type { Actor } from "./actor.ts";
 import type { ProjectionTable } from "./schema.ts";
-import { COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_STATES, USAGE_SOURCES, ValueError, assertOneOf } from "./values.ts";
+import { COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, ValueError, assertOneOf } from "./values.ts";
 
 export const RECORD_KINDS = [
   "issue",
@@ -156,7 +156,7 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   gate_decision: {
     table: "gate_decisions",
     columns: ["event", "decision", "reason", "session_id", "run_id"],
-    // Written `asked` before the gate's work, then answered once, with the run it started or was about (trustmybot/tmb#445, trustmybot/tmb#406).
+    // Written `pending` before the gate's work, then answered once, with the run it started or was about (trustmybot/tmb#445, trustmybot/tmb#406).
     updatable: ["decision", "reason", "run_id"],
     hasUpdatedAt: true,
     searchable: false,
@@ -262,20 +262,20 @@ export function storedRecordKinds(kinds: readonly string[]): string[] {
 }
 
 /**
- * An event's data as it reads today: a task's or a feature branch's event written before schema
- * version 31 sets a state, or `drop_reason`, by its old name, and reads as the new one.
- * The stored event stays as it was written.
+ * An event's data as it reads today: an event written before a schema step that renamed a value or a
+ * column (a task's or a feature branch's state and `drop_reason` before version 31, a gate decision's
+ * `asked` before version 33) reads with the new names. The stored event stays as it was written.
  */
 export function currentEventData(recordKind: string, data: Record<string, unknown>): Record<string, unknown> {
-  if (recordKind !== "task" && recordKind !== "feature") return data;
-  const states = RENAMED_STATES[recordKind];
-  const renamedState = typeof data.state === "string" ? states[data.state] : undefined;
-  const oldColumns = Object.keys(RENAMED_COLUMNS).filter((column) => column in data);
-  if (renamedState === undefined && oldColumns.length === 0) return data;
+  const values = RENAMED_VALUES[recordKind] ?? {};
+  const columns = RENAMED_COLUMNS[recordKind] ?? {};
+  const renamedValues = Object.entries(values).filter(([column, map]) => typeof data[column] === "string" && Object.hasOwn(map, data[column] as string));
+  const oldColumns = Object.keys(columns).filter((column) => column in data);
+  if (renamedValues.length === 0 && oldColumns.length === 0) return data;
   const current = { ...data };
-  if (renamedState !== undefined) current.state = renamedState;
+  for (const [column, map] of renamedValues) current[column] = map[data[column] as string];
   for (const column of oldColumns) {
-    current[RENAMED_COLUMNS[column]!] = current[column];
+    current[columns[column]!] = current[column];
     delete current[column];
   }
   return current;

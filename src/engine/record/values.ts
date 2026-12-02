@@ -27,8 +27,24 @@ export const RENAMED_STATES: Readonly<Record<"task" | "feature", Readonly<Record
   task: { open: IN_PROGRESS, closed: DONE, ready: APPROVED, dropped: ABANDONED },
   feature: { ready: APPROVED, dropped: ABANDONED },
 };
-/** The column an event written before schema version 31 sets for an abandoned task's or feature branch's reason, and its name now. */
-export const RENAMED_COLUMNS: Readonly<Record<string, string>> = { drop_reason: "abandon_reason" };
+/**
+ * The values an event written before a schema step sets, by record kind and column, and the one each
+ * now reads as: a task's or a feature branch's state before version 31, and a gate decision's
+ * `asked` before version 33. Those events stay as they were written.
+ */
+export const RENAMED_VALUES: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, string>>>>>> = {
+  task: { state: RENAMED_STATES.task },
+  feature: { state: RENAMED_STATES.feature },
+  gate_decision: { decision: { asked: "pending" } },
+};
+/**
+ * The columns an event written before a schema step sets, by record kind, and the name each has now:
+ * an abandoned task's or feature branch's reason before version 31.
+ */
+export const RENAMED_COLUMNS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  task: { drop_reason: "abandon_reason" },
+  feature: { drop_reason: "abandon_reason" },
+};
 /**
  * The record kinds an event written before schema version 32 names, and the one each now reads as: a
  * discussion is a comment and a guard decision a gate decision. Those events stay as they were written.
@@ -61,8 +77,8 @@ export const MILESTONE_STATES = ["open", "closed"] as const;
 /** A pull request on the remote: open, merged, or closed without a merge. */
 export const PULL_REQUEST_STATES = ["open", "merged", "closed"] as const;
 export type PullRequestState = (typeof PULL_REQUEST_STATES)[number];
-/** A gate decision is `asked` from the moment the gate starts its work until it is answered once (trustmybot/tmb#445). */
-export const GATE_DECISIONS = ["asked", "allow", "deny"] as const;
+/** A gate decision is `pending` from the moment the gate starts its work until it is answered once (trustmybot/tmb#445). */
+export const GATE_DECISIONS = ["pending", "allow", "deny"] as const;
 /** What a review mark is for, and what the remote is told (trustmybot/tmb#408). */
 export const MARK_KINDS = ["pass", "fail", "waiver"] as const;
 export const MARK_STATES = ["success", "failure"] as const;

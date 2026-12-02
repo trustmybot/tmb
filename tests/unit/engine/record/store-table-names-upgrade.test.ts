@@ -91,7 +91,7 @@ describe("an upgrade from v31 to the adopted table names", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 32 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 33 });
       expect(tableNames(db)).toEqual([
         "comments",
         "gate_decisions",
@@ -104,7 +104,10 @@ describe("an upgrade from v31 to the adopted table names", () => {
         "sqlite_autoindex_gate_decisions_1",
       ]);
       expect(db.query("SELECT * FROM comments ORDER BY id").all()).toEqual(v31.discussions);
-      expect(db.query("SELECT * FROM gate_decisions ORDER BY id").all()).toEqual(v31.guards);
+      // The step to version 33 then names a decision still waiting `pending`.
+      expect(db.query("SELECT * FROM gate_decisions ORDER BY id").all()).toEqual(
+        (v31.guards as { decision: string }[]).map((guard) => (guard.decision === "asked" ? { ...guard, decision: "pending" } : guard)),
+      );
       expect(snapshot(db)).toEqual(expected);
       expect(db.query("SELECT * FROM events ORDER BY id").all()).toEqual(v31.events);
     });
@@ -119,7 +122,7 @@ describe("an upgrade from v31 to the adopted table names", () => {
     expect(s.newestDecision(written.issueId)?.id).toBe(written.decision);
     expect(s.mirror.commentUrl(written.note)).toBe(COMMENT_URL);
     expect(s.mirror.findMirrored("comment", "IC_12")?.id).toBe(written.mirrored);
-    expect(s.listGateDecisions().map((gate) => gate.decision)).toEqual(["asked", "deny", "allow"]);
+    expect(s.listGateDecisions().map((gate) => gate.decision)).toEqual(["pending", "deny", "allow"]);
     expect(s.history(written.note).map((event) => event.recordKind)).toEqual(["comment", "comment"]);
     expect(s.search("widget").map((hit) => hit.kind).sort()).toEqual(["comment", "comment", "issue"]);
 

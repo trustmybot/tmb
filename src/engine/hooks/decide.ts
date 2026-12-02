@@ -407,11 +407,11 @@ class EventRules {
 /**
  * Allows or denies a host event. With no record in the project it allows and records
  * nothing; a record it cannot read, or one a newer tmb made, denies with the cause. With a
- * readable record the event is first written as a gate decision `asked`, under the session the
+ * readable record the event is first written as a gate decision `pending`, under the session the
  * event came from, committed before the
  * rules run, so a hook that hangs or crashes leaves a record (trustmybot/tmb#445); the rules then
  * answer it once, together with the run they start or end, which the decision names. Rules that throw answer `deny` with the
- * error, in a write of its own; when that write fails too the decision stays `asked`.
+ * error, in a write of its own; when that write fails too the decision stays `pending`.
  */
 export function decide(event: TmbEvent, openRecord: OpenRecord = openProjectStore): Decision {
   const opened = openRecord(event.projectDir, { create: false });
@@ -442,7 +442,7 @@ export function decide(event: TmbEvent, openRecord: OpenRecord = openProjectStor
       try {
         store.answerGateDecision(actor, asked, "deny", reason);
       } catch {
-        // The decision stays `asked`; tmb doctor names it once its hook is long over.
+        // The decision stays `pending`; tmb doctor names it once its hook is long over.
       }
       return { decision: "deny", reason };
     }

@@ -45,7 +45,7 @@ export function settingsCheck(env: DoctorEnv, projectDir: string, settings: Sett
   return findings;
 }
 
-/** How long a gate decision may stay `asked` before doctor names it: longer than a host gives a hook (trustmybot/tmb#445). */
+/** How long a gate decision may stay `pending` before doctor names it: longer than a host gives a hook (trustmybot/tmb#445). */
 export const UNANSWERED_GATE_AFTER_MS = 10 * 60 * 1000;
 
 /** The type of the event a gate decision was asked for, or its text when it is not an event object. */
@@ -80,7 +80,7 @@ export function unfinishedWork(store: Store, now: Date = new Date(), startingSes
       .map((task) => `task ${task.id} "${task.title}" is in progress and no agent run is on it`),
     ...store
       .unansweredGateDecisions(new Date(now.getTime() - UNANSWERED_GATE_AFTER_MS).toISOString())
-      .map((guard) => `gate decision ${guard.id} for ${gateEventType(guard.event)} was asked at ${guard.createdAt} and never answered`),
+      .map((guard) => `gate decision ${guard.id} for ${gateEventType(guard.event)} has been pending since ${guard.createdAt} and was never answered`),
   ];
   return lines;
 }

@@ -31,11 +31,11 @@ export type ImportEntry = { id: string; source: string; repo: string | null; det
 export type GateAnswer = "allow" | "deny";
 /** A gate decision made and answered at once. */
 export type NewGateDecision = { event: string; decision: GateAnswer; reason: string; runId?: string | null };
-/** A gate decision is `asked`, with no reason, from before the gate's work until its one answer (trustmybot/tmb#445). */
+/** A gate decision is `pending`, with no reason, from before the gate's work until its one answer (trustmybot/tmb#445). */
 export type GateDecision = {
   id: string;
   event: string;
-  decision: GateAnswer | "asked";
+  decision: GateAnswer | "pending";
   reason: string | null;
   /** The session the event came from, and the run it started or was about, when known (trustmybot/tmb#406). */
   sessionId: string | null;
@@ -69,7 +69,7 @@ type ImportRow = { id: string; source: string; repo: string | null; detail: stri
 type GateDecisionRow = {
   id: string;
   event: string;
-  decision: GateAnswer | "asked";
+  decision: GateAnswer | "pending";
   reason: string | null;
   session_id: string | null;
   run_id: string | null;
@@ -213,12 +213,12 @@ export class AuditRepository {
   }
 
   /**
-   * Writes a gate decision `asked` for `event`, before the gate's work, so a hook that hangs or
+   * Writes a gate decision `pending` for `event`, before the gate's work, so a hook that hangs or
    * crashes leaves a record (trustmybot/tmb#445). Commit it before the work; answer it once after.
    * It names the session its writer acted in, when there is one (trustmybot/tmb#406).
    */
   askGateDecision(actor: Actor, event: string): string {
-    return this.log.create(actor, "gate_decision", { event, decision: "asked", reason: null, session_id: this.knownSession(actor), run_id: null });
+    return this.log.create(actor, "gate_decision", { event, decision: "pending", reason: null, session_id: this.knownSession(actor), run_id: null });
   }
 
   /** The session row its writer acted in, when this record holds it: an actor a push carries in its environment may name another record's. */
@@ -229,7 +229,7 @@ export class AuditRepository {
   }
 
   /**
-   * Answers an `asked` gate decision, once, naming the run the event started or was about when
+   * Answers a `pending` gate decision, once, naming the run the event started or was about when
    * one is known: a decision already answered, or not in the record, is refused.
    */
   answerGateDecision(actor: Actor, id: string, decision: GateAnswer, reason: string, runId: string | null = null): void {
@@ -237,14 +237,14 @@ export class AuditRepository {
     this.log.transaction(() => {
       const row = this.log.db.query("SELECT decision FROM gate_decisions WHERE id = ?").get(id) as { decision: string } | null;
       if (row === null) throw new Error(`no gate decision ${id} to answer`);
-      if (row.decision !== "asked") throw new Error(`gate decision ${id} was already answered ${row.decision}; a gate decision is answered once`);
+      if (row.decision !== "pending") throw new Error(`gate decision ${id} was already answered ${row.decision}; a gate decision is answered once`);
       this.log.update(actor, "gate_decision", id, { decision, reason, ...(runId === null ? {} : { run_id: runId }) });
     });
   }
 
-  /** The gate decisions still `asked` that were asked before `askedBefore`, an ISO time, oldest first. */
+  /** The gate decisions still `pending` that were asked before `askedBefore`, an ISO time, oldest first. */
   unansweredGateDecisions(askedBefore: string): GateDecision[] {
-    const rows = this.log.db.query("SELECT * FROM gate_decisions WHERE decision = 'asked' AND created_at < ? ORDER BY id").all(askedBefore) as GateDecisionRow[];
+    const rows = this.log.db.query("SELECT * FROM gate_decisions WHERE decision = 'pending' AND created_at < ? ORDER BY id").all(askedBefore) as GateDecisionRow[];
     return rows.map(toGateDecision);
   }
 

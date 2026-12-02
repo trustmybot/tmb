@@ -1,4 +1,4 @@
-// A gate decision is written `asked` before the gate's work and committed, then answered once, so a
+// A gate decision is written `pending` before the gate's work and committed, then answered once, so a
 // hook that hangs or crashes leaves a record (trustmybot/tmb#445).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -26,17 +26,17 @@ const at = (n: number) => `2026-11-01T00:00:${String(n).padStart(2, "0")}.000Z`;
 const guardEvents = (db: Database) => db.query("SELECT type, data FROM events WHERE record_kind = 'gate_decision' ORDER BY id").all() as { type: string; data: string }[];
 const columnsOf = (db: Database, table: string) => db.query(`PRAGMA table_info(${table})`).all() as { name: string; notnull: number }[];
 
-describe("a gate decision is asked, then answered once (trustmybot/tmb#445)", () => {
+describe("a gate decision is pending, then answered once (trustmybot/tmb#445)", () => {
   test("ask then answer gives one row with the answer and two events", () => {
     const s = (store = openTestStore());
     const id = s.askGateDecision(WORKER, '{"type":"before-agent-start"}');
-    expect(s.listGateDecisions()).toMatchObject([{ id, decision: "asked", reason: null }]);
+    expect(s.listGateDecisions()).toMatchObject([{ id, decision: "pending", reason: null }]);
     s.answerGateDecision(WORKER, id, "deny", "no task named");
     const rows = s.listGateDecisions();
     expect(rows).toMatchObject([{ id, event: '{"type":"before-agent-start"}', decision: "deny", reason: "no task named", createdBy: WORKER }]);
     expect(rows[0]!.updatedAt >= rows[0]!.createdAt).toBe(true);
     expect(peek(guardEvents).map((event) => [event.type, JSON.parse(event.data)])).toEqual([
-      ["created", { event: '{"type":"before-agent-start"}', decision: "asked", reason: null, session_id: null, run_id: null }],
+      ["created", { event: '{"type":"before-agent-start"}', decision: "pending", reason: null, session_id: null, run_id: null }],
       ["updated", { decision: "deny", reason: "no task named" }],
     ]);
   });
@@ -47,12 +47,12 @@ describe("a gate decision is asked, then answered once (trustmybot/tmb#445)", ()
     s.answerGateDecision(PLANNER, id, "allow", "ok");
     expect(() => s.answerGateDecision(PLANNER, id, "deny", "late")).toThrow(/already answered allow/);
     expect(() => s.answerGateDecision(PLANNER, newId(), "allow", "ok")).toThrow(/no gate decision/);
-    expect(() => s.answerGateDecision(PLANNER, id, "asked" as never, "r")).toThrow(ValueError);
+    expect(() => s.answerGateDecision(PLANNER, id, "pending" as never, "r")).toThrow(ValueError);
     expect(s.listGateDecisions()).toMatchObject([{ id, decision: "allow", reason: "ok" }]);
     expect(peek(guardEvents)).toHaveLength(2);
   });
 
-  test("an asked row is not a denial", () => {
+  test("a pending row is not a denial", () => {
     const s = (store = openTestStore());
     const task = newId();
     s.askGateDecision(WORKER, JSON.stringify({ type: "before-agent-start", action: `task_id=${task}` }));
@@ -92,7 +92,7 @@ describe("a gate decision is asked, then answered once (trustmybot/tmb#445)", ()
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 32 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 33 });
       expect(db.query("SELECT * FROM gate_decisions ORDER BY id").all()).toEqual(kept.map((row) => ({ ...row, updated_at: row.created_at, session_id: null, run_id: null })));
       expect(columnsOf(db, "gate_decisions").find((column) => column.name === "reason")?.notnull).toBe(0);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
@@ -144,7 +144,7 @@ describe("the gate asks before its rules run (trustmybot/tmb#445)", () => {
       return { ...opened, store: wrapped };
     };
 
-  test("the asked row is committed before the rules run, then answered once", () =>
+  test("the pending row is committed before the rules run, then answered once", () =>
     withProject(() => {
       let seen: unknown[] = [];
       const answer = decide(
@@ -157,7 +157,7 @@ describe("the gate asks before its rules run (trustmybot/tmb#445)", () => {
           },
         }),
       );
-      expect(seen).toEqual(["asked"]);
+      expect(seen).toEqual(["pending"]);
       expect(answer.decision).toBe("deny");
       expect(readGuards()).toMatchObject([{ decision: "deny", reason: answer.reason }]);
     }));
@@ -180,7 +180,7 @@ describe("the gate asks before its rules run (trustmybot/tmb#445)", () => {
       expect(guards[0]!.reason).toContain("the disk is on fire");
     }));
 
-  test("a row whose answer never comes stays asked, and doctor names it after 10 minutes, not before", () =>
+  test("a row whose answer never comes stays pending, and doctor names it after 10 minutes, not before", () =>
     withProject(() => {
       const answer = decide(
         workerStart(),
@@ -195,7 +195,7 @@ describe("the gate asks before its rules run (trustmybot/tmb#445)", () => {
       );
       expect(answer.decision).toBe("deny");
       const [guard] = readGuards();
-      expect(guard).toMatchObject({ decision: "asked", reason: null });
+      expect(guard).toMatchObject({ decision: "pending", reason: null });
       const opened = openProjectStore(project, { create: false });
       if (!opened.ok) throw opened.error;
       try {
@@ -203,7 +203,7 @@ describe("the gate asks before its rules run (trustmybot/tmb#445)", () => {
         const named = (minutes: number) => unfinishedWork(opened.store, new Date(asked + minutes * 60_000)).filter((line) => line.startsWith("gate decision"));
         expect(named(9)).toEqual([]);
         expect(named(10)).toEqual([]);
-        expect(named(11)).toEqual([`gate decision ${guard!.id} for before-agent-start was asked at ${guard!.createdAt} and never answered`]);
+        expect(named(11)).toEqual([`gate decision ${guard!.id} for before-agent-start has been pending since ${guard!.createdAt} and was never answered`]);
       } finally {
         opened.store.close();
       }

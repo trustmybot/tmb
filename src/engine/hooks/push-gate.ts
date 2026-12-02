@@ -116,7 +116,7 @@ export function judgePush(projectDir: string, remote: string, stdin: string, pus
   try {
     const refs = parsePushRefs(stdin);
     const repo = repoOf(store, projectDir, pushDir);
-    // Written `asked` before the push is judged, so a hook that hangs or crashes leaves a record (trustmybot/tmb#445).
+    // Written `pending` before the push is judged, so a hook that hangs or crashes leaves a record (trustmybot/tmb#445).
     const asked = store.askGateDecision(pusher, JSON.stringify({ type: "before-push", raisedBy: "git", remote, ...(repo?.name ? { repo: repo.name } : {}), refs: refs ?? stdin }));
     let decision: Decision;
     try {

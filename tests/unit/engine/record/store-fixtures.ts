@@ -66,12 +66,32 @@ export function atV31(kind: "task" | "feature", row: Record<string, unknown>): R
   return upgraded;
 }
 
+/** Runs `rewrite` with the events table's triggers, which refuse an UPDATE, lifted, and puts them back after it. */
+function rewritingEvents(db: Database, rewrite: () => void): void {
+  const triggers = db.query("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'events'").all() as { name: string; sql: string }[];
+  for (const trigger of triggers) db.run(`DROP TRIGGER ${trigger.name}`);
+  rewrite();
+  for (const trigger of triggers) db.run(trigger.sql);
+}
+
 /**
- * Turns a current database back into the table names version 31 stored: `comments` is `discussions`,
+ * Turns a current database back into what version 32 stored: a pending gate decision is `asked`, in
+ * its row and in the events that wrote it. The caller sets the user_version.
+ */
+export function downgradeVocabularyToV32(db: Database): void {
+  db.run("UPDATE gate_decisions SET decision = 'asked' WHERE decision = 'pending'");
+  rewritingEvents(db, () => {
+    db.run("UPDATE events SET data = json_set(data, '$.decision', 'asked') WHERE record_kind = 'gate_decision' AND json_extract(data, '$.decision') = 'pending'");
+  });
+}
+
+/**
+ * Turns a current database back into the table names version 31 stored, after what version 32 stored: `comments` is `discussions`,
  * `gate_decisions` is `guard_decisions`, with their indexes, the search rows and the events naming the
  * old record kinds. The caller sets the user_version.
  */
 export function downgradeTableNamesToV31(db: Database): void {
+  downgradeVocabularyToV32(db);
   db.run(`
 ALTER TABLE comments RENAME TO discussions;
 DROP INDEX idx_comments_issue;
@@ -87,10 +107,8 @@ CREATE INDEX idx_guard_decisions_session ON guard_decisions(session_id, id);
 CREATE INDEX idx_guard_decisions_run ON guard_decisions(run_id, id);
 UPDATE search SET record_kind = 'discussion' WHERE record_kind = 'comment';
 `);
-  // The events table refuses an UPDATE; its triggers are lifted for this rewrite and put back after it.
-  const triggers = db.query("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'events'").all() as { name: string; sql: string }[];
-  for (const trigger of triggers) db.run(`DROP TRIGGER ${trigger.name}`);
-  db.run("UPDATE events SET record_kind = 'discussion' WHERE record_kind = 'comment'");
-  db.run("UPDATE events SET record_kind = 'guard_decision' WHERE record_kind = 'gate_decision'");
-  for (const trigger of triggers) db.run(trigger.sql);
+  rewritingEvents(db, () => {
+    db.run("UPDATE events SET record_kind = 'discussion' WHERE record_kind = 'comment'");
+    db.run("UPDATE events SET record_kind = 'guard_decision' WHERE record_kind = 'gate_decision'");
+  });
 }
