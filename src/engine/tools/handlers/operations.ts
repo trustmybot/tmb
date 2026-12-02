@@ -82,7 +82,7 @@ function noneIfBlank(text: string | undefined): string | null {
 
 const TEXTS = { type: "string", pattern: NOT_BLANK } as const;
 /** How a field that names an issue describes itself: by its id or its reference. */
-const ISSUE_NAMED = "Issue id, or owner/repo#N.";
+const ISSUE_NAMED = "Issue id or owner/repo#N.";
 const LINKS_ITEM = {
   type: "object",
   properties: { kind: { type: "string", enum: ISSUE_LINK_KINDS }, target: { type: "string", pattern: ISSUE_REF } },
@@ -194,7 +194,7 @@ export const searchSchema: InputSchema = {
 
 export const historySchema: InputSchema = {
   type: "object",
-  properties: { id: { type: "string", description: "An issue's or a comment's id, or owner/repo#N.", pattern: ISSUE_REF } },
+  properties: { id: { type: "string", description: "Issue or comment id, or owner/repo#N.", pattern: ISSUE_REF } },
   required: ["id"],
   additionalProperties: false,
 };

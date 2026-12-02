@@ -185,7 +185,7 @@ const DEFINITIONS = {
   task_start: {
     permission: "task.start",
     description:
-      "Start a task on an open issue: tmb cuts its branch from the feature branch (the base for a branch per task), adds its worktree and returns the brief with the worker's task_id=<id> line, and the tasks in progress sharing its files (a same-line clash reopens the later one). With reopen, reopens a task instead. For the planner.",
+      "Start a task on an open issue: tmb cuts its branch from the feature branch (the base for a branch per task), adds its worktree and returns the brief with the worker's task_id=<id> line, and tasks in progress sharing its files (a same-line clash reopens the later one). With reopen, reopens a task instead. For the planner.",
     inputSchema: taskInputs.taskStartSchema,
     run: task.taskStart,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -201,7 +201,7 @@ const DEFINITIONS = {
   task_close: {
     permission: "task.close",
     description:
-      "Close a committed task: tmb runs the checks on the commit and refuses on a failure; on a pass it folds the commit into the feature branch (rebasing and rechecking if it moved), removes the worktree and pushes, or puts it in review if a branch per task. With failed, marks a task in progress failed instead. Workers close their own; the planner docs tasks, or a worker's with a reason.",
+      "Close a committed task: tmb runs the checks on the commit, refusing on failure; on a pass it folds the commit into the feature branch (rebased and rechecked if moved), removes the worktree and pushes, or puts it in review if a branch per task. With failed, fails a task in progress instead. Workers close their own; the planner docs tasks, or a worker's with a reason.",
     inputSchema: taskInputs.taskCloseSchema,
     run: task.taskCloseOrFail,
     annotations: { readOnlyHint: false, openWorldHint: true },

@@ -47,7 +47,7 @@ const TEXT_ITEM = { type: "string", pattern: NOT_BLANK } as const;
 export const taskStartSchema: InputSchema = {
   type: "object",
   properties: {
-    issue_id: { type: "string", description: "An open issue: id, or owner/repo#N.", pattern: ISSUE_REF },
+    issue_id: { type: "string", description: "Open issue id, or owner/repo#N.", pattern: ISSUE_REF },
     kind: {
       type: "string",
       description: "code: a worker writes it; docs: no behaviour, you write it.",
