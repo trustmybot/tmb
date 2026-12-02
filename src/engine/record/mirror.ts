@@ -135,6 +135,11 @@ export class MirrorRepository {
     return row?.id ?? null;
   }
 
+  /** Every issue the record holds at an address numbered N on any remote, with that address, oldest first. */
+  issuesNumbered(number: number): { id: string; remoteUrl: string }[] {
+    return this.log.db.query("SELECT id, remote_url AS remoteUrl FROM issues WHERE remote_url LIKE ? ORDER BY id").all(`%/issues/${number}`) as { id: string; remoteUrl: string }[];
+  }
+
   /** The feature branch or task that opened the pull request at this address, by the row tmb made when it opened it (trustmybot/tmb#405). */
   openerOf(url: string): { featureId: string | null; taskId: string | null } {
     const row = this.log.db.query("SELECT feature_id, task_id FROM pull_requests WHERE url = ?").get(url) as { feature_id: string | null; task_id: string | null } | null;

@@ -43,6 +43,8 @@ export type Issue = IssueFacts & {
   repoId: string | null;
   /** Where the issue lives on the remote; null while it is local. */
   remoteUrl: string | null;
+  /** Its reference as a person reads it, owner/repo#N; null while it is local. */
+  ref: string | null;
   /** When the syncer found the issue deleted or out of reach on the remote. */
   remoteGoneAt: string | null;
   createdBy: Actor;
@@ -51,7 +53,7 @@ export type Issue = IssueFacts & {
 };
 
 /** An issue as a list shows it: the body cut to a snippet. */
-export type IssueSummary = IssueFacts & { id: string; title: string; state: IssueState; milestone: string | null; snippet: string };
+export type IssueSummary = IssueFacts & { id: string; ref: string | null; title: string; state: IssueState; milestone: string | null; snippet: string };
 /** How a list of issues is ordered: by id, or by priority, urgent first, a value off the list after low, none last. */
 export type IssueOrder = "id" | "priority";
 /** One page of a list of issues, newest first, and how many issues the whole list holds. */
@@ -77,6 +79,8 @@ export type IssueSearchHit = {
   kind: "issue" | "discussion" | "task";
   id: string;
   issueId: string;
+  /** The issue's reference, owner/repo#N; null while it is local. */
+  ref: string | null;
   title: string;
   state: IssueState;
   snippet: string;
@@ -130,14 +134,15 @@ type IssueRow = {
   created_at: string;
   updated_at: string;
 };
-type SummaryRow = Pick<IssueRow, "id" | "title" | "state" | "milestone" | "body" | "priority" | "type" | "labels" | "assignees">;
+type SummaryRow = Pick<IssueRow, "id" | "title" | "state" | "milestone" | "body" | "priority" | "type" | "labels" | "assignees" | "remote_url">;
 type LinkRow = { id: string; issue_id: string; kind: IssueLinkKind; target_id: string; created_by: string; created_at: string };
 type DiscussionRow = { id: string; issue_id: string | null; pull_request_id: string | null; kind: DiscussionKind; body: string; remote_author: string | null; created_by: string; created_at: string };
 
 /** An issue's milestone by name: a mirrored milestone's title, else the name the issue was given. */
 const ISSUE_COLUMNS =
   "issues.id, issues.title, issues.body, issues.state, COALESCE(milestones.title, issues.milestone) AS milestone, issues.priority, issues.type, issues.labels, issues.assignees, issues.repo_id, issues.remote_url, issues.remote_gone_at, issues.created_by, issues.created_at, issues.updated_at";
-const SUMMARY_COLUMNS = "issues.id, issues.title, issues.state, COALESCE(milestones.title, issues.milestone) AS milestone, issues.body, issues.priority, issues.type, issues.labels, issues.assignees";
+const SUMMARY_COLUMNS =
+  "issues.id, issues.title, issues.state, COALESCE(milestones.title, issues.milestone) AS milestone, issues.body, issues.priority, issues.type, issues.labels, issues.assignees, issues.remote_url";
 const ISSUES_FROM = "issues LEFT JOIN milestones ON milestones.id = issues.milestone_id";
 /** Priority order: the list's values in order, then a value off it, then none. */
 const PRIORITY_RANK = `CASE ${ISSUE_PRIORITIES.map((priority, rank) => `WHEN issues.priority = '${priority}' THEN ${rank}`).join(" ")} WHEN issues.priority IS NOT NULL THEN ${ISSUE_PRIORITIES.length} ELSE ${ISSUE_PRIORITIES.length + 1} END`;
@@ -172,6 +177,15 @@ function factsData(fields: IssueFields): Record<string, unknown> {
   }
   if (fields.repoId !== undefined) data.repo_id = fields.repoId;
   return data;
+}
+
+/** A GitHub-style issue address: https://host/owner/repo/issues/N. */
+const ISSUE_ADDRESS = /^https?:\/\/[^/]+\/([^/]+)\/([^/]+)\/issues\/(\d+)$/;
+
+/** The reference a person reads for an issue at this remote address, owner/repo#N; null for a local issue or an address of another shape. */
+export function issueRefOf(remoteUrl: string | null): string | null {
+  const found = remoteUrl === null ? null : ISSUE_ADDRESS.exec(remoteUrl);
+  return found ? `${found[1]}/${found[2]}#${found[3]}` : null;
 }
 
 /** Flattens whitespace and cuts text to at most SNIPPET_MAX characters, marking a cut with an ellipsis. */
@@ -209,6 +223,7 @@ function toIssue(row: IssueRow, linked: Linked): Issue {
     links: linked.links.get(row.id) ?? [],
     blocked: linked.blocked.has(row.id),
     remoteUrl: row.remote_url,
+    ref: issueRefOf(row.remote_url),
     remoteGoneAt: row.remote_gone_at,
     createdBy: actorOf(row.created_by),
     createdAt: row.created_at,
@@ -216,9 +231,10 @@ function toIssue(row: IssueRow, linked: Linked): Issue {
   };
 }
 
-function toSummary({ body, labels, assignees, ...row }: SummaryRow, linked: Linked): IssueSummary {
+function toSummary({ body, labels, assignees, remote_url, ...row }: SummaryRow, linked: Linked): IssueSummary {
   return {
     ...row,
+    ref: issueRefOf(remote_url),
     snippet: clip(body),
     labels: JSON.parse(labels) as string[],
     assignees: JSON.parse(assignees) as string[],
@@ -429,7 +445,7 @@ export class IssueRepository {
     const rows = this.log.db
       .query(
         `SELECT search.record_kind AS kind, search.record_id AS id, search.issue_id AS issueId,
-                discussions.pull_request_id AS pullRequestId,
+                discussions.pull_request_id AS pullRequestId, issues.remote_url AS remoteUrl,
                 coalesce(issues.title, docs.title, pull_requests.url) AS title, coalesce(issues.state, docs.state, pull_requests.state) AS state,
                 snippet(search, -1, '', '', '…', 32) AS snippet
            FROM search LEFT JOIN issues ON issues.id = search.issue_id
@@ -438,8 +454,11 @@ export class IssueRepository {
                 LEFT JOIN pull_requests ON pull_requests.id = discussions.pull_request_id
           WHERE search MATCH ? ORDER BY rank LIMIT ?`,
       )
-      .all(match, limit) as (Omit<SearchHit, "pullRequestId"> & { pullRequestId: string | null })[];
-    // Only a pull request's discussion names its pull request, so every other hit reads as before.
-    return rows.map(({ pullRequestId, ...hit }) => ({ ...hit, ...(pullRequestId === null ? {} : { pullRequestId }), snippet: clip(hit.snippet) }) as SearchHit);
+      .all(match, limit) as (Omit<SearchHit, "pullRequestId"> & { pullRequestId: string | null; remoteUrl: string | null })[];
+    // Only a pull request's discussion names its pull request, and only a hit on an issue carries the issue's reference.
+    return rows.map(
+      ({ pullRequestId, remoteUrl, ...hit }) =>
+        ({ ...hit, ...(hit.issueId === null ? {} : { ref: issueRefOf(remoteUrl) }), ...(pullRequestId === null ? {} : { pullRequestId }), snippet: clip(hit.snippet) }) as SearchHit,
+    );
   }
 }
