@@ -1,4 +1,4 @@
-// task_brief's commits since the base: an earlier run's commits, so a worker cut short resumes. Runs against a real git repository.
+// task_brief's commits since the base: the commits earlier runs left, so a worker builds on them. Runs against a real git repository.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { rmSync, writeFileSync } from "node:fs";
 import { taskBrief, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
@@ -35,7 +35,8 @@ describe("task_brief lists the commits since the base", () => {
     const rest = commitMany(started.worktree, 2);
     const brief = taskBrief(store, WORKER, { id: started.id }, context());
     expect(brief.commitsSinceBase?.commits).toEqual([first, ...rest]);
-    expect(brief.commitsSinceBase?.resume).toContain("resume from them");
+    expect(brief.commitsSinceBase?.resume).toBe("Earlier runs on this task left these commits: read them and build on them, without redoing their work.");
+    expect(brief.commitsSinceBase?.resume).not.toContain("cut short");
   });
 
   test("exactly the cap lists every commit with no more line", () => {

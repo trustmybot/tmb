@@ -107,6 +107,20 @@ describe("each change under a task (trustmybot/tmb#69)", () => {
     expect(found!.line).toContain(`the task was cut from ${base.slice(0, 12)} (the close rebases it)`);
   });
 
+  test("a truest task in review whose pull request is open: a moved base is information only, with no close to rebase it", () => {
+    writeSetting(store, HUMAN, "review_mode", "truest");
+    const base = git(project, "rev-parse", "main");
+    const id = store.appendTask(HUMAN, { issueId: issue, title: "Truest with a pull request", state: "in_review", baseCommit: base });
+    store.updateTask(HUMAN, id, { reviewMode: "truest" });
+    store.updateTask(HUMAN, id, { prUrl: "https://github.com/o/r/pull/7" });
+    commit("main moved");
+    const [found] = taskDrift(store, project);
+    expect(found!.line).toContain(`the base moved: the base branch main is at`);
+    expect(found!.line).toContain(`the task was cut from ${base.slice(0, 12)} (information only: the task's pull request is open, so no close follows)`);
+    expect(found!.line).not.toContain("the close rebases it");
+    expect(found!.changes.every((change) => !change.act)).toBe(true);
+  });
+
   test("a missing worktree or branch gives: reopen it or abandon it with task_drop", () => {
     agileTask("open", "a");
     agileTask("open", "b");
