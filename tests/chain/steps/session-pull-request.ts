@@ -75,6 +75,6 @@ export const fixWhileOpen: Step = {
     checks.ok(`api's ${BASE} holds the squash commit`, world.git(world.repo("api"), "rev-parse", "HEAD") === merged);
     const listed = world.tmb(["feature", "list"]);
     const state = features(world).find((each) => each.id === branch!.id)?.state;
-    checks.ok("tmb reads the merge from GitHub: the feature branch is merged (trustmybot/tmb#150)", state === "merged", `${state}\n${listed.output}`);
+    checks.ok("with issue sync off, the fetched base branch holds the squash: the feature branch is merged (trustmybot/tmb#458)", state === "merged", `${state}\n${listed.output}`);
   },
 };

@@ -258,7 +258,7 @@ describe("a run's runner and model (trustmybot/tmb#411)", () => {
   test("a late stop's transcript gives its model to the run that ended with its task, and a run with a model keeps it", () => {
     const taskId = openTask();
     decide({ type: "before-agent-start", projectDir: project, host: HOST_ID, role: "worker", runner: "worker", action: `task_id=${taskId}` });
-    withProject((s) => s.updateTask(PLANNER, taskId, { state: "closed" }));
+    withProject((s) => s.updateTask(PLANNER, taskId, { state: "closed", move: { cause: "folded", causeRef: null } }));
     withProject((s) => {
       const [run] = s.listTaskRuns(taskId);
       s.endRun(PLANNER, run!.id, { outcome: "finished", cost: null });

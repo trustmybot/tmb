@@ -142,6 +142,8 @@ export const reviewModes: Step = {
     checks.ok("an unattended settings_set cannot change the review mode once it is set (trustmybot/tmb#223)", changeMode?.ok === false && kept === "agile", `${changeMode?.text}\nreview_mode is now ${kept}`);
 
     // The Human writes each repo's review mode and checks in the config file, and adds the push gate to tools' hook.
+    // Issue sync is off: the fake gh serves pull requests only, never the syncer, so a merge counts
+    // once the fetched base branch holds it.
     const before = world.tmbJson<{ repos: RepoPolicies }>(["config"]).repos;
     writeSettings(world.project, {
       repos: {
@@ -150,6 +152,7 @@ export const reviewModes: Step = {
         tools: { ...before.tools, review_mode: "truest", checks: ["python3 -m unittest"] },
         notes: { ...before.notes, review_mode: "agile" },
       },
+      issue_sync: "off",
     });
     const gate = world.tmb(["init", "--add-push-gate"]);
     world.log("03-review-modes.log", `${readFileSync(path.join(world.project, ".tmb", "config.toml"), "utf8")}\n${gate.output}`);

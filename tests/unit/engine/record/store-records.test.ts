@@ -100,7 +100,7 @@ describe("task, run and check run updates", () => {
     const checkId = s.appendCheckRun(WORKER, { taskId, commitSha: "c1" });
     expect(s.listCheckRuns(taskId)[0]).toMatchObject({ endedAt: null, result: null, commands: [] });
     s.endCheckRun(WORKER, checkId, { result: "passed", commands: [{ command: "true", status: "passed", exitCode: 0 }] });
-    s.updateTask(WORKER, taskId, { state: "closed", commitSha: "c1" });
+    s.updateTask(WORKER, taskId, { state: "closed", move: { cause: "folded", causeRef: null }, commitSha: "c1" });
 
     expect(s.getTask(taskId)).toMatchObject({ state: "closed", commitSha: "c1", worktree: "/w", baseCommit: "b0" });
     expect(s.listTasks("open")).toEqual([]);

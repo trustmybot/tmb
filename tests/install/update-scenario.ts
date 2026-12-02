@@ -191,7 +191,7 @@ export function openTask(scenario: Scenario): () => void {
   return () => {
     const again = openProjectStore(scenario.project, { create: false });
     if (!again.ok) throw again.error;
-    again.store.updateTask(HUMAN, taskId, { state: "closed" });
+    again.store.updateTask(HUMAN, taskId, { state: "closed", move: { cause: "folded", causeRef: null } });
     again.store.close();
   };
 }

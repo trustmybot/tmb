@@ -32,6 +32,7 @@ import {
   ROLE_CHANGE_KINDS,
   ROLE_STATES,
   STOP_CAUSES,
+  TASK_MOVE_CAUSES,
   USAGE_SOURCES,
 } from "../../src/engine/record/values.ts";
 import { PUSH_RESULTS } from "../../src/engine/tools/handlers/fold.ts";
@@ -70,6 +71,7 @@ const SOURCES: ReadonlyArray<{ section: string; column?: string; source: Source 
   { section: "`pull_requests.state` — a pull request on the remote", source: PULL_REQUEST_STATES },
   // task_list's filter is the states and `all`, which the section says is not a state.
   { section: "`tasks.state` — task lifecycle", source: TASK_LIST_STATES.filter((state) => state !== "all") },
+  { section: "Task move causes", source: TASK_MOVE_CAUSES },
   { section: "`tasks.kind` — who writes the task", source: TASK_KINDS },
   { section: "`tasks.review_mode` — the mode a task follows", source: REVIEW_MODES },
   { section: "`tasks.push_result` — the backup push at close", source: PUSH_RESULTS },

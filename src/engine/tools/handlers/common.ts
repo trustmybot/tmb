@@ -79,6 +79,14 @@ export { CLOSED, MERGED, OPEN };
 export const IN_REVIEW = "in_review";
 /** A task the planner or the Human ended without its work, with the reason (trustmybot/tmb#170). */
 export const DROPPED = "dropped";
+/**
+ * A task whose worker stopped on a broken environment or a contradictory spec, through task_close
+ * (trustmybot/tmb#438). Not final: the planner reopens it or drops it.
+ */
+export const FAILED = "failed";
+/** The causes task_close's `failed` takes: what stopped the worker. */
+export const FAILURE_CAUSES = ["environment_broken", "spec_contradictory"] as const;
+export type FailureCause = (typeof FAILURE_CAUSES)[number];
 /** A feature branch whose pull request is open; it still takes fix tasks (trustmybot/tmb#168). */
 export const PR_OPEN = "pr_open";
 /** A feature branch whose pull request closed without a merge; a task or a new pull request reopens it (trustmybot/tmb#152). */

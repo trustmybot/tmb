@@ -57,7 +57,7 @@ function openTask(project: string): () => void {
   return () => {
     const again = openProjectStore(project, { create: false });
     if (!again.ok) throw again.error;
-    again.store.updateTask(HUMAN, taskId, { state: "closed" });
+    again.store.updateTask(HUMAN, taskId, { state: "closed", move: { cause: "folded", causeRef: null } });
     again.store.close();
   };
 }

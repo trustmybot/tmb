@@ -224,6 +224,8 @@ export class Store {
   openSession(session: NewSession): string { return this.sessions.openSession(session); }
   endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null): boolean { return this.sessions.endSession(host, hostSessionId, cost); }
   sessionOf(host: string, hostSessionId: string): Session | null { return this.sessions.sessionOf(host, hostSessionId); }
+  getSession(id: string): Session | null { return this.sessions.getSession(id); }
+  previousSession(role: string, current: string | null): Session | null { return this.sessions.previousSession(role, current); }
   unendedSessions(): Session[] { return this.sessions.unendedSessions(); }
   sessionOfTask(taskId: string): Session | null { return this.sessions.sessionOfTask(taskId); }
 

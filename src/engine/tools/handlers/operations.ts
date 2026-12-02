@@ -24,7 +24,7 @@ import {
   ValueError,
 } from "../../record/index.ts";
 import { checkIssueLabels, labelListInForce, readSettings } from "../../workspace/index.ts";
-import type { OperationContext, RemoteIssueEdit, RemoteIssueWriter } from "./common.ts";
+import { FAILED, IN_REVIEW, OPEN, type OperationContext, READY, type RemoteIssueEdit, type RemoteIssueWriter } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
 
@@ -36,6 +36,8 @@ const UPDATABLE = [...FIELDS, "link", "unlink"] as const;
 /** The fields tmb cannot write to a remote yet (trustmybot/tmb#70), so a mirrored issue's are not changed. */
 const LOCAL_ONLY_FIELDS = ["priority", "type", "labels", "assignees"] as const;
 const ISSUE_ORDERS = ["id", "priority"] as const;
+/** The task states that keep an issue from closing in tmb: work still under way or waiting on a decision. */
+const CLOSE_BLOCKING_TASK_STATES = [OPEN, IN_REVIEW, READY, FAILED] as const;
 
 /** A blank milestone, priority or type means none. */
 function noneIfBlank(text: string | undefined): string | null {
@@ -71,12 +73,12 @@ class TrialRollback extends Error {}
 export const issueCreateSchema: InputSchema = {
   type: "object",
   properties: {
-    title: { type: "string", description: "A short title.", pattern: NOT_BLANK },
+    title: { type: "string", description: "Short.", pattern: NOT_BLANK },
     body: { type: "string", description: "Goal and context." },
-    milestone: { type: "string", description: "Its milestone, if any." },
+    milestone: { type: "string", description: "If any." },
     priority: { type: "string", description: "Its priority.", enum: ISSUE_PRIORITIES },
     type: { type: "string", description: "Such as bug or feature.", pattern: NOT_BLANK },
-    labels: { type: "array", description: "From the project's label list.", items: TEXTS },
+    labels: { type: "array", description: "From the project's labels.", items: TEXTS },
     assignees: { type: "array", description: "Remote accounts.", items: TEXTS },
   },
   required: ["title"],
@@ -90,10 +92,10 @@ type IssueListState = (typeof ISSUE_LIST_STATES)[number];
 export const issueListSchema: InputSchema = {
   type: "object",
   properties: {
-    state: { type: "string", description: "open by default.", enum: ISSUE_LIST_STATES },
-    order: { type: "string", description: "id (newest first, the default) or priority.", enum: ISSUE_ORDERS },
-    limit: { type: "integer", description: `At most this many issues; ${ISSUE_PAGE_DEFAULT} when left out.`, minimum: 1, maximum: ISSUE_PAGE_MAX },
-    offset: { type: "integer", description: "How many to skip, for the next page.", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+    state: { type: "string", description: "Default open.", enum: ISSUE_LIST_STATES },
+    order: { type: "string", description: "Default id, newest first.", enum: ISSUE_ORDERS },
+    limit: { type: "integer", description: `Default ${ISSUE_PAGE_DEFAULT}.`, minimum: 1, maximum: ISSUE_PAGE_MAX },
+    offset: { type: "integer", description: "To skip, for the next page.", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
   },
   required: [],
   additionalProperties: false,
@@ -116,16 +118,16 @@ export const issueUpdateSchema: InputSchema = {
   type: "object",
   properties: {
     id: { type: "string", description: "The issue's id.", pattern: RECORD_ID },
-    state: { type: "string", description: "closed when done or dropped, or open.", enum: ISSUE_STATES },
+    state: { type: "string", description: "closed once done or abandoned.", enum: ISSUE_STATES },
     title: { type: "string", description: "A new title.", pattern: NOT_BLANK },
     body: { type: "string", description: "A new body." },
-    milestone: { type: "string", description: "A new milestone; \"\" clears it." },
+    milestone: { type: "string", description: "\"\" clears it." },
     priority: { type: "string", description: "\"\" clears it.", enum: ["", ...ISSUE_PRIORITIES] },
     type: { type: "string", description: "\"\" clears it." },
     labels: { type: "array", description: "Replaces the list.", items: TEXTS },
     assignees: { type: "array", description: "Replaces the list.", items: TEXTS },
-    link: { type: "array", description: "Links to add.", items: LINKS_ITEM },
-    unlink: { type: "array", description: "Links to remove.", items: LINKS_ITEM },
+    link: { type: "array", description: "To add.", items: LINKS_ITEM },
+    unlink: { type: "array", description: "To remove.", items: LINKS_ITEM },
   },
   required: ["id"],
   additionalProperties: false,
@@ -145,8 +147,8 @@ export const discussionAppendSchema: InputSchema = {
 export const searchSchema: InputSchema = {
   type: "object",
   properties: {
-    query: { type: "string", description: "Words that must all match.", pattern: NOT_BLANK },
-    limit: { type: "integer", description: `At most this many hits; ${SEARCH_LIMIT_DEFAULT} when left out.`, minimum: 1, maximum: SEARCH_LIMIT_MAX },
+    query: { type: "string", description: "Every word must match.", pattern: NOT_BLANK },
+    limit: { type: "integer", description: `Default ${SEARCH_LIMIT_DEFAULT}.`, minimum: 1, maximum: SEARCH_LIMIT_MAX },
   },
   required: ["query"],
   additionalProperties: false,
@@ -231,6 +233,7 @@ export class IssueService {
     for (const field of FIELDS) {
       if (wanted[field] !== undefined && JSON.stringify(wanted[field]) !== JSON.stringify(current[field])) Object.assign(changes, { [field]: wanted[field] });
     }
+    if (changes.state === "closed") this.refuseCloseWithBusyTasks(current.id);
     const links = request.link ?? [];
     const unlinks = request.unlink ?? [];
     const isLive = (link: IssueLinkInput) => current.links.some((live) => live.issueId === current.id && live.kind === link.kind && live.targetId === link.target);
@@ -273,6 +276,19 @@ export class IssueService {
     }
     recordWrite(() => this.store.transaction(writeLinks));
     return { issue: this.requireIssue(current.id), changed };
+  }
+
+  /**
+   * Refuses closing an issue while a task on it is open, in review, ready or failed, naming each, so
+   * no task is left working on a closed issue. A close folded from the remote does not come here.
+   */
+  private refuseCloseWithBusyTasks(issueId: string): void {
+    const busy = CLOSE_BLOCKING_TASK_STATES.flatMap((state) => this.store.listTasks(state)).filter((task) => task.issueId === issueId);
+    if (busy.length === 0) return;
+    throw new HandlerError(
+      "refused",
+      `issue ${issueId} has tasks still open, in review, ready or failed (${busy.map((task) => `${task.id} ${task.state}`).join(", ")}); abandon them with task_drop or finish them first. Nothing was written.`,
+    );
   }
 
   /** Refuses labels outside the project's list in force, or a group over its limit, with every reason. */

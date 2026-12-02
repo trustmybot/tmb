@@ -72,7 +72,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 | **Closes with the checks** | It runs the brief's checks, commits, and asks the engine to close. A refused close names what failed. The worker fixes it and closes again. |
 | **Reports against every success criterion** | With the command or output that shows it, what it did not verify, and what the planner must decide. |
 | **Stops and reports instead of guessing** | On a contradictory spec, a missing fact, or three failed attempts at one approach. |
-| **Hands back** | Planned (trustmybot/tmb#438): when the work will not fit its turns, it commits a checkpoint so the next run resumes. |
+| **Hands back** | Planned (trustmybot/tmb#438): when the work will not fit its turns, it commits its work so far so the next run resumes. |
 
 - **Edge case.** The gate denies an action. That is a hard stop on that action: the worker reaches that effect no other way.
 

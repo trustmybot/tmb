@@ -102,7 +102,7 @@ describe("a created role's stop and failed start end its run", () => {
     expect(runsOf(ROLE)[0]).toMatchObject({ taskId: openTask, outcome: "stopped" });
 
     start(`Advise again.\ntask_id=${openTask}`);
-    withStore((store) => store.updateTask(PLANNER, openTask, { state: "closed" }));
+    withStore((store) => store.updateTask(PLANNER, openTask, { state: "closed", move: { cause: "folded", causeRef: null } }));
     decide(event({ type: "after-agent-stop", role: ROLE, action: ROLE }));
     expect(runsOf(ROLE)[1]).toMatchObject({ taskId: openTask, outcome: "finished" });
   });

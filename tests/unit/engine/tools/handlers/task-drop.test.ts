@@ -109,7 +109,7 @@ describe("task_drop", () => {
 
     const last = store.history(started.id).at(-1)!;
     expect(last.type).toBe("updated");
-    expect(last.data).toEqual({ state: "dropped", drop_reason: "the approach is wrong" });
+    expect(last.data).toEqual({ state: "dropped", cause: "dropped", cause_ref: null, note: "the approach is wrong", drop_reason: "the approach is wrong" });
     expect(last.actor).toEqual(PLANNER);
   });
 
@@ -128,7 +128,7 @@ describe("task_drop", () => {
     expect(refusal(() => taskDrop(store, PLANNER, { id: "01KA0000000000000000000000", reason: "x" }, context())).code).toBe("not_found");
 
     taskDrop(store, PLANNER, { id: started.id, reason: "wrong" }, context());
-    expect(refusal(() => taskDrop(store, PLANNER, { id: started.id, reason: "again" }, context())).message).toContain("is dropped; only an open task, one in review or a ready one is dropped");
+    expect(refusal(() => taskDrop(store, PLANNER, { id: started.id, reason: "again" }, context())).message).toContain("is dropped; only an open task, one in review, a ready one or a failed one is dropped");
 
     const closing = taskStart(store, PLANNER, spec(), context());
     commitWork(closing.worktree);

@@ -8,7 +8,7 @@ import { openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import { graphFind, graphScope, graphSymbol } from "../../../../src/engine/tools/handlers/index.ts";
 import { FILE_ISSUES_MAX } from "../../../../src/engine/tools/handlers/file-issues.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../../src/engine/record/index.ts";
+import type { Actor, Store, TaskMove } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -47,7 +47,8 @@ function newIssue(title: string): string {
 /** A task of the issue that names the commit and ends in `state`, closed by default. */
 function taskOn(issueId: string, commitSha: string, state = "closed"): string {
   const id = store.appendTask(PLANNER, { issueId, title: "work", state: "open", commitSha: null });
-  store.updateTask(PLANNER, id, { state, commitSha });
+  const move: TaskMove = state === "closed" ? { cause: "folded", causeRef: null } : { cause: "reopened", causeRef: id, note: "the test keeps the task open" };
+  store.updateTask(PLANNER, id, { state, move, commitSha });
   return id;
 }
 

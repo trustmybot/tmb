@@ -5,7 +5,7 @@ import { projectRootOf, runningName } from "../../../engine/index.ts";
 import { ghCheck, otherRecordsCheck } from "./place-checks.ts";
 import { extensionsCheck } from "./extensions-check.ts";
 import { finding, holdsRecord, oneLine, recordCheck, type RecordState } from "./record-check.ts";
-import { checkoutChecks, graphChecks, remoteSyncCheck, settingsCheck, unfinishedCheck } from "./state-checks.ts";
+import { checkoutChecks, graphChecks, openTasksCheck, remoteSyncCheck, settingsCheck, unfinishedCheck } from "./state-checks.ts";
 import type { Check, DoctorEnv, Finding, ProjectPlace, RecordContext } from "./types.ts";
 import { workAroundCheck } from "./use.ts";
 import { unwiredWorktreesCheck } from "./unwired-check.ts";
@@ -38,6 +38,7 @@ const RECORD_CHECKS: readonly Check<RecordContext>[] = [
   // The record's extensions against the disk (trustmybot/tmb#437).
   { name: "extensions", run: ({ env, projectDir, store, settings }) => extensionsCheck(env, projectDir, store, settings) },
   { name: UNFINISHED_CHECK, run: ({ store }) => unfinishedCheck(store) },
+  { name: "open tasks", run: ({ projectDir, store }) => openTasksCheck(projectDir, store) },
   { name: "closed tasks", run: ({ env, projectDir, store }) => checkoutChecks(env, projectDir, store) },
   { name: "code graph", run: ({ env, projectDir, settings }) => graphChecks(env, projectDir, settings) },
   { name: "remote sync", run: ({ env, projectDir, store, settings }) => remoteSyncCheck(env, projectDir, store, settings) },

@@ -152,7 +152,7 @@ describe("a pull request is a pull_requests row linked to its feature branch or 
     const remote = s.mirror.remoteOf({ kind: "tmb", source: "syncer" }, TMB);
     const issue = s.createIssue(PLANNER, { title: "Work", body: "" });
     const task = s.appendTask(PLANNER, { issueId: issue, title: "Truest" });
-    s.updateTask(WORKER, task, { state: "closed", prUrl: pr(8), prHeadCommit: "abc1234" });
+    s.updateTask(WORKER, task, { state: "closed", move: { cause: "merged", causeRef: null }, prUrl: pr(8), prHeadCommit: "abc1234" });
     s.updateTask(WORKER, task, { prUrl: pr(8), prHeadCommit: "abc1234" });
     expect(s.getTask(task)).toMatchObject({ state: "closed", prUrl: pr(8) });
     expect(peek(pullRequests)).toEqual([{ url: pr(8), feature_id: null, task_id: task, state: "open", author: null, head_commit: "abc1234", remote, remote_id: null }]);

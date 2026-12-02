@@ -111,7 +111,7 @@ describe("feature_drop", () => {
   test("a branch with an open task is refused; a dropped branch takes no task, no base and no pull request", () => {
     const task = taskStart(store, PLANNER, { issue_id: issueId, kind: "code", feature: FEATURE, intent: "Add it", files: ["src/a"], criteria: ["SC1: x"] }, context());
     expect(refusal(() => featureDrop(store, PLANNER, { feature: FEATURE, reason: "x" }, context())).message).toContain(`tasks still open or in review (${task.id} open)`);
-    store.updateTask(HUMAN, task.id, { state: "dropped" });
+    store.updateTask(HUMAN, task.id, { state: "dropped", move: { cause: "dropped", causeRef: null, note: "dropped by hand" } });
 
     featureDrop(store, PLANNER, { feature: FEATURE, reason: "the goal changed" }, context());
     const start = { issue_id: issueId, kind: "code", feature: FEATURE, intent: "More", files: ["src/a"], criteria: ["SC1: x"] };

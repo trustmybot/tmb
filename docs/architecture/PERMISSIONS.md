@@ -30,8 +30,8 @@ flowchart LR
 | `feature.waive`, `task.waive` | Waive a review | ✓ | ✓ on the Human's ask | | |
 | `issue.create`, `issue.update`, `issue.note`, `feature.start`, `feature.update`, `feature.drop`, `feature.pr`, `settings.set`, `team.role_create`, `team.role_delete`, `feedback.send` | Issues and their notes and decisions, feature branches and their pull requests, other settings, the project's roles, feedback to tmb | ✓ | ✓ | | |
 | `doc.manage` | Add, update or retire a design doc with the `doc` tool; listing the docs is `record.read` | ✓ | ✓ | | |
-| `task.start`, `task.drop`, `task.pr`, `code_graph.write` | Start or drop a task, open its pull request, the code graph's knowledge | | ✓ | | |
-| `task.close` | Close a task | | ✓ any task | ✓ its own | |
+| `task.start`, `task.drop`, `task.pr`, `code_graph.write` | Start, reopen or drop a task, open its pull request, the code graph's knowledge | | ✓ | | |
+| `task.close` | Close a task, or mark it failed | | ✓ any task | ✓ its own | |
 | `review.record` | Record a review verdict | | | | ✓ |
 | `skill.eval` | Evaluate a skill: run its cases with it and without it in a throwaway copy of the project, and read the result | | ✓ | | |
 | `checks.dry-run` | Run the checks on a branch tip in a throwaway worktree, before a task starts; nothing is recorded | | ✓ | | |
@@ -82,7 +82,7 @@ flowchart LR
 
 | Limit | Why |
 |---|---|
-| The Human's fixed steps, remove, purge, uninstall and publishing an issue, are never granted | They are command-line steps with no tool: the first three end tmb's work in a project, and a publish puts the record's words on the remote |
+| The Human's fixed steps, remove, purge, uninstall, freeze, publishing an issue, and installing or removing an extension, are never granted | They are command-line steps with no tool: remove, purge and uninstall end tmb's work in a project; a freeze stops the agents' work; a publish puts the record's words on the remote; and an extension changes what the agents can run, so it waits on the Human's approval ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-humans-approval)) |
 | The roles tmb ships are never deleted | The workflow is built on them |
 | The planner does not grant actions to its own role, nor one it does not hold | An agent would widen its own reach; the Human grants those with `tmb role grant` |
 

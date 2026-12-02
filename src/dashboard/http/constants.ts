@@ -12,5 +12,3 @@ export const TOKEN_BYTES = 32;
 export const MAX_BODY_BYTES = 1024 * 1024;
 /** How long the read-only connection waits on a writer's lock before it gives up. */
 export const BUSY_TIMEOUT_MS = 5000;
-/** The dashboard asks GitHub about each open pull request at most this often (trustmybot/tmb#131). */
-export const PULL_REQUEST_READ_INTERVAL_MS = 60_000;

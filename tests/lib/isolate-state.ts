@@ -25,3 +25,11 @@ process.env.TMB_TEST ??= "1";
 // so a test run started inside a host session would stamp that session on every agent write; a
 // test that wants a session sets the variable itself.
 delete process.env.CLAUDE_CODE_SESSION_ID;
+// A task's close runs its checks with tmb's environment: CLAUDE_PROJECT_DIR names the real project,
+// and the Claude Code hook takes it before its stdin cwd, so a test that spawned `tmb hook` with
+// process.env opened, and upgraded, the project's real record; a handed-over tmb's TMB_HANDED_OVER
+// and TMB_INSTALLED_FILE point at the Human's install the same way. No test process or child
+// inherits them; a test that needs one sets it itself, as the hook fixture does.
+delete process.env.CLAUDE_PROJECT_DIR;
+delete process.env.TMB_HANDED_OVER;
+delete process.env.TMB_INSTALLED_FILE;
