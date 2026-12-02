@@ -150,6 +150,17 @@ describe("feature_start: one open feature branch per planner session and repo", 
     expect(featureStart(store, planner, { name: second }, context()).name).toBe(second);
   });
 
+  for (const state of ["pr_open", "ready"] as const) {
+    test(`a branch whose topic is done (${state}) does not count: the session starts its next one`, () => {
+      const planner = plannerIn("s1");
+      const first = featureStart(store, planner, { name: FEATURE }, context());
+      store.updateFeature(planner, first.id, { state });
+      expect(featureStart(store, planner, { name: second }, context())).toMatchObject({ name: second, state: "open" });
+      // The new branch is open, so it refuses the session's third.
+      expect(refusal(() => featureStart(store, planner, { name: "feat/third" }, context())).message).toBe(refused(second));
+    });
+  }
+
   test("in a workspace, an open branch in one repo does not refuse the same session in another, and does in its own", () => {
     const dir = mkdtempSync(path.join(scratch, "workspace-"));
     for (const name of ["api", "web"]) {

@@ -5,7 +5,7 @@ import { refreshLocalMerges, refreshPullRequestStates } from "./pull-request-sta
 import { resolveRepo } from "../../workspace/index.ts";
 import { readSettings, reviewModeOf } from "../../workspace/index.ts";
 import { type Actor, type Feature, sessionOfActor, type Store } from "../../record/index.ts";
-import { CLOSED_UNMERGED, DROPPED, IN_REVIEW, MERGED, OPEN, type OperationContext, PR_OPEN, READY, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
+import { CLOSED_UNMERGED, DROPPED, IN_REVIEW, OPEN, type OperationContext, PR_OPEN, READY, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { backupPush, branchRef, isAncestor, moveFeature, type PushOutcome } from "./fold.ts";
 import { validateInput } from "../input.ts";
@@ -24,9 +24,6 @@ function summaryOf(store: Store, feature: Feature): FeatureSummary {
     dropReason: feature.dropReason,
   };
 }
-
-/** The states a feature branch ends in: merged, closed without a merge, or dropped. */
-const FINISHED_FEATURE_STATES: ReadonlySet<string> = new Set([MERGED, CLOSED_UNMERGED, DROPPED]);
 
 /** What a merge of two commits gives: the merged tree, or the files left in conflict. */
 type MergeTree = { kind: "tree"; tree: string } | { kind: "conflicts"; conflicts: string[] };
@@ -207,7 +204,9 @@ export class FeatureService {
 
   /**
    * Refuses a second open feature branch from one planner session in one repo: a session works one
-   * topic at a time, and a branch's session is the one that created it. A call with no session is not refused.
+   * topic at a time, and a branch's session is the one that created it. Only a branch in state open
+   * counts: one whose pull request is open, or that is ready to merge locally, has its topic done
+   * (decision 01M8TAM7V7). A call with no session is not refused.
    */
   private refuseSecondOpen(repo: string | null): void {
     const session = sessionOfActor(this.actor);
@@ -215,7 +214,7 @@ export class FeatureService {
     const held = this.store.listFeatures().find(
       (feature) =>
         feature.repo === repo &&
-        !FINISHED_FEATURE_STATES.has(feature.state) &&
+        feature.state === OPEN &&
         this.store.history(feature.id).some((event) => event.type === "created" && sessionOfActor(event.actor) === session),
     );
     if (held === undefined) return;

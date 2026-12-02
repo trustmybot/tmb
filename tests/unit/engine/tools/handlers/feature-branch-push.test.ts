@@ -151,6 +151,18 @@ describe("feature_pr while a task on the branch is open", () => {
     expect(featureEvents().at(-1)!.data).toMatchObject({ state: "pr_open", needed_by: NEEDER });
   });
 
+  test("the body names the preset's merge style after the caller's body and the needed_by line, before tmb's review line", () => {
+    addOrigin();
+    startTask(["src/c"]);
+    waive();
+    const pullRequests = fakePullRequests();
+    new FeatureReviewService(store, PLANNER, context(), pullRequests).pr({ feature: FEATURE, title: "The goal", body: "What it does.", needed_by: NEEDER });
+    const args = pullRequests.calls[0]!;
+    const parts = args[args.indexOf("--body") + 1]!.split("\n\n");
+    expect(parts.slice(0, 3)).toEqual(["What it does.", `Opened before the topic is done: ${NEEDER} needs this code now.`, "Merge with: squash (Feature branch)."]);
+    expect(parts).toHaveLength(4);
+  });
+
   test("with no remote, needed_by makes the branch ready and stays in the record", () => {
     startTask(["src/c"]);
     waive();

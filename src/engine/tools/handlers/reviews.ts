@@ -30,6 +30,7 @@ import {
 } from "./review-inputs.ts";
 import { GH_PULL_REQUESTS, type PullRequests } from "./review-pull-requests.ts";
 import { validateInput } from "../input.ts";
+import { presetOf, readSettings } from "../../workspace/index.ts";
 
 /** The review of a whole feature branch for one caller: its brief, the verdict, the Human's waiver and its pull request. */
 export class FeatureReviewService {
@@ -173,7 +174,7 @@ export class FeatureReviewService {
       return { feature: feature.name, url: feature.prUrl, localMerge: null, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: push.detail, markRequired };
     }
     const neededLine = neededBy === undefined ? "" : `Opened before the topic is done: ${neededBy} needs this code now.`;
-    const body = [given.body?.trim() ?? "", neededLine, how].filter((part) => part !== "").join("\n\n");
+    const body = [given.body?.trim() ?? "", neededLine, mergeStyleLine(store, feature.repo), how].filter((part) => part !== "").join("\n\n");
     let opened = this.pullRequests.open(dir, ["--base", feature.baseBranch, "--head", feature.name, "--title", given.title, "--body", body]);
     if (!opened.ok) {
       // A pull request already open from the branch (an earlier feature_pr, or one the Human reopened) is the branch's: record it, open no second one.
@@ -213,6 +214,19 @@ function refuseOpenTasks(store: Store, feature: Feature): void {
     "refused",
     `${open.length} task(s) on ${feature.name} are still open (${open.map((task) => task.id).join(", ")}); a pull request opens when the topic is done. If another branch needs this code now, pass needed_by with its name`,
   );
+}
+
+/** Each merge style as 3_WORKFLOW.md names it. */
+const MERGE_STYLE_NAMES: Readonly<Record<"squash" | "merge" | "rebase", string>> = { squash: "squash", merge: "merge commit", rebase: "rebase" };
+
+/**
+ * The pull request body's line naming how to merge it, from the merge style of the preset work in
+ * `repo` follows: the Human merges, so the body says how (3_WORKFLOW.md, "Branching strategies").
+ * Empty while no preset is chosen.
+ */
+export function mergeStyleLine(store: Store, repo: string | null): string {
+  const preset = presetOf(readSettings(store), repo);
+  return preset === null ? "" : `Merge with: ${MERGE_STYLE_NAMES[preset.mergeStyle]} (${preset.name}).`;
 }
 
 // The operations as the operation table and the command line call them.
