@@ -156,14 +156,14 @@ Each move of a task's state names one cause and the id of the record it rests on
 | `review_failed` | `in_review` to `open` | the review |
 | `rebase_conflict` | `in_review` to `open` | the task's base commit |
 | `rebase_checks_failed` | `in_review` to `open` | the check run |
-| `pull_request_fix` | `in_review` to `open`, by a reopen | the pull request |
+| `pull_request_fix` | `in_review` to `open`, by a reopen of a task on its own branch whose pull request is open | the pull request, with the note saying why |
 | `passed_no_remote` | `in_review` to `ready` | the review or the waiver |
 | `merged` | to `closed`: its pull request merged, or the base branch holds a covered commit | the pull request, or the commit |
 | `merged_unreviewed` | to `closed`, a merge no pass or waiver covered: a bypass | the pull request, or the commit |
 | `merged_locally` | `ready` to `closed` | the commit |
 | `base_holds_change` | `in_review` to `closed` | the commit |
 | `environment_broken`, `spec_contradictory` | `open` to `failed` | the worker's run |
-| `reopened` | `in_review`, `failed` or `open` to `open`, by a reopen | the task itself, with the note saying why |
+| `reopened` | `in_review`, `failed` or `open` to `open`, by any other reopen | the task itself, with the note saying why |
 | `dropped` | to `dropped` | none; `drop_reason` is its note |
 
 Owned by the code (`TASK_MOVE_CAUSES` in `src/engine/record/values.ts`). [`3_TASKS.md`](../flows/3_TASKS.md#task-lifecycle) holds the moves.

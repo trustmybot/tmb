@@ -17,6 +17,8 @@ export const DRIFT_STATES = ["open", "in_review", "ready", "failed"] as const;
 const REBASES = "the close rebases it";
 const REOPEN_OR_DROP = "reopen it (task_start reopen re-adds the worktree) or abandon it with task_drop";
 const INFORMATION = "information only";
+/** A truest task in review with its pull request open is not closed again, so its moved base is only told. */
+const PULL_REQUEST_OPEN = "information only: the task's pull request is open, so no close follows";
 
 /** One change under a task, with what the planner may do about it; `act` is false for information only. */
 export type DriftChange = { what: string; suggestion: string; act: boolean };
@@ -54,6 +56,12 @@ function currentBase(store: Store, projectDir: string, task: Task): { name: stri
   return commit === null ? { problem: `git in ${repo.dir} has no feature branch ${feature.name}` } : { name: `the feature branch ${feature.name}`, commit };
 }
 
+/** Whether the task is a truest task in review whose pull request is open: no close follows for it. */
+function pullRequestOpen(store: Store, task: Task): boolean {
+  if (task.reviewMode !== "truest" || task.state !== "in_review" || task.prUrl === null) return false;
+  return store.mirror.pullRequestAt(task.prUrl)?.state === "open";
+}
+
 /** Each change under one task; empty when nothing changed. Never throws: a step that fails is a change naming why. */
 function changesOf(store: Store, projectDir: string, task: Task, running: string): DriftChange[] {
   const changes: DriftChange[] = [];
@@ -71,7 +79,8 @@ function changesOf(store: Store, projectDir: string, task: Task, running: string
   }
   if ("problem" in base) changes.push({ what: `its base cannot be read: ${base.problem}`, suggestion: "check the repo and its branches", act: true });
   else if (task.baseCommit !== null && base.commit !== task.baseCommit) {
-    changes.push({ what: `the base moved: ${base.name} is at ${base.commit.slice(0, 12)}, the task was cut from ${task.baseCommit.slice(0, 12)}`, suggestion: REBASES, act: true });
+    const moved = `the base moved: ${base.name} is at ${base.commit.slice(0, 12)}, the task was cut from ${task.baseCommit.slice(0, 12)}`;
+    changes.push(pullRequestOpen(store, task) ? { what: moved, suggestion: PULL_REQUEST_OPEN, act: false } : { what: moved, suggestion: REBASES, act: true });
   }
   // task_pr removes a ready task's worktree on purpose, as it goes ready only in a repo with no remote.
   const worktreeExpected = task.state !== "ready";
