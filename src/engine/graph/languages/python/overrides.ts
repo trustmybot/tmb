@@ -22,17 +22,36 @@ export type ClassFacts = { parents: readonly ClassNode[]; methods: ReadonlyMap<s
 export const nameMangled = (name: string): boolean => name.startsWith("__") && !name.endsWith("__");
 
 /**
+ * Each class's direct children among `classes`, in the order `classes` lists them; a child that names
+ * one parent twice is its child once. Built once per repo, since every call the rule answers reads it.
+ */
+export function classChildren(classes: ReadonlyMap<ClassNode, ClassFacts>): ReadonlyMap<ClassNode, readonly ClassNode[]> {
+  const children = new Map<ClassNode, ClassNode[]>();
+  for (const [child, facts] of classes) {
+    for (const parent of new Set(facts.parents)) {
+      const known = children.get(parent);
+      if (known === undefined) children.set(parent, [child]);
+      else known.push(child);
+    }
+  }
+  return children;
+}
+
+/**
  * The candidates of a call of `name` on a value whose class is `start`: each method of that name
  * defined directly in a class strictly below `start`, at any depth, in the order the classes are
  * reached. A class that only inherits the method adds none, and the search goes on below it. A
  * name-mangled name has none. `must` is the call's must edge target, never a candidate of its own.
+ * `children` is classChildren of `classes`; a caller answering many calls passes the one it built.
  */
-export function overridesBelow(classes: ReadonlyMap<ClassNode, ClassFacts>, start: ClassNode, name: string, must: number): number[] {
+export function overridesBelow(
+  classes: ReadonlyMap<ClassNode, ClassFacts>,
+  start: ClassNode,
+  name: string,
+  must: number,
+  children: ReadonlyMap<ClassNode, readonly ClassNode[]> = classChildren(classes),
+): number[] {
   if (nameMangled(name)) return [];
-  const children = new Map<ClassNode, ClassNode[]>();
-  for (const [child, facts] of classes) {
-    for (const parent of new Set(facts.parents)) children.set(parent, [...(children.get(parent) ?? []), child]);
-  }
   const seen = new Set<ClassNode>([start]);
   const queue = [...(children.get(start) ?? [])];
   const candidates = new Set<number>();

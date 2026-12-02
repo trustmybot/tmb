@@ -14,12 +14,12 @@ import { buildLayer, EXTRACTOR_VERSION } from "../../../../src/engine/graph/buil
 import { dropLayer, GRAPH_SCHEMA_VERSION, graphDbPath, openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import { CARD_LIST_MAX, callCounts, lookupSymbol, type SymbolCard } from "../../../../src/engine/graph/lookups.ts";
 import { formatCard } from "../../../../src/cli/commands/graph.ts";
-import { type ClassFacts, nameMangled, overridesBelow } from "../../../../src/engine/graph/languages/python/overrides.ts";
+import { type ClassFacts, classChildren, nameMangled, overridesBelow } from "../../../../src/engine/graph/languages/python/overrides.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
 import { git } from "../../../lib/git.ts";
 import { restoreEnv, setEnv } from "../../../lib/env.ts";
 
-setDefaultTimeout(60_000);
+setDefaultTimeout(30_000);
 
 describe("the override rule, apart from pyright", () => {
   // A: m; B(A); C(B): m; D(C): m; E(A): m; F(B) inherits; G(F): m; H(X) where X is no class of A's line.
@@ -64,6 +64,18 @@ describe("the override rule, apart from pyright", () => {
     ]);
     expect(overridesBelow(diamond, 1, "m", 0)).toEqual([9]);
     expect(overridesBelow(new Map(), 1, "m", 0)).toEqual([]);
+  });
+
+  test("the candidates come in the order the classes are reached, breadth first, the same with a children index built once", () => {
+    const children = classChildren(classes);
+    expect(children.get(1)).toEqual([2, 5]);
+    expect(children.get(2)).toEqual([3, 6]);
+    expect(overridesBelow(classes, 1, "m", 101)).toEqual([105, 103, 104, 107]);
+    for (const [start, must] of [[1, 101], [2, 101], [3, 103], [4, 104], [8, 108]] as const) {
+      expect(overridesBelow(classes, start, "m", must, children)).toEqual(overridesBelow(classes, start, "m", must));
+    }
+    expect(overridesBelow(classes, 1, "m", 101, children)).toEqual([105, 103, 104, 107]);
+    expect(overridesBelow(classes, 1, "__p", 0, children)).toEqual([]);
   });
 });
 

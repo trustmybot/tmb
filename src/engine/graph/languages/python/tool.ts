@@ -39,7 +39,7 @@ import { type Dirent, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { childrenOf, FIXTURE_NODE, fixtureOverlays, type FixtureType, type Overlay, PYTEST_CONFIG_FILES, SIMPLE_ARGUMENT } from "./fixtures.ts";
-import { type ClassFacts, type ClassNode, nameMangled, overridesBelow } from "./overrides.ts";
+import { type ClassFacts, type ClassNode, classChildren, nameMangled, overridesBelow } from "./overrides.ts";
 import { type Exporting, loadPyright, PYRIGHT_DIR, PYRIGHT_HOLDS, TYPESHED_ROOT } from "./load.ts";
 import type { BuiltWith, FoundCopy, LanguageTool, OpenedTool, ToolAnswer, ToolCall, ToolInput, ToolNode, ToolRelease } from "../contract.ts";
 import { npmRelease } from "../npm.ts";
@@ -708,6 +708,10 @@ function answerCalls(
       return classes;
     };
 
+    /** Each class of the repo's direct children, for the override rule; built once, on the first call that needs it. */
+    let repoClassChildren: ReadonlyMap<ClassNode, readonly ClassNode[]> | null = null;
+    const classChildrenOfRepo = (): ReadonlyMap<ClassNode, readonly ClassNode[]> => (repoClassChildren ??= classChildren(classesOfRepo()));
+
     /** The class of the repo whose own body defines the method a call's must edge goes to, by the declaration pyright named; null when it is no such method. */
     const methodClass = (decls: readonly { uri: Uri; range: Range }[], must: number): ClassNode | null => {
       for (const d of decls) {
@@ -762,7 +766,7 @@ function answerCalls(
         const defined = declarationsAt(file, at, "definition");
         if (defined.length === 0 || defined.some(isClassDeclaration)) return [];
       }
-      return overridesBelow(classesOfRepo(), valueClass(receiver) ?? owner, name, must);
+      return overridesBelow(classesOfRepo(), valueClass(receiver) ?? owner, name, must, classChildrenOfRepo());
     };
 
     /**
