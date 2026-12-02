@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { OPERATIONS, openProjectStore, type Store } from "../../../src/engine/index.ts";
+import { OPERATIONS, openProjectStore, type Store, writeSetting } from "../../../src/engine/index.ts";
 import { IssueCommand, type GhFor, publishIssue } from "../../../src/cli/commands/issue.ts";
 import { HumanGate } from "../../../src/cli/dispatch/human-gate.ts";
 import type { Runtime } from "../../../src/cli/program/index.ts";
@@ -100,7 +100,7 @@ describe("tmb issue publish, once the Human typed yes", () => {
     const { code, out } = await publish(id, fake.ghFor);
     expect(code).toBe(0);
     expect(out.join("\n")).toBe(`Published issue ${id} as ${URL7}`);
-    expect(fake.sent).toEqual([{ host: "github.com", path: "repos/trustmybot/tmb/issues", method: "POST", fields: { title: "Publish me", body: "the body" } }]);
+    expect(fake.sent).toEqual([{ host: "github.com", path: "repos/trustmybot/tmb/issues", method: "POST", fields: { title: "Publish me", body: "the body", labels: ["status/triage"] } }]);
     expect(fake.dirs).toEqual([dir]);
     const row = store.mirror.rowOf("issue", id)!;
     expect(row).toMatchObject({ remote: REMOTE, remote_id: "I_7", remote_url: URL7 });
@@ -123,7 +123,7 @@ describe("tmb issue publish, once the Human typed yes", () => {
     const fake = remote();
     const { code, out } = await publish(id, fake.ghFor);
     expect(code).toBe(0);
-    expect(fake.sent[0]?.fields).toEqual({ title: "Publish me", body: "the body", milestone: 3 });
+    expect(fake.sent[0]?.fields).toEqual({ title: "Publish me", body: "the body", milestone: 3, labels: ["status/triage"] });
     expect(out.join("\n")).not.toContain("milestone");
   });
 
@@ -132,7 +132,7 @@ describe("tmb issue publish, once the Human typed yes", () => {
     const fake = remote();
     const { code, out } = await publish(id, fake.ghFor);
     expect(code).toBe(0);
-    expect(fake.sent[0]?.fields).toEqual({ title: "Publish me", body: "the body" });
+    expect(fake.sent[0]?.fields).toEqual({ title: "Publish me", body: "the body", labels: ["status/triage"] });
     expect(fake.asked).toEqual([]);
     expect(out.join("\n")).toContain("Its milestone Only here is not on the remote, so the issue there has none.");
   });
@@ -173,7 +173,7 @@ describe("tmb issue publish, once the Human typed yes", () => {
     const fake = remote();
     const result = await publishIssue(store, dir, id, fake.ghFor);
     expect(result).toMatchObject({ ok: true, typeLeftOff: "bug" });
-    expect(fake.sent[0]?.fields).toEqual({ title: "Publish me", body: "the body" });
+    expect(fake.sent[0]?.fields).toEqual({ title: "Publish me", body: "the body", labels: ["status/triage"] });
   });
 
   test("a type left off is named in the command's text", async () => {
@@ -184,6 +184,8 @@ describe("tmb issue publish, once the Human typed yes", () => {
   });
 
   test("an issue with no labels, assignees or type leaves nothing off and sends no new keys", async () => {
+    // A list without status/triage, so issue_create marks nothing and the issue has no labels.
+    writeSetting(store, HUMAN, "labels", { groups: {} });
     const id = localIssue();
     const fake = remote();
     const result = await publishIssue(store, dir, id, fake.ghFor);

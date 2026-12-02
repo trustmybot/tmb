@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { checkIssueLabels, DEFAULT_LABEL_LIST, type LabelList, labelListInForce, labelListOf, readSettings, SettingError, settingLines, type Settings, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
-import { configFilePath } from "../../../../src/engine/workspace/index.ts";
+import { configFilePath, withGraphAreas, withTriageMark } from "../../../../src/engine/workspace/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -174,5 +174,51 @@ describe("the label check", () => {
     expect(checkIssueLabels(OWN, facts(["area/login"], { hasPriority: false })).needsTriage).toBe(true);
     expect(checkIssueLabels(OWN, facts(["severity/minor"])).needsTriage).toBe(true);
     expect(checkIssueLabels(OWN, facts([]))).toEqual({ refusals: [], needsTriage: true });
+  });
+});
+
+describe("the area labels in force", () => {
+  const AREAS = [
+    { name: "tests", purpose: "Test code." },
+    { name: "billing", purpose: "Invoices and refunds." },
+  ];
+
+  test("a list that names no area label takes area/<name> for each code-graph area, with its purpose as the description", () => {
+    const list = withGraphAreas(DEFAULT_LABEL_LIST, () => AREAS);
+    expect(list.groups.area!.labels).toEqual({ "area/tests": "Test code.", "area/billing": "Invoices and refunds." });
+    expect(list.groups.theme).toEqual(DEFAULT_LABEL_LIST.groups.theme!);
+    expect(checkIssueLabels(list, { labels: ["area/unknown"], hasType: true, hasPriority: true, fromRemote: [] }).refusals).toEqual([
+      "the label area/unknown is not in the project's list; the group area allows area/tests, area/billing",
+    ]);
+    // A list with no area group at all names no area label either.
+    expect(withGraphAreas({ groups: {} }, () => AREAS).groups.area!.labels).toHaveProperty("area/billing");
+  });
+
+  test("a list that names its own area labels keeps exactly those, and the graph is not read", () => {
+    let read = false;
+    const list = withGraphAreas(OWN, () => {
+      read = true;
+      return AREAS;
+    });
+    expect(list).toEqual(OWN);
+    expect(read).toBe(false);
+  });
+});
+
+describe("the triage mark", () => {
+  const facts = (labels: string[], more: Partial<{ hasType: boolean; hasPriority: boolean }> = {}) => ({ labels, hasType: true, hasPriority: true, ...more });
+  const LIST: LabelList = { groups: { ...DEFAULT_LABEL_LIST.groups, area: { labels: { "area/billing": "Billing." } } } };
+
+  test("status/triage is added while the issue lacks a type, a priority or an area, and taken off once it has all three", () => {
+    expect(withTriageMark(LIST, facts(["area/billing"], { hasType: false }))).toEqual(["area/billing", "status/triage"]);
+    expect(withTriageMark(LIST, facts(["area/billing"], { hasPriority: false }))).toEqual(["area/billing", "status/triage"]);
+    expect(withTriageMark(LIST, facts(["theme/regression"]))).toEqual(["theme/regression", "status/triage"]);
+    expect(withTriageMark(LIST, facts(["status/triage", "area/billing"]))).toEqual(["area/billing"]);
+    expect(withTriageMark(LIST, facts(["status/triage"], { hasType: false }))).toEqual(["status/triage"]);
+  });
+
+  test("a list without status/triage marks nothing and leaves the labels as they are", () => {
+    expect(withTriageMark(OWN, facts([], { hasType: false }))).toEqual([]);
+    expect(withTriageMark(OWN, facts(["status/triage", "area/login"]))).toEqual(["status/triage", "area/login"]);
   });
 });
