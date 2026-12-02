@@ -180,12 +180,12 @@ describe("tmb feedback", () => {
   });
 
   test("puts the last recent error in the report", async () => {
-    keepLastError(stateDir, { at: "2026-11-20T09:30:00Z", command: "migrate", message: "no plugin database in /Users/someone/app", stack: "Error: no plugin database\n    at run (/$bunfs/root/tmb:1:1)" });
+    keepLastError(stateDir, { at: "2026-11-20T09:30:00Z", command: "doctor", message: "no git repo in /Users/someone/app", stack: "Error: no git repo\n    at run (/$bunfs/root/tmb:1:1)" });
     const run = io(null);
     await runFeedbackCommand([], fakeEnv(), run.io);
     const text = run.out.join("\n");
-    expect(text).toContain("Command or tool: tmb migrate");
-    expect(text).toContain("no plugin database in ~/app");
-    expect(text).toContain("Title: no plugin database in ~/app");
+    expect(text).toContain("Command or tool: tmb doctor");
+    expect(text).toContain("no git repo in ~/app");
+    expect(text).toContain("Title: no git repo in ~/app");
   });
 });

@@ -896,6 +896,8 @@ Each of the seven tables also has `id` (PK), `created_by` and `created_at`. Each
 | | `action` | TEXT | NOT NULL | The action, as `task.drop` ([PERMISSIONS.md](PERMISSIONS.md)) |
 | | `change` | TEXT | NOT NULL | `grant` or `revoke`. The newest row for a role and an action is in force |
 
+tmb no longer writes `imports` rows since `tmb migrate` was removed (trustmybot/tmb#454); the rows already there keep marking migrated tasks as history. Local issue 01M8TK6A4N173DMHBWH33467C9 tracks dropping the table.
+
 #### `roles`
 
 **One row per role the project created, with what it is for and its prompt** ([PERMISSIONS.md](PERMISSIONS.md#4-roles-are-data)). Record kind `role`. Its actions are `role_changes` rows.

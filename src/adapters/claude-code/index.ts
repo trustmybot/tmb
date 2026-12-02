@@ -201,16 +201,3 @@ export const adapter = new ClaudeCodeAdapter();
 /** The shipped adapter's own parts, for code that works on one of Claude Code's files alone. */
 export const { toolServer, settings: settingsFile, roleFiles, skillFiles } = adapter.parts;
 
-// The migration from the plugin tmb replaces, which ran on Claude Code only.
-export {
-  findPluginDb,
-  type MigrationCounts,
-  MigrationError,
-  type MigrationResult,
-  migratePluginProject,
-  migratePluginWorkspace,
-  PLUGIN_DB_RELATIVE,
-  PLUGIN_IMPORT,
-  PLUGIN_SCHEMA_VERSION,
-  type WorkspaceMigration,
-} from "./migrate-plugin/index.ts";
