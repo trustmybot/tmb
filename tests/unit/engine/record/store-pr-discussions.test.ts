@@ -171,7 +171,7 @@ describe("a pull request's discussion (trustmybot/tmb#411)", () => {
     const onPullRequest = s.appendDiscussion(PLANNER, { pullRequestId, kind: "decision", body: "the widget stays" });
     const hits = s.search("widget");
     expect(hits).toHaveLength(2);
-    expect(hits.find((hit) => hit.id === onIssue)).toEqual({ kind: "discussion", id: onIssue, issueId, title: "Goal", state: "open", snippet: "the widget cache" });
+    expect(hits.find((hit) => hit.id === onIssue)).toEqual({ kind: "discussion", id: onIssue, issueId, ref: null, title: "Goal", state: "open", snippet: "the widget cache" });
     expect(hits.find((hit) => hit.id === onPullRequest)).toEqual({ kind: "discussion", id: onPullRequest, issueId: null, pullRequestId, title: `https://${REMOTE}/pull/7`, state: "open", snippet: "the widget stays" });
     // The search tool answers the same.
     expect(search(s, PLANNER, { query: "widget stays" })).toEqual([hits.find((hit) => hit.id === onPullRequest)!]);

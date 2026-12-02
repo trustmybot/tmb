@@ -140,6 +140,21 @@ describe("task_start", () => {
     expectNothingWritten();
   });
 
+  test("takes a published issue's reference, owner/repo#N or #N, for the issue the record id names", () => {
+    store.publishIssue(HUMAN, issueId, { remote: "github.com/acme/app", remoteId: "I_12", remoteUrl: "https://github.com/acme/app/issues/12" });
+    const byRef = taskStart(store, PLANNER, spec({ issue_id: "acme/app#12" }), context());
+    const byNumber = taskStart(store, PLANNER, spec({ issue_id: "#12", files: ["src/b"] }), context());
+    expect(store.getTask(byRef.id)?.issueId).toBe(issueId);
+    expect(store.getTask(byNumber.id)?.issueId).toBe(issueId);
+  });
+
+  test("refuses a reference no issue holds as not found, writing nothing", () => {
+    const refused = refusal(() => taskStart(store, PLANNER, spec({ issue_id: "acme/app#404" }), context()));
+    expect(refused.code).toBe("not_found");
+    expect(refused.message).toContain("acme/app#404");
+    expectNothingWritten();
+  });
+
   test("refuses an incomplete spec, naming what is missing", () => {
     expect(refusal(() => taskStart(store, PLANNER, spec({ intent: " " }), context())).message).toContain("intent must be text that is not blank");
     expect(refusal(() => taskStart(store, PLANNER, spec({ files: [] }), context())).message).toContain("files must be a list of at least 1");
