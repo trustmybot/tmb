@@ -118,7 +118,7 @@ describe("collectWorkflowEvidence", () => {
     expect(result.evidence.github).toBeNull();
     expect(result.evidence.unread).toEqual([{ source: "github", why: expect.stringMatching(/gh could not read acme\/app: .*not logged in/) }]);
     expect(result.preset.id).toBe("gitflow");
-    expect(result.reviewMode).toBe("agile");
+    expect(result.branchingStrategy).toBe("feature-branch");
   });
 
   test("with gh absent, GitHub is unread and the scan still answers", () => {
@@ -167,7 +167,7 @@ describe("collectWorkflowEvidence", () => {
       [4, "fix-4", 1],
     ]);
     expect(result.preset.id).toBe("trunk-based");
-    expect(result.reviewMode).toBe("truest");
+    expect(result.branchingStrategy).toBe("trunk-based");
   });
 
   test("GitHub's answer that is not JSON leaves GitHub unread", () => {

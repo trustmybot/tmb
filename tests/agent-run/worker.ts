@@ -29,7 +29,7 @@ if (bunTest(project, path.join(work, "base.log"))) {
   fail(`the fixture's tests already pass before any fix, so this run would prove nothing: ${readFileSync(path.join(work, "base.log"), "utf8")}`);
 }
 tmb.shown(["init"], `tmb init failed in ${project}`);
-writeSettings(project, { base_branch: base, review_mode: "agile", checks: [check] });
+writeSettings(project, { base_branch: base, branching_strategy: "feature-branch", checks: [check] });
 
 console.log(`Asking claude (${MODEL}): ${prompt}`);
 const status = askClaude(project, prompt, log, { allowedTools: CODE_TOOLS });

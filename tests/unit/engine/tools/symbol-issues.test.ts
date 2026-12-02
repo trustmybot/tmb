@@ -74,7 +74,7 @@ beforeEach(() => {
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
-  writeSetting(store, HUMAN, "review_mode", "agile");
+  writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
   writeSetting(store, HUMAN, "checks", ["true"]);
 });
 
@@ -203,7 +203,7 @@ describe("a project folder below its repo's top", () => {
     if (!opened.ok) throw opened.error;
     store = opened.store;
     writeSetting(store, HUMAN, "base_branch", "main");
-    writeSetting(store, HUMAN, "review_mode", "agile");
+    writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
     writeSetting(store, HUMAN, "checks", ["true"]);
   });
 

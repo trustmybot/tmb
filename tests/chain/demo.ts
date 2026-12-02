@@ -1,8 +1,8 @@
 // Builds the demo app, a to-do app as a folder of three repos, from tests/chain/demo-app. Every
 // commit has a fixed author, committer and date, so every run starts from the same commits.
 //   api    TypeScript, with a path alias, a re-export, a package inside the repo and one
-//          minified file; agile mode; a bare remote.
-//   tools  Python and bash, and one Ruby file, a language tmb does not read; truest mode; a
+//          minified file; the feature-branch branching strategy; a bare remote.
+//   tools  Python and bash, and one Ruby file, a language tmb does not read; the github-flow branching strategy; a
 //          bare remote; a pre-push hook of another tool's, as husky or lefthook write.
 //   notes  Markdown, with no remote.
 import { chmodSync, cpSync, mkdirSync, writeFileSync } from "node:fs";

@@ -2,8 +2,9 @@
 // the defaults a setting left unset reads as.
 import type { ResolutionStrategy } from "../graph/index.ts";
 import type { Role } from "../record/index.ts";
+import { BUILT_PRESET_IDS, type BuiltPresetId } from "./workflow-presets.ts";
 
-export const SETTING_NAMES = ["host", "host_roles", "base_branch", "review_mode", "checks", "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels"] as const;
+export const SETTING_NAMES = ["host", "host_roles", "base_branch", "branching_strategy", "checks", "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels"] as const;
 export type SettingName = (typeof SETTING_NAMES)[number];
 
 /**
@@ -21,10 +22,16 @@ export const ISSUE_SYNC_COSTS: Record<IssueSync, string> = {
   off: "no issues from the remote; the record holds only local ones",
 };
 
+/** The branching strategies a repo may follow: the built presets' ids (3_WORKFLOW.md, "Branching strategies"). */
+export const BRANCHING_STRATEGIES: readonly BuiltPresetId[] = BUILT_PRESET_IDS;
+export type BranchingStrategy = BuiltPresetId;
+
+/**
+ * The review unit a task stores from its start, from its preset's branchHolds axis: agile for a
+ * branch that holds a topic or an issue, truest for one that holds a task. The values keep their old names.
+ */
 export const REVIEW_MODES = ["agile", "truest"] as const;
 export type ReviewMode = (typeof REVIEW_MODES)[number];
-/** The review modes built so far; the others are refused until their level. */
-export const AVAILABLE_REVIEW_MODES: readonly ReviewMode[] = ["agile", "truest"];
 
 /** The roles a host's main agent can take: it plans, or it only reviews. A worker is always a subagent. */
 export const HOST_ROLES = ["planner", "reviewer"] as const satisfies readonly Role[];
@@ -37,11 +44,11 @@ export const DEFAULT_HOST_ROLE: HostRole = "planner";
 /**
  * One folder's policy in a workspace: for a repo, the branch its pull requests merge into and the
  * checks its tasks run, or exempt, when tmb wires nothing in it; git false for a folder that is no
- * repo, recorded and left alone (trustmybot/tmb#163). A repo may name its own review mode; one
+ * repo, recorded and left alone (trustmybot/tmb#163). A repo may name its own branching strategy; one
  * that names none uses the workspace's (trustmybot/tmb#216). Its shared folders
  * are linked from its main folder into every task worktree (trustmybot/tmb#286).
  */
-export type RepoPolicy = { base_branch?: string; checks?: string[]; shared_folders?: string[]; review_mode?: ReviewMode; graph_resolution?: ResolutionStrategy; exempt?: boolean; git?: false };
+export type RepoPolicy = { base_branch?: string; checks?: string[]; shared_folders?: string[]; branching_strategy?: BranchingStrategy; graph_resolution?: ResolutionStrategy; exempt?: boolean; git?: false };
 /** Each folder of a workspace by its path from the workspace folder, with forward slashes. */
 export type RepoPolicies = Record<string, RepoPolicy>;
 
@@ -72,7 +79,7 @@ export type SettingValues = {
   host: string;
   host_roles: HostRoles;
   base_branch: string;
-  review_mode: ReviewMode;
+  branching_strategy: BranchingStrategy;
   checks: string[];
   shared_folders: string[];
   graph_resolution: ResolutionStrategy;
@@ -84,7 +91,7 @@ export type SettingValues = {
 /** Each setting's current value, null while it has never been set. */
 export type Settings = { [N in SettingName]: SettingValues[N] | null };
 
-/** The ways the review mode was set: at the end of `tmb init`, by the planner, or with the removed `onboard` command, which older records still name. */
+/** The ways the branching strategy was set: at the end of `tmb init`, by the planner, or with the removed `onboard` command, which older records still name. */
 // "init" is kept for records written before init stopped asking (trustmybot/tmb#162).
-export const REVIEW_MODE_CHOOSERS = ["init", "onboard", "planner"] as const;
-export type ReviewModeChooser = (typeof REVIEW_MODE_CHOOSERS)[number];
+export const BRANCHING_STRATEGY_CHOOSERS = ["init", "onboard", "planner"] as const;
+export type BranchingStrategyChooser = (typeof BRANCHING_STRATEGY_CHOOSERS)[number];

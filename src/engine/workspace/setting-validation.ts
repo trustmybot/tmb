@@ -2,8 +2,9 @@
 // subagent: every refusal is a SettingError that says what failed.
 import { RESOLUTION_STRATEGIES, type ResolutionStrategy } from "../graph/index.ts";
 import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/index.ts";
-import { renamedHint } from "./setting-renames.ts";
-import { AVAILABLE_REVIEW_MODES, HOST_ROLES, type HostRole, type HostRoles, ISSUE_SYNC_MODES, type IssueSync, type LabelGroup, type LabelList, type RepoPolicies, type RepoPolicy, type ReviewMode, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type SettingValues } from "./setting-types.ts";
+import { AXIS_LABELS, isWorkflowPresetId, nearestBuiltPreset, unbuiltAxes, WORKFLOW_PRESETS } from "./workflow-presets.ts";
+import { renamedHint, STRATEGY_KEY_BEFORE_RENAME, STRATEGY_RENAMED_TEXT, strategyRenamed } from "./setting-renames.ts";
+import { BRANCHING_STRATEGIES, type BranchingStrategy, HOST_ROLES, type HostRole, type HostRoles, ISSUE_SYNC_MODES, type IssueSync, type LabelGroup, type LabelList, type RepoPolicies, type RepoPolicy, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type SettingValues } from "./setting-types.ts";
 
 export class SettingError extends Error {
   override name = "SettingError";
@@ -34,11 +35,24 @@ function nonEmptyText(name: string, value: unknown): string {
   return value.trim();
 }
 
-function reviewMode(value: unknown): ReviewMode {
-  if (!AVAILABLE_REVIEW_MODES.includes(value as ReviewMode)) {
-    throw new SettingError(`review mode must be ${AVAILABLE_REVIEW_MODES.join(" or ")}, got ${JSON.stringify(value)}`);
+/**
+ * Checks a branching strategy: a built preset's id. A preset not built yet is refused naming its
+ * nearest built one and the axis tmb does not build (3_WORKFLOW.md, "A preset that is not built yet").
+ * Throws SettingError.
+ */
+function branchingStrategy(value: unknown): BranchingStrategy {
+  if (BRANCHING_STRATEGIES.includes(value as BranchingStrategy)) return value as BranchingStrategy;
+  if (isWorkflowPresetId(value)) {
+    const preset = WORKFLOW_PRESETS[value];
+    const axes = unbuiltAxes(preset).map((axis) => `${AXIS_LABELS[axis]} (${preset[axis]})`);
+    const nearest = nearestBuiltPreset(value);
+    throw new SettingError(
+      `the branching strategy ${value} (${preset.name}) is not built yet: tmb does not build its ${axes.join(" or ")}; its nearest built one is ${nearest} (${WORKFLOW_PRESETS[nearest].name}), so set branching_strategy to ${nearest}`,
+    );
   }
-  return value as ReviewMode;
+  const renamed = strategyRenamed(value);
+  const hint = renamed !== value ? `; ${STRATEGY_RENAMED_TEXT}` : "";
+  throw new SettingError(`branching strategy must be ${BRANCHING_STRATEGIES.join(", ")}, got ${JSON.stringify(value)}${hint}`);
 }
 
 /** Checks a resolution strategy for the code graph's edges (trustmybot/tmb#311). Throws SettingError. */
@@ -157,14 +171,14 @@ function repoPolicies(value: unknown): RepoPolicies {
     const given = (value as Record<string, unknown>)[raw];
     if (typeof given !== "object" || given === null || Array.isArray(given)) throw new SettingError(`the repo ${name}'s policy must be an object, got ${JSON.stringify(given)}`, at);
     const fields = given as Record<string, unknown>;
-    const unknown = Object.keys(fields).filter((key) => !["base_branch", "checks", "shared_folders", "review_mode", "graph_resolution", "exempt", "git"].includes(key));
+    const unknown = Object.keys(fields).filter((key) => !["base_branch", "checks", "shared_folders", "branching_strategy", "graph_resolution", "exempt", "git"].includes(key));
     if (unknown.length > 0) {
-      throw new SettingError(`the repo ${name}'s policy takes base_branch, checks, shared_folders, review_mode, graph_resolution, exempt and git, not ${unknown.join(", ")}${renamedHint(unknown)}`, [...at, unknown[0]!]);
+      throw new SettingError(`the repo ${name}'s policy takes base_branch, checks, shared_folders, branching_strategy, graph_resolution, exempt and git, not ${unknown.join(", ")}${renamedHint(unknown)}`, [...at, unknown[0]!]);
     }
     if (fields.git !== undefined) {
       // A folder that is no repo takes no policy: tmb records it and leaves it alone.
       if (fields.git !== false) throw new SettingError(`git is given only as false, for a folder that is not a repo; got ${JSON.stringify(fields.git)} for ${name}`, [...at, "git"]);
-      if (Object.keys(fields).length > 1) throw new SettingError(`the folder ${name} is not a repo, so it takes no base_branch, checks, shared_folders, review_mode, graph_resolution or exempt`, at);
+      if (Object.keys(fields).length > 1) throw new SettingError(`the folder ${name} is not a repo, so it takes no base_branch, checks, shared_folders, branching_strategy, graph_resolution or exempt`, at);
       repos[name] = { git: false };
       continue;
     }
@@ -174,7 +188,7 @@ function repoPolicies(value: unknown): RepoPolicies {
     if (fields.base_branch !== undefined) policy.base_branch = atKey([...at, "base_branch"], () => nonEmptyText(`the repo ${name}'s base branch`, fields.base_branch));
     if (fields.checks !== undefined) policy.checks = atKey([...at, "checks"], () => checkList(fields.checks));
     if (fields.shared_folders !== undefined) policy.shared_folders = atKey([...at, "shared_folders"], () => folderList(fields.shared_folders));
-    if (fields.review_mode !== undefined) policy.review_mode = atKey([...at, "review_mode"], () => reviewMode(fields.review_mode));
+    if (fields.branching_strategy !== undefined) policy.branching_strategy = atKey([...at, "branching_strategy"], () => branchingStrategy(fields.branching_strategy));
     if (fields.graph_resolution !== undefined) policy.graph_resolution = atKey([...at, "graph_resolution"], () => resolutionStrategy(fields.graph_resolution));
     if (policy.exempt !== true && policy.base_branch === undefined) throw new SettingError(`the repo ${name} needs a base_branch, or exempt: true`, at);
     repos[name] = policy;
@@ -252,8 +266,8 @@ export function validateSetting<N extends SettingName>(name: N, value: unknown):
       return hostRoles(value) as SettingValues[N];
     case "base_branch":
       return nonEmptyText("base branch", value) as SettingValues[N];
-    case "review_mode":
-      return reviewMode(value) as SettingValues[N];
+    case "branching_strategy":
+      return branchingStrategy(value) as SettingValues[N];
     case "checks":
       return checkList(value) as SettingValues[N];
     case "shared_folders":
@@ -270,5 +284,6 @@ export function validateSetting<N extends SettingName>(name: N, value: unknown):
     case "labels":
       return labelList(value) as SettingValues[N];
   }
+  if ((name as string) === STRATEGY_KEY_BEFORE_RENAME) throw new SettingError(`${STRATEGY_RENAMED_TEXT}; set branching_strategy instead`);
   throw new SettingError(`unknown setting ${JSON.stringify(name)}; the settings are ${SETTING_NAMES.join(", ")}`);
 }

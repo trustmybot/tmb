@@ -60,7 +60,7 @@ if (!bunTest(project, path.join(logs, "base.log"))) {
   fail(`the project's tests fail before any work, so a refused close would prove nothing: ${readFileSync(path.join(logs, "base.log"), "utf8")}`);
 }
 tmb.shown(["init"], `tmb init failed in ${project}`);
-writeSettings(project, { base_branch: base, review_mode: "agile", checks: [check] });
+writeSettings(project, { base_branch: base, branching_strategy: "feature-branch", checks: [check] });
 
 const firstLog = path.join(logs, "session-1.log");
 console.log(`Session 1, asking claude (${MODEL}): ${firstPrompt}`);

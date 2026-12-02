@@ -74,7 +74,7 @@ describe("settings in a workspace", () => {
       expect(set.changed).toEqual(["repos"]);
       expect(set.settings.repos).toEqual({ a: { base_branch: "dev", checks: ["touch checked-in-a"] }, b: { base_branch: "main", checks: ["true"] }, notes: { git: false } });
       expect(refusal(() => settingsSet(store, PLANNER, { repos: { notes: { base_branch: "main" } } }, context)).message).toContain("the folder notes is not a repo");
-      expect(set.empty).toEqual(["review_mode"]);
+      expect(set.empty).toEqual(["branching_strategy"]);
     });
   });
 });

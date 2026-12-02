@@ -43,7 +43,7 @@ export const init: Step = {
     const result = world.tmb(["init"]);
     world.log("01-init.log", result.output);
     checks.must("init exits 0 with no terminal and asks nothing (trustmybot/tmb#162)", result.status === 0, result.output);
-    checks.ok("init says the planner applies the workflow it recommends and leaves the review mode unset (trustmybot/tmb#162)", /No review mode is set yet: \S.* applies the workflow it recommends at the first session/.test(result.stdout) && result.stdout.includes(".tmb/config.toml"), result.output);
+    checks.ok("init says the planner applies the preset it recommends and leaves the branching strategy unset (trustmybot/tmb#162)", /No branching strategy is set yet: \S.* applies the preset it recommends at the first session/.test(result.stdout) && result.stdout.includes(".tmb/config.toml"), result.output);
     checks.must("init makes the record in the project folder", existsSync(path.join(world.project, ".tmb", "trajectory.db")));
     checks.ok("init runs no git init in a folder that holds repos (trustmybot/tmb#167)", !existsSync(path.join(world.project, ".git")));
     const config = world.tmbJson<{ repos: Record<string, { base_branch?: string }> | null }>(["config"]);
@@ -74,7 +74,7 @@ export const doctorStep: Step = {
     checks.ok("the record is readable", of("record").some((finding) => finding.status === "ok"), showFindings(of("record")));
     checks.ok("the host files match", of("host files").some((finding) => finding.status === "ok" && /Claude Code/.test(finding.summary)), showFindings(of("host files")));
     checks.ok("doctor warns the push gate is off in tools, with the fix (trustmybot/tmb#184, trustmybot/tmb#258)", of("host files").some((finding) => finding.status === "warn" && /another tool's/.test(finding.summary) && /--add-push-gate/.test(finding.fix ?? "")), showFindings(of("host files")));
-    checks.ok("doctor warns no review mode is set, naming the planner and .tmb/config.toml", of("settings").some((finding) => finding.status === "warn" && /review mode is not set/.test(finding.summary) && /planner/.test(finding.fix ?? "") && /config\.toml/.test(finding.fix ?? "")), showFindings(of("settings")));
+    checks.ok("doctor warns no branching strategy is set, naming the planner and .tmb/config.toml", of("settings").some((finding) => finding.status === "warn" && /branching strategy is not set/.test(finding.summary) && /planner/.test(finding.fix ?? "") && /config\.toml/.test(finding.fix ?? "")), showFindings(of("settings")));
     for (const repo of REPOS) checks.ok(`doctor finds the code graph of ${repo} current`, of("code graph").some((finding) => finding.status === "ok" && finding.summary.includes(` of ${repo} is current`)), showFindings(of("code graph")));
 
     // Broken on purpose: the push hook in api goes missing, as when a repo is cloned again.
@@ -94,33 +94,33 @@ export const doctorStep: Step = {
   },
 };
 
-export const reviewModes: Step = {
+export const branchingStrategies: Step = {
   n: 3,
-  name: "No task starts before a review mode is set; the planner sets it where none is, and the Human writes one per repo in .tmb/config.toml",
+  name: "No task starts before a branching strategy is set; the planner sets it where none is, and the Human writes one per repo in .tmb/config.toml",
   model: false,
   covers: [120, 216, 223],
   async run(world, checks) {
-    // While no mode is set, no task starts; the planner sets the mode, attended or not, and an unattended run cannot change it after.
-    const [issue] = await callTools(world, [{ name: "issue_create", args: { title: "Check the review mode gate", body: "Opened by the chain before the review mode is set; closed after it." } }]);
+    // While no branching strategy is set, no task starts; the planner sets one, attended or not, and an unattended run cannot change it after.
+    const [issue] = await callTools(world, [{ name: "issue_create", args: { title: "Check the branching strategy gate", body: "Opened by the chain before the branching strategy is set; closed after it." } }]);
     const issueId = (issue?.json as { id?: string } | null)?.id;
-    checks.must("the planner can record an issue before the review mode is set", issue?.ok === true && typeof issueId === "string", issue?.text);
+    checks.must("the planner can record an issue before the branching strategy is set", issue?.ok === true && typeof issueId === "string", issue?.text);
     const unattended = { TMB_UNATTENDED: "1" };
-    const probeFeature = "probe/review-mode-gate";
-    const probe = { issue_id: issueId, kind: "code", repo: "api", intent: "Probe the review mode gate.", files: ["README.md"], criteria: ["It starts only once a review mode is set."] };
+    const probeFeature = "probe/branching-strategy-gate";
+    const probe = { issue_id: issueId, kind: "code", repo: "api", intent: "Probe the branching strategy gate.", files: ["README.md"], criteria: ["It starts only once a branching strategy is set."] };
     const [refused] = await callTools(world, [{ name: "task_start", args: probe }], unattended);
     const named = ["branching_strategy_scan", "settings_set", ".tmb/config.toml"].every((word) => refused?.text.includes(word));
-    checks.ok("no task starts while no review mode is set, and the refusal names branching_strategy_scan, settings_set and .tmb/config.toml (trustmybot/tmb#120)", refused?.ok === false && named, refused?.text);
+    checks.ok("no task starts while no branching strategy is set, and the refusal names branching_strategy_scan, settings_set and .tmb/config.toml (trustmybot/tmb#120)", refused?.ok === false && named, refused?.text);
 
-    const [set] = await callTools(world, [{ name: "settings_set", args: { review_mode: "agile" } }], unattended);
-    const chosen = world.tmbJson<{ review_mode?: string | null }>(["config"]).review_mode;
-    const newest = readRecord(world, (db) => db.query("SELECT how, created_by FROM setting_changes WHERE key = 'review_mode' ORDER BY id DESC LIMIT 1").get() as { how: string | null; created_by: string } | null);
+    const [set] = await callTools(world, [{ name: "settings_set", args: { branching_strategy: "feature-branch" } }], unattended);
+    const chosen = world.tmbJson<{ branching_strategy?: string | null }>(["config"]).branching_strategy;
+    const newest = readRecord(world, (db) => db.query("SELECT how, created_by FROM setting_changes WHERE key = 'branching_strategy' ORDER BY id DESC LIMIT 1").get() as { how: string | null; created_by: string } | null);
     checks.ok(
-      "an unattended planner's settings_set stores the review mode where none is set, and the record names the planner as its chooser (trustmybot/tmb#223)",
-      set?.ok === true && chosen === "agile" && newest?.how === "planner" && actorOf(newest.created_by).role === "planner",
-      `${set?.text}\nreview_mode is now ${chosen}; newest change ${JSON.stringify(newest)}`,
+      "an unattended planner's settings_set stores the branching strategy where none is set, and the record names the planner as its chooser (trustmybot/tmb#223)",
+      set?.ok === true && chosen === "feature-branch" && newest?.how === "planner" && actorOf(newest.created_by).role === "planner",
+      `${set?.text}\nbranching_strategy is now ${chosen}; newest change ${JSON.stringify(newest)}`,
     );
 
-    // The planner's mode is agile, so the probe task goes on a feature branch; both are dropped after, so no later step sees them.
+    // The planner's preset is feature-branch, so the probe task goes on a feature branch; both are dropped after, so no later step sees them.
     const [feature, started] = await callTools(
       world,
       [
@@ -130,44 +130,44 @@ export const reviewModes: Step = {
       unattended,
     );
     const taskId = (started?.json as { id?: string } | null)?.id;
-    checks.ok("with the mode set, a task starts", feature?.ok === true && started?.ok === true && typeof taskId === "string", `${feature?.text}\n${started?.text}`);
+    checks.ok("with the branching strategy set, a task starts", feature?.ok === true && started?.ok === true && typeof taskId === "string", `${feature?.text}\n${started?.text}`);
     const [dropTask, dropFeature] = await callTools(world, [
-      { name: "task_drop", args: { id: taskId ?? "", reason: "The chain's probe of the review mode gate; it holds no work." } },
-      { name: "feature_drop", args: { feature: probeFeature, reason: "The chain's probe of the review mode gate; it holds no work." } },
+      { name: "task_drop", args: { id: taskId ?? "", reason: "The chain's probe of the branching strategy gate; it holds no work." } },
+      { name: "feature_drop", args: { feature: probeFeature, reason: "The chain's probe of the branching strategy gate; it holds no work." } },
     ]);
     checks.ok("the planner drops the probe task and its feature branch", dropTask?.ok === true && dropFeature?.ok === true, `${dropTask?.text}\n${dropFeature?.text}`);
 
-    const [changeMode] = await callTools(world, [{ name: "settings_set", args: { review_mode: "truest" } }], unattended);
-    const kept = world.tmbJson<{ review_mode?: string | null }>(["config"]).review_mode;
-    checks.ok("an unattended settings_set cannot change the review mode once it is set (trustmybot/tmb#223)", changeMode?.ok === false && kept === "agile", `${changeMode?.text}\nreview_mode is now ${kept}`);
+    const [changeStrategy] = await callTools(world, [{ name: "settings_set", args: { branching_strategy: "github-flow" } }], unattended);
+    const kept = world.tmbJson<{ branching_strategy?: string | null }>(["config"]).branching_strategy;
+    checks.ok("an unattended settings_set cannot change the branching strategy once it is set (trustmybot/tmb#223)", changeStrategy?.ok === false && kept === "feature-branch", `${changeStrategy?.text}\nbranching_strategy is now ${kept}`);
 
-    // The Human writes each repo's review mode and checks in the config file, and adds the push gate to tools' hook.
+    // The Human writes each repo's branching strategy and checks in the config file, and adds the push gate to tools' hook.
     // Issue sync is off: the fake gh serves pull requests only, never the syncer, so a merge counts
     // once the fetched base branch holds it.
     const before = world.tmbJson<{ repos: RepoPolicies }>(["config"]).repos;
     writeSettings(world.project, {
       repos: {
         ...before,
-        api: { ...before.api, review_mode: "agile", checks: ["bun test"] },
-        tools: { ...before.tools, review_mode: "truest", checks: ["python3 -m unittest"] },
-        notes: { ...before.notes, review_mode: "agile" },
+        api: { ...before.api, branching_strategy: "feature-branch", checks: ["bun test"] },
+        tools: { ...before.tools, branching_strategy: "github-flow", checks: ["python3 -m unittest"] },
+        notes: { ...before.notes, branching_strategy: "feature-branch" },
       },
       issue_sync: "off",
     });
     const gate = world.tmb(["init", "--add-push-gate"]);
-    world.log("03-review-modes.log", `${readFileSync(path.join(world.project, ".tmb", "config.toml"), "utf8")}\n${gate.output}`);
+    world.log("03-branching-strategies.log", `${readFileSync(path.join(world.project, ".tmb", "config.toml"), "utf8")}\n${gate.output}`);
     checks.must("init --add-push-gate exits 0", gate.status === 0, gate.output);
-    const config = world.tmbJson<{ repos: Record<string, { review_mode?: string; checks?: string[] }> }>(["config"]);
-    const modes = Object.fromEntries(REPOS.map((repo) => [repo, config.repos[repo]?.review_mode]));
-    checks.ok("each repo keeps its own review mode: api agile, tools truest, notes agile (trustmybot/tmb#216)", modes.api === "agile" && modes.tools === "truest" && modes.notes === "agile", JSON.stringify(modes));
+    const config = world.tmbJson<{ repos: Record<string, { branching_strategy?: string; checks?: string[] }> }>(["config"]);
+    const strategies = Object.fromEntries(REPOS.map((repo) => [repo, config.repos[repo]?.branching_strategy]));
+    checks.ok("each repo keeps its own branching strategy: api feature-branch, tools github-flow, notes feature-branch (trustmybot/tmb#216)", strategies.api === "feature-branch" && strategies.tools === "github-flow" && strategies.notes === "feature-branch", JSON.stringify(strategies));
     checks.ok("api's and tools' checks are the ones the Human gave", config.repos.api?.checks?.join() === "bun test" && config.repos.tools?.checks?.join() === "python3 -m unittest", JSON.stringify(config.repos));
-    const [change] = await callTools(world, [{ name: "settings_set", args: { repos: { ...config.repos, api: { ...config.repos.api, review_mode: "truest" } } } }], { TMB_UNATTENDED: "1" });
-    const after = world.tmbJson<{ repos: Record<string, { review_mode?: string }> }>(["config"]).repos.api?.review_mode;
-    checks.ok("a run in unattended mode cannot change a repo's review mode once it is set (trustmybot/tmb#223)", change?.ok === false && after === "agile", `${change?.text}\napi's mode is now ${after}`);
+    const [change] = await callTools(world, [{ name: "settings_set", args: { repos: { ...config.repos, api: { ...config.repos.api, branching_strategy: "github-flow" } } } }], { TMB_UNATTENDED: "1" });
+    const after = world.tmbJson<{ repos: Record<string, { branching_strategy?: string }> }>(["config"]).repos.api?.branching_strategy;
+    checks.ok("a run in unattended mode cannot change a repo's branching strategy once it is set (trustmybot/tmb#223)", change?.ok === false && after === "feature-branch", `${change?.text}\napi's branching strategy is now ${after}`);
     const toolsHook = readIf(hookOf(world, "tools"));
     checks.ok("--add-push-gate puts the push gate first in tools' hook and keeps the other tool's line (trustmybot/tmb#184)", runsPushGate(toolsHook.split("\n")[1] ?? "") && toolsHook.includes('echo "lint: ok"'), toolsHook);
     const settings = doctor(world).filter((finding) => finding.check === "settings");
-    checks.ok("doctor no longer warns about the review mode", settings.every((finding) => finding.status === "ok"), showFindings(settings));
+    checks.ok("doctor no longer warns about the branching strategy", settings.every((finding) => finding.status === "ok"), showFindings(settings));
 
     const [close] = await callTools(world, [{ name: "issue_update", args: { id: issueId, state: "closed" } }]);
     checks.ok("the planner closes the gate's issue", close?.ok === true, close?.text);
@@ -227,5 +227,5 @@ export const index: Step = {
   },
 };
 
-export const SETUP_STEPS: Step[] = [install, init, doctorStep, reviewModes, index];
+export const SETUP_STEPS: Step[] = [install, init, doctorStep, branchingStrategies, index];
 export type { Checks };

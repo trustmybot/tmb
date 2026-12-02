@@ -1,5 +1,5 @@
-// Onboard's question on which issues the project copies in: the issue sync. The review mode has no
-// question: the planner applies the workflow branching_strategy_scan recommends.
+// Onboard's question on which issues the project copies in: the issue sync. The branching strategy has
+// no question: the planner applies the preset branching_strategy_scan recommends.
 import { type Question } from "./questionnaire.ts";
 import { onboardQuestionId } from "./onboard-question-ids.ts";
 import { inOrder, shortList, tradeOff } from "./onboard-options.ts";

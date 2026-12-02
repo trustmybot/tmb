@@ -8,7 +8,7 @@ import { runGit } from "../../platform/index.ts";
 import { requireNotFrozen } from "../../gates/index.ts";
 import { endHostReviewerRun, ensureHostReviewerRun, FINISHED, isReviewerHost, openRunsOf, verdictRunOf } from "../../team/index.ts";
 import type { Actor, Feature, Store } from "../../record/index.ts";
-import { CLOSED_UNMERGED, endReadyLine, localMergeCommand, OPEN, type OperationContext, PR_OPEN, READY } from "./common.ts";
+import { CLOSED, CLOSED_UNMERGED, DROPPED, endReadyLine, localMergeCommand, OPEN, type OperationContext, PR_OPEN, READY } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { featureDir, featureTip } from "./feature-branches.ts";
 import { hasOrigin, pushFeature } from "./fold.ts";
@@ -30,6 +30,7 @@ import {
 } from "./review-inputs.ts";
 import { GH_PULL_REQUESTS, type PullRequests } from "./review-pull-requests.ts";
 import { validateInput } from "../input.ts";
+import { presetOf, readSettings } from "../../workspace/index.ts";
 
 /** The review of a whole feature branch for one caller: its brief, the verdict, the Human's waiver and its pull request. */
 export class FeatureReviewService {
@@ -125,7 +126,7 @@ export class FeatureReviewService {
 
   pr(input: unknown): FeaturePrResult {
     const { store, actor } = this;
-    const given = validateInput<{ feature: string; title: string; body?: string }>("feature_pr", featurePrSchema, input);
+    const given = validateInput<{ feature: string; title: string; body?: string; needed_by?: string }>("feature_pr", featurePrSchema, input);
     requireNotFrozen(store, "feature_pr");
     // A branch whose pull request closed without a merge takes a new one (trustmybot/tmb#152); a merged one is final.
     const feature = this.requireFeature(given.feature);
@@ -133,6 +134,10 @@ export class FeatureReviewService {
     if (feature.state !== OPEN && feature.state !== CLOSED_UNMERGED && feature.state !== PR_OPEN && feature.state !== READY) {
       throw new HandlerError("refused", `the feature branch ${feature.name} is ${feature.state}, so its pull request does not open again`);
     }
+    const neededBy = given.needed_by?.trim();
+    if (neededBy === undefined) refuseOpenTasks(store, feature);
+    // An early pull request keeps the branch that needed it, in its body and in the record's event.
+    const early = neededBy === undefined ? {} : { needed_by: neededBy };
     const brief = featureBriefOf(store, this.context.projectDir, feature);
     if (brief.coveredBy === null) {
       const newest = brief.reviews.at(-1);
@@ -151,7 +156,7 @@ export class FeatureReviewService {
     const dir = featureDir(store, this.context.projectDir, feature);
     if (!hasOrigin(dir)) {
       // No remote (trustmybot/tmb#183): nothing is pushed and no pull request opens; the Human merges locally.
-      store.updateFeature(actor, feature.id, { state: READY });
+      store.updateFeature(actor, feature.id, { state: READY }, early);
       const localMerge = { dir, command: localMergeCommand(feature.baseBranch, feature.name), otherwise: endReadyLine("feature", feature.name) };
       return { feature: feature.name, url: null, localMerge, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: "skipped: the repository has no remote named origin", markRequired: null };
     }
@@ -168,7 +173,8 @@ export class FeatureReviewService {
     if (feature.state === PR_OPEN && feature.prUrl !== null) {
       return { feature: feature.name, url: feature.prUrl, localMerge: null, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: push.detail, markRequired };
     }
-    const body = [given.body?.trim() ?? "", how].filter((part) => part !== "").join("\n\n");
+    const neededLine = neededBy === undefined ? "" : `Opened before the topic is done: ${neededBy} needs this code now.`;
+    const body = [given.body?.trim() ?? "", neededLine, mergeStyleLine(store, feature.repo), how].filter((part) => part !== "").join("\n\n");
     let opened = this.pullRequests.open(dir, ["--base", feature.baseBranch, "--head", feature.name, "--title", given.title, "--body", body]);
     if (!opened.ok) {
       // A pull request already open from the branch (an earlier feature_pr, or one the Human reopened) is the branch's: record it, open no second one.
@@ -176,7 +182,7 @@ export class FeatureReviewService {
       if (existing !== null) opened = { ok: true, url: existing };
     }
     if (!opened.ok) throw new HandlerError("refused", `${feature.name} was pushed to origin, but its pull request did not open: ${opened.why}`);
-    store.updateFeature(actor, feature.id, { state: PR_OPEN, prUrl: opened.url, prHeadCommit: brief.tip });
+    store.updateFeature(actor, feature.id, { state: PR_OPEN, prUrl: opened.url, prHeadCommit: brief.tip }, early);
     return { feature: feature.name, url: opened.url, localMerge: null, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: push.detail, markRequired };
   }
 
@@ -195,6 +201,32 @@ export class FeatureReviewService {
     if (feature.state !== OPEN && feature.state !== PR_OPEN && feature.state !== READY) throw new HandlerError("refused", `the feature branch ${name} is ${feature.state}, so ${doing}`);
     return feature;
   }
+}
+
+/**
+ * Refuses the pull request of `feature` while a task on it is not closed or dropped: the pull request
+ * opens when the topic is done, unless another branch needs the code now (needed_by).
+ */
+function refuseOpenTasks(store: Store, feature: Feature): void {
+  const open = store.listFeatureTasks(feature.id).filter((task) => task.state !== CLOSED && task.state !== DROPPED);
+  if (open.length === 0) return;
+  throw new HandlerError(
+    "refused",
+    `${open.length} task(s) on ${feature.name} are still open (${open.map((task) => task.id).join(", ")}); a pull request opens when the topic is done. If another branch needs this code now, pass needed_by with its name`,
+  );
+}
+
+/** Each merge style as 3_WORKFLOW.md names it. */
+const MERGE_STYLE_NAMES: Readonly<Record<"squash" | "merge" | "rebase", string>> = { squash: "squash", merge: "merge commit", rebase: "rebase" };
+
+/**
+ * The pull request body's line naming how to merge it, from the merge style of the preset work in
+ * `repo` follows: the Human merges, so the body says how (3_WORKFLOW.md, "Branching strategies").
+ * Empty while no preset is chosen.
+ */
+export function mergeStyleLine(store: Store, repo: string | null): string {
+  const preset = presetOf(readSettings(store), repo);
+  return preset === null ? "" : `Merge with: ${MERGE_STYLE_NAMES[preset.mergeStyle]} (${preset.name}).`;
 }
 
 // The operations as the operation table and the command line call them.

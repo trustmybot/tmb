@@ -34,7 +34,7 @@ beforeEach(() => {
   if (!opened.ok) throw opened.error;
   writeSetting(opened.store, { kind: "human" }, "base_branch", "main");
   writeSetting(opened.store, { kind: "human" }, "checks", [CHECK]);
-  writeSetting(opened.store, { kind: "human" }, "review_mode", "agile");
+  writeSetting(opened.store, { kind: "human" }, "branching_strategy", "feature-branch");
   opened.store.close();
   saved = process.env[HOST_VARIABLE];
   // A dummy under a folder that does not exist: nothing real is pointed at.

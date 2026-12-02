@@ -17,7 +17,7 @@ You talk to one planner. It writes the spec, workers write the code, and a revie
 ## What can you get
 
 - **Work you can trace.** Every task has a spec, its checks, a review and a result, all in one record on your machine.
-- **Less spent on review.** A reviewer alone is not a gate: in [our study](https://arxiv.org/abs/2611.33639), every reviewer setting still accepted at least 45% of wrong patches. So tmb puts your project's own checks first and, in agile mode (the recommended one), reviews a whole feature branch once, not every commit.
+- **Less spent on review.** A reviewer alone is not a gate: in [our study](https://arxiv.org/abs/2611.33639), every reviewer setting still accepted at least 45% of wrong patches. So tmb puts your project's own checks first and, with the Feature branch strategy, reviews a whole feature branch once, not every commit.
 - **Reviews that cost cents.** One review by Claude Opus 5.5 at medium effort, measured in the same study:
 
   | | Per review |

@@ -160,4 +160,4 @@ On tmb's own board, a bug report tmb drafts and the web form share one field lis
 |---|---|
 | Say the type or the priority | The remote has a field for each ([Fields before labels](#fields-before-labels)) |
 | Replace the milestone | A milestone says which body of work an issue belongs to, and a feature branch collects the tasks of one topic in it ([3_WORKFLOW.md](../flows/3_WORKFLOW.md)) |
-| Carry state tmb already records | A task's lifecycle and its review mode live in the record, not in labels ([3_TASKS.md](../flows/3_TASKS.md), [3_WORKFLOW.md](../flows/3_WORKFLOW.md)) |
+| Carry state tmb already records | A task's lifecycle and the review unit it started under live in the record, not in labels ([3_TASKS.md](../flows/3_TASKS.md), [3_WORKFLOW.md](../flows/3_WORKFLOW.md)) |

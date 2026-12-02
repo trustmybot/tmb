@@ -113,7 +113,7 @@ describe("the push gate", () => {
 
   test("truest: a task branch pushes freely unreviewed, and only a covered task commit reaches the base branch", async () => {
     const project = setUpProject("true", undefined, { origin: true });
-    writeSettings(project, { review_mode: "truest" });
+    writeSettings(project, { branching_strategy: "github-flow" });
     const remoteBase = git(project, "rev-parse", `origin/${BASE_BRANCH}`);
     const issue = tool(project, "issue_create", { title: "Greet the user" });
     const client = await connect(project, "claude-code");

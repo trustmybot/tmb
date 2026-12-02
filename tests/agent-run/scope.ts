@@ -26,7 +26,7 @@ const tmb = new Tmb(tmbBin, project);
 
 fixtureProject(fixture, project, { base, name: "tmb scope run", email: "scope-run@example.com", message: "Add the shop" });
 tmb.shown(["init"], `tmb init failed in ${project}`);
-writeSettings(project, { base_branch: base, review_mode: "agile", checks: [check] });
+writeSettings(project, { base_branch: base, branching_strategy: "feature-branch", checks: [check] });
 
 console.log(`Asking claude (${MODEL}): ${prompt}`);
 // The stream records every tool call in order, which is what this run checks. The same tools

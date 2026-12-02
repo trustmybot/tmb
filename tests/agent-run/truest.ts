@@ -30,7 +30,7 @@ fixtureProject(fixture, project, { base, name: "tmb truest run", email: "truest-
 const origin = path.join(work, "origin.git");
 bareOrigin(project, origin, base);
 tmb.shown(["init"], `tmb init failed in ${project}`);
-writeSettings(project, { base_branch: base, review_mode: "truest", checks: [check] });
+writeSettings(project, { base_branch: base, branching_strategy: "github-flow", checks: [check] });
 
 // A fake gh: it logs its arguments and prints a pull request address, as `gh pr create` does.
 const { bin: fakeBin, log: ghLog } = fakeGh(work, { url: "https://github.com/example/math/pull/1" });

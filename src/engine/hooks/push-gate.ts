@@ -139,10 +139,10 @@ function runOfPusher(store: Store, pusher: Actor): string | null {
   return pusher.kind === "agent" && session !== null ? store.openSessionRun(pusher.role, session) : null;
 }
 
-/** The push gate's answer to the ref lines git passed, by the repo's base branch and review mode. */
+/** The push gate's answer to the ref lines git passed, by the repo's base branch and branching strategy. */
 function judgeRefs(store: Store, remote: string, refs: ReturnType<typeof parsePushRefs>, repo: ReturnType<typeof repoOf>): Decision {
   const base = repo?.baseBranch ?? null;
-  // Each repo's push asks for what its own review mode requires (trustmybot/tmb#216).
+  // Each repo's push asks for what its own branching strategy requires (trustmybot/tmb#216).
   const truest = repo !== null && reviewModeOf(readSettings(store), repo.name) === TRUEST;
   if (refs === null) return denied(remote, "git passed the hook a line that is not `<local-ref> <local-sha> <remote-ref> <remote-sha>`");
   if (repo === null) return { decision: "allow", reason: "the push is from a repo this workspace does not register, or registers as exempt, so tmb has no policy for it" };
