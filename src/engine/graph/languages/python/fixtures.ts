@@ -550,9 +550,9 @@ const definesConstructor = (cls: ParseNode): boolean =>
  * Python's method resolution order (C3 linearization): the merge of the bases' own orders and the
  * list of the bases, each class by its key; null when no order exists, where Python raises.
  */
-export function c3Merge(lists: readonly (readonly string[])[]): string[] | null {
+export function c3Merge<K>(lists: readonly (readonly K[])[]): K[] | null {
   const pending = lists.map((list) => [...list]).filter((list) => list.length > 0);
-  const out: string[] = [];
+  const out: K[] = [];
   while (pending.length > 0) {
     const head = pending.map((list) => list[0]!).find((candidate) => pending.every((list) => !list.slice(1).includes(candidate)));
     if (head === undefined) return null;
@@ -560,6 +560,30 @@ export function c3Merge(lists: readonly (readonly string[])[]): string[] | null 
     for (const list of pending) if (list[0] === head) list.shift();
     for (let k = pending.length - 1; k >= 0; k--) if (pending[k]!.length === 0) pending.splice(k, 1);
   }
+  return out;
+}
+
+/**
+ * A class's method resolution order: the class, then c3Merge of its bases' own orders and the list
+ * of its bases. `basesOf` gives a class's bases as written, null when they cannot all be named; the
+ * order is null then, when a base has no order, or when no order exists, where Python raises. A
+ * class that is its own base, through a cycle, has none. `orders` keeps each order read, for the
+ * next call.
+ */
+export function linearization<K>(key: K, basesOf: (key: K) => readonly K[] | null, orders: Map<K, K[] | null>): K[] | null {
+  if (orders.has(key)) return orders.get(key)!;
+  orders.set(key, null);
+  const bases = basesOf(key);
+  if (bases === null) return null;
+  const baseOrders: K[][] = [];
+  for (const base of bases) {
+    const known = linearization(base, basesOf, orders);
+    if (known === null) return null;
+    baseOrders.push(known);
+  }
+  const merged = c3Merge([...baseOrders, bases]);
+  const out = merged === null ? null : [key, ...merged];
+  orders.set(key, out);
   return out;
 }
 
@@ -863,9 +887,11 @@ class FixtureIndex {
    * pyright names, is unpacked, or has no order itself, or when no order exists.
    */
   private order(key: string): string[] | null {
-    if (this.orders.has(key)) return this.orders.get(key)!;
-    // A class that is its own base, through a cycle, has no order.
-    this.orders.set(key, null);
+    return linearization(key, (k) => this.bases(k), this.orders);
+  }
+
+  /** A class's bases of the repo, each by its key, a base outside the repo left out; null when a base is no class pyright names or is unpacked. */
+  private bases(key: string): string[] | null {
     const info = this.classInfo.get(key)!;
     const bases: string[] = [];
     for (const arg of info.node.d.arguments as ParseNode[]) {
@@ -883,16 +909,7 @@ class FixtureIndex {
       if (!this.classInfo.has(baseKey)) return null;
       bases.push(baseKey);
     }
-    const baseOrders: string[][] = [];
-    for (const base of bases) {
-      const known = this.order(base);
-      if (known === null) return null;
-      baseOrders.push(known);
-    }
-    const merged = c3Merge([...baseOrders, bases]);
-    const out = merged === null ? null : [key, ...merged];
-    this.orders.set(key, out);
-    return out;
+    return bases;
   }
 
   /**

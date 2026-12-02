@@ -40,7 +40,7 @@ import { spawnSync } from "node:child_process";
 import { type Dirent, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, type Stats, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { childrenOf, FIXTURE_NODE, fixtureOverlays, type FixtureType, type Overlay, PYTEST_CONFIG_FILES, scopeBindingNames, SIMPLE_ARGUMENT } from "./fixtures.ts";
+import { childrenOf, FIXTURE_NODE, fixtureOverlays, type FixtureType, linearization, type Overlay, PYTEST_CONFIG_FILES, scopeBindingNames, SIMPLE_ARGUMENT } from "./fixtures.ts";
 import { type ClassFacts, type ClassNode, classChildren, nameMangled, overridesBelow } from "./overrides.ts";
 import { type Exporting, loadPyright, PYRIGHT_DIR, PYRIGHT_HOLDS, TYPESHED_ROOT } from "./load.ts";
 import type { BuiltWith, FoundCopy, LanguageTool, OpenedTool, ToolAnswer, ToolCall, ToolInput, ToolNode, ToolRelease } from "../contract.ts";
@@ -74,7 +74,7 @@ export const PYRIGHT_PIN: ToolRelease = npmRelease("pyright", "1.1.414", "FPZZb5
  * version tmb pins, numbers them (`ParseNodeType`, which its bundle does not export by name).
  * A test reads them back off a tree pyright parses.
  */
-export const NODE = { Call: 9, Class: 10, Comprehension: 11, ComprehensionFor: 12, ImportFromAs: 26, Function: 31, Global: 32, Lambda: 33, MemberAccess: 35, Module: 36, Name: 38, Nonlocal: 39 } as const;
+export const NODE = { Call: 9, Class: 10, Comprehension: 11, ComprehensionFor: 12, Constant: 14, ImportFromAs: 26, Function: 31, Global: 32, Lambda: 33, MemberAccess: 35, Module: 36, Name: 38, Nonlocal: 39, Number: 40, StringList: 48 } as const;
 
 /** A node of pyright's syntax tree, as far as tool.ts reads it. */
 type ParseNode = { nodeType: number; start: number; length: number; parent?: ParseNode; d: Record<string, any> };
@@ -412,7 +412,7 @@ function answerCalls(
   const { CacheManager } = part("CacheManager");
   const { findNodeByOffset } = part("findNodeByOffset");
   const { isClass, isFunction, isOverloaded, isClassInstance, isInstantiableClass, isAnyOrUnknown, OverloadedType, ClassType } = part("isClass");
-  const { lookUpObjectMember } = part("lookUpObjectMember");
+  const { lookUpObjectMember, lookUpClassMember } = part("lookUpObjectMember");
 
   const console = new NullConsole();
   const tempFile = new RealTempFile();
@@ -694,6 +694,14 @@ function answerCalls(
      * first call that needs it.
      */
     let repoClasses: Map<ClassNode, ClassFacts> | null = null;
+    /**
+     * Each class of the repo's bases as written, for its method resolution order (orderOf): a class
+     * of the repo by its node, a class outside the repo by its declarations' key (outsideClasses
+     * holds its type); null when a base is unpacked or is no class pyright names as either.
+     */
+    const repoClassBases = new Map<ClassNode, (ClassNode | string)[] | null>();
+    /** Each class outside the repo a class of the repo names as a base, by its key: the class pyright's type evaluator gives for it, null when it gives none. */
+    const outsideClasses = new Map<string, any>();
     const classesOfRepo = (): ReadonlyMap<ClassNode, ClassFacts> => {
       if (repoClasses !== null) return repoClasses;
       const classes = new Map<ClassNode, ClassFacts>();
@@ -706,15 +714,30 @@ function answerCalls(
           const own = n.nodeType === NODE.Class ? nodeNamed(uri, n.d.name as ParseNode, lines) : null;
           if (own !== null) {
             const parents: ClassNode[] = [];
+            let bases: (ClassNode | string)[] | null = [];
             for (const arg of n.d.arguments as ParseNode[]) {
-              if (arg.d.name !== undefined || arg.d.argCategory !== SIMPLE_ARGUMENT) continue;
+              if (arg.d.name !== undefined) continue;
+              if (arg.d.argCategory !== SIMPLE_ARGUMENT) {
+                bases = null;
+                continue;
+              }
               // A generic parent, `B[T]`, is the class `B`.
               let base = arg.d.valueExpr as ParseNode;
               while (base.nodeType === FIXTURE_NODE.Index) base = base.d.leftExpr as ParseNode;
               const at = lastNameAt(base);
-              const parent = at === null ? null : classDeclared(declarationsAt(file, at, "definition"));
-              if (parent !== null) parents.push(parent.index);
+              const decls = at === null ? [] : declarationsAt(file, at, "definition");
+              const parent = classDeclared(decls);
+              if (parent !== null) {
+                parents.push(parent.index);
+                bases?.push(parent.index);
+              } else if (decls.length > 0 && decls.every((d) => !inRepo(d.uri))) {
+                const key = decls.map(declKey).sort().join("|");
+                const type = program.evaluator?.getType(base);
+                outsideClasses.set(key, type !== undefined && isInstantiableClass(type) ? type : null);
+                bases?.push(key);
+              } else bases = null;
             }
+            repoClassBases.set(own, bases);
             const methods = new Map<string, number[]>();
             for (const statement of n.d.suite.d.statements as ParseNode[]) {
               if (statement.nodeType !== NODE.Function) continue;
@@ -1115,7 +1138,28 @@ function answerCalls(
       return bindings;
     };
 
-    /** Whether a class of the repo strictly below `start`, at any depth, binds `name` as an attribute (classBindingsOfRepo). */
+    /** Each class's method resolution order, of the bases classesOfRepo reads (repoClassBases); null when one cannot be built. */
+    const repoOrders = new Map<ClassNode | string, (ClassNode | string)[] | null>();
+    const orderOf = (cls: ClassNode): (ClassNode | string)[] | null => {
+      classesOfRepo();
+      // A class outside the repo stands for itself alone: what its own bases bind, it is asked for (outsideBinds).
+      return linearization<ClassNode | string>(cls, (key) => (typeof key === "string" ? [] : (repoClassBases.get(key) ?? null)), repoOrders);
+    };
+    /** Whether a class outside the repo has an attribute `name`, from itself or a base other than `object`, which every order ends in; true when pyright gives no class for it. */
+    const outsideBinds = (key: string, name: string): boolean => {
+      const type = outsideClasses.get(key);
+      if (type === null || type === undefined) return true;
+      const member = lookUpClassMember(type, name);
+      return member !== undefined && !(isClass(member.classType) && ClassType.isBuiltIn(member.classType, "object"));
+    };
+
+    /**
+     * Whether an instance of a class of the repo strictly below `start`, at any depth, may find
+     * another `name` than `start` gives: for some such class S, a class that comes before `start` in
+     * S's method resolution order binds `name` (classBindingsOfRepo, outsideBinds). Those are the
+     * classes below `start` on the way to S, and a sibling such as `Mixin` in `class S(Mixin, Start)`.
+     * True when S's order cannot be built: no proof, no edge.
+     */
     const boundBelow = (start: ClassNode, name: string): boolean => {
       if (nameMangled(name)) return false;
       const children = classChildrenOfRepo();
@@ -1125,7 +1169,11 @@ function answerCalls(
         const cls = queue.shift()!;
         if (seen.has(cls)) continue;
         seen.add(cls);
-        if (classBindingsOfRepo().get(cls)?.has(name)) return true;
+        const order = orderOf(cls);
+        const at = order === null ? -1 : order.indexOf(start);
+        if (at === -1) return true;
+        const before = order!.slice(0, at);
+        if (before.some((c) => (typeof c === "string" ? outsideBinds(c, name) : classBindingsOfRepo().get(c)?.has(name)))) return true;
         queue.push(...(children.get(cls) ?? []));
       }
       return false;
@@ -1142,10 +1190,10 @@ function answerCalls(
 
     /**
      * Whether a called attribute `recv.attr` may hold another value than the one its bindings give:
-     * a class of the repo below the receiver's class, the class pyright gives as the type of `recv`,
-     * else each class that holds a declaration of `attr`, binds `attr` in its own body or on `self`
-     * in a method (classBindingsOfRepo). Never for a receiver whose declaration is a class or for
-     * `super()`, which pick no subclass.
+     * an instance of a class of the repo below the receiver's class, the class pyright gives as the
+     * type of `recv`, else each class that holds a declaration of `attr`, may find another `attr`
+     * through its method resolution order (boundBelow). Never for a receiver whose declaration is a
+     * class or for `super()`, which pick no subclass.
      */
     const reboundBelow = (file: string, callee: ParseNode, decls: readonly { uri: Uri; range: Range }[]): boolean => {
       if (callee.nodeType !== NODE.MemberAccess) return false;
@@ -1201,8 +1249,8 @@ function answerCalls(
      * bindings, the declarations the definition provider gives and every binding the syntax shows
      * in their scopes, reachable or not (syntaxBindings), leads through plain aliases to that same
      * function or class (boundFunction). A class leads outside the repo only as external. Any called
-     * attribute `recv.attr` the rule answers stays unresolved when a class below the receiver's class
-     * binds `attr` in its own body or by `self.attr = …` in a method (reboundBelow). A function
+     * attribute `recv.attr` the rule answers stays unresolved when a class before the receiver's class
+     * in the method resolution order of a class below it binds `attr` (reboundBelow). A function
      * reached by an alias whose last step is `recv.m` gets the may edges the direct call `recv.m()`
      * gets there (overridesOf).
      *
@@ -1210,7 +1258,7 @@ function answerCalls(
      * bindings lead through plain aliases to one function of the repo is that function, as an alias
      * of a function a library decorator wrapped in an instance of its own class: never external. A
      * type outside the repo is external only when pyright gave every binding the syntax shows, and an
-     * instance only when no binding builds it by a call passed a function or class of the repo
+     * instance only when no binding builds it by a call passed a value not proven outside the repo
      * (builtFromRepoCallable). An instance whose `__call__` comes from a class any callable satisfies
      * (anyCallableSatisfies), such as a value typed `type`, `types.FunctionType` or a Protocol, stays
      * unresolved: neither outside the repo nor the Protocol's own `__call__` is proven.
@@ -1269,43 +1317,48 @@ function answerCalls(
     };
 
     /**
-     * Whether a binding of a called value builds it by a call that is passed a callable of the repo,
-     * at any call of a chained call such as `wrap(...)(f)`: a library object built so may run that
-     * callable when called, so it is not proven outside the repo. Read from the syntax of every
-     * binding (syntaxBindings) and pyright's definition of each argument.
+     * Whether a binding of a called value builds it by a call that is passed a value not proven
+     * outside the repo, at any call of a chained call such as `wrap(...)(f)`: a library object built
+     * so may run that value, a function or class of the repo among them, when called, so it is not
+     * proven outside the repo. Read from the syntax of every binding (syntaxBindings) and pyright's
+     * definition of each argument (provenArgument).
      */
     const builtFromRepoCallable = (decls: readonly { uri: Uri; range: Range }[], use: { uri: Uri; node: ParseNode }): boolean => {
       const read = syntaxBindings(decls, use);
       return [...decls, ...read.decls].some((d) => {
         if (!inRepo(d.uri)) return false;
         const value = assignedValue(d.uri, d.range);
-        return value !== null && value.nodeType === NODE.Call && chainPassesRepoCallable(rel(d.uri), value);
+        return value !== null && value.nodeType === NODE.Call && !chainArgumentsProven(rel(d.uri), value);
       });
     };
-    /** Whether a call, or any call its callee is chained from, is passed a callable of the repo as an argument (passesRepoCallable). */
-    const chainPassesRepoCallable = (file: string, expression: ParseNode): boolean => {
+    /** Whether every argument of a call, and of every call its callee is chained from, is written as a plain or keyword argument that provenArgument takes; a starred argument or a keyword-argument unpacking is not. */
+    const chainArgumentsProven = (file: string, expression: ParseNode): boolean => {
       for (let e: ParseNode | undefined = expression; e !== undefined && (e.nodeType === NODE.Call || e.nodeType === NODE.MemberAccess); e = e.d.leftExpr as ParseNode | undefined) {
-        if (e.nodeType === NODE.Call && (e.d.args as ParseNode[]).some((arg) => passesRepoCallable(file, arg.d.valueExpr as ParseNode))) return true;
+        if (e.nodeType !== NODE.Call) continue;
+        for (const arg of e.d.args as ParseNode[]) {
+          if (arg.d.argCategory !== SIMPLE_ARGUMENT || !provenArgument(file, arg.d.valueExpr as ParseNode)) return false;
+        }
       }
-      return false;
+      return true;
     };
     /**
-     * Whether an argument may be a function or class of the repo: a lambda; a call that
-     * chainPassesRepoCallable takes, or whose callee is one; a name or attribute pyright's definition
-     * gives a def or class of the repo for, or a declaration in the repo whose bindings lead through
-     * plain aliases to a function or class of the repo (boundFunction); any other expression by the
-     * expressions in it.
+     * Whether an argument is proven outside the repo or a literal: a number, a string with no
+     * expression in it, or a constant such as `None`; a name whose declarations pyright's definition
+     * gives are all outside the repo, with no binding the syntax shows that pyright did not give
+     * (syntaxBindings); an attribute `a.b` of such a receiver whose declarations are all outside the
+     * repo. Anything else, a parameter, a name of the repo, a call or a lambda among them, is not.
      */
-    const passesRepoCallable = (file: string, e: ParseNode): boolean => {
-      if (e.nodeType === NODE.Lambda) return true;
-      if (e.nodeType === NODE.Call) return chainPassesRepoCallable(file, e) || passesRepoCallable(file, e.d.leftExpr as ParseNode);
-      const at = lastNameAt(e);
-      if (at === null) return childrenOf(e).some((child) => passesRepoCallable(file, child));
-      const defined = declarationsAt(file, at, "definition");
-      if (!defined.some((d) => inRepo(d.uri))) return false;
-      if (defined.some((d) => inRepo(d.uri) && declaredAt(d.uri, d.range) !== null)) return true;
-      const bound = boundFunction(defined, MAX_ALIAS_STEPS, { uri: uriOf(file), node: e });
-      return bound?.kind === "function" || bound?.kind === "class";
+    const provenArgument = (file: string, e: ParseNode): boolean => {
+      if (e.nodeType === NODE.Number || e.nodeType === NODE.Constant) return true;
+      if (e.nodeType === NODE.StringList) return (e.d.strings as ParseNode[]).every((part) => part.nodeType === FIXTURE_NODE.String);
+      if (e.nodeType === NODE.MemberAccess && !provenArgument(file, e.d.leftExpr as ParseNode)) return false;
+      if (e.nodeType !== NODE.Name && e.nodeType !== NODE.MemberAccess) return false;
+      const defined = declarationsAt(file, lastNameAt(e)!, "definition");
+      if (defined.length === 0 || defined.some((d) => inRepo(d.uri))) return false;
+      if (e.nodeType === NODE.MemberAccess) return true;
+      const read = syntaxBindings(defined, { uri: uriOf(file), node: e });
+      const given = new Set(defined.map(declKey));
+      return read.complete && read.decls.every((d) => given.has(declKey(d)));
     };
 
     /**

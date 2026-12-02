@@ -16,6 +16,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer, EXTRACTOR_VERSION } from "../../../../src/engine/graph/build.ts";
 import { openGraphDb } from "../../../../src/engine/graph/database/db.ts";
+import { loadPyright } from "../../../../src/engine/graph/languages/python/load.ts";
+import { NODE } from "../../../../src/engine/graph/languages/python/tool.ts";
+import { machinePlaces, toolFolder } from "../../../../src/engine/graph/tooling/tool-copy.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
 import { git } from "../../../lib/git.ts";
 import { restoreEnv, setEnv } from "../../../lib/env.ts";
@@ -690,7 +693,7 @@ describe("what stays unresolved, and what is external", () => {
 describe("a value whose type any callable satisfies", () => {
   // A value typed `type`, a function type of the language or a Protocol with `__call__` holds
   // whatever was passed: neither outside the repo nor the Protocol's own `__call__` is proven.
-  test("a parameter annotated type, one annotated with a Protocol of the repo or of a library that defines __call__, and a value narrowed to types.FunctionType stay unresolved, while an ordinary library instance and a bound builtin method stay external and a repo instance keeps its __call__", async () => {
+  test("a parameter annotated type, one annotated with a Protocol of the repo or of a library that defines __call__, and a value narrowed to types.FunctionType stay unresolved, as does a library instance built from a parameter, while an ordinary library instance built from a literal and a bound builtin method stay external and a repo instance keeps its __call__", async () => {
     const packages = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-python-called-packages-")));
     try {
       writeFileSync(path.join(packages, "hooks.py"), lines("from typing import Protocol", "", "", "class Hook(Protocol):", "    def __call__(self, value: int) -> int: ..."));
@@ -698,6 +701,7 @@ describe("a value whose type any callable satisfies", () => {
       const { db, rows } = await typeBased({
         "pkg/__init__.py": "",
         "pkg/any.py": lines(
+          "import operator",
           "import types",
           "import weakref",
           "from typing import Protocol",
@@ -737,6 +741,11 @@ describe("a value whose type any callable satisfies", () => {
           "    return deref()",
           "",
           "",
+          "def literal_instance():",
+          "    getter = operator.itemgetter(0)",
+          "    return getter([1])",
+          "",
+          "",
           "def builtin_method(items: list[int]):",
           "    add = items.append",
           "    return add(1)",
@@ -750,7 +759,9 @@ describe("a value whose type any callable satisfies", () => {
       expect(call(rows, "pkg/any.py:of_own_protocol", "handler")).toMatchObject(unresolved);
       expect(call(rows, "pkg/any.py:of_library_protocol", "hook")).toMatchObject(unresolved);
       expect(call(rows, "pkg/any.py:of_function_type", "value")).toMatchObject(unresolved);
-      expect(call(rows, "pkg/any.py:library_instance", "deref")).toMatchObject(external);
+      // weakref.ref is passed `target`, a parameter, which is not proven outside the repo.
+      expect(call(rows, "pkg/any.py:library_instance", "deref")).toMatchObject(unresolved);
+      expect(call(rows, "pkg/any.py:literal_instance", "getter")).toMatchObject(external);
       expect(call(rows, "pkg/any.py:builtin_method", "add")).toMatchObject(external);
       expect(call(rows, "pkg/any.py:repo_instance", "target")).toMatchObject(resolvedTo("pkg/any.py:Target.__call__"));
       db.close();
@@ -1038,6 +1049,327 @@ describe("a library object built from a callable of the repo", () => {
   });
 });
 
+describe("an attribute a class before the receiver's class in a subclass's method resolution order binds", () => {
+  // Python looks an attribute of an instance up along its class's method resolution order (C3): with
+  // `class Sub(Mixin, Base)`, `Mixin` comes before `Base`, so `self.handler` in `Base` finds Mixin's.
+  test("self.attr() in Base is unresolved when Sub(Mixin, Base) has Mixin bind attr; without Sub, or with Sub(Base, Mixin), it keeps its must edge", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/sibling.py": lines(
+        "def f(self):",
+        "    return 0",
+        "",
+        "",
+        "def g(self):",
+        "    return 1",
+        "",
+        "",
+        "class Base:",
+        "    handler = f",
+        "",
+        "    def fire(self):",
+        "        return self.handler()",
+        "",
+        "",
+        "class Mixin:",
+        "    handler = g",
+        "",
+        "",
+        "class Sub(Mixin, Base):",
+        "    pass",
+        "",
+        "",
+        "def typed(base: Base):",
+        "    return base.handler()",
+      ),
+      "pkg/alone.py": lines(
+        "def f(self):",
+        "    return 0",
+        "",
+        "",
+        "def g(self):",
+        "    return 1",
+        "",
+        "",
+        "class Base:",
+        "    handler = f",
+        "",
+        "    def fire(self):",
+        "        return self.handler()",
+        "",
+        "",
+        "class Mixin:",
+        "    handler = g",
+      ),
+      "pkg/after.py": lines(
+        "def f(self):",
+        "    return 0",
+        "",
+        "",
+        "def g(self):",
+        "    return 1",
+        "",
+        "",
+        "class Base:",
+        "    handler = f",
+        "",
+        "    def fire(self):",
+        "        return self.handler()",
+        "",
+        "",
+        "class Mixin:",
+        "    handler = g",
+        "",
+        "",
+        "class Sub(Base, Mixin):",
+        "    pass",
+      ),
+    });
+    expect(call(rows, "pkg/sibling.py:Base.fire", "handler")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/sibling.py:typed", "handler")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/alone.py:Base.fire", "handler")).toMatchObject(resolvedTo("pkg/alone.py:f"));
+    expect(call(rows, "pkg/after.py:Base.fire", "handler")).toMatchObject(resolvedTo("pkg/after.py:f"));
+    db.close();
+  });
+
+  test("a subclass whose order cannot be built leaves the call unresolved; a library class before Base leaves it unresolved only when that class has the attribute", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/orders.py": lines(
+        "import threading",
+        "",
+        "",
+        "def f(self):",
+        "    return 0",
+        "",
+        "",
+        "def make_base():",
+        "    return object",
+        "",
+        "",
+        "class Built:",
+        "    handler = f",
+        "",
+        "    def fire(self):",
+        "        return self.handler()",
+        "",
+        "",
+        "class FromCall(make_base(), Built):",
+        "    pass",
+        "",
+        "",
+        "class Left:",
+        "    pass",
+        "",
+        "",
+        "class Right:",
+        "    pass",
+        "",
+        "",
+        "class Crossed:",
+        "    handler = f",
+        "",
+        "    def fire(self):",
+        "        return self.handler()",
+        "",
+        "",
+        "class One(Left, Right, Crossed):",
+        "    pass",
+        "",
+        "",
+        "class Two(Right, Left, Crossed):",
+        "    pass",
+        "",
+        "",
+        "class Inconsistent(One, Two):",
+        "    pass",
+        "",
+        "",
+        "class Runner:",
+        "    run = f",
+        "",
+        "    def go(self):",
+        "        return self.run()",
+        "",
+        "",
+        "class Threaded(threading.Thread, Runner):",
+        "    pass",
+        "",
+        "",
+        "class Failing:",
+        "    handler = f",
+        "",
+        "    def fire(self):",
+        "        return self.handler()",
+        "",
+        "",
+        "class Raised(Exception, Failing):",
+        "    pass",
+      ),
+    });
+    expect(call(rows, "pkg/orders.py:Built.fire", "handler")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/orders.py:Crossed.fire", "handler")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/orders.py:Runner.go", "run")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/orders.py:Failing.fire", "handler")).toMatchObject(resolvedTo("pkg/orders.py:f"));
+    db.close();
+  });
+});
+
+describe("the class a called attribute's declaration sits in", () => {
+  // With no single class pyright gives as the receiver's type, such as a union, the classes below are
+  // read from each class that holds a declaration of the attribute.
+  test("x.attr() on a receiver typed as a union is unresolved when a class below a class holding a declaration of attr rebinds it, and keeps its must edge otherwise", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/owner.py": lines(
+        "def f(self):",
+        "    return 0",
+        "",
+        "",
+        "def g(self):",
+        "    return 1",
+        "",
+        "",
+        "class Base:",
+        "    handler = f",
+        "",
+        "",
+        "class Other:",
+        "    handler = f",
+        "",
+        "",
+        "class Sub(Base):",
+        "    handler = g",
+        "",
+        "",
+        "def through(x: Base | Other):",
+        "    return x.handler()",
+      ),
+      "pkg/kept.py": lines(
+        "def f(self):",
+        "    return 0",
+        "",
+        "",
+        "class Base:",
+        "    handler = f",
+        "",
+        "",
+        "class Other:",
+        "    handler = f",
+        "",
+        "",
+        "def through(x: Base | Other):",
+        "    return x.handler()",
+      ),
+    });
+    expect(call(rows, "pkg/owner.py:through", "handler")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/kept.py:through", "handler")).toMatchObject(resolvedTo("pkg/kept.py:f"));
+    db.close();
+  });
+});
+
+describe("a library object is external only when every argument that builds it is proven", () => {
+  test("an instance a library call builds from a parameter, an unproven name, a starred argument or a keyword unpacking is unresolved; one built from literals and library values stays external", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/proof.py": lines(
+        "import functools",
+        "",
+        "SIZE = 128",
+        "",
+        "",
+        "def compute(x: int) -> int:",
+        "    return x",
+        "",
+        "",
+        "class Holder:",
+        "    def __init__(self, cb, sizes, options):",
+        "        self.cached = functools.lru_cache(maxsize=None)(cb)",
+        "        self.by_name = functools.lru_cache(maxsize=SIZE)(len)",
+        "        self.starred = functools.lru_cache(*sizes)(len)",
+        "        self.unpacked = functools.lru_cache(**options)(len)",
+        "        self.sized = functools.lru_cache(maxsize=None, typed=False)(len)",
+        "        self.repo = functools.lru_cache(maxsize=None)(compute)",
+        "",
+        "    def parameter(self):",
+        "        return self.cached(3)",
+        "",
+        "    def name(self):",
+        "        return self.by_name([1])",
+        "",
+        "    def star(self):",
+        "        return self.starred([1])",
+        "",
+        "    def unpack(self):",
+        "        return self.unpacked([1])",
+        "",
+        "    def literal(self):",
+        "        return self.sized([1])",
+        "",
+        "    def repo_function(self):",
+        "        return self.repo(3)",
+      ),
+    });
+    expect(call(rows, "pkg/proof.py:Holder.parameter", "cached")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/proof.py:Holder.name", "by_name")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/proof.py:Holder.star", "starred")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/proof.py:Holder.unpack", "unpacked")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/proof.py:Holder.literal", "sized")).toMatchObject(external);
+    expect(call(rows, "pkg/proof.py:Holder.repo_function", "repo")).toMatchObject(unresolved);
+    db.close();
+  });
+});
+
+describe("the syntax tree's numbers", () => {
+  test("the kinds of pyright's syntax tree the value rule reads are the ones NODE numbers", () => {
+    const { exporting } = loadPyright(toolFolder(machinePlaces().stateDir, "pyright"));
+    const { Parser, ParseOptions } = exporting("Parser");
+    const { DiagnosticSink } = exporting("DiagnosticSink");
+    const tree = new Parser().parseSourceFile(
+      lines(
+        "from m import n as o",
+        "x = None",
+        "",
+        "",
+        "class C:",
+        "    def f(self):",
+        "        global x",
+        "        y = 1",
+        "",
+        "        def inner():",
+        "            nonlocal y",
+        "        return [lambda: self.g('s') for i in x]",
+      ),
+      new ParseOptions(),
+      new DiagnosticSink(),
+    ).parserOutput.parseTree;
+    const found = new Map<number, { d: Record<string, any> }[]>();
+    const walk = (n: { nodeType: number; d?: Record<string, any> }): void => {
+      found.set(n.nodeType, [...(found.get(n.nodeType) ?? []), n as { d: Record<string, any> }]);
+      for (const v of Object.values(n.d ?? {})) for (const c of Array.isArray(v) ? v : [v]) if (c && typeof c === "object" && (c as { parent?: unknown }).parent === n) walk(c as typeof n);
+    };
+    walk(tree);
+    const of = (kind: keyof typeof NODE) => found.get(NODE[kind]) ?? [];
+    expect(of("Module")).toEqual([tree]);
+    expect(of("ImportFromAs").map((n) => [n.d.name.d.value, n.d.alias.d.value])).toEqual([["n", "o"]]);
+    expect(of("Class").map((n) => n.d.name.d.value)).toEqual(["C"]);
+    expect(of("Function").map((n) => n.d.name.d.value)).toEqual(["f", "inner"]);
+    expect(of("Global").map((n) => n.d.targets.map((t: { d: { value: string } }) => t.d.value))).toEqual([["x"]]);
+    expect(of("Nonlocal").map((n) => n.d.targets.map((t: { d: { value: string } }) => t.d.value))).toEqual([["y"]]);
+    expect(of("Comprehension")).toHaveLength(1);
+    expect(of("ComprehensionFor").map((n) => n.d.targetExpr.d.value)).toEqual(["i"]);
+    expect(of("Lambda")).toHaveLength(1);
+    expect(of("Call").map((n) => n.d.leftExpr.d.member.d.value)).toEqual(["g"]);
+    expect(of("MemberAccess").map((n) => n.d.member.d.value)).toEqual(["g"]);
+    expect(of("Constant")).toHaveLength(1);
+    expect(of("Number").map((n) => n.d.value)).toEqual([1]);
+    expect(of("StringList").map((n) => n.d.strings.map((s: { d: { value: string } }) => s.d.value))).toEqual([["s"]]);
+    expect(of("Name").map((n) => n.d.value)).toEqual(expect.arrayContaining(["m", "n", "o", "x", "C", "f", "self", "y", "inner", "i", "g"]));
+    // Every number NODE gives is read back above.
+    expect(Object.keys(NODE).every((kind) => of(kind as keyof typeof NODE).length > 0)).toBe(true);
+  });
+});
+
 describe("calls that resolve today", () => {
   test("a directly named function, method and class keep their answers, and a call that resolves to a node is not asked the value rule", async () => {
     const { db, rows } = await typeBased({
@@ -1082,6 +1414,6 @@ describe("calls that resolve today", () => {
 
 describe("versions", () => {
   test("the extractor version is one higher", () => {
-    expect(EXTRACTOR_VERSION).toBe(55);
+    expect(EXTRACTOR_VERSION).toBe(56);
   });
 });
