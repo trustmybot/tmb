@@ -69,14 +69,19 @@ describe("value lists in the engine, and tmb as an actor (trustmybot/tmb#404)", 
     old.close();
   }
 
+  const OLD_TABLE_NAMES: Record<string, string> = { comments: "discussions", gate_decisions: "guard_decisions" };
+
   /** Every row of every projection table the database has, and every event. */
   function everything(db: Database): Record<string, unknown[]> {
     const tables: Record<string, unknown[]> = {};
     for (const table of PROJECTION_TABLES) {
-      if (db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) === null) continue;
-      tables[table] = db.query(`SELECT * FROM ${table} ORDER BY id`).all();
+      // Before version 32 the comments table was `discussions` and the gate decisions table `guard_decisions`.
+      const name = [table, OLD_TABLE_NAMES[table]].find((each) => each !== undefined && db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(each) !== null);
+      if (name === undefined) continue;
+      tables[table] = db.query(`SELECT * FROM ${name} ORDER BY id`).all();
     }
-    tables.search = db.query("SELECT * FROM search ORDER BY record_id").all();
+    // Version 32 names a discussion's search rows a comment.
+    tables.search = (db.query("SELECT * FROM search ORDER BY record_id").all() as { record_kind: string }[]).map((row) => (row.record_kind === "discussion" ? { ...row, record_kind: "comment" } : row));
     return { ...tables, events: db.query("SELECT id, record_kind, record_id, type, data, actor_kind, actor_role, actor_host, at FROM events ORDER BY id").all() };
   }
 
@@ -146,7 +151,7 @@ describe("value lists in the engine, and tmb as an actor (trustmybot/tmb#404)", 
     const result = openStore(dbPath, { create: false });
     if (!result.ok) throw result.error;
     store = result.store;
-    expect(() => store!.appendDiscussion(HUMAN, { issueId: newId(), kind: "note", body: "orphan" })).toThrow(/FOREIGN KEY/);
+    expect(() => store!.appendComment(HUMAN, { issueId: newId(), kind: "note", body: "orphan" })).toThrow(/FOREIGN KEY/);
   });
 
   test("the schema checks shape only: a value off today's lists is a row, not a reshaped table", () => {
@@ -158,9 +163,9 @@ describe("value lists in the engine, and tmb as an actor (trustmybot/tmb#404)", 
       db.query("INSERT INTO events (id, record_kind, record_id, type, data, actor_kind, actor_role, actor_host, at) VALUES (?, 'milestone', ?, 'created', '{}', 'agent', 'architect', 'h', ?)").run(newId(), newId(), at);
       const issue = newId();
       db.query("INSERT INTO issues (id, title, state, created_by, created_at, updated_at) VALUES (?, 't', 'triaged', ?, ?, ?)").run(issue, by, at, at);
-      db.query("INSERT INTO discussions (id, issue_id, kind, body, created_by, created_at) VALUES (?, ?, 'comment', 'b', ?, ?)").run(newId(), issue, by, at);
+      db.query("INSERT INTO comments (id, issue_id, kind, body, created_by, created_at) VALUES (?, ?, 'comment', 'b', ?, ?)").run(newId(), issue, by, at);
       db.query("INSERT INTO runs (id, role, started_at, created_by, created_at) VALUES (?, 'architect', ?, ?, ?)").run(newId(), at, by, at);
-      db.query("INSERT INTO guard_decisions (id, event, decision, reason, created_by, created_at, updated_at) VALUES (?, '{}', 'ask', 'r', ?, ?, ?)").run(newId(), by, at, at);
+      db.query("INSERT INTO gate_decisions (id, event, decision, reason, created_by, created_at, updated_at) VALUES (?, '{}', 'ask', 'r', ?, ?, ?)").run(newId(), by, at, at);
       // Shape still holds: which actor columns go together, JSON, and text that is not blank.
       const actorRow = (kind: string, role: string | null, host: string | null, source: string | null) =>
         db.query("INSERT INTO events (id, record_kind, record_id, type, data, actor_kind, actor_role, actor_host, actor_source, at) VALUES (?, 'issue', ?, 'created', '{}', ?, ?, ?, ?, ?)").run(newId(), newId(), kind, role, host, source, at);
@@ -182,10 +187,10 @@ describe("value lists in the engine, and tmb as an actor (trustmybot/tmb#404)", 
     const events = () => peek((db) => db.query("SELECT count(*) AS n FROM events").get());
     const before = events();
     expect(() => s.updateIssue(HUMAN, issueId, { state: "triaged" as never })).toThrow(ValueError);
-    expect(() => s.appendDiscussion(HUMAN, { issueId, kind: "comment" as never, body: "b" })).toThrow(ValueError);
+    expect(() => s.appendComment(HUMAN, { issueId, kind: "comment" as never, body: "b" })).toThrow(ValueError);
     expect(() => s.appendRun(PLANNER, { role: "architect" as never })).toThrow(ValueError);
     expect(() => s.appendReview(PLANNER, { verdict: "pass", commitSha: "abc1234" })).toThrow(ValueError);
-    expect(() => s.appendGuardDecision(PLANNER, { event: "{}", decision: "ask" as never, reason: "r" })).toThrow(ValueError);
+    expect(() => s.appendGateDecision(PLANNER, { event: "{}", decision: "ask" as never, reason: "r" })).toThrow(ValueError);
     expect(() => s.createIssue({ kind: "agent", role: "Architect", host: "h" } as unknown as Actor, { title: "t" })).toThrow(ActorError);
     expect(events()).toEqual(before);
   });

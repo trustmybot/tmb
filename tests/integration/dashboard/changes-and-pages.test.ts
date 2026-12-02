@@ -31,7 +31,7 @@ describe("the Human's changes", () => {
       body: JSON.stringify({ body: "plain" }),
     });
     expect(plain.status).toBe(415);
-    expect((await api(`issues/${ids.issueId}`)).discussions).toHaveLength(before.discussions.length);
+    expect((await api(`issues/${ids.issueId}`)).comments).toHaveLength(before.comments.length);
   });
 
   test("records a note and a decision as the Human", async () => {
@@ -39,7 +39,7 @@ describe("the Human's changes", () => {
     expect((await post(`issues/${ids.issueId}/comment`, { body: "A note from the page." }, { "x-tmb-token": t })).status).toBe(200);
     expect((await post(`issues/${ids.issueId}/comment`, { body: "Ship it behind a flag.", kind: "decision" }, { "x-tmb-token": t })).status).toBe(200);
     const detail = await api(`issues/${ids.issueId}`);
-    const [note, decision] = detail.discussions.slice(-2);
+    const [note, decision] = detail.comments.slice(-2);
     expect(note).toMatchObject({ kind: "note", body: "A note from the page.", author: "human" });
     expect(decision).toMatchObject({ kind: "decision", author: "human" });
     expect(detail.decision_in_force).toBe(decision.id);

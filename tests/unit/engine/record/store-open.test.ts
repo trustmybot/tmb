@@ -26,20 +26,20 @@ function open(): Store {
 describe("openStore", () => {
   test("creates a database at the current schema version with WAL and foreign keys", () => {
     open();
-    expect(SCHEMA_VERSION).toBe(31);
+    expect(SCHEMA_VERSION).toBe(32);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 31 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 32 });
       expect(db.query("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
     });
     const s = store!;
-    expect(() => s.appendDiscussion(HUMAN, { issueId: newId(), kind: "note", body: "orphan" })).toThrow(/FOREIGN KEY/);
+    expect(() => s.appendComment(HUMAN, { issueId: newId(), kind: "note", body: "orphan" })).toThrow(/FOREIGN KEY/);
   });
 
   /**
    * Leaves a database at schema `version` as an older tmb wrote it: an issue, a decision on it
    * and a task, each as its event and its projection row.
    */
-  function oldDatabase(version: number): { issueId: string; discussionId: string; taskId: string } {
+  function oldDatabase(version: number): { issueId: string; commentId: string; taskId: string } {
     const old = new Database(dbPath, { create: true });
     for (const step of SCHEMA_STEPS.slice(0, version)) runStep(old, step);
     old.run(`PRAGMA user_version = ${version}`);
@@ -49,19 +49,19 @@ describe("openStore", () => {
       old
         .query("INSERT INTO events (id, record_kind, record_id, type, data, actor_kind, actor_role, actor_host, at) VALUES (?, ?, ?, 'created', ?, 'human', NULL, NULL, ?)")
         .run(newId(), kind, id, JSON.stringify(data), at);
-    const [issueId, discussionId, taskId] = [newId(), newId(), newId()];
+    const [issueId, commentId, taskId] = [newId(), newId(), newId()];
     event("issue", issueId, { title: "kept goal", body: "from before", milestone: null });
     old.query("INSERT INTO issues (id, title, body, created_by, created_at, updated_at) VALUES (?, 'kept goal', 'from before', ?, ?, ?)").run(issueId, by, at, at);
     old.query("INSERT INTO search (record_kind, record_id, issue_id, title, body) VALUES ('issue', ?, ?, 'kept goal', 'from before')").run(issueId, issueId);
-    event("discussion", discussionId, { issue_id: issueId, kind: "decision", body: "kept decision" });
-    old.query("INSERT INTO discussions (id, issue_id, kind, body, created_by, created_at) VALUES (?, ?, 'decision', 'kept decision', ?, ?)").run(discussionId, issueId, by, at);
-    old.query("INSERT INTO search (record_kind, record_id, issue_id, title, body) VALUES ('discussion', ?, ?, '', 'kept decision')").run(discussionId, issueId);
+    event("discussion", commentId, { issue_id: issueId, kind: "decision", body: "kept decision" });
+    old.query("INSERT INTO discussions (id, issue_id, kind, body, created_by, created_at) VALUES (?, ?, 'decision', 'kept decision', ?, ?)").run(commentId, issueId, by, at);
+    old.query("INSERT INTO search (record_kind, record_id, issue_id, title, body) VALUES ('discussion', ?, ?, '', 'kept decision')").run(commentId, issueId);
     event("task", taskId, { issue_id: issueId, title: "kept task", spec: "", state: "closed", branch: "tmb/old", commit_sha: "abc1234" });
     old
       .query("INSERT INTO tasks (id, issue_id, title, spec, state, branch, commit_sha, created_by, created_at, updated_at) VALUES (?, ?, 'kept task', '', 'closed', 'tmb/old', 'abc1234', ?, ?, ?)")
       .run(taskId, issueId, by, at, at);
     old.close();
-    return { issueId, discussionId, taskId };
+    return { issueId, commentId, taskId };
   }
 
   // 8 and 9 take the multi-repo and dropped-task steps on to the run links of version 10 (trustmybot/tmb#163, trustmybot/tmb#170, trustmybot/tmb#135).
@@ -73,8 +73,8 @@ describe("openStore", () => {
       if (!result.ok) return;
       store = result.store;
       expect(store.getIssue(records.issueId)).toMatchObject({ title: "kept goal", body: "from before", state: "open" });
-      expect(store.newestDecision(records.issueId)).toMatchObject({ id: records.discussionId, body: "kept decision" });
-      expect(store.search("decision").map((hit) => hit.id)).toEqual([records.discussionId]);
+      expect(store.newestDecision(records.issueId)).toMatchObject({ id: records.commentId, body: "kept decision" });
+      expect(store.search("decision").map((hit) => hit.id)).toEqual([records.commentId]);
       expect(store.getTask(records.taskId)).toMatchObject({ title: "kept task", state: "done", commitSha: "abc1234", featureId: null, kind: null });
       // Version 18 points the task at the project folder's repos row, by a new event of tmb's upgrade.
       expect(store.history(records.taskId)).toHaveLength(2);

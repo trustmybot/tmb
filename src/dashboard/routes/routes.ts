@@ -51,7 +51,7 @@ export class DashboardRoutes {
       "/api/features": this.read(() => refreshed(() => q.features())),
       "/api/runs": this.read((req) => q.runs(limit(req))),
       "/api/checks": this.read((req) => q.checkRuns(limit(req))),
-      "/api/guard-decisions": this.read((req) => q.guardDecisions(limit(req))),
+      "/api/gate-decisions": this.read((req) => q.gateDecisions(limit(req))),
       "/api/audit": this.read((req) => q.audit(limit(req))),
       // The repos whose graphs the Code page can show: none in a project of one repo, which opens
       // straight on its graph.

@@ -110,7 +110,7 @@ describe("one record, two doors", () => {
     }
 
     const shown = tmbJson(["issue", "show", created.id], project);
-    expect(shown.discussions).toEqual([agentNote]);
-    expect(shown.discussions[0].createdBy).toEqual({ kind: "agent", role: "planner", host: "test" });
+    expect(shown.comments).toEqual([agentNote]);
+    expect(shown.comments[0].createdBy).toEqual({ kind: "agent", role: "planner", host: "test" });
   });
 });

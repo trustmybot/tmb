@@ -46,9 +46,9 @@ export function seedRecord(projectDir: string): SeededIds {
     const issueId = store.createIssue(PLANNER, { title: SEED.issueTitle, body: SEED.issueBody, milestone: SEED.milestone });
     const closedIssueId = store.createIssue(HUMAN, { title: SEED.closedIssueTitle, body: "Typo on the login page." });
     store.updateIssue(HUMAN, closedIssueId, { state: "closed" });
-    store.appendDiscussion(HUMAN, { issueId, kind: "note", body: SEED.note });
-    const oldDecisionId = store.appendDiscussion(PLANNER, { issueId, kind: "decision", body: SEED.oldDecision });
-    const decisionId = store.appendDiscussion(HUMAN, { issueId, kind: "decision", body: SEED.decision });
+    store.appendComment(HUMAN, { issueId, kind: "note", body: SEED.note });
+    const oldDecisionId = store.appendComment(PLANNER, { issueId, kind: "decision", body: SEED.oldDecision });
+    const decisionId = store.appendComment(HUMAN, { issueId, kind: "decision", body: SEED.decision });
     const featureId = store.createFeature(PLANNER, { name: SEED.featureName, baseBranch: "main", baseCommit: SEED.commit });
     const taskId = store.appendTask(PLANNER, {
       issueId,
@@ -73,7 +73,7 @@ export function seedRecord(projectDir: string): SeededIds {
         { command: SEED.failedCommand, status: "failed", exitCode: 1, startedAt: "2026-01-01T10:04:20.000Z", endedAt: "2026-01-01T10:04:30.000Z", outputTail: SEED.failedOutput },
       ],
     });
-    store.appendGuardDecision(WORKER, { event: "PreToolUse", decision: "deny", reason: SEED.guardReason });
+    store.appendGateDecision(WORKER, { event: "PreToolUse", decision: "deny", reason: SEED.guardReason });
     store.recordSettingChange(HUMAN, { key: "host", oldValue: null, newValue: SEED.auditDetail });
     // An issue and a comment the syncer mirrored from the remote, opened there long before they came in.
     const remote = { remote: "github.com/o/r", remote_updated_at: SEED.mirroredOpened, remote_created_at: SEED.mirroredOpened };
@@ -84,7 +84,7 @@ export function seedRecord(projectDir: string): SeededIds {
       remote_url: SEED.mirroredUrl,
       ...remote,
     });
-    store.mirror.createMirrored({ kind: "tmb", source: "syncer", remote: SEED.commentAuthor }, "discussion", {
+    store.mirror.createMirrored({ kind: "tmb", source: "syncer", remote: SEED.commentAuthor }, "comment", {
       issue_id: mirroredIssueId,
       kind: "comment",
       body: SEED.comment,

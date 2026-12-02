@@ -62,7 +62,7 @@ describe("a plugin project's records carry over", () => {
       expect(dark.body).toBe("Users want a dark theme.");
       expect(dark.createdAt).toBe("2026-01-02T10:00:00.000Z");
       expect(dark.updatedAt).toBe("2026-01-05T10:00:00.000Z");
-      const bodies = store.listDiscussions(dark.id).map((d) => [d.kind, d.body, d.createdBy.kind === "agent" ? d.createdBy.role : "human"]);
+      const bodies = store.listComments(dark.id).map((d) => [d.kind, d.body, d.createdBy.kind === "agent" ? d.createdBy.role : "human"]);
       // The plugin's intent, question, answer and analysis records are left behind, not made notes.
       expect(bodies).toEqual([
         ["decision", "Use CSS variables for the theme.", "planner"],
@@ -137,7 +137,7 @@ describe("a plugin project's records carry over", () => {
       expect(Object.keys(detail.ids.issues)).toEqual(["1", "2"]);
       expect(Object.keys(detail.ids.tasks)).toEqual(["10", "11", "12"]);
 
-      const all = db.query("SELECT body FROM discussions").all() as { body: string }[];
+      const all = db.query("SELECT body FROM comments").all() as { body: string }[];
       expect(all.some((row) => row.body.includes("Not carried") || row.body.includes("System note"))).toBe(false);
     } finally {
       db.close();

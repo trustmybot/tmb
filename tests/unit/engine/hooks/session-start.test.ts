@@ -95,8 +95,8 @@ describe("session start", () => {
   test("lists the open issues newest first with their newest decision, and leaves closed ones out", () => {
     withStore((store) => {
       const older = store.createIssue({ kind: "human" }, { title: "Older issue" });
-      store.appendDiscussion({ kind: "human" }, { issueId: older, kind: "decision", body: "First call" });
-      store.appendDiscussion({ kind: "human" }, { issueId: older, kind: "decision", body: "Second call" });
+      store.appendComment({ kind: "human" }, { issueId: older, kind: "decision", body: "First call" });
+      store.appendComment({ kind: "human" }, { issueId: older, kind: "decision", body: "Second call" });
       const closed = store.createIssue({ kind: "human" }, { title: "Closed issue" });
       store.updateIssue({ kind: "human" }, closed, { state: "closed" });
       store.createIssue({ kind: "agent", role: "planner", host: "h" }, { title: "Newer issue" });

@@ -258,7 +258,7 @@ describe("the rule a pull request's end applies to its truest task (trustmybot/t
       expect(settleTaskByPullRequest(store, MERGER, id, TASK_PR, "merged")).toBe(true);
       expect(store.getTask(id)!.state).toBe("done");
       expect(existsSync(worktree)).toBe(true);
-      const notes = store.listDiscussions(store.getTask(id)!.issueId).filter((each) => each.kind === "note");
+      const notes = store.listComments(store.getTask(id)!.issueId).filter((each) => each.kind === "note");
       expect(notes.at(-1)!.body).toContain(`Task ${id} is done: its pull request merged, but it was not cleaned up`);
     } finally {
       rmSync(worktree, { recursive: true, force: true });

@@ -53,7 +53,7 @@ A person working with agents needs a memory that a remote has no place for: whic
 |---|---|---|
 | Issues | Made in the record | Mirrored from the remote, beside the local ones |
 | Comments, milestones, pull requests | Notes and decisions, in the record | Mirrored from the remote |
-| Tasks, runs, check runs, reviews, guard decisions | In the record | In the record only, never on the remote |
+| Tasks, runs, check runs, reviews, gate decisions | In the record | In the record only, never on the remote |
 | Which side is the truth | The record | The remote for what it holds, the record for the rest |
 | What tmb sends to the remote | Nothing | A branch pushed as a backup, a pull request, a review mark on a commit, a change to a mirrored issue's title, body, milestone or state, and an issue, a note or a decision the Human publishes |
 
@@ -140,7 +140,7 @@ flowchart LR
 
 **The record keeps what happened, a setting keeps the choice, and the remote's own id ties a row to its item on the remote.**
 
-- **Example 1.** A teammate asks for changes on the user's pull request. The comment is a discussion on that pull request, so the worker is shown it.
+- **Example 1.** A teammate asks for changes on the user's pull request. The comment is recorded on that pull request, so the worker is shown it.
 - **Example 2.** A teammate's pull request closes the user's issue. It is a pull request row with an author, no task and no feature branch.
 - **Edge case 1.** An issue is assigned to a teammate. The planner sees the account is not the user's, which is a setting, and leaves the issue alone.
 - **Edge case 2.** The repo is renamed or moved on the remote. Each item keeps its remote id, so each row is kept and only its address changes.
@@ -148,7 +148,7 @@ flowchart LR
 | The project is | What the record does | |
 |---|---|---|
 | A repo with no remote | Everything is local. The backup push is recorded as not run | |
-| A repo with the user's own remote, worked on alone | Mirrors the remote's issues, comments, milestones and pull requests. A discussion can be on a pull request in the record (trustmybot/tmb#411). Planned (trustmybot/tmb#70): mirroring the comments on pull requests from the remote | |
+| A repo with the user's own remote, worked on alone | Mirrors the remote's issues, comments, milestones and pull requests. A comment can be on a pull request in the record (trustmybot/tmb#411). Planned (trustmybot/tmb#70): mirroring the comments on pull requests from the remote | |
 | A repo shared with teammates | The same, and each mirrored row names the account that wrote it. Work assigned to someone else is left alone | Planned (trustmybot/tmb#411) |
 | A fork | Two remotes. Issues come from the upstream, the branch is pushed to the fork, and the pull request names both. Which remote is the upstream is a setting | Planned (trustmybot/tmb#411) |
 | A repo that takes pull requests from other people's forks | Each is a pull request row whose branch is in another remote, with its author and no task (trustmybot/tmb#405) | |
@@ -168,7 +168,7 @@ tmb records outcomes at gates. It does not record each tool call or each step of
 
 ```mermaid
 flowchart TD
-    I[Issue] --> D["Discussion: notes and decisions"]
+    I[Issue] --> D["Comment: notes and decisions"]
     I --> T[Task]
     F[Feature branch] --> T
     T --> R1["Run: a worker"]
@@ -176,7 +176,7 @@ flowchart TD
     T --> V1["Review of a truest task's commit"]
     F --> R2["Run: the reviewer on the branch"]
     R2 --> V2["Review of the branch's tip"]
-    G[Guard decision] -.-> R1
+    G[Gate decision] -.-> R1
     G -.-> R2
 ```
 
@@ -187,7 +187,7 @@ flowchart TD
 | Record | Holds |
 |---|---|
 | Issue | A goal, its state, its milestone, its priority, type, labels and assignees, the repo it belongs to, and its links to other issues |
-| Discussion | Notes and decisions on an issue. The newest decision is the one in force; one that conflicts with an earlier decision is confirmed by the Human first |
+| Comment | Notes and decisions on an issue. The newest decision is the one in force; one that conflicts with an earlier decision is confirmed by the Human first |
 | Feature branch | A branch tasks are fast-forward merged into, its base, its state and its repo |
 | Task | A spec, its kind, its state, its branch, its commit and its repo |
 | Run | One worker or reviewer on one task or one review: start, end, how it ended, its cost |
@@ -232,7 +232,7 @@ Each record points at its parent, so the work forms a tree. Each record also nam
 flowchart TD
     S1["Session: the Human's"] --> R1["Run: a worker on a task"]
     S1 --> R2["Run: the reviewer on a branch"]
-    R1 --> H1["Guard decision: start allowed"]
+    R1 --> H1["Gate decision: start allowed"]
     R1 --> V1["Check run at close, no end yet"]
     R2 --> W["Review: the verdict"]
 ```
@@ -280,7 +280,7 @@ stateDiagram-v2
 - **A run also ends with its task** (trustmybot/tmb#459). Its task's close ends it finished and abandoning it ends it stopped; a new run on the task stops the earlier one. A stop that names no task and may be the stop of such a run ends no other run.
 - **A reviewer run names its target from the start prompt.** A `feature=` line names the feature branch, a `task_id=` line names the task, a `review_task=` line names the task a truest review judges (with several, a group review, the first: [3_WORKFLOW.md](../flows/3_WORKFLOW.md#the-review-queue)), and a prompt naming neither, or a name not in the record, names nothing. A verdict attaches to the reviewer's open run that names the branch or task it judges; only when none does, to the oldest run naming nothing; and for a truest task in a group review, failing both, to this host's newest open reviewer run whose task shares the task's review group.
 - **Edge case 1.** The gate allows a start and the host then fails to make the agent. No agent ran, so no stop would come to end the run. The run is stopped.
-- **A denied start opens no run.** It is recorded as a guard decision with its reason, so "why did the worker never start?" has a record.
+- **A denied start opens no run.** It is recorded as a gate decision with its reason, so "why did the worker never start?" has a record.
 - **The planner's own turns are not a run.** They belong to the session record ([§8](#8-a-session-holds-the-runs)).
 - **A reviewer that is a host's main agent** is in [ADAPTERS.md](ADAPTERS.md).
 
@@ -313,7 +313,7 @@ stateDiagram-v2
 - **It ends one of three ways.** Passed: every command passed. Failed, naming the command. Not run, with the reason.
 - **Edge case.** A check run killed with its session keeps its start and has no end, so it shows as a finding.
 
-## 7. A guard decision is one answer of the gate
+## 7. A gate decision is one answer of the gate
 
 Every answer the engine gives at a gate is recorded, allow and deny, with the event and the reason. The gates, and how one fails, are in [ENGINE.md](ENGINE.md#gates-fail-closed).
 
@@ -328,7 +328,7 @@ stateDiagram-v2
 ```
 
 - **Example.** An allow is recorded with the reason. A deny is recorded with the reason and what would be allowed.
-- **Edge case.** A task's start and close are not events: a refusal there writes no guard decision.
+- **Edge case.** A task's start and close are not events: a refusal there writes no gate decision.
 - **A decision is asked before the gate's work and answered once.** The event is written `asked` and committed before the hook's work, so a hook that hangs or crashes leaves a record; one updated event then sets the answer and its reason, and a second answer is refused (trustmybot/tmb#445).
 - **Edge case.** Rules that throw answer `deny` with the error. When that write fails too, the decision stays `asked`, and `tmb doctor` names it once it is ten minutes old.
 
@@ -412,10 +412,10 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 | Question | Where the answer is |
 |---|---|
 | What is stuck? | `tmb doctor`: runs, sessions and check runs with a start and no end, and open code tasks with no run |
-| Why did the worker never start? | The guard decision for its start: the deny names the reason and what would be allowed |
+| Why did the worker never start? | The gate decision for its start: the deny names the reason and what would be allowed |
 | Did the worker finish? | Its run's outcome: finished or stopped |
 | Why did the close fail? | The task's newest check run: each command and its result |
-| Why did the gate let this push through? | The guard decision: covered by a pass or waiver, or an exempt repo. With no record in the project nothing is recorded, and the hook says so in one line |
+| Why did the gate let this push through? | The gate decision: covered by a pass or waiver, or an exempt repo. With no record in the project nothing is recorded, and the hook says so in one line |
 | Who waived this review? | The waiver, with its reason and its commit |
 | What did this task cost? | The cost on its runs, in tokens per model |
 | Why three re-runs of this task? | The task's trail: its events in order, with its check runs, runs and reviews ([3_TASKS.md](../flows/3_TASKS.md#task-lifecycle)) |
@@ -426,14 +426,14 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 31` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 32` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
 The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of truth for workflow state. Its tables fall into four groups:
 
 - **Events** — `events`, the one append-only table. Every write to the record is one event; nothing else is the source of truth.
-- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `discussions`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `guard_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`.
+- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`.
 - **Search** — `search`, one full-text index.
 - **Not folded from events** — `meta`, the record's own facts, and `sync_state`, where each poll of the remote stopped.
 
@@ -459,12 +459,12 @@ Every table, and every change to one, meets these requirements.
 
 ### Diagram
 
-A solid line is built and a dashed line is Planned. Every foreign key refuses the delete of a row that another row points at (`ON DELETE NO ACTION`), and the record opens with `foreign_keys = ON`. The links to `remotes` are checked when their transaction ends rather than at each statement: a rebuild replays an event from before version 20 that named the remote by its text, then the upgrade's event that points it at its row. The links to `sessions` are checked the same way: a rebuild replays a freeze from before version 23 that named a session by a text no row matches, then the upgrade's event that clears it. So are a review's link to its task and a guard decision's links to its session and its run.
+A solid line is built and a dashed line is Planned. Every foreign key refuses the delete of a row that another row points at (`ON DELETE NO ACTION`), and the record opens with `foreign_keys = ON`. The links to `remotes` are checked when their transaction ends rather than at each statement: a rebuild replays an event from before version 20 that named the remote by its text, then the upgrade's event that points it at its row. The links to `sessions` are checked the same way: a rebuild replays a freeze from before version 23 that named a session by a text no row matches, then the upgrade's event that clears it. So are a review's link to its task and a gate decision's links to its session and its run.
 
 ```mermaid
 erDiagram
     issues ||--o{ tasks : "has"
-    issues |o--o{ discussions : "has"
+    issues |o--o{ comments : "has"
     features |o--o{ tasks : "merges in"
     tasks |o--o{ tasks : "replaces"
     tasks |o--o{ runs : "worked by"
@@ -484,22 +484,22 @@ erDiagram
     repos |o..o{ setting_changes : "set for"
     repos ||--o{ remotes : "has"
     remotes |o--o{ issues : "mirrors"
-    remotes |o--o{ discussions : "mirrors"
+    remotes |o--o{ comments : "mirrors"
     remotes |o--o{ pull_requests : "mirrors"
     remotes |o--o{ milestones : "mirrors"
     remotes ||--o{ sync_state : "polled as"
     extensions |o--o{ runs : "ran"
     issues ||--o{ issue_links : "from"
     issues ||--o{ issue_links : "to"
-    pull_requests |o--o{ discussions : "has"
+    pull_requests |o--o{ comments : "has"
     features |o--o{ pull_requests : "carried by"
     tasks |o--o{ pull_requests : "carried by"
     sessions |o--o{ sessions : "started"
     sessions |o--o{ runs : "started"
     sessions |o--o{ tasks : "started"
-    sessions |o--o{ guard_decisions : "asked in"
+    sessions |o--o{ gate_decisions : "asked in"
     runs |o..o{ runs : "resumed from"
-    runs |o--o{ guard_decisions : "about"
+    runs |o--o{ gate_decisions : "about"
     docs |o--o{ tasks : "implemented by"
     tasks |o--o{ waivers : "waived"
     features |o--o{ waivers : "waived"
@@ -519,7 +519,7 @@ In each table an empty last cell means built. In a Planned column, "Goes" marks 
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|
 | `id` | TEXT | PK | A ULID |  |
-| `record_kind` | TEXT | NOT NULL | One of `issue`, `discussion`, `task`, `run`, `check_run`, `review`, `guard_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
+| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
 | `record_id` | TEXT | NOT NULL |  |  |
 | `type` | TEXT | NOT NULL | `created` or `updated` |  |
 | `data` | TEXT | NOT NULL | CHECK `json_valid(data)` |  |
@@ -647,7 +647,9 @@ One row per milestone, made by the syncer. Record kind `milestone`.
 | `attachments` | TEXT | NOT NULL | A JSON list: each role it is attached to and what was wired, so an uninstall reverses exactly that. On an agent's row, it also marks a consultant; only tmb writes it, so the engine trusts the mark ([Consultants](../flows/4_EXTENDING.md#consultants)). Default `'[]'` |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
-#### `discussions`
+#### `comments`
+
+Named `discussions` before version 32, its indexes too; an older event names its record kind `discussion` and reads as `comment`.
 
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|
@@ -669,7 +671,7 @@ One row per milestone, made by the syncer. Record kind `milestone`.
 
 #### `pull_requests`
 
-One row per pull request, made when tmb opens the pull request, linked to the feature branch or task it opened it for, or made by the syncer for one tmb did not open (trustmybot/tmb#405). A feature branch or task keeps no address of its own: its pull request is the newest row linked to it. The syncer finds tmb's row by `url`, which is unique, and fills in its remote columns; it never makes a second row for it. An upgrade to version 21 made a row, or linked the syncer's, for each address a feature or task kept in its former `pr_url` column. Record kind `pull_request`. `closes`, `review_decision` and `checks` come from the syncer's batched ask, for a pull request a list showed as new or changed; a value that did not change writes nothing. Its discussion is the `discussions` rows that name it, oldest first, which search finds with no issue (trustmybot/tmb#411). Planned (trustmybot/tmb#70): the comments on it are mirrored from the remote.
+One row per pull request, made when tmb opens the pull request, linked to the feature branch or task it opened it for, or made by the syncer for one tmb did not open (trustmybot/tmb#405). A feature branch or task keeps no address of its own: its pull request is the newest row linked to it. The syncer finds tmb's row by `url`, which is unique, and fills in its remote columns; it never makes a second row for it. An upgrade to version 21 made a row, or linked the syncer's, for each address a feature or task kept in its former `pr_url` column. Record kind `pull_request`. `closes`, `review_decision` and `checks` come from the syncer's batched ask, for a pull request a list showed as new or changed; a value that did not change writes nothing. Its comment is the `comments` rows that name it, oldest first, which search finds with no issue (trustmybot/tmb#411). Planned (trustmybot/tmb#70): the comments on it are mirrored from the remote.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -818,7 +820,9 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 - **Edge case.** A rebase leaves a task's patch unchanged. The pass is carried as a new row for the rebased commit, with the same verdict and findings, naming the newest review of the old commit.
 - **Edge case.** Before version 24 a review named its target by `target_kind` and `target`, a name or a SHA (trustmybot/tmb#406). The upgrade rebuilt the table with every row and its id: a branch review kept its feature branch and commit; a commit review whose target was a task's id, as a truest review's is, took that task; any other commit review took its target as its commit and the task whose events ever set that commit as its task, the one still holding it first. A commit review of a commit no task ever held names neither a task nor a feature branch: the one row shape the engine never writes. A review that named no commit at all keeps the empty text. Each changed row got an `updated` event made by tmb, stamped at the review's own time, so a rebuild gives the same rows.
 
-#### `guard_decisions`
+#### `gate_decisions`
+
+Named `guard_decisions` before version 32, its indexes too; an older event names its record kind `guard_decision` and reads as `gate_decision`.
 
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|
@@ -832,8 +836,8 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `created_at` | TEXT | NOT NULL |  |  |
 | `updated_at` | TEXT | NOT NULL | When it was answered; its `created_at` while `asked` |  |
 
-- **Example.** "Why did this worker never start?" is one lookup: the guard decisions of its session.
-- **Edge case.** A push typed by hand has no session and no run. Its guard decision names neither.
+- **Example.** "Why did this worker never start?" is one lookup: the gate decisions of its session.
+- **Edge case.** A push typed by hand has no session and no run. Its gate decision names neither.
 - **Edge case.** An upgrade to version 22 rebuilt the table with every row and its id, `reason` nullable and `updated_at` set to `created_at`; no event was written, as no value changed.
 
 #### The seven tables for single kinds of entry
@@ -962,7 +966,7 @@ One row per remote repository and list. It is not folded from events: a poll tha
 
 ### The remote columns
 
-**Every record the remote also holds carries the remote's own id.** The four mirrored tables are `issues`, `discussions`, `pull_requests` and `milestones`.
+**Every record the remote also holds carries the remote's own id.** The four mirrored tables are `issues`, `comments`, `pull_requests` and `milestones`.
 
 | Column | Holds |
 |---|---|
@@ -1012,7 +1016,7 @@ One FTS5 virtual table.
 |---|---|---|---|
 | `search` | `title`, `body` | `record_kind`, `record_id`, `issue_id` | `porter unicode61 remove_diacritics 2` |
 
-It covers issues, discussions, and a task's title and spec, with the task's issue in `issue_id`; the upgrade to version 24 indexed every task it found. A doc's title is its `title` and its purpose and body its `body`, with `issue_id` NULL (trustmybot/tmb#302). A discussion on a pull request has `issue_id` NULL, and its hit names its pull request (trustmybot/tmb#411). A mirrored comment is searched like any discussion. There are no embedding tables: search is ranked word search plus the code graph.
+It covers issues, comments, and a task's title and spec, with the task's issue in `issue_id`; the upgrade to version 24 indexed every task it found. A doc's title is its `title` and its purpose and body its `body`, with `issue_id` NULL (trustmybot/tmb#302). A comment on a pull request has `issue_id` NULL, and its hit names its pull request (trustmybot/tmb#411). A mirrored comment is searched like any comment. There are no embedding tables: search is ranked word search plus the code graph.
 
 ### Indexes
 
@@ -1022,8 +1026,8 @@ It covers issues, discussions, and a task's title and spec, with the task's issu
 | `idx_issues_state` | `issues` | `state, id` | no |
 | `idx_issues_repo` | `issues` | `repo_id, id` | no |
 | `idx_issue_links_target` | `issue_links` | `target_id, id` | no |
-| `idx_discussions_issue` | `discussions` | `issue_id, kind, id` | no |
-| `idx_discussions_pull_request` | `discussions` | `pull_request_id, kind, id` | no |
+| `idx_comments_issue` | `comments` | `issue_id, kind, id` | no |
+| `idx_comments_pull_request` | `comments` | `pull_request_id, kind, id` | no |
 | `idx_features_state` | `features` | `state, id` | no |
 | `idx_tasks_feature` | `tasks` | `feature_id, id` | no |
 | `idx_tasks_state` | `tasks` | `state, id` | no |
@@ -1037,7 +1041,7 @@ It covers issues, discussions, and a task's title and spec, with the task's issu
 | `idx_extensions_identity` | `extensions` | `kind`, `name` and `COALESCE(source, '')`, so a NULL source is one value | yes |
 | `idx_check_runs_task` | `check_runs` | `task_id, id` | no |
 | `idx_reviews_feature`, `idx_reviews_task` | `reviews` | the column, then `id` | no |
-| `idx_guard_decisions_session`, `idx_guard_decisions_run` | `guard_decisions` | the column, then `id` | no |
+| `idx_gate_decisions_session`, `idx_gate_decisions_run` | `gate_decisions` | the column, then `id` | no |
 | `idx_role_changes_role` | `role_changes` | `role, id` | no |
 | `idx_roles_name` | `roles` | `name, id` | no |
 | `idx_issues_milestone` | `issues` | `milestone_id, id` | no |
@@ -1048,7 +1052,7 @@ It covers issues, discussions, and a task's title and spec, with the task's issu
 | `idx_waivers_task`, `idx_waivers_feature`, `idx_waivers_commit` | `waivers` | `task_id`, `feature_id` or `commit_sha`, then `id` | no |
 | `idx_review_marks_commit` | `review_marks` | `commit_sha, id` | no |
 | `idx_setting_changes_key` | `setting_changes` | `key, repo_id, id` | no |
-| `idx_issues_remote`, `idx_discussions_remote`, `idx_milestones_remote`, `idx_pull_requests_remote` | each mirrored table | `remote, remote_id` | yes |
+| `idx_issues_remote`, `idx_comments_remote`, `idx_milestones_remote`, `idx_pull_requests_remote` | each mirrored table | `remote, remote_id` | yes |
 
 Planned, with each table above: one index per new foreign key column, in the same shape (the column, then `id`), and the unique indexes its table names.
 
@@ -1062,7 +1066,7 @@ Planned, with each table above: one index per new foreign key column, in the sam
 ### How the groups connect
 
 - Every task belongs to one issue. A task may also belong to a feature branch, and may name the abandoned task it replaces.
-- A discussion belongs to one issue or to one pull request, exactly one (trustmybot/tmb#411).
+- A comment belongs to one issue or to one pull request, exactly one (trustmybot/tmb#411).
 - A run links to what it worked on: a task, or a feature branch for a branch review. A review names the commit it judged, the run that wrote it, and its feature branch or its task.
 - A feature branch and a task name the `repos` row of the repo they were cut in. Every record that belongs to a repo names its `repos` row (trustmybot/tmb#466), so an issue, a milestone, a pull request, a task and a document of one repo join on it.
 - Settings are not in the record. The values are in the config file ([`CONFIG.md`](CONFIG.md#project-settings-live-in-a-config-file)), and a `setting_changes` row is only the history of who changed one.
@@ -1072,7 +1076,7 @@ Planned, with each table above: one index per new foreign key column, in the sam
 
 - **Events are append-only.** Two triggers refuse any UPDATE or DELETE on `events`.
 - **Current state is a fold.** The live write path and the rebuild apply the same function to each event, so a rebuilt projection matches the live one.
-- **Two event types.** An event is `created` or `updated`. Each record kind lists the columns a created event fills and the columns an updated event may change; `discussions`, `reviews`, `waivers`, `setting_changes`, `feedback_reports`, `imports` and `role_changes` rows never change, except a mirrored comment, the one discussion that may, and a note or a decision the Human publishes, which changes once, by the event that fills its remote columns. A `guard_decisions` row changes once, from `asked` to its answer. A `reviews` row changed once, by the upgrade to version 24's event that linked it to its task and its commit.
+- **Two event types.** An event is `created` or `updated`. Each record kind lists the columns a created event fills and the columns an updated event may change; `comments`, `reviews`, `waivers`, `setting_changes`, `feedback_reports`, `imports` and `role_changes` rows never change, except a mirrored comment, the one comment that may, and a note or a decision the Human publishes, which changes once, by the event that fills its remote columns. A `gate_decisions` row changes once, from `asked` to its answer. A `reviews` row changed once, by the upgrade to version 24's event that linked it to its task and its commit.
 - **Every write has an actor.** The Human, or an agent named by its role and host. A human actor carries no role or host; an agent actor carries both. Or tmb, named by its source.
 - **The remote is the truth for what it holds.** A mirrored row changes only by an event the syncer wrote, or by a change tmb first wrote to the remote for whoever holds the issue action ([A change to a mirrored issue goes to the remote first](#a-change-to-a-mirrored-issue-goes-to-the-remote-first)).
 - **Verdicts are append-only.** A new review adds a row. A review names the exact commit it judged, so a later commit is never taken as reviewed.

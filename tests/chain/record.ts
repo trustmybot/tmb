@@ -45,7 +45,7 @@ export const tasks = (world: World) => readRecord(world, (db) => db.query(withRe
 export const reviews = (world: World) => readRecord(world, (db) => db.query("SELECT * FROM reviews ORDER BY created_at, id").all() as ReviewRow[]);
 export const runs = (world: World) => readRecord(world, (db) => db.query("SELECT * FROM runs ORDER BY started_at, id").all() as RunRow[]);
 export const issues = (world: World) => readRecord(world, (db) => db.query("SELECT * FROM issues ORDER BY created_at, id").all() as IssueRow[]);
-export const guardDecisions = (world: World) => readRecord(world, (db) => db.query("SELECT * FROM guard_decisions ORDER BY created_at, id").all() as GuardRow[]);
+export const gateDecisions = (world: World) => readRecord(world, (db) => db.query("SELECT * FROM gate_decisions ORDER BY created_at, id").all() as GuardRow[]);
 export const audit = (world: World) => readRecord(world, (db) => db.query("SELECT * FROM audit ORDER BY created_at, id").all() as AuditRow[]);
 
 /** The actor a row names, as `{kind, role?, host?}`. */

@@ -153,7 +153,7 @@ function removeMergedWorktree(store: Store, actor: Actor, task: Task): void {
     problems = [`the worktree ${task.worktree} was not removed: ${error instanceof Error ? error.message : String(error)}`];
   }
   if (problems.length > 0) {
-    store.appendDiscussion(actor, { issueId: task.issueId, kind: "note", body: `Task ${task.id} is done: its pull request merged, but it was not cleaned up: ${problems.join("; ")}.` });
+    store.appendComment(actor, { issueId: task.issueId, kind: "note", body: `Task ${task.id} is done: its pull request merged, but it was not cleaned up: ${problems.join("; ")}.` });
   }
 }
 

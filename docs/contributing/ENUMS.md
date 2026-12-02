@@ -23,13 +23,13 @@ A vocabulary is owned in one of three places:
 | Value | Projection table |
 |---|---|
 | `issue` | `issues` |
-| `discussion` | `discussions` |
+| `comment` | `comments` |
 | `task` | `tasks` |
 | `feature` | `features` |
 | `run` | `runs` |
 | `check_run` | `check_runs` |
 | `review` | `reviews` |
-| `guard_decision` | `guard_decisions` |
+| `gate_decision` | `gate_decisions` |
 | `waiver` | `waivers` |
 | `review_mark` | `review_marks` |
 | `setting_change` | `setting_changes` |
@@ -47,14 +47,14 @@ A vocabulary is owned in one of three places:
 | `doc` | `docs` |
 | `extension` | `extensions` |
 
-The engine checks it.
+The engine checks it. Before schema version 32 a comment was a `discussion`, in the `discussions` table, and a gate decision a `guard_decision`, in `guard_decisions`; an older event keeps its kind as written and reads as the new one.
 
 ### `events.type` — event type
 
 | Value | Meaning |
 |---|---|
 | `created` | The record's first event; it makes the projection row |
-| `updated` | A change to the columns the record kind allows to change. A `guard_decision` changes once, from `asked` to its answer. A `session` changes its end and its cost. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `discussion` changes only when it is a mirrored comment |
+| `updated` | A change to the columns the record kind allows to change. A `gate_decision` changes once, from `asked` to its answer. A `session` changes its end and its cost. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `comment` changes only when it is a mirrored comment |
 
 Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
 
@@ -102,7 +102,7 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it on tmb's
 
 Owned by the code (`src/engine/record/values.ts`). The engine checks it (trustmybot/tmb#402).
 
-### `discussions.kind` — narrative kind in issue discussions
+### `comments.kind` — narrative kind in issue comments
 
 | Value | Source | Meaning |
 |---|---|---|
@@ -260,7 +260,7 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL on
 
 Owned by the code (`src/engine/gates/checks.ts`). Each entry of `check_runs.commands` carries the same three values as its `status`.
 
-### `guard_decisions.decision` — the gate's answer
+### `gate_decisions.decision` — the gate's answer
 
 | Value | Meaning |
 |---|---|
@@ -272,7 +272,7 @@ A decision still `asked` ten minutes after it was written is a finding of `tmb d
 
 The engine checks it.
 
-### `guard_decisions.event` — host events
+### `gate_decisions.event` — host events
 
 `event` holds JSON whose `type` is one of the host-neutral events below. Every host adapter raises the same ones (`src/engine/hooks/decide.ts`).
 

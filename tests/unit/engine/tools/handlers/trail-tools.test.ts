@@ -173,13 +173,13 @@ describe("task_history", () => {
   test("holds the start, failed and passed close attempts with their output, the close, push, runs, reviews, denials and replacement, oldest first", async () => {
     const started = taskStart(store, PLANNER, spec(), context());
     const run = store.appendRun(WORKER, { taskId: started.id, role: "worker" });
-    store.appendGuardDecision(WORKER, {
+    store.appendGateDecision(WORKER, {
       event: JSON.stringify({ type: "before-agent-start", role: "worker", action: `task_id=${started.id.toLowerCase()}` }),
       decision: "deny",
       reason: "the worktree is missing",
     });
-    store.appendGuardDecision(WORKER, { event: JSON.stringify({ type: "before-agent-start", role: "worker", action: `task_id=${started.id}` }), decision: "allow", reason: "ok" });
-    store.appendGuardDecision(WORKER, { event: JSON.stringify({ type: "before-agent-start", role: "worker", action: `task_id=${UNKNOWN_ID}` }), decision: "deny", reason: "other" });
+    store.appendGateDecision(WORKER, { event: JSON.stringify({ type: "before-agent-start", role: "worker", action: `task_id=${started.id}` }), decision: "allow", reason: "ok" });
+    store.appendGateDecision(WORKER, { event: JSON.stringify({ type: "before-agent-start", role: "worker", action: `task_id=${UNKNOWN_ID}` }), decision: "deny", reason: "other" });
     commitWork(started.worktree);
 
     writeSetting(store, HUMAN, "checks", ["echo it broke here && exit 3"]);

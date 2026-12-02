@@ -63,7 +63,7 @@ tmb has two sides. Nothing from the first appears in the second.
 Context is lost at each handoff: Human → planner → worker → reviewer → the next session. The record exists to cut that loss. Stability comes first, then efficiency.
 
 - **Example 1.** A session ends in the middle of a task. The next session reads the record and carries on.
-- **Example 2.** One discussion maps to one issue, so a decision can be found from the work it shaped.
+- **Example 2.** An issue keeps its comments, so a decision can be found from the work it shaped.
 - **Test for a new feature.** Does it cut loss at a handoff, or make a past decision findable? If neither, it does not belong.
 
 ## 4. One owner per check

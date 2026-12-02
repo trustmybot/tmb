@@ -44,8 +44,8 @@ describe("what the planner is told", () => {
     const other = store.createIssue(PLANNER, { title: "Fix the login typo" });
     takeOutsideChanges(store);
 
-    store.appendDiscussion(HUMAN, { issueId: id, kind: "note", body: "Check the\ncontrast." });
-    store.appendDiscussion(HUMAN, { issueId: id, kind: "decision", body: "Ship it behind a flag." });
+    store.appendComment(HUMAN, { issueId: id, kind: "note", body: "Check the\ncontrast." });
+    store.appendComment(HUMAN, { issueId: id, kind: "decision", body: "Ship it behind a flag." });
     store.updateIssue(HUMAN, id, { title: "Add a dark mode switch" });
     store.updateIssue(HUMAN, other, { state: "closed" });
     store.updateIssue(HUMAN, other, { state: "open" });
@@ -65,8 +65,8 @@ describe("what the planner is told", () => {
   test("leaves out what the planner and the other agents did in their own chats", () => {
     const id = store.createIssue(PLANNER, { title: "Planned" });
     takeOutsideChanges(store);
-    store.appendDiscussion(PLANNER, { issueId: id, kind: "note", body: "my own note" });
-    store.appendDiscussion(WORKER, { issueId: id, kind: "note", body: "a worker's note" });
+    store.appendComment(PLANNER, { issueId: id, kind: "note", body: "my own note" });
+    store.appendComment(WORKER, { issueId: id, kind: "note", body: "a worker's note" });
     writeSetting(store, HUMAN, "review_mode", "agile");
     expect(takeOutsideChanges(store)).toBe("");
   });
@@ -82,10 +82,10 @@ describe("what the planner is told", () => {
     const repo = store.mirror.repoId(SYNCER, ".");
     const milestone = store.mirror.createMirrored(SYNCER, "milestone", { title: "Level 2", state: "open", repo_id: repo, remote: "github.com/o/r", remote_id: "M2" });
     const id = store.mirror.createMirrored(SYNCER, "issue", { title: "Synced", body: "", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1" });
-    const comment = store.mirror.createMirrored(SYNCER, "discussion", { issue_id: id, kind: "comment", body: "first", remote: "github.com/o/r", remote_id: "C1" });
+    const comment = store.mirror.createMirrored(SYNCER, "comment", { issue_id: id, kind: "comment", body: "first", remote: "github.com/o/r", remote_id: "C1" });
     takeOutsideChanges(store);
     store.mirror.updateMirrored(SYNCER, "issue", id, { milestone_id: milestone, labels: ["bug"] });
-    store.mirror.updateMirrored(SYNCER, "discussion", comment, { body: "edited words" });
+    store.mirror.updateMirrored(SYNCER, "comment", comment, { body: "edited words" });
     const lines = takeOutsideChanges(store).split("\n").filter((line) => line.startsWith("- "));
     expect(lines[0]).toContain(`${id} "Synced": milestone set to "Level 2", labels changed, by the remote`);
     expect(lines[1]).toContain(`${id} "Synced": comment edited: "edited words", by the remote`);
@@ -120,7 +120,7 @@ describe("what the planner is told", () => {
   test("a long list is cut, and the rest is counted as told", () => {
     const id = store.createIssue(PLANNER, { title: "Busy" });
     takeOutsideChanges(store);
-    for (let i = 0; i < 5; i++) store.appendDiscussion(HUMAN, { issueId: id, kind: "note", body: `note ${i}` });
+    for (let i = 0; i < 5; i++) store.appendComment(HUMAN, { issueId: id, kind: "note", body: `note ${i}` });
     const told = takeOutsideChanges(store, 3);
     expect(told.split("\n").filter((line) => line.startsWith("- "))).toHaveLength(4);
     expect(told).toContain("- …and 2 more changes; issue_get shows each issue in full.");
@@ -130,7 +130,7 @@ describe("what the planner is told", () => {
   test("the section holds facts alone: what to do with a changed issue is the planner role's", () => {
     const id = store.createIssue(PLANNER, { title: "Facts" });
     takeOutsideChanges(store);
-    store.appendDiscussion(HUMAN, { issueId: id, kind: "note", body: "a note" });
+    store.appendComment(HUMAN, { issueId: id, kind: "note", body: "a note" });
     const told = takeOutsideChanges(store);
     expect(told).toContain("These issues changed outside this chat since you were last told, so what you read of them earlier may be out of date. issue_get shows each in full.");
     expect(told).not.toContain("before you act");
@@ -148,7 +148,7 @@ describe("when the planner is told", () => {
     expect(turn()).toContain(`${id} "Add a dark mode toggle": closed`);
     expect(turn()).toBe("");
 
-    store.appendDiscussion(HUMAN, { issueId: id, kind: "decision", body: "Not needed." });
+    store.appendComment(HUMAN, { issueId: id, kind: "decision", body: "Not needed." });
     const started = handleEvent({ type: "session-start", projectDir: project, unattended: false }).context;
     expect(started).toContain(OUTSIDE_CHANGES_HEADING);
     expect(started).toContain(`decision added: "Not needed."`);

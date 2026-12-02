@@ -1,5 +1,5 @@
 // What the audit trail held, each in its own table (trustmybot/tmb#408): setting changes,
-// freezes, feedback reports, imports and guard decisions.
+// freezes, feedback reports, imports and gate decisions.
 import { type Actor, sessionOfActor } from "./actor.ts";
 import { type EntryDetail, type EventLog, actorOf } from "./event-log.ts";
 import { repoIdOfNamed, selectWithRepoPath } from "./repos.ts";
@@ -28,14 +28,14 @@ export type FeedbackReport = { id: string; route: string; url: string | null; is
 export type NewImport = { source: string; repo?: string | null; detail: unknown };
 export type ImportEntry = { id: string; source: string; repo: string | null; detail: unknown; createdBy: Actor; createdAt: string };
 /** The gate's answer to one event. */
-export type GuardAnswer = "allow" | "deny";
-/** A guard decision made and answered at once. */
-export type NewGuardDecision = { event: string; decision: GuardAnswer; reason: string; runId?: string | null };
-/** A guard decision is `asked`, with no reason, from before the gate's work until its one answer (trustmybot/tmb#445). */
-export type GuardDecision = {
+export type GateAnswer = "allow" | "deny";
+/** A gate decision made and answered at once. */
+export type NewGateDecision = { event: string; decision: GateAnswer; reason: string; runId?: string | null };
+/** A gate decision is `asked`, with no reason, from before the gate's work until its one answer (trustmybot/tmb#445). */
+export type GateDecision = {
   id: string;
   event: string;
-  decision: GuardAnswer | "asked";
+  decision: GateAnswer | "asked";
   reason: string | null;
   /** The session the event came from, and the run it started or was about, when known (trustmybot/tmb#406). */
   sessionId: string | null;
@@ -66,10 +66,10 @@ type SettingChangeRow = {
 };
 type FeedbackReportRow = { id: string; route: string; url: string | null; issue_id: string | null; created_by: string; created_at: string };
 type ImportRow = { id: string; source: string; repo: string | null; detail: string; created_by: string; created_at: string };
-type GuardDecisionRow = {
+type GateDecisionRow = {
   id: string;
   event: string;
-  decision: GuardAnswer | "asked";
+  decision: GateAnswer | "asked";
   reason: string | null;
   session_id: string | null;
   run_id: string | null;
@@ -133,10 +133,10 @@ export class SettingChangeRepository {
 }
 
 function assertAnswer(decision: string): void {
-  if (decision !== "allow" && decision !== "deny") throw new ValueError(`a guard decision's answer must be one of allow, deny, got ${JSON.stringify(decision)}`);
+  if (decision !== "allow" && decision !== "deny") throw new ValueError(`a gate decision's answer must be one of allow, deny, got ${JSON.stringify(decision)}`);
 }
 
-function toGuardDecision(row: GuardDecisionRow): GuardDecision {
+function toGateDecision(row: GateDecisionRow): GateDecision {
   return {
     id: row.id,
     event: row.event,
@@ -150,7 +150,7 @@ function toGuardDecision(row: GuardDecisionRow): GuardDecision {
   };
 }
 
-/** Freezes, feedback reports, imports and guard decisions: entries kept for the trail. */
+/** Freezes, feedback reports, imports and gate decisions: entries kept for the trail. */
 export class AuditRepository {
   constructor(private readonly log: EventLog) {}
 
@@ -206,19 +206,19 @@ export class AuditRepository {
     }));
   }
 
-  /** A guard decision made and answered in one write, for a decision no gate work stands between; it names its writer's session. */
-  appendGuardDecision(actor: Actor, guard: NewGuardDecision): string {
+  /** A gate decision made and answered in one write, for a decision no gate work stands between; it names its writer's session. */
+  appendGateDecision(actor: Actor, guard: NewGateDecision): string {
     assertAnswer(guard.decision);
-    return this.log.create(actor, "guard_decision", { event: guard.event, decision: guard.decision, reason: guard.reason, session_id: this.knownSession(actor), run_id: guard.runId ?? null });
+    return this.log.create(actor, "gate_decision", { event: guard.event, decision: guard.decision, reason: guard.reason, session_id: this.knownSession(actor), run_id: guard.runId ?? null });
   }
 
   /**
-   * Writes a guard decision `asked` for `event`, before the gate's work, so a hook that hangs or
+   * Writes a gate decision `asked` for `event`, before the gate's work, so a hook that hangs or
    * crashes leaves a record (trustmybot/tmb#445). Commit it before the work; answer it once after.
    * It names the session its writer acted in, when there is one (trustmybot/tmb#406).
    */
-  askGuardDecision(actor: Actor, event: string): string {
-    return this.log.create(actor, "guard_decision", { event, decision: "asked", reason: null, session_id: this.knownSession(actor), run_id: null });
+  askGateDecision(actor: Actor, event: string): string {
+    return this.log.create(actor, "gate_decision", { event, decision: "asked", reason: null, session_id: this.knownSession(actor), run_id: null });
   }
 
   /** The session row its writer acted in, when this record holds it: an actor a push carries in its environment may name another record's. */
@@ -229,37 +229,37 @@ export class AuditRepository {
   }
 
   /**
-   * Answers an `asked` guard decision, once, naming the run the event started or was about when
+   * Answers an `asked` gate decision, once, naming the run the event started or was about when
    * one is known: a decision already answered, or not in the record, is refused.
    */
-  answerGuardDecision(actor: Actor, id: string, decision: GuardAnswer, reason: string, runId: string | null = null): void {
+  answerGateDecision(actor: Actor, id: string, decision: GateAnswer, reason: string, runId: string | null = null): void {
     assertAnswer(decision);
     this.log.transaction(() => {
-      const row = this.log.db.query("SELECT decision FROM guard_decisions WHERE id = ?").get(id) as { decision: string } | null;
-      if (row === null) throw new Error(`no guard decision ${id} to answer`);
-      if (row.decision !== "asked") throw new Error(`guard decision ${id} was already answered ${row.decision}; a guard decision is answered once`);
-      this.log.update(actor, "guard_decision", id, { decision, reason, ...(runId === null ? {} : { run_id: runId }) });
+      const row = this.log.db.query("SELECT decision FROM gate_decisions WHERE id = ?").get(id) as { decision: string } | null;
+      if (row === null) throw new Error(`no gate decision ${id} to answer`);
+      if (row.decision !== "asked") throw new Error(`gate decision ${id} was already answered ${row.decision}; a gate decision is answered once`);
+      this.log.update(actor, "gate_decision", id, { decision, reason, ...(runId === null ? {} : { run_id: runId }) });
     });
   }
 
-  /** The guard decisions still `asked` that were asked before `askedBefore`, an ISO time, oldest first. */
-  unansweredGuardDecisions(askedBefore: string): GuardDecision[] {
-    const rows = this.log.db.query("SELECT * FROM guard_decisions WHERE decision = 'asked' AND created_at < ? ORDER BY id").all(askedBefore) as GuardDecisionRow[];
-    return rows.map(toGuardDecision);
+  /** The gate decisions still `asked` that were asked before `askedBefore`, an ISO time, oldest first. */
+  unansweredGateDecisions(askedBefore: string): GateDecision[] {
+    const rows = this.log.db.query("SELECT * FROM gate_decisions WHERE decision = 'asked' AND created_at < ? ORDER BY id").all(askedBefore) as GateDecisionRow[];
+    return rows.map(toGateDecision);
   }
 
-  /** Every guard decision, oldest first. */
-  listGuardDecisions(): GuardDecision[] {
-    const rows = this.log.db.query("SELECT * FROM guard_decisions ORDER BY id").all() as GuardDecisionRow[];
-    return rows.map(toGuardDecision);
+  /** Every gate decision, oldest first. */
+  listGateDecisions(): GateDecision[] {
+    const rows = this.log.db.query("SELECT * FROM gate_decisions ORDER BY id").all() as GateDecisionRow[];
+    return rows.map(toGateDecision);
   }
 
   /** The gate's denials whose event names `taskId`, in any case, oldest first: a start prompt or a folder that names the task. */
-  guardDenialsNaming(taskId: string): GuardDecision[] {
+  gateDenialsNaming(taskId: string): GateDecision[] {
     const rows = this.log.db
-      .query("SELECT * FROM guard_decisions WHERE decision = 'deny' AND instr(upper(event), ?) > 0 ORDER BY id")
-      .all(taskId.toUpperCase()) as GuardDecisionRow[];
-    return rows.map(toGuardDecision);
+      .query("SELECT * FROM gate_decisions WHERE decision = 'deny' AND instr(upper(event), ?) > 0 ORDER BY id")
+      .all(taskId.toUpperCase()) as GateDecisionRow[];
+    return rows.map(toGateDecision);
   }
 }
 

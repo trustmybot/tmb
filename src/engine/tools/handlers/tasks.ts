@@ -313,7 +313,7 @@ export class TaskService {
       throw new HandlerError("refused", `the planner closes a worker's task only with a reason: pass reason, saying why you close task ${id} and not its worker; tmb keeps it as a note on the task's issue`);
     }
     const result = await this.closeTask(id);
-    if (recovery) store.appendDiscussion(actor, { issueId: result.brief.issueId, kind: "note", body: `The planner closed task ${id}: ${reason!.trim()}` });
+    if (recovery) store.appendComment(actor, { issueId: result.brief.issueId, kind: "note", body: `The planner closed task ${id}: ${reason!.trim()}` });
     return result;
   }
 

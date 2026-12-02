@@ -115,7 +115,7 @@ describe("a consultant's actions", () => {
     expect(store.getIssue(issue)!.state).toBe("open");
     const noted = await callAs("analyst", "issue_note", { issue_id: issue, body: "SQLite fits: one file, no server.", kind: "note" });
     expect(noted.isError).toBeFalsy();
-    expect(store.listDiscussions(issue).map((entry) => entry.kind)).toEqual(["note"]);
+    expect(store.listComments(issue).map((entry) => entry.kind)).toEqual(["note"]);
     const read = await callAs("analyst", "issue_get", { id: issue });
     expect(read.isError).toBeFalsy();
   });

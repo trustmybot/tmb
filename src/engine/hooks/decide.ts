@@ -138,7 +138,7 @@ function howToStart(): string {
 /** The rules for one event, read against the record it is recorded in. */
 class EventRules {
   private readonly actor: Actor;
-  /** The run the event started or is about, once a rule knows it; its guard decision names it (trustmybot/tmb#406). */
+  /** The run the event started or is about, once a rule knows it; its gate decision names it (trustmybot/tmb#406). */
   run: string | null = null;
 
   constructor(
@@ -223,7 +223,7 @@ class EventRules {
    * Why no worker may start on a truest task, or null when one may (trustmybot/tmb#400): with two or
    * more fail reviews since its newest pass, a worker starts only once a decision on the task's issue
    * is newer than the latest fail. Records sort by id in the order they were made, so ids compare
-   * across reviews and discussions; a waiver is not a review and counts for nothing.
+   * across reviews and comments; a waiver is not a review and counts for nothing.
    */
   private reworkBound(taskId: string, issueId: string): string | null {
     const reviews = this.store.listTaskReviews(taskId);
@@ -407,7 +407,7 @@ class EventRules {
 /**
  * Allows or denies a host event. With no record in the project it allows and records
  * nothing; a record it cannot read, or one a newer tmb made, denies with the cause. With a
- * readable record the event is first written as a guard decision `asked`, under the session the
+ * readable record the event is first written as a gate decision `asked`, under the session the
  * event came from, committed before the
  * rules run, so a hook that hangs or crashes leaves a record (trustmybot/tmb#445); the rules then
  * answer it once, together with the run they start or end, which the decision names. Rules that throw answer `deny` with the
@@ -424,7 +424,7 @@ export function decide(event: TmbEvent, openRecord: OpenRecord = openProjectStor
       asked = store.transaction(() => {
         if (event.role === MAIN_AGENT) event = { ...event, role: hostRole(store, event.host) };
         session = eventSession(store, event.host, event.hostSessionId);
-        return store.askGuardDecision(actorOf(event, session), recordedEvent(event));
+        return store.askGateDecision(actorOf(event, session), recordedEvent(event));
       });
     } catch (error) {
       return { decision: "deny", reason: `tmb could not record its decision in the project's record, so it allows nothing: ${message(error)}.` };
@@ -434,13 +434,13 @@ export function decide(event: TmbEvent, openRecord: OpenRecord = openProjectStor
       return store.transaction(() => {
         const rules = new EventRules(store, event, session);
         const decision = rules.decide();
-        store.answerGuardDecision(actor, asked, decision.decision, decision.reason ?? NO_RULE_DENIES, rules.run);
+        store.answerGateDecision(actor, asked, decision.decision, decision.reason ?? NO_RULE_DENIES, rules.run);
         return decision;
       });
     } catch (error) {
       const reason = `tmb could not decide or record its decision in the project's record, so it allows nothing: ${message(error)}.`;
       try {
-        store.answerGuardDecision(actor, asked, "deny", reason);
+        store.answerGateDecision(actor, asked, "deny", reason);
       } catch {
         // The decision stays `asked`; tmb doctor names it once its hook is long over.
       }

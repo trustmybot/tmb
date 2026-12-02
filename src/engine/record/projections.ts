@@ -3,16 +3,16 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import type { Actor } from "./actor.ts";
 import type { ProjectionTable } from "./schema.ts";
-import { DISCUSSION_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GUARD_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_STATES, USAGE_SOURCES, ValueError, assertOneOf } from "./values.ts";
+import { COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_STATES, USAGE_SOURCES, ValueError, assertOneOf } from "./values.ts";
 
 export const RECORD_KINDS = [
   "issue",
-  "discussion",
+  "comment",
   "task",
   "run",
   "check_run",
   "review",
-  "guard_decision",
+  "gate_decision",
   "feature",
   "waiver",
   "review_mark",
@@ -100,15 +100,15 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     searchable: false,
     lists: { kind: ISSUE_LINK_KINDS },
   },
-  discussion: {
-    table: "discussions",
+  comment: {
+    table: "comments",
     // It belongs to an issue or, in its place, to a pull request (trustmybot/tmb#411).
     columns: ["issue_id", "pull_request_id", "kind", "body", "remote_author", "remote_created_at", "updated_at", ...REMOTE_COLUMNS],
     // Only a comment mirrored from the remote changes; the store refuses it for a note or a decision.
     updatable: ["body", "updated_at", "remote_created_at", ...REMOTE_COLUMNS],
     hasUpdatedAt: false,
     searchable: true,
-    lists: { kind: DISCUSSION_KINDS },
+    lists: { kind: COMMENT_KINDS },
   },
   task: {
     table: "tasks",
@@ -153,14 +153,14 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     hasUpdatedAt: false,
     searchable: false,
   },
-  guard_decision: {
-    table: "guard_decisions",
+  gate_decision: {
+    table: "gate_decisions",
     columns: ["event", "decision", "reason", "session_id", "run_id"],
     // Written `asked` before the gate's work, then answered once, with the run it started or was about (trustmybot/tmb#445, trustmybot/tmb#406).
     updatable: ["decision", "reason", "run_id"],
     hasUpdatedAt: true,
     searchable: false,
-    lists: { decision: GUARD_DECISIONS },
+    lists: { decision: GATE_DECISIONS },
   },
   feature: {
     table: "features",
@@ -246,6 +246,20 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     lists: { state: ROLE_STATES },
   },
 };
+
+/**
+ * An event's record kind as it reads today: one written before schema version 32 names a
+ * discussion or a guard decision, and reads as a comment or a gate decision. The stored event stays.
+ */
+export function currentRecordKind(recordKind: string): string {
+  return RENAMED_RECORD_KINDS[recordKind] ?? recordKind;
+}
+
+/** The record kinds stored events may name for `kinds`: each, and the older name it had, if any. */
+export function storedRecordKinds(kinds: readonly string[]): string[] {
+  const older = Object.entries(RENAMED_RECORD_KINDS).filter(([, now]) => kinds.includes(now)).map(([old]) => old);
+  return [...kinds, ...older];
+}
 
 /**
  * An event's data as it reads today: a task's or a feature branch's event written before schema
@@ -339,7 +353,7 @@ function applyUpdated(db: Database, shape: RecordShape, event: StoredEvent): voi
   if (result.changes !== 1) throw new Error(`no ${event.recordKind} ${event.recordId}`);
 }
 
-/** Keeps the full-text index in step with the issue, discussion, task or doc the event changed. */
+/** Keeps the full-text index in step with the issue, comment, task or doc the event changed. */
 function syncSearch(db: Database, event: StoredEvent): void {
   if (event.recordKind === "doc") {
     // A doc names no issue; its purpose and body are searched as one text.
@@ -381,19 +395,19 @@ function syncSearch(db: Database, event: StoredEvent): void {
     }
     return;
   }
-  // A pull request's discussion names no issue (trustmybot/tmb#411).
-  const discussion = db.query("SELECT issue_id, body FROM discussions WHERE id = ?").get(event.recordId) as {
+  // A pull request's comment names no issue (trustmybot/tmb#411).
+  const comment = db.query("SELECT issue_id, body FROM comments WHERE id = ?").get(event.recordId) as {
     issue_id: string | null;
     body: string;
   };
   if (event.type === "updated") {
-    db.query("UPDATE search SET body = ? WHERE record_kind = 'discussion' AND record_id = ?").run(discussion.body, event.recordId);
+    db.query("UPDATE search SET body = ? WHERE record_kind = 'comment' AND record_id = ?").run(comment.body, event.recordId);
     return;
   }
-  db.query("INSERT INTO search (record_kind, record_id, issue_id, title, body) VALUES ('discussion', ?, ?, '', ?)").run(
+  db.query("INSERT INTO search (record_kind, record_id, issue_id, title, body) VALUES ('comment', ?, ?, '', ?)").run(
     event.recordId,
-    discussion.issue_id,
-    discussion.body,
+    comment.issue_id,
+    comment.body,
   );
 }
 

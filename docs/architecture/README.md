@@ -126,5 +126,5 @@ The words for tmb's parts. tmb prefers the name a developer already knows. The p
 | [4_EXTENDING](../flows/4_EXTENDING.md) | Extension | What a project adds to its team: a project skill, a created agent or a published extension (a published skill, tool server or host plugin). |
 | [CODE_GRAPH](CODE_GRAPH.md) | Area | One component of a project, such as login or billing, mapped to its files: the design in space. A named group of files, written by the planner. "tests" is built in. |
 | [CODE_GRAPH](CODE_GRAPH.md) | Concept | One flow or rule of the design, mapped to the code that carries it out: the design in time. An ordered list of anchors to functions or files, written by an agent. It may cross areas. |
-| [ISSUES](ISSUES.md) | Issue | One goal of the Human's, with the discussion and decisions that shaped it. |
+| [ISSUES](ISSUES.md) | Issue | One goal of the Human's, with the comments and decisions that shaped it. |
 | [ISSUES](ISSUES.md) | Milestone | A group of issues the Human wants to ship together. It can hold several topics. |

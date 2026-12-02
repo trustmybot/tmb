@@ -217,7 +217,7 @@ export function taskHistory(store: Store, _actor: Actor, input: unknown): TaskHi
       .listWaivers()
       .filter((waiver) => waiver.taskId === id)
       .map((waiver): TrailEntry => ({ what: "waiver", at: waiver.createdAt, by: waiver.createdBy, id: waiver.id, commit: waiver.commitSha, reason: waiver.reason })),
-    ...store.guardDenialsNaming(id).map((denial): TrailEntry => ({ what: "gate_denial", at: denial.createdAt, by: denial.createdBy, id: denial.id, event: denial.event, reason: denial.reason ?? "" })),
+    ...store.gateDenialsNaming(id).map((denial): TrailEntry => ({ what: "gate_denial", at: denial.createdAt, by: denial.createdBy, id: denial.id, event: denial.event, reason: denial.reason ?? "" })),
     ...store
       .listTasks()
       .filter((other) => other.replaces === id)

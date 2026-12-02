@@ -3,7 +3,7 @@
 // whichever way a request came in.
 import {
   type Actor,
-  type Discussion,
+  type Comment,
   type Issue,
   type IssueChanges,
   ISSUE_LINK_KINDS,
@@ -29,7 +29,7 @@ import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
 
 const ISSUE_STATES = ["open", "closed"] as const;
-const DISCUSSION_KINDS = ["note", "decision"] as const;
+const COMMENT_KINDS = ["note", "decision"] as const;
 /** The issue's own fields issue_update sets, in the order its result lists them. */
 const FIELDS = ["state", "title", "body", "milestone", "priority", "type", "labels", "assignees"] as const;
 const UPDATABLE = [...FIELDS, "link", "unlink"] as const;
@@ -138,7 +138,7 @@ export const discussionAppendSchema: InputSchema = {
   properties: {
     issue_id: { type: "string", description: "The issue's id.", pattern: RECORD_ID },
     body: { type: "string", description: "The note or decision, in full.", pattern: NOT_BLANK },
-    kind: { type: "string", description: "decision: what was settled.", enum: DISCUSSION_KINDS },
+    kind: { type: "string", description: "decision: what was settled.", enum: COMMENT_KINDS },
   },
   required: ["issue_id", "body", "kind"],
   additionalProperties: false,
@@ -156,12 +156,12 @@ export const searchSchema: InputSchema = {
 
 export const historySchema: InputSchema = {
   type: "object",
-  properties: { id: { type: "string", description: "An issue's or a discussion entry's id.", pattern: RECORD_ID } },
+  properties: { id: { type: "string", description: "An issue's or a comment's id.", pattern: RECORD_ID } },
   required: ["id"],
   additionalProperties: false,
 };
 
-export type IssueDetail = { issue: Issue; discussions: Discussion[]; newestDecision: Discussion | null };
+export type IssueDetail = { issue: Issue; comments: Comment[]; newestDecision: Comment | null };
 /** What an update changed: the issue's fields, and "links" when a link was added or removed. */
 export type IssueUpdateResult = { issue: Issue; changed: (keyof IssueChanges | "links")[] };
 
@@ -201,7 +201,7 @@ export class IssueService {
   get(input: unknown): IssueDetail {
     const { id } = validateInput<{ id: string }>("issue_get", issueGetSchema, input);
     const issue = this.requireIssue(id);
-    return { issue, discussions: this.store.listDiscussions(id), newestDecision: this.store.newestDecision(id) };
+    return { issue, comments: this.store.listComments(id), newestDecision: this.store.newestDecision(id) };
   }
 
   /**
@@ -336,14 +336,14 @@ export class IssueService {
     this.store.mirror.updateMirrored(this.actor, "issue", id, { ...data, remote_updated_at: held.remoteUpdatedAt });
   }
 
-  appendDiscussion(input: unknown): Discussion {
-    const { issue_id: issueId, body, kind } = validateInput<{ issue_id: string; body: string; kind: (typeof DISCUSSION_KINDS)[number] }>("issue_note", discussionAppendSchema, input);
+  appendComment(input: unknown): Comment {
+    const { issue_id: issueId, body, kind } = validateInput<{ issue_id: string; body: string; kind: (typeof COMMENT_KINDS)[number] }>("issue_note", discussionAppendSchema, input);
     if (kind === "decision" && this.actor.kind === "agent" && isConsultant(this.store, this.actor.role)) {
       throw new HandlerError("refused", `the ${this.actor.role} is a consultant, so it records no decision: it writes its analysis as a note (kind note), and the planner decides`);
     }
     this.requireIssue(issueId);
-    const id = this.store.appendDiscussion(this.actor, { issueId, kind, body });
-    return this.store.listDiscussions(issueId).find((discussion) => discussion.id === id)!;
+    const id = this.store.appendComment(this.actor, { issueId, kind, body });
+    return this.store.listComments(issueId).find((comment) => comment.id === id)!;
   }
 
   search(input: unknown): SearchHit[] {
@@ -381,6 +381,6 @@ export const issueList = (store: Store, actor: Actor, input: unknown): IssueList
 export const issueGet = (store: Store, actor: Actor, input: unknown): IssueDetail => new IssueService(store, actor).get(input);
 export const issueUpdate = (store: Store, actor: Actor, input: unknown, context?: OperationContext): Promise<IssueUpdateResult> =>
   new IssueService(store, actor, context?.remoteIssues).update(input);
-export const discussionAppend = (store: Store, actor: Actor, input: unknown): Discussion => new IssueService(store, actor).appendDiscussion(input);
+export const discussionAppend = (store: Store, actor: Actor, input: unknown): Comment => new IssueService(store, actor).appendComment(input);
 export const search = (store: Store, actor: Actor, input: unknown): SearchHit[] => new IssueService(store, actor).search(input);
 export const history = (store: Store, actor: Actor, input: unknown): StoredEvent[] => new IssueService(store, actor).history(input);

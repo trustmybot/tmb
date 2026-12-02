@@ -40,11 +40,11 @@ export function settingsCheck(env: DoctorEnv, projectDir: string, settings: Sett
   return findings;
 }
 
-/** How long a guard decision may stay `asked` before doctor names it: longer than a host gives a hook (trustmybot/tmb#445). */
-export const UNANSWERED_GUARD_AFTER_MS = 10 * 60 * 1000;
+/** How long a gate decision may stay `asked` before doctor names it: longer than a host gives a hook (trustmybot/tmb#445). */
+export const UNANSWERED_GATE_AFTER_MS = 10 * 60 * 1000;
 
-/** The type of the event a guard decision was asked for, or its text when it is not an event object. */
-function guardEventType(event: string): string {
+/** The type of the event a gate decision was asked for, or its text when it is not an event object. */
+function gateEventType(event: string): string {
   try {
     const parsed = JSON.parse(event) as unknown;
     if (parsed !== null && typeof parsed === "object" && typeof (parsed as { type?: unknown }).type === "string") return (parsed as { type: string }).type;
@@ -55,7 +55,7 @@ function guardEventType(event: string): string {
 }
 
 /**
- * Runs, host sessions and check runs with a start and no end, open code tasks no run is on, and guard decisions
+ * Runs, host sessions and check runs with a start and no end, open code tasks no run is on, and gate decisions
  * asked more than ten minutes before `now` and never answered: what may be stuck. A docs task has
  * no run, as the planner writes it itself (trustmybot/tmb#460). `startingSession`, the record's id
  * of a session whose start is asking, is left out: it has just started, so it is not stuck.
@@ -74,8 +74,8 @@ export function unfinishedWork(store: Store, now: Date = new Date(), startingSes
       .filter((task) => task.kind !== "docs" && !withRuns.has(task.id))
       .map((task) => `task ${task.id} "${task.title}" is in progress and no agent run is on it`),
     ...store
-      .unansweredGuardDecisions(new Date(now.getTime() - UNANSWERED_GUARD_AFTER_MS).toISOString())
-      .map((guard) => `guard decision ${guard.id} for ${guardEventType(guard.event)} was asked at ${guard.createdAt} and never answered`),
+      .unansweredGateDecisions(new Date(now.getTime() - UNANSWERED_GATE_AFTER_MS).toISOString())
+      .map((guard) => `gate decision ${guard.id} for ${gateEventType(guard.event)} was asked at ${guard.createdAt} and never answered`),
   ];
   return lines;
 }

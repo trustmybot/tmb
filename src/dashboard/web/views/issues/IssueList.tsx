@@ -48,7 +48,7 @@ function IssueRow({ issue }: { issue: Row }) {
           )}
           <span className="flex items-center gap-1" title="Notes and decisions">
             <CommentIcon size={16} aria-hidden="true" />
-            {String(issue['discussion_count'] ?? 0)}
+            {String(issue['comment_count'] ?? 0)}
           </span>
         </>
       }

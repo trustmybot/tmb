@@ -5,7 +5,7 @@ import { mkdtempSync } from "node:fs";
 import path from "node:path";
 import { type Decision, decide, openProjectStore } from "../../../../src/engine/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
-import { project, useDecideProject, event, createRecord, guardDecisions } from "./decide-fixtures.ts";
+import { project, useDecideProject, event, createRecord, gateDecisions } from "./decide-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -41,7 +41,7 @@ function review(taskId: string, verdict: "pass" | "fail"): void {
 }
 
 function decision(issueId: string, kind: "decision" | "note" = "decision"): void {
-  withStore((store) => store.appendDiscussion(PLANNER, { issueId, kind, body: "root cause: the spec named the wrong file" }));
+  withStore((store) => store.appendComment(PLANNER, { issueId, kind, body: "root cause: the spec named the wrong file" }));
 }
 
 function workerStart(taskId: string): Decision {
@@ -60,7 +60,7 @@ describe("the rework bound", () => {
     expect(answer.reason).toContain("2 times since its last pass");
     expect(answer.reason).toContain(`issue_note kind=decision on issue ${issueId}`);
     expect(answer.reason).toContain("start the worker again");
-    expect(guardDecisions().at(-1)).toMatchObject({ decision: "deny", reason: answer.reason });
+    expect(gateDecisions().at(-1)).toMatchObject({ decision: "deny", reason: answer.reason });
     withStore((store) => expect(store.openRuns("worker")).toEqual([]));
   });
 

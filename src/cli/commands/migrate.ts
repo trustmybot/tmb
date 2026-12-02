@@ -76,7 +76,7 @@ function migrationLines(result: MigrationResult, recordPath: string): string[] {
   const repo = result.repo === null ? "" : result.into === null || result.into === result.repo ? ` (repo ${result.repo})` : ` (repo ${result.repo}, into ${result.into})`;
   const lines = [
     `Copied from ${result.from}${repo} into ${recordPath}:`,
-    `  ${counts.issues} issues, ${counts.discussions} notes and decisions, ${counts.tasks} tasks, ` +
+    `  ${counts.issues} issues, ${counts.comments} notes and decisions, ${counts.tasks} tasks, ` +
       `${counts.reviews} reviews, ${counts.checkRuns} check runs, ${counts.runs} agent runs.`,
   ];
   if (counts.openTasks > 0) {

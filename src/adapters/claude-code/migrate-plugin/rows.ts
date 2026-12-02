@@ -20,7 +20,7 @@ export type IssueRow = {
   repo: string | null;
   milestone: string | null;
 };
-export type DiscussionRow = { id: number; issue_id: number; author: string; kind: string; body: string; created_at: string };
+export type CommentRow = { id: number; issue_id: number; author: string; kind: string; body: string; created_at: string };
 export type TaskRow = {
   id: number;
   issue_id: number;
@@ -123,8 +123,8 @@ export function isoTime(value: string | null | undefined): string | null {
 }
 
 export const TASK_CLOSED_STATES = new Set(["closed", "completed", "failed", "escalated"]);
-/** The plugin's discussion kinds that tmb has; any other kind is left behind, not folded into these. */
-export const DISCUSSION_KINDS = new Set(["note", "decision"]);
+/** The plugin's comment kinds that tmb has; any other kind is left behind, not folded into these. */
+export const COMMENT_KINDS = new Set(["note", "decision"]);
 
 export function firstLine(text: string): string {
   const line = text.trim().split("\n")[0]?.trim() ?? "";

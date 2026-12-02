@@ -65,3 +65,32 @@ export function atV31(kind: "task" | "feature", row: Record<string, unknown>): R
   if ("drop_reason" in row) upgraded.abandon_reason = dropReason;
   return upgraded;
 }
+
+/**
+ * Turns a current database back into the table names version 31 stored: `comments` is `discussions`,
+ * `gate_decisions` is `guard_decisions`, with their indexes, the search rows and the events naming the
+ * old record kinds. The caller sets the user_version.
+ */
+export function downgradeTableNamesToV31(db: Database): void {
+  db.run(`
+ALTER TABLE comments RENAME TO discussions;
+DROP INDEX idx_comments_issue;
+DROP INDEX idx_comments_remote;
+DROP INDEX idx_comments_pull_request;
+CREATE INDEX idx_discussions_issue ON discussions(issue_id, kind, id);
+CREATE UNIQUE INDEX idx_discussions_remote ON discussions(remote, remote_id);
+CREATE INDEX idx_discussions_pull_request ON discussions(pull_request_id, kind, id);
+ALTER TABLE gate_decisions RENAME TO guard_decisions;
+DROP INDEX idx_gate_decisions_session;
+DROP INDEX idx_gate_decisions_run;
+CREATE INDEX idx_guard_decisions_session ON guard_decisions(session_id, id);
+CREATE INDEX idx_guard_decisions_run ON guard_decisions(run_id, id);
+UPDATE search SET record_kind = 'discussion' WHERE record_kind = 'comment';
+`);
+  // The events table refuses an UPDATE; its triggers are lifted for this rewrite and put back after it.
+  const triggers = db.query("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'events'").all() as { name: string; sql: string }[];
+  for (const trigger of triggers) db.run(`DROP TRIGGER ${trigger.name}`);
+  db.run("UPDATE events SET record_kind = 'discussion' WHERE record_kind = 'comment'");
+  db.run("UPDATE events SET record_kind = 'guard_decision' WHERE record_kind = 'gate_decision'");
+  for (const trigger of triggers) db.run(trigger.sql);
+}

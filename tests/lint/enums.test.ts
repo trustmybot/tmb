@@ -17,12 +17,12 @@ import { CHANNELS } from "../../src/engine/platform/program.ts";
 import { ACTOR_KINDS, ROLES } from "../../src/engine/record/actor.ts";
 import { RECORD_KINDS } from "../../src/engine/record/projections.ts";
 import {
-  DISCUSSION_KINDS,
+  COMMENT_KINDS,
   DOC_STATES,
   EXTENSION_KINDS,
   EXTENSION_STATES,
   FEATURE_STATES,
-  GUARD_DECISIONS,
+  GATE_DECISIONS,
   ISSUE_LINK_KINDS,
   ISSUE_PRIORITIES,
   ISSUE_STATES,
@@ -67,7 +67,7 @@ const SOURCES: ReadonlyArray<{ section: string; column?: string; source: Source 
   { section: "`issues.state` — issue lifecycle", source: ISSUE_STATES },
   { section: "`issues.priority` — how pressing an issue is", source: ISSUE_PRIORITIES },
   { section: "`issue_links.kind` — how one issue links to another", source: ISSUE_LINK_KINDS },
-  { section: "`discussions.kind` — narrative kind in issue discussions", source: DISCUSSION_KINDS },
+  { section: "`comments.kind` — narrative kind in issue comments", source: COMMENT_KINDS },
   { section: "`milestones.state` — milestone lifecycle", source: MILESTONE_STATES },
   { section: "`pull_requests.state` — a pull request on the remote", source: PULL_REQUEST_STATES },
   // task_list's filter is the states and `all`, which the section says is not a state.
@@ -82,8 +82,8 @@ const SOURCES: ReadonlyArray<{ section: string; column?: string; source: Source 
   { section: "`runs.stop_cause` — why a stopped run stopped", source: STOP_CAUSES },
   { section: "`runs.usage_source` — where a run's tokens came from", source: USAGE_SOURCES },
   { section: "`check_runs.result` — result of a task's checks", source: { skip: "CheckStatus in gates/checks.ts is a type; no list is exported" } },
-  { section: "`guard_decisions.decision` — the gate's answer", source: GUARD_DECISIONS },
-  { section: "`guard_decisions.event` — host events", source: TMB_EVENT_TYPES },
+  { section: "`gate_decisions.decision` — the gate's answer", source: GATE_DECISIONS },
+  { section: "`gate_decisions.event` — host events", source: TMB_EVENT_TYPES },
   { section: "`review_marks.kind` and `review_marks.state` — review marks", column: "kind", source: MARK_KINDS },
   { section: "`review_marks.kind` and `review_marks.state` — review marks", column: "state", source: MARK_STATES },
   { section: "`role_changes.change` — a grant or a revoke", source: ROLE_CHANGE_KINDS },

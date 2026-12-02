@@ -3,7 +3,7 @@
 import type { Database } from "bun:sqlite";
 import { isId, newId } from "../platform/index.ts";
 import { type Actor, type ActorColumns, actorColumns, actorFromColumns, assertWriter } from "./actor.ts";
-import { type EventType, type RecordKind, type StoredEvent, applyEvent, assertValues, currentEventData } from "./projections.ts";
+import { type EventType, type RecordKind, type StoredEvent, applyEvent, assertValues, currentEventData, currentRecordKind, storedRecordKinds } from "./projections.ts";
 import { PROJECTION_TABLES } from "./schema.ts";
 
 /** Details an entry keeps in its event's data, beyond its columns (trustmybot/tmb#408). */
@@ -17,13 +17,15 @@ function asStoredData(data: Record<string, unknown>): Record<string, unknown> {
 }
 
 function toEvent(row: EventRow): StoredEvent {
+  // An event written before schema version 32 reads with today's record kinds, and one written
+  // before version 31 with today's state names.
+  const recordKind = currentRecordKind(row.record_kind) as RecordKind;
   return {
     id: row.id,
-    recordKind: row.record_kind,
+    recordKind,
     recordId: row.record_id,
     type: row.type,
-    // An event written before schema version 31 reads with today's state names.
-    data: currentEventData(row.record_kind, JSON.parse(row.data) as Record<string, unknown>),
+    data: currentEventData(recordKind, JSON.parse(row.data) as Record<string, unknown>),
     actor: actorFromColumns(row),
     at: row.at,
   };
@@ -120,7 +122,7 @@ export class EventLog {
   /** The kinds of the newest `limit` events, oldest first, as `task updated`; never their content. */
   recentEventKinds(limit: number): string[] {
     const rows = this.db.query("SELECT record_kind, type FROM events ORDER BY id DESC LIMIT ?").all(limit) as { record_kind: string; type: string }[];
-    return rows.reverse().map((row) => `${row.record_kind} ${row.type}`);
+    return rows.reverse().map((row) => `${currentRecordKind(row.record_kind)} ${row.type}`);
   }
 
   /**
@@ -128,13 +130,14 @@ export class EventLog {
    * wrote: the changes made outside any agent's chat.
    */
   outsideEvents(afterId: string, kinds: readonly RecordKind[]): StoredEvent[] {
-    const marks = kinds.map(() => "?").join(", ");
+    const stored = storedRecordKinds(kinds);
+    const marks = stored.map(() => "?").join(", ");
     const rows = this.db
       .query(
         `SELECT * FROM events WHERE id > ? AND record_kind IN (${marks})
          AND (actor_kind = 'human' OR (actor_kind = 'tmb' AND actor_source = 'syncer')) ORDER BY id`,
       )
-      .all(afterId, ...kinds) as EventRow[];
+      .all(afterId, ...stored) as EventRow[];
     return rows.map(toEvent);
   }
 

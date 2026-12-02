@@ -11,8 +11,8 @@ import {
   checkResult,
   type CommandRow,
   commandStatus,
-  DISCUSSION_KINDS,
-  type DiscussionRow,
+  COMMENT_KINDS,
+  type CommentRow,
   type FindingRow,
   firstLine,
   HUMAN,
@@ -29,7 +29,7 @@ import {
 } from "./rows.ts";
 
 /** `openTasks` counts the copied tasks left open: a running session stays on its tmb build until they close. */
-export type MigrationCounts = { issues: number; discussions: number; tasks: number; openTasks: number; reviews: number; checkRuns: number; runs: number };
+export type MigrationCounts = { issues: number; comments: number; tasks: number; openTasks: number; reviews: number; checkRuns: number; runs: number };
 
 export type MigrationResult = {
   from: string;
@@ -55,7 +55,7 @@ export function copyRecords(
   source: { from: string; pluginVersion: string | null; repo: string | null; into: string | null; withRepoless: boolean; targets: ReadonlyMap<string, string> },
 ): MigrationResult {
   const now = new Date().toISOString();
-  const counts: MigrationCounts = { issues: 0, discussions: 0, tasks: 0, openTasks: 0, reviews: 0, checkRuns: 0, runs: 0 };
+  const counts: MigrationCounts = { issues: 0, comments: 0, tasks: 0, openTasks: 0, reviews: 0, checkRuns: 0, runs: 0 };
   const issueIds = new Map<number, string>();
   const taskIds = new Map<number, string>();
   const tasks = new Map<number, TaskRow>();
@@ -78,24 +78,24 @@ export function copyRecords(
     counts.issues++;
   }
 
-  const discussionId = backdatedIds();
-  for (const row of db.query("SELECT id, issue_id, author, kind, body, created_at FROM discussions ORDER BY created_at, id").all() as DiscussionRow[]) {
+  const commentId = backdatedIds();
+  for (const row of db.query("SELECT id, issue_id, author, kind, body, created_at FROM discussions ORDER BY created_at, id").all() as CommentRow[]) {
     const issue = issueIds.get(row.issue_id);
     if (issue === undefined || row.body.trim() === "") continue;
-    if (!DISCUSSION_KINDS.has(row.kind)) {
+    if (!COMMENT_KINDS.has(row.kind)) {
       leftBehind[row.kind] = (leftBehind[row.kind] ?? 0) + 1;
       continue;
     }
     const at = isoTime(row.created_at) ?? now;
     store.backdated(at, () =>
-      store.appendDiscussion(actorOf(row.author), {
-        id: discussionId(at),
+      store.appendComment(actorOf(row.author), {
+        id: commentId(at),
         issueId: issue,
         kind: row.kind === "decision" ? "decision" : "note",
         body: row.body,
       }),
     );
-    counts.discussions++;
+    counts.comments++;
   }
 
   const taskId = backdatedIds();
@@ -239,7 +239,7 @@ export function copyRecords(
     const id = issueIds.get(issue.id)!;
     const numbers = [issue.gh_iid === null ? null : `GitHub #${issue.gh_iid}`, issue.gl_iid === null ? null : `GitLab #${issue.gl_iid}`].filter(Boolean);
     const where = [numbers.length > 0 ? numbers.join(", ") : null, issue.repo === null ? null : `repo ${issue.repo}`].filter(Boolean).join(", ");
-    store.appendDiscussion(HUMAN, { issueId: id, kind: "note", body: `Carried over from the plugin's issue ${issue.id}${where ? ` (${where})` : ""}.` });
+    store.appendComment(HUMAN, { issueId: id, kind: "note", body: `Carried over from the plugin's issue ${issue.id}${where ? ` (${where})` : ""}.` });
     if (issue.status === "closed") {
       const closedAt = isoTime(issue.closed_at) ?? isoTime(issue.updated_at) ?? now;
       store.backdated(closedAt, () => store.updateIssue(actorOf("bro"), id, { state: "closed" }));

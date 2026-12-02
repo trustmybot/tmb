@@ -4,7 +4,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import path from "node:path";
 import type { Checks } from "../chain.ts";
-import { actorOf, type FeatureRow, features, guardDecisions, RECORD_BUGS, runs, show, since, strandedRuns, type TaskRow, tasks } from "../record.ts";
+import { actorOf, type FeatureRow, features, gateDecisions, RECORD_BUGS, runs, show, since, strandedRuns, type TaskRow, tasks } from "../record.ts";
 import type { Turn } from "../session.ts";
 import type { RepoName, World } from "../world.ts";
 
@@ -68,7 +68,7 @@ export function workerRanFor(world: World, checks: Checks, task: TaskRow): void 
 
 /** Pushes tmb made for an agent are recorded as that agent's, not the Human's (trustmybot/tmb#134). */
 export function pushesAreAgents(world: World, checks: Checks, at: string, repo: RepoName, needed = true): void {
-  const pushes = since(guardDecisions(world), at).filter((row) => {
+  const pushes = since(gateDecisions(world), at).filter((row) => {
     try {
       const event = JSON.parse(row.event) as { type?: string; repo?: string };
       return event.type === "before-push" && event.repo === repo && row.decision === "allow";

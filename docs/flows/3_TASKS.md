@@ -180,7 +180,7 @@ Every failure and its path, in the order a task meets them:
 
 | Cause | Path |
 |---|---|
-| A worker start names no task in progress | The start is denied, with what would be allowed; the guard decision is recorded |
+| A worker start names no task in progress | The start is denied, with what would be allowed; the gate decision is recorded |
 | The host fails to make the worker | The run ends as stopped, in the record |
 | Worker runs out of turns | The brief lists the commits since the base, so the next run resumes. **Planned (trustmybot/tmb#438):** it commits its work so far in its worktree and hands back, and its run ends `out_of_turns`. This waits on a Claude Code signal: a subagent that hits its turn limit gets no SubagentStop and no stop reason; until then the next start on the task, or its close, ends the run |
 | Broken environment or contradictory spec | The worker stops and marks the task failed with `task_close`, naming the cause and what failed; no check runs and the worktree stays. The planner drops it, or reopens it, with a new spec when the spec was wrong ([Reopening a task](#reopening-a-task)) |
@@ -189,11 +189,11 @@ Every failure and its path, in the order a task meets them:
 | Merge or rebase conflict | The step is undone and names the files; the task stays in progress until settled |
 | Review fail, truest | The review is recorded with its blocking findings and the task reopens in the same worktree. A worker reworks it and closes again for a new review |
 | Review fail, feature branch | The planner starts a fix task per blocking finding on the branch; the new tip is reviewed again |
-| Two review fails since the last pass, truest | The worker gate denies the start, naming the count; the guard decision is recorded (trustmybot/tmb#400). No worker starts on the task until the planner records the root cause as a decision on its issue, newer than the latest fail |
+| Two review fails since the last pass, truest | The worker gate denies the start, naming the count; the gate decision is recorded (trustmybot/tmb#400). No worker starts on the task until the planner records the root cause as a decision on its issue, newer than the latest fail |
 | Base branch moved under a feature branch | The engine merges it in before the review; a conflict changes nothing and is settled in a task |
 | Checks fail after a truest rebase | The rebase is undone and the task is in progress again; the worker fixes and closes again |
 | Rebased truest commit whose change differs | The task stays in review: one new review of the rebased commit |
-| A push to the base branch carries a commit no pass or waiver covers | git refuses the push; the guard decision is recorded |
+| A push to the base branch carries a commit no pass or waiver covers | git refuses the push; the gate decision is recorded |
 | A check or a comment fails an open pull request | Agile: the planner starts fix tasks on the branch. Truest: the planner reopens the same task on its branch ([Reopening a task](#reopening-a-task)), and `task_pr` updates the same pull request once the new commit is reviewed or waived. **Planned (trustmybot/tmb#70):** bringing the comments in ([3.5](#35-pull-request-comment-triage)) |
 | Pull request closed without a merge | The branch is recorded as closed and named at session start; a new pull request or a rework task reopens it. Truest: the task stays in review and is named at every session start; a new pull request, a reopen or abandoning it takes it up |
 | Work merged outside the flow | The push gate refuses an uncovered push to the base branch. A merge the Human makes by hand on GitHub is the Human's own. When the syncer records the merge, or with issue sync off the fetched base branch holds the feature's tip, each task on the merged branch that is still in progress or in review and whose commit the merge holds goes done: with cause `merged_unreviewed`, the bypass, when no gate's pass or waiver covered that commit, and `merged` when one did. A truest task whose pull request merged with no pass or waiver on its commit closes `merged_unreviewed` too. A task the merge left in progress, in review, approved or failed stays so and is named at every session start under its merged feature branch: carry its work into a task on a new feature branch, or abandon it with `task_drop` |
@@ -289,7 +289,7 @@ A truest task stays in review while its pull request is open, with its worktree,
 
 **A freeze stops the work until the Human lifts it** (trustmybot/tmb#64). The Human types `tmb freeze --reason <text>` on a terminal, and `tmb unfreeze` to lift it; no agent can freeze. Reads stay allowed.
 
-- **Refused while frozen:** worker and reviewer starts, at the gate as a recorded guard decision, and `task_start`, `task_close`, `task_pr` and `feature_pr`, before they change anything. Each refusal names who froze, when and why, and says the Human lifts it with `tmb unfreeze`.
+- **Refused while frozen:** worker and reviewer starts, at the gate as a recorded gate decision, and `task_start`, `task_close`, `task_pr` and `feature_pr`, before they change anything. Each refusal names who froze, when and why, and says the Human lifts it with `tmb unfreeze`.
 - **Allowed while frozen:** reads, issues and their notes and decisions, reviews, waivers, abandoning a task, a `task_close` that marks a task failed, `feature_start` and `feature_update`. The syncer keeps polling.
 - **One freeze is in force at a time**, and the session start names it.
 - **Edge case.** A `task_close` already running when the freeze lands is not interrupted.

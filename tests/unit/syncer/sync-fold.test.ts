@@ -17,7 +17,7 @@ describe("folding the remote into the record", () => {
       const issue = store.getIssue(summary!.id)!;
       expect(issue).toMatchObject({ title: "Mirror the remote", milestone: "Level 1", labels: ["type/feature"], remoteUrl: "https://github.com/trustmybot/tmb/issues/1", remoteGoneAt: null });
       expect(store.history(issue.id).map((event) => event.actor)).toEqual([{ kind: "tmb", source: "syncer", remote: "octocat" }]);
-      const [comment] = store.listDiscussions(issue.id);
+      const [comment] = store.listComments(issue.id);
       expect(comment).toMatchObject({ kind: "comment", body: "first words", remoteAuthor: "octocat" });
       expect(store.search("words").map((hit) => hit.id)).toEqual([comment!.id]);
     });
@@ -31,19 +31,19 @@ describe("folding the remote into the record", () => {
     withStore((store) => new Folder(store, ".").fold(old));
     withStore((store) => {
       expect(store.mirror.findMirrored("issue", "I1")).toMatchObject({ remote_created_at: opened });
-      expect(store.mirror.findMirrored("discussion", "C1")).toMatchObject({ remote_created_at: opened, updated_at: null });
+      expect(store.mirror.findMirrored("comment", "C1")).toMatchObject({ remote_created_at: opened, updated_at: null });
     });
     // As a row the syncer brought in before the column was there.
     withStore((store) => {
       store.mirror.updateMirrored({ kind: "tmb", source: "upgrade" }, "issue", store.mirror.findMirrored("issue", "I1")!.id, { remote_created_at: null });
-      store.mirror.updateMirrored({ kind: "tmb", source: "upgrade" }, "discussion", store.mirror.findMirrored("discussion", "C1")!.id, { remote_created_at: null });
+      store.mirror.updateMirrored({ kind: "tmb", source: "upgrade" }, "comment", store.mirror.findMirrored("comment", "C1")!.id, { remote_created_at: null });
     });
     const count = withStore((store) => new Folder(store, ".").fold(old));
     expect(count).toEqual({ created: 0, updated: 2, skipped: 1 });
     withStore((store) => {
       expect(store.mirror.findMirrored("issue", "I1")).toMatchObject({ remote_created_at: opened });
       // Filling in the opened time is not an edit of the comment.
-      expect(store.mirror.findMirrored("discussion", "C1")).toMatchObject({ remote_created_at: opened, updated_at: null });
+      expect(store.mirror.findMirrored("comment", "C1")).toMatchObject({ remote_created_at: opened, updated_at: null });
     });
   });
 
@@ -93,7 +93,7 @@ describe("folding the remote into the record", () => {
       });
       expect(store.mirror.rowOf("issue", summary!.id)?.remote).toBe("github.com/trustmybot/other");
       expect(events.at(-1)!.actor).toEqual({ kind: "tmb", source: "syncer" });
-      expect(store.listDiscussions(summary!.id)[0]!.body).toBe("edited words");
+      expect(store.listComments(summary!.id)[0]!.body).toBe("edited words");
     });
   });
 
@@ -131,16 +131,16 @@ describe("folding the remote into the record", () => {
   test("a local issue, a note and a decision are never touched", () => {
     const local = withStore((store) => {
       const id = store.createIssue({ kind: "human" }, { title: "Mirror the remote", body: "mine" });
-      store.appendDiscussion({ kind: "human" }, { issueId: id, kind: "decision", body: "keep it local" });
+      store.appendComment({ kind: "human" }, { issueId: id, kind: "decision", body: "keep it local" });
       return id;
     });
     withStore((store) => new Folder(store, ".").fold(changes()));
     withStore((store) => {
       expect(store.history(local)).toHaveLength(1);
-      expect(store.listDiscussions(local).map((one) => one.kind)).toEqual(["decision"]);
+      expect(store.listComments(local).map((one) => one.kind)).toEqual(["decision"]);
       expect(() => store.mirror.updateMirrored({ kind: "tmb", source: "syncer" }, "issue", local, { title: "x" })).toThrow(/local/);
-      const decision = store.listDiscussions(local)[0]!;
-      expect(() => store.mirror.updateMirrored({ kind: "tmb", source: "syncer" }, "discussion", decision.id, { body: "x" })).toThrow(/local/);
+      const decision = store.listComments(local)[0]!;
+      expect(() => store.mirror.updateMirrored({ kind: "tmb", source: "syncer" }, "comment", decision.id, { body: "x" })).toThrow(/local/);
     });
   });
 
@@ -151,7 +151,7 @@ describe("folding the remote into the record", () => {
     withStore((store) => new Folder(store, ".").fold(blank));
     withStore((store) => {
       expect(store.listIssues()[0]!.title).toBe(UNTITLED);
-      expect(store.listDiscussions(store.listIssues()[0]!.id)).toEqual([]);
+      expect(store.listComments(store.listIssues()[0]!.id)).toEqual([]);
     });
   });
 

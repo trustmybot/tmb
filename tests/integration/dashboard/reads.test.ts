@@ -48,7 +48,7 @@ describe("the API reads the record", () => {
   test("issues and one issue in full", async () => {
     const list = await api("issues");
     const issue = list.find((i: any) => i.id === ids.issueId);
-    expect(issue).toMatchObject({ title: SEED.issueTitle, state: "open", milestone: SEED.milestone, task_count: 1, tasks_done: 0, discussion_count: 3, author: "planner" });
+    expect(issue).toMatchObject({ title: SEED.issueTitle, state: "open", milestone: SEED.milestone, task_count: 1, tasks_done: 0, comment_count: 3, author: "planner" });
     expect(list.find((i: any) => i.id === ids.closedIssueId)).toMatchObject({ state: "closed", author: "human" });
     // A mirrored issue names the remote account that opened it, and its age is the remote's.
     expect(list.find((i: any) => i.id === ids.mirroredIssueId)).toMatchObject({ author: SEED.mirroredAuthor, remote_url: SEED.mirroredUrl, opened_at: SEED.mirroredOpened });
@@ -56,11 +56,11 @@ describe("the API reads the record", () => {
     expect(list.find((i: any) => i.id === ids.mirroredIssueId).remote).toBe("github.com/o/r");
     const mirrored = await api(`issues/${ids.mirroredIssueId}`);
     expect(mirrored.issue.remote).toBe("github.com/o/r");
-    expect(mirrored.discussions.map((d: any) => d.remote)).toEqual(["github.com/o/r"]);
+    expect(mirrored.comments.map((d: any) => d.remote)).toEqual(["github.com/o/r"]);
     const detail = await api(`issues/${ids.issueId}`);
     expect(detail.issue.body).toBe(SEED.issueBody);
     expect(detail.issue.remote).toBeNull();
-    expect(detail.discussions.map((d: any) => d.body)).toEqual([SEED.note, SEED.oldDecision, SEED.decision]);
+    expect(detail.comments.map((d: any) => d.body)).toEqual([SEED.note, SEED.oldDecision, SEED.decision]);
     expect(detail.decision_in_force).toBe(ids.decisionId);
     expect(detail.tasks.map((t: any) => t.title)).toEqual([SEED.taskTitle]);
     expect(detail.milestones).toEqual([SEED.milestone]);
@@ -90,7 +90,7 @@ describe("the API reads the record", () => {
     expect(runs.find((r: any) => r.role === "worker")).toMatchObject({ feature_id: ids.featureId, feature_name: SEED.featureName });
     expect(await api("runs?limit=1")).toHaveLength(1);
     expect((await api("checks"))[0]).toMatchObject({ task_id: ids.taskId, result: "failed" });
-    expect((await api("guard-decisions"))[0]).toMatchObject({ decision: "deny", reason: SEED.guardReason, author: "worker" });
+    expect((await api("gate-decisions"))[0]).toMatchObject({ decision: "deny", reason: SEED.guardReason, author: "worker" });
     expect((await api("audit"))[0]).toMatchObject({ what: SEED.auditWhat, detail: SEED.auditDetail, author: "human" });
     expect(typeof (await api("version")).data_version).toBe("number");
   });

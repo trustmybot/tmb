@@ -53,12 +53,12 @@ function TimelineEvent({ c }: { c: Row }) {
   );
 }
 
-export function Timeline({ discussions, inForce = null }: { discussions: Row[]; inForce?: unknown }) {
-  if (discussions.length === 0) return null;
+export function Timeline({ comments, inForce = null }: { comments: Row[]; inForce?: unknown }) {
+  if (comments.length === 0) return null;
   return (
     <div className="relative">
       <div aria-hidden="true" className="absolute inset-y-0 left-[15px] w-0.5 bg-(--borderColor-muted) sm:left-[71px]" />
-      {discussions.map((c) =>
+      {comments.map((c) =>
         isCompactNote(c) ? (
           <TimelineEvent key={String(c['id'])} c={c} />
         ) : (

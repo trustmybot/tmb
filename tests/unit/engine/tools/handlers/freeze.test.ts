@@ -55,7 +55,7 @@ describe("the freeze at the tools", () => {
     await OPERATIONS.issue_update.run(store, PLANNER, { id: created.id, title: "Another goal, renamed" }, context());
     expect(store.getIssue(created.id)!.title).toBe("Another goal, renamed");
     await OPERATIONS.issue_note.run(store, PLANNER, { issue_id: issueId, kind: "note", body: "frozen for the release" });
-    expect(store.listDiscussions(issueId).map((entry) => entry.body)).toContain("frozen for the release");
+    expect(store.listComments(issueId).map((entry) => entry.body)).toContain("frozen for the release");
 
     const run = store.appendRun(REVIEWER, { role: "reviewer" });
     await OPERATIONS.review_feature.run(store, REVIEWER, { feature: FEATURE, commit: tip, verdict: "pass" }, context());

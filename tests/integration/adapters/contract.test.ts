@@ -210,8 +210,8 @@ for (const harness of HARNESSES) {
       // A worker whose start names no open task is denied in the host's own terms; a reviewer goes through.
       expect(raise(project, { type: "before-agent-start", role: "worker", prompt: "fix the bug" }).deny).toContain("task_id=<id>");
       expect(raise(project, { type: "before-agent-start", role: "reviewer", prompt: "Review the branch." }).deny).toBeNull();
-      expect(withStore(project, (store) => store.listGuardDecisions().map((row) => row.decision))).toEqual(["deny", "allow"]);
-      const decisions = withStore(project, (store) => store.listGuardDecisions());
+      expect(withStore(project, (store) => store.listGateDecisions().map((row) => row.decision))).toEqual(["deny", "allow"]);
+      const decisions = withStore(project, (store) => store.listGateDecisions());
       expect(decisions.length).toBeGreaterThan(0);
       for (const decision of decisions) expect(decision.createdBy).toMatchObject({ kind: "agent", host: adapter.id });
     });

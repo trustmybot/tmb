@@ -1,5 +1,5 @@
 // Schema version 24 (trustmybot/tmb#406): a review names its task or its feature branch and the commit it
-// judged; a guard decision names its session and run; a run names the tmb that served it; search reads tasks.
+// judged; a gate decision names its session and run; a run names the tmb that served it; search reads tasks.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -76,7 +76,7 @@ describe("an upgrade from v23 (trustmybot/tmb#406)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 31 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 32 });
       const columns = columnsOf(db, "reviews");
       expect(columns.map((column) => column.name)).not.toContain("target_kind");
       expect(columns.map((column) => column.name)).not.toContain("target");
@@ -95,7 +95,7 @@ describe("an upgrade from v23 (trustmybot/tmb#406)", () => {
         ["review", earlier, "updated", { commit_sha: "b".repeat(40), task_id: moved }, "tmb", "upgrade", at(12)],
         ["review", unmatched, "updated", { commit_sha: "e".repeat(40) }, "tmb", "upgrade", at(13)],
       ]);
-      expect(columnsOf(db, "guard_decisions").map((column) => column.name)).toEqual(expect.arrayContaining(["session_id", "run_id"]));
+      expect(columnsOf(db, "gate_decisions").map((column) => column.name)).toEqual(expect.arrayContaining(["session_id", "run_id"]));
       expect(columnsOf(db, "runs").map((column) => column.name)).toContain("tmb_version");
       expect(db.query("SELECT record_kind, record_id FROM search WHERE record_kind = 'task' ORDER BY record_id").all()).toEqual(
         [holds, moved].sort().map((id) => ({ record_kind: "task", record_id: id })),
@@ -130,7 +130,7 @@ describe("a new review names its task or its feature branch (trustmybot/tmb#406)
   });
 });
 
-describe("a guard decision names its session and run (trustmybot/tmb#406)", () => {
+describe("a gate decision names its session and run (trustmybot/tmb#406)", () => {
   test("decide() on a reviewer start in a session writes both", () => {
     const project = mkdtempSync(path.join(tmpdir(), "tmb-review-links-"));
     try {
@@ -145,7 +145,7 @@ describe("a guard decision names its session and run (trustmybot/tmb#406)", () =
       try {
         const session = reopened.store.sessionOf("host-a", "cc-1")!.id;
         const [run] = reopened.store.openRuns("reviewer");
-        const [guard] = reopened.store.listGuardDecisions();
+        const [guard] = reopened.store.listGateDecisions();
         expect(guard).toMatchObject({ sessionId: session, runId: run!.id });
       } finally {
         reopened.store.close();

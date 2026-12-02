@@ -29,6 +29,11 @@ export const RENAMED_STATES: Readonly<Record<"task" | "feature", Readonly<Record
 };
 /** The column an event written before schema version 31 sets for an abandoned task's or feature branch's reason, and its name now. */
 export const RENAMED_COLUMNS: Readonly<Record<string, string>> = { drop_reason: "abandon_reason" };
+/**
+ * The record kinds an event written before schema version 32 names, and the one each now reads as: a
+ * discussion is a comment and a guard decision a gate decision. Those events stay as they were written.
+ */
+export const RENAMED_RECORD_KINDS: Readonly<Record<string, string>> = { discussion: "comment", guard_decision: "gate_decision" };
 
 export const ISSUE_STATES = ["open", "closed"] as const;
 /**
@@ -50,14 +55,14 @@ export type ExtensionKind = (typeof EXTENSION_KINDS)[number];
 export const EXTENSION_STATES = ["installed", "broken", "removed"] as const;
 export type ExtensionState = (typeof EXTENSION_STATES)[number];
 /** A note and a decision are local; a comment is mirrored from the remote. */
-export const DISCUSSION_KINDS = ["note", "decision", "comment"] as const;
+export const COMMENT_KINDS = ["note", "decision", "comment"] as const;
 /** A milestone on the remote is open or closed. */
 export const MILESTONE_STATES = ["open", "closed"] as const;
 /** A pull request on the remote: open, merged, or closed without a merge. */
 export const PULL_REQUEST_STATES = ["open", "merged", "closed"] as const;
 export type PullRequestState = (typeof PULL_REQUEST_STATES)[number];
-/** A guard decision is `asked` from the moment the gate starts its work until it is answered once (trustmybot/tmb#445). */
-export const GUARD_DECISIONS = ["asked", "allow", "deny"] as const;
+/** A gate decision is `asked` from the moment the gate starts its work until it is answered once (trustmybot/tmb#445). */
+export const GATE_DECISIONS = ["asked", "allow", "deny"] as const;
 /** What a review mark is for, and what the remote is told (trustmybot/tmb#408). */
 export const MARK_KINDS = ["pass", "fail", "waiver"] as const;
 export const MARK_STATES = ["success", "failure"] as const;

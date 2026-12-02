@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { currentEventData } from "../../../../src/engine/record/projections.ts";
-import { HUMAN, PLANNER, WORKER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, WORKER, dbPath, downgradeTableNamesToV31, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -46,6 +46,7 @@ function writeRecord(s: Store): void {
 function downgradeToV30(): void {
   const db = new Database(dbPath);
   try {
+    downgradeTableNamesToV31(db);
     db.run("ALTER TABLE tasks RENAME COLUMN abandon_reason TO drop_reason");
     db.run("ALTER TABLE features RENAME COLUMN abandon_reason TO drop_reason");
     for (const [table, names] of [["tasks", OLD_TASK], ["features", OLD_FEATURE]] as const) {
@@ -94,7 +95,7 @@ describe("an upgrade from v30 to the adopted state names", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 31 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 32 });
       expect(snapshot(db)).toEqual(expected);
       expect(db.query("SELECT * FROM events ORDER BY id").all()).toEqual(v30.events);
     });

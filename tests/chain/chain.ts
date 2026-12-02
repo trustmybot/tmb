@@ -161,7 +161,7 @@ type PushEvent = { repo?: string; refs?: { localSha: string; remoteRef: string }
  */
 function unallowedPushes(world: World, db: Database): string[] {
   const allowed = new Set<string>();
-  const rows = db.query("SELECT event FROM guard_decisions WHERE decision = 'allow'").all() as { event: string }[];
+  const rows = db.query("SELECT event FROM gate_decisions WHERE decision = 'allow'").all() as { event: string }[];
   for (const row of rows) {
     let event: PushEvent & { type?: string };
     try {

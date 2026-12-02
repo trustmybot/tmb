@@ -103,7 +103,7 @@ const DEFINITIONS = {
   issue_history: {
     action: "record.read",
     description:
-      "Show every recorded change to an issue or discussion entry, oldest first, and who made it.",
+      "Show every recorded change to an issue or a comment, oldest first, and who made it.",
     inputSchema: op.historySchema,
     run: op.history,
     annotations: { readOnlyHint: true, openWorldHint: false },

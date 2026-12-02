@@ -123,7 +123,7 @@ describe("task_close", () => {
 
     await taskClose(store, PLANNER, { id: started.id, reason: "its worker ended without closing it" }, context());
     expect(store.history(started.id).find((event) => event.data.state === "done")).toMatchObject({ actor: PLANNER });
-    expect(store.listDiscussions(started.brief.issueId).at(-1)).toMatchObject({
+    expect(store.listComments(started.brief.issueId).at(-1)).toMatchObject({
       kind: "note",
       body: `The planner closed task ${started.id}: its worker ended without closing it`,
       createdBy: PLANNER,
