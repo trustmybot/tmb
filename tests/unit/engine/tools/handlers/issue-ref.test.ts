@@ -127,6 +127,36 @@ describe("an input names an issue by its reference", () => {
     expect(issueGet(store, PLANNER, { id: "acme/lib#9" }).issue.title).toBe("Lib's");
   });
 
+  test("a reference that issues on two hosts hold under the same owner/repo is refused naming each remote address", () => {
+    mirrored("On github.com", "acme", "app", 8);
+    store.mirror.createMirrored(SYNCER, "issue", {
+      title: "On the enterprise host",
+      body: "",
+      state: "open",
+      remote: "ghe.example.com/acme/app",
+      remote_id: "I_ghe_acme_app_8",
+      remote_url: "https://ghe.example.com/acme/app/issues/8",
+      remote_updated_at: "2026-12-01T00:00:00Z",
+    });
+    for (const named of ["#8", "acme/app#8"]) {
+      const refused = refusal(() => resolveIssueRef(store, named));
+      expect(refused.code).toBe("invalid_input");
+      expect(refused.message).toContain("https://github.com/acme/app/issues/8");
+      expect(refused.message).toContain("https://ghe.example.com/acme/app/issues/8");
+    }
+  });
+
+  test("a 26-character input that is not a valid record id is refused as invalid input, saying what it takes", () => {
+    const id = published("Goal", "acme", "app", 10);
+    for (const named of ["01KA00000000000000000000U0", "81KA0000000000000000000000"]) {
+      const refused = refusal(() => issueGet(store, PLANNER, { id: named }));
+      expect(refused.code).toBe("invalid_input");
+      expect(refused.message).toContain(named);
+      expect(refused.message).toContain("an issue's 26-character record id, or a published issue's reference such as owner/repo#12 or #12");
+    }
+    expect(resolveIssueRef(store, id.toLowerCase())).toBe(id);
+  });
+
   test("a reference no issue holds is refused as not found, naming it", async () => {
     published("Goal", "acme", "app", 5);
     for (const named of ["acme/app#6", "other/app#5", "#6"]) {
