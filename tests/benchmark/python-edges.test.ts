@@ -9,11 +9,12 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { BASE_LAYER, openGraphDb } from "../../src/engine/graph/database/db.ts";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
 import { installPinnedTools, JEDI } from "../lib/pinned-tools.ts";
-import { agreedBySameVariable, CALLED_VALUE, type CheckerAnswer, checkerAnswers, JUDGED_BY, judgeEdge, type JudgedResolution, EDGE_CAUSES, measurePython, pythonGroundTruth, groundTruthEdges } from "./python.ts";
+import { agreedBySameVariable, CALLED_VALUE, type CheckerAnswer, checkerAnswers, DECORATOR_ADDED, graphLinks, JUDGED_BY, judgeEdge, type JudgedResolution, EDGE_CAUSES, measurePython, pythonGroundTruth, groundTruthEdges, type RuntimeNode } from "./python.ts";
 import { judgeCannotRun, judgeDeclarations, NOT_WRITTEN } from "./python_judge.ts";
-import { isRatio } from "./score.ts";
+import { isRatio, runtimeEdgeRecall } from "./score.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -612,5 +613,92 @@ describe("an edge whose callee is a value the references name, not what it holds
     expect(scores.edgePrecision).toMatchObject({ n: 1, of: 1 });
     expect(detail.some((d) => d.startsWith(`edge precision, by Jedi ${JEDI.version}: 2 edges, 1 right, 0 wrong, `) && d.includes(`, 1 ${CALLED_VALUE}, such as pour.py:10 \`infuse\``))).toBe(true);
     expect(detail.some((d) => d.startsWith("wrong edge: "))).toBe(false);
+  });
+});
+
+// A call resolved to more than one node is stored as one row in the call's state, its own target,
+// and one row per further target at the call's place with no state (CODE_GRAPH.md, "A decorator's calls").
+const DECO = [
+  "def deco(f):", // 1
+  "    def w(*a):", // 2: the wrapper Python runs when `g()` is called
+  "        return f(*a)", // 3
+  "    return w", // 4
+  "", // 5
+  "@deco", // 6
+  "def g():", // 7
+  "    return 1", // 8
+  "", // 9
+  "def main():", // 10
+  "    return g()", // 11: resolves to `g` and, through the decorator, to `w`
+  "",
+].join("\n");
+
+describe("a call's extra target rows", () => {
+  let dir: string;
+  beforeAll(() => {
+    dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-benchmark-extra-targets-")));
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  test("runtime edge recall counts a runtime edge whose callee is an extra target row of a resolved call, and no row of an unresolved call or of a reference that is no call", () => {
+    const db = openGraphDb(dir, null);
+    const symbol = db.prepare("INSERT INTO symbols (id, layer, path, kind, qualified_name, name, start_line, end_line, parent_id) VALUES (?, ?, 'deco.py', ?, ?, ?, ?, ?, ?)");
+    symbol.run(1, BASE_LAYER, "file", "deco.py", "deco.py", 1, 12, null);
+    symbol.run(2, BASE_LAYER, "function", "deco", "deco", 1, 4, 1);
+    symbol.run(3, BASE_LAYER, "function", "deco.w", "w", 2, 3, 2);
+    symbol.run(4, BASE_LAYER, "function", "g", "g", 6, 8, 1);
+    symbol.run(5, BASE_LAYER, "function", "main", "main", 10, 11, 1);
+    const edge = db.prepare("INSERT INTO edges (layer, src_id, dst_id, dst_name, kind, resolution, line, pos, call_state, strategy) VALUES (?, ?, ?, ?, ?, 'exact', ?, ?, ?, 'type-based')");
+    edge.run(BASE_LAYER, 5, 4, "g", "calls", 11, 120, "resolved");
+    edge.run(BASE_LAYER, 5, 3, "g", "calls", 11, 120, null);
+    // An unresolved call whose row names a node, and a reference that is no call, at another place.
+    edge.run(BASE_LAYER, 5, 2, "deco", "calls", 11, 130, "unresolved");
+    edge.run(BASE_LAYER, 5, 2, "deco", "calls", 11, 130, null);
+    const node = (id: number, kind: string, qualified: string, start: number, end: number): RuntimeNode => ({ id, path: "deco.py", kind, name: qualified.slice(qualified.lastIndexOf(".") + 1), qualified, start, end, unnamed: false });
+    const nodes = new Map([["deco.py", [node(1, "file", "deco.py", 1, 12), node(2, "function", "deco", 1, 4), node(3, "function", "deco.w", 2, 3), node(4, "function", "g", 6, 8), node(5, "function", "main", 10, 11)]]]);
+    const links = graphLinks(db, nodes);
+    expect(links).toContainEqual({ src: 5, line: 11, dst: 3 });
+    expect(links).not.toContainEqual({ src: 5, line: 11, dst: 2 });
+    // The tests ran `main` calling the wrapper `w` (the decorator's def is what Python enters) and `g` through it.
+    expect(runtimeEdgeRecall([{ caller: 5, line: 11, callees: [3] }], links)).toMatchObject({ n: 1, of: 1 });
+    expect(runtimeEdgeRecall([{ caller: 5, line: 11, callees: [4] }], links)).toMatchObject({ n: 1, of: 1 });
+    expect(runtimeEdgeRecall([{ caller: 5, line: 11, callees: [2] }], links)).toMatchObject({ n: 0, of: 1 });
+    db.close();
+  });
+
+  test("the edge-precision scorer counts a target the decorator rule added as not judged, never wrong, whatever the references answer", () => {
+    const pos = offsetOf(DECO, 11, "g");
+    const nodes = new Map([["deco.py", [{ name: "deco", start: 1, end: 4 }, { name: "w", start: 2, end: 3 }, { name: "g", start: 6, end: 8 }, { name: "main", start: 10, end: 11 }]]]);
+    const naming = (name: string, line: number): CheckerAnswer => ({ answered: true, nodes: [{ file: "deco.py", name, kind: "function", line }], nameMismatch: 0, outside: 0, inRepo: 1 });
+    const answers = new Map([[`deco.py:${pos}`, naming("g", 7)]]);
+    const own = { file: "deco.py", pos, dst: "deco.py", dstName: "g", start: 6, end: 8 };
+    const added = { file: "deco.py", pos, dst: "deco.py", dstName: "w", start: 2, end: 3, decoratorAdded: true };
+    expect(judgeEdge(own, answers, nodes, { resolution: "typeBased" })).toBe("right");
+    expect(judgeEdge(added, answers, nodes, { resolution: "typeBased" })).toBe(DECORATOR_ADDED);
+    expect(judgeEdge(added, new Map(), nodes, { resolution: "typeBased" })).toBe(DECORATOR_ADDED);
+    // The same target not flagged as added is judged, and the references name `g`: wrong.
+    expect(judgeEdge({ ...added, decoratorAdded: false }, answers, nodes, { resolution: "typeBased" })).toBe("wrong");
+  });
+
+  test("type-based resolution's edge to the wrapper is printed in its own not-judged count and left out of edge precision", async () => {
+    if (judgeMissing !== null) {
+      console.warn(`skipped: a decorator-added target measured: ${judgeMissing}`);
+      return;
+    }
+    const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-benchmark-pydeco-")));
+    try {
+      writeFileSync(path.join(repo, "deco.py"), DECO);
+      for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "first"]]) {
+        const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo, encoding: "utf8" });
+        if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+      }
+      const { scores, detail } = await measurePython(repo, resolveCommit(repo, "HEAD")!, "typeBased");
+      // Edges: `f(*a)` (a parameter, a called value or unresolved), `g()` to `g`, judged right, and `g()` to `w`, added by the decorator rule.
+      expect(scores.edgePrecision).toMatchObject({ n: 1, of: 1 });
+      expect(detail.some((d) => d.startsWith("edge precision, by ") && d.includes(`, 1 ${DECORATOR_ADDED}, such as deco.py:11 \`g\``))).toBe(true);
+      expect(detail.some((d) => d.startsWith("wrong edge: "))).toBe(false);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 });

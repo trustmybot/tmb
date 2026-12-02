@@ -404,3 +404,112 @@ describe("a wrapper bound as a class attribute", () => {
     db.close();
   });
 });
+
+describe("a return wrapped in typing.cast", () => {
+  // `typing.cast(T, X)` returns X unchanged by its documented definition: the rule reads its second argument.
+  const CAST = (imports: string[], returned: string) =>
+    lines(
+      ...imports, // 1, 2
+      "",
+      "",
+      "def deco(f):", // 5
+      "    def w(*a):",
+      "        return f(*a)",
+      `    return ${returned}`,
+      "",
+      "", // 10
+      "@deco",
+      "def g():",
+      "    return 1",
+      "",
+      "", // 15
+      "def main():",
+      "    return g()",
+    );
+
+  test("`return t.cast(t.Any, update_wrapper(w, f))` with `import typing as t`, and with `from typing import cast`, reaches `g` and `w`", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/alias.py": CAST(["import typing as t", "from functools import update_wrapper"], "t.cast(t.Any, update_wrapper(w, f))"),
+      "pkg/named.py": CAST(["from typing import Any, cast", "from functools import update_wrapper"], "cast(Any, update_wrapper(w, f))"),
+      "pkg/inner.py": CAST(["from typing import Any, cast", "import functools"], "functools.update_wrapper(cast(Any, w), f)"),
+      "pkg/twice.py": CAST(["import typing", "import typing_extensions"], "typing_extensions.cast(typing.Any, typing.cast(typing.Any, w))"),
+    });
+    for (const file of ["pkg/alias.py", "pkg/named.py", "pkg/inner.py", "pkg/twice.py"]) expect(targets(rows, file, "g", 17)).toEqual([`${file}:g`, `${file}:w`]);
+    db.close();
+  });
+
+  test("a `cast` the repo defines, or rebinds, proves nothing: `g()` resolves to `g` alone", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/own.py": CAST(["from functools import update_wrapper", "def cast(typ, val): return update_wrapper"], "cast(object, update_wrapper(w, f))"),
+      "pkg/rebound.py": CAST(["from typing import cast", "from functools import update_wrapper; cast = lambda typ, val: None"], "cast(object, update_wrapper(w, f))"),
+    });
+    expect(targets(rows, "pkg/own.py", "g", 17)).toEqual(["pkg/own.py:g"]);
+    expect(targets(rows, "pkg/rebound.py", "g", 17)).toEqual(["pkg/rebound.py:g"]);
+    db.close();
+  });
+
+  test("a cast return of the argument, and a forwarding wrapper whose return is cast, are read through the cast", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/keep.py": lines(
+        "from typing import Any, cast", // 1
+        "",
+        "",
+        "def keep(f):",
+        "    return cast(Any, f)", // 5
+        "",
+        "",
+        "def logged(f):",
+        "    def wrapper(*a):",
+        "        return cast(Any, f(*a))", // 10
+        "    return cast(Any, wrapper)",
+        "",
+        "",
+        "@keep",
+        "@logged", // 15
+        "def work():",
+        "    return 1",
+        "",
+        "",
+        "def main():", // 20
+        "    return work()",
+      ),
+    });
+    expect(targets(rows, "pkg/keep.py", "work", 21)).toEqual(["pkg/keep.py:work", "pkg/keep.py:wrapper"]);
+    db.close();
+  });
+
+  test("a method decorated by a cast-returning decorator, used as a factory `@app.route(\"/\")` on a typed `app`, resolves to the method, the wrapper and the method's nested def", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/web.py": lines(
+        "import typing as t", // 1
+        "from functools import update_wrapper",
+        "",
+        "",
+        "def setupmethod(f):", // 5
+        "    def wrapper_func(self, *a):",
+        "        return f(self, *a)",
+        "    return t.cast(t.Any, update_wrapper(wrapper_func, f))",
+        "",
+        "", // 10
+        "class App:",
+        "    @setupmethod",
+        "    def route(self, rule):",
+        "        def decorator(fn):",
+        "            return fn", // 15
+        "        return decorator",
+        "",
+        "",
+        "def setup(app: App):",
+        '    @app.route("/")', // 20
+        "    def index():",
+        "        return 1",
+      ),
+    });
+    expect(targets(rows, "pkg/web.py", "route", 20)).toEqual(["pkg/web.py:App.route", "pkg/web.py:decorator", "pkg/web.py:wrapper_func"]);
+    db.close();
+  });
+});

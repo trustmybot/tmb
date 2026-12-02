@@ -1401,7 +1401,13 @@ function answerCalls(
       isStandard: (file, expr, fullName) => {
         if ((expr.nodeType !== NODE.Name && expr.nodeType !== NODE.MemberAccess) || !provenArgument(file, expr)) return false;
         const type = program.evaluator?.getType(expr);
-        return type !== undefined && (isFunction(type) || isInstantiableClass(type)) && type.shared.fullName === fullName;
+        if (type === undefined) return false;
+        // typeshed declares some standard functions, such as `typing.cast`, overloaded: each overload must be that function, declared outside the repo.
+        if (isOverloaded(type)) {
+          const each = [...OverloadedType.getOverloads(type), ...[OverloadedType.getImplementation(type)].filter((f) => f !== undefined && isFunction(f))];
+          return each.length > 0 && each.every((f: any) => f.shared.fullName === fullName && f.shared.declaration !== undefined && !inRepo(f.shared.declaration.uri));
+        }
+        return (isFunction(type) || isInstantiableClass(type)) && type.shared.fullName === fullName;
       },
       declaredOutside: (scope, name) => namesDeclaredOutside(scope).has(name),
       nodeOf: ({ file, def }) => nodeNamed(uriOf(file), def.d.name as ParseNode, program.getParseResults(uriOf(file))!.tokenizerOutput.lines),

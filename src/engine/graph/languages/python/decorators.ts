@@ -28,6 +28,8 @@ export interface DecoratorFacts {
 const VALUE_PRESERVING = ["builtins.staticmethod", "builtins.classmethod"] as const;
 const UPDATE_WRAPPER = "functools.update_wrapper";
 const WRAPS = "functools.wraps";
+/** `typing.cast(T, X)` returns X unchanged by its documented definition; `typing_extensions.cast` is the same function. */
+const CAST = "typing.cast";
 /** pyright's `ParamCategory.Simple`: a parameter written as a name alone. */
 const SIMPLE_PARAMETER = 0;
 
@@ -105,8 +107,8 @@ function factoryWrapper(f: Def, facts: DecoratorFacts, seen: Set<ParseNode>): De
  * What a decorator function G does to its argument, from every `return` of its own body: G is a def
  * that is not async, not a generator and, unless `decorated` allows it, undecorated. It returns its
  * argument when every return gives its first parameter (after `self` or `cls` in a method),
- * unrebound; it returns a wrapper when every return gives the same def W nested directly in it
- * (wrapperReturned). No return, a return of anything else, or two different defs prove nothing.
+ * unrebound, read through `typing.cast` (throughCasts); it returns a wrapper when every return gives
+ * the same def W nested directly in it (wrapperReturned). No return, a return of anything else, or two different defs prove nothing.
  */
 function decoratorShape(g: Def, facts: DecoratorFacts, decorated: boolean): Shape | null {
   const fn = g.def;
@@ -114,7 +116,7 @@ function decoratorShape(g: Def, facts: DecoratorFacts, decorated: boolean): Shap
   const returns = ownReturns(fn);
   if (returns === null || returns.length === 0) return null;
   const parameter = valueParameter(fn, facts);
-  if (parameter !== null && returns.every((r) => isName(r.d.expr, parameter))) return { kind: "argument" };
+  if (parameter !== null && returns.every((r) => isName(throughCasts(g.file, r.d.expr as ParseNode | undefined, facts), parameter))) return { kind: "argument" };
   let wrapper: ParseNode | null = null;
   for (const r of returns) {
     const w = wrapperReturned(g, r.d.expr as ParseNode | undefined, facts);
@@ -122,24 +124,24 @@ function decoratorShape(g: Def, facts: DecoratorFacts, decorated: boolean): Shap
     wrapper = w;
   }
   const w: Def = { file: g.file, def: wrapper! };
-  return { kind: "wrapper", wrapper: w, forwards: parameter !== null && forwards(w, parameter) };
+  return { kind: "wrapper", wrapper: w, forwards: parameter !== null && forwards(w, parameter, facts) };
 }
 
 /**
- * The def a return's value gives, written as `W`, `functools.update_wrapper(W, …)` or
- * `functools.wraps(…)(W)`, the functools names proven the standard library's, which return W by
- * their documented definition. W must be a def whose name has that def as its only binding in G's
- * scope, with no `global` or `nonlocal` naming it under G, and be undecorated or decorated by
- * `functools.wraps(…)` alone.
+ * The def a return's value gives, written as `W`, `functools.update_wrapper(W, …)`,
+ * `functools.wraps(…)(W)` or `typing.cast(T, W)`, nested in one another at any depth, the functools
+ * and typing names proven the standard library's, which return W by their documented definition.
+ * W must be a def whose name has that def as its only binding in G's scope, with no `global` or
+ * `nonlocal` naming it under G, and be undecorated or decorated by `functools.wraps(…)` alone.
  */
 function wrapperReturned(g: Def, value: ParseNode | undefined, facts: DecoratorFacts): ParseNode | null {
-  if (value === undefined) return null;
-  let named: ParseNode | null = null;
-  if (value.nodeType === FIXTURE_NODE.Name) named = value;
-  else if (value.nodeType === FIXTURE_NODE.Call) {
-    const callee = value.d.leftExpr as ParseNode;
-    if (facts.isStandard(g.file, callee, UPDATE_WRAPPER)) named = firstPositional(value);
-    else if (callee.nodeType === FIXTURE_NODE.Call && facts.isStandard(g.file, callee.d.leftExpr as ParseNode, WRAPS) && (value.d.args as ParseNode[]).length === 1) named = firstPositional(value);
+  let named: ParseNode | null = value ?? null;
+  while (named !== null && named.nodeType === FIXTURE_NODE.Call) {
+    const callee = named.d.leftExpr as ParseNode;
+    if (facts.isStandard(g.file, callee, UPDATE_WRAPPER)) named = firstPositional(named);
+    else if (callee.nodeType === FIXTURE_NODE.Call && facts.isStandard(g.file, callee.d.leftExpr as ParseNode, WRAPS) && (named.d.args as ParseNode[]).length === 1) named = firstPositional(named);
+    else if (facts.isStandard(g.file, callee, CAST)) named = castValue(named);
+    else return null;
   }
   if (named === null || named.nodeType !== FIXTURE_NODE.Name) return null;
   const name = named.d.value as string;
@@ -153,14 +155,14 @@ function wrapperReturned(g: Def, value: ParseNode | undefined, facts: DecoratorF
   return plain ? w : null;
 }
 
-/** Whether a wrapper forwards: not async, and every return of its own body calls the decorator's parameter, which the wrapper does not bind. */
-function forwards(w: Def, parameter: string): boolean {
+/** Whether a wrapper forwards: not async, and every return of its own body, read through `typing.cast` (throughCasts), calls the decorator's parameter, which the wrapper does not bind. */
+function forwards(w: Def, parameter: string, facts: DecoratorFacts): boolean {
   if (w.def.d.isAsync) return false;
   if (scopeBindingNames(w.def).some((b) => b.name.d.value === parameter)) return false;
   const returns = ownReturns(w.def);
   if (returns === null || returns.length === 0) return false;
   return returns.every((r) => {
-    const value = r.d.expr as ParseNode | undefined;
+    const value = throughCasts(w.file, r.d.expr as ParseNode | undefined, facts);
     return value?.nodeType === FIXTURE_NODE.Call && isName(value.d.leftExpr, parameter);
   });
 }
@@ -202,6 +204,24 @@ function ownReturns(fn: ParseNode): ParseNode[] | null {
   };
   visit(fn);
   return yields ? null : returns;
+}
+
+/** A value with every `typing.cast(T, X)` around it, proven the standard library's, read as its X; a cast whose arguments are written otherwise is left as it is. */
+function throughCasts(file: string, value: ParseNode | undefined, facts: DecoratorFacts): ParseNode | undefined {
+  let v = value;
+  while (v?.nodeType === FIXTURE_NODE.Call && facts.isStandard(file, v.d.leftExpr as ParseNode, CAST)) {
+    const inner = castValue(v);
+    if (inner === null) return v;
+    v = inner;
+  }
+  return v;
+}
+
+/** The value `typing.cast(T, X)` returns, X, when the call is written with exactly those two plain positional arguments; null otherwise. */
+function castValue(call: ParseNode): ParseNode | null {
+  const args = call.d.args as ParseNode[];
+  if (args.length !== 2 || args.some((a) => a.d.argCategory !== SIMPLE_ARGUMENT || a.d.name !== undefined)) return null;
+  return args[1]!.d.valueExpr as ParseNode;
 }
 
 /** The value of a call's first argument when it is written as a plain positional argument; null otherwise. */
