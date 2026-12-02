@@ -367,7 +367,7 @@ What tmb does with a closed task's worktree depends on what is left in it:
 | A lock set by the host | Keeps both, and the close says so. |
 
 - A file nobody ignored may be work that was not committed, so tmb never deletes it by itself.
-- tmb tries a kept worktree again when the planner's session starts with no task open or in review. It goes once its files are gone or ignored, or the lock is lifted.
+- tmb tries a kept worktree again when the planner's session starts with no task open, and no task in review without a pull request yet (a task on its own branch waiting on its open pull request does not hold it back). It goes once its files are gone or ignored, or the lock is lifted.
 - The main folder is never removed.
 - Where a task opens its own pull request (GitHub Flow, trunk-based), the worktree follows the same rules and the branch is kept for the pull request.
 
