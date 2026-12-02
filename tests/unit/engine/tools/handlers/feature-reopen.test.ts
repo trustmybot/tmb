@@ -5,11 +5,11 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { FeatureReviewService, featureDrop, featureStart, featureWaive, type PullRequests } from "../../../../../src/engine/tools/handlers/index.ts";
+import { FeatureReviewService, featureDrop, featureStart, featureWaive, reviewRecord, taskClose, type PullRequests } from "../../../../../src/engine/tools/handlers/index.ts";
 import { refreshLocalMerges, settleFeatureByPullRequest } from "../../../../../src/engine/tools/handlers/pull-request-state.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
-import { branches, context, FEATURE, HUMAN, PLANNER, project, refusal, scratch, store, tip, useFeatureProject } from "./feature-branch-fixtures.ts";
+import { branches, commitFile, context, FEATURE, HUMAN, PLANNER, project, refusal, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -43,6 +43,24 @@ function endedRound(how: "merged" | "closed"): string {
   return id;
 }
 
+/** As endedRound, but the first round's work is a task folded into FEATURE, so the record holds a tip tmb made. */
+async function foldedRound(how: "merged" | "closed"): Promise<string> {
+  const id = featureStart(store, PLANNER, { name: FEATURE }, context()).id;
+  const started = startTask(["src/round1.ts"], { feature: FEATURE });
+  commitFile(started.worktree, "src/round1.ts");
+  await taskClose(store, WORKER, { id: started.id }, context());
+  store.updateFeature(PLANNER, id, { state: "pr_open", prUrl: OLD_PR, prHeadCommit: tip() });
+  if (how === "merged") git(project, "merge", "-q", "--no-ff", "-m", "merge the first round", FEATURE);
+  store.updateFeature(SYNCER, id, { state: how });
+  return id;
+}
+
+/** review_feature's pass at `commit`, from a reviewer run this host started. */
+function passFeature(commit: string) {
+  store.appendRun(REVIEWER, { role: "reviewer" });
+  return reviewRecord(store, REVIEWER, { feature: FEATURE, commit, verdict: "pass" }, context());
+}
+
 /** The detail of the feature's newest event. */
 function newestEvent(id: string) {
   return store.history(id).at(-1)!;
@@ -63,7 +81,7 @@ describe("feature_start reopens a merged or closed feature branch", () => {
     // The base holds the merged branch, so the branch moves onto it without a merge commit.
     expect(tip()).toBe(base);
     expect(store.history(id)).toHaveLength(events + 1);
-    expect(newestEvent(id)).toMatchObject({ type: "updated", actor: PLANNER, data: { reopened: true, from: "merged", tip_from: oldTip, tip_to: base, how: "fast_forward", state: "open", base_commit: base } });
+    expect(newestEvent(id)).toMatchObject({ type: "updated", actor: PLANNER, data: { reopened: true, reopened_from: "merged", from: oldTip, to: base, how: "fast_forward", state: "open", base_commit: base } });
   });
 
   test("a closed one: the base is merged into the branch, keeping its own work", () => {
@@ -77,7 +95,7 @@ describe("feature_start reopens a merged or closed feature branch", () => {
     const merged = tip();
     expect(git(project, "rev-list", "--parents", "-n", "1", merged).split(" ").slice(1)).toEqual([oldTip, base]);
     expect(git(project, "ls-tree", "-r", "--name-only", merged).split("\n")).toEqual(expect.arrayContaining(["src/round1.ts", "src/theirs.ts"]));
-    expect(newestEvent(id)).toMatchObject({ data: { reopened: true, from: "closed", tip_from: oldTip, tip_to: merged, how: "merged" } });
+    expect(newestEvent(id)).toMatchObject({ data: { reopened: true, reopened_from: "closed", from: oldTip, to: merged, how: "merged" } });
   });
 
   test("a closed one the base has not moved past keeps its tip", () => {
@@ -86,7 +104,7 @@ describe("feature_start reopens a merged or closed feature branch", () => {
     const base = git(project, "rev-parse", "main");
     expect(featureStart(store, PLANNER, { name: FEATURE }, context())).toMatchObject({ id, state: "open", baseCommit: base });
     expect(tip()).toBe(oldTip);
-    expect(newestEvent(id)).toMatchObject({ data: { reopened: true, from: "closed", how: "none" } });
+    expect(newestEvent(id)).toMatchObject({ data: { reopened: true, reopened_from: "closed", from: oldTip, to: oldTip, how: "none" } });
   });
 
   test("a checkout holding the branch moves with it", () => {
@@ -114,6 +132,32 @@ describe("feature_start reopens a merged or closed feature branch", () => {
     expect(tip()).toBe(oldTip);
     expect(store.getFeature(id)).toEqual(before);
     expect(store.history(id)).toHaveLength(events);
+  });
+});
+
+describe("review_feature at the reopened tip", () => {
+  test("after a reopen that merges the base in, the verdict is recorded at the merged tip", async () => {
+    const id = await foldedRound("closed");
+    const oldTip = tip();
+    commitOn("main", "src/theirs.ts");
+    featureStart(store, PLANNER, { name: FEATURE }, context());
+    const reopenedTip = tip();
+    expect(reopenedTip).not.toBe(oldTip);
+    expect(newestEvent(id)).toMatchObject({ data: { how: "merged", from: oldTip, to: reopenedTip } });
+
+    expect(passFeature(reopenedTip).covered).toBe(true);
+    expect(store.listFeatureReviews(id).at(-1)!.commitSha).toBe(reopenedTip);
+  });
+
+  test("after a reopen that fast-forwards a merged feature, the verdict is recorded at the base tip", async () => {
+    const id = await foldedRound("merged");
+    const base = commitOn("main", "src/later.ts");
+    featureStart(store, PLANNER, { name: FEATURE }, context());
+    expect(tip()).toBe(base);
+    expect(newestEvent(id)).toMatchObject({ data: { how: "fast_forward", to: base } });
+
+    expect(passFeature(base).covered).toBe(true);
+    expect(store.listFeatureReviews(id).at(-1)!.commitSha).toBe(base);
   });
 });
 

@@ -140,7 +140,8 @@ export class FeatureService {
    * base branch's tip in, as feature_update would, and is open again with that tip as its base commit,
    * the same row. A name in another repo, a dropped branch and one still open are refused. A conflict
    * refuses, names the files and changes nothing. The base commit moving is also what keeps the
-   * previous round's end from counting again: see settleFeatureByPullRequest and refHolds.
+   * previous round's end from counting again: see settleFeatureByPullRequest and refHolds. The event names
+   * the old and new tips as `from` and `to`, as feature_update's does, so lastTipTmbMade counts the reopen's tip.
    */
   private reopen(feature: Feature, repo: string | null): FeatureSummary {
     const { store, actor } = this;
@@ -169,7 +170,7 @@ export class FeatureService {
           actor,
           feature.id,
           { state: FEATURE_OPEN, baseCommit: base, baseMergedCommit: base },
-          { reopened: true, from: feature.state, tip_from: from, tip_to: merge.to, how: merge.how },
+          { reopened: true, reopened_from: feature.state, from, to: merge.to, how: merge.how },
         );
       });
     } catch (error) {
