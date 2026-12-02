@@ -50,7 +50,7 @@ describe("a repo whose pre-push hook is another tool's (trustmybot/tmb#184)", ()
     const node = "#!/usr/bin/env node\nprocess.stdin.resume();\n";
     writeFileSync(hookFile(project), node, { mode: 0o755 });
     tmb(["init"], project);
-    writeSettings(project, { base_branch: BASE_BRANCH, review_mode: "agile", checks: ["true"] });
+    writeSettings(project, { base_branch: BASE_BRANCH, branching_strategy: "feature-branch", checks: ["true"] });
     const gated = tmb(["init", "--add-push-gate"], project);
     expect(gated).toContain(`git's pre-push hook ${hookFile(project)} is a node script, not a shell one, so tmb does not change it`);
     expect(gated).toContain("'tmb' 'pre-push' '--project' '.'");
@@ -68,7 +68,7 @@ describe("a repo whose pre-push hook is another tool's (trustmybot/tmb#184)", ()
     expect(initialised).toContain("`tmb init --add-push-gate`");
     expect(initialised).not.toContain("tmb onboard");
     // Settings written without the Human's --add-push-gate leave another tool's hook alone.
-    writeSettings(project, { base_branch: BASE_BRANCH, review_mode: "agile", checks: ["true"] });
+    writeSettings(project, { base_branch: BASE_BRANCH, branching_strategy: "feature-branch", checks: ["true"] });
     expect(readFileSync(hookFile(project), "utf8")).toBe(FOREIGN);
     for (let start = 0; start < 2; start++) expect(sessionStart(project)).toContain(`The push gate is off in ${project}`);
     const doctor = run(["doctor"], project).stdout;

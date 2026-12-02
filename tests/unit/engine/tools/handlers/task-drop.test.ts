@@ -37,7 +37,7 @@ let store: Store;
 let issueId: string;
 
 function setUp(mode: "agile" | "truest"): void {
-  writeSetting(store, HUMAN, "review_mode", mode);
+  writeSetting(store, HUMAN, "branching_strategy", mode === "agile" ? "feature-branch" : "github-flow");
   if (mode === "agile") featureStart(store, HUMAN, { name: FEATURE }, context());
 }
 

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type HostAdapter } from "../../../src/adapters/index.ts";
-import { openProjectStore, readSettings, reviewModeChosenVia, type Settings, TMB_EVENT_TYPES } from "../../../src/engine/index.ts";
+import { openProjectStore, readSettings, branchingStrategyChosenVia, type Settings, TMB_EVENT_TYPES } from "../../../src/engine/index.ts";
 import type { SettingChange } from "../../../src/engine/record/index.ts";
 import { runInit, type SetupFlags, type SetupOptions } from "../../../src/cli/commands/setup.ts";
 
@@ -79,7 +79,7 @@ export const chosenVia = () => {
   const opened = openProjectStore(project, { create: false });
   if (!opened.ok) throw opened.error;
   try {
-    return reviewModeChosenVia(opened.store);
+    return branchingStrategyChosenVia(opened.store);
   } finally {
     opened.store.close();
   }

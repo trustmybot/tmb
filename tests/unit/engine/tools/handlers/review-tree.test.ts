@@ -169,7 +169,7 @@ describe("review_feature takes a verdict only on an untouched tree", () => {
 
 describe("review_task takes a verdict only on an untouched worktree", () => {
   async function inReview(file = "t.txt") {
-    writeSetting(store, HUMAN, "review_mode", "truest");
+    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
     const started = startTask([file]);
     const sha = commitFile(started.worktree, file);
     await taskClose(store, WORKER, { id: started.id }, context());

@@ -1,59 +1,114 @@
-// The workflow scan's judgement: a pure function from the facts a scan of a repo found to the
-// workflow preset they point to, row by row in the order of the scan table in
-// docs/flows/2_ONBOARD.md ("The planner recommends the workflow"), and the built preset that stands in for it.
+// The branching strategies: each preset as data on six axes (docs/flows/3_WORKFLOW.md, "Branching
+// strategies"), which of them tmb builds, and the scan's judgement, a pure function from the facts a
+// scan of a repo found to the preset they point to, row by row in the order of the scan table in
+// docs/flows/2_ONBOARD.md, and the built preset that stands in for it.
 // The same evidence always gives the same answer; reading the repo is workflow-evidence.ts.
-import type { ReviewMode } from "./setting-types.ts";
 
-/** A preset's id: one row of the presets table in docs/flows/3_WORKFLOW.md ("Workflows"). */
-export type WorkflowPresetId =
-  | "one-per-topic"
-  | "one-per-task"
-  | "github-flow"
-  | "trunk-based"
-  | "gitflow"
-  | "gitlab-flow"
-  | "release-branches"
-  | "forking"
-  | "stacked";
+/** A preset's id: one row of the presets table in 3_WORKFLOW.md, and the value of `branching_strategy`. */
+export type WorkflowPresetId = "feature-branch" | "github-flow" | "trunk-based" | "gitflow" | "gitlab-flow" | "release-branches" | "forking" | "stacked";
 
-/** The two presets tmb builds today, each stored as a review mode. */
-export type BuiltPresetId = "one-per-topic" | "one-per-task";
+/** The presets tmb builds: every axis value each holds is built. A test holds this to the computed list. */
+export type BuiltPresetId = "feature-branch" | "github-flow" | "trunk-based";
 
-export type WorkflowPreset = { id: WorkflowPresetId; name: string; meaning: string; built: boolean };
+/** Each axis's values, in the order of the axes table in 3_WORKFLOW.md. */
+export const AXIS_VALUES = {
+  baseBranches: ["one", "develop-and-main", "environments", "upstream"],
+  branchHolds: ["task", "issue", "topic"],
+  pullRequestOpens: ["unit-done", "draft", "stacked"],
+  releaseBranches: ["none", "release-and-hotfix", "versioned", "promotion"],
+  mergeStyle: ["squash", "merge", "rebase"],
+  baseSync: ["merge", "rebase"],
+} as const;
 
-/** The presets, in the order of the table in 3_WORKFLOW.md, each with its one-line meaning. */
+export type PresetAxis = keyof typeof AXIS_VALUES;
+/** A preset's value on each axis: the engine reads these, never a preset's id. */
+export type PresetAxes = { [A in PresetAxis]: (typeof AXIS_VALUES)[A][number] };
+
+/** Each axis as a refusal names it. */
+export const AXIS_LABELS: Readonly<Record<PresetAxis, string>> = {
+  baseBranches: "base branches",
+  branchHolds: "what one branch holds",
+  pullRequestOpens: "when its pull request opens",
+  releaseBranches: "release branches",
+  mergeStyle: "merge style",
+  baseSync: "bringing the base in",
+};
+
+/** The axis values tmb builds today; a preset holding any other is data the scan can recommend, not run. */
+const BUILT_AXIS_VALUES: { readonly [A in PresetAxis]: readonly PresetAxes[A][] } = {
+  baseBranches: ["one", "develop-and-main"],
+  branchHolds: ["task", "issue", "topic"],
+  pullRequestOpens: ["unit-done"],
+  releaseBranches: ["none"],
+  mergeStyle: ["squash", "merge", "rebase"],
+  baseSync: ["merge", "rebase"],
+};
+
+/** The axes on which `axes` holds a value tmb does not build yet, in axis order; none for a built preset. */
+export function unbuiltAxes(axes: PresetAxes): PresetAxis[] {
+  return (Object.keys(AXIS_VALUES) as PresetAxis[]).filter((axis) => !(BUILT_AXIS_VALUES[axis] as readonly string[]).includes(axes[axis]));
+}
+
+export type WorkflowPreset = { id: WorkflowPresetId; name: string; meaning: string; built: boolean } & PresetAxes;
+
+function preset(id: WorkflowPresetId, name: string, meaning: string, axes: PresetAxes): WorkflowPreset {
+  return { id, name, meaning, built: unbuiltAxes(axes).length === 0, ...axes };
+}
+
+/** The presets, in the order of the table in 3_WORKFLOW.md, each with its one-line meaning and its axes. */
 export const WORKFLOW_PRESETS: Readonly<Record<WorkflowPresetId, WorkflowPreset>> = {
-  "one-per-topic": { id: "one-per-topic", name: "One per topic", meaning: "A long-lived feature branch per topic, one pull request when the topic is done.", built: true },
-  "one-per-task": { id: "one-per-task", name: "One per task", meaning: "A branch per task, its pull request opened when the task's review passes.", built: true },
-  "github-flow": { id: "github-flow", name: "GitHub Flow", meaning: "One base branch, main, always deployable; a branch per issue, its pull request opened early as a draft.", built: false },
-  "trunk-based": { id: "trunk-based", name: "Trunk-based development", meaning: "Small changes on branches that live a day or two, or straight to the trunk.", built: false },
-  gitflow: { id: "gitflow", name: "GitFlow", meaning: "Two base branches, develop and main, with release/* and hotfix/* branches merged into both.", built: false },
-  "gitlab-flow": { id: "gitlab-flow", name: "GitLab Flow", meaning: "main, promoted by merging it into each environment branch in turn.", built: false },
-  "release-branches": { id: "release-branches", name: "Release branches", meaning: "release/x.y cut from main and kept for fixes cherry-picked from main.", built: false },
-  forking: { id: "forking", name: "Forking", meaning: "Work in a fork, each issue's pull request going into the upstream repo.", built: false },
-  stacked: { id: "stacked", name: "Stacked pull requests", meaning: "Each branch cut from the one below, merged from the bottom up.", built: false },
+  "feature-branch": preset("feature-branch", "Feature branch", "A long-lived feature branch per topic, one pull request when the topic is done.", {
+    baseBranches: "one", branchHolds: "topic", pullRequestOpens: "unit-done", releaseBranches: "none", mergeStyle: "squash", baseSync: "merge",
+  }),
+  "github-flow": preset("github-flow", "GitHub Flow", "One base branch, always deployable; a branch per task, its pull request opened when the task's review passes.", {
+    baseBranches: "one", branchHolds: "task", pullRequestOpens: "unit-done", releaseBranches: "none", mergeStyle: "merge", baseSync: "rebase",
+  }),
+  "trunk-based": preset("trunk-based", "Trunk-based development", "Small changes on branches that live a day or two, squashed into the trunk.", {
+    baseBranches: "one", branchHolds: "task", pullRequestOpens: "unit-done", releaseBranches: "none", mergeStyle: "squash", baseSync: "rebase",
+  }),
+  gitflow: preset("gitflow", "GitFlow", "Two base branches, develop and main, with release/* and hotfix/* branches merged into both.", {
+    baseBranches: "develop-and-main", branchHolds: "topic", pullRequestOpens: "unit-done", releaseBranches: "release-and-hotfix", mergeStyle: "merge", baseSync: "merge",
+  }),
+  "gitlab-flow": preset("gitlab-flow", "GitLab Flow", "main, promoted by merging it into each environment branch in turn.", {
+    baseBranches: "environments", branchHolds: "issue", pullRequestOpens: "unit-done", releaseBranches: "promotion", mergeStyle: "merge", baseSync: "merge",
+  }),
+  "release-branches": preset("release-branches", "Release branches", "release/x.y cut from main and kept for fixes cherry-picked from main.", {
+    baseBranches: "one", branchHolds: "issue", pullRequestOpens: "unit-done", releaseBranches: "versioned", mergeStyle: "squash", baseSync: "rebase",
+  }),
+  // The upstream sets its own release branches and merge style; these are what tmb assumes for its side.
+  forking: preset("forking", "Forking", "Work in a fork, each issue's pull request going into the upstream repo.", {
+    baseBranches: "upstream", branchHolds: "issue", pullRequestOpens: "unit-done", releaseBranches: "none", mergeStyle: "merge", baseSync: "merge",
+  }),
+  stacked: preset("stacked", "Stacked pull requests", "Each branch cut from the one below, merged from the bottom up.", {
+    baseBranches: "one", branchHolds: "task", pullRequestOpens: "stacked", releaseBranches: "none", mergeStyle: "rebase", baseSync: "rebase",
+  }),
 };
 
-/** The built preset that stands in for each preset not built yet (2_ONBOARD.md, "Two presets are built today"). */
+/** Whether `value` names a preset, built or not. */
+export function isWorkflowPresetId(value: unknown): value is WorkflowPresetId {
+  return typeof value === "string" && Object.hasOwn(WORKFLOW_PRESETS, value);
+}
+
+/** The ids of the built presets, in table order: the values `branching_strategy` takes. */
+export const BUILT_PRESET_IDS: readonly BuiltPresetId[] = Object.values(WORKFLOW_PRESETS)
+  .filter((entry) => entry.built)
+  .map((entry) => entry.id as BuiltPresetId);
+
+/** The built preset that stands in for each preset not built yet (3_WORKFLOW.md, "A preset that is not built yet"). */
 const NEAREST_BUILT: Readonly<Record<WorkflowPresetId, BuiltPresetId>> = {
-  "one-per-topic": "one-per-topic",
-  "one-per-task": "one-per-task",
-  "github-flow": "one-per-topic",
-  gitflow: "one-per-topic",
-  "gitlab-flow": "one-per-topic",
-  "release-branches": "one-per-topic",
-  forking: "one-per-topic",
-  "trunk-based": "one-per-task",
-  stacked: "one-per-task",
+  "feature-branch": "feature-branch",
+  "github-flow": "github-flow",
+  "trunk-based": "trunk-based",
+  gitflow: "feature-branch",
+  "gitlab-flow": "feature-branch",
+  "release-branches": "feature-branch",
+  forking: "feature-branch",
+  stacked: "github-flow",
 };
 
-/** The review mode each built preset stores. */
-const REVIEW_MODE_OF: Readonly<Record<BuiltPresetId, ReviewMode>> = { "one-per-topic": "agile", "one-per-task": "truest" };
-
-/** The built preset a preset maps to, and the review mode that one stores. */
-export function builtPresetOf(preset: WorkflowPresetId): { builtPreset: BuiltPresetId; reviewMode: ReviewMode } {
-  const builtPreset = NEAREST_BUILT[preset];
-  return { builtPreset, reviewMode: REVIEW_MODE_OF[builtPreset] };
+/** The built preset that stands in for `id`: itself when it is built. */
+export function nearestBuiltPreset(id: WorkflowPresetId): BuiltPresetId {
+  return NEAREST_BUILT[id];
 }
 
 /** One merged pull request, as GitHub reports it. Times are ISO 8601. */
@@ -107,7 +162,10 @@ export type MatchedRow = { row: number; finding: string; preset: WorkflowPresetI
 export type WorkflowRecommendation = {
   preset: WorkflowPreset;
   builtPreset: WorkflowPreset;
-  reviewMode: ReviewMode;
+  /** The id the planner stores as `branching_strategy`: the built preset's. */
+  branchingStrategy: BuiltPresetId;
+  /** The axes on which the preset differs from what tmb builds, why the built preset stands in; none when it is built. */
+  unbuiltAxes: PresetAxis[];
   /** Every row that matched, in table order; the first one names the preset. */
   matched: MatchedRow[];
   /** Why the preset was chosen with no row matching; null when a row matched. */
@@ -267,7 +325,7 @@ const ROWS: readonly Row[] = [
   },
   {
     finding: "Long-lived branches, each holding many issues' work",
-    preset: "one-per-topic",
+    preset: "feature-branch",
     facts: (evidence) =>
       sharePattern(
         evidence,
@@ -290,11 +348,12 @@ export function recommendWorkflow(evidence: WorkflowEvidence): WorkflowRecommend
     if (facts !== null) matched.push({ row: index + 1, finding: row.finding, preset: row.preset, facts });
   });
   const presetId = matched[0]?.preset ?? FALLBACK_PRESET;
-  const { builtPreset, reviewMode } = builtPresetOf(presetId);
+  const builtPreset = nearestBuiltPreset(presetId);
   return {
     preset: WORKFLOW_PRESETS[presetId],
     builtPreset: WORKFLOW_PRESETS[builtPreset],
-    reviewMode,
+    branchingStrategy: builtPreset,
+    unbuiltAxes: unbuiltAxes(WORKFLOW_PRESETS[presetId]),
     matched,
     fallback: matched.length === 0 ? `no row of the scan table matched the facts read, so ${WORKFLOW_PRESETS[FALLBACK_PRESET].name} is recommended from the project alone` : null,
   };

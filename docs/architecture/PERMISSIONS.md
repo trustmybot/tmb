@@ -26,7 +26,7 @@ flowchart LR
 | `project.freeze` | Freeze all work in a project, and lift the freeze | ✓ | | | |
 | `permissions.manage` | Grant or revoke a role's actions | ✓ | ✓ | | |
 | `extension.install`, `extension.remove` | Install a project skill or a cheatcode and attach it to roles, or uninstall it ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-humans-approval)). Planned for cheatcodes (trustmybot/tmb#112) | ✓ | | | |
-| `settings.review-mode` | Choose or change the review mode | ✓ | ✓ where none is set; a change on the Human's ask | | |
+| `settings.branching-strategy` | Choose or change the branching strategy (was `settings.review-mode`, which a stored grant still reads as) | ✓ | ✓ where none is set; a change on the Human's ask | | |
 | `feature.waive`, `task.waive` | Waive a review | ✓ | ✓ on the Human's ask | | |
 | `issue.create`, `issue.update`, `issue.note`, `feature.start`, `feature.update`, `feature.drop`, `feature.pr`, `settings.set`, `team.role_create`, `team.role_delete`, `feedback.send` | Issues and their notes and decisions, feature branches and their pull requests, other settings, the project's roles, feedback to tmb | ✓ | ✓ | | |
 | `doc.manage` | Add, update or retire a design doc with the `doc` tool; listing the docs is `record.read` | ✓ | ✓ | | |
@@ -59,11 +59,11 @@ flowchart LR
 
 ## 3. The planner takes the Human's steps only when asked
 
-**The planner waives a review or changes a review mode already set only when the Human asked for it, in the Human's words.** Where none is set, it applies the workflow it recommends ([2_ONBOARD.md](../flows/2_ONBOARD.md#the-planner-recommends-the-workflow)). tmb cannot tell the Human's ask from the planner's own decision, so the rule lives in the planner's prompt. Each waiver needs a reason, and the record names who waived.
+**The planner waives a review or changes a branching strategy already set only when the Human asked for it, in the Human's words.** Where none is set, it applies the preset it recommends ([2_ONBOARD.md](../flows/2_ONBOARD.md#the-planner-recommends-the-branching-strategy)). tmb cannot tell the Human's ask from the planner's own decision, so the rule lives in the planner's prompt. Each waiver needs a reason, and the record names who waived.
 
 - **Example 1.** Human: "That task only fixes a typo, waive its review." The planner waives it, with the Human's words as the reason.
 - **Example 2.** The reviewer failed a branch, and the planner thinks the finding is wrong. It reports to the Human and waives nothing.
-- **Edge case.** In an unattended run no one can ask, so the planner never changes a review mode already set there ([ENGINE.md](ENGINE.md#unattended-mode)).
+- **Edge case.** In an unattended run no one can ask, so the planner never changes a branching strategy already set there ([ENGINE.md](ENGINE.md#unattended-mode)).
 
 **The cost: review no longer gates the planner itself.** A planner that waives can open a pull request no reviewer passed. The record of who waived, and why, is what the Human has.
 

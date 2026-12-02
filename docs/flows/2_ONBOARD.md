@@ -14,9 +14,9 @@ flowchart TD
     C --> D[Settings left empty; init says how they get filled]
     D --> E[First session: the engine tells the planner what is empty and what it found]
     E --> F[Planner works out the base branch, the checks and the shared folders, applies them and shows them]
-    F --> G{Review mode set?}
+    F --> G{Branching strategy set?}
     G -- yes --> I
-    G -- no --> H[Planner scans the repo, applies the workflow it recommends and tells the Human which and why]
+    G -- no --> H[Planner scans the repo, applies the branching strategy it recommends and tells the Human which and why]
     H --> I{Someone can answer?}
     I -- yes --> Q[Planner asks issue sync and each role's model on cards]
     I -- "no, unattended run" --> J
@@ -34,9 +34,9 @@ Each step, who takes it and what it leaves in the record.
 |---|---|---|---|
 | The project | No question. The record is the nearest one in the folder or above it. `tmb doctor` shows other records above or below. Init refuses a second project in a repo whose push hook already names another. | init | nothing |
 | The remote | No question. tmb reads each repo's remote when it needs it. With none, nothing is pushed and no pull request opens ([3_GIT.md](3_GIT.md)). | engine | nothing |
-| The base branch | Per repo: origin's default branch, else the current branch, else `main`. The review mode decides the branches ([3_WORKFLOW.md](3_WORKFLOW.md)). | init in a multi-repo workspace, else the planner | each repo's base branch |
+| The base branch | Per repo: origin's default branch, else the current branch, else `main`. The branching strategy decides the branches ([3_WORKFLOW.md](3_WORKFLOW.md)). | init in a multi-repo workspace, else the planner | each repo's base branch |
 | Bug reports | The feedback program ([1_INSTALL.md](1_INSTALL.md#bug-reports)): on with a notice on dev and rc; on stable the planner asks at each session start until the person answers, once per machine. | init's last lines, or the planner | the person's setting, per machine and channel |
-| The review mode | No question. The planner applies [the workflow it recommends](#the-planner-recommends-the-workflow) from a scan of the repo and tells the Human which and why. In a multi-repo workspace, each repo whose scan points elsewhere than the workspace's gets its own. | the planner | the review mode, and how it was chosen |
+| The branching strategy | No question. The planner applies [the preset it recommends](#the-planner-recommends-the-branching-strategy) from a scan of the repo and tells the Human which and why. In a multi-repo workspace, each repo whose scan points elsewhere than the workspace's gets its own. | the planner | the branching strategy, and how it was chosen |
 | The push gate | No switch. Init installs the hook. Where a repo's pre-push hook is another tool's, init leaves it alone unless it runs with `--add-push-gate`, which adds tmb's one line first in it. A repo marked exempt gets none ([3_GIT.md](3_GIT.md)). | init | git's pre-push hook per repo |
 | The checks | Found in the project and stored as a setting, not as a file in the repo ([The repo's checks](#the-repos-checks)). | the planner | the checks, per repo in a multi-repo workspace |
 | The shared folders | No detection. The planner names the folders the repo's install step fills, such as `node_modules`, then installs the dependencies in the main folder ([CONFIG.md](../architecture/CONFIG.md#shared-folders-are-linked-not-installed)). | the planner | the shared folders, per repo in a multi-repo workspace |
@@ -70,7 +70,7 @@ Any of these values the Human can also set by editing `.tmb/config.toml`, or by 
 
 A repo with no commit, one whose `HEAD` names none, takes no work until the Human commits:
 
-- feature_start and task_start refuse in it, in agile and truest mode, before anything is recorded. The refusal names the repo, says it has no first commit to cut branches from, and that the Human makes one, for example `git commit --allow-empty -m "first commit"` or a commit of the files there: tmb commits nothing itself.
+- feature_start and task_start refuse in it, under every branching strategy, before anything is recorded. The refusal names the repo, says it has no first commit to cut branches from, and that the Human makes one, for example `git commit --allow-empty -m "first commit"` or a commit of the files there: tmb commits nothing itself.
 - The session start's line for it says it has no commit yet and that work starts after its first commit, in place of the code graph's.
 - `tmb index` skips it with the reason "no commit yet" and indexes the other repos. The next index after its first commit builds its graph.
 
@@ -81,28 +81,28 @@ An exempt repo, and a folder that is no repo, keep their own refusals and lines.
 
 ## The planner onboards by itself
 
-**When a planner's session starts and the base branch, the review mode or the checks is empty, the engine says so, with what it found. The planner applies what it recommends before other work and shows it.** The engine's section states facts only; the steps are the planner's onboarding skill.
+**When a planner's session starts and the base branch, the branching strategy or the checks is empty, the engine says so, with what it found. The planner applies what it recommends before other work and shows it.** The engine's section states facts only; the steps are the planner's onboarding skill.
 
 - **Example 1.** The base branch and the checks are empty. The planner works both out, names the shared folders from the repo's toolchain, applies them and shows them. It asks nothing.
-- **Example 2.** The review mode is empty too. The planner scans the repo, applies the workflow it recommends and tells the Human which and why. Then it names the project's areas and writes them.
+- **Example 2.** The branching strategy is empty too. The planner scans the repo, applies the preset it recommends and tells the Human which and why. Then it names the project's areas and writes them.
 - **Example 3.** The planner tells the Human it changes any value when asked, and that `.tmb/config.toml` holds them all.
 - **Example 4.** Every setting is stored. Later session starts say nothing more about settings.
-- **Edge case.** The run is unattended. The planner applies its recommendations, the review mode included, and names each value in its answer. It asks no card, so issue sync and the models stay unset.
+- **Edge case.** The run is unattended. The planner applies its recommendations, the branching strategy included, and names each value in its answer. It asks no card, so issue sync and the models stay unset.
 
-## Changing the review mode is the Human's
+## Changing the branching strategy is the Human's
 
-**The planner sets the review mode once, when none is set, to the workflow it recommends (the Human, 2026-12-01: "don't ask user questions, the Planner recommend"). After that the mode changes only when the Human asks the planner in their own words or edits the config file ([PERMISSIONS.md](../architecture/PERMISSIONS.md)). No task starts while it is unset.**
+**The planner sets the branching strategy once, when none is set, to the preset it recommends (the Human, 2026-12-01: "don't ask user questions, the Planner recommend"). After that it changes only when the Human asks the planner in their own words or edits the config file ([PERMISSIONS.md](../architecture/PERMISSIONS.md)). No task starts while it is unset.**
 
-- **Example 1.** At the first session the planner applies one per topic and says why. The change records `planner`.
-- **Example 2.** The Human says "switch to a pull request per task". The planner sets `truest` and quotes them.
-- **Example 3.** The Human writes `review_mode = "agile"` in `.tmb/config.toml`. tmb reads it as the Human's: only the Human edits the file outside tmb. A hand edit has no history.
-- **Edge case.** An unattended run finds the mode already set. The planner leaves it as it is: no one asked for a change.
+- **Example 1.** At the first session the planner applies Feature branch and says why. The change records `planner`.
+- **Example 2.** The Human says "switch to a pull request per task". The planner sets `github-flow` and quotes them.
+- **Example 3.** The Human writes `branching_strategy = "feature-branch"` in `.tmb/config.toml`. tmb reads it as the Human's: only the Human edits the file outside tmb. A hand edit has no history.
+- **Edge case.** An unattended run finds a branching strategy already set. The planner leaves it as it is: no one asked for a change.
 
-What each mode does and where the mode is kept are in [3_WORKFLOW.md](3_WORKFLOW.md).
+What each preset does and where it is kept are in [3_WORKFLOW.md](3_WORKFLOW.md).
 
-## The planner recommends the workflow
+## The planner recommends the branching strategy
 
-**Onboarding asks the Human nothing about branches (the Human, 2026-12-01: "don't ask user questions, the Planner recommend"). tmb scans the repo, local and remote, and recommends one workflow from [the presets](3_WORKFLOW.md#workflows), with the facts it found. The planner judges the recommendation, keeps it or picks another, applies it and tells the Human which and why, citing the facts.**
+**Onboarding asks the Human nothing about branches (the Human, 2026-12-01: "don't ask user questions, the Planner recommend"). tmb scans the repo, local and remote, and recommends one preset from [the branching strategies](3_WORKFLOW.md#branching-strategies), with the facts it found. The planner judges the recommendation, keeps it or picks another, applies it and tells the Human which and why, citing the facts.**
 
 ```mermaid
 flowchart TD
@@ -116,7 +116,7 @@ flowchart TD
     P --> R["The scan table picks a preset"]
     N --> J
     R --> J["Planner judges it: keeps it, or overrides with its reasons"]
-    J --> D["settings_set stores the review mode the preset maps to"]
+    J --> D["settings_set stores branching_strategy: the preset, or its nearest built one"]
     D --> T["The planner tells the Human the preset, why, and that they can ask to change it"]
 ```
 
@@ -131,16 +131,16 @@ flowchart TD
 | Merged pull requests whose base was another pull request's branch | Stacked pull requests |
 | Small pull requests, merged into `main` within a day or two | Trunk-based development |
 | One pull request per issue, each closing its issue | GitHub Flow |
-| Long-lived branches, each holding many issues' work | One per topic |
+| Long-lived branches, each holding many issues' work | Feature branch |
 
 - **Facts from a tool, the call from the planner.** The scan is deterministic: the same repo gives the same facts and the same preset. Which preset fits best is the planner's judgement; its message cites the facts, so the Human can check them.
-- **The message.** "I set the workflow to one per topic: `develop` and `main` both exist and the last 20 merged pull requests went into `develop`, which is GitFlow, not built yet. Ask me to change it."
-- **Two presets are built today.** One per topic stores the review mode `agile`, one per task stores `truest`. A preset not built yet is named as planned, and the planner applies the nearest built one: one per topic in place of GitHub Flow, GitFlow, GitLab Flow, release branches and forking; one per task in place of trunk-based and stacked pull requests. A workflow setting of its own comes with the presets ([3_WORKFLOW.md](3_WORKFLOW.md#workflows)).
+- **The message.** "I set the branching strategy to Feature branch: `develop` and `main` both exist and the last 20 merged pull requests went into `develop`, which is GitFlow, whose release and hotfix branches are not built yet. Ask me to change it."
+- **Three presets are built today:** Feature branch, GitHub Flow and trunk-based development. A preset not built yet is named with the axis that is missing, and the planner stores the nearest built one: Feature branch in place of GitFlow, GitLab Flow, release branches and forking; GitHub Flow in place of stacked pull requests ([3_WORKFLOW.md](3_WORKFLOW.md#branching-strategies)).
 - **Nothing is asked.** The preset sets every axis. An axis is changed later, through settings, when the Human asks.
 - **The planner's own pick.** The planner may apply another preset than the scan's when what it knows contradicts the scan, such as the Human's own words on how they work. It names both and says why.
-- **A workspace of several repos.** The planner scans each repo. The workspace's mode is the one most repos point to; a repo whose scan points to another gets its own, with `repos` in `settings_set`. A repo given none follows the workspace's.
+- **A workspace of several repos.** The planner scans each repo. The workspace's branching strategy is the one most repos point to; a repo whose scan points to another gets its own, with `repos` in `settings_set`. A repo given none follows the workspace's.
 
-- **Example 1.** A repo has `develop`, `main` and `release/2.3`. The scan points to GitFlow and names those three branches. GitFlow is not built yet, so the planner applies one per topic and says why.
+- **Example 1.** A repo has `develop`, `main` and `release/2.3`. The scan points to GitFlow and names those three branches. GitFlow's release branches are not built yet, so the planner applies Feature branch and says why.
 - **Example 2.** A folder held no repo, so init ran `git init`. There is no history, so the planner says so and applies the preset that fits the project alone.
 - **Edge case 1.** The repo has no GitHub remote, or `gh` is not signed in. The scan reads local git only, and the planner says which facts it could not read.
 - **Edge case 2.** An unattended run. The planner applies the scan's preset the same way and names it in its answer.
@@ -194,7 +194,7 @@ flowchart TD
 
 **The planner asks through the host's question tool, and only when the Human must choose. A person who has never used tmb must be able to answer from the card alone.**
 
-- **Example 1.** Issue sync and each role's model get a card, with the recommended option first. The workflow, the base branch, the checks and the areas get none.
+- **Example 1.** Issue sync and each role's model get a card, with the recommended option first. The branching strategy, the base branch, the checks and the areas get none.
 - **Edge case 1.** A card that asks for consent recommends nothing.
 
 **tmb writes the card, not the planner.** Onboarding's questions are one set: `settings_questions` gives them, with tmb's recommendation for each, and `settings_answer` stores the answers, all or none ([the reference](../reference/README.md#onboarding-by-itself)). The questions also list the values tmb recommends for the settings that get no card; the planner applies and shows them ([The planner onboards by itself](#the-planner-onboards-by-itself)).

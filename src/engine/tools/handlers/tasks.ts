@@ -6,7 +6,7 @@ import { type Git, gitFailure, SYSTEM_GIT } from "../../platform/index.ts";
 import { requireNotFrozen } from "../../gates/index.ts";
 import { newId } from "../../platform/index.ts";
 import { type Repo, resolveRepo, repoOfRow, workingRepos } from "../../workspace/index.ts";
-import { noReviewMode, readSettings, type ReviewMode, reviewModeOf, type Settings, sharedFoldersOf } from "../../workspace/index.ts";
+import { noBranchingStrategy, presetOf, readSettings, type ReviewMode, reviewModeOf, type Settings, sharedFoldersOf } from "../../workspace/index.ts";
 import { SharedFolders } from "../../workspace/index.ts";
 import { type Actor, type Feature, type Role, type Store, type Task, clip } from "../../record/index.ts";
 import { CLOSED, CLOSED_UNMERGED, DROPPED, FAILED, type FailureCause, IN_REVIEW, OPEN, type OperationContext, READY, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
@@ -120,8 +120,8 @@ export class TaskService {
     if (request.replaces !== undefined) this.requireDropped(request.replaces);
     if (request.doc !== undefined) this.requireCurrentDoc(request.doc);
     const settings = readSettings(store);
-    // The review mode decides how many tokens the project uses, so no task starts until it is set.
-    // In a workspace each repo follows its own mode, or the workspace's (trustmybot/tmb#216).
+    // The branching strategy decides how many tokens the project uses, so no task starts until it is set.
+    // In a workspace each repo follows its own strategy, or the workspace's (trustmybot/tmb#216).
     const mode = this.reviewModeFor(settings, request.repo, request.feature);
     const truest = mode.reviewMode === TRUEST;
     if (truest && request.feature !== undefined) {
@@ -152,7 +152,7 @@ export class TaskService {
     }
     const baseBranch = repo.baseBranch;
     if (baseBranch === null) throw new HandlerError("refused", noBaseBranch(repo.name));
-    if (mode.reviewMode === null) throw new HandlerError("refused", noReviewMode());
+    if (mode.reviewMode === null) throw new HandlerError("refused", noBranchingStrategy());
     const dir = repo.dir;
 
     const id = newId();
@@ -529,7 +529,7 @@ export class TaskService {
    * tmb never picks a repo, or a mode, for the planner.
    */
   private reviewModeFor(settings: Settings, repo: string | undefined, feature: string | undefined): { repo: string | null; reviewMode: ReviewMode | null } {
-    if (settings.repos === null) return { repo: null, reviewMode: settings.review_mode };
+    if (settings.repos === null) return { repo: null, reviewMode: reviewModeOf(settings, null) };
     if (repo !== undefined) {
       const name = resolveRepo(this.store, this.projectDir(), repo).name;
       return { repo: name, reviewMode: reviewModeOf(settings, name) };
@@ -539,10 +539,10 @@ export class TaskService {
     const working = workingRepos(settings.repos);
     const modes = new Set(working.map((name) => reviewModeOf(settings, name)));
     if (modes.size > 1) {
-      const each = working.map((name) => `${name} ${reviewModeOf(settings, name) ?? "(no mode chosen)"}`).join(", ");
-      throw new HandlerError("refused", `the repos of this workspace follow different review modes (${each}); name the repo this task works in with repo`);
+      const each = working.map((name) => `${name} ${presetOf(settings, name)?.id ?? "(no branching strategy chosen)"}`).join(", ");
+      throw new HandlerError("refused", `the repos of this workspace follow different branching strategies (${each}); name the repo this task works in with repo`);
     }
-    return { repo: working.length === 1 ? working[0]! : null, reviewMode: working.length === 0 ? settings.review_mode : [...modes][0]! };
+    return { repo: working.length === 1 ? working[0]! : null, reviewMode: working.length === 0 ? reviewModeOf(settings, null) : [...modes][0]! };
   }
 
   /** Cuts the task's branch from `baseCommit` into a new worktree; on failure removes what it made and says why. */

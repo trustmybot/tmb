@@ -6,7 +6,7 @@ import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Actor, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { tiedProgram } from "../../../../src/engine/record/program-tie.ts";
-import { reviewModeChosenVia } from "../../../../src/engine/workspace/review-mode-choice.ts";
+import { branchingStrategyChosenVia } from "../../../../src/engine/workspace/branching-strategy-choice.ts";
 import { HUMAN, PLANNER, dbPath, dir, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -167,7 +167,7 @@ describe("the audit trail goes; each entry moves to its own table (trustmybot/tm
       ["web", null, '"truest"', "planner"],
     ]);
     expect(s.newestSettingChange("review_mode", null, true)!.newValue).toBe('"agile"');
-    expect(reviewModeChosenVia(s)).toBe("planner");
+    expect(branchingStrategyChosenVia(s)).toBe("planner");
 
     // The program tie: wired, moved with the tie unchanged, then refreshed to the new version.
     const program = s.listSettingChanges("program");

@@ -91,7 +91,7 @@ tmb is set up for Claude Code. Next:
 | `tmb skill install <name> --role <role> [--role <role>...]` | Installs the project skill in the host's project skill folder and attaches it to the roles; run again with other roles, it replaces them. Refused with no `SKILL.md`, one of tmb's own skills, no `--role`, or a role the project does not have. With `--from <git url> [--path <folder>] --commit <sha>`, it fetches a published skill at that commit instead, copies it in, and keeps it out of git; refused when the fetch fails or another skill holds the name. | Yes, a typed yes |
 | `tmb skill remove <name>` | Deletes the skill's folder and marks it removed; for a project skill you commit the deletion, and a published skill's line leaves `.git/info/exclude`. A failed delete marks it broken and says so. | Yes, a typed yes |
 
-At the first session the planner fills the settings init left empty ([Onboarding by itself](#onboarding-by-itself)) and applies the workflow it recommends, telling you which and why ([Changing the review mode is yours](#changing-the-review-mode-is-yours)). To set a value yourself, ask the planner, or edit `.tmb/config.toml` ([CONFIG.md](../architecture/CONFIG.md)).
+At the first session the planner fills the settings init left empty ([Onboarding by itself](#onboarding-by-itself)) and applies the branching strategy it recommends, telling you which and why ([Changing the branching strategy is yours](#changing-the-branching-strategy-is-yours)). To set a value yourself, ask the planner, or edit `.tmb/config.toml` ([CONFIG.md](../architecture/CONFIG.md)).
 
 ### init
 
@@ -105,7 +105,7 @@ At the first session the planner fills the settings init left empty ([Onboarding
   |---|---|
   | `--add-push-gate` | Adds tmb's one line first in a pre-push hook another tool owns. Without it tmb leaves that hook alone, prints the line to add, and the push gate is off in that repo. |
   | `--role <planner\|reviewer>` | The role this host's main agent takes in the project. Without it, a host keeps its stored role, and a new one is the planner. |
-- **It ends by printing the settings and the next steps:** the command that starts Claude Code in this folder and what to send first. The last line says which settings are still empty and how they get filled, or, with every setting stored, how to change them: ask the planner, or edit `.tmb/config.toml`. With no review mode stored, it says that none is set, that the planner applies one at the first session, and that no task starts until it is. The commands are coloured as in [Help and mistyped commands](#help-and-mistyped-commands).
+- **It ends by printing the settings and the next steps:** the command that starts Claude Code in this folder and what to send first. The last line says which settings are still empty and how they get filled, or, with every setting stored, how to change them: ask the planner, or edit `.tmb/config.toml`. With no branching strategy stored, it says that none is set, that the planner applies one at the first session, and that no task starts until it is. The commands are coloured as in [Help and mistyped commands](#help-and-mistyped-commands).
 - **Run again, it replaces what an earlier tmb wrote** and takes out what this version no longer uses: tmb's role files for roles that no longer exist, and tmb's hooks under an event they no longer use. Your own entries stay.
 - **It keeps a tmb file you edited, and then exits 1.** It writes everything else, and `.tmb/init-conflicts.log` names each such file, one line each: its path, whether this version still ships it, and how to settle it. Delete the file and run `tmb init` again to take tmb's version back, or delete tmb's marker line to keep it as yours; tmb then never touches it. The last line names the log, which the planner reads and asks you about. The session start names the files too, while the log holds any. With no such file, init exits 0 and deletes the log ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
 
@@ -132,17 +132,17 @@ A project of one repo whose folder later becomes a workspace keeps its tasks. `t
 Each repo's policy is set by the planner, or in `.tmb/config.toml` under `repos`, such as `repos."apps/web".base_branch = "main"`. The fields are in [CONFIG.md](../architecture/CONFIG.md#the-repos-policy).
 
 - At onboarding the planner asks for the workspace's workflow once, then once whether any repo takes its own, and asks each repo only on a yes.
-- The planner sets a repo's policy with `settings_set` and `repos`. A repo it names keeps no part of its old policy except its review mode, which stays unless the planner names one or `workspace`. Repos it does not name keep theirs.
+- The planner sets a repo's policy with `settings_set` and `repos`. A repo it names keeps no part of its old policy except its branching strategy, which stays unless the planner names one or `workspace`. Repos it does not name keep theirs.
 - `base_branch`, `checks` and `shared_folders` are not used in a multi-repo workspace: each repo has its own in `repos`, and `settings_set` refuses them.
 - The planner names the repo when it starts a feature branch or a task; with several repos, one that names none is refused with the list.
-- Each repo works in its own review mode: a feature branch is refused in a repo in truest mode, and a task there goes into review at close. `tmb config` and the session start show each repo's mode.
+- Each repo follows its own branching strategy: a feature branch is refused in a repo whose branch holds one task (GitHub Flow, trunk-based), and a task there goes into review at close. `tmb config` and the session start show each repo's.
 
 ### Onboarding by itself
 
-When a planner's session starts and the base branch, the review mode or the checks is empty, the session start lists them with what tmb found, and the planner fills them before other work, following its onboarding skill ([2_ONBOARD.md](../flows/2_ONBOARD.md)):
+When a planner's session starts and the base branch, the branching strategy or the checks is empty, the session start lists them with what tmb found, and the planner fills them before other work, following its onboarding skill ([2_ONBOARD.md](../flows/2_ONBOARD.md)):
 
 - **It applies the base branch and the checks it recommends** and shows them. It tells you it changes a value when you ask, and that `.tmb/config.toml` holds them all. In an unattended run it names each value it applied.
-- **It applies the workflow it recommends** from `branching_strategy_scan`, as the review mode, and tells you which preset and why, citing what the scan found ([The planner recommends the workflow](../flows/2_ONBOARD.md#the-planner-recommends-the-workflow)). It asks nothing about it.
+- **It applies the branching strategy it recommends** from `branching_strategy_scan`, and tells you which preset and why, citing what the scan found ([The planner recommends the branching strategy](../flows/2_ONBOARD.md#the-planner-recommends-the-branching-strategy)). It asks nothing about it.
 - **It asks you issue sync and each role's model** on cards, with the host's question tool (AskUserQuestion in Claude Code).
 
 | Tool | Does |
@@ -154,14 +154,14 @@ When a planner's session starts and the base branch, the review mode or the chec
 
 The checks tmb finds in a project, to suggest: the `lint`, `typecheck` and `test` scripts of `package.json`, run with bun, npm, pnpm or yarn as the lockfile shows; `pytest` for a Python project; `cargo test` for Rust; `go test ./...` for Go. The base branch it suggests is the one origin names as its default, else the current branch, else `main`. For each role's model it suggests the pair recommended for your host: in Claude Code, Opus at medium effort for both.
 
-### Changing the review mode is yours
+### Changing the branching strategy is yours
 
-At the first session the planner sets the review mode to the workflow it recommends and tells you which and why. After that it changes only when you say so:
+At the first session the planner sets the branching strategy to the preset it recommends and tells you which and why. After that it changes only when you say so:
 
-- ask the planner to change it, in your own words, which it quotes;
-- set `review_mode` in `.tmb/config.toml` yourself.
+- ask the planner to change it, in your own words ("switch to GitHub Flow"), which it quotes;
+- set `branching_strategy` in `.tmb/config.toml` yourself. The presets are in [3_WORKFLOW.md](../flows/3_WORKFLOW.md#branching-strategies).
 
-While none is set, tmb refuses to start a task. In an unattended run the planner applies its recommendation the same way, but never changes a mode already set. The record keeps which way the mode was chosen when the planner set it; a hand edit has no history.
+While none is set, tmb refuses to start a task. In an unattended run the planner applies its recommendation the same way, but never changes one already set. The record keeps which way it was chosen when the planner set it; a hand edit has no history.
 
 ### Settings
 
@@ -200,7 +200,7 @@ Once the project is set up:
 When no one can answer during a run, such as in CI, a scheduled job or an agent test, start it with `TMB_UNATTENDED=1` set, for example `TMB_UNATTENDED=1 claude -p "<prompt>"`. Only the value `1` turns this on. The rules are in [ENGINE.md](../architecture/ENGINE.md).
 
 - **The planner applies its defaults and names each one it used.** A recommended answer counts as the answer: the planner records it as a decision on the issue and goes on to start the feature branch and its first task. It stops only when no default is safe, and says why.
-- **The review mode is set only where none is.** With none set, the planner applies the workflow it recommends; one already set is never changed ([Changing the review mode is yours](#changing-the-review-mode-is-yours)).
+- **The branching strategy is set only where none is.** With none set, the planner applies the preset it recommends; one already set is never changed ([Changing the branching strategy is yours](#changing-the-branching-strategy-is-yours)).
 - **Nothing is stored in the project,** so your next session is a normal one. tmb allows and refuses actions exactly as in a normal session.
 
 ## Help and mistyped commands
@@ -252,7 +252,7 @@ For more information, try 'tmb --help'.
 | The host files and git's pre-push hook match what this tmb wires | `tmb init` |
 | A project folder that is not a git repo and holds repos the record does not name: the push gate is off there, the repos are not set and no code graph can be built | `tmb init`, run again in the project folder |
 | The program the project is tied to, and any running session that keeps it on an older build | Shown only |
-| Empty settings, and the review mode not set | Ask the planner, or edit `.tmb/config.toml` |
+| Empty settings, and the branching strategy not set | Ask the planner, or edit `.tmb/config.toml` |
 | Runs, check runs and sessions with a start and no end, and open code tasks no agent run is on | Shown only: the planner decides |
 | Worktrees and branches of closed and dropped tasks still on disk | Removes each on your yes, by the same rules as closing a task: a worktree with work nobody committed stays |
 | The code graph behind its base branch, built by an older indexer, or with files not parsed | `tmb index` |
@@ -312,13 +312,13 @@ The planner records work through tmb's tools: issues and notes, feature branches
 | `tmb search <query>` | Search issues, notes and decisions |
 | `tmb history <id>` | Show every recorded change to an issue or note |
 | `tmb sync` | Bring each repo's remote into the record now, without waiting two minutes since the last poll; another poll's claim or the remote's own wait still holds it back ([When the syncer runs](../architecture/TRAJECTORY.md#when-the-syncer-runs)). It prints one line per repo: changed or unchanged with its counts, held until when, or why it was not read; it exits 1 when a repo's remote could not be read, and 0 for an origin not on GitHub, which has nothing to sync. It takes no `--json`. |
-| `tmb config` | Show the project's settings: host, base branch, review mode, checks and, in a multi-repo workspace, the repos, one per line. In a project where `tmb init` has not run, it says so. |
+| `tmb config` | Show the project's settings: host, base branch, branching strategy, checks and, in a multi-repo workspace, the repos, one per line. In a project where `tmb init` has not run, it says so. |
 | `tmb feature list` | List the feature branches, each with the base branch and commit it was cut from, its state and the ids of its tasks. A branch whose pull request is open is checked on GitHub first, through `gh`: `merged` once the pull request merged, `closed` when it closed without a merge. A `ready` branch (a repo with no remote) shows as `merged` once the local base branch holds its work: merged, squashed or rebased onto it by hand. Its line says how to end it when tmb cannot see its merge. |
 | `tmb task list [--state open\|in_review\|ready\|closed\|dropped\|all]` | List the open tasks, or those in review, the ready ones (waiting for the Human's local merge in a repo with no remote), the closed ones, each with the commit it closed at, the dropped ones, or all |
 | `tmb task brief <id>` | Show a task's kind, feature branch, spec, branch, worktree and the checks that run when it closes |
 | `tmb feature brief <name>` | Show a feature branch's tip, its tasks, reviews and waivers |
 | `tmb feature waive <name> --reason <text>` | Waive the review of a feature branch at its tip. The Human only, on a terminal: it asks you to type yes. |
-| `tmb task waive <id> --reason <text>` | Waive the review of a truest task at its commit. The Human only, on a terminal: it asks you to type yes. |
+| `tmb task waive <id> --reason <text>` | Waive the review of a task on its own branch (GitHub Flow, trunk-based) at its commit. The Human only, on a terminal: it asks you to type yes. |
 | `tmb graph map\|find\|symbol\|scope\|concepts\|areas` | Look things up in the code graph ([Code graph lookups](#code-graph-lookups)) |
 | `tmb index [--rebuild]` | Bring the code graph up to date, or build it again from nothing. It prints how many files could not be parsed and how many imports of the repo's own code link to no file |
 | `tmb dashboard [--port <n>] [--project <dir>]` | Open the dashboard, a local web page over the record |
@@ -352,7 +352,7 @@ A task's close goes through these steps, whoever closes it, and a refusal at any
 
 - Every check run is recorded with its start, its end, each command's exit code and the end of its output.
 - If the feature branch is checked out somewhere, tmb moves it there too.
-- The closed task records its kind, the review mode it was started in and the commit it folded.
+- The closed task records its kind, the review unit it was started under and the commit it folded.
 
 What tmb does with a closed task's worktree depends on what is left in it:
 
@@ -367,7 +367,7 @@ What tmb does with a closed task's worktree depends on what is left in it:
 - A file nobody ignored may be work that was not committed, so tmb never deletes it by itself.
 - tmb tries a kept worktree again when the planner's session starts with no task open, and no task in review without a pull request yet (a truest task waiting on its open pull request does not hold it back). It goes once its files are gone or ignored, or the lock is lifted.
 - The main folder is never removed.
-- In truest mode, where a task opens its own pull request, the worktree follows the same rules and the branch is kept for the pull request.
+- Where a task opens its own pull request (GitHub Flow, trunk-based), the worktree follows the same rules and the branch is kept for the pull request.
 
 **A failed task.** `task_close` with `failed` set to `environment_broken` or `spec_contradictory`, and `detail`, marks the task failed instead of closing it. No step above runs, and the worktree stays. The worker marks its own task; the planner any.
 
@@ -459,8 +459,8 @@ Each role takes the actions in tmb's [permission table](../architecture/PERMISSI
 
 ## Steps only you may take
 
-Some commands are rows of yours in the [permission table](../architecture/PERMISSIONS.md): `tmb feature waive`, `tmb task waive`, `tmb role grant`, `tmb role revoke`, `tmb issue publish`, with or without `--note`, `tmb skill install`, `tmb skill remove`, `tmb remove`, `tmb purge`, `tmb freeze` and `tmb unfreeze`. `tmb update` is not one. The planner may also waive and change the review mode through tmb's tools, when you ask it to; the record names who waived. The rule is in [ENGINE.md](../architecture/ENGINE.md#ways-into-the-engine).
+Some commands are rows of yours in the [permission table](../architecture/PERMISSIONS.md): `tmb feature waive`, `tmb task waive`, `tmb role grant`, `tmb role revoke`, `tmb issue publish`, with or without `--note`, `tmb skill install`, `tmb skill remove`, `tmb remove`, `tmb purge`, `tmb freeze` and `tmb unfreeze`. `tmb update` is not one. The planner may also waive and change the branching strategy through tmb's tools, when you ask it to; the record names who waived. The rule is in [ENGINE.md](../architecture/ENGINE.md#ways-into-the-engine).
 
 - Each runs only on a terminal, and asks you to type yes first. Anything else changes nothing.
 - Without a terminal, as in an agent's shell, it is refused, does nothing and records nothing.
-- Changing the review mode is yours too, but no command sets it: you ask the planner, or edit `.tmb/config.toml`. The planner sets it by itself only where none is set.
+- Changing the branching strategy is yours too, but no command sets it: you ask the planner, or edit `.tmb/config.toml`. The planner sets it by itself only where none is set.

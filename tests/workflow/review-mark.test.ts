@@ -55,7 +55,7 @@ describe("a new commit has no mark until it is reviewed", () => {
 
   test("truest: rework after a fail is a new commit with no mark until the reviewer passes it and task_pr pushes it", async () => {
     const project = setUpProject("true", undefined, { origin: true });
-    writeSettings(project, { review_mode: "truest" });
+    writeSettings(project, { branching_strategy: "github-flow" });
     const bare = git(project, "config", "--get", "remote.origin.url");
     github.point(project);
     const issue = tool(project, "issue_create", { title: "Lines" }).id as string;

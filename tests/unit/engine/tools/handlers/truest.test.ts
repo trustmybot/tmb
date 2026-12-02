@@ -66,7 +66,7 @@ beforeEach(() => {
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
   writeSetting(store, HUMAN, "checks", ["true"]);
-  writeSetting(store, HUMAN, "review_mode", "truest");
+  writeSetting(store, HUMAN, "branching_strategy", "github-flow");
   issueId = issueCreate(store, HUMAN, { title: "The goal" }).id;
 });
 
@@ -187,11 +187,36 @@ describe("truest mode", () => {
     }
   });
 
+  test("task_pr's body names the GitHub Flow merge style after the caller's body, before tmb's review line", async () => {
+    const origin = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-truest-origin-")));
+    try {
+      git(origin, "init", "-q", "--bare", "-b", "main");
+      git(project, "remote", "add", "origin", origin);
+      git(project, "push", "-q", "origin", "main");
+      const bodies: string[] = [];
+      const pullRequests: PullRequests = {
+        open: (_dir, args) => {
+          bodies.push(args[args.indexOf("--body") + 1]!);
+          return { ok: true, url: "https://github.com/o/r/pull/6" };
+        },
+        existing: () => null,
+      };
+      const task = await inReview();
+      review(task.id, task.sha, "pass");
+      await new TruestService(store, PLANNER, context(), pullRequests).pr({ id: task.id, title: "x", body: "What it does." });
+      const parts = bodies[0]!.split("\n\n");
+      expect(parts.slice(0, 2)).toEqual(["What it does.", "Merge with: merge commit (GitHub Flow)."]);
+      expect(parts[2]).toStartWith("Reviewed by the tmb reviewer: pass at");
+    } finally {
+      rmSync(origin, { recursive: true, force: true });
+    }
+  });
+
   test("the mode is fixed at the task's start: an agile task stays agile when the mode changes", async () => {
-    writeSetting(store, HUMAN, "review_mode", "agile");
+    writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
     featureStart(store, HUMAN, { name: "feat/a" }, context());
     const agile = taskStart(store, PLANNER, spec(["b.txt"]), context());
-    writeSetting(store, HUMAN, "review_mode", "truest");
+    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
     commit(agile.worktree, "b.txt", "b\n");
     await taskClose(store, WORKER, { id: agile.id }, context());
     expect(store.getTask(agile.id)?.state).toBe("closed");

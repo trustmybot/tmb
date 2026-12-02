@@ -73,7 +73,7 @@ describe("a task's runs end with the task", () => {
   });
 
   test("a truest close into review ends the task's worker run as finished", async () => {
-    writeSetting(store, HUMAN, "review_mode", "truest");
+    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
     const started = startTask(["a.txt"]);
     const worker = store.appendRun(WORKER, { taskId: started.id, role: "worker" });
     commitFile(started.worktree, "a.txt");
@@ -254,7 +254,7 @@ describe("a verdict attaches to the run that reviewed it", () => {
   });
 
   test("a reviewer started with the truest close's review_task= line opens the run that takes the task's verdict", async () => {
-    writeSetting(store, HUMAN, "review_mode", "truest");
+    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
     const started = startTask(["a.txt"]);
     const sha = commitFile(started.worktree, "a.txt");
     const closed = await taskClose(store, WORKER, { id: started.id }, context());
@@ -268,7 +268,7 @@ describe("a verdict attaches to the run that reviewed it", () => {
   });
 
   test("a truest task review with only another task's reviewer run open is refused, naming the review_task= line", async () => {
-    writeSetting(store, HUMAN, "review_mode", "truest");
+    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
     const started = startTask(["a.txt"]);
     const sha = commitFile(started.worktree, "a.txt");
     await taskClose(store, WORKER, { id: started.id }, context());
@@ -281,7 +281,7 @@ describe("a verdict attaches to the run that reviewed it", () => {
   });
 
   test("a truest task review takes the run naming the task over an older run naming nothing", async () => {
-    writeSetting(store, HUMAN, "review_mode", "truest");
+    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
     const started = startTask(["a.txt"]);
     const sha = commitFile(started.worktree, "a.txt");
     await taskClose(store, WORKER, { id: started.id }, context());

@@ -187,7 +187,7 @@ describe("task_start", () => {
     if (!fresh.ok) throw fresh.error;
     try {
       writeSetting(fresh.store, HUMAN, "base_branch", "main");
-      writeSetting(fresh.store, HUMAN, "review_mode", "agile");
+      writeSetting(fresh.store, HUMAN, "branching_strategy", "feature-branch");
       const id = issueCreate(fresh.store, HUMAN, { title: "x" }).id;
       const none = refusal(() => taskStart(fresh.store, PLANNER, spec({ issue_id: id }), context()));
       expect(none.code).toBe("refused");
@@ -303,7 +303,7 @@ describe("task_start in a repo with no commit (trustmybot/tmb#464)", () => {
         if (!opened.ok) throw opened.error;
         try {
           writeSetting(opened.store, HUMAN, "base_branch", "main");
-          writeSetting(opened.store, HUMAN, "review_mode", mode as "agile" | "truest");
+          writeSetting(opened.store, HUMAN, "branching_strategy", mode === "agile" ? "feature-branch" : "github-flow");
           const issue = issueCreate(opened.store, HUMAN, { title: "The goal" }).id;
           const error = refusal(() => taskStart(opened.store, PLANNER, spec({ issue_id: issue }), { projectDir: dir }));
           expect(error.code).toBe("refused");
@@ -336,8 +336,8 @@ describe("task_start in a repo with no commit (trustmybot/tmb#464)", () => {
       const opened = openProjectStore(dir, { create: true });
       if (!opened.ok) throw opened.error;
       try {
-        writeSetting(opened.store, HUMAN, "repos", { api: { base_branch: "main", checks: [] }, web: { base_branch: "main", checks: [], review_mode: "truest" } });
-        writeSetting(opened.store, HUMAN, "review_mode", "agile");
+        writeSetting(opened.store, HUMAN, "repos", { api: { base_branch: "main", checks: [] }, web: { base_branch: "main", checks: [], branching_strategy: "github-flow" } });
+        writeSetting(opened.store, HUMAN, "branching_strategy", "feature-branch");
         const issue = issueCreate(opened.store, HUMAN, { title: "The goal" }).id;
         const error = refusal(() => taskStart(opened.store, PLANNER, spec({ issue_id: issue, repo: "web" }), { projectDir: dir }));
         expect(error.message).toContain("the repo web has no commit yet");

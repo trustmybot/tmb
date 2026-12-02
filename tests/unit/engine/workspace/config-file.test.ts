@@ -78,13 +78,13 @@ describe("the file is the value in force", () => {
 
 describe("writes go through tmb", () => {
   test("a write updates the file and records the change, with who, from, to and how", () => {
-    expect(writeSetting(store, HUMAN, "review_mode", "agile", "onboard")).toBe(true);
-    expect(writeSetting(store, HUMAN, "review_mode", "truest", "planner")).toBe(true);
-    expect(configText()).toContain('review_mode = "truest"');
-    const changes = store.listSettingChanges("review_mode");
+    expect(writeSetting(store, HUMAN, "branching_strategy", "feature-branch", "onboard")).toBe(true);
+    expect(writeSetting(store, HUMAN, "branching_strategy", "github-flow", "planner")).toBe(true);
+    expect(configText()).toContain('branching_strategy = "github-flow"');
+    const changes = store.listSettingChanges("branching_strategy");
     expect(changes.map((change) => [change.oldValue, change.newValue, change.how, change.createdBy.kind])).toEqual([
-      [null, '"agile"', "onboard", "human"],
-      ['"agile"', '"truest"', "planner", "human"],
+      [null, '"feature-branch"', "onboard", "human"],
+      ['"feature-branch"', '"github-flow"', "planner", "human"],
     ]);
   });
 
@@ -100,7 +100,7 @@ describe("writes go through tmb", () => {
   test("a refused value writes and records nothing", () => {
     writeSetting(store, HUMAN, "base_branch", "main");
     const before = configText();
-    expect(() => writeSetting(store, HUMAN, "review_mode", "strict")).toThrow(SettingError);
+    expect(() => writeSetting(store, HUMAN, "branching_strategy", "strict")).toThrow(SettingError);
     expect(configText()).toBe(before);
     expect(store.listSettingChanges()).toHaveLength(1);
   });
@@ -227,8 +227,8 @@ describe("a hand edit a write would refuse", () => {
   });
 
   test("a value not allowed is refused", () => {
-    handEdit('base_branch = "main"', 'checks = ["bun test"]', "", 'review_mode = "agil"');
-    expect(refusal().message).toBe(`${file()}:5: review mode must be agile or truest, got "agil"`);
+    handEdit('base_branch = "main"', 'checks = ["bun test"]', "", 'branching_strategy = "agil"');
+    expect(refusal().message).toBe(`${file()}:5: branching strategy must be feature-branch, github-flow, trunk-based, got "agil"`);
   });
 
   test("a bad repos policy field is refused at the field's own dotted line", () => {
@@ -249,8 +249,8 @@ describe("a hand edit a write would refuse", () => {
   });
 
   test("the first bad key in the file's order is the one named, and nothing reads past it", () => {
-    handEdit('review_mode = "agil"', "checks = 1");
-    expect(refusal().message).toStartWith(`${file()}:2: review mode`);
+    handEdit('branching_strategy = "agil"', "checks = 1");
+    expect(refusal().message).toStartWith(`${file()}:2: branching strategy`);
     expect(() => writeSetting(store, HUMAN, "base_branch", "main")).toThrow(SettingError);
   });
 
@@ -312,12 +312,12 @@ describe("TOML", () => {
       host: "claude-code",
       host_roles: { "claude-code": "planner", "other host": "reviewer" },
       base_branch: "release/1.0",
-      review_mode: "truest",
+      branching_strategy: "github-flow",
       checks: ["bun run lint", 'echo "quoted" \\ back', "tab\there", "line\nbreak", "ünïcode", "del\x7f", ""],
       shared_folders: [],
       graph_resolution: "type-based",
       repos: {
-        "apps/web": { base_branch: "main", checks: ["bun test"], shared_folders: ["node_modules"], review_mode: "agile", graph_resolution: "name-based" },
+        "apps/web": { base_branch: "main", checks: ["bun test"], shared_folders: ["node_modules"], branching_strategy: "feature-branch", graph_resolution: "name-based" },
         api: { exempt: true },
         "docs folder": { git: false },
         "empty.policy": {},
