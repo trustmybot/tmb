@@ -68,8 +68,8 @@ The high level comes first: what the graph holds, how its parts connect and why.
 | Name | The word the code uses for a symbol at one place. A name is not the symbol: the same word can mean different symbols in different files, and one symbol can be reached under several names | `total` in `cart.ts` and `total` in `report.ts` are two symbols. `import { total as sum }` makes `sum` a second name for one symbol |
 | Qualified name | A symbol's full name inside its file, which tells it apart from others of the same name | `Cart.total` |
 | Edge | A relation between two nodes: a call, an import, a database read or write, or a test covering code. Each edge is a must edge or a may edge | `checkout()` calls `Cart.total` |
-| Must edge | An edge that is proven: every run of the code takes it | `checkout()` calls `Cart.total`, and `cart` is typed `Cart` |
-| May edge | An edge that is possible but not proven: some run might take it. It carries its label and how many candidates there are, so the agent knows to check it | `item.save()` where `item` may be an `Order` or a `User`: a may edge to each `save` |
+| Must edge | An edge the language's own rules prove: the name written there binds to that declaration. It says where the name points, not that every run ends there ([Edges on proof](#edges-on-proof)) | `cart.total()`, where `cart` is typed `Cart`: a must edge to `Cart.total` |
+| May edge | An edge that is possible but not proven: some run might take it. It carries its label and how many candidates there are, so the agent knows to check it | `cart.total()` again, where `GiftCart` extends `Cart` and defines its own `total`: a may edge to `GiftCart.total`, labelled "may, 1 of 1" |
 | Edge type | What kind of relation an edge is | calls, imports, reads, writes |
 | Resolve | To find which symbol a name means at the place it is used | `sum(...)` in `checkout.ts` resolves to `total` in `cart.ts` |
 | Layer | One snapshot of a repo at one commit | The base branch's commit; an open task's commit |
@@ -208,9 +208,24 @@ Each language is a module of its own. Every module answers the same questions fo
 
 An edge is made on proof, and what is not proven is said so. The two errors do not cost the same. A wrong edge is checked when the agent reads the code it points to. A missed edge is rarely checked again, because the agent does not know it is missing. So a call the graph cannot resolve is reported as unresolved, never dropped in silence. Finding every real edge is the aim, not a promise: no static analysis finds every call a dynamic language makes ([References](#references)). Static analysis names the two kinds must and may; code-navigation tools show the same split as precise and search-based results ([References](#references)).
 
-- **Must edges are the default.** An edge made on proof is a must edge. A wrong must edge is a bug.
-- **May edges raise recall.** Where the code allows more than one target and no proof picks one, the graph may add a may edge to each possible target, each labelled as a may edge with its candidate count. Planned ([Planned](#planned)): today every edge is a must edge.
-  - **Example.** `item.save()`, where `item` may be an `Order`, a `User` or an `Invoice`, gives three may edges, each labelled "may, 1 of 3".
+- **Must edges are the default.** A must edge is proven by the language's own binding of the name: the rules of the language, applied to the code as written, say the name points at that declaration. A wrong must edge is a bug.
+  - **Example.** `cart.total()`, where `cart` is typed `Cart`. The language looks `total` up on `Cart` and finds `Cart.total`: a must edge.
+  - **Edge case.** A must edge does not say every run ends in that declaration. When `cart` holds a `GiftCart` that defines its own `total`, the run takes `GiftCart.total`. The must edge to `Cart.total` is still right: it is what the name binds to, and what the agent must read first. The override is a may edge, below.
+- **May edges raise recall.** Where the code allows a target that no proof picks, the graph adds a may edge to each possible target. Each carries the label may and its candidate count, the number of may edges that call site has, shown as "may, 1 of N". The count is never capped: a call with 30 candidates says 30, so the agent knows how much there is to check.
+- **A may edge is never counted or shown as a must edge.** A lookup, a count or a score that does not ask for may edges gets must edges only. An answer that shows may edges lists them apart from the must edges, each with its label.
+  - **Example.** "What uses `GiftCart.total`" answers with its callers by must edge, then, apart, the call `cart.total()` in `checkout`, labelled "may, 1 of 1".
+  - **Edge case.** A caller count on a symbol's card stays the count of must edges. The may edges are a second count beside it, never added to it.
+- **The first may edges are dispatch to an override.** A method call through a value has a must edge to the method the value's class gives. At run time the value may be of a subclass that overrides the method, so each override in the repo gets a may edge. This is Class Hierarchy Analysis ([References](#references)). Built for Python in type-based resolution; Planned ([Planned](#planned)) for the other languages and for name-based resolution.
+  - **The rule.** The call has a must edge to `B.m`, and the value it is called on is typed as a class `S` of the repo: `B` itself, or a subclass that inherits `m`. Each class of the repo below `S`, at any depth, that defines its own `m` is a candidate, and the call gets a may edge to that `m`. When the tool gives no class for the value, `S` is `B`.
+  - **Example.** `Shape.area` is overridden by `Circle` and `Square`. `def paint(s: Shape): s.area()` gets a must edge to `Shape.area`, and may edges to `Circle.area` and `Square.area`, each labelled "may, 1 of 2".
+  - **Edge case 1.** `self.render()` inside a method of `View`. `self` is a value, so each override of `render` below `View` gets a may edge. This is the common case: a base class method that calls a step its subclasses fill in.
+  - **Edge case 2.** `super().area()` names the next class in line by rule, and `Shape.area(s)` is written on the class. Neither is picked by the value's class, so neither gets a may edge.
+  - **Edge case 3.** A name-mangled method, `self.__check()`. Python rewrites the name per class, so a subclass cannot override it: no may edge.
+  - **Edge case 4.** `class Ring(make_base()):`, or a parent class outside the repo. A class counts as below `S` only through parent classes the tool answers with one class of the repo. A parent the tool cannot name that way breaks the chain there, and classes reached only through it are no candidates.
+  - **Edge case 5.** A subclass that inherits `m` and does not define it is no candidate: the must edge already names the method it runs. A subclass of it that defines `m` is one.
+  - **Edge case 6.** A call that is unresolved or external gets no may edge. A may edge is added only beside a must edge, and the call site's state ([the three states](#the-three-states-of-a-call-site)) does not change.
+  - **Edge case 7.** A may edge the rule did not license, such as one to a method of a class not below `S`, is a bug, as a wrong must edge is.
+- **Other may edges are Planned** ([Planned](#planned)): a callee reached through a value, such as a function passed as an argument, and a class that fits a protocol without naming it. A call the tool answers with several declarations it proves, such as a union, keeps a must edge to each today ([from the tool's answer to an edge](#type-based-resolution-from-the-tools-answer-to-an-edge)); labelling those "1 of N" is Planned too.
 - **Precision has a floor.** Edges are added for recall only while precision of all edges stays at or above its floor ([Benchmark](#benchmark)).
 - **What is still not resolved is reported as unresolved**, and the agent searches by text for it.
 
@@ -271,7 +286,7 @@ tmb builds two ways to resolve names, side by side, and the benchmark compares t
 | Strong at | Any repo, any commit, offline | A method call on an object, an inherited method, a worked-out type |
 | Weak at | Calls that need a type | A repo that is not set up, a language with no tool, a commit the tool did not index |
 
-- **The rule is the same for both.** A must edge is made only on proof. In type-based resolution the proof is the compiler's own answer for that name.
+- **The rule is the same for both.** A must edge is made only on proof. In type-based resolution the proof is the compiler's own answer for that name. May edges ([Edges on proof](#edges-on-proof)) are made in type-based resolution only.
 - **The nodes are the same for both.** The built-in parser decides which symbols exist. Each adds edges and never adds or removes a node, so the two are compared edge by edge.
 - **The language's tool is the default.** Where a language has a tool, type-based resolution makes its edges. Name-based resolution serves a language with no tool and is the fallback. tmb does not try to beat a language's own compiler, and a user trusts the compiler's answer more than tmb's.
 - **Which tool: the official compiler first, then a reputable open source tool.** The choice is made by an A/B test on the benchmark, not by the word "official".
@@ -482,7 +497,7 @@ The graph is measured against each language's own tool, on tmb's own repo and on
 |---|---|---|
 | Precision and recall of nodes | 100% of each node label: files, types and functions | A test per node label: the language's ground truth lists every file, type and function, and the graph must match each list one to one. What counts as a file and a type is [Node labels](#node-labels) and its cases. A node of another language found inside a string, such as SQL in a TypeScript string, is not counted: the ground truth does not read it. Planned: files and types; functions are scored today |
 | Recall of edges | No fixed target: the score may not fall | Scored per edge type, per resolution and per language when the benchmark is run, against the compiler's ground truth and, for Python, the calls seen when the repo's tests run (shown, not yet enforced). Planned ([Planned](#planned)): a runner that fails a fall; today it is checked by hand |
-| Precision of edges | Floor: 95% of all edges. Must edges: 100% | Scored per edge type, and for must edges, may edges and all edges. A test on every pull request, in the same file or across files. TypeScript and JavaScript are checked on tmb's own repo and a pinned public repo; Python on a small repo kept in the tests. Today every edge is a must edge, so the test holds 100% |
+| Precision of edges | Must edges: 100%, and never below the floor of 95%. May edges: no target yet | Scored per edge type. Must edges and may edges are scored apart ([Benchmark detail](#benchmark-detail)). A test on every pull request, in the same file or across files. TypeScript and JavaScript are checked on tmb's own repo and a pinned public repo; Python on a small repo kept in the tests. The test holds must edges at 100% |
 | Resolved, external and unresolved call sites | The three counts add up to every call site | A test: in every function, the three counts add up to the call sites the compiler finds, and no call site counted as external is one the compiler declares in the repo |
 
 - **Recall of edges has no 100% target.** No static analysis reaches it on a dynamic language: PyCG, a published Python call-graph tool, reports about 70% ([References](#references)). The hypotheses need the relations between named symbols and an honest count of what is unresolved, not every call site.
@@ -495,8 +510,8 @@ The graph is measured against each language's own tool, on tmb's own repo and on
   - **Edge case 3.** A construction is one relation. `Cart()` runs the class and its `__init__`; both count as the relation to `Cart`, as a construction resolves to the class.
   - **Why.** Per call site, a test file that calls one helper 200 times weighs 200 times as much as a relation between two parts of the design.
 - **Only calls are scored today.** A use that is no call, such as a parent class or a function passed as a value, is part of "what uses X" and joins the scores with those edges (trustmybot/tmb#148).
-- **Recall comes before precision, above the floor.** A change that raises recall passes while precision stays at or above 95% and its new false positives are all may edges.
-  - **Example.** A change adds 100 may edges, 90 of them right. Recall rises; precision of all edges falls from 100% to 99%. It passes.
+- **Recall comes before precision, above the floor.** A change that raises recall passes while the precision of must edges stays at or above its floor and every edge it adds without proof is a may edge.
+  - **Example.** A change adds 100 may edges, and the tests take 50 of them. Recall rises, the precision of must edges does not move, and the share of may edges confirmed is printed as 50%. It passes.
   - **Edge case 1.** A change adds one false positive that is a must edge. It fails, whatever it does to recall: a must edge is proven, so a wrong one is a bug.
   - **Edge case 2.** A fix removes edges that were right by luck and not by proof. Recall falls, and the fall is accepted: the new score is recorded with the issue that removed them.
 - **Each edge type is scored.** Calls and imports each get their own precision and recall, so a miss in one cannot hide behind the other. Planned ([Planned](#planned)): imports; calls are scored today.
@@ -746,7 +761,7 @@ In a dynamic language, the program decides at run time what the source does not 
 - **Out of scope for every module:**
   - edges into a function nested in another, such as the wrapper a decorator returns: below the graph's depth ([Granularity](#granularity));
   - the types of unannotated parameters in general, and inferred return types: pyright's to infer, or no one's;
-  - dynamic dispatch, a call whose callee only the run time picks: that is may edges, a separate goal, not a module;
+  - dynamic dispatch, a call whose callee only the run time picks: that is may edges ([Edges on proof](#edges-on-proof)), not a module;
   - fixtures from plugins and pytest's built-ins, such as `tmp_path`: their code is outside the repo;
   - code that runs at import, metaclasses and classes built by a call such as `type(...)`: following them means running or simulating the program.
 - **Only a dynamic language has modules.** In a statically typed language the compiler's answer is the program's own, and the tool's answer stands with no exception.
@@ -943,7 +958,12 @@ The repos, the scoring rules and the judging rules of [the graph's own scores](#
   - **Edge case 3.** The judge is test setup only: tmb never installs it for a user.
 - **An edge the compiler places outside the repo is a false positive.** The graph has edges only to the repo's own code, so an edge to a repo symbol for a name the compiler declares only outside the repo fails the test.
 - **When an edge is a true positive.** It names a declaration the compiler gives for that name. A false negative lowers recall but fails no test. An edge the compiler cannot answer for is counted and not judged.
-- **Must edges, may edges and all edges are each scored.** The 100% target of must edges and the 95% floor of all edges are each checked, and may edges get their own precision, since they are the edges the agent checks.
+- **Must edges and may edges are scored apart.** Every precision score, target and floor of this page counts must edges only. Recall is given twice: by must edges alone, and by must and may edges together.
+  - **May edges are judged against the calls seen at runtime, as confirmed or unconfirmed.** On a call line the tests ran, a may edge is confirmed when a call from that line reached its target, and unconfirmed when none did. The share confirmed is printed. It has no target or floor yet.
+  - **Example.** `s.area()` has may edges to `Circle.area` and `Square.area`. The tests ran the line with circles only: one confirmed, one unconfirmed, 50%.
+  - **Edge case 1.** Unconfirmed is not wrong. The tests passed no `Square`, and another caller may. A must edge the runtime contradicts is wrong; a may edge only claims that some run might take it.
+  - **Edge case 2.** A may edge on a line no test ran is neither, and is counted on its own.
+  - **Why no floor yet.** Tests exercise few of a class's subclasses, so the share confirmed measures the tests as much as the rule. The rule itself is held by a test: every may edge must be one its rule licenses ([Edges on proof](#edges-on-proof)).
 - **Why name-based resolution has false negatives.** Two reasons:
   - It leaves a call unresolved when proving it needs the type of the thing it is called on ([Edges on proof](#edges-on-proof)).
   - Where a language has its own tool, name-based resolution does not grow toward it ([Name-based and type-based resolution](#name-based-and-type-based-resolution)), so the calls its rules do not yet prove stay unresolved. Those false negatives are type-based resolution's to find, not name-based resolution's bugs.
@@ -1008,7 +1028,7 @@ flowchart LR
 | Group | Tables | Rebuilt from |
 |---|---|---|
 | Layers | `layers` | the next read or build |
-| Map | `dirs`, `files`, `symbols`, `edges` | a commit in git, one copy per layer |
+| Map | `dirs`, `files`, `symbols`, `edges`, `may_edges` | a commit in git, one copy per layer |
 | Parse cache | `parsed` | file contents, keyed by blob, language and extractor version |
 | Concepts and areas | `concepts`, `concept_anchors`, `areas` | nothing: agents write them, and a rebuild keeps and re-checks them |
 | Misses | `misses` | nothing: lookups that found nothing, or that an agent reported wrong |
@@ -1094,6 +1114,16 @@ erDiagram
         TEXT hint
         TEXT call_state
         TEXT strategy
+    }
+    may_edges {
+        TEXT layer "NOT NULL"
+        INTEGER src_id "NOT NULL"
+        INTEGER dst_id "NOT NULL"
+        TEXT kind "NOT NULL"
+        INTEGER line
+        INTEGER pos
+        INTEGER candidates "NOT NULL"
+        TEXT rule "NOT NULL"
     }
     parsed {
         TEXT blob PK "NOT NULL"
@@ -1247,6 +1277,21 @@ Table constraints:
 | `call_state` | TEXT | nullable |  | CHECK `call_state IN ('resolved', 'external', 'unresolved')` |
 | `strategy` | TEXT | nullable |  | CHECK `strategy IN ('name-based', 'type-based')` |
 
+##### `may_edges`
+
+One row per may edge ([Edges on proof](#edges-on-proof)), from the call at `line` and `pos` in `src_id` to `dst_id`. A table of its own, so no lookup, count or score of must edges counts a may edge.
+
+| Column | Type | Null | Default | Constraints |
+|---|---|---|---|---|
+| `layer` | TEXT | NOT NULL |  |  |
+| `src_id` | INTEGER | NOT NULL |  |  |
+| `dst_id` | INTEGER | NOT NULL |  |  |
+| `kind` | TEXT | NOT NULL |  |  |
+| `line` | INTEGER | nullable |  |  |
+| `pos` | INTEGER | nullable |  |  |
+| `candidates` | INTEGER | NOT NULL |  | CHECK `candidates >= 1`; the number of may edges of the call site |
+| `rule` | TEXT | NOT NULL |  | The rule that made the edge: `override` today |
+
 ##### `parsed`
 
 | Column | Type | Null | Default | Constraints |
@@ -1357,6 +1402,8 @@ All are FTS5 virtual tables.
 | `edges_name` | `edges` | `layer, dst_name` | no |
 | `edges_dst` | `edges` | `dst_id` | no |
 | `edges_src` | `edges` | `src_id` | no |
+| `may_edges_dst` | `may_edges` | `dst_id` | no |
+| `may_edges_src` | `may_edges` | `src_id` | no |
 
 ### References
 
@@ -1370,6 +1417,7 @@ The research and tools the edge labels and the [Benchmark](#benchmark) rest on.
 | [Total Recall? How Good Are Static Call Graphs Really?](https://2024.issta.org/details/issta-2024-papers/10/Total-Recall-How-Good-Are-Static-Call-Graphs-Really-), ISSTA 2024 | Runtime ground truths for static call graphs, and how far a test-based one can understate recall |
 | [Reducing Static Analysis Unsoundness with Approximate Interpretation](https://cs.au.dk/~amoeller/papers/approx), Laursen, Xu and Møller, PLDI 2024 | Recall raised from 75.9% to 88.1% with negligible loss of precision: the trade of recall first above a precision floor |
 | [Jelly](https://github.com/cs-au-dk/jelly), Aarhus University | A JavaScript and TypeScript call-graph tool that compares call graphs by precision and recall and records runtime call graphs to measure recall |
+| [Optimization of Object-Oriented Programs Using Static Class Hierarchy Analysis](https://doi.org/10.1007/3-540-49538-X_5), Dean, Grove and Chambers, ECOOP 1995 | Class Hierarchy Analysis: a method call through a value of class `B` can reach `B`'s method or any override in a subclass of `B`, read from the class hierarchy alone |
 | [Sourcegraph: precise code navigation](https://sourcegraph.com/docs/code-navigation/precise-code-navigation) | Two tiers of results, precise from a compiler index and search-based from heuristics, with each result marked by its tier |
 | [GitHub: introducing stack graphs](https://github.blog/open-source/introducing-stack-graphs) | Precise name resolution built on tree-sitter, beside search-based results |
 | Code-graph servers for agents: [codegraph](https://glama.ai/mcp/servers/Doublehead/codegraph), [code-graph-mcp](https://github.com/danweinerdev/code-graph-mcp), [code-graph](https://github.com/brandyn-s/code-graph) | Each call edge labelled by certainty, such as exact, inferred or ambiguous, with the candidate count or the resolver that made it |
@@ -1378,7 +1426,7 @@ The research and tools the edge labels and the [Benchmark](#benchmark) rest on.
 
 | Piece | Tracked in |
 |---|---|
-| May edges, each labelled with its candidate count, scored apart from must edges ([Edges on proof](#edges-on-proof)) | A local issue, not on GitHub yet |
+| May edges beyond dispatch to an override in Python: the other languages, name-based resolution, a callee reached through a value, a class that fits a protocol, and a 1 of N label on a call the tool answers with several declarations ([Edges on proof](#edges-on-proof)) | A local issue, not on GitHub yet |
 | Precision and recall of import edges ([Benchmark](#benchmark)) | A local issue, not on GitHub yet |
 | A type's fields are nodes, with read and write edges | trustmybot/tmb#312 |
 | A bucket and a collection are data sources ([Data sources](#data-sources)) | trustmybot/tmb#398 |
