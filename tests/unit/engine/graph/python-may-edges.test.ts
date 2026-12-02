@@ -210,9 +210,10 @@ const VIEWS = lines(
 );
 
 /**
- * `self` and `cls` in a method of `Middle`, a class below the method's class `Base`. pyright's type
- * definition at `self` and `cls` names the parameter itself, not a class, so the tool gives no class
- * for the value and `S` is `B`, `Base`: `Other`, beside `Middle`, is a candidate as `Low` is.
+ * `self` and `cls` in a method of `Middle`, a class below the method's class `Base`. pyright types
+ * `self` as its synthesized Self, bound to `Middle`, and `cls` as the class of that, so `S` is `Middle`:
+ * `Low`, below it, is a candidate, and `Other`, beside it, is none. Then receivers that are no name,
+ * and receivers pyright types as no single class.
  */
 const LAYERS = lines(
   "class Base:",
@@ -249,6 +250,26 @@ const LAYERS = lines(
   "    @classmethod",
   "    def make(cls):",
   "        return cls()",
+  "",
+  "",
+  "class Side(Base):",
+  "    pass",
+  "",
+  "",
+  "def make_middle() -> Middle:",
+  "    return Middle()",
+  "",
+  "",
+  "def through_call():",
+  "    return make_middle().step()",
+  "",
+  "",
+  "def through_index(ms: list[Middle]):",
+  "    return ms[0].step()",
+  "",
+  "",
+  "def through_union(v: Middle | Side):",
+  "    return v.step()",
 );
 
 /** The classes of the fixtures and their parents, read off the source by hand: `Ring`'s parent is a call, so it has none the rule can read. */
@@ -266,10 +287,17 @@ const PARENTS: Readonly<Record<string, readonly string[]>> = {
   Other: ["Base"],
   Middle: ["Base"],
   Low: ["Middle"],
+  Side: ["Base"],
 };
 
 /** The value's class at a call site where it is not the class of the must edge's method, by the call's owner, read off the source. */
-const VALUE_CLASS: Readonly<Record<string, string>> = { "views.py:through_mid": "Mid" };
+const VALUE_CLASS: Readonly<Record<string, string>> = {
+  "views.py:through_mid": "Mid",
+  "layers.py:Middle.run": "Middle",
+  "layers.py:Middle.build": "Middle",
+  "layers.py:through_call": "Middle",
+  "layers.py:through_index": "Middle",
+};
 
 const below = (cls: string, start: string): boolean => (PARENTS[cls] ?? []).some((p) => p === start || below(p, start));
 
@@ -323,12 +351,32 @@ describe("may edges to overrides, Python, type-based resolution", () => {
     // Edge case 6: an unresolved call and an external call get none.
     expect(at(rows, "views.py:unknown", 70)).toEqual([]);
     expect(at(rows, "views.py:outside", 74)).toEqual([]);
-    // self and cls in a method of Middle: pyright gives no class for them, so S is the method's class, Base.
-    expect(at(rows, "layers.py:Middle.run", 21)).toEqual(["Low.step (2)", "Other.step (2)"]);
-    expect(at(rows, "layers.py:Middle.build", 25)).toEqual(["Low.make (2)", "Other.make (2)"]);
+    // self and cls in a method of Middle: pyright types them as Middle, so only Low below it is a candidate, not Other beside it.
+    expect(at(rows, "layers.py:Middle.run", 21)).toEqual(["Low.step (1)"]);
+    expect(at(rows, "layers.py:Middle.build", 25)).toEqual(["Low.make (1)"]);
+    // A receiver that is no name: a call's value and an item, each a Middle, which inherits step.
+    expect(at(rows, "layers.py:through_call", 46)).toEqual(["Low.step (1)"]);
+    expect(at(rows, "layers.py:through_index", 50)).toEqual(["Low.step (1)"]);
+    // A receiver typed as a union is no single class: S is the method's class, Base.
+    expect(at(rows, "layers.py:through_union", 54)).toEqual(["Low.step (2)", "Other.step (2)"]);
     // Every row is the rule's.
     expect(new Set(rows.map((r) => r.rule))).toEqual(new Set(["override"]));
     db.close();
+  });
+
+  test("a receiver typed as a class outside the repo is counted below the method's class", async () => {
+    // A package outside the repo, on the stand-in Python's import path, whose class inherits Middle.step.
+    const packages = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-may-edges-packages-")));
+    try {
+      writeFileSync(path.join(packages, "ext.py"), lines("from layers import Middle", "", "", "class Ext(Middle):", "    pass"));
+      writeFileSync(path.join(bin, "python3"), `#!/bin/sh\necho '${JSON.stringify({ path: [packages], prefix: "/fake/prefix" })}'\n`);
+      const uses = lines("from ext import Ext", "", "", "def outside_class(e: Ext):", "    return e.step()");
+      const { db, rows } = await typeBased({ ...FILES, "uses.py": uses });
+      expect(at(rows, "uses.py:outside_class", 5)).toEqual(["Low.step (2)", "Other.step (2)"]);
+      db.close();
+    } finally {
+      rmSync(packages, { recursive: true, force: true });
+    }
   });
 
   test("an unresolved or external call keeps its state and gets no may edge; a may edge stands only beside a must edge", async () => {

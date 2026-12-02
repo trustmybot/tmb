@@ -402,6 +402,7 @@ function answerCalls(
   const { convertOffsetToPosition, convertPositionToOffset } = part("convertOffsetToPosition");
   const { CacheManager } = part("CacheManager");
   const { findNodeByOffset } = part("findNodeByOffset");
+  const { isClass } = part("isClass");
 
   const console = new NullConsole();
   const tempFile = new RealTempFile();
@@ -727,10 +728,28 @@ function answerCalls(
     };
 
     /**
+     * The class of the repo an expression's value is, as pyright's type evaluator infers its type:
+     * a type variable, such as the Self pyright gives `self` and `cls`, as the class it stands for
+     * (its bound); then exactly one class, an instance of it or the class itself, whose declaration is
+     * one class node of the repo. Null for anything else: a union, a module, an unknown type, a type
+     * variable that stands for no single class, or a class outside the repo.
+     */
+    const valueClass = (expression: ParseNode): ClassNode | null => {
+      const evaluator = program.evaluator;
+      const type = evaluator?.getType(expression);
+      if (type === undefined) return null;
+      const concrete = evaluator.makeTopLevelTypeVarsConcrete(type);
+      if (!isClass(concrete)) return null;
+      const declaration = concrete.shared.declaration as { uri: Uri; range: Range } | undefined;
+      return declaration === undefined ? null : (classDeclared([declaration])?.index ?? null);
+    };
+
+    /**
      * The may edges of a call `recv.m(...)` whose must edge goes to `B.m`, a method a class of the
      * repo defines (CODE_GRAPH.md, "Edges on proof"): each method named `m` defined directly in a class
-     * below the value's class, the class pyright gives as the type of `recv`, else `B`. None for a call
-     * the value's class does not pick: `super().m()`, or a receiver whose declaration is a class.
+     * below the value's class, the class pyright's type evaluator gives as the type of `recv`, else
+     * `B`. None for a call the value's class does not pick: `super().m()`, or a receiver whose
+     * declaration is a class.
      */
     const overridesOf = (file: string, receiver: ParseNode, decls: readonly { uri: Uri; range: Range }[], must: number): number[] => {
       const name = input.nodes[must]!.name;
@@ -739,13 +758,11 @@ function answerCalls(
       if (owner === null) return [];
       if (receiver.nodeType === NODE.Call && receiver.d.leftExpr.nodeType === NODE.Name && receiver.d.leftExpr.d.value === "super") return [];
       const at = lastNameAt(receiver);
-      let start = owner;
       if (at !== null) {
         const defined = declarationsAt(file, at, "definition");
         if (defined.length === 0 || defined.some(isClassDeclaration)) return [];
-        start = classDeclared(declarationsAt(file, at, "type"))?.index ?? owner;
       }
-      return overridesBelow(classesOfRepo(), start, name, must);
+      return overridesBelow(classesOfRepo(), valueClass(receiver) ?? owner, name, must);
     };
 
     /**
