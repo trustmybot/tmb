@@ -196,6 +196,11 @@ export const historySchema: InputSchema = {
   additionalProperties: false,
 };
 
+/** Why the list refuses these labels, one line each; empty when it takes them. */
+function labelRefusals(list: LabelList, labels: readonly string[], fromRemote: readonly string[]): string[] {
+  return checkIssueLabels(list, { labels, hasType: true, hasPriority: true, fromRemote }).refusals;
+}
+
 export type IssueDetail = { issue: Issue; discussions: Discussion[]; newestDecision: Discussion | null };
 /** What an update changed: the issue's fields, and "links" when a link was added or removed. */
 export type IssueUpdateResult = { issue: Issue; changed: (keyof IssueChanges | "links")[] };
@@ -221,7 +226,9 @@ export class IssueService {
     const list = this.labelList(null);
     const given = fields.labels ?? [];
     const inferred = hasAreaLabel(list, given) ? [] : this.inferredAreaLabels(list, `${title}\n${body ?? ""}`);
-    const labels = [...given, ...inferred.filter((label) => !given.includes(label))];
+    const withInferred = [...given, ...inferred.filter((label) => !given.includes(label))];
+    // Unsure means unset (ISSUES.md): inferred areas the list would refuse are dropped, never refusing the call.
+    const labels = inferred.length > 0 && labelRefusals(list, withInferred, []).length > 0 && labelRefusals(list, given, []).length === 0 ? given : withInferred;
     this.checkLabels(list, labels, []);
     const marked = withTriageMark(list, { labels, hasType: fields.type !== undefined, hasPriority: fields.priority !== undefined });
     const id = recordWrite(() => this.store.createIssue(this.actor, { title, body: body ?? "", milestone: noneIfBlank(milestone), ...fields, labels: marked }));
@@ -348,7 +355,7 @@ export class IssueService {
 
   /** Refuses labels outside the project's list in force, or a group over its limit, with every reason. */
   private checkLabels(list: LabelList, labels: readonly string[], fromRemote: readonly string[]): void {
-    const { refusals } = checkIssueLabels(list, { labels, hasType: true, hasPriority: true, fromRemote });
+    const refusals = labelRefusals(list, labels, fromRemote);
     if (refusals.length > 0) throw new HandlerError("invalid_input", `the labels are refused and nothing was written:\n- ${refusals.join("\n- ")}`);
   }
 

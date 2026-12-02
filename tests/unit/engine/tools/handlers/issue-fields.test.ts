@@ -311,6 +311,16 @@ describe("the triage mark", () => {
     expect((await update({ id: created.id, title: "y" })).issue.labels).toEqual([]);
   });
 
+  test("with no room left in the status group's at_most, issue_create adds no mark, and resending the labels is not refused", async () => {
+    writeSetting(store, HUMAN, "labels", { groups: { status: { at_most: 1, labels: { "status/triage": "Needs triage.", "status/blocked": "Blocked." } } } });
+    const created = create({ title: "x", labels: ["status/blocked"] });
+    expect(created.labels).toEqual(["status/blocked"]);
+    expect((await update({ id: created.id, labels: created.labels })).changed).toEqual([]);
+    expect((await update({ id: created.id, title: "y" })).issue.labels).toEqual(["status/blocked"]);
+    // Taking the other label off makes room, so the mark goes on in the same write.
+    expect((await update({ id: created.id, labels: [] })).issue.labels).toEqual(["status/triage"]);
+  });
+
   test("a mirrored issue is never marked or unmarked", async () => {
     const id = mirroredIssue(["status/triage"]);
     const writer: RemoteIssueWriter = async (_target, edit) => ({
@@ -338,6 +348,24 @@ describe("an area inferred from the paths an issue names", () => {
     await graphWithAreas();
     expect(create({ title: "x", body: "See src/payments/card.ts and docs/README.md." }).labels).toEqual(["status/triage"]);
     expect(create({ title: "x", body: "The pad in src/util/strings.ts is wrong." }).labels).toEqual(["status/triage"]);
+  });
+
+  test("inferred areas the list would refuse are dropped, never refusing issue_create: the issue stores only its given labels", async () => {
+    await graphWithAreas();
+    writeSetting(store, HUMAN, "labels", { groups: { status: { at_most: 1, labels: { "status/triage": "Needs triage." } }, area: { at_most: 1, labels: {} } } });
+    expect(create({ title: "x", body: "src/billing/invoice.ts and src/login/session.ts" }).labels).toEqual(["status/triage"]);
+    expect(create({ title: "x", body: "everything under src/" }).labels).toEqual(["status/triage"]);
+    expect(create({ title: "x", type: "bug", priority: "high", body: "src/billing/invoice.ts" }).labels).toEqual(["area/billing"]);
+    expect(issueList(store, HUMAN, { state: "all" }).total).toBe(3);
+  });
+
+  test("given labels that break the list still refuse issue_create with the same message, whatever is inferred", async () => {
+    await graphWithAreas();
+    writeSetting(store, HUMAN, "labels", { groups: { status: { at_most: 1, labels: { "status/triage": "Needs triage." } }, area: { at_most: 1, labels: {} } } });
+    const error = await refused(() => create({ title: "x", body: "src/billing/invoice.ts and src/login/session.ts", labels: ["area/billing", "area/login"] }));
+    expect(error.code).toBe("invalid_input");
+    expect(error.message).toBe("the labels are refused and nothing was written:\n- 2 labels of the group area (area/billing, area/login), which allows at most 1");
+    expect(issueList(store, HUMAN, { state: "all" }).total).toBe(0);
   });
 
   test("a given area label is kept as given, and issue_update infers nothing", async () => {

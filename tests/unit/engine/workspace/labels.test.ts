@@ -217,6 +217,15 @@ describe("the triage mark", () => {
     expect(withTriageMark(LIST, facts(["status/triage"], { hasType: false }))).toEqual(["status/triage"]);
   });
 
+  test("the mark is added only while its group has room under its at_most, and taken off as before", () => {
+    const FULL: LabelList = { groups: { status: { at_most: 1, labels: { "status/triage": "Needs triage.", "status/blocked": "Blocked." } } } };
+    expect(withTriageMark(FULL, facts(["status/blocked"]))).toEqual(["status/blocked"]);
+    expect(withTriageMark(FULL, facts([]))).toEqual(["status/triage"]);
+    expect(withTriageMark(FULL, facts(["status/triage", "status/blocked"]))).toEqual(["status/blocked"]);
+    const ROOMY: LabelList = { groups: { status: { at_most: 2, labels: FULL.groups.status!.labels } } };
+    expect(withTriageMark(ROOMY, facts(["status/blocked"]))).toEqual(["status/blocked", "status/triage"]);
+  });
+
   test("a list without status/triage marks nothing and leaves the labels as they are", () => {
     expect(withTriageMark(OWN, facts([], { hasType: false }))).toEqual([]);
     expect(withTriageMark(OWN, facts(["status/triage", "area/login"]))).toEqual(["status/triage", "area/login"]);
