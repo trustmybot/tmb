@@ -5,7 +5,7 @@ import type { Actor } from "../../../src/engine/record/index.ts";
 
 const HUMAN: Actor = { kind: "human" };
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
-const WORKER: Actor = { kind: "agent", role: "worker", host: "claude-code" };
+const WORKER = { kind: "agent", role: "worker", host: "claude-code" } as const satisfies Actor;
 
 export const SEED = {
   issueTitle: "Add a dark mode toggle",
@@ -33,9 +33,25 @@ export const SEED = {
   mirroredOpened: "2025-03-01T12:00:00Z",
   comment: "Seen on 1.2 as well.",
   commentAuthor: "hubot",
+  // The run measures (schema v25 and v28): a worker's run with a v25 cost, a reviewer's with the
+  // plugin migration's flat cost, and the planner's with none, the first two in one session.
+  hostSessionId: "host-session-1",
+  sessionCost: [{ model: "opus", inputTokens: 10, outputTokens: 1, cacheReadTokens: 100, cacheWriteTokens: 5 }],
+  workerCost: [
+    { model: "opus", inputTokens: 1000, outputTokens: 200, cacheReadTokens: 5000, cacheWriteTokens: 300 },
+    { model: "haiku", inputTokens: 50, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 },
+  ],
+  workerModel: "opus",
+  workerRunner: "tmb-worker",
+  workerToolCalls: 7,
+  // No cache_creation_tokens: a missing count reads as 0.
+  flatCost: { tokens_in: 400, tokens_out: 40, cache_read_tokens: 4, model: "sonnet", tool_uses: 3, duration_ms: 600000 },
+  // 23:30 UTC: the next day an hour or more east of UTC.
+  reviewerStarted: "2026-01-01T23:30:00.000Z",
+  reviewerEnded: "2026-01-01T23:40:00.000Z",
 } as const;
 
-export type SeededIds = { issueId: string; closedIssueId: string; mirroredIssueId: string; taskId: string; featureId: string; decisionId: string; oldDecisionId: string };
+export type SeededIds = { sessionId: string; issueId: string; closedIssueId: string; mirroredIssueId: string; taskId: string; featureId: string; decisionId: string; oldDecisionId: string };
 
 /** Writes the prepared record into `projectDir/.tmb/trajectory.db` and returns the ids made. */
 export function seedRecord(projectDir: string): SeededIds {
@@ -61,9 +77,20 @@ export function seedRecord(projectDir: string): SeededIds {
       featureId,
       kind: "code",
     });
-    const runId = store.appendRun(WORKER, { taskId, role: "worker", startedAt: "2026-01-01T10:00:00.000Z" });
-    store.endRun(WORKER, runId, { endedAt: "2026-01-01T10:05:00.000Z", outcome: "stopped" });
+    const sessionId = store.openSession({ host: "claude-code", hostSessionId: SEED.hostSessionId, role: "worker" });
+    const inSession: Actor = { ...WORKER, session: sessionId };
+    const runId = store.appendRun(inSession, { taskId, role: "worker", startedAt: "2026-01-01T10:00:00.000Z", model: SEED.workerModel, runner: SEED.workerRunner });
+    store.endRun(inSession, runId, {
+      endedAt: "2026-01-01T10:05:00.000Z",
+      outcome: "stopped",
+      stopCause: "out_of_turns",
+      cost: SEED.workerCost.map((usage) => ({ ...usage })),
+      usage: { usageSource: "transcript", toolCalls: SEED.workerToolCalls },
+    });
     store.appendRun(PLANNER, { role: "planner", startedAt: "2026-01-01T09:00:00.000Z" });
+    const reviewer: Actor = { kind: "agent", role: "reviewer", host: "claude-code", session: sessionId };
+    store.appendRun(reviewer, { role: "reviewer", startedAt: SEED.reviewerStarted, endedAt: SEED.reviewerEnded, outcome: "passed", cost: { ...SEED.flatCost } });
+    store.endSession("claude-code", SEED.hostSessionId, SEED.sessionCost.map((usage) => ({ ...usage })));
     const checkId = store.appendCheckRun(WORKER, { taskId, commitSha: SEED.commit, startedAt: "2026-01-01T10:04:00.000Z" });
     store.endCheckRun(WORKER, checkId, {
       endedAt: "2026-01-01T10:04:30.000Z",
@@ -92,7 +119,7 @@ export function seedRecord(projectDir: string): SeededIds {
       remote_id: "C1",
       ...remote,
     });
-    return { issueId, closedIssueId, mirroredIssueId, taskId, featureId, decisionId, oldDecisionId };
+    return { sessionId, issueId, closedIssueId, mirroredIssueId, taskId, featureId, decisionId, oldDecisionId };
   } finally {
     store.close();
   }

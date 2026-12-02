@@ -4,7 +4,7 @@ Flow 2.2 in [FLOWS.md](FLOWS.md): how tmb builds the code graph, how a read keep
 
 ```mermaid
 flowchart TD
-    A["tmb init, a new base branch from onboard, or tmb index"] --> B[Read and parse each repo at its base commit]
+    A["tmb init, a new base branch set by the planner, or tmb index"] --> B[Read and parse each repo at its base commit]
     B --> C[Apply the whole graph in one step]
     C --> D["Re-check concepts and areas: broken ones marked"]
     C --> P["Print the counts: files not parsed, unresolved imports, languages not read"]

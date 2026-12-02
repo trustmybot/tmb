@@ -42,7 +42,7 @@ describe("the API reads the record", () => {
     expect(s.tasks_by_state).toEqual([{ state: "open", count: 1 }]);
     expect(s.open_features).toBe(1);
     expect(s.open_runs).toBe(1);
-    expect(s.recent_runs).toHaveLength(2);
+    expect(s.recent_runs).toHaveLength(3);
   });
 
   test("issues and one issue in full", async () => {
@@ -85,7 +85,7 @@ describe("the API reads the record", () => {
   test("features, runs, checks, gate decisions and the audit log", async () => {
     expect((await api("features"))[0]).toMatchObject({ id: ids.featureId, name: SEED.featureName, task_count: 1, open_task_count: 1 });
     const runs = await api("runs");
-    expect(runs.map((r: any) => r.role).sort()).toEqual(["planner", "worker"]);
+    expect(runs.map((r: any) => r.role).sort()).toEqual(["planner", "reviewer", "worker"]);
     // A worker's run names its feature branch through its task (trustmybot/tmb#135).
     expect(runs.find((r: any) => r.role === "worker")).toMatchObject({ feature_id: ids.featureId, feature_name: SEED.featureName });
     expect(await api("runs?limit=1")).toHaveLength(1);
@@ -93,6 +93,75 @@ describe("the API reads the record", () => {
     expect((await api("gate-decisions"))[0]).toMatchObject({ decision: "deny", reason: SEED.guardReason, author: "worker" });
     expect((await api("audit"))[0]).toMatchObject({ what: SEED.auditWhat, detail: SEED.auditDetail, author: "human" });
     expect(typeof (await api("version")).data_version).toBe("number");
+  });
+});
+
+describe("the API reads the run measures (trustmybot/tmb#256)", () => {
+  const sonnet = { model: "sonnet", input: 400, output: 40, cacheRead: 4, cacheWrite: 0 };
+  const haiku = { model: "haiku", input: 50, output: 5, cacheRead: 0, cacheWrite: 0 };
+  const workerOpus = { model: "opus", input: 1000, output: 200, cacheRead: 5000, cacheWrite: 300 };
+
+  test("each run with its model, runner, tool calls, stop cause and tokens summed over its models", async () => {
+    const runs = await api("runs");
+    const by = (role: string) => runs.find((r: any) => r.role === role);
+    // A v25 cost: one entry per model, summed.
+    expect(by("worker")).toMatchObject({
+      model: SEED.workerModel,
+      runner: SEED.workerRunner,
+      tool_calls: SEED.workerToolCalls,
+      stop_cause: "out_of_turns",
+      usage_source: "transcript",
+      host: "claude-code",
+      tokens: { input: 1050, output: 205, cacheRead: 5000, cacheWrite: 300 },
+    });
+    expect(by("worker").cost).toEqual(SEED.workerCost);
+    // The plugin migration's flat cost reads as one model's usage, a missing count as 0.
+    expect(by("reviewer").cost).toEqual([{ model: "sonnet", inputTokens: 400, outputTokens: 40, cacheReadTokens: 4, cacheWriteTokens: 0 }]);
+    expect(by("reviewer").tokens).toEqual({ input: 400, output: 40, cacheRead: 4, cacheWrite: 0 });
+    // A run with no cost is unmeasured, never zero tokens.
+    expect(by("planner")).toMatchObject({ cost: null, tokens: null, model: null, runner: null, tool_calls: null, stop_cause: null });
+  });
+
+  test("per session: its runs, the unmeasured ones, and the session's own tokens with its runs' per model", async () => {
+    const sessions = await api("run-measures/sessions");
+    expect(sessions).toHaveLength(1);
+    const [session] = sessions;
+    expect(session).toMatchObject({ id: ids.sessionId, role: "worker", host: "claude-code", runs: 2, unmeasured: 0 });
+    expect(typeof session.started_at).toBe("string");
+    expect(typeof session.ended_at).toBe("string");
+    expect(session.tokens).toEqual([haiku, { model: "opus", input: 1010, output: 201, cacheRead: 5100, cacheWrite: 305 }, sonnet]);
+    expect(await api("run-measures/sessions?limit=1")).toHaveLength(1);
+  });
+
+  test("per day in UTC: every run, the unmeasured one, tokens per model and the ended runs' duration", async () => {
+    expect(await api("run-measures/days")).toEqual(await api("run-measures/days?tz_offset=0"));
+    expect(await api("run-measures/days?tz_offset=0")).toEqual([
+      { day: "2026-01-01", runs: 3, unmeasured: 1, tokens: [haiku, workerOpus, sonnet], duration_ms: 900_000 },
+    ]);
+  });
+
+  test("per day an hour east of UTC: the 23:30 run moves to the next day, newest day first", async () => {
+    expect(await api("run-measures/days?tz_offset=60")).toEqual([
+      { day: "2026-01-02", runs: 1, unmeasured: 0, tokens: [sonnet], duration_ms: 600_000 },
+      { day: "2026-01-01", runs: 2, unmeasured: 1, tokens: [haiku, workerOpus], duration_ms: 300_000 },
+    ]);
+    expect(await api("run-measures/days?tz_offset=60&limit=1")).toHaveLength(1);
+  });
+
+  test("per day ten hours west of UTC: the 09:00 run moves to the day before", async () => {
+    const days = await api("run-measures/days?tz_offset=-600");
+    expect(days.map((d: any) => [d.day, d.runs, d.unmeasured])).toEqual([
+      ["2026-01-01", 2, 0],
+      ["2025-12-31", 1, 1],
+    ]);
+  });
+
+  test("refuses a tz_offset that is not whole minutes within a day of UTC", async () => {
+    for (const offset of ["abc", "1.5", "901", "-841"]) {
+      const res = await realFetch(new URL(`api/run-measures/days?tz_offset=${offset}`, base));
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as any).error).toBe("invalid_input");
+    }
   });
 });
 

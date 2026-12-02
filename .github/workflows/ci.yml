@@ -45,7 +45,7 @@ jobs:
       - run: bun tests/lint/links.ts
 
   # The chained test's steps that use no model, in one empty Linux container: tmb installed by
-  # the real install script, then init, doctor, onboard and index on one record (trustmybot/tmb#260).
+  # the real install script, then init, doctor, the branching strategy gate and index on one record (trustmybot/tmb#260).
   # The session steps need the model login and run on a developer's machine until it is set.
   chain:
     runs-on: ubuntu-latest

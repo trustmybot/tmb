@@ -51,3 +51,25 @@ export function checkIssueLabels(list: LabelList, issue: IssueLabelFacts): Label
   const needsTriage = !issue.hasType || !issue.hasPriority || (byGroup.get(AREA_GROUP)?.size ?? 0) === 0;
   return { refusals, needsTriage };
 }
+
+/** The label that marks an issue as needing triage, when the list in force has it. */
+export const TRIAGE_LABEL = "status/triage";
+
+/**
+ * An issue's labels with the triage mark put right: `status/triage` added when the issue lacks a
+ * type, a priority or an area, and taken off once it has all three. The mark is added only while
+ * its group has room under its `at_most`, so the marked labels pass the check whenever the
+ * unmarked ones do. A list in force without `status/triage` marks nothing, so the labels come back
+ * as they were.
+ */
+export function withTriageMark(list: LabelList, issue: Omit<IssueLabelFacts, "fromRemote">): string[] {
+  const inList = Object.values(list.groups).some((group) => Object.hasOwn(group.labels, TRIAGE_LABEL));
+  if (!inList) return [...issue.labels];
+  const unmarked = issue.labels.filter((label) => label !== TRIAGE_LABEL);
+  const plain = checkIssueLabels(list, { ...issue, labels: unmarked, fromRemote: [] });
+  if (!plain.needsTriage) return unmarked;
+  const marked = [...unmarked, TRIAGE_LABEL];
+  // A refusal the unmarked labels lack is the mark's own: its group has no room left.
+  const markRefused = checkIssueLabels(list, { ...issue, labels: marked, fromRemote: [] }).refusals.some((refusal) => !plain.refusals.includes(refusal));
+  return markRefused ? unmarked : marked;
+}

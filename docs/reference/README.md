@@ -131,7 +131,7 @@ A project of one repo whose folder later becomes a workspace keeps its tasks. `t
 
 Each repo's policy is set by the planner, or in `.tmb/config.toml` under `repos`, such as `repos."apps/web".base_branch = "main"`. The fields are in [CONFIG.md](../architecture/CONFIG.md#the-repos-policy).
 
-- At onboarding the planner asks for the workspace's workflow once, then once whether any repo takes its own, and asks each repo only on a yes.
+- At onboarding the planner scans each repo and asks nothing: the workspace takes the branching strategy most repos point to, and a repo whose scan points to another gets its own ([2_ONBOARD.md](../flows/2_ONBOARD.md#the-planner-recommends-the-branching-strategy)).
 - The planner sets a repo's policy with `settings_set` and `repos`. A repo it names keeps no part of its old policy except its branching strategy, which stays unless the planner names one or `workspace`. Repos it does not name keep theirs.
 - `base_branch`, `checks` and `shared_folders` are not used in a multi-repo workspace: each repo has its own in `repos`, and `settings_set` refuses them.
 - The planner names the repo when it starts a feature branch or a task; with several repos, one that names none is refused with the list.

@@ -48,7 +48,7 @@ The guide names two ways in. Start from the problem ("the planner must scope a t
 - **Example 1.** Problem first: the planning skill. The goal is a task with a sound spec; the skill walks from `code_graph_scope` to `task_start`.
 - **Example 2.** Tool first: the code graph knowledge skill. The planner already has the area and concept tools; the skill says when an area is worth writing.
 - **Edge case 1.** A skill's steps have no judgment left between them. It is a tool waiting to be written: file it, and the skill shrinks to the one call.
-- **Edge case 2.** A tool needs a judgment before it can run, such as the Human's choice. The tool stays simple and the skill holds the wait: the code graph knowledge skill proposes the project's areas to the Human and writes only the ones they keep with `code_graph_area_set`.
+- **Edge case 2.** A tool needs a judgment before it can run, such as the Human's choice. The tool stays simple and the skill holds the wait: the onboarding skill shows the Human the cards `settings_questions` lays out and passes only their own answers to `settings_answer`.
 - **Example 3.** A skill step needs the checks that failed on a task's last two closes. Constructed bad: "query the check runs table for this task". Good: "call `task_history` with the task's id".
 - **Edge case 3.** A skill needs a read no tool gives. File the read tool as an issue; until it is built, the skill says the step cannot be done yet, and the agent asks the Human.
 

@@ -1,6 +1,9 @@
 // The record's issue operations: issues, their notes and decisions, search and history. Every
 // way into the engine (the tool server, the command line) calls these, so a rule here holds
 // whichever way a request came in.
+import { existsSync } from "node:fs";
+import type { Database } from "bun:sqlite";
+import { graphDbPath, listAreas, mainAreasOfPaths, openGraphDb, TESTS_AREA } from "../../graph/index.ts";
 import {
   type Actor,
   type Comment,
@@ -23,7 +26,17 @@ import {
   type StoredEvent,
   ValueError,
 } from "../../record/index.ts";
-import { checkIssueLabels, labelListInForce, readSettings } from "../../workspace/index.ts";
+import {
+  AREA_GROUP,
+  type AreaOfGraph,
+  checkIssueLabels,
+  type LabelList,
+  labelListInForce,
+  readSettings,
+  resolveRepo,
+  withGraphAreas,
+  withTriageMark,
+} from "../../workspace/index.ts";
 import { FAILED, IN_REVIEW, IN_PROGRESS, type OperationContext, APPROVED, type RemoteIssueEdit, type RemoteIssueWriter } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
@@ -38,6 +51,28 @@ const LOCAL_ONLY_FIELDS = ["priority", "type", "labels", "assignees"] as const;
 const ISSUE_ORDERS = ["id", "priority"] as const;
 /** The task states that keep an issue from closing in tmb: work still under way or waiting on a decision. */
 const CLOSE_BLOCKING_TASK_STATES = [IN_PROGRESS, IN_REVIEW, APPROVED, FAILED] as const;
+
+/** The description of `area/tests` while the repo has no code graph yet to give the area's own purpose. */
+const TESTS_AREA_PURPOSE = "Test code: every file the test rule matches.";
+
+/**
+ * The path-like words of an issue's text: those with a `/` or a file extension, with surrounding
+ * backticks, quotes, brackets and punctuation taken off, read relative to the repo root.
+ */
+function pathTokens(text: string): string[] {
+  const tokens = text
+    .split(/\s+/)
+    .map((word) => word.replace(/^[`'"([{<*_]+/, "").replace(/[`'")\]}>*_.,;:!?]+$/, ""))
+    .filter((word) => word.includes("/") || /\.[A-Za-z0-9]+$/.test(word))
+    .map((word) => word.replace(/^(?:\.\/)+/, "").replace(/\/+$/, ""))
+    .filter((word) => word !== "");
+  return [...new Set(tokens)];
+}
+
+/** Whether any of the labels, read through the list's mapping, is an area label. */
+function hasAreaLabel(list: LabelList, labels: readonly string[]): boolean {
+  return labels.some((label) => (list.mapping?.[label] ?? label).startsWith(`${AREA_GROUP}/`));
+}
 
 /** A blank milestone, priority or type means none. */
 function noneIfBlank(text: string | undefined): string | null {
@@ -161,6 +196,11 @@ export const historySchema: InputSchema = {
   additionalProperties: false,
 };
 
+/** Why the list refuses these labels, one line each; empty when it takes them. */
+function labelRefusals(list: LabelList, labels: readonly string[], fromRemote: readonly string[]): string[] {
+  return checkIssueLabels(list, { labels, hasType: true, hasPriority: true, fromRemote }).refusals;
+}
+
 export type IssueDetail = { issue: Issue; comments: Comment[]; newestDecision: Comment | null };
 /** What an update changed: the issue's fields, and "links" when a link was added or removed. */
 export type IssueUpdateResult = { issue: Issue; changed: (keyof IssueChanges | "links")[] };
@@ -172,6 +212,8 @@ export class IssueService {
     private readonly actor: Actor,
     /** Writes a change to a mirrored issue on its remote; without it, a mirrored issue is not changed. */
     private readonly remoteIssues?: RemoteIssueWriter,
+    /** The project folder, where each repo's code graph is; without it, no graph is read. */
+    private readonly projectDir?: string,
   ) {}
 
   create(input: unknown): Issue {
@@ -180,8 +222,16 @@ export class IssueService {
       issueCreateSchema,
       input,
     );
-    if (fields.labels !== undefined) this.checkLabels(fields.labels, []);
-    const id = recordWrite(() => this.store.createIssue(this.actor, { title, body: body ?? "", milestone: noneIfBlank(milestone), ...fields }));
+    // issue_create names no repo, so the issue is the project's main repo's.
+    const list = this.labelList(null);
+    const given = fields.labels ?? [];
+    const inferred = hasAreaLabel(list, given) ? [] : this.inferredAreaLabels(list, `${title}\n${body ?? ""}`);
+    const withInferred = [...given, ...inferred.filter((label) => !given.includes(label))];
+    // Unsure means unset (ISSUES.md): inferred areas the list would refuse are dropped, never refusing the call.
+    const labels = inferred.length > 0 && labelRefusals(list, withInferred, []).length > 0 && labelRefusals(list, given, []).length === 0 ? given : withInferred;
+    this.checkLabels(list, labels, []);
+    const marked = withTriageMark(list, { labels, hasType: fields.type !== undefined, hasPriority: fields.priority !== undefined });
+    const id = recordWrite(() => this.store.createIssue(this.actor, { title, body: body ?? "", milestone: noneIfBlank(milestone), ...fields, labels: marked }));
     return this.requireIssue(id);
   }
 
@@ -218,7 +268,9 @@ export class IssueService {
     const current = this.requireIssue(request.id);
     const row = this.store.mirror.rowOf("issue", request.id);
     const mirrored = row !== null && row.remote_id !== null ? row : null;
-    if (request.labels !== undefined) this.checkLabels(request.labels, mirrored === null ? [] : current.labels);
+    let list: LabelList | undefined;
+    const listInForce = () => (list ??= this.labelList(current.repoId));
+    if (request.labels !== undefined) this.checkLabels(listInForce(), request.labels, mirrored === null ? [] : current.labels);
     const wanted: IssueChanges = {
       state: request.state,
       title: request.title,
@@ -233,12 +285,22 @@ export class IssueService {
     for (const field of FIELDS) {
       if (wanted[field] !== undefined && JSON.stringify(wanted[field]) !== JSON.stringify(current[field])) Object.assign(changes, { [field]: wanted[field] });
     }
+    // The triage mark goes with a local issue's own change; a mirrored issue's labels cannot be written to its remote (#70).
+    if (mirrored === null && Object.keys(changes).length > 0) {
+      const marked = withTriageMark(listInForce(), {
+        labels: changes.labels ?? current.labels,
+        hasType: (changes.type === undefined ? current.type : changes.type) !== null,
+        hasPriority: (changes.priority === undefined ? current.priority : changes.priority) !== null,
+      });
+      if (JSON.stringify(marked) !== JSON.stringify(current.labels)) changes.labels = marked;
+      else delete changes.labels;
+    }
     if (changes.state === "closed") this.refuseCloseWithBusyTasks(current.id);
     const links = request.link ?? [];
     const unlinks = request.unlink ?? [];
     const isLive = (link: IssueLinkInput) => current.links.some((live) => live.issueId === current.id && live.kind === link.kind && live.targetId === link.target);
     const linksChanged = unlinks.length > 0 || links.some((link) => !isLive(link));
-    const changed: IssueUpdateResult["changed"] = [...(Object.keys(changes) as (keyof IssueChanges)[]), ...(linksChanged ? (["links"] as const) : [])];
+    const changed: IssueUpdateResult["changed"] = [...FIELDS.filter((field) => changes[field] !== undefined), ...(linksChanged ? (["links"] as const) : [])];
     if (changed.length === 0) return { issue: current, changed };
     const writeLinks = () => {
       for (const link of links) this.store.linkIssues(current.id, link.kind, link.target, this.actor);
@@ -292,10 +354,66 @@ export class IssueService {
   }
 
   /** Refuses labels outside the project's list in force, or a group over its limit, with every reason. */
-  private checkLabels(labels: readonly string[], fromRemote: readonly string[]): void {
-    const { list } = labelListInForce(readSettings(this.store));
-    const { refusals } = checkIssueLabels(list, { labels, hasType: true, hasPriority: true, fromRemote });
+  private checkLabels(list: LabelList, labels: readonly string[], fromRemote: readonly string[]): void {
+    const refusals = labelRefusals(list, labels, fromRemote);
     if (refusals.length > 0) throw new HandlerError("invalid_input", `the labels are refused and nothing was written:\n- ${refusals.join("\n- ")}`);
+  }
+
+  /**
+   * The label list in force for an issue of the repo `repoId` names, else of the project's main
+   * repo: the project's list, with that repo's code-graph areas as the area labels while the list
+   * names none. `area/tests` is always one, as tests is built in, even before the first index.
+   */
+  private labelList(repoId: string | null): LabelList {
+    const { list } = labelListInForce(readSettings(this.store));
+    return withGraphAreas(list, () => {
+      const areas: AreaOfGraph[] = this.readGraph(repoId, (db) => listAreas(db).map(({ name, purpose }) => ({ name, purpose })), []);
+      return areas.some((area) => area.name === TESTS_AREA) ? areas : [{ name: TESTS_AREA, purpose: TESTS_AREA_PURPOSE }, ...areas];
+    });
+  }
+
+  /** `area/<name>` for the main area of each file the text names, as a file or a folder, that the main repo's graph holds and the list has. */
+  private inferredAreaLabels(list: LabelList, text: string): string[] {
+    const paths = pathTokens(text);
+    if (paths.length === 0) return [];
+    const allowed = new Set(Object.keys(list.groups[AREA_GROUP]?.labels ?? {}));
+    return this.readGraph(null, (db) => mainAreasOfPaths(db, paths), [])
+      .map((area) => `${AREA_GROUP}/${area}`)
+      .filter((label) => allowed.has(label));
+  }
+
+  /** Reads the code graph of the issue's repo; `absent` when there is no project folder, no single repo to read or no graph yet. */
+  private readGraph<T>(repoId: string | null, read: (db: Database) => T, absent: T): T {
+    if (this.projectDir === undefined) return absent;
+    const repo = this.repoNameOf(repoId, this.projectDir);
+    if (repo === undefined || !existsSync(graphDbPath(this.projectDir, repo))) return absent;
+    const db = openGraphDb(this.projectDir, repo);
+    try {
+      return read(db);
+    } finally {
+      db.close();
+    }
+  }
+
+  /**
+   * The workspace name of the repo `repoId` names, from the event that made its row (null for the
+   * project folder); with none, the project's main repo, its only one. Undefined in a workspace of
+   * several repos with none named.
+   */
+  private repoNameOf(repoId: string | null, projectDir: string): string | null | undefined {
+    if (repoId !== null) {
+      const path = this.store
+        .history(repoId)
+        .map((event) => event.data.path)
+        .findLast((value) => typeof value === "string");
+      if (typeof path === "string") return path === "." ? null : path;
+    }
+    try {
+      return resolveRepo(this.store, projectDir, undefined).name;
+    } catch (error) {
+      if (error instanceof HandlerError) return undefined;
+      throw error;
+    }
   }
 
   /**
@@ -376,11 +494,12 @@ function recordWrite<T>(write: () => T): T {
 }
 
 // The operations as the operation table and the command line call them.
-export const issueCreate = (store: Store, actor: Actor, input: unknown): Issue => new IssueService(store, actor).create(input);
+export const issueCreate = (store: Store, actor: Actor, input: unknown, context?: OperationContext): Issue =>
+  new IssueService(store, actor, undefined, context?.projectDir).create(input);
 export const issueList = (store: Store, actor: Actor, input: unknown): IssueList => new IssueService(store, actor).list(input);
 export const issueGet = (store: Store, actor: Actor, input: unknown): IssueDetail => new IssueService(store, actor).get(input);
 export const issueUpdate = (store: Store, actor: Actor, input: unknown, context?: OperationContext): Promise<IssueUpdateResult> =>
-  new IssueService(store, actor, context?.remoteIssues).update(input);
+  new IssueService(store, actor, context?.remoteIssues, context?.projectDir).update(input);
 export const discussionAppend = (store: Store, actor: Actor, input: unknown): Comment => new IssueService(store, actor).appendComment(input);
 export const search = (store: Store, actor: Actor, input: unknown): SearchHit[] => new IssueService(store, actor).search(input);
 export const history = (store: Store, actor: Actor, input: unknown): StoredEvent[] => new IssueService(store, actor).history(input);

@@ -37,7 +37,8 @@ describe("an issue update: each change is recorded with who made it", () => {
 
       const events = await callJson<any[]>(client, "issue_history", { id });
       expect(events.map((event) => [event.type, event.data, event.actor])).toEqual([
-        ["created", { title: "Original title", body: "Original body.", milestone: "4. Agile mode", repo_id: expect.any(String) }, PLANNER],
+        // No type, priority or area: the issue is created with the triage mark (docs/architecture/ISSUES.md).
+        ["created", { title: "Original title", body: "Original body.", milestone: "4. Agile mode", labels: ["status/triage"], repo_id: expect.any(String) }, PLANNER],
         ["updated", { milestone: "5. Code graph" }, PLANNER],
         ["updated", { title: "Rewritten title", body: "Rewritten body." }, PLANNER],
       ]);

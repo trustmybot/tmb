@@ -223,6 +223,18 @@ export function areasOf(db: Database, paths: readonly string[]): Map<string, str
   return out;
 }
 
+/**
+ * The main area of each file of the base branch that a path names, as the file itself or as a
+ * folder with files under it, each area once, in the order of the files' paths. A path the graph does not hold,
+ * or one whose files are in no area, adds none.
+ */
+export function mainAreasOfPaths(db: Database, paths: readonly string[]): string[] {
+  const files = layerFiles(db, BASE_LAYER);
+  const named = files.filter((file) => paths.some((p) => file === p || file.startsWith(`${p}/`)));
+  const main = [...areasOf(db, named).values()].flatMap((areas) => areas.slice(0, 1));
+  return [...new Set(main)];
+}
+
 /** The files of a layer in no area, and how many there are; `limit` caps the list. */
 export function unplacedFiles(db: Database, layer: string, limit = 50): { count: number; files: string[] } {
   const areas = listAreas(db);

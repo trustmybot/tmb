@@ -1,5 +1,5 @@
 import { useApi, type Row } from '../../api/index.ts';
-import { DataTable, type Column, authorCell, badge, endedBadge, RUN_COLUMNS, shaCell, TASK_TITLE_COLUMN, time, Loading, Subhead } from '../../shared/index.ts';
+import { DataTable, type Column, authorCell, badge, durationText, endedBadge, modelTokensCell, RUN_COLUMNS, shaCell, TASK_TITLE_COLUMN, time, Loading, Subhead } from '../../shared/index.ts';
 
 export const CHECK_RUN_COLUMNS: Column[] = [
   TASK_TITLE_COLUMN,
@@ -25,8 +25,30 @@ export const GATE_DECISION_COLUMNS: Column[] = [
   { key: 'reason', header: 'Reason', truncate: 'fill' },
 ];
 
+const count = (key: string) => (r: Row) => (typeof r[key] === 'number' ? r[key].toLocaleString() : '—');
+
+export const SESSION_MEASURE_COLUMNS: Column[] = [
+  { key: 'role', header: 'Role' },
+  { key: 'host', header: 'Host', hideBelow: 'sm' },
+  { key: 'started_at', header: 'Started', cell: time('started_at') },
+  { key: 'runs', header: 'Runs', cell: count('runs') },
+  { key: 'unmeasured', header: 'Unmeasured', cell: count('unmeasured'), hideBelow: 'sm' },
+  { key: 'tokens', header: 'Tokens', cell: modelTokensCell('tokens') },
+];
+
+export const DAY_MEASURE_COLUMNS: Column[] = [
+  { key: 'day', header: 'Day' },
+  { key: 'runs', header: 'Runs', cell: count('runs') },
+  { key: 'unmeasured', header: 'Unmeasured', cell: count('unmeasured'), hideBelow: 'sm' },
+  { key: 'tokens', header: 'Tokens', cell: modelTokensCell('tokens') },
+  { key: 'duration_ms', header: 'Duration', cell: (r) => durationText(Number(r['duration_ms'] ?? 0)), hideBelow: 'sm' },
+];
+
 export function RunsView() {
   const runs = useApi<Row[]>('runs?limit=300');
+  const sessions = useApi<Row[]>('run-measures/sessions?limit=300');
+  // The day each run falls on in the browser's time zone, as minutes east of UTC.
+  const days = useApi<Row[]>(`run-measures/days?tz_offset=${-new Date().getTimezoneOffset()}&limit=300`);
   const checks = useApi<Row[]>('checks?limit=300');
   const guards = useApi<Row[]>('gate-decisions?limit=300');
   return (
@@ -34,6 +56,14 @@ export function RunsView() {
       <section>
         <Subhead>Agent Runs</Subhead>
         <Loading q={runs}>{(rows) => <DataTable rows={rows} columns={RUN_COLUMNS} />}</Loading>
+      </section>
+      <section>
+        <Subhead>Per Session</Subhead>
+        <Loading q={sessions}>{(rows) => <DataTable rows={rows} columns={SESSION_MEASURE_COLUMNS} />}</Loading>
+      </section>
+      <section>
+        <Subhead>Per Day</Subhead>
+        <Loading q={days}>{(rows) => <DataTable rows={rows} columns={DAY_MEASURE_COLUMNS} />}</Loading>
       </section>
       <section>
         <Subhead>Check Runs</Subhead>

@@ -4,7 +4,18 @@
 import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { type PullRequestRefresher, clampLimit, type RecordQueries } from "../record/index.ts";
+import { type PullRequestRefresher, clampLimit, type RecordQueries, TZ_OFFSET_MAX } from "../record/index.ts";
+
+/** The page's UTC offset in minutes east of UTC, `-new Date().getTimezoneOffset()`; 0 when it sends none. */
+function tzOffsetOf(req: Request): number {
+  const raw = param(req, "tz_offset");
+  if (raw === null || raw === "") return 0;
+  const offset = Number(raw);
+  if (!Number.isInteger(offset) || Math.abs(offset) > TZ_OFFSET_MAX) {
+    throw new HttpError(400, "invalid_input", `tz_offset must be whole minutes east of UTC, from -${TZ_OFFSET_MAX} to ${TZ_OFFSET_MAX}, got ${JSON.stringify(raw)}`);
+  }
+  return offset;
+}
 
 type Handler = (req: RouteRequest) => Response | Promise<Response>;
 
@@ -50,6 +61,8 @@ export class DashboardRoutes {
       "/api/tasks/:id": this.read((req) => refreshed(() => q.taskDetail(req.params.id!))),
       "/api/features": this.read(() => refreshed(() => q.features())),
       "/api/runs": this.read((req) => q.runs(limit(req))),
+      "/api/run-measures/sessions": this.read((req) => q.sessionMeasures(limit(req))),
+      "/api/run-measures/days": this.read((req) => q.dayMeasures(tzOffsetOf(req), limit(req))),
       "/api/checks": this.read((req) => q.checkRuns(limit(req))),
       "/api/gate-decisions": this.read((req) => q.gateDecisions(limit(req))),
       "/api/audit": this.read((req) => q.audit(limit(req))),
