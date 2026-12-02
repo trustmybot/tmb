@@ -411,7 +411,7 @@ function answerCalls(
   const { convertOffsetToPosition, convertPositionToOffset } = part("convertOffsetToPosition");
   const { CacheManager } = part("CacheManager");
   const { findNodeByOffset } = part("findNodeByOffset");
-  const { isClass, isFunction, isOverloaded, isClassInstance, isInstantiableClass, isAnyOrUnknown, OverloadedType } = part("isClass");
+  const { isClass, isFunction, isOverloaded, isClassInstance, isInstantiableClass, isAnyOrUnknown, OverloadedType, ClassType } = part("isClass");
   const { lookUpObjectMember } = part("lookUpObjectMember");
 
   const console = new NullConsole();
@@ -956,6 +956,32 @@ function answerCalls(
     const SKIP_INSTANCE_MEMBERS = 16;
 
     /**
+     * The modules whose classes are the language's own kinds of callable: `builtins` (`type`, the
+     * function class) and `types` (`FunctionType`, `MethodType`, `BuiltinFunctionType` and the
+     * descriptor types). The `__call__` such a class gives runs whatever callable the value holds.
+     */
+    const CALLABLE_KIND_MODULES: ReadonlySet<string> = new Set(["builtins", "types"]);
+
+    /**
+     * Whether the class that gives a called instance its `__call__` is one any callable satisfies, so
+     * the value holds whatever was passed: a class of the language's own callable kinds
+     * (CALLABLE_KIND_MODULES), or a Protocol class (PEP 544), which any object with a matching
+     * `__call__` satisfies, wherever it is declared.
+     */
+    const anyCallableSatisfies = (owner: { shared: { moduleName: string } }): boolean =>
+      ClassType.isProtocolClass(owner) || CALLABLE_KIND_MODULES.has(owner.shared.moduleName);
+
+    /** A function node reached by a called value's bindings, with the may edges each alias step `recv.m` gets there, as the direct call `recv.m()` gets them (overridesOf). */
+    const boundAnswer = (bound: Extract<Bound, { kind: "function" }>): ToolAnswer => {
+      const may = new Set<number>();
+      for (const step of bound.reachedBy) {
+        if (step === null || step === "declared") continue;
+        for (const node of overridesOf(rel(step.uri), step.receiver, step.decls, bound.node)) may.add(node);
+      }
+      return may.size === 0 ? { nodes: [bound.node] } : { nodes: [bound.node], may: [...may] };
+    };
+
+    /**
      * The answer for a call whose callee is a value, from the type pyright's evaluator gives the
      * callee where the call is, as it narrows it there, and from the callee's bindings (CODE_GRAPH.md,
      * "A called value resolves by its type"): one function or bound method, the function's node; an
@@ -970,6 +996,13 @@ function answerCalls(
      * attribute `recv.attr` bound to a class stays unresolved when a class below the receiver's class
      * binds `attr` in its own body (reboundBelow). A function reached by an alias whose last step is
      * `recv.m` gets the may edges the direct call `recv.m()` gets there (overridesOf).
+     *
+     * External needs the same proof as a must edge. An instance or an overloaded function whose
+     * bindings lead through plain aliases to one function of the repo is that function, as an alias
+     * of a function a library decorator wrapped in an instance of its own class: never external. An
+     * instance whose `__call__` comes from a class any callable satisfies (anyCallableSatisfies),
+     * such as a value typed `type`, `types.FunctionType` or a Protocol, stays unresolved: neither
+     * outside the repo nor the Protocol's own `__call__` is proven.
      */
     const calledValue = (file: string, callee: ParseNode, decls: readonly { uri: Uri; range: Range }[]): ToolAnswer => {
       const type = program.evaluator?.getType(callee);
@@ -984,12 +1017,11 @@ function answerCalls(
         const fn = functionNode(typed);
         const bound = boundFunction(decls, MAX_ALIAS_STEPS);
         if (!("nodes" in fn) || bound?.kind !== "function" || bound.node !== fn.nodes[0]) return UNRESOLVED;
-        const may = new Set<number>();
-        for (const step of bound.reachedBy) {
-          if (step === null || step === "declared") continue;
-          for (const node of overridesOf(rel(step.uri), step.receiver, step.decls, bound.node)) may.add(node);
-        }
-        return may.size === 0 ? fn : { ...fn, may: [...may] };
+        return boundAnswer(bound);
+      }
+      if (isOverloaded(type) || isClassInstance(type)) {
+        const bound = boundFunction(decls, MAX_ALIAS_STEPS);
+        if (bound?.kind === "function") return boundAnswer(bound);
       }
       if (isOverloaded(type)) {
         const each = [...OverloadedType.getOverloads(type), ...[OverloadedType.getImplementation(type)].filter((f) => f !== undefined && isFunction(f))];
@@ -997,7 +1029,7 @@ function answerCalls(
       }
       if (isClassInstance(type)) {
         const member = lookUpObjectMember(type, "__call__", SKIP_INSTANCE_MEMBERS);
-        if (member === undefined || !isClass(member.classType)) return UNRESOLVED;
+        if (member === undefined || !isClass(member.classType) || anyCallableSatisfies(member.classType)) return UNRESOLVED;
         const decls = declarationsOf(member.symbol.getDeclarations());
         if (decls === null) return UNRESOLVED;
         return outside(decls) ? EXTERNAL : functionNode(decls);

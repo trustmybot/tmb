@@ -687,6 +687,108 @@ describe("what stays unresolved, and what is external", () => {
   });
 });
 
+describe("a value whose type any callable satisfies", () => {
+  // A value typed `type`, a function type of the language or a Protocol with `__call__` holds
+  // whatever was passed: neither outside the repo nor the Protocol's own `__call__` is proven.
+  test("a parameter annotated type, one annotated with a Protocol of the repo or of a library that defines __call__, and a value narrowed to types.FunctionType stay unresolved, while an ordinary library instance and a bound builtin method stay external and a repo instance keeps its __call__", async () => {
+    const packages = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-python-called-packages-")));
+    try {
+      writeFileSync(path.join(packages, "hooks.py"), lines("from typing import Protocol", "", "", "class Hook(Protocol):", "    def __call__(self, value: int) -> int: ..."));
+      writeFileSync(path.join(bin, "python3"), `#!/bin/sh\necho '${JSON.stringify({ path: [packages], prefix: "/fake/prefix" })}'\n`);
+      const { db, rows } = await typeBased({
+        "pkg/__init__.py": "",
+        "pkg/any.py": lines(
+          "import types",
+          "import weakref",
+          "from typing import Protocol",
+          "from hooks import Hook",
+          "",
+          "",
+          "class Handler(Protocol):",
+          "    def __call__(self, value: int) -> int:",
+          "        return value",
+          "",
+          "",
+          "class Target:",
+          "    def __call__(self):",
+          "        return 0",
+          "",
+          "",
+          "def of_type(kind: type):",
+          "    return kind()",
+          "",
+          "",
+          "def of_own_protocol(handler: Handler):",
+          "    return handler(1)",
+          "",
+          "",
+          "def of_library_protocol(hook: Hook):",
+          "    return hook(1)",
+          "",
+          "",
+          "def of_function_type(value: object):",
+          "    if isinstance(value, types.FunctionType):",
+          "        return value()",
+          "    return None",
+          "",
+          "",
+          "def library_instance(target: Target):",
+          "    deref = weakref.ref(target)",
+          "    return deref()",
+          "",
+          "",
+          "def builtin_method(items: list[int]):",
+          "    add = items.append",
+          "    return add(1)",
+          "",
+          "",
+          "def repo_instance(target: Target):",
+          "    return target()",
+        ),
+      });
+      expect(call(rows, "pkg/any.py:of_type", "kind")).toMatchObject(unresolved);
+      expect(call(rows, "pkg/any.py:of_own_protocol", "handler")).toMatchObject(unresolved);
+      expect(call(rows, "pkg/any.py:of_library_protocol", "hook")).toMatchObject(unresolved);
+      expect(call(rows, "pkg/any.py:of_function_type", "value")).toMatchObject(unresolved);
+      expect(call(rows, "pkg/any.py:library_instance", "deref")).toMatchObject(external);
+      expect(call(rows, "pkg/any.py:builtin_method", "add")).toMatchObject(external);
+      expect(call(rows, "pkg/any.py:repo_instance", "target")).toMatchObject(resolvedTo("pkg/any.py:Target.__call__"));
+      db.close();
+    } finally {
+      rmSync(packages, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("an alias of a repo function a library decorator wrapped", () => {
+  test("g = f then g(), where f is decorated with functools.lru_cache, gets the node the direct call f() gets", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/cache.py": lines(
+        "import functools",
+        "",
+        "",
+        "@functools.lru_cache(maxsize=None)",
+        "def f():",
+        "    return 0",
+        "",
+        "",
+        "def direct():",
+        "    return f()",
+        "",
+        "",
+        "def aliased():",
+        "    g = f",
+        "    return g()",
+      ),
+    });
+    const direct = call(rows, "pkg/cache.py:direct", "f");
+    expect(direct).toMatchObject(resolvedTo("pkg/cache.py:f"));
+    expect(call(rows, "pkg/cache.py:aliased", "g")).toMatchObject(resolvedTo(direct.dst!));
+    db.close();
+  });
+});
+
 describe("calls that resolve today", () => {
   test("a directly named function, method and class keep their answers, and a call that resolves to a node is not asked the value rule", async () => {
     const { db, rows } = await typeBased({
