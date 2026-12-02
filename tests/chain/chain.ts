@@ -133,14 +133,14 @@ const REVIEWED_STATES = ["pr_open", "approved", "merged"];
  */
 export function recordHoles(world: World): { holes: string[]; stranded: string[] } {
   const holes: string[] = [];
-  // A closed task whose worker runs trustmybot/tmb#285 left open: kept apart, as a known hole.
+  // A done task whose worker runs trustmybot/tmb#285 left open: kept apart, as a known hole.
   const stranded: string[] = [];
   const config = world.tmbJson<{ repos: Record<string, { checks?: string[] }> | null }>(["config"]);
   const db = new Database(path.join(world.project, ".tmb", "trajectory.db"), { readonly: true });
   try {
-    const tasks = db.query("SELECT t.id, t.state, t.commit_sha, nullif(r.path, '.') AS repo, t.title, t.kind, t.feature_id, t.review_mode FROM tasks t LEFT JOIN repos r ON r.id = t.repo_id WHERE t.state = 'closed'").all() as TaskRow[];
+    const tasks = db.query("SELECT t.id, t.state, t.commit_sha, nullif(r.path, '.') AS repo, t.title, t.kind, t.feature_id, t.review_mode FROM tasks t LEFT JOIN repos r ON r.id = t.repo_id WHERE t.state = 'done'").all() as TaskRow[];
     for (const task of tasks) {
-      const name = `closed task ${task.id} (${task.title})`;
+      const name = `done task ${task.id} (${task.title})`;
       const runs = db.query("SELECT * FROM runs WHERE task_id = ?").all(task.id) as RunRow[];
       if (task.kind !== "docs" && !runs.some((run) => run.ended_at !== null && run.cost !== null)) (strandedRuns(runs).length > 0 ? stranded : holes).push(`${name} has no run that ended with its tokens`);
       const hasChecks = (config.repos?.[task.repo ?? "."]?.checks ?? ["?"]).length > 0;

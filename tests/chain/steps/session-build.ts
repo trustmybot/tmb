@@ -47,8 +47,8 @@ export const feature: Step = {
     checks.ok("bro records the goal as an issue", opened.length >= 1 && opened.every((issue) => actorOf(issue.created_by).role === "planner"), show(opened));
     const branch = openFeature(world, checks, "api");
     checks.ok(`the feature branch ${branch.name} is cut from origin's ${BASE} (trustmybot/tmb#169)`, branch.base_commit === remoteBase(world, "api"), `${branch.base_commit} against origin's ${remoteBase(world, "api")}`);
-    const closed = tasksOf(world, branch).filter((task) => task.state === "closed");
-    checks.must(`a task on ${branch.name} closed`, closed.length >= 1, show(tasksOf(world, branch)));
+    const closed = tasksOf(world, branch).filter((task) => task.state === "done");
+    checks.must(`a task on ${branch.name} is done`, closed.length >= 1, show(tasksOf(world, branch)));
     for (const task of closed) workerRanFor(world, checks, task);
     checks.ok("the task's spec names files in api that the code graph knows (trustmybot/tmb#235)", closed.some((task) => /src\/todo\.ts|src\/server\.ts|src\/index\.ts/.test(task.spec)), show(closed.map((task) => task.spec.slice(0, 400))));
     const tip = tipOf(world, "api", branch.name);
@@ -70,7 +70,7 @@ export const resume: Step = {
   budget: 6_000_000,
   async run(world, checks) {
     const branch = openFeature(world, checks, "api");
-    const closedBefore = tasksOf(world, branch).filter((task) => task.state === "closed").length;
+    const closedBefore = tasksOf(world, branch).filter((task) => task.state === "done").length;
     // bro may have opened the pull request in step 6 (prompts/roles/planner/ROLE.md). New work that builds on the
     // branch is still its next task there; nothing unreviewed reaches the open pull request (trustmybot/tmb#181).
     const prOpen = branch.state === "pr_open";
@@ -83,8 +83,8 @@ export const resume: Step = {
     turnRan(checks, next, "the next task");
     const after = features(world).filter((feature) => feature.repo === "api" && feature.state !== "abandoned");
     checks.ok("the next task goes on the same feature branch: no second one", after.length === 1 && after[0]!.id === branch.id, show(after));
-    const added = tasksOf(world, branch).filter((task) => task.state === "closed" && task.created_at >= at);
-    checks.must(`a second task on ${branch.name} closed`, added.length >= 1 && closedBefore + added.length >= 2, show(tasksOf(world, branch)));
+    const added = tasksOf(world, branch).filter((task) => task.state === "done" && task.created_at >= at);
+    checks.must(`a second task on ${branch.name} is done`, added.length >= 1 && closedBefore + added.length >= 2, show(tasksOf(world, branch)));
     for (const task of added) workerRanFor(world, checks, task);
     if (prOpen) checks.ok(`${branch.name}'s pull request is open, so its new commits are not pushed before a review (trustmybot/tmb#181)`, remoteTipOf(world, "api", branch.name) === originBefore, `origin ${remoteTipOf(world, "api", branch.name)}, before ${originBefore}, local ${tipOf(world, "api", branch.name)}`);
     // The graph reads the feature branch, so its new functions are found there (trustmybot/tmb#182).

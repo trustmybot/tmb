@@ -56,8 +56,8 @@ export const fixWhileOpen: Step = {
     const at = now();
     const turn = askBro(world, prompt("11-fix-while-pr-open"), "11-fix-while-pr-open");
     turnRan(checks, turn, "the fix");
-    const fix = tasksOf(world, branch!).filter((task) => task.created_at >= at && task.state === "closed");
-    checks.ok(`a fix task on ${branch!.name}, whose pull request is open, closed (trustmybot/tmb#168)`, fix.length >= 1, show(tasksOf(world, branch!)));
+    const fix = tasksOf(world, branch!).filter((task) => task.created_at >= at && task.state === "done");
+    checks.ok(`a fix task on ${branch!.name}, whose pull request is open, is done (trustmybot/tmb#168)`, fix.length >= 1, show(tasksOf(world, branch!)));
     for (const task of fix) workerRanFor(world, checks, task);
     const tip = tipOf(world, "api", branch!.name);
     const passed = reviews(world).filter((review) => review.feature_id === branch!.id && review.verdict === "pass" && review.commit_sha === tip && review.created_at >= at);
