@@ -39,7 +39,7 @@ describe("settings_questions", () => {
   });
 
   test("names the scan only while the review mode is empty", () => {
-    writeSetting(store, HUMAN, "review_mode", "agile");
+    writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
     const result = onboardQuestions(store, PLANNER, {}, context());
     expect(result.no_question).toContain("Apply `recommended`");
     expect(result.no_question).not.toContain("branching_strategy_scan");
@@ -73,7 +73,7 @@ describe("settings_answer", () => {
   test("stores every answer in one call, recorded as the caller's", () => {
     const result = onboardAnswer(store, PLANNER, { answers: picks({ "Issue sync": "All issues" }) }, context());
     expect(result).toEqual({ stored: ["Issue sync"], unchanged: [] });
-    expect(readSettings(store)).toMatchObject({ review_mode: null, issue_sync: "all" });
+    expect(readSettings(store)).toMatchObject({ branching_strategy: null, issue_sync: "all" });
     expect(store.listSettingChanges().map((change) => change.createdBy)).toEqual([PLANNER]);
     // The same answer again changes nothing.
     expect(onboardAnswer(store, PLANNER, { answers: picks({ "Issue sync": "All issues" }) }, context())).toEqual({ stored: [], unchanged: ["Issue sync"] });
@@ -92,7 +92,7 @@ describe("settings_answer", () => {
         `${JSON.stringify(id)} is no question: the planner applies the workflow branching_strategy_scan recommends with settings_set, as review_mode or repos.<repo>.review_mode. Nothing was stored.`,
       );
     }
-    expect(readSettings(store)).toMatchObject({ review_mode: null, issue_sync: null });
+    expect(readSettings(store)).toMatchObject({ branching_strategy: null, issue_sync: null });
     expect(store.listSettingChanges()).toEqual([]);
   });
 

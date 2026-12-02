@@ -91,7 +91,7 @@ beforeEach(() => {
   const opened = openProjectStore(project, { create: true });
   if (!opened.ok) throw new Error(opened.error.message);
   writeSetting(opened.store, HUMAN, "base_branch", "main");
-  writeSetting(opened.store, HUMAN, "review_mode", "agile");
+  writeSetting(opened.store, HUMAN, "branching_strategy", "feature-branch");
   writeSetting(opened.store, HUMAN, "checks", ["bun test", "bun run lint"]);
   opened.store.close();
 
@@ -225,7 +225,7 @@ describe("start", () => {
     rmSync(path.join(project, ".tmb"), { recursive: true });
     const opened = openProjectStore(project, { create: true });
     if (!opened.ok) throw new Error(opened.error.message);
-    writeSetting(opened.store, HUMAN, "review_mode", "agile");
+    writeSetting(opened.store, HUMAN, "branching_strategy", "feature-branch");
     opened.store.close();
     expect(() => evaluator.start({ projectDir: project, skillDir })).toThrow(/base branch or review mode is not set; ask the planner to set them with settings_set, or set them in \.tmb\/config\.toml/);
   });
@@ -256,7 +256,7 @@ describe("the case scaffold", () => {
     expect(calls).toEqual(["--flag init --host claude-code"]);
     const config = Bun.TOML.parse(readFileSync(path.join(dir, ".tmb", "config.toml"), "utf8")) as Record<string, unknown>;
     expect(config.base_branch).toBe("main");
-    expect(config.review_mode).toBe("agile");
+    expect(config.branching_strategy).toBe("feature-branch");
     expect(config.checks).toEqual(["bun test", "bun run lint"]);
     expect(config.host).toBe("claude-code");
     // The case's own scaffold runs without unattended mode.
@@ -269,7 +269,7 @@ describe("the case scaffold", () => {
     const script = readFileSync(path.join(plugin(runId, "with-skill"), "evals", "case-a", "tmb-scaffold.sh"), "utf8");
     expect(script).not.toContain("onboard");
     expect(script).not.toContain("TMB_UNATTENDED");
-    expect(script).toContain(configFileContents({ host: "claude-code", host_roles: { "claude-code": DEFAULT_HOST_ROLE }, base_branch: "main", review_mode: "agile", checks: ["bun test", "bun run lint"] }));
+    expect(script).toContain(configFileContents({ host: "claude-code", host_roles: { "claude-code": DEFAULT_HOST_ROLE }, base_branch: "main", branching_strategy: "feature-branch", checks: ["bun test", "bun run lint"] }));
   });
 
   test("a case with no scaffold of its own gets tmb's alone", async () => {

@@ -495,7 +495,7 @@ export class TaskService {
    * tmb never picks a repo, or a mode, for the planner.
    */
   private reviewModeFor(settings: Settings, repo: string | undefined, feature: string | undefined): { repo: string | null; reviewMode: ReviewMode | null } {
-    if (settings.repos === null) return { repo: null, reviewMode: settings.review_mode };
+    if (settings.repos === null) return { repo: null, reviewMode: reviewModeOf(settings, null) };
     if (repo !== undefined) {
       const name = resolveRepo(this.store, this.projectDir(), repo).name;
       return { repo: name, reviewMode: reviewModeOf(settings, name) };
@@ -508,7 +508,7 @@ export class TaskService {
       const each = working.map((name) => `${name} ${reviewModeOf(settings, name) ?? "(no mode chosen)"}`).join(", ");
       throw new HandlerError("refused", `the repos of this workspace follow different review modes (${each}); name the repo this task works in with repo`);
     }
-    return { repo: working.length === 1 ? working[0]! : null, reviewMode: working.length === 0 ? settings.review_mode : [...modes][0]! };
+    return { repo: working.length === 1 ? working[0]! : null, reviewMode: working.length === 0 ? reviewModeOf(settings, null) : [...modes][0]! };
   }
 
   /** Cuts the task's branch from `baseCommit` into a new worktree; on failure removes what it made and says why. */

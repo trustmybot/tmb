@@ -163,7 +163,7 @@ describe("feature_start: one open feature branch per planner session and repo", 
     if (!opened.ok) throw opened.error;
     try {
       writeSetting(opened.store, HUMAN, "repos", { api: { base_branch: "main", checks: [] }, web: { base_branch: "main", checks: [] } });
-      writeSetting(opened.store, HUMAN, "review_mode", "agile");
+      writeSetting(opened.store, HUMAN, "branching_strategy", "feature-branch");
       const planner = plannerIn("s1", opened.store);
       featureStart(opened.store, planner, { name: FEATURE, repo: "api" }, { projectDir: dir });
       expect(featureStart(opened.store, planner, { name: second, repo: "web" }, { projectDir: dir })).toMatchObject({ name: second, repo: "web" });
@@ -194,9 +194,9 @@ describe("feature_start in a repo with no commit (trustmybot/tmb#464)", () => {
     }
   }
 
-  for (const mode of ["agile", "truest"]) {
+  for (const [mode, strategy] of [["agile", "feature-branch"], ["truest", "github-flow"]] as const) {
     test(`refuses in ${mode} mode, naming the repo, the missing first commit and that the Human makes it, and records nothing`, () => {
-      withNoCommitRepo({ base_branch: "main", review_mode: mode }, (fresh, dir) => {
+      withNoCommitRepo({ base_branch: "main", branching_strategy: strategy }, (fresh, dir) => {
         const error = refusal(() => featureStart(fresh, PLANNER, { name: FEATURE }, { projectDir: dir }));
         expect(error.code).toBe("refused");
         expect(error.message).toContain(`the repo at ${dir} has no commit yet`);
@@ -222,7 +222,7 @@ describe("feature_start in a repo with no commit (trustmybot/tmb#464)", () => {
     if (!opened.ok) throw opened.error;
     try {
       writeSetting(opened.store, HUMAN, "repos", { api: { base_branch: "main", checks: [] }, web: { base_branch: "main", checks: [] } });
-      writeSetting(opened.store, HUMAN, "review_mode", "agile");
+      writeSetting(opened.store, HUMAN, "branching_strategy", "feature-branch");
       const error = refusal(() => featureStart(opened.store, PLANNER, { name: FEATURE, repo: "web" }, { projectDir: dir }));
       expect(error.message).toContain("the repo web has no commit yet");
       expect(opened.store.listFeatures()).toEqual([]);

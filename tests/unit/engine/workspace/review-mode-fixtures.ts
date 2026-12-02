@@ -95,8 +95,8 @@ export function setUpEachTest(bindings: Shared): void {
     b = makeRepo("b", "main");
     await runInit(setupOptions());
     withStore((store) => {
-      writeSetting(store, HUMAN, "review_mode", "agile");
-      writeSetting(store, HUMAN, "repos", { a: { base_branch: "dev", checks: [] }, b: { base_branch: "main", checks: [], review_mode: "truest" } });
+      writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
+      writeSetting(store, HUMAN, "repos", { a: { base_branch: "dev", checks: [] }, b: { base_branch: "main", checks: [], branching_strategy: "github-flow" } });
     });
   });
 

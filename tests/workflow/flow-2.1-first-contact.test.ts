@@ -23,12 +23,12 @@ describe("onboarding at the first session", () => {
 
     const client = await connect(project);
     try {
-      const set = await callJson(client, "settings_set", { base_branch: "trunk", review_mode: "agile", checks: ["bun run test"] });
+      const set = await callJson(client, "settings_set", { base_branch: "trunk", branching_strategy: "feature-branch", checks: ["bun run test"] });
       expect(set.empty).toEqual([]);
     } finally {
       await client.close();
     }
-    expect(config(project)).toEqual({ host: "claude-code", host_roles: { "claude-code": "planner" }, base_branch: "trunk", review_mode: "agile", checks: ["bun run test"], shared_folders: null, graph_resolution: null, issue_sync: null, role_models: null, labels: null });
+    expect(config(project)).toEqual({ host: "claude-code", host_roles: { "claude-code": "planner" }, base_branch: "trunk", branching_strategy: "feature-branch", checks: ["bun run test"], shared_folders: null, graph_resolution: null, issue_sync: null, role_models: null, labels: null });
     expect(sessionStart(project)).not.toContain("## The project's settings are not set");
   });
 });
@@ -51,13 +51,13 @@ describe("no task starts until the review mode is set (trustmybot/tmb#114)", () 
       expect(refused).toContain("set review_mode in .tmb/config.toml");
 
       // The planner applies the workflow it recommends; a set mode is the Human's to change.
-      await callJson(client, "settings_set", { review_mode: "agile" });
+      await callJson(client, "settings_set", { branching_strategy: "feature-branch" });
       expect(config(project).review_mode).toBe("agile");
-      expect(await callRefused(client, "settings_set", { review_mode: "truest" })).toContain("only the Human changes it");
+      expect(await callRefused(client, "settings_set", { branching_strategy: "github-flow" })).toContain("only the Human changes it");
       expect((await callJson(client, "task_start", spec)).brief).toMatchObject({ state: "open", feature: "feat/goal" });
 
       // The Human changes the mode by editing the config file.
-      writeSettings(project, { review_mode: "truest" });
+      writeSettings(project, { branching_strategy: "github-flow" });
       expect(config(project).review_mode).toBe("truest");
     } finally {
       await client.close();

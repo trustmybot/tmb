@@ -9,7 +9,7 @@ import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { unnamedFix, unnamedSummary } from "./wiring-checks.ts";
 
-const SETTING_LABELS: Record<string, string> = { base_branch: "base branch", checks: "checks", review_mode: "review mode" };
+const SETTING_LABELS: Record<string, string> = { base_branch: "base branch", checks: "checks", branching_strategy: "branching strategy" };
 
 /** In a workspace whose repos follow different review modes, each repo's (trustmybot/tmb#216); else nothing. */
 function repoModes(settings: Settings): string {
@@ -25,7 +25,7 @@ export function settingsCheck(env: DoctorEnv, projectDir: string, settings: Sett
   const findings: Finding[] = [];
   const unnamed = unnamedRepos(projectDir, settings.repos);
   if (unnamed.length > 0) findings.push(finding("settings", { status: "warn", summary: unnamedSummary("the repos are not set", unnamed), details: unnamed, fix: unnamedFix(env) }));
-  const others = empty.filter((name) => name !== "review_mode");
+  const others = empty.filter((name) => name !== "branching_strategy");
   if (others.length > 0) findings.push(finding("settings", { status: "warn", summary: `not set yet: ${others.map((name) => SETTING_LABELS[name] ?? name).join(", ")}`, fix: setIt }));
   const labels = labelListInForce(settings);
   if (labels.problem !== null) {
@@ -35,7 +35,7 @@ export function settingsCheck(env: DoctorEnv, projectDir: string, settings: Sett
       fix: { say: `fix labels in ${configFilePath(path.join(projectDir, PROJECT_DIR_NAME))}, or ask the Human to` },
     }));
   }
-  if (empty.includes("review_mode")) findings.push(finding("settings", { status: "warn", summary: "the review mode is not set, so no task starts", fix: setIt }));
+  if (empty.includes("branching_strategy")) findings.push(finding("settings", { status: "warn", summary: "the review mode is not set, so no task starts", fix: setIt }));
   if (findings.length === 0) findings.push(finding("settings", { status: "ok", summary: `every setting is set, the review mode included${repoModes(settings)}` }));
   return findings;
 }

@@ -25,7 +25,7 @@ try {
 }
 tmb.shown(["init"], `tmb init failed in ${project}`);
 // The project's branch is its base, as the Human would set it.
-writeSettings(project, { base_branch: git(project, "symbolic-ref", "--short", "HEAD"), review_mode: "agile" });
+writeSettings(project, { base_branch: git(project, "symbolic-ref", "--short", "HEAD"), branching_strategy: "feature-branch" });
 
 // tmb reads the host init set up, and the base branch and review mode written to the config file.
 const settings = tmb.text(["config"], `tmb config failed after the settings were written in ${project}`);

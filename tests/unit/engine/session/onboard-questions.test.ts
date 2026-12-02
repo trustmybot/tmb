@@ -26,11 +26,11 @@ setUpEachTest();
 
 const cards = (settings: Settings = readSettings(store)) => onboardQuestionnaire(project, settings, { models: claudeCodeModels });
 const card = (id: string, settings?: Settings) => cards(settings).questions.find((question) => question.id === id)!;
-const workspace = (apiMode?: "truest"): Settings => ({ ...readSettings(store), repos: { api: { base_branch: "dev", ...(apiMode === undefined ? {} : { review_mode: apiMode }) }, web: { base_branch: "main" } } });
+const workspace = (apiStrategy?: "github-flow"): Settings => ({ ...readSettings(store), repos: { api: { base_branch: "dev", ...(apiStrategy === undefined ? {} : { branching_strategy: apiStrategy }) }, web: { base_branch: "main" } } });
 
 /** Every card a session shows: issue sync and each role's model, in a project of one repo and in a workspace. */
 function sessionCards(): Question[] {
-  return [...sessionQuestions(cards()).questions, ...sessionQuestions(cards(workspace("truest"))).questions];
+  return [...sessionQuestions(cards()).questions, ...sessionQuestions(cards(workspace("github-flow"))).questions];
 }
 
 function sentences(text: string): string[] {
@@ -67,7 +67,7 @@ describe("onboard's questionnaire", () => {
   });
 
   test("on a second run puts the stored value first, marked, and Enter keeps it", () => {
-    writeSetting(store, HUMAN, "review_mode", "truest", "onboard");
+    writeSetting(store, HUMAN, "branching_strategy", "github-flow", "onboard");
     writeSetting(store, HUMAN, "base_branch", "release");
     writeSetting(store, HUMAN, "checks", ["make check"]);
     writeSetting(store, HUMAN, "shared_folders", []);
@@ -122,6 +122,7 @@ describe("onboard's questionnaire", () => {
   test("its answers hold no review mode: a workflow or review_mode id is no question of onboard's", () => {
     expect(() => onboardAnswers({ workflow: "one-per-topic" })).toThrow('"workflow" is not one of onboard\'s questions');
     expect(() => onboardAnswers({ "workflow:api": "one-per-task" })).toThrow('"workflow:api" is not one of onboard\'s questions');
+    expect(() => onboardAnswers({ branching_strategy: "feature-branch" })).toThrow('"branching_strategy" is not one of onboard\'s questions');
     expect(() => onboardAnswers({ review_mode: "agile" })).toThrow('"review_mode" is not one of onboard\'s questions');
     expect(() => onboardAnswers({ repo_modes: ["api"] })).toThrow('"repo_modes" is not one of onboard\'s questions');
   });
@@ -129,7 +130,7 @@ describe("onboard's questionnaire", () => {
 
 describe("in a workspace", () => {
   test("each repo tmb works in has its own questions, named for it, and no workflow or repos card", () => {
-    const settings: Settings = { ...readSettings(store), repos: { api: { base_branch: "dev", checks: ["make"], review_mode: "truest" }, web: { base_branch: "main" }, old: { exempt: true } } };
+    const settings: Settings = { ...readSettings(store), repos: { api: { base_branch: "dev", checks: ["make"], branching_strategy: "github-flow" }, web: { base_branch: "main" }, old: { exempt: true } } };
     const ids = cards(settings).questions.map((question) => question.id);
     expect(ids).toEqual(["base_branch:api", "checks:api", "shared_folders:api", "base_branch:web", "checks:web", "shared_folders:web", "issue_sync", "role_model:worker", "role_model:reviewer"]);
     expect(byId("base_branch:api", settings).options[0]).toMatchObject({ value: "dev", stored: true });

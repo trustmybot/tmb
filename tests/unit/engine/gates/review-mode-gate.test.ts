@@ -63,7 +63,7 @@ function expectNoTask(): void {
 
 describe("the review mode gate", () => {
   test("with the review mode chosen, a task starts in that mode, and the record says who chose it", () => {
-    expect(chooseReviewMode(store, HUMAN, "agile", "onboard")).toBe(true);
+    expect(chooseReviewMode(store, HUMAN, "feature-branch", "onboard")).toBe(true);
     const started = taskStart(store, PLANNER, spec(), attended());
     expect(started.brief.state).toBe("open");
     expect(store.getTask(started.id)!.reviewMode).toBe("agile");
@@ -73,15 +73,15 @@ describe("the review mode gate", () => {
   test("with no review mode, the start is refused naming the scan, settings_set and .tmb/config.toml; the planner sets it, and the task starts", () => {
     const refused = refusal(() => taskStart(store, PLANNER, spec(), attended()));
     expect(refused.code).toBe("refused");
-    expect(refused.message).toBe("no review mode is set; the planner applies the workflow branching_strategy_scan recommends with settings_set, or set review_mode in .tmb/config.toml");
+    expect(refused.message).toBe("no branching strategy is set; the planner applies the preset branching_strategy_scan recommends with settings_set, or set branching_strategy in .tmb/config.toml");
     expect(refused.message).not.toContain("onboard");
     expectNoTask();
 
     // The planner applies the workflow it recommends; the record names the planner.
-    const set = settingsSet(store, PLANNER, { review_mode: "truest" }, attended());
-    expect(set.changed).toEqual(["review_mode"]);
+    const set = settingsSet(store, PLANNER, { branching_strategy: "github-flow" }, attended());
+    expect(set.changed).toEqual(["branching_strategy"]);
     expect(reviewModeChosenVia(store)).toBe("planner");
-    expect(store.newestSettingChange("review_mode")!.createdBy).toEqual(PLANNER);
+    expect(store.newestSettingChange("branching_strategy")!.createdBy).toEqual(PLANNER);
 
     // In truest mode a task names no feature branch.
     const started = taskStart(store, PLANNER, spec(), attended());
@@ -89,10 +89,10 @@ describe("the review mode gate", () => {
   });
 
   test("with no review mode and no one to ask, the start is refused the same way, and the planner sets the mode so a task can start", () => {
-    expect(refusal(() => taskStart(store, PLANNER, spec(), unattended())).message).toStartWith("no review mode is set; ");
+    expect(refusal(() => taskStart(store, PLANNER, spec(), unattended())).message).toStartWith("no branching strategy is set; ");
 
-    expect(settingsSet(store, PLANNER, { review_mode: "agile" }, unattended()).changed).toEqual(["review_mode"]);
-    expect(readSettings(store).review_mode).toBe("agile");
+    expect(settingsSet(store, PLANNER, { branching_strategy: "feature-branch" }, unattended()).changed).toEqual(["branching_strategy"]);
+    expect(readSettings(store).branching_strategy).toBe("feature-branch");
     expect(reviewModeChosenVia(store)).toBe("planner");
     expect(taskStart(store, PLANNER, spec(), unattended()).brief.state).toBe("open");
 
@@ -101,18 +101,18 @@ describe("the review mode gate", () => {
   });
 
   test("an unattended run keeps a mode the Human chose, and the planner may repeat it but not change it", () => {
-    chooseReviewMode(store, HUMAN, "agile", "init");
-    expect(settingsSet(store, PLANNER, { review_mode: "agile" }, unattended()).changed).toEqual([]);
-    const changed = refusal(() => settingsSet(store, PLANNER, { review_mode: "truest" }, unattended()));
+    chooseReviewMode(store, HUMAN, "feature-branch", "init");
+    expect(settingsSet(store, PLANNER, { branching_strategy: "feature-branch" }, unattended()).changed).toEqual([]);
+    const changed = refusal(() => settingsSet(store, PLANNER, { branching_strategy: "github-flow" }, unattended()));
     expect(changed.code).toBe("refused");
-    expect(changed.message).toBe("the review mode is already set, and only the Human changes it: they ask the planner in a session they attend, or edit review_mode in .tmb/config.toml");
-    expect(readSettings(store).review_mode).toBe("agile");
+    expect(changed.message).toBe("the review mode is already set, and only the Human changes it: they ask the planner in a session they attend, or edit branching_strategy in .tmb/config.toml");
+    expect(readSettings(store).branching_strategy).toBe("feature-branch");
     expect(reviewModeChosenVia(store)).toBe("init");
     expect(taskStart(store, PLANNER, spec(), unattended()).brief.state).toBe("open");
   });
 
   test("a project whose mode was set before tmb recorded the way keeps it, and its tasks start", () => {
-    writeSetting(store, HUMAN, "review_mode", "agile");
+    writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
     expect(reviewModeChosenVia(store)).toBeNull();
     expect(taskStart(store, PLANNER, spec(), attended()).brief.state).toBe("open");
   });

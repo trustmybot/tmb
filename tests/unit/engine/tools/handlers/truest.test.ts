@@ -66,7 +66,7 @@ beforeEach(() => {
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
   writeSetting(store, HUMAN, "checks", ["true"]);
-  writeSetting(store, HUMAN, "review_mode", "truest");
+  writeSetting(store, HUMAN, "branching_strategy", "github-flow");
   issueId = issueCreate(store, HUMAN, { title: "The goal" }).id;
 });
 
@@ -188,10 +188,10 @@ describe("truest mode", () => {
   });
 
   test("the mode is fixed at the task's start: an agile task stays agile when the mode changes", async () => {
-    writeSetting(store, HUMAN, "review_mode", "agile");
+    writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
     featureStart(store, HUMAN, { name: "feat/a" }, context());
     const agile = taskStart(store, PLANNER, spec(["b.txt"]), context());
-    writeSetting(store, HUMAN, "review_mode", "truest");
+    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
     commit(agile.worktree, "b.txt", "b\n");
     await taskClose(store, WORKER, { id: agile.id }, context());
     expect(store.getTask(agile.id)?.state).toBe("closed");

@@ -32,7 +32,7 @@ const LINES = "one\ntwo\nthree\nfour\nfive\nsix\nseven\n";
 function truestProject(): string {
   const project = setUpProject("true", { "README.md": "hello\n", "src/lines.txt": LINES }, { origin: true });
   tmb(["init"], project);
-  writeSettings(project, { review_mode: "truest" });
+  writeSettings(project, { branching_strategy: "github-flow" });
   return project;
 }
 

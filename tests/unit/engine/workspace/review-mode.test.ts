@@ -1,5 +1,5 @@
-// A review mode per repo in a workspace (trustmybot/tmb#216): repo a follows the workspace's mode,
-// repo b names its own. A feature branch starts only in an agile repo, a truest repo's task goes
+// A branching strategy per repo in a workspace (trustmybot/tmb#216): repo a follows the workspace's
+// Feature branch, repo b names its own GitHub Flow. A feature branch starts only in an agile repo, a truest repo's task goes
 // into review at close, each repo's push gate asks for what its own mode requires, and the
 // settings show and keep each repo's mode.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -85,11 +85,11 @@ describe("work follows its repo's review mode", () => {
 
   test("a repo with no mode of its own follows the workspace's, and a change of it reaches that repo", () => {
     expect(reviewModeOf(readSettings(store), "a")).toBe("agile");
-    writeSetting(store, HUMAN, "review_mode", "truest");
+    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
     expect(reviewModeOf(readSettings(store), "a")).toBe("truest");
     expect(refusal(() => featureStart(store, PLANNER, { name: "feat/a", repo: "a" }, context())).message).toContain("the repo a is in truest mode");
     // b's own mode does not follow the workspace's back to agile.
-    writeSetting(store, HUMAN, "review_mode", "agile");
+    writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
     expect(reviewModeOf(readSettings(store), "b")).toBe("truest");
   });
 });
@@ -123,61 +123,61 @@ describe("each repo's push gate asks for what its own mode requires", () => {
 describe("settings show and keep each repo's mode", () => {
   test("tmb settings and the session start show each repo's mode", () => {
     const lines = withStore((store) => settingLines(readSettings(store)));
-    expect(lines).toContain("repos: a on dev, review mode agile (the workspace's); b on main, review mode truest (its own)");
+    expect(lines).toContain("repos: a on dev, branching strategy Feature branch (feature-branch), the workspace's; b on main, branching strategy GitHub Flow (github-flow), its own");
     const context = sessionStartContext(workspace, false, "a");
-    expect(context).toContain("- a on `dev`, agile mode (the workspace's)");
-    expect(context).toContain("- b on `main`, truest mode (its own)");
+    expect(context).toContain("- a on `dev`, feature-branch mode (the workspace's)");
+    expect(context).toContain("- b on `main`, github-flow mode (its own)");
   });
 
   test("the review mode is not empty while every repo has a mode of its own, though the workspace has none", () => {
     withStore((store) => {
-      const both = { a: { base_branch: "dev", review_mode: "agile" }, b: { base_branch: "main", review_mode: "truest" } };
+      const both = { a: { base_branch: "dev", branching_strategy: "feature-branch" }, b: { base_branch: "main", branching_strategy: "github-flow" } };
       writeSetting(store, HUMAN, "repos", both);
       // The Human takes the workspace's mode out of the config file by hand.
-      writeConfigFile(store.folder, { ...readSettings(store), review_mode: null });
-      expect(readSettings(store).review_mode).toBeNull();
+      writeConfigFile(store.folder, { ...readSettings(store), branching_strategy: null });
+      expect(readSettings(store).branching_strategy).toBeNull();
       expect(emptySettings(readSettings(store))).toEqual([]);
       writeSetting(store, HUMAN, "repos", { ...both, a: { base_branch: "dev" } });
-      expect(emptySettings(readSettings(store))).toEqual(["review_mode"]);
+      expect(emptySettings(readSettings(store))).toEqual(["branching_strategy"]);
     });
   });
 
   test("settings_set passes on the Human's mode for a repo, keeps it when left out, and workspace takes it away", () => {
     withStore((store) => {
       const context = { projectDir: workspace };
-      const set = settingsSet(store, PLANNER, { repos: { a: { base_branch: "dev", review_mode: "truest" } } }, context);
-      expect(set.settings.repos?.a).toEqual({ base_branch: "dev", review_mode: "truest" });
-      const chosen = store.newestSettingChange("review_mode", "a");
-      expect(chosen).toMatchObject({ repo: "a", oldValue: null, newValue: '"truest"', how: "planner" });
+      const set = settingsSet(store, PLANNER, { repos: { a: { base_branch: "dev", branching_strategy: "github-flow" } } }, context);
+      expect(set.settings.repos?.a).toEqual({ base_branch: "dev", branching_strategy: "github-flow" });
+      const chosen = store.newestSettingChange("branching_strategy", "a");
+      expect(chosen).toMatchObject({ repo: "a", oldValue: null, newValue: '"github-flow"', how: "planner" });
       expect(chosen?.createdBy).toMatchObject({ kind: "agent", role: "planner" });
       // A new base branch keeps the repo's own mode: leaving it out changes nothing.
-      expect(settingsSet(store, PLANNER, { repos: { b: { base_branch: "release" } } }, context).settings.repos?.b).toEqual({ base_branch: "release", review_mode: "truest" });
-      expect(settingsSet(store, PLANNER, { repos: { b: { base_branch: "main", review_mode: "workspace" } } }, context).settings.repos?.b).toEqual({ base_branch: "main" });
-      expect(refusal(() => settingsSet(store, PLANNER, { repos: { a: { base_branch: "dev", review_mode: "fast" } } }, context)).code).toBe("invalid_input");
+      expect(settingsSet(store, PLANNER, { repos: { b: { base_branch: "release" } } }, context).settings.repos?.b).toEqual({ base_branch: "release", branching_strategy: "github-flow" });
+      expect(settingsSet(store, PLANNER, { repos: { b: { base_branch: "main", branching_strategy: "workspace" } } }, context).settings.repos?.b).toEqual({ base_branch: "main" });
+      expect(refusal(() => settingsSet(store, PLANNER, { repos: { a: { base_branch: "dev", branching_strategy: "fast" } } }, context)).code).toBe("invalid_input");
     });
   });
 
   test("with no one to ask, an agent cannot change a repo's mode that is set, its own or the workspace's, as for the workspace's", () => {
     withStore((store) => {
       const context = { projectDir: workspace, unattended: true };
-      const refused = refusal(() => settingsSet(store, PLANNER, { repos: { a: { base_branch: "dev", review_mode: "truest" } } }, context));
-      expect(refused.message).toBe('the review mode of a is already set, and only the Human changes it: they ask the planner in a session they attend, or edit repos."<repo>".review_mode in .tmb/config.toml');
-      expect(refusal(() => settingsSet(store, PLANNER, { repos: { b: { base_branch: "main", review_mode: "workspace" } } }, context)).code).toBe("refused");
+      const refused = refusal(() => settingsSet(store, PLANNER, { repos: { a: { base_branch: "dev", branching_strategy: "github-flow" } } }, context));
+      expect(refused.message).toBe('the review mode of a is already set, and only the Human changes it: they ask the planner in a session they attend, or edit repos."<repo>".branching_strategy in .tmb/config.toml');
+      expect(refusal(() => settingsSet(store, PLANNER, { repos: { b: { base_branch: "main", branching_strategy: "workspace" } } }, context)).code).toBe("refused");
       // A change that leaves every repo's mode as it is goes through.
-      expect(settingsSet(store, PLANNER, { repos: { b: { base_branch: "main", checks: ["true"] } } }, context).settings.repos?.b).toEqual({ base_branch: "main", checks: ["true"], review_mode: "truest" });
-      expect(() => OPERATIONS.settings_set.run(store, WORKER, { repos: { a: { base_branch: "dev", review_mode: "truest" } } }, { projectDir: workspace })).toThrow();
+      expect(settingsSet(store, PLANNER, { repos: { b: { base_branch: "main", checks: ["true"] } } }, context).settings.repos?.b).toEqual({ base_branch: "main", checks: ["true"], branching_strategy: "github-flow" });
+      expect(() => OPERATIONS.settings_set.run(store, WORKER, { repos: { a: { base_branch: "dev", branching_strategy: "github-flow" } } }, { projectDir: workspace })).toThrow();
     });
   });
 
   test("with no one to ask, the planner sets a repo's mode where none is set, recorded as the planner's", () => {
     withStore((store) => {
       // Neither the workspace nor the repo a has a mode.
-      writeConfigFile(store.folder, { ...readSettings(store), review_mode: null });
+      writeConfigFile(store.folder, { ...readSettings(store), branching_strategy: null });
       const context = { projectDir: workspace, unattended: true };
-      expect(settingsSet(store, PLANNER, { repos: { a: { base_branch: "dev", review_mode: "agile" } } }, context).settings.repos?.a).toEqual({ base_branch: "dev", review_mode: "agile" });
-      expect(store.newestSettingChange("review_mode", "a")).toMatchObject({ oldValue: null, newValue: '"agile"', how: "planner" });
+      expect(settingsSet(store, PLANNER, { repos: { a: { base_branch: "dev", branching_strategy: "feature-branch" } } }, context).settings.repos?.a).toEqual({ base_branch: "dev", branching_strategy: "feature-branch" });
+      expect(store.newestSettingChange("branching_strategy", "a")).toMatchObject({ oldValue: null, newValue: '"feature-branch"', how: "planner" });
       // Once set, it is the Human's to change.
-      expect(refusal(() => settingsSet(store, PLANNER, { repos: { a: { base_branch: "dev", review_mode: "truest" } } }, context)).code).toBe("refused");
+      expect(refusal(() => settingsSet(store, PLANNER, { repos: { a: { base_branch: "dev", branching_strategy: "github-flow" } } }, context)).code).toBe("refused");
     });
   });
 });

@@ -281,7 +281,7 @@ const DEFINITIONS = {
   },
   settings_set: {
     action: settings.settingsSetActions,
-    possibleActions: ["settings.set", "settings.review-mode"],
+    possibleActions: ["settings.set", "settings.branching-strategy"],
     description:
       "Set the project's settings; only those you pass change. Use it to fill empty ones with your recommendations, and when the Human asks for a change.",
     inputSchema: settings.settingsSetSchema,

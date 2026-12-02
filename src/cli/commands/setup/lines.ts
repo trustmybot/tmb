@@ -1,7 +1,7 @@
 // The words setup says that depend only on what they are given: lists, host names and the lines on
 // the review mode.
 import type { HostAdapter } from "../../../adapters/index.ts";
-import { type HostRole, type RepoPolicies, type ReviewMode, workingRepos } from "../../../engine/index.ts";
+import { type BranchingStrategy, type HostRole, type RepoPolicies, workingRepos } from "../../../engine/index.ts";
 
 /** "A", "A and B", "A, B and C". */
 export function listed(items: readonly string[]): string {
@@ -19,10 +19,10 @@ export const CONFIG_FILE = ".tmb/config.toml";
  * Whether some repo tmb works in has no review mode: none for the project, and in a workspace,
  * a repo that is not exempt with no mode of its own either (trustmybot/tmb#263).
  */
-export function reviewModeMissing(reviewMode: ReviewMode | null, repos: RepoPolicies | null | undefined): boolean {
+export function reviewModeMissing(reviewMode: BranchingStrategy | null, repos: RepoPolicies | null | undefined): boolean {
   if (reviewMode !== null) return false;
   if (repos === null || repos === undefined) return true;
-  return workingRepos(repos).some((name) => repos[name]!.review_mode === undefined);
+  return workingRepos(repos).some((name) => repos[name]!.branching_strategy === undefined);
 }
 
 /** Who fills the empty settings when the Human does not; the review mode has its own line (howReviewModeIsChosen). */

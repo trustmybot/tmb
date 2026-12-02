@@ -110,13 +110,13 @@ describe("tools out of a role's reach", () => {
     const withSet = new Set<Action>([...base, "settings.set"]);
     expect(toolsOutOfReach(withSet)).not.toContain("settings_set");
     expect(toolsOutOfReach(withSet)).not.toContain("settings_answer");
-    const withMode = new Set<Action>([...base, "settings.review-mode"]);
+    const withMode = new Set<Action>([...base, "settings.branching-strategy"]);
     expect(toolsOutOfReach(withMode)).not.toContain("settings_set");
     expect(toolsOutOfReach(new Set<Action>(base))).toContain("settings_set");
   });
 
   test("the actions read from a tool's input are always among its possible actions", () => {
-    const inputs: unknown[] = [null, {}, { base_branch: "main" }, { review_mode: "agile" }, { repos: { a: { review_mode: "truest", checks: [] } } }, { repos: { a: 1 } }];
+    const inputs: unknown[] = [null, {}, { base_branch: "main" }, { branching_strategy: "feature-branch" }, { repos: { a: { branching_strategy: "github-flow", checks: [] } } }, { repos: { a: 1 } }];
     for (const input of inputs) {
       for (const action of settingsSetActions(input)) expect(possibleActionsOf(OPERATIONS.settings_set)).toContain(action);
     }

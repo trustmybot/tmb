@@ -110,7 +110,7 @@ describe("the project", () => {
     git(other, "init", "-q");
     withStore(other, (store) => {
       writeSetting(store, HUMAN, "base_branch", "main");
-      writeSetting(store, HUMAN, "review_mode", "agile");
+      writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
       writeSetting(store, HUMAN, "checks", ["bun test"]);
     });
     const config = path.join(other, ".tmb", "config.toml");

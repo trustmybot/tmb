@@ -3,7 +3,7 @@
 import { existsSync } from "node:fs";
 import { runningName } from "../platform/index.ts";
 import { type AreaFlags, areaFlags, BASE_LAYER, graphDbPath, hasNoCommit, layerRow, openGraphDb } from "../graph/index.ts";
-import { readSettings, repoDirOf, type RepoPolicies, type RepoPolicy, type ReviewMode, workspaceRepos } from "../workspace/index.ts";
+import { type BranchingStrategy, readSettings, repoDirOf, type RepoPolicies, type RepoPolicy, workspaceRepos } from "../workspace/index.ts";
 import type { Store } from "../record/index.ts";
 
 export const PROJECT_MAP_HEADING = "## The project, from the code graph";
@@ -24,7 +24,7 @@ const shorten = (text: string): string => (text.length <= MAP_SUMMARY_MAX ? text
  */
 export function projectMapSection(projectDir: string, store: Store, maxDirs: number): string {
   const repos = workspaceRepos(store);
-  if (repos !== null) return workspaceSection(projectDir, repos, readSettings(store).review_mode);
+  if (repos !== null) return workspaceSection(projectDir, repos, readSettings(store).branching_strategy);
   if (hasNoCommit(projectDir)) return `\n\n${PROJECT_MAP_HEADING}\n\nThe project's repo has ${NO_COMMIT_TEXT}.`;
   if (!existsSync(graphDbPath(projectDir))) return "";
   try {
@@ -88,13 +88,13 @@ function indexedLine(projectDir: string, repo: string): string {
 }
 
 /** A repo's review mode in a few words: its own, else the workspace's (trustmybot/tmb#216). */
-function repoModeText(policy: RepoPolicy, workspaceMode: ReviewMode | null): string {
-  if (policy.review_mode !== undefined) return `${policy.review_mode} mode (its own)`;
+function repoModeText(policy: RepoPolicy, workspaceMode: BranchingStrategy | null): string {
+  if (policy.branching_strategy !== undefined) return `${policy.branching_strategy} mode (its own)`;
   return workspaceMode === null ? "no review mode chosen" : `${workspaceMode} mode (the workspace's)`;
 }
 
 /** In a workspace: its repos, each with its base branch, review mode and graph, and that work names its repo. */
-function workspaceSection(projectDir: string, repos: RepoPolicies, workspaceMode: ReviewMode | null): string {
+function workspaceSection(projectDir: string, repos: RepoPolicies, workspaceMode: BranchingStrategy | null): string {
   const names = Object.keys(repos);
   const lines = names.map((name) => {
     const policy = repos[name]!;

@@ -34,7 +34,7 @@ function setUpSubfolderProject(): { repo: string; project: string } {
   git(repo, "remote", "add", "origin", origin);
   git(repo, "push", "-q", "-u", "origin", BASE_BRANCH);
   tmb(["init"], project);
-  writeSettings(project, { base_branch: BASE_BRANCH, review_mode: "agile", checks: ["test -f pkg-marker"] });
+  writeSettings(project, { base_branch: BASE_BRANCH, branching_strategy: "feature-branch", checks: ["test -f pkg-marker"] });
   return { repo, project };
 }
 

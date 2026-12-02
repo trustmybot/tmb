@@ -89,7 +89,7 @@ describe("empty settings", () => {
     withStore(() => {});
     const text = contextWith(false);
     expect(text).toContain(
-      `${EMPTY_SETTINGS_HEADING}\n\nNot set yet: base branch, review mode, checks. task_start is refused until the review mode is set. ` +
+      `${EMPTY_SETTINGS_HEADING}\n\nNot set yet: base branch, branching strategy, checks. task_start is refused until the review mode is set. ` +
         "Issue sync is not answered yet; until it is, it reads as open. The planner changes the settings when the Human asks, or the Human edits .tmb/config.toml.",
     );
     expect(text).toContain("What tmb found in the project:");
@@ -120,7 +120,7 @@ describe("empty settings", () => {
     writeFileSync(path.join(project, "go.mod"), "module x\n");
     withStore(() => {});
     const attended = section(contextWith(false));
-    expect(attended).toContain("Not set yet: base branch, review mode, checks.");
+    expect(attended).toContain("Not set yet: base branch, branching strategy, checks.");
     expect(section(contextWith(true))).toBe(attended);
   });
 
@@ -134,7 +134,7 @@ describe("empty settings", () => {
 
   test("name only the settings still empty", () => {
     withStore((store) => writeSetting(store, HUMAN, "base_branch", "main"));
-    expect(contextWith(false)).toContain("Not set yet: review mode, checks.");
+    expect(contextWith(false)).toContain("Not set yet: branching strategy, checks.");
   });
 
   test("with only the review mode empty, name it and that task_start waits for it", () => {
@@ -142,11 +142,11 @@ describe("empty settings", () => {
       writeSetting(store, HUMAN, "base_branch", "main");
       writeSetting(store, HUMAN, "checks", []);
     });
-    expect(contextWith(false)).toContain("Not set yet: review mode. task_start is refused until the review mode is set.");
+    expect(contextWith(false)).toContain("Not set yet: branching strategy. task_start is refused until the review mode is set.");
   });
 
   test("with the review mode set, task_start is not said to wait", () => {
-    withStore((store) => writeSetting(store, HUMAN, "review_mode", "agile"));
+    withStore((store) => writeSetting(store, HUMAN, "branching_strategy", "feature-branch"));
     const text = contextWith(false);
     expect(text).toContain("Not set yet: base branch, checks.");
     expect(text).not.toContain("task_start is refused");

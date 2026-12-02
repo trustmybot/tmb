@@ -65,14 +65,14 @@ export class InitRun extends SetupRun {
     const settings = this.storedSettings() ?? NO_SETTINGS;
     // The review mode has its own line: the planner applies the workflow it recommends at the first session.
     const empty = emptySettings(settings)
-      .filter((name) => name !== "review_mode")
+      .filter((name) => name !== "branching_strategy")
       .map((name) => name.replace("_", " "));
     if (empty.length === 0) {
       out(`To change the settings, ask the planner, or edit ${config}.`);
     } else {
       out(`The settings are still empty: ${listed(empty)}; ${howEmptySettingsFill(init.role)}. To set them yourself, ask the planner, or edit ${config}.`);
     }
-    if (reviewModeMissing(settings.review_mode, settings.repos)) out(howReviewModeIsChosen(init.role, config));
+    if (reviewModeMissing(settings.branching_strategy, settings.repos)) out(howReviewModeIsChosen(init.role, config));
     this.nameMissingTools();
     // The feedback program's notice, once per program on this machine, only on a terminal; its question is the planner's.
     if (this.options.feedback !== undefined) firstRunAtInit(this.options.feedback, out);

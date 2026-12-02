@@ -8,12 +8,13 @@ import { detectBaseBranch } from "../../workspace/index.ts";
 import { detectChecks } from "../../gates/index.ts";
 import { inGitWorkTree, repoDirOf, scanRepos } from "../../workspace/index.ts";
 import {
-  AVAILABLE_REVIEW_MODES,
+  BRANCHING_STRATEGIES,
   chooseReviewMode,
   ISSUE_SYNC_MODES,
   labelListInForce,
   type LabelListInForce,
   readSettings,
+  REVIEW_MODES,
   renamedHint,
   type RepoPolicies,
   reviewModeChanges,
@@ -35,10 +36,10 @@ import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
 
 /** The refusal when an unattended run would change a review mode already set: only the Human changes one. */
 export const UNATTENDED_REVIEW_MODE =
-  "the review mode is already set, and only the Human changes it: they ask the planner in a session they attend, or edit review_mode in .tmb/config.toml";
+  "the review mode is already set, and only the Human changes it: they ask the planner in a session they attend, or edit branching_strategy in .tmb/config.toml";
 
 /** The settings a project needs before work starts; empty until the planner or the Human's .tmb/config.toml sets them. */
-export const PROJECT_SETTINGS = ["base_branch", "review_mode", "checks"] as const;
+export const PROJECT_SETTINGS = ["base_branch", "branching_strategy", "checks"] as const;
 export type ProjectSetting = (typeof PROJECT_SETTINGS)[number];
 
 /**
@@ -49,8 +50,8 @@ export function emptySettings(settings: Settings): ProjectSetting[] {
   if (settings.repos !== null) {
     // A repo with a mode of its own needs none from the workspace; the mode is empty while a repo tmb works in follows none.
     const working = workingRepos(settings.repos);
-    const unchosen = working.length === 0 ? settings.review_mode === null : working.some((name) => reviewModeOf(settings, name) === null);
-    return unchosen ? ["review_mode"] : [];
+    const unchosen = working.length === 0 ? settings.branching_strategy === null : working.some((name) => reviewModeOf(settings, name) === null);
+    return unchosen ? ["branching_strategy"] : [];
   }
   return PROJECT_SETTINGS.filter((name) => settings[name] === null);
 }
@@ -72,9 +73,9 @@ export function detectedSettings(projectDir: string): Detected {
       const dir = repoDirOf(projectDir, name);
       repos[name] = { base_branch: detectBaseBranch(dir), checks: detectChecks(dir) };
     }
-    return { base_branch: null, review_modes: AVAILABLE_REVIEW_MODES, checks: [], repos };
+    return { base_branch: null, review_modes: REVIEW_MODES, checks: [], repos };
   }
-  return { base_branch: detectBaseBranch(projectDir), review_modes: AVAILABLE_REVIEW_MODES, checks: detectChecks(projectDir) };
+  return { base_branch: detectBaseBranch(projectDir), review_modes: REVIEW_MODES, checks: detectChecks(projectDir) };
 }
 
 // --- settings_get -------------------------------------------------------------------------
@@ -90,10 +91,11 @@ export const settingsSetSchema: InputSchema = {
   type: "object",
   properties: {
     base_branch: { type: "string", description: "The branch pull requests merge into.", pattern: NOT_BLANK },
-    review_mode: {
+    branching_strategy: {
       type: "string",
-      description: "Set it to the workflow you recommend when none is set; change a set one only when the Human asks. agile: a review per feature branch; truest: per task.",
-      enum: AVAILABLE_REVIEW_MODES,
+      description:
+        "Set it to the preset branching_strategy_scan recommends when none is set; change a set one only when the Human asks. feature-branch: a review per feature branch; github-flow and trunk-based: per task.",
+      enum: BRANCHING_STRATEGIES,
     },
     checks: {
       type: "array",
@@ -140,10 +142,10 @@ export const settingsSetSchema: InputSchema = {
           base_branch: { type: "string", pattern: NOT_BLANK },
           checks: { type: "array", items: { type: "string", pattern: NOT_BLANK } },
           shared_folders: { type: "array", items: { type: "string", pattern: NOT_BLANK } },
-          review_mode: {
+          branching_strategy: {
             type: "string",
-            description: `As review_mode; ${WORKSPACE_REVIEW_MODE} makes the repo follow the workspace's.`,
-            enum: [...AVAILABLE_REVIEW_MODES, WORKSPACE_REVIEW_MODE],
+            description: `As branching_strategy; ${WORKSPACE_REVIEW_MODE} makes the repo follow the workspace's.`,
+            enum: [...BRANCHING_STRATEGIES, WORKSPACE_REVIEW_MODE],
           },
           graph_resolution: { type: "string", description: "Left out, it follows the workspace's.",enum: RESOLUTION_STRATEGIES },
           exempt: { type: "boolean" },
@@ -170,10 +172,10 @@ function mergedRepos(current: RepoPolicies, value: unknown): RepoPolicies {
   let given: RepoPolicies;
   try {
     for (const [raw, policy] of Object.entries(value as Record<string, Record<string, unknown>>)) {
-      const { review_mode: mode, ...others } = policy;
+      const { branching_strategy: mode, ...others } = policy;
       const name = validateRepoName(raw);
       modes.set(name, mode);
-      rest[name] = mode === undefined || mode === WORKSPACE_REVIEW_MODE ? others : { ...others, review_mode: mode };
+      rest[name] = mode === undefined || mode === WORKSPACE_REVIEW_MODE ? others : { ...others, branching_strategy: mode };
     }
     given = validateSetting("repos", rest);
   } catch (error) {
@@ -189,8 +191,8 @@ function mergedRepos(current: RepoPolicies, value: unknown): RepoPolicies {
     if (current[name]!.git === false) {
       throw new HandlerError("refused", `the folder ${name} is not a repo, so it takes no policy; once it is a repo, ${runningName()} init records it as one`);
     }
-    const kept = current[name]!.review_mode;
-    if (modes.get(name) === undefined && kept !== undefined) given[name] = { ...given[name]!, review_mode: kept };
+    const kept = current[name]!.branching_strategy;
+    if (modes.get(name) === undefined && kept !== undefined) given[name] = { ...given[name]!, branching_strategy: kept };
   }
   return { ...current, ...given };
 }
@@ -205,11 +207,11 @@ export function settingsSetActions(input: unknown): readonly Action[] {
   const actions = new Set<Action>();
   for (const [name, value] of Object.entries(input)) {
     if (value === undefined || name === "role") continue;
-    if (name === "review_mode") actions.add("settings.review-mode");
+    if (name === "branching_strategy") actions.add("settings.branching-strategy");
     else if (name === "repos" && typeof value === "object" && value !== null) {
       for (const policy of Object.values(value)) {
         const fields = typeof policy === "object" && policy !== null ? Object.keys(policy) : ["?"];
-        for (const field of fields) actions.add(field === "review_mode" ? "settings.review-mode" : "settings.set");
+        for (const field of fields) actions.add(field === "branching_strategy" ? "settings.branching-strategy" : "settings.set");
       }
     } else actions.add("settings.set");
   }
@@ -232,8 +234,9 @@ export class SettingsService {
 
   set(input: unknown): SettingsSetResult {
     if (typeof input === "object" && input !== null && !Array.isArray(input)) {
-      const hint = renamedHint(Object.keys(input));
-      if (hint !== "") throw new HandlerError("invalid_input", `settings_set does not take graph_links${hint}`);
+      const keys = Object.keys(input);
+      const hint = renamedHint(keys);
+      if (hint !== "") throw new HandlerError("invalid_input", `settings_set does not take ${keys.filter((key) => renamedHint([key]) !== "").join(" or ")}${hint}`);
     }
     const values = validateInput<Partial<Record<SetName, unknown>>>("settings_set", settingsSetSchema, input);
     const named = SET_NAMES.filter((name) => values[name] !== undefined);
@@ -250,7 +253,7 @@ export class SettingsService {
     }
     // With no one to ask, the planner sets a review mode where none is set, so a task can start; a set one only the Human changes.
     const current = readSettings(this.store);
-    if (this.context.unattended === true && named.includes("review_mode") && current.review_mode !== null && values.review_mode !== current.review_mode) {
+    if (this.context.unattended === true && named.includes("branching_strategy") && current.branching_strategy !== null && values.branching_strategy !== current.branching_strategy) {
       throw new HandlerError("refused", UNATTENDED_REVIEW_MODE);
     }
     const nextRepos = repos !== null && named.includes("repos") ? mergedRepos(repos, values.repos) : null;
@@ -258,7 +261,7 @@ export class SettingsService {
     if (this.context.unattended === true && changedSetRepos.length > 0) {
       throw new HandlerError(
         "refused",
-        `the review mode of ${changedSetRepos.join(", ")} is already set, and only the Human changes it: they ask the planner in a session they attend, or edit repos."<repo>".review_mode in .tmb/config.toml`,
+        `the review mode of ${changedSetRepos.join(", ")} is already set, and only the Human changes it: they ask the planner in a session they attend, or edit repos."<repo>".branching_strategy in .tmb/config.toml`,
       );
     }
     const changed: SetName[] = [];
@@ -267,7 +270,7 @@ export class SettingsService {
         for (const name of named) {
           // The record says the planner set the review mode: its recommendation, or the Human's words it passes on.
           const wrote =
-            name === "review_mode"
+            name === "branching_strategy"
               ? chooseReviewMode(this.store, this.actor, values[name], "planner")
               : name === "repos"
                 ? writeRepos(this.store, this.actor, nextRepos, "planner")

@@ -111,7 +111,7 @@ export const reviewModes: Step = {
     const named = ["branching_strategy_scan", "settings_set", ".tmb/config.toml"].every((word) => refused?.text.includes(word));
     checks.ok("no task starts while no review mode is set, and the refusal names branching_strategy_scan, settings_set and .tmb/config.toml (trustmybot/tmb#120)", refused?.ok === false && named, refused?.text);
 
-    const [set] = await callTools(world, [{ name: "settings_set", args: { review_mode: "agile" } }], unattended);
+    const [set] = await callTools(world, [{ name: "settings_set", args: { branching_strategy: "feature-branch" } }], unattended);
     const chosen = world.tmbJson<{ review_mode?: string | null }>(["config"]).review_mode;
     const newest = readRecord(world, (db) => db.query("SELECT how, created_by FROM setting_changes WHERE key = 'review_mode' ORDER BY id DESC LIMIT 1").get() as { how: string | null; created_by: string } | null);
     checks.ok(
@@ -137,7 +137,7 @@ export const reviewModes: Step = {
     ]);
     checks.ok("the planner drops the probe task and its feature branch", dropTask?.ok === true && dropFeature?.ok === true, `${dropTask?.text}\n${dropFeature?.text}`);
 
-    const [changeMode] = await callTools(world, [{ name: "settings_set", args: { review_mode: "truest" } }], unattended);
+    const [changeMode] = await callTools(world, [{ name: "settings_set", args: { branching_strategy: "github-flow" } }], unattended);
     const kept = world.tmbJson<{ review_mode?: string | null }>(["config"]).review_mode;
     checks.ok("an unattended settings_set cannot change the review mode once it is set (trustmybot/tmb#223)", changeMode?.ok === false && kept === "agile", `${changeMode?.text}\nreview_mode is now ${kept}`);
 
@@ -148,9 +148,9 @@ export const reviewModes: Step = {
     writeSettings(world.project, {
       repos: {
         ...before,
-        api: { ...before.api, review_mode: "agile", checks: ["bun test"] },
-        tools: { ...before.tools, review_mode: "truest", checks: ["python3 -m unittest"] },
-        notes: { ...before.notes, review_mode: "agile" },
+        api: { ...before.api, branching_strategy: "feature-branch", checks: ["bun test"] },
+        tools: { ...before.tools, branching_strategy: "github-flow", checks: ["python3 -m unittest"] },
+        notes: { ...before.notes, branching_strategy: "feature-branch" },
       },
       issue_sync: "off",
     });
@@ -161,7 +161,7 @@ export const reviewModes: Step = {
     const modes = Object.fromEntries(REPOS.map((repo) => [repo, config.repos[repo]?.review_mode]));
     checks.ok("each repo keeps its own review mode: api agile, tools truest, notes agile (trustmybot/tmb#216)", modes.api === "agile" && modes.tools === "truest" && modes.notes === "agile", JSON.stringify(modes));
     checks.ok("api's and tools' checks are the ones the Human gave", config.repos.api?.checks?.join() === "bun test" && config.repos.tools?.checks?.join() === "python3 -m unittest", JSON.stringify(config.repos));
-    const [change] = await callTools(world, [{ name: "settings_set", args: { repos: { ...config.repos, api: { ...config.repos.api, review_mode: "truest" } } } }], { TMB_UNATTENDED: "1" });
+    const [change] = await callTools(world, [{ name: "settings_set", args: { repos: { ...config.repos, api: { ...config.repos.api, branching_strategy: "github-flow" } } } }], { TMB_UNATTENDED: "1" });
     const after = world.tmbJson<{ repos: Record<string, { review_mode?: string }> }>(["config"]).repos.api?.review_mode;
     checks.ok("a run in unattended mode cannot change a repo's review mode once it is set (trustmybot/tmb#223)", change?.ok === false && after === "agile", `${change?.text}\napi's mode is now ${after}`);
     const toolsHook = readIf(hookOf(world, "tools"));
