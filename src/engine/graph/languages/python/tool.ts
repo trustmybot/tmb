@@ -536,8 +536,10 @@ function answerCalls(
       return (starting.length === 1 ? starting : overlapping).map(({ index }) => index);
     };
 
+    // PreferSource is pyright's own "go to definition": a declaration in a stub (`.pyi`) gives way to
+    // its source when pyright finds one, in the repo or its environment, and stands alone when none.
     const definitionsAt = (uri: Uri, position: Position): { uri: Uri; range: Range }[] =>
-      ((new DefinitionProvider(program, uri, position, DefinitionFilter.All, CancellationToken.None).getDefinitions() as { uri: Uri; range: Range }[] | undefined) ?? []).filter((d) => !d.uri.isEmpty());
+      ((new DefinitionProvider(program, uri, position, DefinitionFilter.PreferSource, CancellationToken.None).getDefinitions() as { uri: Uri; range: Range }[] | undefined) ?? []).filter((d) => !d.uri.isEmpty());
     const answerFrom = (decls: readonly { uri: Uri; range: Range }[]): ToolAnswer => {
       if (decls.length === 0) return UNRESOLVED;
       const own = decls.filter((d) => inRepo(d.uri));
@@ -556,7 +558,7 @@ function answerCalls(
       const parsed = program.getParseResults(uri);
       if (parsed === undefined) return [];
       const position = convertOffsetToPosition(offset, parsed.tokenizerOutput.lines);
-      const provider = ask === "type" ? new TypeDefinitionProvider(program, uri, position, CancellationToken.None) : new DefinitionProvider(program, uri, position, DefinitionFilter.All, CancellationToken.None);
+      const provider = ask === "type" ? new TypeDefinitionProvider(program, uri, position, CancellationToken.None) : new DefinitionProvider(program, uri, position, DefinitionFilter.PreferSource, CancellationToken.None);
       return ((provider.getDefinitions() as { uri: Uri; range: Range }[] | undefined) ?? []).filter((d) => !d.uri.isEmpty());
     };
     /** The syntax node a declaration names, when it is the name of a class or a function: that class or function. */
@@ -745,7 +747,12 @@ function answerCalls(
       const concrete = evaluator.makeTopLevelTypeVarsConcrete(type);
       if (!isClass(concrete)) return null;
       const declaration = concrete.shared.declaration as { uri: Uri; range: Range } | undefined;
-      return declaration === undefined ? null : (classDeclared([declaration])?.index ?? null);
+      if (declaration === undefined) return null;
+      // A class declared in a stub pyright has read is the class of its source, when it has one.
+      if (declaration.uri.getFilePath().endsWith(STUB_EXTENSION) && program.getParseResults(declaration.uri) !== undefined) {
+        return classDeclared(definitionsAt(declaration.uri, declaration.range.start))?.index ?? null;
+      }
+      return classDeclared([declaration])?.index ?? null;
     };
 
     /**
