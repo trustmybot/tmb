@@ -1,7 +1,7 @@
 // The door to the project's areas and concepts, which the planner writes and the graph stores,
 // and the test-path rule that places test files. Files outside knowledge/ import it only
 // through this file.
-export { type Area, type AreaFlags, areaFilter, areaFlags, areasOf, listAreas, recheckAreas, removeArea, TESTS_AREA, UnknownAreaError, unplacedFiles, upsertArea } from "./areas.ts";
+export { type Area, type AreaFlags, areaFilter, areaFlags, areasOf, listAreas, mainAreasOfPaths, recheckAreas, removeArea, TESTS_AREA, UnknownAreaError, unplacedFiles, upsertArea } from "./areas.ts";
 export { type Concept, CONCEPT_KINDS, type ConceptKind, conceptsOn, getConcept, listConcepts, parseAnchor, recheckConcepts, upsertConcept } from "./concepts.ts";
 export { type LanguageCount, languageCounts } from "./language-counts.ts";
 export { laneOf } from "./test-paths.ts";

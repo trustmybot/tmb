@@ -8,6 +8,7 @@ import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { namingProgram } from "../../../../src/engine/platform/program.ts";
 import { indexProject } from "../../../../src/engine/workspace/fresh.ts";
 import { graphAreaUpsert } from "../../../../src/engine/tools/handlers/graph-areas.ts";
+import { graphConceptUpsert } from "../../../../src/engine/tools/handlers/graph-concepts.ts";
 import { git } from "../../../lib/git.ts";
 import { gitRepo, RECORD_IGNORE } from "../../../lib/project.ts";
 import { context, onboarded, setUpEachTest, withStore } from "./session-start-fixtures.ts";
@@ -229,6 +230,60 @@ describe("the session start's area line", () => {
       expect(area).toMatchObject({ status: "ok", files: 3, filesWhenWritten: 3 });
     });
     expect(areaLineOf(context())).toBeNull();
+  });
+
+  /** The one line on areas or concepts, or null when the session start has none. */
+  function flagLineOf(text: string): string | null {
+    return text.split("\n").find((line) => line.startsWith("Areas: ") || line.startsWith("Concepts broken for review: ")) ?? null;
+  }
+
+  async function placeEveryFile(): Promise<void> {
+    const context_ = { projectDir: project };
+    await withGraph(async (store) => {
+      await graphAreaUpsert(store, PLANNER, { name: "login", purpose: "Sign-in.", include: ["src/login"] }, context_);
+      await graphAreaUpsert(store, PLANNER, { name: "rest", purpose: "The rest.", include: [".gitignore", "src/billing"] }, context_);
+    });
+  }
+
+  /** Records a concept anchored to invoice.ts's `a`, then renames `a` so the next index marks the concept broken. */
+  async function breakConcept(name: string): Promise<void> {
+    await withGraph(async (store) => {
+      await graphConceptUpsert(store, PLANNER, { name, kind: "rule", body: "Invoices carry a.", anchors: ["src/billing/invoice.ts#a"] }, { projectDir: project });
+    });
+    write({ "src/billing/invoice.ts": "export const renamed = 1;\n" });
+    await withGraph(async (store) => {
+      await indexProject(project, store, { rebuild: true });
+    });
+  }
+
+  test("names a concept marked broken for review, on the same one line, with the tools to rewrite it (trustmybot/tmb#310)", async () => {
+    await placeEveryFile();
+    await breakConcept("invoice\nrule");
+    const text = context();
+    const line = flagLineOf(text);
+    expect(line).toContain("Concepts broken for review: invoice rule.");
+    expect(line).toContain("code_graph_concept_set");
+    expect(line).toContain("code_graph_concepts");
+    expect(line).not.toContain("Areas: ");
+    expect(text.split("\n").filter((l) => l.includes("broken for review"))).toHaveLength(1);
+  });
+
+  test("names flagged areas and broken concepts together on one line, the area wording unchanged", async () => {
+    await breakConcept("invoice rule");
+    const lines = context()
+      .split("\n")
+      .filter((l) => l.includes("in no area") || l.includes("Concepts broken for review"));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toStartWith("Areas: 4 files are in no area. Redraw them with code_graph_area_set or code_graph_area_remove; code_graph_areas lists them. ");
+    expect(lines[0]).toEndWith("Concepts broken for review: invoice rule. Rewrite their anchors with code_graph_concept_set; code_graph_concepts shows why each broke.");
+  });
+
+  test("has no line when no area is flagged and every concept is verified", async () => {
+    await placeEveryFile();
+    await withGraph(async (store) => {
+      await graphConceptUpsert(store, PLANNER, { name: "invoice rule", kind: "rule", body: "Invoices carry a.", anchors: ["src/billing/invoice.ts#a"] }, { projectDir: project });
+    });
+    expect(flagLineOf(context())).toBeNull();
   });
 });
 
