@@ -130,3 +130,4 @@ flowchart LR
 - **Edge case.** A stable tag is pushed on a commit no rc passed. The release run refuses it before any build, and names what is missing: no rc tag of that version, an rc tag of that version on another commit only, or an rc tag on the commit with no published prerelease. An rc tag is never refused this way.
 - **Edge case.** The generate-notes API fails. The release gets the one-line note instead: `tmb X.Y.Z (stable) from trustmybot/tmb@<sha>.`
 - **Edge case.** `main` has commits the stable tag does not. The `move-main` job cannot fast-forward, fails with that message and pushes nothing; the release stays published, and the maintainer settles `main` by hand.
+- **Edge case.** `main` is protected, so GitHub refuses the workflow's push. The `move-main` job fails with a message saying `main` is protected and pushes nothing; the release stays published, and the maintainer settles `main` by hand.

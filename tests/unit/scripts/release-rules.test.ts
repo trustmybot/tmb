@@ -214,11 +214,42 @@ describe("move-main", () => {
     expect(main(["move-main", SHA], run)).toBe(1);
   });
 
-  test("fails with git's message when the push is refused", () => {
-    const { run } = gitRepo(ok(), fail("protected branch hook declined"));
+  test("fails with git's message when the push fails for another reason", () => {
+    const { run } = gitRepo(ok(), fail("fatal: unable to access 'https://github.com/x/y/': Could not resolve host"));
     const verdict = moveMain(SHA, run);
     expect(verdict.ok).toBe(false);
-    expect(verdict.message).toContain("protected branch hook declined");
+    expect(verdict.message).toBe(
+      `pushing ${SHA} to main failed: fatal: unable to access 'https://github.com/x/y/': Could not resolve host`,
+    );
+  });
+
+  test("says main is protected, that nothing was pushed and what to do, when GitHub refuses a protected main", () => {
+    for (const stderr of [
+      "remote: error: GH006: Protected branch update failed for refs/heads/main.\n ! [remote rejected] main (protected branch hook declined)",
+      "protected branch hook declined",
+    ]) {
+      const { run } = gitRepo(ok(), fail(stderr));
+      const verdict = moveMain(SHA, run);
+      expect(verdict.ok).toBe(false);
+      expect(verdict.message).toContain("main is protected");
+      expect(verdict.message).toContain("workflow's token cannot push to a protected main");
+      expect(verdict.message).toContain("Nothing was pushed and the release stays published");
+      expect(verdict.message).toContain("settle main by hand");
+      expect(verdict.message).not.toContain(stderr);
+      expect(main(["move-main", SHA], run)).toBe(1);
+    }
+  });
+
+  test("gives the moved-main message when main moved between the fetch and the push", () => {
+    const moved = moveMain(SHA, gitRepo({ status: 1, stdout: "", stderr: "" }).run);
+    for (const stderr of [
+      " ! [rejected]        aaaa -> main (non-fast-forward)",
+      " ! [rejected]        aaaa -> main (fetch first)\nerror: failed to push some refs",
+    ]) {
+      const verdict = moveMain(SHA, gitRepo(ok(), fail(stderr)).run);
+      expect(verdict).toEqual({ ok: false, message: moved.message });
+      expect(verdict.message).toContain("Nothing was pushed and the release stays published");
+    }
   });
 });
 

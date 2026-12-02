@@ -151,16 +151,28 @@ export function moveMain(sha: string, run: Runner): Verdict {
   const fetched = run("git", ["fetch", "origin", "main"]);
   if (fetched.status !== 0) return { ok: false, message: `could not fetch origin's main: ${fetched.stderr.trim()}` };
   const ancestor = run("git", ["merge-base", "--is-ancestor", "FETCH_HEAD", target]);
-  if (ancestor.status === 1) {
-    return {
-      ok: false,
-      message: `main cannot fast-forward to ${target}: main has commits that ${target} does not. Settle main by hand; nothing was pushed.`,
-    };
-  }
+  if (ancestor.status === 1) return { ok: false, message: mainMovedMessage(target) };
   if (ancestor.status !== 0) return { ok: false, message: `git merge-base failed: ${ancestor.stderr.trim()}` };
   const pushed = run("git", ["push", "origin", `${target}:refs/heads/main`]);
-  if (pushed.status !== 0) return { ok: false, message: `pushing ${target} to main failed: ${pushed.stderr.trim()}` };
+  if (pushed.status !== 0) return { ok: false, message: pushFailureMessage(target, pushed.stderr) };
   return { ok: true, message: `main moved to ${target}` };
+}
+
+/** Also the message when main moves between the fetch and the push: the cause and the remedy are the same. */
+function mainMovedMessage(target: string): string {
+  return `main cannot fast-forward to ${target}: main has commits that ${target} does not. Nothing was pushed and the release stays published; settle main by hand.`;
+}
+
+// GitHub's refusal for a protected branch says GH006 or "protected branch"; git's for a moved branch says one of the others.
+const PROTECTED_MAIN = /GH006|protected branch/i;
+const MOVED_MAIN = /\[rejected\]|non-fast-forward|fetch first/i;
+
+function pushFailureMessage(target: string, stderr: string): string {
+  if (PROTECTED_MAIN.test(stderr)) {
+    return `main is protected: GitHub refused to move it to ${target}, since the workflow's token cannot push to a protected main. Nothing was pushed and the release stays published; settle main by hand.`;
+  }
+  if (MOVED_MAIN.test(stderr)) return mainMovedMessage(target);
+  return `pushing ${target} to main failed: ${stderr.trim()}`;
 }
 
 const USAGE = "usage: release-rules.ts check-stable <tag> <sha> | notes <tag> | move-main <sha>";
