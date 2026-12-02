@@ -97,6 +97,35 @@ describe("the label check", () => {
     expect(issueGet(store, HUMAN, { id: created.id }).issue).toMatchObject({ title: "x", labels: ["area/billing"] });
   });
 
+  test("issue_update sent the issue's labels unchanged, after the list was narrowed so one is off it, succeeds and records nothing for labels", async () => {
+    const created = issueCreate(store, HUMAN, { title: "x", labels: ["theme/regression"] });
+    writeSetting(store, HUMAN, "labels", { groups: { area: { labels: { "area/billing": "Billing." } } } });
+    const result = await update({ id: created.id, title: "y", labels: ["theme/regression"] });
+    expect(result.changed).toEqual(["title"]);
+    expect(result.issue).toMatchObject({ title: "y", labels: ["theme/regression"] });
+    expect((await update({ id: created.id, labels: ["theme/regression"] })).changed).toEqual([]);
+    expect(history(store, HUMAN, { id: created.id })).toHaveLength(2);
+  });
+
+  test("on a local issue, changed labels with an off-list label are refused as invalid_input and nothing is written", async () => {
+    writeSetting(store, HUMAN, "labels", { groups: { area: { labels: { "area/billing": "Billing." } } } });
+    const created = issueCreate(store, HUMAN, { title: "x", labels: ["area/billing"] });
+    const error = await refused(update({ id: created.id, title: "y", labels: ["theme/regression"] }));
+    expect(error.code).toBe("invalid_input");
+    expect(error.message).toContain("the label theme/regression names no group in the project's list");
+    expect(issueGet(store, HUMAN, { id: created.id }).issue).toMatchObject({ title: "x", labels: ["area/billing"] });
+    expect(history(store, HUMAN, { id: created.id })).toHaveLength(1);
+  });
+
+  test("on a mirrored issue, changed labels with an off-list label get the mirrored refusal, not a label refusal", async () => {
+    writeSetting(store, HUMAN, "labels", { groups: { area: { labels: { "area/billing": "Billing." } } } });
+    const id = mirroredIssue(["area/billing"]);
+    const error = await refused(update({ id, labels: ["area/billing", "theme/regression"] }));
+    expect(error.code).toBe("refused");
+    expect(error.message).toContain("cannot write its labels to the remote yet");
+    expect(issueGet(store, HUMAN, { id }).issue.labels).toEqual(["area/billing"]);
+  });
+
   test("an issue that lacks a type, a priority or an area is not refused", () => {
     expect(issueCreate(store, HUMAN, { title: "x", labels: ["theme/regression"] }).labels).toEqual(["theme/regression"]);
   });
@@ -183,6 +212,22 @@ describe("a mirrored issue", () => {
     const unreachable = await refused(update({ id, title: "new", link: [{ kind: "parent", target: other.id }] }));
     expect(unreachable.code).toBe("refused");
     expect(issueGet(store, HUMAN, { id }).issue).toMatchObject({ title: "From the remote", links: [] });
+  });
+
+  test("a link refused after the remote took the change keeps its code and says the remote change landed and the links were not written", async () => {
+    const id = mirroredIssue();
+    const other = issueCreate(store, HUMAN, { title: "other" });
+    const remoteIssues = async () => {
+      // While the remote write is awaited, the other issue comes to block this one.
+      await update({ id: other.id, link: [{ kind: "blocked_by", target: id }] });
+      return { ok: true as const, issue: { title: "new", body: "", state: "open" as const, stateReason: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-12-01T00:00:00Z" } };
+    };
+    const error = await refused(issueUpdate(store, HUMAN, { id, title: "new", link: [{ kind: "blocked_by", target: other.id }] }, { projectDir: project, remoteIssues }));
+    expect(error.code).toBe("invalid_input");
+    expect(error.message).toContain("two issues never block each other");
+    expect(error.message).toContain(`The change to the title of issue ${id} already landed on github.com/o/r and is recorded; its links were not written.`);
+    expect(issueGet(store, HUMAN, { id }).issue).toMatchObject({ title: "new" });
+    expect(issueGet(store, HUMAN, { id }).issue.links.filter((link) => link.issueId === id)).toEqual([]);
   });
 });
 

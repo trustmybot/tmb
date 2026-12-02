@@ -134,7 +134,7 @@ flowchart TD
 
 A tool names an issue by the reference a person reads, not by the record's id. A bare record id is 26 characters nobody can open, so an agent that only has the id writes it where the Human reads it.
 
-- **A tool takes the reference.** Every tool input that names an issue also takes a published issue's reference: `owner/repo#N`, or `#N` when the project has one remote. That covers issue_get, issue_update and its link targets, issue_note, issue_history, and task_start's issue_id. tmb resolves the reference to the record's issue itself.
+- **A tool takes the reference.** Every tool input that names an issue also takes a published issue's reference: `owner/repo#N`, or `#N` when exactly one of the project's remotes holds issue N. That covers issue_get, issue_update and its link targets, issue_note, issue_history, and task_start's issue_id. tmb resolves the reference to the record's issue itself.
 - **An answer carries the reference.** A tool answer about a published issue carries its reference as `ref` beside its id, so the planner names it by that and its title.
 - **Edge case.** `#N` could mean an issue of several remotes in a workspace. The call is refused, and the refusal names each full reference it could mean.
 - **Edge case.** The issue is local only. It has no reference, and the tools take its record id as before.

@@ -249,7 +249,6 @@ export class IssueService {
     const current = this.requireIssue(request.id);
     const row = this.store.mirror.rowOf("issue", request.id);
     const mirrored = row !== null && row.remote_id !== null ? row : null;
-    if (request.labels !== undefined) this.checkLabels(request.labels, mirrored === null ? [] : current.labels);
     const wanted: IssueChanges = {
       state: request.state,
       title: request.title,
@@ -264,6 +263,9 @@ export class IssueService {
     for (const field of FIELDS) {
       if (wanted[field] !== undefined && JSON.stringify(wanted[field]) !== JSON.stringify(current[field])) Object.assign(changes, { [field]: wanted[field] });
     }
+    // Only a changed list is checked, so labels that predate a narrower list can be sent back as they
+    // are; a mirrored issue's changed labels get the mirrored refusal below instead.
+    if (mirrored === null && changes.labels !== undefined) this.checkLabels(changes.labels, []);
     if (changes.state === "closed") this.refuseCloseWithBusyTasks(current.id);
     const links = request.link ?? [];
     const unlinks = request.unlink ?? [];
@@ -304,6 +306,18 @@ export class IssueService {
         }
       });
       await this.updateMirrored(mirrored, changes);
+      // The record may have changed during the remote write, so the links can still be refused here.
+      try {
+        recordWrite(() => this.store.transaction(writeLinks));
+      } catch (error) {
+        if (!(error instanceof HandlerError)) throw error;
+        const fields = Object.keys(changes).join(", ");
+        throw new HandlerError(
+          error.code,
+          `${error.message}\nThe change to the ${fields} of issue ${current.id} already landed on ${String(mirrored.remote)} and is recorded; its links were not written.`,
+        );
+      }
+      return { issue: this.requireIssue(current.id), changed };
     }
     recordWrite(() => this.store.transaction(writeLinks));
     return { issue: this.requireIssue(current.id), changed };
