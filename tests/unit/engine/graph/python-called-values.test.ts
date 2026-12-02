@@ -1,0 +1,377 @@
+// A Python call whose callee is a value, in type-based resolution (CODE_GRAPH.md, "A called value
+// resolves by its type"): when pyright's definition of the callee is a variable, a parameter or an
+// attribute of the repo, which is no node, the call is answered from the type pyright gives the
+// callee where the call is. One function or bound method of the repo is that function's node; an
+// instance is the `__call__` its class gives; a class object is what a direct call of the class
+// gets; a type declared only outside the repo is external; anything else stays unresolved. The
+// fixtures are small programs of their own; each expectation is read off the rule, not off the
+// graph's output.
+import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { buildLayer, EXTRACTOR_VERSION } from "../../../../src/engine/graph/build.ts";
+import { openGraphDb } from "../../../../src/engine/graph/database/db.ts";
+import { installPinnedTools } from "../../../lib/pinned-tools.ts";
+import { git } from "../../../lib/git.ts";
+import { restoreEnv, setEnv } from "../../../lib/env.ts";
+
+setDefaultTimeout(30_000);
+
+// Type-based resolution loads pyright from tmb's tools folder; the setup installs tmb's pinned copy there.
+beforeAll(installPinnedTools);
+
+let project: string;
+let bin: string;
+let gitOnly: string;
+
+const lines = (...l: string[]) => `${l.join("\n")}\n`;
+
+function write(files: Record<string, string>): void {
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
+    writeFileSync(path.join(project, file), text);
+  }
+}
+
+function commit(files: Record<string, string>): string {
+  write({ ".gitignore": ".tmb/\n", ...files });
+  git(project, "add", "-A");
+  git(project, "commit", "-q", "-m", "first");
+  return git(project, "rev-parse", "HEAD");
+}
+
+beforeEach(() => {
+  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-python-called-")));
+  bin = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-python-called-bin-")));
+  gitOnly = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-python-called-git-")));
+  const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+  symlinkSync(realGit, path.join(gitOnly, "git"));
+  // A stand-in Python on the PATH that names no package folder: the standard library's stubs are all pyright reads outside the repo.
+  const python = path.join(bin, "python3");
+  writeFileSync(python, `#!/bin/sh\necho '${JSON.stringify({ path: [], prefix: "/fake/prefix" })}'\n`);
+  chmodSync(python, 0o755);
+  setEnv("PATH", `${bin}${path.delimiter}${gitOnly}`);
+  git(project, "init", "-q", "-b", "main");
+});
+
+afterEach(() => {
+  restoreEnv();
+  rmSync(project, { recursive: true, force: true });
+  rmSync(bin, { recursive: true, force: true });
+  rmSync(gitOnly, { recursive: true, force: true });
+});
+
+type CallRow = { src: string; dst_name: string; dst: string | null; call_state: string; resolution: string; strategy: string };
+
+function calls(db: Database): CallRow[] {
+  return db
+    .query(
+      `SELECT s.path || ':' || s.qualified_name AS src, e.dst_name, d.path || ':' || d.qualified_name AS dst, e.call_state, e.resolution, e.strategy
+       FROM edges e JOIN symbols s ON s.id = e.src_id LEFT JOIN symbols d ON d.id = e.dst_id
+       WHERE e.layer = 'b' AND e.call_state IS NOT NULL ORDER BY s.path, e.line, e.dst_name`,
+    )
+    .all() as CallRow[];
+}
+
+function call(rows: CallRow[], src: string, name: string): CallRow {
+  const found = rows.filter((r) => r.src === src && r.dst_name === name);
+  if (found.length !== 1) throw new Error(`${found.length} calls of ${name} in ${src}: ${JSON.stringify(rows.filter((r) => r.src === src))}`);
+  return found[0]!;
+}
+
+function mayEdgeCount(db: Database): number {
+  return (db.query("SELECT COUNT(*) AS n FROM may_edges WHERE layer = 'b'").get() as { n: number }).n;
+}
+
+async function typeBased(files: Record<string, string>) {
+  const sha = commit(files);
+  const db = openGraphDb(project, null);
+  const stats = await buildLayer(db, project, sha, "b", { force: true, strategy: "type-based" });
+  expect(stats.strategyNote).toBeNull();
+  return { db, rows: calls(db) };
+}
+
+const resolvedTo = (dst: string) => ({ dst, call_state: "resolved", strategy: "type-based" });
+const unresolved = { dst: null, call_state: "unresolved", strategy: "type-based" };
+const external = { dst: null, call_state: "external", strategy: "type-based" };
+
+describe("a value bound to one function of the repo", () => {
+  test("a local alias of a function, a bound method held in a variable and an attribute holding a function each get a must edge to the function", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/work.py": lines(
+        "def g():",
+        "    return 0",
+        "",
+        "",
+        "class Worker:",
+        "    def method(self):",
+        "        return 1",
+        "",
+        "",
+        "class Holder:",
+        "    def __init__(self):",
+        "        self.handler = g",
+        "",
+        "    def fire(self):",
+        "        return self.handler()",
+        "",
+        "",
+        "def alias():",
+        "    f = g",
+        "    return f()",
+        "",
+        "",
+        "def bound(obj: Worker):",
+        "    m = obj.method",
+        "    return m()",
+      ),
+    });
+    expect(call(rows, "pkg/work.py:alias", "f")).toMatchObject(resolvedTo("pkg/work.py:g"));
+    expect(call(rows, "pkg/work.py:bound", "m")).toMatchObject(resolvedTo("pkg/work.py:Worker.method"));
+    expect(call(rows, "pkg/work.py:Holder.fire", "handler")).toMatchObject(resolvedTo("pkg/work.py:g"));
+    expect(mayEdgeCount(db)).toBe(0);
+    db.close();
+  });
+
+  test("a class attribute holding a function of another file gets a must edge to the function, recorded like a direct call's type-based must edge", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/impl.py": lines("def run(item):", "    return item"),
+      "pkg/api.py": lines("from pkg.impl import run", "", "", "class Api:", "    begin = run"),
+      "app/__init__.py": "",
+      "app/main.py": lines("from pkg.api import Api", "from pkg.impl import run", "", "", "def go():", "    Api.begin(1)", "    return run(2)"),
+    });
+    const direct = call(rows, "app/main.py:go", "run");
+    expect(direct).toMatchObject(resolvedTo("pkg/impl.py:run"));
+    const aliased = call(rows, "app/main.py:go", "begin");
+    expect(aliased).toMatchObject(resolvedTo("pkg/impl.py:run"));
+    expect(aliased.resolution).toBe(direct.resolution);
+    db.close();
+  });
+
+  test("a module-level alias, which is a global variable node, keeps the answer it gets today: that node", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/impl.py": lines("def run():", "    return 0"),
+      "pkg/api.py": lines("from pkg.impl import run", "", "start = run"),
+      "app/__init__.py": "",
+      "app/main.py": lines("from pkg.api import start", "", "", "def go():", "    return start()"),
+    });
+    expect(call(rows, "app/main.py:go", "start")).toMatchObject(resolvedTo("pkg/api.py:start"));
+    db.close();
+  });
+});
+
+describe("a callable instance and a class held in a variable", () => {
+  test("an instance whose class defines __call__ gets a must edge to that __call__, and one whose parent defines it to the parent's", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/calls.py": lines(
+        "class Action:",
+        "    def __call__(self):",
+        "        return 0",
+        "",
+        "",
+        "class Child(Action):",
+        "    pass",
+        "",
+        "",
+        "def own():",
+        "    act = Action()",
+        "    return act()",
+        "",
+        "",
+        "def inherited(child: Child):",
+        "    return child()",
+      ),
+    });
+    expect(call(rows, "pkg/calls.py:own", "act")).toMatchObject(resolvedTo("pkg/calls.py:Action.__call__"));
+    expect(call(rows, "pkg/calls.py:inherited", "child")).toMatchObject(resolvedTo("pkg/calls.py:Action.__call__"));
+    db.close();
+  });
+
+  test("a variable holding a class object, or a parameter typed type[C], gets the same answer as a direct call of the class", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/make.py": lines(
+        "class Thing:",
+        "    pass",
+        "",
+        "",
+        "def direct():",
+        "    return Thing()",
+        "",
+        "",
+        "def held():",
+        "    cls = Thing",
+        "    return cls()",
+        "",
+        "",
+        "def typed(kind: type[Thing]):",
+        "    return kind()",
+      ),
+    });
+    const direct = call(rows, "pkg/make.py:direct", "Thing");
+    expect(direct).toMatchObject(resolvedTo("pkg/make.py:Thing"));
+    for (const [src, name] of [["pkg/make.py:held", "cls"], ["pkg/make.py:typed", "kind"]] as const) {
+      const row = call(rows, src, name);
+      expect({ dst: row.dst, call_state: row.call_state, resolution: row.resolution }).toEqual({ dst: direct.dst, call_state: direct.call_state, resolution: direct.resolution });
+    }
+    db.close();
+  });
+});
+
+describe("what stays unresolved, and what is external", () => {
+  test("a union, an unknown value, Any, an overloaded function of the repo, a nested function and a lambda each stay unresolved", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/edge.py": lines(
+        "from typing import Any, overload",
+        "",
+        "",
+        "def a():",
+        "    return 0",
+        "",
+        "",
+        "def c(x: int) -> str:",
+        "    return str(x)",
+        "",
+        "",
+        "@overload",
+        "def over(x: int) -> int: ...",
+        "@overload",
+        "def over(x: str) -> str: ...",
+        "def over(x):",
+        "    return x",
+        "",
+        "",
+        "def union(flag: bool):",
+        "    pick = a if flag else c",
+        "    return pick()",
+        "",
+        "",
+        "def unknown(value):",
+        "    return value()",
+        "",
+        "",
+        "def anything(value: Any):",
+        "    return value()",
+        "",
+        "",
+        "def overloaded():",
+        "    o = over",
+        "    return o(1)",
+        "",
+        "",
+        "def nested():",
+        "    def inner():",
+        "        return 2",
+        "    n = inner",
+        "    return n()",
+        "",
+        "",
+        "def anonymous():",
+        "    lam = lambda: 3",
+        "    return lam()",
+      ),
+    });
+    for (const [src, name] of [
+      ["union", "pick"],
+      ["unknown", "value"],
+      ["anything", "value"],
+      ["overloaded", "o"],
+      ["nested", "n"],
+      ["anonymous", "lam"],
+    ]) {
+      expect(call(rows, `pkg/edge.py:${src}`, name!)).toMatchObject(unresolved);
+    }
+    db.close();
+  });
+
+  test("a function, a class and an instance whose type is declared only outside the repo are external, as a direct call of an outside function is", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/out.py": lines(
+        "import os.path",
+        "from collections import OrderedDict",
+        "from operator import attrgetter",
+        "",
+        "",
+        "def direct():",
+        "    return os.path.basename('x')",
+        "",
+        "",
+        "def aliased():",
+        "    base = os.path.basename",
+        "    return base('x')",
+        "",
+        "",
+        "def held_class():",
+        "    kind = OrderedDict",
+        "    return kind()",
+        "",
+        "",
+        "def instance():",
+        "    bound = attrgetter('name')",
+        "    return bound(os)",
+      ),
+    });
+    expect(call(rows, "pkg/out.py:direct", "basename")).toMatchObject(external);
+    expect(call(rows, "pkg/out.py:aliased", "base")).toMatchObject(external);
+    expect(call(rows, "pkg/out.py:held_class", "kind")).toMatchObject(external);
+    expect(call(rows, "pkg/out.py:instance", "bound")).toMatchObject(external);
+    db.close();
+  });
+});
+
+describe("calls that resolve today", () => {
+  test("a directly named function, method and class keep their answers, and a call that resolves to a node is not asked the value rule", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/plain.py": lines(
+        "def wrap(fn):",
+        "    def wrapper():",
+        "        return fn()",
+        "    return wrapper",
+        "",
+        "",
+        "@wrap",
+        "def decorated():",
+        "    return 2",
+        "",
+        "",
+        "class Box:",
+        "    def open(self):",
+        "        return 0",
+        "",
+        "",
+        "def helper():",
+        "    return 1",
+        "",
+        "",
+        "def run():",
+        "    helper()",
+        "    decorated()",
+        "    box = Box()",
+        "    return box.open()",
+      ),
+    });
+    expect(call(rows, "pkg/plain.py:run", "helper")).toMatchObject(resolvedTo("pkg/plain.py:helper"));
+    expect(call(rows, "pkg/plain.py:run", "Box")).toMatchObject(resolvedTo("pkg/plain.py:Box"));
+    // pyright types `decorated` as the nested `wrapper`, which the value rule leaves unresolved; the
+    // definition answer, the decorated def's node, stands because the rule is never asked.
+    expect(call(rows, "pkg/plain.py:run", "decorated")).toMatchObject(resolvedTo("pkg/plain.py:decorated"));
+    expect(call(rows, "pkg/plain.py:run", "open")).toMatchObject(resolvedTo("pkg/plain.py:Box.open"));
+    db.close();
+  });
+});
+
+describe("versions", () => {
+  test("the extractor version is one higher", () => {
+    expect(EXTRACTOR_VERSION).toBe(55);
+  });
+});

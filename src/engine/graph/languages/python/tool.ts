@@ -8,6 +8,8 @@
 // - unresolved, otherwise: no answer, a declaration that is no node (a parameter, a local, a
 //   function or a class inside another), more than one node, or an answer for another call than the
 //   one asked, such as a callee that is no name.
+// A callee whose declarations are the repo's and no node, a variable, a parameter or an attribute, is
+// then answered from the type pyright gives it at the call (calledValue).
 // No answer is ever replaced by a guess, and none is corrected (CODE_GRAPH.md, "The tool's answer
 // stands"). Two rules of the page read the tool's own answer: a function's `@overload` stubs are
 // one function, the one definition that runs, so a stub matches no node by place, unless no
@@ -402,7 +404,8 @@ function answerCalls(
   const { convertOffsetToPosition, convertPositionToOffset } = part("convertOffsetToPosition");
   const { CacheManager } = part("CacheManager");
   const { findNodeByOffset } = part("findNodeByOffset");
-  const { isClass } = part("isClass");
+  const { isClass, isFunction, isOverloaded, isClassInstance, isInstantiableClass, isAnyOrUnknown, OverloadedType } = part("isClass");
+  const { lookUpObjectMember } = part("lookUpObjectMember");
 
   const console = new NullConsole();
   const tempFile = new RealTempFile();
@@ -755,6 +758,66 @@ function answerCalls(
       return classDeclared([declaration])?.index ?? null;
     };
 
+    /** A declaration as "go to definition" gives it: one in a stub pyright has read gives way to its source, when it has one. */
+    const sourcesOf = (decl: { uri: Uri; range: Range }): { uri: Uri; range: Range }[] =>
+      decl.uri.getFilePath().endsWith(STUB_EXTENSION) && program.getParseResults(decl.uri) !== undefined ? definitionsAt(decl.uri, decl.range.start) : [decl];
+
+    /**
+     * The one node a function's declarations are: exactly one declaration, in the repo, of a function
+     * held by classes alone up to its file's top, that is a node of the graph. A nested function or a
+     * lambda is none, as is anything that is not a function.
+     */
+    const functionNode = (decls: readonly { uri: Uri; range: Range }[]): ToolAnswer => {
+      if (decls.length !== 1 || !inRepo(decls[0]!.uri)) return UNRESOLVED;
+      const declared = declaredAt(decls[0]!.uri, decls[0]!.range);
+      if (declared === null || declared.nodeType !== NODE.Function) return UNRESOLVED;
+      for (let n = declared.parent; n !== undefined && n.nodeType !== NODE.Module; n = n.parent) {
+        if (n.nodeType === NODE.Function || n.nodeType === NODE.Lambda) return UNRESOLVED;
+      }
+      const indexes = nodesOf(decls[0]!.uri, decls[0]!.range);
+      return indexes.length === 1 ? { nodes: [indexes[0]!] } : UNRESOLVED;
+    };
+
+    /** Whether pyright's lookup skips instance attributes: Python looks a special method such as `__call__` up on the class. */
+    const SKIP_INSTANCE_MEMBERS = 16;
+
+    /**
+     * The answer for a call whose callee is a value, from the type pyright's evaluator gives the
+     * callee where the call is, as it narrows it there (CODE_GRAPH.md, "A called value resolves by its
+     * type"): one function or bound method, the function's node; an instance, the `__call__` its class
+     * gives through its method resolution order; a class object, what a direct call of the class gets;
+     * external when every declaration the type gives is outside the repo. Unresolved for anything
+     * else: a union, Unknown or Any, an overloaded function in the repo, a declaration that is no node.
+     */
+    const calledValue = (callee: ParseNode): ToolAnswer => {
+      const type = program.evaluator?.getType(callee);
+      if (type === undefined || isAnyOrUnknown(type)) return UNRESOLVED;
+      const declarationsOf = (decls: readonly ({ uri: Uri; range: Range } | undefined)[]): { uri: Uri; range: Range }[] | null =>
+        decls.length > 0 && decls.every((d) => d !== undefined) ? decls.flatMap((d) => sourcesOf(d!)) : null;
+      const outside = (decls: readonly { uri: Uri; range: Range }[] | null): boolean => decls !== null && decls.length > 0 && decls.every((d) => !inRepo(d.uri));
+      if (isFunction(type)) {
+        const decls = declarationsOf([type.shared.declaration]);
+        if (decls === null) return UNRESOLVED;
+        return outside(decls) ? EXTERNAL : functionNode(decls);
+      }
+      if (isOverloaded(type)) {
+        const each = [...OverloadedType.getOverloads(type), ...[OverloadedType.getImplementation(type)].filter((f) => f !== undefined && isFunction(f))];
+        return outside(declarationsOf(each.map((f: any) => f.shared.declaration))) ? EXTERNAL : UNRESOLVED;
+      }
+      if (isClassInstance(type)) {
+        const member = lookUpObjectMember(type, "__call__", SKIP_INSTANCE_MEMBERS);
+        if (member === undefined || !isClass(member.classType)) return UNRESOLVED;
+        const decls = declarationsOf(member.symbol.getDeclarations());
+        if (decls === null) return UNRESOLVED;
+        return outside(decls) ? EXTERNAL : functionNode(decls);
+      }
+      if (isInstantiableClass(type)) {
+        const declaration = type.shared.declaration as { uri: Uri; range: Range } | undefined;
+        return declaration === undefined ? UNRESOLVED : answerFrom(sourcesOf(declaration));
+      }
+      return UNRESOLVED;
+    };
+
     /**
      * The may edges of a call `recv.m(...)` whose must edge goes to `B.m`, a method a class of the
      * repo defines (CODE_GRAPH.md, "Edges on proof"): each method named `m` defined directly in a class
@@ -799,6 +862,12 @@ function answerCalls(
       if (!called) return UNRESOLVED;
       const decls = definitionsAt(uri, convertOffsetToPosition(pos, parsed.tokenizerOutput.lines));
       const answer = answerFrom(decls);
+      // A callee whose declarations are the repo's and name no node, such as a variable, a parameter or
+      // an attribute, is a value: its type is asked, and only then, so a call that resolves asks nothing more.
+      if (answer === UNRESOLVED) {
+        const own = decls.filter((d) => inRepo(d.uri));
+        if (own.length > 0 && own.every((d) => nodesOf(d.uri, d.range).length === 0)) return calledValue(parent?.nodeType === NODE.MemberAccess ? parent : name);
+      }
       if (!("nodes" in answer) || answer.nodes.length !== 1 || parent?.nodeType !== NODE.MemberAccess) return answer;
       const may = overridesOf(call.path, parent.d.leftExpr as ParseNode, decls, answer.nodes[0]);
       return may.length === 0 ? answer : { ...answer, may };
