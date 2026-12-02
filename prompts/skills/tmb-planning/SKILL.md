@@ -114,7 +114,7 @@ Wait for: the base branch brought in; a conflict changes nothing and names the f
 Call MCP tool: `feature_brief`
 Parameters: feature
 Wait for: the `feature=<name>` line
-Start the reviewer with that line at the head of its prompt. A fail: one task per blocking finding (back to Phase 1), then review again. The reviewer judges the branch once, when the topic is done, never mid-way.
+Start the reviewer with that line at the head of its prompt. A fail: one task per blocking finding (back to Phase 1), then review again. The reviewer judges the branch when the topic is done, never mid-way but to open an early pull request with `needed_by`, and again at each new tip after a fail or a base merge.
 On a pass, judge the design fit: each group in the brief names its task's design `doc`; read it and check the task's commits follow it. A task that names no doc is judged against its issue's decisions. A misfit is one task per finding, like a fail.
 
 #### Step 13: Open the pull request

@@ -116,7 +116,7 @@ flowchart TD
 
 - **No approval.** The planner names the branch and starts it without asking.
 - **Pushed only as a backup.** No pull request opens before the review, so no CI runs on the branch.
-- **One pull request, when the topic is done.** The branch does not open one per issue or per stage. The reviewer judges it once, when the topic is done and the base is brought in, and once more after a fail; never mid-way. It opens early only when another branch needs its code: the planner names that branch in `feature_pr`'s `needed_by`. The engine refuses `feature_pr` while a task on the branch is open and `needed_by` is not given.
+- **One pull request, when the topic is done.** The branch does not open one per issue or per stage. The reviewer judges it when the topic is done and the base is brought in, and again at each new tip after a fail or a base merge; never mid-way. It opens early only when another branch needs its code: the planner names that branch in `feature_pr`'s `needed_by`, and that early pull request is the one review before the topic is done, since `feature_pr` still needs a pass at the tip. The engine refuses `feature_pr` while a task on the branch is open and `needed_by` is not given.
 - **One open feature branch per planner session, in each repo.** A session carries one topic to its end. `feature_start` is refused while the same session has an open feature branch in that repo; the refusal names it. Parallel sessions each carry their own.
 - **The base branch is brought in before the review.** The planner asks the engine for it when the topic is done, and earlier whenever the base moved ([3_GIT.md](3_GIT.md#keeping-the-base-fresh)).
 - **How it ends.** Merged, closed or dropped ([Merge gate](#merge-gate)). tmb never deletes the branch.
