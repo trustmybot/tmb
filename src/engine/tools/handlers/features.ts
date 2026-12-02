@@ -5,7 +5,7 @@ import { refreshLocalMerges, refreshPullRequestStates } from "./pull-request-sta
 import { resolveRepo } from "../../workspace/index.ts";
 import { presetOf, readSettings, reviewModeOf } from "../../workspace/index.ts";
 import { type Actor, type Feature, sessionOfActor, type Store } from "../../record/index.ts";
-import { ABANDONED, APPROVED, CLOSED_UNMERGED, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, type OperationContext, PR_OPEN, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
+import { ABANDONED, APPROVED, CLOSED_UNMERGED, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, MERGED, type OperationContext, PR_OPEN, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { backupPush, branchRef, isAncestor, moveFeature, type PushOutcome } from "./fold.ts";
 import { validateInput } from "../input.ts";
@@ -27,6 +27,12 @@ function summaryOf(store: Store, feature: Feature): FeatureSummary {
 
 /** What a merge of two commits gives: the merged tree, or the files left in conflict. */
 type MergeTree = { kind: "tree"; tree: string } | { kind: "conflicts"; conflicts: string[] };
+
+/** A base merge into a feature branch: its new tip, how it got there, and how to put the branch back. */
+type BaseMerge = { to: string; how: FeatureUpdateResult["how"]; undo: () => void };
+
+/** The states a feature_start on a recorded name reopens: its pull request merged, or closed without a merge. */
+const REOPENED_FROM: ReadonlySet<string> = new Set([MERGED, CLOSED_UNMERGED]);
 
 /** Feature branches for one caller: start, update, list and drop. */
 export class FeatureService {
@@ -54,7 +60,8 @@ export class FeatureService {
       );
     }
     this.refuseSecondOpen(repo.name);
-    this.refuseRecorded(name);
+    const recorded = store.findFeature(name);
+    if (recorded !== null) return this.reopen(recorded, repo.name);
     const ref = branchRef(name);
     if (this.git.run(dir, ["rev-parse", "--verify", "--quiet", ref]).ok) {
       throw new HandlerError("refused", `the branch ${name} already exists in git; pick another name`);
@@ -106,25 +113,14 @@ export class FeatureService {
     });
     if (isAncestor(dir, base, from)) return result(from, "none", null);
 
-    let to = base;
-    let how: FeatureUpdateResult["how"] = "fast_forward";
-    if (!isAncestor(dir, from, base)) {
-      const merged = this.mergeTree(dir, from, base);
-      if (merged.kind === "conflicts") {
-        throw new HandlerError(
-          "refused",
-          `bringing ${feature.baseBranch} at ${base} into the feature branch ${feature.name} conflicts in:\n${merged.conflicts.join("\n")}\n` +
-            `Nothing changed: ${feature.name} stays at ${from}. Settle it in a task on ${feature.name} whose worker runs \`git merge ${base}\` in its worktree, resolves the conflicts and commits, or raise it to the Human; then call feature_update again.`,
-        );
-      }
-      const message = `Merge ${feature.baseBranch} into ${feature.name}\n\ntmb: feature_update brought ${feature.baseBranch} at ${base} into ${feature.name}.`;
-      const committed = this.git.run(dir, ["commit-tree", merged.tree, "-p", from, "-p", base, "-m", message]);
-      if (!committed.ok) throw new HandlerError("refused", `git could not write the merge commit, so ${feature.name} stays at ${from}: ${gitFailure(committed)}`);
-      to = committed.stdout;
-      how = "merged";
-    }
-    const why = `tmb: feature_update ${feature.name} with ${feature.baseBranch} at ${base}`;
-    const undo = moveFeature(dir, feature.name, from, to, why);
+    const { to, how, undo } = this.mergeBase(
+      dir,
+      feature,
+      from,
+      base,
+      "feature_update",
+      `Settle it in a task on ${feature.name} whose worker runs \`git merge ${base}\` in its worktree, resolves the conflicts and commits, or raise it to the Human; then call feature_update again.`,
+    );
     try {
       store.transaction(() => {
         // The base commit brought in is the feature's own column; from, to and how stay in the event (trustmybot/tmb#408).
@@ -136,6 +132,78 @@ export class FeatureService {
       throw error;
     }
     return result(to, how, backupPush(store, dir, feature.name, actor));
+  }
+
+  /**
+   * Reopens the recorded feature branch `feature` for a new round on the same branch, so a lane keeps
+   * one branch across pull requests: one whose pull request merged or closed without a merge takes the
+   * base branch's tip in, as feature_update would, and is open again with that tip as its base commit,
+   * the same row. A dropped branch, one still open, and one in another repo are refused. A conflict
+   * refuses, names the files and changes nothing. The base commit moving is also what keeps the
+   * previous round's end from counting again: see settleFeatureByPullRequest and refHolds.
+   */
+  private reopen(feature: Feature, repo: string | null): FeatureSummary {
+    const { store, actor } = this;
+    if (feature.state === ABANDONED) {
+      throw new HandlerError("refused", `the feature branch ${feature.name} was abandoned${feature.abandonReason === null ? "" : ` (${feature.abandonReason})`}, and a dropped branch is not reopened; start the work on a new name`);
+    }
+    if (feature.state === FEATURE_OPEN || feature.state === PR_OPEN || feature.state === APPROVED) {
+      throw new HandlerError("refused", `the feature branch ${feature.name} is still ${feature.state}; start its next task on it with task_start, and finish it before starting it again`);
+    }
+    if (!REOPENED_FROM.has(feature.state)) throw new HandlerError("refused", `the feature branch ${feature.name} is ${feature.state}; only a merged or closed one is started again`);
+    if (feature.repo !== repo) {
+      throw new HandlerError("refused", `the feature branch ${feature.name} belongs to ${feature.repo === null ? "the project folder" : `the repo ${feature.repo}`}; start it again there, or pick another name`);
+    }
+    const dir = featureDir(store, this.projectDir(), feature);
+    const from = featureTip(dir, feature);
+    const base = fetchedBase(dir, feature.baseBranch, `the feature branch ${feature.name}`);
+    const merge: BaseMerge = isAncestor(dir, base, from)
+      ? { to: from, how: "none", undo: () => {} }
+      : this.mergeBase(dir, feature, from, base, "feature_start", `Merge ${base} into ${feature.name} by hand and start it again, or start the new work on another name.`);
+    try {
+      store.transaction(() => {
+        const now = store.getFeature(feature.id);
+        if (now === null || now.state !== feature.state) throw new HandlerError("refused", `the feature branch ${feature.name} moved to ${now?.state ?? "nothing"} while it was started again; call feature_start again`);
+        store.updateFeature(
+          actor,
+          feature.id,
+          { state: FEATURE_OPEN, baseCommit: base, baseMergedCommit: base },
+          { reopened: true, from: feature.state, tip_from: from, tip_to: merge.to, how: merge.how },
+        );
+      });
+    } catch (error) {
+      merge.undo();
+      throw error;
+    }
+    return summaryOf(store, store.getFeature(feature.id)!);
+  }
+
+  /**
+   * Moves the feature branch at `from` onto `base`: a fast-forward when `from` is an ancestor of it,
+   * else a merge commit. Merges, never rebases: the branch is pushed as a backup, and rewriting it
+   * would rewrite what was pushed. A conflict refuses, names the files and changes nothing; `settle`
+   * says how to go on. A checkout holding the branch moves with it (moveFeature).
+   */
+  private mergeBase(dir: string, feature: Feature, from: string, base: string, operation: string, settle: string): BaseMerge {
+    let to = base;
+    let how: FeatureUpdateResult["how"] = "fast_forward";
+    if (!isAncestor(dir, from, base)) {
+      const merged = this.mergeTree(dir, from, base);
+      if (merged.kind === "conflicts") {
+        throw new HandlerError(
+          "refused",
+          `bringing ${feature.baseBranch} at ${base} into the feature branch ${feature.name} conflicts in:\n${merged.conflicts.join("\n")}\n` +
+            `Nothing changed: ${feature.name} stays at ${from}. ${settle}`,
+        );
+      }
+      const message = `Merge ${feature.baseBranch} into ${feature.name}\n\ntmb: ${operation} brought ${feature.baseBranch} at ${base} into ${feature.name}.`;
+      const committed = this.git.run(dir, ["commit-tree", merged.tree, "-p", from, "-p", base, "-m", message]);
+      if (!committed.ok) throw new HandlerError("refused", `git could not write the merge commit, so ${feature.name} stays at ${from}: ${gitFailure(committed)}`);
+      to = committed.stdout;
+      how = "merged";
+    }
+    const undo = moveFeature(dir, feature.name, from, to, `tmb: ${operation} ${feature.name} with ${feature.baseBranch} at ${base}`);
+    return { to, how, undo };
   }
 
   list(input: unknown): FeatureSummary[] {
@@ -204,7 +272,7 @@ export class FeatureService {
 
   /**
    * Refuses a second open feature branch from one planner session in one repo: a session works one
-   * topic at a time, and a branch's session is the one that created it. Only a branch in state open
+   * topic at a time, and a branch's session is the one that created it, or that last reopened it. Only a branch in state open
    * counts: one whose pull request is open, or that is ready to merge locally, has its topic done
    * (decision 01M8TAM7V7). A call with no session is not refused.
    */
@@ -215,7 +283,7 @@ export class FeatureService {
       (feature) =>
         feature.repo === repo &&
         feature.state === FEATURE_OPEN &&
-        this.store.history(feature.id).some((event) => event.type === "created" && sessionOfActor(event.actor) === session),
+        sessionOfActor(this.store.history(feature.id).findLast((event) => event.type === "created" || (event.type === "updated" && event.data.reopened === true))!.actor) === session,
     );
     if (held === undefined) return;
     throw new HandlerError(

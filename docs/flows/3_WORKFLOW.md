@@ -119,12 +119,12 @@ flowchart TD
 - **One pull request, when the topic is done.** The branch does not open one per issue or per stage. The reviewer judges it when the topic is done and the base is brought in, and again at each new tip after a fail or a base merge; never mid-way. It opens early only when another branch needs its code: the planner names that branch in `feature_pr`'s `needed_by`, and that early pull request is the one review before the topic is done, since `feature_pr` still needs a pass at the tip. The engine refuses `feature_pr` while a task on the branch is open and `needed_by` is not given.
 - **One open feature branch per planner session, in each repo.** A session carries one topic to its end. `feature_start` is refused while the same session has an open feature branch in that repo; the refusal names it. Parallel sessions each carry their own.
 - **The base branch is brought in before the review.** The planner asks the engine for it when the topic is done, and earlier whenever the base moved ([3_GIT.md](3_GIT.md#keeping-the-base-fresh)).
-- **How it ends.** Merged, closed or abandoned ([Merge gate](#merge-gate)). tmb never deletes the branch.
+- **How it ends.** Merged, closed or abandoned ([Merge gate](#merge-gate)). tmb never deletes the branch. `feature_start` on a merged or closed one reopens the same branch for a new round: it takes the base branch in, as `feature_update` does (a conflict refuses and names the files), and the next `feature_pr` opens a new pull request; the old one no longer moves it. `feature_start` still refuses an abandoned branch (a new name is needed), one still open, with its pull request open or approved (its next task goes on it), and a name only git holds.
 
 - **Example 1.** A task closes. Its branch was cut from the feature branch's tip and is fast-forward merged back into it, so the next task builds on the last.
 - **Example 2.** A request adds to an open branch's work. It becomes the next task on that branch. A new branch is only for separate work.
 - **Example 3.** The Human tries the feature in the branch's own worktree. The engine cuts and moves the branch without checking it out, so the main folder never switches under a session.
-- **Edge case.** In a multi-repo workspace, a feature branch belongs to one repo, and its tasks work in that repo. A milestone belongs to one repo too ([TRAJECTORY.md](../architecture/TRAJECTORY.md#milestones)), and can hold several topics. Feature names are unique in the record.
+- **Edge case.** In a multi-repo workspace, a feature branch belongs to one repo, and its tasks work in that repo. A milestone belongs to one repo too ([TRAJECTORY.md](../architecture/TRAJECTORY.md#milestones)), and can hold several topics. Feature names are unique in the record: a lane reuses its branch by reopening it, never by a second row of that name.
 
 ### Safe close
 

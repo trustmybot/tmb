@@ -13,6 +13,8 @@ export type FeatureChanges = {
   prHeadCommit?: string | null;
   abandonReason?: string | null;
   baseMergedCommit?: string | null;
+  /** The base branch's commit a reopened feature branch starts its new round from. */
+  baseCommit?: string;
 };
 export type Feature = {
   id: string;
@@ -85,6 +87,7 @@ export class FeatureRepository {
     // Only what changes: a key with no value would clear its column.
     const columns = {
       ...(changes.baseMergedCommit === undefined ? {} : { base_merged_commit: changes.baseMergedCommit }),
+      ...(changes.baseCommit === undefined ? {} : { base_commit: changes.baseCommit }),
       ...(changes.state === undefined ? {} : { state: changes.state }),
       ...(changes.abandonReason === undefined ? {} : { abandon_reason: changes.abandonReason }),
     };
