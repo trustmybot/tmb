@@ -1,9 +1,11 @@
-// runCheck's environment: a check never sees tmb's handover variables or the host's names it is given.
+// runCheck's environment: a check never sees tmb's handover variables or the host's names it is given,
+// matched whatever their case on Windows and exactly on POSIX.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { runCheck, runChecks } from "../../../../src/engine/gates/index.ts";
+import { checkEnvironment } from "../../../../src/engine/gates/checks.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -66,4 +68,32 @@ test("runCheck leaves tmb's own environment as it was", async () => {
   await runCheck("true", cwd, undefined, [HOST_VARIABLE]);
   expect(process.env.TMB_HANDED_OVER).toBe("1");
   expect(process.env[HOST_VARIABLE]).toContain("tmb-run-check-does-not-exist");
+});
+
+test("on Windows a listed name set with a different case is kept from a check", () => {
+  const otherCase = "Host_Project_Dir";
+  const handover = "tmb_Handed_Over";
+  process.env[otherCase] = "1";
+  process.env[handover] = "1";
+  try {
+    const env = checkEnvironment([HOST_VARIABLE], "win32");
+    expect(env[otherCase]).toBeUndefined();
+    expect(env[handover]).toBeUndefined();
+    expect(env[UNRELATED]).toBe("1");
+  } finally {
+    delete process.env[otherCase];
+    delete process.env[handover];
+  }
+});
+
+test("on POSIX names are case-sensitive: a listed name set with a different case stays", () => {
+  const otherCase = "Host_Project_Dir";
+  process.env[otherCase] = "1";
+  try {
+    const env = checkEnvironment([HOST_VARIABLE], "linux");
+    expect(env[otherCase]).toBe("1");
+    expect(env[HOST_VARIABLE]).toBeUndefined();
+  } finally {
+    delete process.env[otherCase];
+  }
 });

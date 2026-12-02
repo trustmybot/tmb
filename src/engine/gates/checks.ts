@@ -30,10 +30,17 @@ const IS_WINDOWS = process.platform === "win32";
  */
 const VARIABLES_KEPT_FROM_CHECKS = ["TMB_HANDED_OVER", "TMB_INSTALLED_FILE"] as const;
 
-/** tmb's environment without the engine's own variables and the host's `hostVariables`. */
-function checkEnvironment(hostVariables: readonly string[]): NodeJS.ProcessEnv {
+/**
+ * tmb's environment without the engine's own variables and the host's `hostVariables`. On Windows
+ * a name matches whatever its case: the system ignores case, and the copy keeps the case a variable
+ * was set with. POSIX names are case-sensitive, so elsewhere a name matches exactly.
+ */
+export function checkEnvironment(hostVariables: readonly string[], platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
   const env = { ...process.env };
-  for (const name of [...VARIABLES_KEPT_FROM_CHECKS, ...hostVariables]) delete env[name];
+  const ignoreCase = platform === "win32";
+  const key = (name: string) => (ignoreCase ? name.toUpperCase() : name);
+  const hidden = new Set([...VARIABLES_KEPT_FROM_CHECKS, ...hostVariables].map(key));
+  for (const name of Object.keys(env)) if (hidden.has(key(name))) delete env[name];
   return env;
 }
 
