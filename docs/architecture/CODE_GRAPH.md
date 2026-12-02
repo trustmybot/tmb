@@ -1028,7 +1028,7 @@ flowchart LR
 | Group | Tables | Rebuilt from |
 |---|---|---|
 | Layers | `layers` | the next read or build |
-| Map | `dirs`, `files`, `symbols`, `edges` | a commit in git, one copy per layer |
+| Map | `dirs`, `files`, `symbols`, `edges`, `may_edges` | a commit in git, one copy per layer |
 | Parse cache | `parsed` | file contents, keyed by blob, language and extractor version |
 | Concepts and areas | `concepts`, `concept_anchors`, `areas` | nothing: agents write them, and a rebuild keeps and re-checks them |
 | Misses | `misses` | nothing: lookups that found nothing, or that an agent reported wrong |
@@ -1114,6 +1114,16 @@ erDiagram
         TEXT hint
         TEXT call_state
         TEXT strategy
+    }
+    may_edges {
+        TEXT layer "NOT NULL"
+        INTEGER src_id "NOT NULL"
+        INTEGER dst_id "NOT NULL"
+        TEXT kind "NOT NULL"
+        INTEGER line
+        INTEGER pos
+        INTEGER candidates "NOT NULL"
+        TEXT rule "NOT NULL"
     }
     parsed {
         TEXT blob PK "NOT NULL"
@@ -1267,6 +1277,21 @@ Table constraints:
 | `call_state` | TEXT | nullable |  | CHECK `call_state IN ('resolved', 'external', 'unresolved')` |
 | `strategy` | TEXT | nullable |  | CHECK `strategy IN ('name-based', 'type-based')` |
 
+##### `may_edges`
+
+One row per may edge ([Edges on proof](#edges-on-proof)), from the call at `line` and `pos` in `src_id` to `dst_id`. A table of its own, so no lookup, count or score of must edges counts a may edge.
+
+| Column | Type | Null | Default | Constraints |
+|---|---|---|---|---|
+| `layer` | TEXT | NOT NULL |  |  |
+| `src_id` | INTEGER | NOT NULL |  |  |
+| `dst_id` | INTEGER | NOT NULL |  |  |
+| `kind` | TEXT | NOT NULL |  |  |
+| `line` | INTEGER | nullable |  |  |
+| `pos` | INTEGER | nullable |  |  |
+| `candidates` | INTEGER | NOT NULL |  | CHECK `candidates >= 1`; the number of may edges of the call site |
+| `rule` | TEXT | NOT NULL |  | The rule that made the edge: `override` today |
+
 ##### `parsed`
 
 | Column | Type | Null | Default | Constraints |
@@ -1377,6 +1402,8 @@ All are FTS5 virtual tables.
 | `edges_name` | `edges` | `layer, dst_name` | no |
 | `edges_dst` | `edges` | `dst_id` | no |
 | `edges_src` | `edges` | `src_id` | no |
+| `may_edges_dst` | `may_edges` | `dst_id` | no |
+| `may_edges_src` | `may_edges` | `src_id` | no |
 
 ### References
 

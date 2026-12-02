@@ -7,7 +7,7 @@ import { basename, posix } from "node:path";
 import { GITATTRIBUTES, GitAttributes } from "../linguist/index.ts";
 import { HEURISTICS_CONSIDER, linguist } from "../linguist/index.ts";
 import { type ExtractedExport, type ExtractedSymbol, type Extraction, extractFile, fileLanguages, languageOf, leftOutRule, moduleOfLanguages, NODE_LABELS, NODE_MODULES_RULE, type SourceLanguage, splitWords, symbolTerms } from "./extract.ts";
-import { BASE_LAYER, dropLayer, layerRow, NAME_BASED, type ResolutionStrategy, TYPE_BASED } from "./database/index.ts";
+import { BASE_LAYER, dropLayer, layerRow, type MayEdgeRule, NAME_BASED, type ResolutionStrategy, TYPE_BASED } from "./database/index.ts";
 import { commitReader, listTree, readBlobs, type TreeEntry } from "./git-source.ts";
 import { LANGUAGES, type LanguageTool, languageNamed, type ToolAnswer, type ToolCall, type ToolNode, machinePlaces, unreadLanguage, type Whose } from "./languages/index.ts";
 import { loadParsers, type Parsers } from "./loader.ts";
@@ -18,7 +18,9 @@ import { laneOf, recheckAreas, recheckConcepts } from "./knowledge/index.ts";
 import { type CopySearch, findCopy } from "./tooling/index.ts";
 
 /** Bumped whenever extraction changes what it returns, so cached parses and built layers are redone. */
-export const EXTRACTOR_VERSION = 51;
+export const EXTRACTOR_VERSION = 52;
+/** The rule that makes the only may edges a tool gives today: dispatch to an override (CODE_GRAPH.md, "Edges on proof"). */
+const OVERRIDE_RULE: MayEdgeRule = "override";
 /** Files larger than this are kept as files and not parsed. */
 export const MAX_PARSE_BYTES = 1_000_000;
 /** Why a minified bundle has no symbols: by design, so the doctor does not count it as a problem. */
@@ -420,7 +422,8 @@ async function toolEdges(repoDir: string, commit: string, plans: readonly FilePl
       if (!("nodes" in answer)) answers.set(callRows[i]!, answer);
       else {
         const [first, ...more] = answer.nodes;
-        answers.set(callRows[i]!, { nodes: [nodeRows[first]!, ...more.map((n) => nodeRows[n]!)] });
+        const may = answer.may?.map((n) => nodeRows[n]!) ?? [];
+        answers.set(callRows[i]!, { nodes: [nodeRows[first]!, ...more.map((n) => nodeRows[n]!)], ...(may.length > 0 ? { may } : {}) });
       }
     });
   }
@@ -579,6 +582,7 @@ function applyLayer(
   const insertEdge = db.prepare(
     "INSERT INTO edges (layer, src_id, dst_id, dst_name, kind, resolution, line, pos, hint, call_state, strategy) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   );
+  const insertMayEdge = db.prepare("INSERT INTO may_edges (layer, src_id, dst_id, kind, line, pos, candidates, rule) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
   let unresolved = 0;
   let written = 0;
   pending.forEach(({ file, symbolIndex, edge }, index) => {
@@ -616,6 +620,10 @@ function applyLayer(
     for (const dst of targets?.slice(1) ?? []) {
       insertEdge.run(layer, ids[symbolIndex]!, ids[dst]!, edge.dst_name, edge.kind, "exact", edge.line, edge.pos ?? null, edge.hint, null, provenance);
     }
+    // The call's may edges, in their own table so no count of must edges counts one (CODE_GRAPH.md,
+    // "Edges on proof"): one row per candidate, at the call's place, each with the call's number of candidates.
+    const may = answer !== undefined && "nodes" in answer ? (answer.may ?? []) : [];
+    for (const dst of may) insertMayEdge.run(layer, ids[symbolIndex]!, ids[dst]!, edge.kind, edge.line, edge.pos ?? null, may.length, OVERRIDE_RULE);
   });
   const unresolvedImports = resolver.unresolvedImports;
   const unread = new Map<string, number>();
