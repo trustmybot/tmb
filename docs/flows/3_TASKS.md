@@ -127,7 +127,7 @@ Open, for the Human (trustmybot/tmb#306): should the acceptance test be written 
 - **Example 2.** The commit deletes or renames a file, and a Markdown file the commit did not change still names the old path. The close names that doc and the path, found by plain text search.
 - **Example 3.** The commit changes or removes a symbol that a file outside the commit calls. From the code graph at the task's commit, the close lists each such symbol with its callers' files and their covering tests, capped with a count. The reviewer judges whether a caller breaks; the graph cannot prove it, so the close does not claim it.
 - **Edge case.** The code graph has no index for the repo. The callers line says it could not tell, and why.
-- **Edge case.** Reading the code graph takes longer than 30 seconds, as when its layers must be built first. The callers line says the graph took too long, and the close goes on; the read left behind still closes the graph it opened.
+- **Edge case.** Reading the code graph takes longer than 30 seconds, as when its layers must be built first. The callers line says the graph took too long, and the close goes on; the read left behind still closes the graph it opened. The 30 seconds hold once the graph is parsed: the parse itself runs without a pause the limit can act at, so a cold parse of a large repo can still hold the close past them.
 
 **Planned (a follow-up of trustmybot/tmb#439):** a leak check and a probe for each open finding at close. Both need a record of findings and of the step that caught each, which tmb does not keep yet.
 
