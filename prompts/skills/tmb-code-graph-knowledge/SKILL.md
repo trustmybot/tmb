@@ -11,7 +11,7 @@ An area is a logical part of the project, a named group of files by path pattern
 
 ## Instructions
 
-### Step 1: Propose areas
+### Step 1: Draw the areas
 Call MCP tool: `code_graph_map`
 Parameters: none
 Wait for: the project's layout.
