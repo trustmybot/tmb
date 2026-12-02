@@ -150,12 +150,13 @@ function cutArray(root: Json, howToRest: string, pageOffset: number | null, cap:
 
 /**
  * A page whose first item alone passes the cap: that item is kept with its longest string cut, so the
- * next offset still moves past it and a pager never asks for the same page again; null when no cut fits.
+ * next offset still moves past it and a pager never asks for the same page again. When even that cut
+ * does not fit, the page is answered empty with the item skipped; null when not even that fits.
  */
 function cutFirstItem(root: Json, path: readonly Step[], items: Json[], pageOffset: number, cap: number): string | null {
   const first = items[0] as Json;
   const longest = longestString(first);
-  if (longest === null) return null;
+  if (longest === null) return skipFirstItem(root, path, items, pageOffset, cap);
   const { text } = longest;
   const next = pageOffset + 1;
   const page = replaceAt(correctPaging(root, next), path, [first]);
@@ -163,11 +164,19 @@ function cutFirstItem(root: Json, path: readonly Step[], items: Json[], pageOffs
   const leftItems = items.length - 1;
   const itemsCut = leftItems > 0 ? `left out the last ${leftItems} of ${items.length} items of ${fieldName(path)}, and ` : "";
   const attempt = (end: number): string => {
-    const note = `${header(cap)} ${itemsCut}cut ${fieldName(stringPath)} after ${end} of ${text.length} characters, leaving out ${text.length - end} characters. Ask again with offset ${next} to read the rest, or narrow the query.`;
+    const note = `${header(cap)} ${itemsCut}cut ${fieldName(stringPath)} after ${end} of ${text.length} characters, leaving out ${text.length - end} characters. Read the cut text by narrowing the query or by reading that item on its own; ask again with offset ${next} to read the next items.`;
     return render(page, stringPath, text.slice(0, end), note);
   };
   const end = cutPoint(text, (candidate) => attempt(candidate).length <= cap);
-  return end < 0 ? null : attempt(end);
+  return end < 0 ? skipFirstItem(root, path, items, pageOffset, cap) : attempt(end);
+}
+
+/** An empty page whose next offset moves past the first item, which passes the cap however it is cut; null when it does not fit. */
+function skipFirstItem(root: Json, path: readonly Step[], items: Json[], pageOffset: number, cap: number): string | null {
+  const next = pageOffset + 1;
+  const note = `${header(cap)} left out the last ${items.length} of ${items.length} items of ${fieldName(path)}: the item at offset ${pageOffset} alone passes the cap. Read that item by narrowing the query or by reading it with its own tool; ask again with offset ${next} to read the next items.`;
+  const answer = render(correctPaging(root, next), path, [], note);
+  return answer.length <= cap ? answer : null;
 }
 
 /** Cuts the answer's longest string at a line boundary until it fits; null when no cut of it fits. */
