@@ -135,7 +135,11 @@ export class MirrorRepository {
     return row?.id ?? null;
   }
 
-  /** Every issue the record holds at an address numbered N on any remote, with that address, oldest first. */
+  /**
+   * Every issue the record holds at an address numbered N on any remote, with that address, oldest first.
+   * It scans the table: the unique index on remote_url cannot serve a suffix match, an exact lookup per
+   * remote would miss an issue transferred to another repo, and the record holds a few hundred issues.
+   */
   issuesNumbered(number: number): { id: string; remoteUrl: string }[] {
     return this.log.db.query("SELECT id, remote_url AS remoteUrl FROM issues WHERE remote_url LIKE ? ORDER BY id").all(`%/issues/${number}`) as { id: string; remoteUrl: string }[];
   }

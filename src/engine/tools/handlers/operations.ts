@@ -40,7 +40,7 @@ import {
 } from "../../workspace/index.ts";
 import { FAILED, IN_REVIEW, OPEN, type OperationContext, READY, type RemoteIssueEdit, type RemoteIssueWriter } from "./common.ts";
 import { HandlerError } from "../errors.ts";
-import { type InputSchema, ISSUE_REF, NOT_BLANK, validateInput } from "../input.ts";
+import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
 
 const ISSUE_STATES = ["open", "closed"] as const;
 const DISCUSSION_KINDS = ["note", "decision"] as const;
@@ -201,26 +201,39 @@ export const historySchema: InputSchema = {
 
 /** A published issue's reference as a tool takes it: owner/repo#N, or #N. */
 const REFERENCE = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/u;
+const RECORD_ID_FORM = new RegExp(RECORD_ID, "u");
 
 /**
  * The record id of the issue a tool input names: a record id as given (in upper case), or the issue
- * a published or mirrored issue's reference, owner/repo#N or #N, points at. A #N that more than one
- * remote holds is refused naming each full reference; a reference no issue holds is not found.
+ * a published or mirrored issue's reference, owner/repo#N or #N, points at. Input that is neither a
+ * reference nor a well-formed record id is refused. A reference that more than one issue holds is
+ * refused naming each full reference, or each remote address when the references read the same (the
+ * same owner/repo on two hosts); a reference no issue holds is not found.
  */
 export function resolveIssueRef(store: Store, named: string): string {
   const found = REFERENCE.exec(named);
-  if (found === null) return named.toUpperCase();
+  if (found === null) {
+    if (!RECORD_ID_FORM.test(named)) {
+      // ISSUE_REF's pattern stays short and lets any 26 word characters through; the id's own form is checked here.
+      throw new HandlerError("invalid_input", `${named} is not an issue: give an issue's 26-character record id, or a published issue's reference such as owner/repo#12 or #12.`);
+    }
+    return named.toUpperCase();
+  }
   const [, repo, number] = found;
   const wanted = repo === undefined ? null : `${repo}#${number}`.toLowerCase();
   const matches = store.mirror
     .issuesNumbered(Number(number))
-    .map((row) => ({ id: row.id, ref: issueRefOf(row.remoteUrl) }))
-    .filter((match): match is { id: string; ref: string } => match.ref !== null && (wanted === null || match.ref.toLowerCase() === wanted));
+    .map((row) => ({ id: row.id, remoteUrl: row.remoteUrl, ref: issueRefOf(row.remoteUrl) }))
+    .filter((match): match is { id: string; remoteUrl: string; ref: string } => match.ref !== null && (wanted === null || match.ref.toLowerCase() === wanted));
   if (matches.length === 0) {
     throw new HandlerError("not_found", `no issue ${named} in the record: no published or mirrored issue has that reference. A local issue is named by its record id.`);
   }
-  const refs = [...new Set(matches.map((match) => match.ref))];
-  if (refs.length > 1) throw new HandlerError("invalid_input", `${named} could mean ${refs.join(", ")}; name the issue by its full reference.`);
+  if (new Set(matches.map((match) => match.id)).size > 1) {
+    const refs = [...new Set(matches.map((match) => match.ref))];
+    // Refs that read the same, as the same owner/repo on two hosts gives, only the remote address tells apart.
+    const names = refs.length === matches.length ? refs : matches.map((match) => match.remoteUrl);
+    throw new HandlerError("invalid_input", `${named} could mean ${names.join(", ")}; name the issue by its full reference, or by its record id.`);
+  }
   return matches[0]!.id;
 }
 

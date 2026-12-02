@@ -18,7 +18,7 @@ setDefaultTimeout(30_000);
 const REPO = REPO_ROOT;
 const WINDOWS = process.platform === "win32";
 const NAME = "tmb-dev";
-const COMMANDS = ["init", "config", "remove", "purge", "role", "migrate", "issue", "note", "feature", "task", "search", "history", "graph", "index", "tools", "dashboard", "update", "feedback", "doctor", "help"];
+const COMMANDS = ["init", "config", "remove", "purge", "role", "issue", "note", "feature", "task", "search", "history", "graph", "index", "tools", "dashboard", "update", "feedback", "doctor", "help"];
 // A printed command of plain tmb: `tmb` (not part of a longer name or a path) then a command or a flag.
 const PLAIN = new RegExp(`(?<![\\w./-])tmb (?:(?:${[...COMMANDS, "mcp", "hook", "pre-push"].join("|")})\\b|--)`);
 
@@ -101,7 +101,7 @@ describe(`a tmb installed as ${NAME}`, () => {
     const here = path.join(root, "bare");
     mkdirSync(here);
     git(here, "init", "-q");
-    for (const args of [["task", "list"], ["issue", "list"], ["feature", "list"], ["history"], ["search", "x"], ["graph", "map"], ["migrate"], ["doctor"]]) run(here, args);
+    for (const args of [["task", "list"], ["issue", "list"], ["feature", "list"], ["history"], ["search", "x"], ["graph", "map"], ["config"], ["doctor"]]) run(here, args);
     // No host on PATH but git's.
     const pathOnlyGit = path.join(root, "git-only");
     mkdirSync(pathOnlyGit);
