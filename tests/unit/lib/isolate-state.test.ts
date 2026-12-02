@@ -7,10 +7,13 @@
 // The proof runs a child `bun test` from this repo's root, so it loads the repo's bunfig preload,
 // with the three set to nonexistent temp paths. Its one test, written to a temp folder outside the
 // main run, records what it and a child of its own see.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
 
 const repoRoot = path.resolve(import.meta.dir, "../../..");
 const guarded = ["CLAUDE_PROJECT_DIR", "TMB_HANDED_OVER", "TMB_INSTALLED_FILE"] as const;
