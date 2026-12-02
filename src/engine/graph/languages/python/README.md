@@ -122,4 +122,8 @@ and `app.route()` resolves to `App.route`. Without the module, it is unresolved.
 
 ## Decorators
 
-A bare `@g` is a use of `g`, not a call, so it adds no call edge. `@g(...)` is a written call to `g` and resolves like any other call: its callee is pyright's answer, with the fixture module's typing applied. Edges into the nested function a decorator returns, such as the wrapper that runs in place of a decorated def, are not added: the graph's depth is the named symbol.
+A bare `@g` is a use of `g`, not a call, so it adds no call edge. `@g(...)` is a written call to `g` and resolves like any other call: its callee is pyright's answer, with the fixture module's typing applied. Edges into the nested function a decorator returns, such as the wrapper that runs in place of a decorated def, are added only where the decorator module proves them.
+
+## The decorator module
+
+pyright says where a name points; it does not say what a decorator does to a call. The decorator module ([decorators.ts](decorators.ts), run by [tool.ts](tool.ts) after a call has its answer) reads that from Python's own semantics and appends must edges where they prove one: a decorator line `@f(...)` above a def also reaches the def `f` returns as a wrapper, and a call of a decorated def also reaches the wrapper its name holds once every decorator is proven. It appends only to a call pyright's declaration resolves to exactly one def, through that def itself, never to an answer of the called-value rule, and it never changes or removes an answer. Anything it cannot prove adds nothing. The rule, its examples and its edge cases are in CODE_GRAPH.md, [A decorator's calls](../../../../../docs/architecture/CODE_GRAPH.md#type-based-resolution-per-language).

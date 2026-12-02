@@ -1,0 +1,213 @@
+// What a decorator does to a call (CODE_GRAPH.md, "A decorator's calls"). pyright says where a name
+// points; it does not say what a decorator does to the value a def's name ends up holding. This rule
+// reads that from Python's own semantics, and only where they prove it:
+// - a decorator line `@f(...)` above a def calls `f(...)` and then calls what it returned with the
+//   def: when every return of F gives one def W nested in it, the line also reaches W (factory);
+// - a call of a decorated def D calls what D's name holds after each decorator ran, innermost first:
+//   when every decorator is proven and the last value is a wrapper W, the call also reaches W.
+// It only appends nodes to an answer pyright's declaration gave; it never changes or removes one.
+// tool.ts asks pyright the facts below and hands them here; the rule reads pyright's syntax tree.
+import { childrenOf, FIXTURE_NODE, type ParseNode, scopeBindingNames, SIMPLE_ARGUMENT } from "./fixtures.ts";
+
+/** A def of the repo: its file and its syntax node. */
+export type Def = { file: string; def: ParseNode };
+
+/** What the rule asks pyright, through tool.ts. */
+export interface DecoratorFacts {
+  /** The one def of the repo a name or attribute written in `file` holds, proven by pyright's definition and every binding of it; null otherwise. */
+  defNamed(file: string, expr: ParseNode): Def | null;
+  /** Whether a name or attribute written in `file` is proven to be the standard library's object of this full name, such as `functools.wraps`, declared outside the repo. */
+  isStandard(file: string, expr: ParseNode, fullName: string): boolean;
+  /** The node of the graph a def is, by its index in ToolInput.nodes; null when it is none. */
+  nodeOf(d: Def): number | null;
+  /** Whether a `global` or `nonlocal` statement anywhere under a scope, nested defs included, names `name`, so a binding may come from elsewhere. */
+  declaredOutside(scope: ParseNode, name: string): boolean;
+}
+
+/** The builtins a decorator may name that leave the function a call reaches as it was: the call of the method runs the function they hold. */
+const VALUE_PRESERVING = ["builtins.staticmethod", "builtins.classmethod"] as const;
+const UPDATE_WRAPPER = "functools.update_wrapper";
+const WRAPS = "functools.wraps";
+/** pyright's `ParamCategory.Simple`: a parameter written as a name alone. */
+const SIMPLE_PARAMETER = 0;
+
+/** What a decorator function does to the value it is given: returns it unchanged, or returns a wrapper def nested in it (forwards: every return of the wrapper calls the value). */
+type Shape = { kind: "argument" } | { kind: "wrapper"; wrapper: Def; forwards: boolean };
+
+/** The value a name holds once its decorators ran, and whether each wrapper on the way forwards to the value it was given. */
+type Held = { value: Def; forwards: boolean };
+
+/**
+ * The nodes a call also reaches through decorators, beside `callee`, the one def pyright's
+ * declaration names as the call's answer. `site` is the call's own syntax node.
+ */
+export function decoratorTargets(site: { file: string; call: ParseNode }, callee: Def, facts: DecoratorFacts): number[] {
+  const out: number[] = [];
+  const add = (d: Def | null): void => {
+    const node = d === null ? null : facts.nodeOf(d);
+    if (node !== null && !out.includes(node)) out.push(node);
+  };
+  // The wrapper rule: a decorated def's name holds the last decorator's value.
+  if (decoratorsOf(callee).length > 0) {
+    const held = heldValue(callee, facts, new Set());
+    if (held !== null && held.value.def !== callee.def) add(held.value);
+  }
+  // The factory rule: a decorator line above a def, not above a class.
+  const decorator = site.call.parent;
+  if (decorator?.nodeType === FIXTURE_NODE.Decorator && decorator.parent?.nodeType === FIXTURE_NODE.Function) add(factoryWrapper(callee, facts, new Set()));
+  return out;
+}
+
+const decoratorsOf = (d: Def): ParseNode[] => (d.def.d.decorators as ParseNode[] | undefined) ?? [];
+
+/**
+ * What a def's name holds once its decorators ran, innermost first: a bare `@g` naming one def of the
+ * repo that returns its argument or a wrapper; `@f(...)` whose F returns a wrapper that, as a
+ * decorator, does the same; `@staticmethod` and `@classmethod`, the builtins. Null when any decorator
+ * is not proven, or a def is met again on the way.
+ */
+function heldValue(d: Def, facts: DecoratorFacts, seen: Set<ParseNode>): Held | null {
+  if (seen.has(d.def)) return null;
+  seen.add(d.def);
+  let held: Held = { value: d, forwards: true };
+  for (const decorator of [...decoratorsOf(d)].reverse()) {
+    const expr = decorator.d.expr as ParseNode;
+    let applier: Def | null;
+    if (expr.nodeType === FIXTURE_NODE.Call) {
+      const factory = facts.defNamed(d.file, expr.d.leftExpr as ParseNode);
+      applier = factory === null ? null : factoryWrapper(factory, facts, seen);
+    } else {
+      if (VALUE_PRESERVING.some((name) => facts.isStandard(d.file, expr, name))) continue;
+      applier = facts.defNamed(d.file, expr);
+    }
+    const shape = applier === null ? null : decoratorShape(applier, facts, false);
+    if (shape === null) return null;
+    if (shape.kind === "wrapper") held = { value: shape.wrapper, forwards: held.forwards && shape.forwards };
+  }
+  return held;
+}
+
+/**
+ * The def a factory F returns as a wrapper (decoratorShape), which a decorator line `@f(...)` calls
+ * next. F may be decorated only when what its name holds is proven and each wrapper on the way
+ * forwards, so calling the name still returns F's result.
+ */
+function factoryWrapper(f: Def, facts: DecoratorFacts, seen: Set<ParseNode>): Def | null {
+  if (decoratorsOf(f).length > 0) {
+    const held = heldValue(f, facts, new Set(seen));
+    if (held === null || !held.forwards) return null;
+  }
+  const shape = decoratorShape(f, facts, true);
+  return shape?.kind === "wrapper" ? shape.wrapper : null;
+}
+
+/**
+ * What a decorator function G does to its argument, from every `return` of its own body: G is a def
+ * that is not async, not a generator and, unless `decorated` allows it, undecorated. It returns its
+ * argument when every return gives its first parameter (after `self` or `cls` in a method),
+ * unrebound; it returns a wrapper when every return gives the same def W nested directly in it
+ * (wrapperReturned). No return, a return of anything else, or two different defs prove nothing.
+ */
+function decoratorShape(g: Def, facts: DecoratorFacts, decorated: boolean): Shape | null {
+  const fn = g.def;
+  if (fn.d.isAsync || (!decorated && decoratorsOf(g).length > 0)) return null;
+  const returns = ownReturns(fn);
+  if (returns === null || returns.length === 0) return null;
+  const parameter = valueParameter(fn, facts);
+  if (parameter !== null && returns.every((r) => isName(r.d.expr, parameter))) return { kind: "argument" };
+  let wrapper: ParseNode | null = null;
+  for (const r of returns) {
+    const w = wrapperReturned(g, r.d.expr as ParseNode | undefined, facts);
+    if (w === null || (wrapper !== null && w !== wrapper)) return null;
+    wrapper = w;
+  }
+  const w: Def = { file: g.file, def: wrapper! };
+  return { kind: "wrapper", wrapper: w, forwards: parameter !== null && forwards(w, parameter) };
+}
+
+/**
+ * The def a return's value gives, written as `W`, `functools.update_wrapper(W, …)` or
+ * `functools.wraps(…)(W)`, the functools names proven the standard library's, which return W by
+ * their documented definition. W must be a def whose name has that def as its only binding in G's
+ * scope, with no `global` or `nonlocal` naming it under G, and be undecorated or decorated by
+ * `functools.wraps(…)` alone.
+ */
+function wrapperReturned(g: Def, value: ParseNode | undefined, facts: DecoratorFacts): ParseNode | null {
+  if (value === undefined) return null;
+  let named: ParseNode | null = null;
+  if (value.nodeType === FIXTURE_NODE.Name) named = value;
+  else if (value.nodeType === FIXTURE_NODE.Call) {
+    const callee = value.d.leftExpr as ParseNode;
+    if (facts.isStandard(g.file, callee, UPDATE_WRAPPER)) named = firstPositional(value);
+    else if (callee.nodeType === FIXTURE_NODE.Call && facts.isStandard(g.file, callee.d.leftExpr as ParseNode, WRAPS) && (value.d.args as ParseNode[]).length === 1) named = firstPositional(value);
+  }
+  if (named === null || named.nodeType !== FIXTURE_NODE.Name) return null;
+  const name = named.d.value as string;
+  const bindings = scopeBindingNames(g.def).filter((b) => b.name.d.value === name);
+  if (bindings.length !== 1 || bindings[0]!.node?.nodeType !== FIXTURE_NODE.Function || facts.declaredOutside(g.def, name)) return null;
+  const w = bindings[0]!.node;
+  const plain = (decoratorsOf({ file: g.file, def: w }) ?? []).every((decorator) => {
+    const expr = decorator.d.expr as ParseNode;
+    return expr.nodeType === FIXTURE_NODE.Call && facts.isStandard(g.file, expr.d.leftExpr as ParseNode, WRAPS);
+  });
+  return plain ? w : null;
+}
+
+/** Whether a wrapper forwards: not async, and every return of its own body calls the decorator's parameter, which the wrapper does not bind. */
+function forwards(w: Def, parameter: string): boolean {
+  if (w.def.d.isAsync) return false;
+  if (scopeBindingNames(w.def).some((b) => b.name.d.value === parameter)) return false;
+  const returns = ownReturns(w.def);
+  if (returns === null || returns.length === 0) return false;
+  return returns.every((r) => {
+    const value = r.d.expr as ParseNode | undefined;
+    return value?.nodeType === FIXTURE_NODE.Call && isName(value.d.leftExpr, parameter);
+  });
+}
+
+/**
+ * The parameter a decorator function is given its value in: its first, after `self` or `cls` when it
+ * is a method, written as a plain name and bound nowhere else in it, with no `global` or `nonlocal`
+ * naming it under it. Null for none.
+ */
+function valueParameter(fn: ParseNode, facts: DecoratorFacts): string | null {
+  const params = fn.d.params as ParseNode[];
+  const p = params[isMethod(fn) ? 1 : 0];
+  if (p === undefined || p.d.category !== SIMPLE_PARAMETER || p.d.name === undefined) return null;
+  const name = p.d.name.d.value as string;
+  if (scopeBindingNames(fn).filter((b) => b.name.d.value === name).length !== 1 || facts.declaredOutside(fn, name)) return null;
+  return name;
+}
+
+/** Whether a def is written directly in a class body, its nearest scope a class. */
+function isMethod(fn: ParseNode): boolean {
+  for (let n = fn.parent; n !== undefined; n = n.parent) {
+    if (n.nodeType === FIXTURE_NODE.Class) return true;
+    if (n.nodeType === FIXTURE_NODE.Function || n.nodeType === FIXTURE_NODE.Lambda) return false;
+  }
+  return false;
+}
+
+/** The `return` statements of a def's own body, not in a def, class or lambda nested in it; null when the body yields, a generator. */
+function ownReturns(fn: ParseNode): ParseNode[] | null {
+  const returns: ParseNode[] = [];
+  let yields = false;
+  const visit = (n: ParseNode): void => {
+    if (n !== fn && (n.nodeType === FIXTURE_NODE.Function || n.nodeType === FIXTURE_NODE.Class || n.nodeType === FIXTURE_NODE.Lambda)) return;
+    if (n.nodeType === FIXTURE_NODE.Yield || n.nodeType === FIXTURE_NODE.YieldFrom) yields = true;
+    if (n.nodeType === FIXTURE_NODE.Return) returns.push(n);
+    // A def's decorators, parameters and annotations run where it is written, not in its body.
+    const children = n === fn ? [fn.d.suite as ParseNode] : childrenOf(n);
+    for (const child of children) visit(child);
+  };
+  visit(fn);
+  return yields ? null : returns;
+}
+
+/** The value of a call's first argument when it is written as a plain positional argument; null otherwise. */
+function firstPositional(call: ParseNode): ParseNode | null {
+  const first = (call.d.args as ParseNode[])[0];
+  return first === undefined || first.d.argCategory !== SIMPLE_ARGUMENT || first.d.name !== undefined ? null : (first.d.valueExpr as ParseNode);
+}
+
+const isName = (e: ParseNode | undefined, name: string): boolean => e?.nodeType === FIXTURE_NODE.Name && e.d.value === name;

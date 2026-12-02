@@ -42,6 +42,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { childrenOf, FIXTURE_NODE, fixtureOverlays, type FixtureType, linearization, type Overlay, PYTEST_CONFIG_FILES, scopeBindingNames, SIMPLE_ARGUMENT } from "./fixtures.ts";
 import { type ClassFacts, type ClassNode, classChildren, nameMangled, overridesBelow } from "./overrides.ts";
+import { type DecoratorFacts, decoratorTargets } from "./decorators.ts";
 import { type Exporting, loadPyright, PYRIGHT_DIR, PYRIGHT_HOLDS, TYPESHED_ROOT } from "./load.ts";
 import type { BuiltWith, FoundCopy, LanguageTool, OpenedTool, ToolAnswer, ToolCall, ToolInput, ToolNode, ToolRelease } from "../contract.ts";
 import { npmRelease } from "../npm.ts";
@@ -1382,6 +1383,61 @@ function answerCalls(
       return overridesBelow(classesOfRepo(), valueClass(receiver) ?? owner, name, must, classChildrenOfRepo());
     };
 
+    /** What the decorator rule (decorators.ts) asks pyright. */
+    const decoratorFacts: DecoratorFacts = {
+      defNamed: (file, expr) => {
+        const at = lastNameAt(expr);
+        if (at === null) return null;
+        const decls = declarationsAt(file, at, "definition");
+        if (decls.length !== 1 || !inRepo(decls[0]!.uri)) return null;
+        const declared = declaredAt(decls[0]!.uri, decls[0]!.range);
+        if (declared?.nodeType !== NODE.Function) return null;
+        // Every binding the syntax shows of the name, reachable or not, is that one def.
+        const read = syntaxBindings(decls, { uri: uriOf(file), node: expr });
+        if (!read.complete || read.decls.some((d) => declKey(d) !== declKey(decls[0]!))) return null;
+        if (reboundBelow(file, expr, decls)) return null;
+        return { file: rel(decls[0]!.uri), def: declared };
+      },
+      isStandard: (file, expr, fullName) => {
+        if ((expr.nodeType !== NODE.Name && expr.nodeType !== NODE.MemberAccess) || !provenArgument(file, expr)) return false;
+        const type = program.evaluator?.getType(expr);
+        return type !== undefined && (isFunction(type) || isInstantiableClass(type)) && type.shared.fullName === fullName;
+      },
+      declaredOutside: (scope, name) => namesDeclaredOutside(scope).has(name),
+      nodeOf: ({ file, def }) => nodeNamed(uriOf(file), def.d.name as ParseNode, program.getParseResults(uriOf(file))!.tokenizerOutput.lines),
+    };
+
+    /**
+     * A call's answer with the nodes the decorator rule adds (decorators.ts), appended: only for an
+     * answer of exactly one node that pyright's declaration gives as that def itself, never one the
+     * called-value rule gave, and only when the def is what the callee's name holds: every binding
+     * of the name in the def's scope is the def (syntaxBindings), and for `recv.name` on a value of
+     * a class of the repo, the first class of that class's method resolution order that binds `name`
+     * is the class whose body holds the def. So a wrapper bound to the name in a subclass, such as
+     * `class B(A): route = lazy(A.route)`, adds nothing through `A.route`.
+     */
+    const throughDecorators = (file: string, site: ParseNode, decls: readonly { uri: Uri; range: Range }[], answer: ToolAnswer): ToolAnswer => {
+      if (!("nodes" in answer) || answer.nodes.length !== 1 || site?.nodeType !== NODE.Call) return answer;
+      const own = decls.filter((d) => inRepo(d.uri));
+      if (own.length !== 1) return answer;
+      const declared = declaredAt(own[0]!.uri, own[0]!.range);
+      if (declared?.nodeType !== NODE.Function || nodeNamed(own[0]!.uri, declared.d.name as ParseNode, program.getParseResults(own[0]!.uri)!.tokenizerOutput.lines) !== answer.nodes[0]) return answer;
+      const read = syntaxBindings(own, null);
+      if (!read.complete || read.decls.some((d) => declKey(d) !== declKey(own[0]!))) return answer;
+      const callee = site.d.leftExpr as ParseNode;
+      if (callee.nodeType === NODE.MemberAccess) {
+        const cls = valueClass(callee.d.leftExpr as ParseNode);
+        if (cls !== null) {
+          const name = callee.d.member.d.value as string;
+          const order = orderOf(cls);
+          const first = order?.find((c) => (typeof c === "string" ? outsideBinds(c, name) : classBindingsOfRepo().get(c)?.has(name)));
+          if (first === undefined || first !== methodClass(own, answer.nodes[0])) return answer;
+        }
+      }
+      const more = decoratorTargets({ file, call: site }, { file: rel(own[0]!.uri), def: declared }, decoratorFacts).filter((n) => !answer.nodes.includes(n));
+      return more.length === 0 ? answer : { ...answer, nodes: [...answer.nodes, ...more] };
+    };
+
     /**
      * pyright's answer for one call. It names what is written at a position; it answers for the
      * call asked only when a name is written there and that name is what the call calls, alone or
@@ -1411,9 +1467,11 @@ function answerCalls(
         const own = decls.filter((d) => inRepo(d.uri));
         if (own.length > 0 && own.every((d) => nodesOf(d.uri, d.range).length === 0)) return calledValue(call.path, parent?.nodeType === NODE.MemberAccess ? parent : name, decls);
       }
-      if (!("nodes" in answer) || answer.nodes.length !== 1 || parent?.nodeType !== NODE.MemberAccess) return answer;
+      const site = (parent?.nodeType === NODE.MemberAccess ? parent.parent : parent) as ParseNode;
+      const reached = throughDecorators(call.path, site, decls, answer);
+      if (!("nodes" in answer) || answer.nodes.length !== 1 || parent?.nodeType !== NODE.MemberAccess) return reached;
       const may = overridesOf(call.path, parent.d.leftExpr as ParseNode, decls, answer.nodes[0]);
-      return may.length === 0 ? answer : { ...answer, may };
+      return may.length === 0 ? reached : { ...reached, may };
     };
 
     return input.calls.map(answerOf);
