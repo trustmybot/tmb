@@ -82,7 +82,7 @@ flowchart LR
 
 | Limit | Why |
 |---|---|
-| The Human's fixed steps, remove, purge, uninstall and publishing an issue, are never granted | They are command-line steps with no tool: the first three end tmb's work in a project, and a publish puts the record's words on the remote |
+| The Human's fixed steps, remove, purge, uninstall, freeze, publishing an issue, and installing or removing an extension, are never granted | They are command-line steps with no tool: remove, purge and uninstall end tmb's work in a project; a freeze stops the agents' work; a publish puts the record's words on the remote; and an extension changes what the agents can run, so it waits on the Human's approval ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-humans-approval)) |
 | The roles tmb ships are never deleted | The workflow is built on them |
 | The planner does not grant actions to its own role, nor one it does not hold | An agent would widen its own reach; the Human grants those with `tmb role grant` |
 
