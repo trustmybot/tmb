@@ -2,6 +2,7 @@
 // as the groups to review in, its reviews and waivers, and whether one covers the tip.
 import { runGit } from "../../platform/index.ts";
 import type { Feature, Store } from "../../record/index.ts";
+import { docOf } from "./common.ts";
 import { featureDir, featureTip, knownBase } from "./feature-branches.ts";
 import { isAncestor } from "./fold.ts";
 import { type FeatureBrief, type ReviewGroup, summaryOf } from "./review-inputs.ts";
@@ -51,7 +52,7 @@ function groupsOf(store: Store, projectDir: string, feature: Feature, mergeBase:
   for (const [sha, ...parents] of lines) {
     const task = tasks.get(sha!);
     if (task !== undefined) {
-      groups.push({ task: task.id, title: task.title, kind: task.kind, from, to: sha! });
+      groups.push({ task: task.id, title: task.title, kind: task.kind, from, to: sha!, ...docOf(store, task) });
       from = sha!;
     } else if (parents.length > 1) {
       // A merge of the base branch: what came in with it is the base's, not the next task's.
