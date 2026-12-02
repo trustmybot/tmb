@@ -69,7 +69,7 @@ export const TASK_MOVE_CAUSES = [
 ] as const;
 export type TaskMoveCause = (typeof TASK_MOVE_CAUSES)[number];
 /** The causes of a move by hand, or a worker's stop, which carry a note saying why. */
-export const NOTED_MOVE_CAUSES: readonly TaskMoveCause[] = ["environment_broken", "spec_contradictory", "reopened", "dropped"];
+export const NOTED_MOVE_CAUSES: readonly TaskMoveCause[] = ["environment_broken", "spec_contradictory", "pull_request_fix", "reopened", "dropped"];
 /** Where a run's tokens came from (trustmybot/tmb#256): the host's transcript, the host's own report, or nowhere. */
 export const USAGE_SOURCES = ["transcript", "host_report", "not_measured"] as const;
 export type UsageSource = (typeof USAGE_SOURCES)[number];

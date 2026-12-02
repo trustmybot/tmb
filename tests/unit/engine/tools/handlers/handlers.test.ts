@@ -150,7 +150,7 @@ describe("issue_list", () => {
     await issueUpdate(store, HUMAN, { id: closed.id, state: "closed" });
 
     expect(issueList(store, HUMAN, {})).toEqual({
-      issues: [{ id: open.id, ref: null, title: "Open one", state: "open", milestone: null, snippet: "a long body", priority: null, type: null, labels: [], assignees: [], links: [], blocked: false }],
+      issues: [{ id: open.id, ref: null, title: "Open one", state: "open", milestone: null, snippet: "a long body", priority: null, type: null, labels: ["status/triage"], assignees: [], links: [], blocked: false }],
       total: 1,
     });
     expect(issueList(store, HUMAN, { state: "open" })).toEqual(issueList(store, HUMAN, {}));

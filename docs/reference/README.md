@@ -116,7 +116,7 @@ The folder you run `tmb init` in decides the project's shape ([One record, one o
 | The folder | The project |
 |---|---|
 | Is a git work tree, or inside one | One repo, the folder itself, named `.` |
-| Is in no git work tree and holds no git repo | One repo: init runs `git init` in it and says so, before it writes anything, so `.gitignore` gets init's lines on the first run |
+| Is in no git work tree and holds no git repo | One repo: init runs `git init` in it and says so, before it writes anything, so `.gitignore` gets init's lines on the first run. A folder that held nothing also gets an empty first commit, under your git identity; one with files gets none, and init says you make the first commit ([A repo with no commit](../flows/2_ONBOARD.md#a-repo-with-no-commit)) |
 | Is not a git work tree but holds git repos | A workspace: its repos share one record in that folder |
 
 In a workspace init also:
@@ -131,7 +131,7 @@ A project of one repo whose folder later becomes a workspace keeps its tasks. `t
 
 Each repo's policy is set by the planner, or in `.tmb/config.toml` under `repos`, such as `repos."apps/web".base_branch = "main"`. The fields are in [CONFIG.md](../architecture/CONFIG.md#the-repos-policy).
 
-- At onboarding the planner asks for the workspace's workflow once, then once whether any repo takes its own, and asks each repo only on a yes.
+- At onboarding the planner scans each repo and asks nothing: the workspace takes the branching strategy most repos point to, and a repo whose scan points to another gets its own ([2_ONBOARD.md](../flows/2_ONBOARD.md#the-planner-recommends-the-branching-strategy)).
 - The planner sets a repo's policy with `settings_set` and `repos`. A repo it names keeps no part of its old policy except its branching strategy, which stays unless the planner names one or `workspace`. Repos it does not name keep theirs.
 - `base_branch`, `checks` and `shared_folders` are not used in a multi-repo workspace: each repo has its own in `repos`, and `settings_set` refuses them.
 - The planner names the repo when it starts a feature branch or a task; with several repos, one that names none is refused with the list.
@@ -367,7 +367,7 @@ What tmb does with a closed task's worktree depends on what is left in it:
 | A lock set by the host | Keeps both, and the close says so. |
 
 - A file nobody ignored may be work that was not committed, so tmb never deletes it by itself.
-- tmb tries a kept worktree again when the planner's session starts with no task open or in review. It goes once its files are gone or ignored, or the lock is lifted.
+- tmb tries a kept worktree again when the planner's session starts with no task open, and no task in review without a pull request yet (a task on its own branch waiting on its open pull request does not hold it back). It goes once its files are gone or ignored, or the lock is lifted.
 - The main folder is never removed.
 - Where a task opens its own pull request (GitHub Flow, trunk-based), the worktree follows the same rules and the branch is kept for the pull request.
 

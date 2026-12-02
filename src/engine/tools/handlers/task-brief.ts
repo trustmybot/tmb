@@ -63,7 +63,7 @@ export type TaskBrief = {
   commitsSinceBase?: CommitsSinceBase;
 };
 
-/** An earlier run's commits, so a worker whose run was cut short resumes from them. */
+/** The commits earlier runs left on the task, so a worker builds on them rather than redoing them. */
 export type CommitsSinceBase = {
   resume: string;
   /** Oldest first, each "<short sha> <subject>", capped with a closing "…and N more" line. */
@@ -71,7 +71,7 @@ export type CommitsSinceBase = {
 };
 
 export const MAX_BRIEF_COMMITS = 20;
-const RESUME_LINE = "An earlier run on this task was cut short: read these commits and resume from them.";
+const RESUME_LINE = "Earlier runs on this task left these commits: read them and build on them, without redoing their work.";
 
 /** The line that names a task to the gate when a worker starts on it. */
 export function taskStartLine(id: string): string {

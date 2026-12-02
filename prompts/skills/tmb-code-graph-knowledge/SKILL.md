@@ -7,17 +7,17 @@ metadata:
 
 # The code graph's areas and concepts
 
-An area is a logical part of the project, a named group of files by path patterns with a one-line purpose; "tests" is there from the start. An area is worth writing when a task would want to keep to it or leave it out. The areas are how the Human names the parts of their project, so a new or removed area goes to them first.
+An area is a logical part of the project, a named group of files by path patterns with a one-line purpose; "tests" is there from the start. An area is worth writing when a task would want to keep to it or leave it out. You write, redraw and remove the areas yourself and ask the Human nothing: the code graph gives the signal and you judge. Write them after the first index, after a task that adds or moves code, and when the session start names files in no area or an area or concept marked broken or for review.
 
 ## Instructions
 
-### Step 1: Propose areas
+### Step 1: Draw the areas
 Call MCP tool: `code_graph_map`
 Parameters: none
 Wait for: the project's layout.
-Show the Human the areas you propose, one row each (name, patterns, purpose), and wait for the ones they keep.
+Name the project's main parts from the map and what their READMEs say they are, one row each (name, patterns, purpose). A project too small to split keeps tests alone.
 
-### Step 2: Write the ones they keep
+### Step 2: Write them
 Call MCP tool: `code_graph_area_set`
 Parameters: name, purpose, include (the path patterns, from Step 1), exclude where needed; one call per area
 Wait for: every file and symbol card names its areas.
@@ -26,9 +26,9 @@ Wait for: every file and symbol card names its areas.
 Call MCP tool: `code_graph_areas`
 Parameters: none
 Wait for: the areas, the files in no area, and each area marked broken or for review.
-- Files in no area: add them to an area that fits (Step 2), or propose a new one (Step 1).
+- Files in no area: add them to an area that fits (Step 2), or name a new one (Step 1).
 - An area marked broken or for review: fix its patterns (Step 2).
-- An area that no longer fits: after the Human's yes, Call MCP tool: `code_graph_area_remove`, Parameters: name.
+- An area that no longer fits: Call MCP tool: `code_graph_area_remove`, Parameters: name.
 
 ### Step 4: Record a concept
 When you learn a flow or a rule that spans files, look for one by that name first.
@@ -44,7 +44,7 @@ When `code_graph_concepts` marks a concept whose code is gone, rewrite its ancho
 Example 1: onboarding a web shop
 User says: "the code graph is built, set up the areas"
 Actions:
-1. `code_graph_map` → propose the three areas below → the Human keeps all three.
+1. `code_graph_map` → name the three areas below.
 2. `code_graph_area_set` ×3.
 Result:
 

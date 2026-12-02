@@ -415,7 +415,7 @@ What happens when a pattern matches no file, a file is in no area or an area bre
 
 ### When the areas change
 
-**Planned (trustmybot/tmb#465). The code graph gives the signal and the planner judges. The Human is not asked.**
+**Built (trustmybot/tmb#465). The code graph gives the signal and the planner judges. The Human is not asked.** Each index re-checks the areas, and the session start names, in one line, the files in no area, each area marked broken and each area marked for review. The same line names each concept marked broken for review (trustmybot/tmb#310), so the planner rewrites its anchors.
 
 | Scenario | The signal, from the code graph | The planner |
 |---|---|---|

@@ -58,7 +58,7 @@ Any of these values the Human can also set by editing `.tmb/config.toml`, or by 
 
 ## A repo with no commit
 
-**Work needs a first commit to cut branches from. tmb makes it only in a repo it made itself that holds no file.** Planned (trustmybot/tmb#464): init's empty first commit, and init's own message about a repo with no commit.
+**Work needs a first commit to cut branches from. tmb makes it only in a repo it made itself that holds no file.**
 
 | The folder at init | What tmb does |
 |---|---|
@@ -72,6 +72,7 @@ A repo with no commit, one whose `HEAD` names none, takes no work until the Huma
 
 - feature_start and task_start refuse in it, under every branching strategy, before anything is recorded. The refusal names the repo, says it has no first commit to cut branches from, and that the Human makes one, for example `git commit --allow-empty -m "first commit"` or a commit of the files there: tmb commits nothing itself.
 - The session start's line for it says it has no commit yet and that work starts after its first commit, in place of the code graph's.
+- Init names it, says it has no commit yet, and that work starts after its first commit, which the Human makes. When the empty first commit init makes fails, as with no git identity set, init goes on and says why.
 - `tmb index` skips it with the reason "no commit yet" and indexes the other repos. The next index after its first commit builds its graph.
 
 An exempt repo, and a folder that is no repo, keep their own refusals and lines.

@@ -13,10 +13,10 @@ export function section(markdown: string, heading: string, doc: string): string 
   return lines.slice(start + 1, end < 0 ? undefined : end).join("\n");
 }
 
-/** The cells of a Markdown table row, trimmed; null for a line that is no row or is the divider. */
+/** The cells of a Markdown table row, trimmed, an escaped `\|` kept in its cell as `|`; null for a line that is no row or is the divider. */
 export function cells(line: string): string[] | null {
   if (!line.startsWith("|") || /^\|[-| ]+\|$/.test(line)) return null;
-  return line.slice(1, -1).split("|").map((cell) => cell.trim());
+  return line.slice(1, -1).split(/(?<!\\)\|/).map((cell) => cell.replaceAll("\\|", "|").trim());
 }
 
 /** Every name in backticks in a cell, such as each column of "`remote`, `remote_id`". */

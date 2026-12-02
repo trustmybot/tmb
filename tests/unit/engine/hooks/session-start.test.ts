@@ -1,14 +1,16 @@
 // The session start's context: what it shows the planner and the worker, and its area line.
 import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { DOCTOR_HEADING, handleEvent, OPEN_WORK_HEADING, OPEN_WORK_MAX, openProjectStore, plannerRole, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { namingProgram } from "../../../../src/engine/platform/program.ts";
 import { indexProject } from "../../../../src/engine/workspace/fresh.ts";
 import { graphAreaUpsert } from "../../../../src/engine/tools/handlers/graph-areas.ts";
+import { graphConceptUpsert } from "../../../../src/engine/tools/handlers/graph-concepts.ts";
 import { git } from "../../../lib/git.ts";
+import { gitRepo, RECORD_IGNORE } from "../../../lib/project.ts";
 import { context, onboarded, setUpEachTest, withStore } from "./session-start-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -229,6 +231,60 @@ describe("the session start's area line", () => {
     });
     expect(areaLineOf(context())).toBeNull();
   });
+
+  /** The one line on areas or concepts, or null when the session start has none. */
+  function flagLineOf(text: string): string | null {
+    return text.split("\n").find((line) => line.startsWith("Areas: ") || line.startsWith("Concepts broken for review: ")) ?? null;
+  }
+
+  async function placeEveryFile(): Promise<void> {
+    const context_ = { projectDir: project };
+    await withGraph(async (store) => {
+      await graphAreaUpsert(store, PLANNER, { name: "login", purpose: "Sign-in.", include: ["src/login"] }, context_);
+      await graphAreaUpsert(store, PLANNER, { name: "rest", purpose: "The rest.", include: [".gitignore", "src/billing"] }, context_);
+    });
+  }
+
+  /** Records a concept anchored to invoice.ts's `a`, then renames `a` so the next index marks the concept broken. */
+  async function breakConcept(name: string): Promise<void> {
+    await withGraph(async (store) => {
+      await graphConceptUpsert(store, PLANNER, { name, kind: "rule", body: "Invoices carry a.", anchors: ["src/billing/invoice.ts#a"] }, { projectDir: project });
+    });
+    write({ "src/billing/invoice.ts": "export const renamed = 1;\n" });
+    await withGraph(async (store) => {
+      await indexProject(project, store, { rebuild: true });
+    });
+  }
+
+  test("names a concept marked broken for review, on the same one line, with the tools to rewrite it (trustmybot/tmb#310)", async () => {
+    await placeEveryFile();
+    await breakConcept("invoice\nrule");
+    const text = context();
+    const line = flagLineOf(text);
+    expect(line).toContain("Concepts broken for review: invoice rule.");
+    expect(line).toContain("code_graph_concept_set");
+    expect(line).toContain("code_graph_concepts");
+    expect(line).not.toContain("Areas: ");
+    expect(text.split("\n").filter((l) => l.includes("broken for review"))).toHaveLength(1);
+  });
+
+  test("names flagged areas and broken concepts together on one line, the area wording unchanged", async () => {
+    await breakConcept("invoice rule");
+    const lines = context()
+      .split("\n")
+      .filter((l) => l.includes("in no area") || l.includes("Concepts broken for review"));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toStartWith("Areas: 4 files are in no area. Redraw them with code_graph_area_set or code_graph_area_remove; code_graph_areas lists them. ");
+    expect(lines[0]).toEndWith("Concepts broken for review: invoice rule. Rewrite their anchors with code_graph_concept_set; code_graph_concepts shows why each broke.");
+  });
+
+  test("has no line when no area is flagged and every concept is verified", async () => {
+    await placeEveryFile();
+    await withGraph(async (store) => {
+      await graphConceptUpsert(store, PLANNER, { name: "invoice rule", kind: "rule", body: "Invoices carry a.", anchors: ["src/billing/invoice.ts#a"] }, { projectDir: project });
+    });
+    expect(flagLineOf(context())).toBeNull();
+  });
 });
 
 describe("the session start in a repo with no commit (trustmybot/tmb#464)", () => {
@@ -257,4 +313,50 @@ describe("the session start in a repo with no commit (trustmybot/tmb#464)", () =
     expect(lines.find((line) => line.startsWith("- api "))).toEndWith(": not indexed yet");
     expect(lines.find((line) => line.startsWith("- web "))).toContain(`: ${NO_COMMIT}`);
   });
+});
+
+describe("the session start's tidy of closed tasks' kept worktrees", () => {
+  /** A repo with a closed agile task whose worktree and branch tmb kept; returns that worktree. */
+  function keptWorktree(): string {
+    gitRepo(project, { ".gitignore": RECORD_IGNORE, "a.txt": "a\n" });
+    const worktree = path.join(project, ".tmb", "worktrees", "old");
+    git(project, "worktree", "add", "-q", "-b", "tmb/old", worktree);
+    withStore((store) => {
+      const issueId = store.createIssue({ kind: "human" }, { title: "done" });
+      const id = store.appendTask({ kind: "human" }, { issueId, title: "old", state: "open", worktree, branch: "tmb/old" });
+      store.updateTask({ kind: "human" }, id, { state: "closed", move: { cause: "folded", causeRef: null } });
+    });
+    return worktree;
+  }
+
+  /** Another task on its own issue, in `state`, truest with its pull request open when `prUrl` is given. */
+  function otherTask(state: "open" | "in_review", prUrl: string | null): void {
+    withStore((store) => {
+      const issueId = store.createIssue({ kind: "human" }, { title: "other" });
+      const id = store.appendTask({ kind: "human" }, { issueId, title: "other", state });
+      store.updateTask({ kind: "human" }, id, { reviewMode: "truest" });
+      if (prUrl !== null) store.updateTask({ kind: "human" }, id, { prUrl });
+    });
+  }
+
+  test("a truest task in review waiting on its open pull request does not hold the tidy back", () => {
+    const worktree = keptWorktree();
+    otherTask("in_review", "https://github.com/o/r/pull/3");
+    context();
+    expect(existsSync(worktree)).toBe(false);
+    expect(git(project, "branch", "--list", "tmb/old")).toBe("");
+  });
+
+  for (const [what, state, prUrl] of [
+    ["a task open", "open", null],
+    ["a task in review with no pull request yet", "in_review", null],
+  ] as const) {
+    test(`with ${what}, the tidy still waits`, () => {
+      const worktree = keptWorktree();
+      otherTask(state, prUrl);
+      context();
+      expect(existsSync(worktree)).toBe(true);
+      expect(git(project, "branch", "--list", "tmb/old")).toContain("tmb/old");
+    });
+  }
 });
