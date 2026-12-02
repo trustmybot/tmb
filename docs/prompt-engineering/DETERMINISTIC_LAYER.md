@@ -9,9 +9,9 @@ The rules for moving tmb doctrine out of prompts and into code: the layers, what
 | # | Layer | What it is for | What it guarantees |
 |---|---|---|---|
 | 1 | **Engine** (behind the tool server and the command line) | Role-bound tool access, input validation, server-side defaults for omitted args, and atomic composite tools that run a multi-step workflow as one call. | Wire-level rejection (`is_error: true`) regardless of prompt content; a composite's steps land together or not at all. |
-| 2 | **Checkpoints** | git's own hooks first (pre-push refuses an unreviewed push to the base branch), then the few host hooks an adapter writes: PreToolUse blocks an agent start until its prerequisite holds; SubagentStop records the run's end; SessionStart and UserPromptSubmit inject context. No hook guards each edit. | A block or side effect runs outside the LLM's context, whatever the prompt says. A fail-closed gate also denies when it errors or runs out of time; a fail-open gate lets the call through then. Injected context is advisory: it reaches the model but compliance stays at layer 6. |
+| 2 | **Gates** | git's own hooks first (pre-push refuses an unreviewed push to the base branch), then the few host hooks an adapter writes: PreToolUse blocks an agent start until its prerequisite holds; SubagentStop records the run's end; SessionStart and UserPromptSubmit inject context. No hook guards each edit. | A block or side effect runs outside the LLM's context, whatever the prompt says. A fail-closed gate also denies when it errors or runs out of time; a fail-open gate lets the call through then. Injected context is advisory: it reaches the model but compliance stays at layer 6. |
 | 3 | **Role file** | The tool list in each role file, written by the host's adapter from what the role may do. | The host withholds the listed tools at spawn. Claude Code does. |
-| 4 | **Schema constraints** | `CHECK`, `UNIQUE`, `NOT NULL`, FK on the trajectory DB. | Rejects malformed writes at the storage layer, including raw-SQL bypasses of MCP handlers. |
+| 4 | **Schema constraints** | `CHECK`, `UNIQUE`, `NOT NULL`, FK on the record's database. | Rejects malformed writes at the storage layer, including raw-SQL bypasses of MCP handlers. |
 | 5 | **Skill `paths:`** | Skill auto-loads when matching files are in the active context. | Soft — reduces prompt noise; the model can still ignore loaded content. tmb's own skills set no `paths:`; each loads on its description. |
 | 6 | **Prompts** | The role prompts in `prompts/roles/` and the skills: the judgment, and the recipe that orders the tools. | None — accept the compliance ceiling. |
 
@@ -70,7 +70,7 @@ A composite turns N steps into one: the model decides once to make the call, and
 
 ## Coverage matrix
 
-The "Layer" column names the **strongest currently deployed** layer for each interaction. `6 only` means prompt-only — relies on LLM compliance. tmb gates the outcome, so a rule the plugin guarded at each step is checked at a checkpoint instead, and the row names it: close, review or push. Which file implements a row lives in the sources named above.
+The "Layer" column names the **strongest currently deployed** layer for each interaction. `6 only` means prompt-only — relies on LLM compliance. tmb gates the outcome, so a rule the plugin guarded at each step is checked at a gate instead, and the row names it: close, review or push. Which file implements a row lives in the sources named above.
 
 ### Planner (bro)
 
@@ -81,7 +81,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | Every code change goes to a worker | 6 only |
 | The planner's docs task commits pass the same checks and merge gate as code; the reviewer sees them in the same review | 1 (close) + 2 (push) |
 | The main folder never switches onto a branch an open task owns | 6 only; the close reports what changed in the main folder |
-| A cheatcode installs only after the Human approves that candidate | Planned (trustmybot/tmb#112) |
+| A published extension installs only after the Human approves that candidate | Planned (trustmybot/tmb#112) |
 | The planner's open work restored from the record at each session start | 2 (injection) |
 | Project `.gitignore` excludes tmb's project folder | 1 (init) |
 | tmb cuts every task branch and worktree; a worker starts only on a task whose worktree is ready | 1 + 2 |
@@ -91,9 +91,9 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | No task starts until the review mode is set | 1 |
 | The code graph read before a task starts | 6 only |
 | A decision recorded for every task | 6 only |
-| Project skill and cheatcode files change only with the Human's approval; a created agent's only through the planner's recorded call | Planned (trustmybot/tmb#437) |
+| Project skill and published extension files change only with the Human's approval; a created agent's only through the planner's recorded call | Planned (trustmybot/tmb#437) |
 | A tool call's `role` is one of the three roles, and defaults to the role the host was set up in | 1 |
-| Feature branch, task start and drop, pull request, settings and areas are the planner's tools alone | 1 |
+| Feature branch, task start and abandon, pull request, settings and areas are the planner's tools alone | 1 |
 | A pull request opens only when a pass or a Human waiver covers the tip | 1 + 2 (push) |
 | Issue sync: the remote's issues, comments, milestones and pull requests read in before the planner's issue reads; a change to a mirrored issue written to the remote before it is recorded | 1 |
 | Verify-context before answering, voice | 6 only |
@@ -151,7 +151,7 @@ Planned (trustmybot/tmb#437): a consultant is one kind of created agent, recorde
 | The planner's role injected in every session | 2 |
 | Project map at session start | 2 |
 | Pull request comment triage | Planned (trustmybot/tmb#70) |
-| Task close as one composite: checks, fold, backup push | 1 |
+| Task close as one composite: checks, fast-forward merge, backup push | 1 |
 
 ## How to add a deterministic check
 

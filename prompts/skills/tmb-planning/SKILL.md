@@ -79,8 +79,8 @@ The project's checks pass on the tip, and each new check runs and fails only for
 
 #### Step 7: Start the task
 Call MCP tool: `task_start`
-Parameters: issue_id, kind (`code` or `docs`), feature, intent, files, criteria, checks (from Step 5), replaces (a dropped task this one takes over)
-Wait for: the task id, its worktree, and the open tasks that share a file with this one, as information: git settles an overlap at the fold.
+Parameters: issue_id, kind (`code` or `docs`), feature, intent, files, criteria, checks (from Step 5), replaces (an abandoned task this one takes over)
+Wait for: the task id, its worktree, and the open tasks that share a file with this one, as information: git settles an overlap at the fast-forward merge.
 A code task: start the worker with the brief's `task_id=<id>` line at the head of its prompt. A docs task: write it yourself with the tmb-docs skill.
 
 ### Phase 2: While the task runs

@@ -56,7 +56,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 | **Keeps the code graph's knowledge** | Records the flows and rules that span files, and proposes the project's areas to the Human. Only the planner writes or removes an area. |
 | **Talks to the Human** | Only the planner asks the Human questions and reports to them. It raises main-folder changes as a report and never puts a file back itself. |
 | **Takes the Human's steps only when asked** | It sets the review mode or waives a review only when the Human asked for it, and never removes tmb ([PERMISSIONS.md](PERMISSIONS.md#3-the-planner-takes-the-humans-steps-only-when-asked)). |
-| **Runs parallel sessions** | With the tmb-parallel-sessions skill ([Parallel lanes](#parallel-lanes)). |
+| **Runs parallel sessions** | With the tmb-parallel-sessions skill ([Parallel sessions](#parallel-sessions)). |
 
 - **Edge case.** A run has no one to answer. The planner applies its defaults ([ENGINE.md](ENGINE.md#unattended-mode)).
 
@@ -82,7 +82,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 
 | The reviewer | Rule |
 |---|---|
-| **Agile: once per feature branch** | Tasks close and fold without a verdict of their own, code and docs alike. The reviewer judges the whole branch at its tip before its pull request opens ([3_WORKFLOW.md](../flows/3_WORKFLOW.md)). |
+| **Agile: once per feature branch** | Tasks close and are fast-forward merged without a verdict of their own, code and docs alike. The reviewer judges the whole branch at its tip before its pull request opens ([3_WORKFLOW.md](../flows/3_WORKFLOW.md)). |
 | **Truest: once per task** | On the task's commit, before that task's pull request opens. |
 | **Judges what the diff breaks** | A success criterion, a caller or reader of the changed code, a security property, a stated performance budget. Style, naming and design fit are the planner's call, not findings. |
 | **Reviews from the record and its own probes** | It reads the branch's and each task's brief, asks the code graph what calls or reads each changed thing, and probes with read-only commands. |
@@ -127,17 +127,17 @@ flowchart TD
 
 - **Example 1.** The role is the one the caller gives. A subagent passes its own role. The main agent defaults to the planner.
 - **Edge case 2.** tmb cannot prove which agent called. So a verdict also needs an open reviewer run.
-- **Edge case 3.** The host cannot deny an action. A later checkpoint still holds ([ADAPTERS.md](ADAPTERS.md#what-the-host-can-deny)).
+- **Edge case 3.** The host cannot deny an action. A later gate still holds ([ADAPTERS.md](ADAPTERS.md#what-the-host-can-deny)).
 
 ## Permissions
 
 **Each role holds a set of actions, and the engine checks every call against it.** Who may do what, and why, is in [PERMISSIONS.md](PERMISSIONS.md).
 
-## Parallel lanes
+## Parallel sessions
 
-**tmb keeps no lane record and manages no lanes. It gives every session the same record, and its tools tell the planner what it needs to stay out of another session's way.**
+**tmb keeps no record of parallel sessions and manages none. It gives every session the same record, and its tools tell the planner what it needs to stay out of another session's way.**
 
-A lane is one session with the work it took. The host starts sessions, carries messages between them and lists them.
+A parallel session is one session with the work it took. The host starts sessions, carries messages between them and lists them.
 
 - **Example 1.** Two sessions each start a task. Each task has its own branch and worktree, and both read the same open work at session start.
 - **Example 2.** A new task's spec names a file that another open task's spec also names. The task still starts, and the answer names the other task.
@@ -151,7 +151,7 @@ A lane is one session with the work it took. The host starts sessions, carries m
 | **The open work at session start** | Whichever session started it: open issues with their newest decision, open tasks with their issue, feature branch, worktree and the host session that started each, truest tasks in review, and pull requests that ended since the last session. |
 | **A check of the feature branches first** | The planner's prompt has it add to an open feature branch rather than cut a second one for the same work. Feature names are unique in the record. |
 | **Shared files named at task start** | When a file in the new task's spec is also in another open task's spec, the task still starts and the answer names those tasks. It is information, never a refusal. Only tasks in the same repo are compared. |
-| **No lock, and no lost fold** | Each task has its own branch and worktree, so two tasks may change the same file. A fold is refused when the feature branch moved under it: the engine rebases the later task and runs its checks again first. So git settles the overlap, and a clash holds back only the later task's close. |
+| **No lock, and no lost merge** | Each task has its own branch and worktree, so two tasks may change the same file. A fast-forward merge is refused when the feature branch moved under it: the engine rebases the later task and runs its checks again first. So git settles the overlap, and a clash holds back only the later task's close. |
 | **A main folder no session switches under another** | The engine cuts and moves branches without checking them out. |
 | **A report of the main folder at close** | The close lists what changed there since the task started. With several sessions that can be another session's edit or the Human's own, so tmb puts nothing back and the planner raises the list to the Human. |
 | **A health check that finds what stalled** | An open code task no agent run is on, a run that never ended, and a worktree the host's files do not wire. The planner's session start names the count in one line. |
@@ -172,17 +172,17 @@ Two sessions may both be planners.
 
 ### What tmb leaves out
 
-- **No merge queue, lane priority or merge order of its own.** The Human decides what merges first by merging it first.
+- **No merge queue, session priority or merge order of its own.** The Human decides what merges first by merging it first.
 - **No file leases and no dependency between sessions.** Two sessions that changed the same file meet as an ordinary rebase or merge conflict.
 - **No hub.** No session holds the state of the others.
-- **No review mode per lane.** A mode belongs to the project or to a repo ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#where-the-review-mode-is-set)).
+- **No review mode per parallel session.** A mode belongs to the project or to a repo ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#where-the-review-mode-is-set)).
 
 ## Agents a project creates
 
 **A role the project creates is a real agent of the host, harnessed like the worker and the reviewer.** The planner creates it with a name, a purpose, its prompt and its actions; the adapter writes its file in the host's format, and deleting the role removes the file. What it may do is in [PERMISSIONS.md](PERMISSIONS.md#4-roles-are-data), and how one is made in [4_EXTENDING.md](../flows/4_EXTENDING.md#created-agents).
 
 - **Example 1.** The planner creates `designer` to draw a screen. Init and every later setup keep its file, and the planner starts it like a worker.
-- **Example 2.** A designer agent calls tmb's tools with its role. The calls are checked against the actions the designer holds, and its work passes the same checkpoints.
+- **Example 2.** A designer agent calls tmb's tools with its role. The calls are checked against the actions the designer holds, and its work passes the same gates.
 - **Edge case.** The name is one of tmb's own, such as planner, bro, worker or reviewer. The create is refused: it would shadow the workflow's backbone.
 - **Runs.** A created agent's runs are recorded like a worker's, each naming its role and the agent extension that ran it. Its skills are the project skills attached to it, recorded with each skill's row and listed in its agent file.
 

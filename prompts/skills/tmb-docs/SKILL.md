@@ -54,7 +54,7 @@ A pass prints the new commit; "nothing to commit" means no file changed: check y
 ### Step 6: Close it
 Call MCP tool: `task_close`
 Parameters: id (from Step 2)
-Wait for: the checks pass and the task folds into the feature branch, where the reviewer sees it with the rest. A refusal: tmb-recovery.
+Wait for: the checks pass and the task is fast-forward merged into the feature branch, where the reviewer sees it with the rest. A refusal: tmb-recovery.
 
 ## Examples
 

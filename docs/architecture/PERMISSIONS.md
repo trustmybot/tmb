@@ -25,12 +25,12 @@ flowchart LR
 | `issue.publish` | Publish a local issue to its repo's remote, with `tmb issue publish` | ✓ | | | |
 | `project.freeze` | Freeze all work in a project, and lift the freeze | ✓ | | | |
 | `permissions.manage` | Grant or revoke a role's actions | ✓ | ✓ | | |
-| `extension.install`, `extension.remove` | Install a project skill or a cheatcode and attach it to roles, or uninstall it ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-humans-approval)). Planned for cheatcodes (trustmybot/tmb#112) | ✓ | | | |
+| `extension.install`, `extension.remove` | Install a project skill or a published extension and attach it to roles, or uninstall it ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-humans-approval)). Planned for published extensions (trustmybot/tmb#112) | ✓ | | | |
 | `settings.review-mode` | Choose or change the review mode | ✓ | ✓ on the Human's ask | | |
 | `feature.waive`, `task.waive` | Waive a review | ✓ | ✓ on the Human's ask | | |
 | `issue.create`, `issue.update`, `issue.note`, `feature.start`, `feature.update`, `feature.drop`, `feature.pr`, `settings.set`, `team.role_create`, `team.role_delete`, `feedback.send` | Issues and their notes and decisions, feature branches and their pull requests, other settings, the project's roles, feedback to tmb | ✓ | ✓ | | |
 | `doc.manage` | Add, update or retire a design doc with the `doc` tool; listing the docs is `record.read` | ✓ | ✓ | | |
-| `task.start`, `task.drop`, `task.pr`, `code_graph.write` | Start, reopen or drop a task, open its pull request, the code graph's knowledge | | ✓ | | |
+| `task.start`, `task.drop`, `task.pr`, `code_graph.write` | Start, reopen or abandon a task, open its pull request, the code graph's knowledge | | ✓ | | |
 | `task.close` | Close a task, or mark it failed | | ✓ any task | ✓ its own | |
 | `review.record` | Record a review verdict | | | | ✓ |
 | `skill.eval` | Evaluate a skill: run its cases with it and without it in a throwaway copy of the project, and read the result | | ✓ | | |
@@ -53,7 +53,7 @@ flowchart LR
 ```
 
 - **Example 1.** The Human closes an issue on the dashboard. The Human holds the action, so the close runs and the record names the Human. The planner is told before its next turn ([ENGINE.md](ENGINE.md#tmbs-own-events)).
-- **Example 2.** The Human wants a task dropped. There is no way to drop it from the dashboard; they tell the planner, which drops it and knows why.
+- **Example 2.** The Human wants a task abandoned. There is no way to abandon it from the dashboard; they tell the planner, which abandons it and knows why.
 - **Example 3.** The Human types `tmb task waive T-3 --reason "typo fix"`. A waiver is the Human's call about a review, not a change to the task, and the command runs once the Human types yes on the terminal.
 - **Edge case.** The Human runs `tmb role grant human task.close`. It is refused: the Human's own actions are not granted or revoked.
 
@@ -73,7 +73,7 @@ flowchart LR
 
 - **Example 1.** The planner creates `designer` with the action `task.close`. A designer agent holds reading the record and the code graph, and closing a task, only.
 - **Example 2.** The planner later grants `designer` the action `issue.note`, then deletes the role when the work is done. Its grants go with it, so a role made again under that name starts with none.
-- **Example 3.** The Human runs `tmb role list`, then `tmb role grant worker task.drop` on a terminal and types yes. The worker may now drop its own task.
+- **Example 3.** The Human runs `tmb role list`, then `tmb role grant worker task.drop` on a terminal and types yes. The worker may now abandon its own task.
 - **Edge case.** A role's actions are tmb's defaults, plus the project's grants, minus its revokes, and the newest change to one action wins. So an update that changes a default keeps the project's change.
 
 ## 5. What no one can change

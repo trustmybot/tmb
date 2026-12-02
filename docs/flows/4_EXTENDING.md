@@ -1,6 +1,6 @@
 # Extending the team
 
-What a project adds to its team: skills, cheatcodes (published capabilities), created agents and consultants. This page holds every case of flows 4.1 and 4.2 in [FLOWS.md](FLOWS.md). What each agent may do once it exists is in [ROLES.md](../architecture/ROLES.md).
+What a project adds to its team: skills, published extensions, created agents and consultants. This page holds every case of flows 4.1 and 4.2 in [FLOWS.md](FLOWS.md). What each agent may do once it exists is in [ROLES.md](../architecture/ROLES.md).
 
 tmb ships three roles, planner, worker and reviewer, and its own skills, one folder each in [prompts/skills/](../../prompts/skills/). Project skills, created agents and consultants work as this page says; still **Planned** are the tmb skills not shipped yet (trustmybot/tmb#495) and cheatcodes (trustmybot/tmb#112).
 
@@ -15,13 +15,13 @@ flowchart LR
 |---|---|---|
 | [tmb's own skills](#tmbs-own-skills) | | A procedure a shipped role loads when needed |
 | [Skills](#skills) | 4.2 Creating an agent or a skill | A project skill |
-| [Cheatcodes](#cheatcodes) | 4.1 Cheatcode lifecycle | A published skill, tool server or host plugin |
+| [Published extensions](#published-extensions) | 4.1 Published extension lifecycle | A published skill, tool server or host plugin |
 | [Created agents](#created-agents) | 4.2 Creating an agent or a skill | A project agent |
 | [Consultants](#consultants) | 4.2 Creating an agent or a skill | A second opinion |
 
 ## Nothing is written without the Human's approval
 
-This rule holds for skills and cheatcodes. A created agent is the planner's own call, signed in the record ([Created agents](#created-agents)). The planner drafts or proposes, the Human approves each item, and only then does tmb record it and write it. The approval is the Human's: a command the planner names, run on a terminal with a typed yes, like a waiver. It takes the action `extension.install`, or `extension.remove` to uninstall, which only the Human holds ([PERMISSIONS.md](../architecture/PERMISSIONS.md#1-each-role-holds-a-set-of-actions-and-nothing-else)). A project skill's commands are `tmb skill install` and `tmb skill remove` ([docs/reference](../reference/README.md#set-up-a-project)). Planned (trustmybot/tmb#112): the cheatcode commands.
+This rule holds for skills and published extensions. A created agent is the planner's own call, signed in the record ([Created agents](#created-agents)). The planner drafts or proposes, the Human approves each item, and only then does tmb record it and write it. The approval is the Human's: a command the planner names, run on a terminal with a typed yes, like a waiver. It takes the action `extension.install`, or `extension.remove` to uninstall, which only the Human holds ([PERMISSIONS.md](../architecture/PERMISSIONS.md#1-each-role-holds-a-set-of-actions-and-nothing-else)). A project skill's commands are `tmb skill install` and `tmb skill remove` ([docs/reference](../reference/README.md#set-up-a-project)). Planned (trustmybot/tmb#112): the published extension commands.
 
 - **Example 1.** The planner drafts a skill and the Human says yes. The skill lands in the project.
 - **Example 2.** The planner drafts a skill and the Human says no. The draft is discarded and nothing is written.
@@ -53,11 +53,11 @@ The procedures tmb's skills hold:
 |---|---|---|
 | Writing a spec and scoping it from the code graph | Planner | Before each code task (flow 3.1) |
 | The code graph's areas and concepts | Planner | It adds, changes or removes an area or a concept (flow 2.2) |
-| Retry and escalation | Planner | A check fails at close, a review fails, a fold or rebase conflicts, or a run never ended ([3_TASKS.md](3_TASKS.md#retry-and-escalation)) |
+| Retry and escalation | Planner | A check fails at close, a review fails, a merge or rebase conflicts, or a run never ended ([3_TASKS.md](3_TASKS.md#retry-and-escalation)) |
 | Truest mode: a review and a pull request per task | Planner | A task is in a repo set to truest (flow 3.10) |
 | Onboarding the project: apply the settings it recommends, ask the Human for theirs | Planner | The session start says the project's settings are not set, or the Human asks to change one (flow 2.1) |
 | Reporting a tmb bug, and the feedback program's notice or question | Planner | tmb itself breaks and the feedback program is on (flow 5.1), or the session start shows the feedback program: a notice once per program on dev and rc, a question at each session start on stable until the person answers ([Bug reports](1_INSTALL.md#bug-reports)) |
-| Running parallel sessions | Planner | The Human asks for several independent streams of work ([ROLES.md](../architecture/ROLES.md#parallel-lanes)) |
+| Running parallel sessions | Planner | The Human asks for several independent streams of work ([ROLES.md](../architecture/ROLES.md#parallel-sessions)) |
 
 **Planned (trustmybot/tmb#495, or the issue a row names), and the names are not fixed:**
 
@@ -66,7 +66,7 @@ The procedures tmb's skills hold:
 | Agent search: several word queries, then follow the code graph | Planner | It must find where a thing lives or what depends on it (flow 2.2) |
 | Doc review | Planner, reviewer | Grading a docs or prompts change ([3_TASKS.md](3_TASKS.md#docs-task)) |
 | Pull request comment triage | Planner | Review comments reach a pull request tmb opened (flow 3.5; depends on trustmybot/tmb#70) |
-| Installing a cheatcode | Planner | A task needs a capability the project lacks (flow 4.1; depends on trustmybot/tmb#112) |
+| Installing a published extension | Planner | A task needs a capability the project lacks (flow 4.1; depends on trustmybot/tmb#112) |
 | Creating an agent or a skill | Planner | Routing hits a role with no agent, or a recurring pattern needs encoding (flow 4.2) |
 | The review procedure: what to read, what to probe, findings and the verdict | Reviewer | It is started on a feature branch or on a task's commit (flows 3.9 and 3.10) |
 
@@ -93,15 +93,15 @@ flowchart TD
 
 **The planner never edits a role's prompt.** Attaching a skill only extends the role's skill list.
 
-## Cheatcodes
+## Published extensions
 
-**Planned (trustmybot/tmb#112).** Flow 4.1. A cheatcode is a published skill, tool server or host plugin. The planner acquires one instead of building the capability by hand.
+**Planned (trustmybot/tmb#112).** Flow 4.1. A published extension is a published skill, tool server or host plugin. The planner acquires one instead of building the capability by hand.
 
 Up to the install:
 
 ```mermaid
 flowchart TD
-    A["Capability gap, the Human says cheatcode, or a reuse check"] --> S["Search registries"]
+    A["Capability gap, the Human asks for a published extension, or a reuse check"] --> S["Search registries"]
     S --> F{"A candidate fits?"}
     F -- no --> B["The planner builds the capability instead"]
     F -- yes --> V["Vet: trust tier and capabilities"]
@@ -123,7 +123,7 @@ flowchart LR
 
 ### Code runs the pipeline, the planner makes three calls
 
-The pipeline (search, record, vet, install, activate) is deterministic: tools and checkpoints, not a checklist in a prompt ([DETERMINISTIC_LAYER.md](../prompt-engineering/DETERMINISTIC_LAYER.md)). Three decisions stay with the planner's judgment.
+The pipeline (search, record, vet, install, activate) is deterministic: tools and gates, not a checklist in a prompt ([DETERMINISTIC_LAYER.md](../prompt-engineering/DETERMINISTIC_LAYER.md)). Three decisions stay with the planner's judgment.
 
 | The planner's call | How it is made |
 |---|---|
@@ -131,9 +131,9 @@ The pipeline (search, record, vet, install, activate) is deterministic: tools an
 | Is this candidate trustworthy enough to install? | The planner weighs the signals and asks the Human |
 | Which role consumes it? | The one the Human named, or one inferred from the domain |
 
-- **Example 1.** The Human names the role. That role consumes the cheatcode.
+- **Example 1.** The Human names the role. That role consumes the published extension.
 - **Example 2.** The Human names none and two roles could fit. The Human answers.
-- **Edge case.** The cheatcode is a pure server tool. It needs no consuming role.
+- **Edge case.** The published extension is a pure server tool. It needs no consuming role.
 
 ### Search asks real registries
 
@@ -153,7 +153,7 @@ Discovery queries real, reputable registries, never a self-built index. Each sou
 The vet reports a candidate's trust tier and capabilities. It never decides. The Human sees the sources and approves each candidate, and the install fails closed without that approval.
 
 - **Example 1.** The Human approves a candidate. The approval is for one source at one version and is used up by one install.
-- **Example 2.** The Human approved a cheatcode and it was installed. A reinstall asks again, and so does a new version.
+- **Example 2.** The Human approved a published extension and it was installed. A reinstall asks again, and so does a new version.
 - **Edge case.** The Human declines. The decline is recorded with the candidate.
 
 ### An install is one transaction
@@ -171,7 +171,7 @@ The external install runs first. Then one transaction writes the `extensions` ro
 
 ### Attachment
 
-Installing loads a cheatcode; attachment decides which role can use it. A skill, published or written in the project, is attached to a role once, and the adapter writes it into that role's host files. The cheatcode's kind decides whether it works in the current session; nothing is guessed.
+Installing loads a published extension; attachment decides which role can use it. A skill, published or written in the project, is attached to a role once, and the adapter writes it into that role's host files. The published extension's kind decides whether it works in the current session; nothing is guessed.
 
 | Kind | Attachment | Works |
 |---|---|---|
@@ -196,12 +196,12 @@ Acquisition must be reversible. In one transaction, an uninstall reverses each r
 
 - **The Human confirms; no gate holds it.** Removing is safer than adding, so the planner proposes an uninstall and the Human confirms it.
 - **Example 1.** Uninstalling a standalone skill removes its file and its name from every role it was attached to.
-- **Example 2.** An open task depends on the cheatcode. The planner says so before removing it.
+- **Example 2.** An open task depends on the published extension. The planner says so before removing it.
 - **Edge case.** Teardown fails. The entry stays, marked broken, and the result says so instead of claiming a clean removal.
 
 ## Created agents
 
-**The planner creates a role, and the role becomes a real agent of the host.** A role is data in the record: a name, a purpose, a prompt and its actions, with who created it ([PERMISSIONS.md](../architecture/PERMISSIONS.md#4-roles-are-data)). The adapter writes the agent's file, and later sessions start it like a worker. Its tool calls are checked against its actions, and its work passes the same checkpoints ([ROLES.md](../architecture/ROLES.md#agents-a-project-creates)).
+**The planner creates a role, and the role becomes a real agent of the host.** A role is data in the record: a name, a purpose, a prompt and its actions, with who created it ([PERMISSIONS.md](../architecture/PERMISSIONS.md#4-roles-are-data)). The adapter writes the agent's file, and later sessions start it like a worker. Its tool calls are checked against its actions, and its work passes the same gates ([ROLES.md](../architecture/ROLES.md#agents-a-project-creates)).
 
 ```mermaid
 flowchart TD
@@ -226,7 +226,7 @@ flowchart TD
 | Rule | What it means |
 |---|---|
 | **The prompt is the planner's draft** | There is no per-role template; the planner writes who the agent is, what it does, its boundaries and how it reports |
-| **A backbone role is never copied** | Attaching a skill or a cheatcode to the worker or the reviewer extends that role's lists; the adapter writes the result |
+| **A backbone role is never copied** | Attaching a skill or a published extension to the worker or the reviewer extends that role's lists; the adapter writes the result |
 | **The agent's files stay local** | They stay in this checkout, and the record writes them again at every setup |
 | **tmb never touches an agent file it did not write** | Setup leaves such a file alone and says so, and replaces only its own while nobody edited it |
 
@@ -252,4 +252,4 @@ flowchart TD
 
 **The engine marks a consultant, never its text.** The planner creates it with `team_role_create`'s `consultant` flag, and tmb writes the mark into the agent's `extensions` row, which only tmb writes ([TRAJECTORY.md](../architecture/TRAJECTORY.md#extensions)). The engine reads that row: a consultant's task, status, verdict and decision writes are refused, and no change grants it those actions. A prompt that calls itself a consultant changes nothing.
 
-**The planner judges when a question fits a consultant.** tmb's hooks are checkpoints, so nothing injects a routing hint on each prompt.
+**The planner judges when a question fits a consultant.** tmb's hooks serve gates, so nothing injects a routing hint on each prompt.

@@ -108,7 +108,7 @@ A step that reads or changes tmb's state goes through one of tmb's tools: step 5
 
 ### 5. Pair the skill with tmb's tools
 
-tmb's tools reach every role over MCP, from tmb's tool server. A tool gives access and holds on every call: it checks its input and its caller's role, refuses a wrong step, and records what it did. A skill gives the order and the judgment, and holds only when the model follows it. A skill reaches tmb through its tools only: tmb's command line (`tmb`, and its release channels `tmb-rc` and `tmb-dev`) is the Human's door, and tmb's database is never read directly. A step that runs the project's own commands, such as a test, goes through the shell; that is the project, not tmb. Write the skill's tool side in this order.
+tmb's tools reach every role over MCP, from tmb's tool server. A tool gives access and holds on every call: it checks its input and its caller's role, refuses a wrong step, and records what it did. A skill gives the order and the judgment, and holds only when the model follows it. A skill reaches tmb through its tools only: tmb's command line (`tmb`, and its release channels `tmb-rc` and `tmb-dev`) is the Human's entry point, and tmb's database is never read directly. A step that runs the project's own commands, such as a test, goes through the shell; that is the project, not tmb. Write the skill's tool side in this order.
 
 1. **Name the pattern.** It tells you what the skill must hold:
 

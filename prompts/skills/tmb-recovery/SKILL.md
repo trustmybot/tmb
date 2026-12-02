@@ -34,12 +34,12 @@ Find the row, and call its tool.
 | 5 | `feature_update` conflicts | Nothing changed. Call MCP tool: `task_start` for a task whose worker merges the base in its worktree, or raise it to the Human; then Call MCP tool: `feature_update` again. |
 | 6 | The reviewer fails the feature branch | Call MCP tool: `task_start` for each blocking finding, then review again once they land. |
 | 7 | A check or a review comment fails an open pull request | Start fix tasks on its feature branch with `task_start`; `feature_pr` updates the same pull request once the new tip is reviewed or waived. When a cheap check would have caught it before review, add it to the project's checks: Call MCP tool: `settings_set`, Parameters: checks. |
-| 8 | A run never ended (Step 1) | Resume the task with a new worker started with the same `task_id=<id>` line, or drop it (Step 4). When `task_history` shows its work committed and only the close missing: Call MCP tool: `task_close`, Parameters: id, reason (why you closed it and not its worker). |
-| 9 | The same task failed its close or its review twice for one cause (Step 2) | Fix the spec: drop the task (Step 4), then Call MCP tool: `task_start` with the fixed spec and `replaces` naming the old task. |
+| 8 | A run never ended (Step 1) | Resume the task with a new worker started with the same `task_id=<id>` line, or abandon it (Step 4). When `task_history` shows its work committed and only the close missing: Call MCP tool: `task_close`, Parameters: id, reason (why you closed it and not its worker). |
+| 9 | The same task failed its close or its review twice for one cause (Step 2) | Fix the spec: abandon the task (Step 4), then Call MCP tool: `task_start` with the fixed spec and `replaces` naming the old task. |
 
 Never end a run that is still working: a silent run is a judgment, not a timeout.
 
-### Step 4: Drop what nobody will finish
+### Step 4: Abandon what nobody will finish
 An open task holds back tmb's updates, so end it rather than leave it.
 Call MCP tool: `task_drop`
 Parameters: id, reason
@@ -57,13 +57,13 @@ Result: a new worker builds to the fixed spec, and the close passes.
 Example 2: a run that never ended
 User says: "is anything still running?"
 Actions: `trajectory_runs` state `stale` shows one worker run with no end → `task_history` shows its commit made and no close → `task_close` with the reason "the worker's run ended before its close; the work was committed".
-Result: the task folds into the feature branch.
+Result: the task is fast-forward merged into the feature branch.
 
 ## Troubleshooting
 
 Error: `feature_drop`: the pull request is open
 Cause: tmb never closes the Human's pull request.
-Solution: ask the Human to close it, then drop again.
+Solution: ask the Human to close it, then abandon again.
 
 Error: `task_close` by you: a reason is needed
 Cause: you are closing a worker's task.
@@ -71,4 +71,4 @@ Solution: pass `reason` with why the worker did not.
 
 Error: `feature_drop` refused: a task is open or in review
 Cause: the branch still has work on it.
-Solution: close or drop that task first (Step 4).
+Solution: close or abandon that task first (Step 4).

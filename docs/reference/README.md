@@ -274,7 +274,7 @@ For more information, try 'tmb --help'.
 | The program the project is tied to, and any running session that keeps it on an older build | Shown only |
 | Empty settings, and the review mode not chosen | `tmb onboard` |
 | Runs, check runs and sessions with a start and no end, and open code tasks no agent run is on | Shown only: the planner decides |
-| Worktrees and branches of closed and dropped tasks still on disk | Removes each on your yes, by the same rules as closing a task: a worktree with work nobody committed stays |
+| Worktrees and branches of closed and abandoned tasks still on disk | Removes each on your yes, by the same rules as closing a task: a worktree with work nobody committed stays |
 | The code graph behind its base branch, built by an older indexer, or with files not parsed | `tmb index` |
 | GitHub's CLI installed and signed in | `gh auth login` |
 | Other records in a folder above the project or below it | Shown only |
@@ -354,7 +354,7 @@ Add `--json` to any of them for JSON output. A change you make here is recorded 
 | `--area <name>` | On `find` and `scope`: stay inside one area and the areas nested in it. An unknown area is refused with the list of areas |
 | `--skip-area <name>` | On `find` and `scope`: leave an area out, such as `tests`. It can be repeated |
 | `--task <id>` | Read as that open task sees the code; a closed task's id reads its feature branch |
-| `--feature <name>` | Read a feature branch at its tip, with the work already folded into it. Refused together with `--task` |
+| `--feature <name>` | Read a feature branch at its tip, with the work already merged into it. Refused together with `--task` |
 | `--repo <name>` | In a workspace of several repos: the repo whose graph to read. Left out, it is the repo whose folder the command runs in; in the workspace folder itself a lookup that names none is refused with the list of repos. A task or a feature branch reads its own repo |
 
 With neither `--task` nor `--feature`, `scope` reads the repo's only open feature branch, and the base branch when several are open.
@@ -367,12 +367,12 @@ A task's close goes through these steps, whoever closes it, and a refusal at any
 |---|---|---|
 | The commit | The worktree has uncommitted changes, or no commit past the point it was cut from | |
 | The checks: the project's, then the task's own, one after another in the worktree, 10 minutes each | A check fails, or the task has no checks at all | The command, and the end of its output |
-| The fold: the feature branch moves to the task's commit. If another task folded in first, tmb rebases the task onto the new tip and runs every check again on the rebased commit | The rebase conflicts, a check fails, or a checkout of the feature branch has uncommitted changes | The conflicting paths, or the failing command |
+| The fast-forward merge: the feature branch moves to the task's commit. If another task was merged first, tmb rebases the task onto the new tip and runs every check again on the rebased commit | The rebase conflicts, a check fails, or a checkout of the feature branch has uncommitted changes | The conflicting paths, or the failing command |
 | The push of the feature branch to `origin`, never forced | Never: a failed push does not reopen the task | Whether the push went through, failed with git's message, or was skipped because there is no `origin` |
 
 - Every check run is recorded with its start, its end, each command's exit code and the end of its output.
 - If the feature branch is checked out somewhere, tmb moves it there too.
-- The closed task records its kind, the review mode it was started in and the commit it folded.
+- The closed task records its kind, the review mode it was started in and the commit it merged.
 
 What tmb does with a closed task's worktree depends on what is left in it:
 
@@ -425,7 +425,7 @@ It removes only what `tmb init` added:
 
 It keeps the record in `.tmb/`, because that is your data. It does not remove the `.gitignore` lines. It runs only on a terminal, once you type yes to a question that names the project's full home folder.
 
-**`tmb purge <project-name>` also deletes the record, for good.** It does what `tmb remove` does for every host, then deletes `.tmb/`. Its question says the record cannot be recovered: the trajectory of every issue, task and review goes with it. If the removal fails, the record is kept.
+**`tmb purge <project-name>` also deletes the record, for good.** It does what `tmb remove` does for every host, then deletes `.tmb/`. Its question says the record cannot be recovered: the history of every issue, task and review goes with it. If the removal fails, the record is kept.
 
 **Removing tmb from the machine** is Planned (trustmybot/tmb#498). Until then, delete the program from `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`) and its state folder ([Channels and updates](#channels-and-updates)).
 
@@ -470,7 +470,7 @@ Open, for the Human (trustmybot/tmb#566): whether `feature_pr` and `task_pr` kee
 
 ## Roles and their actions
 
-Each role takes the actions in tmb's [permission table](../architecture/PERMISSIONS.md), changed by your grants and revokes. `tmb role grant worker task.drop` lets the worker drop its own task; `tmb role revoke planner task.waive` takes waiving away from the planner. Each change is recorded with who made it.
+Each role takes the actions in tmb's [permission table](../architecture/PERMISSIONS.md), changed by your grants and revokes. `tmb role grant worker task.drop` lets the worker abandon its own task; `tmb role revoke planner task.waive` takes waiving away from the planner. Each change is recorded with who made it.
 
 - The planner creates and deletes the project's own roles. A role with no actions granted holds only reading the record and the code graph, and a grant to a role that does not exist is refused.
 - Refused: granting `tmb.uninstall`, `project.remove`, `project.purge`, `project.freeze`, `issue.publish`, `extension.install` or `extension.remove`, which stay yours; revoking reading; changing your own actions; an action tmb does not have.

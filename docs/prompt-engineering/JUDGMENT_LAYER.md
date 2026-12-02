@@ -16,7 +16,7 @@ Golden is earned, not a style. The cases are required because measuring is the o
 
 Each prompt does only its agent's job. It names what the agent receives, hands its output over in the shape the next agent expects, and never asks the agent to redo a check another agent owns: overlapping jobs duplicate work and blur who owns a miss. This holds for every agent, a new one included. An agent in tmb's code flow also matches its place in [`FLOWS.md`](../flows/FLOWS.md) and its row of the [quality layers](../flows/3_TASKS.md#quality-layers) table; where the flow and its prompt disagree, fix one of them in the same change so they do not drift.
 
-Each shipped prompt carries only the wiring that makes tmb work: who the agent is, what it does every turn, and pointers to the skills that hold procedures. Rubrics, checklists, persona and style guidance, and domain heuristics arrive as cheatcodes ([`4_EXTENDING.md`](../flows/4_EXTENDING.md#cheatcodes), Planned, trustmybot/tmb#112); a paragraph that teaches a technique instead of wiring a role belongs in one.
+Each shipped prompt carries only the wiring that makes tmb work: who the agent is, what it does every turn, and pointers to the skills that hold procedures. Rubrics, checklists, persona and style guidance, and domain heuristics arrive as published extensions ([`4_EXTENDING.md`](../flows/4_EXTENDING.md#published-extensions), Planned, trustmybot/tmb#112); a paragraph that teaches a technique instead of wiring a role belongs in one.
 
 ---
 

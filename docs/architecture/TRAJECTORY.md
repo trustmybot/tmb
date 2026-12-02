@@ -1,8 +1,8 @@
-# Trajectories
+# The record
 
 The record of the work: what was asked, what was decided, what each agent did and how it ended. Any session can resume from it without the conversation that came before, and it answers "why is this still running?" and "why did this stop?" from records, not guesses.
 
-A task's own trajectory is in [3_TASKS.md](../flows/3_TASKS.md#task-lifecycle). This page covers what a task runs inside: sessions, agent runs, gate decisions and check runs. The rules come first; the schema is under [Details: schema](#details-schema).
+A task's own lifecycle is in [3_TASKS.md](../flows/3_TASKS.md#task-lifecycle). This page covers what a task runs inside: sessions, agent runs, gate decisions and check runs. The rules come first; the schema is under [Details: schema](#details-schema).
 
 ```mermaid
 flowchart LR
@@ -18,13 +18,13 @@ flowchart LR
 
 | Job | What it means |
 |---|---|
-| Keep the trajectory | What was asked, decided, done and judged on this machine, as events |
+| Keep the record | What was asked, decided, done and judged on this machine, as events |
 | Bridge local and remote | It ties the user's local work to the remote's issues, comments and pull requests, as the code graph ties the design to the code |
 | Leave room | A new host, role, remote, kind of record or field on the remote is a new value or a new row, never a rewrite |
 
 - **Example 1.** A teammate's comment on the remote and the worker's run that answered it are found from the same issue row.
 - **Example 2.** The remote adds a field to its issues. The syncer keeps it in the event's data that day, and a column can be folded from those events later.
-- **Edge case.** The project has no remote. The bridge has nothing to tie, and the trajectory is whole without it.
+- **Edge case.** The project has no remote. The bridge has nothing to tie, and the record is whole without it.
 
 ## The record is local first
 
@@ -162,9 +162,9 @@ flowchart LR
 - **Edge case 3.** A repo gains a remote later. Its local issues stay local until the Human publishes each one.
 - **Edge case 4.** A repo loses its remote, or the user loses access. The mirrored rows are kept and marked gone from the remote; nothing is deleted.
 
-## 1. Outcomes are recorded at checkpoints
+## 1. Outcomes are recorded at gates
 
-tmb records outcomes at checkpoints. It does not record each tool call or each step of an agent.
+tmb records outcomes at gates. It does not record each tool call or each step of an agent.
 
 ```mermaid
 flowchart TD
@@ -188,12 +188,12 @@ flowchart TD
 |---|---|
 | Issue | A goal, its state, its milestone, its priority, type, labels and assignees, the repo it belongs to, and its links to other issues |
 | Discussion | Notes and decisions on an issue. The newest decision is the one in force; one that conflicts with an earlier decision is confirmed by the Human first |
-| Feature branch | A branch tasks fold into, its base, its state and its repo |
+| Feature branch | A branch tasks are fast-forward merged into, its base, its state and its repo |
 | Task | A spec, its kind, its state, its branch, its commit and its repo |
 | Run | One worker or reviewer on one task or one review: start, end, how it ended, its cost |
 | Check run | The checks run on a commit, each command and its result: start and end |
 | Review | A reviewer's verdict on a commit or a feature branch, its findings, and the run that wrote it |
-| Guard decision | Each allow and deny the gate gave at a checkpoint, and why |
+| Gate decision | Each allow and deny the engine gave at a gate, and why |
 | Waiver, review mark, setting change | Each Human waiver, each mark sent to the remote and each change to a setting is its own record, as are a feedback report and an import |
 | Doc | One design document: where it lives, in a repo or outside it such as a wiki, what it is for, and its repo |
 | Session | One host session, with its role, its start, its end and its own cost |
@@ -253,7 +253,7 @@ To find what is stuck, follow the records with no end downward: the lowest one i
 Agents, the command line and the dashboard change the record only through the engine, so every rule is enforced in one place.
 
 - **Ids never collide across machines.** A record can be copied to another machine without renumbering.
-- **Writes stay cheap.** The database takes one writer at a time, so a record at a checkpoint is one small insert.
+- **Writes stay cheap.** The database takes one writer at a time, so a record at a gate is one small insert.
 - **Reads return small pieces** ([MEMORY.md](MEMORY.md#3-load-a-page-through-an-index)).
 
 ## 5. A run is one start of a worker or the reviewer
@@ -277,7 +277,7 @@ stateDiagram-v2
 | Stopped | Any other end, or the host failed to make the agent |
 
 - **Example.** A reviewer gives no verdict. Its run is stopped.
-- **A run also ends with its task** (trustmybot/tmb#459). Its task's close ends it finished and its drop ends it stopped; a new run on the task stops the earlier one. A stop that names no task and may be the stop of such a run ends no other run.
+- **A run also ends with its task** (trustmybot/tmb#459). Its task's close ends it finished and abandoning it ends it stopped; a new run on the task stops the earlier one. A stop that names no task and may be the stop of such a run ends no other run.
 - **A reviewer run names its target from the start prompt.** A `feature=` line names the feature branch, a `task_id=` line names the task, a `review_task=` line names the task a truest review judges, and a prompt naming neither, or a name not in the record, names nothing. A verdict attaches to the reviewer's open run that names the branch or task it judges; only when none does, to the oldest run naming nothing.
 - **Edge case 1.** The gate allows a start and the host then fails to make the agent. No agent ran, so no stop would come to end the run. The run is stopped.
 - **A denied start opens no run.** It is recorded as a guard decision with its reason, so "why did the worker never start?" has a record.
@@ -291,13 +291,13 @@ stateDiagram-v2
 
 **A run names its host and, when the host says, its effort.** A new run of a role on a task, or on a feature branch for a branch review, whose latest earlier run there ended stopped names that run as the one it resumes (trustmybot/tmb#256).
 
-**A stopped run names its cause from a fixed list when tmb knows it:** failed, out of turns, killed, escalated, stuck, never started. A dropped task's runs are killed, with the drop's reason as the detail; a start the host failed to make never started, with the host's words. Any other stop leaves the cause empty, and a finished run never has one: the engine refuses it.
+**A stopped run names its cause from a fixed list when tmb knows it:** failed, out of turns, killed, escalated, stuck, never started. An abandoned task's runs are killed, with the drop's reason as the detail; a start the host failed to make never started, with the host's words. Any other stop leaves the cause empty, and a finished run never has one: the engine refuses it.
 
 **A stop says where its usage came from:** `transcript` when the cost was read from the host's transcript, `host_report` when the host reported it some other way, `not_measured` when the stop carried none. The transcript also gives the run's tool calls, per tool with the characters of their results.
 
 ## 6. A check run is one execution of a task's checks on one commit
 
-Verification is recorded as check runs. The checks run at close, and again after a fold or a rebase moved the commit.
+Verification is recorded as check runs. The checks run at close, and again after a merge or a rebase moved the commit.
 
 ```mermaid
 stateDiagram-v2
@@ -315,7 +315,7 @@ stateDiagram-v2
 
 ## 7. A guard decision is one answer of the gate
 
-Every answer the gate gives at a checkpoint is recorded, allow and deny, with the event and the reason. The checkpoints, and how a gate fails, are in [ENGINE.md](ENGINE.md#gates-fail-closed).
+Every answer the engine gives at a gate is recorded, allow and deny, with the event and the reason. The gates, and how one fails, are in [ENGINE.md](ENGINE.md#gates-fail-closed).
 
 ```mermaid
 stateDiagram-v2
@@ -351,7 +351,7 @@ stateDiagram-v2
 - **Edge case.** After a Claude Code `/clear`, the tool server started before it keeps the id it was started with, so its calls name the earlier session's row while the hooks name the new one.
 - **A session with a start and no end is a finding,** like a run: `tmb doctor` names it by its host session id, role, host and start (trustmybot/tmb#63).
 - **A session's own tokens** are written at its end, once, with the same four counts per model as a run's (trustmybot/tmb#254). They are read from the main agent's transcript, which on Claude Code holds none of its runs', so a total counts nothing twice. A session with no end has none.
-- **tmb starts no session and assigns no work between sessions.** [ROLES.md](ROLES.md#parallel-lanes) covers parallel sessions.
+- **tmb starts no session and assigns no work between sessions.** [ROLES.md](ROLES.md#parallel-sessions) covers parallel sessions.
 
 ## 9. Nothing is skipped silently
 
@@ -371,12 +371,12 @@ flowchart TD
     C --> D{The planner decides}
     D --> E["Leave it: still working"]
     D --> F["Resume: start a worker on the open task again"]
-    D --> G[Drop the task with a reason]
+    D --> G[Abandon the task with a reason]
 ```
 
 - **What is listed.** At a session start, and by the health check: runs and check runs with a start and no end, and open code tasks with no run. A docs task has no run, because the planner writes it, so it is not listed. The planner is told in one line, and the health check lists them in full ([1_INSTALL.md](../flows/1_INSTALL.md)). The health check also lists each session with a start and no end, by its host's session id, role and host. At a session start, an open task's line names the session its run is in.
 - **One rule for "never ended".** A run with a start and no end. The session start, the health check and the planner's list of stale runs all read that one rule, so they never disagree.
-- **The planner decides.** Leave it, because it is still working. Resume it: start a worker on the open task again. Or drop the task with a reason ([3_TASKS.md](../flows/3_TASKS.md#debugging-a-stuck-task)).
+- **The planner decides.** Leave it, because it is still working. Resume it: start a worker on the open task again. Or abandon the task with a reason ([3_TASKS.md](../flows/3_TASKS.md#debugging-a-stuck-task)).
 - **Last activity needs no heartbeat.** It is the newest record under the run.
 - **Nothing is ended for the agent.** tmb lists what has no end and deletes nothing.
 
@@ -398,7 +398,7 @@ The file sits inside the project's folder and is left out of git. The engine cre
   - **Edge case 2.** A second record above or below the project is listed by the health check, never merged.
 - **A denied gate still lets the agent look.** Reading files and running shell commands go on, because tmb watches neither, so the agent can see what is wrong and tell the Human.
 - **Nothing downgrades a record.** For one made by a newer tmb, the Human runs the newer program there or updates this one.
-- **The code graph is separate.** It can be rebuilt from git at any time and lives in its own file, one per repo. Indexing is not recorded in the trajectory ([CODE_GRAPH.md](CODE_GRAPH.md)).
+- **The code graph is separate.** It can be rebuilt from git at any time and lives in its own file, one per repo. Indexing is not recorded ([CODE_GRAPH.md](CODE_GRAPH.md)).
 
 ## 12. Debugging with it
 
@@ -450,7 +450,7 @@ flowchart LR
 
 Every table, and every change to one, meets these requirements.
 
-- **Trajectory.** The record exists to keep the trajectory of work. Every table either records a step in it (a fact) or describes something that takes part in it (a dimension). Anything else does not belong in it: a setting's value is in the config, and a choice is never a column.
+- **The work's history.** The record exists to keep the history of the work. Every table either records a step in it (a fact) or describes something that takes part in it (a dimension). Anything else does not belong in it: a setting's value is in the config, and a choice is never a column.
 - **Consistency.** A projection table is plural and its record kind is the singular: `tasks` → `task`, `check_runs` → `check_run`. Every projection row carries its id, `created_by` (the JSON actor of its first event) and `created_at` (that event's time). Ids are ULIDs, never autoincrement.
 - **Room to grow.** A new session, host, vendor, role, remote or record kind is new rows, never a reshaped table. The schema checks shape only: valid JSON, a text that is not blank, which columns are set together. Every list of values is checked by the engine ([ENUMS.md](../contributing/ENUMS.md)), so no list of values is a CHECK.
 - **Nothing lost for want of a column.** A fact with no column stays in its event's data. A column added later is folded from the events already kept, so the schema can start small.
@@ -465,7 +465,7 @@ A solid line is built and a dashed line is Planned. Every foreign key refuses th
 erDiagram
     issues ||--o{ tasks : "has"
     issues |o--o{ discussions : "has"
-    features |o--o{ tasks : "folds in"
+    features |o--o{ tasks : "merges in"
     tasks |o--o{ tasks : "replaces"
     tasks |o--o{ runs : "worked by"
     features |o--o{ runs : "reviewed by"
@@ -630,10 +630,10 @@ One row per milestone, made by the syncer. Record kind `milestone`.
 
 #### `extensions`
 
-**One row per thing a project adds to its team: a created agent, a project skill or a cheatcode** ([4_EXTENDING.md](../flows/4_EXTENDING.md)). Record kind `extension`.
+**One row per thing a project adds to its team: a created agent, a project skill or a published extension** ([4_EXTENDING.md](../flows/4_EXTENDING.md)). Record kind `extension`.
 
 - **Example 1.** The planner creates an agent with `team_role_create`. Its row is made by the planner, with no approval asked, and each run of that agent names the row ([Created agents](../flows/4_EXTENDING.md#created-agents)).
-- **Example 2.** The Human approves a project skill or a cheatcode on a terminal. Its row is made by the Human ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-humans-approval)).
+- **Example 2.** The Human approves a project skill or a published extension on a terminal. Its row is made by the Human ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-humans-approval)).
 - **Edge case 1.** An install lands but its wiring fails. The row's state is `broken`, and the next session start reports it.
 - **Edge case 2.** An uninstall keeps the row, as `removed`, because its runs still point at it.
 
@@ -755,7 +755,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 - **Example.** One session plans and a second session reviews. That is two rows with two roles, in one record.
 - **Edge case.** A planner starts another planner. The second row names the first in `parent_id` when its host says so.
 - **Edge case.** A Claude Code `/clear` gives the session a new id, so it is a new row with no link to the one before.
-- **No lanes table.** A lane is a session; what it holds is the tasks and runs that name it.
+- **No parallel sessions table.** A parallel session is a session; what it holds is the tasks and runs that name it.
 
 #### `runs`
 
@@ -1002,7 +1002,7 @@ Each is a table the plugin had or a split that was weighed.
 | A table per review finding | A finding has no state of its own; the next review judges the next commit |
 | A table for handoffs between sessions | The record is the handoff |
 | A table of people | An account on the remote stays text on the row it acts on. Which account is the user's is a setting ([CONFIG.md](CONFIG.md)) |
-| A lanes table | A lane is a session |
+| A parallel sessions table | A parallel session is a session |
 
 ### Search
 
@@ -1061,7 +1061,7 @@ Planned, with each table above: one index per new foreign key column, in the sam
 
 ### How the groups connect
 
-- Every task belongs to one issue. A task may also belong to a feature branch, and may name the dropped task it replaces.
+- Every task belongs to one issue. A task may also belong to a feature branch, and may name the abandoned task it replaces.
 - A discussion belongs to one issue or to one pull request, exactly one (trustmybot/tmb#411).
 - A run links to what it worked on: a task, or a feature branch for a branch review. A review names the commit it judged, the run that wrote it, and its feature branch or its task.
 - A feature branch and a task name the `repos` row of the repo they were cut in. Every record that belongs to a repo names its `repos` row (trustmybot/tmb#466), so an issue, a milestone, a pull request, a task and a document of one repo join on it.
@@ -1078,7 +1078,7 @@ Planned, with each table above: one index per new foreign key column, in the sam
 - **Verdicts are append-only.** A new review adds a row. A review names the exact commit it judged, so a later commit is never taken as reviewed.
 - **Checks are recorded, not re-run.** Each run of a task's checks is a `check_runs` row with each command it ran and the commit it ran at.
 - **Cost is metered, not stored as totals.** A run's `cost` holds the tokens it used per model, filled when the run ends.
-- **Nothing is dropped silently.** A dropped task or feature branch keeps its row and its `drop_reason`.
+- **Nothing is dropped silently.** An abandoned task or feature branch keeps its row and its `drop_reason`.
 - **Roles are enforced by the engine, not the schema.** Each operation checks that the caller's role may take its action: tmb's defaults with the project's `role_changes` on top ([`PERMISSIONS.md`](PERMISSIONS.md)).
 
 ### Schema migration policy
