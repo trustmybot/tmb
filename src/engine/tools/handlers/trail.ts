@@ -1,7 +1,7 @@
 // Reads of the record's trail: agent runs, and one task's history from its start to its end, so an
 // agent answers "what ran" and "why did this task fail" with a tool and never with a query of its own.
 import type { Actor, CheckRun, Run, RunState, StoredEvent, Store } from "../../record/index.ts";
-import { ABANDONED, APPROVED, DONE, RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_STATES } from "../../record/index.ts";
+import { ABANDONED, APPROVED, DONE, RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_STATES, runCostOf } from "../../record/index.ts";
 import { IN_REVIEW } from "./common.ts";
 import type { CheckCommandResult } from "../../gates/index.ts";
 import { type InputSchema, RECORD_ID, validateInput } from "../input.ts";
@@ -61,17 +61,19 @@ export type RunView = {
 export type RunList = { runs: RunView[]; total: number; more?: string; nextOffset?: number };
 
 function runView(run: Run): RunView {
+  // A run `tmb migrate` brought over from the old plugin holds a flat cost, not the array the type claims.
+  const cost = runCostOf(run.cost);
   return {
     id: run.id,
     role: run.role,
     taskId: run.taskId,
     featureId: run.featureId,
     host: run.host ?? (run.createdBy.kind === "agent" ? run.createdBy.host : null),
-    models: run.cost?.map((usage) => usage.model) ?? [],
+    models: cost?.map((usage) => usage.model) ?? [],
     startedAt: run.startedAt,
     endedAt: run.endedAt,
     outcome: run.outcome,
-    cost: run.cost,
+    cost,
     effort: run.effort,
     resumedFrom: run.resumedFrom,
     stopCause: run.stopCause,

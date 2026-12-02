@@ -9,7 +9,7 @@ import { checkoutChecks, graphChecks, openTasksCheck, remoteSyncCheck, settingsC
 import type { Check, DoctorEnv, Finding, ProjectPlace, RecordContext } from "./types.ts";
 import { workAroundCheck } from "./use.ts";
 import { unwiredWorktreesCheck } from "./unwired-check.ts";
-import { costCheck, pluginHistoryCheck, repoOfTasksCheck } from "./whole-record-checks.ts";
+import { costCheck, repoOfTasksCheck } from "./whole-record-checks.ts";
 import { hostFilesChecks, programTieCheck, wiredCommand } from "./wiring-checks.ts";
 
 /** Runs one check; a check that throws becomes a failure that looks like tmb's own bug. */
@@ -44,7 +44,6 @@ const RECORD_CHECKS: readonly Check<RecordContext>[] = [
   { name: "remote sync", run: ({ env, projectDir, store, settings }) => remoteSyncCheck(env, projectDir, store, settings) },
   // Whether tmb is used and its record is whole (trustmybot/tmb#257).
   { name: "work around tmb", run: ({ env, projectDir, store, settings }) => workAroundCheck(env, projectDir, store, settings) },
-  { name: "plugin history", run: ({ env, projectDir, store, settings }) => pluginHistoryCheck(env, projectDir, store, settings) },
   { name: "run costs", run: ({ store }) => costCheck(store) },
   { name: "task repos", run: ({ env, store, settings }) => repoOfTasksCheck(env, store, settings) },
   { name: "unwired sessions", run: ({ env, projectDir, store, settings }) => unwiredWorktreesCheck(env, projectDir, store, settings, wiredCommand(env, projectDir, settings)) },

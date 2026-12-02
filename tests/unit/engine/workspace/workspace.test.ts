@@ -134,8 +134,7 @@ describe("one rule for where the record is", () => {
       }
     };
     walk(src);
-    // migrate-plugin/plugin-db.ts names the plugin's own database, which is not tmb's record; the dashboard's help
-    // copy names the file to the Human and opens nothing.
-    expect(offenders.sort()).toEqual(["adapters/claude-code/migrate-plugin/plugin-db.ts", "dashboard/web/shared/help-copy.ts", "engine/workspace/project.ts"]);
+    // The dashboard's help copy names the file to the Human and opens nothing.
+    expect(offenders.sort()).toEqual(["dashboard/web/shared/help-copy.ts", "engine/workspace/project.ts"]);
   });
 });

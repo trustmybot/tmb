@@ -151,7 +151,8 @@ describe("capAnswer", () => {
     const note = answer[ANSWER_CUT_FIELD];
     expect(note).toContain(`left out the last 2 of 3 items of "issues"`);
     expect(note).toContain(`cut "issues[0].title" after ${kept?.title.length} of 25000 characters, leaving out ${25_000 - (kept?.title.length as number)} characters`);
-    expect(note).toContain("Ask again with offset 2 to read the rest");
+    expect(note).toContain("Read the cut text by narrowing the query or by reading that item on its own; ask again with offset 2 to read the next items.");
+    expect(note).not.toContain("to read the rest");
     // The cut is deterministic.
     expect(capAnswer(text, ["limit", "offset"], TOOL_ANSWER_CAP, { offset: 1 })).toBe(capped);
   });
@@ -169,6 +170,33 @@ describe("capAnswer", () => {
     expect(answer.nextOffset).toBe(8);
     expect(answer[ANSWER_CUT_FIELD]).toContain(`cut "runs[0].body"`);
     expect(answer[ANSWER_CUT_FIELD]).not.toContain("items of");
+  });
+
+  test("a page whose first item still passes the cap with its longest string emptied answers an empty page that skips it", () => {
+    const tags = Array.from({ length: 5_000 }, (_, index) => `tag-${index}`);
+    const huge = { id: "huge", tags };
+    const items = [huge, item(2), item(3)];
+    const text = JSON.stringify({ issues: items, total: 6, more: "2 more open issues are not shown; list again with offset 6 for the next ones.", nextOffset: 6 });
+    const capped = capAnswer(text, ["limit", "offset"], TOOL_ANSWER_CAP, { offset: 3 });
+    expect(capped.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
+    const answer = JSON.parse(capped) as { issues: unknown[]; total: number; more: string; nextOffset: number; [ANSWER_CUT_FIELD]: string };
+    expect(answer.issues).toEqual([]);
+    expect(answer.nextOffset).toBe(4);
+    expect(answer.total).toBe(6);
+    expect(answer.more).toBe("2 more open issues are not shown; list again with offset 4 for the next ones.");
+    const note = answer[ANSWER_CUT_FIELD];
+    expect(note).toContain(`left out the last 3 of 3 items of "issues": the item at offset 3 alone passes the cap`);
+    expect(note).toContain("Read that item by narrowing the query or by reading it with its own tool; ask again with offset 4 to read the next items.");
+    expect(note).not.toContain("to read the rest");
+  });
+
+  test("a one-item page whose item has no string and passes the cap answers an empty page that skips it", () => {
+    const text = JSON.stringify({ runs: [{ id: 1, counts: Array.from({ length: 5_000 }, (_, index) => index) }] });
+    const capped = capAnswer(text, ["offset"], TOOL_ANSWER_CAP, { offset: 0 });
+    const answer = JSON.parse(capped) as { runs: unknown[]; nextOffset: number; [ANSWER_CUT_FIELD]: string };
+    expect(answer.runs).toEqual([]);
+    expect(answer.nextOffset).toBe(1);
+    expect(answer[ANSWER_CUT_FIELD]).toContain(`left out the last 1 of 1 items of "runs": the item at offset 0 alone passes the cap`);
   });
 
   test("an over-long first item is never cut inside a surrogate pair", () => {

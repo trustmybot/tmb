@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { mkdirSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
-import { PLUGIN_IMPORT } from "../../../src/adapters/claude-code/migrate-plugin/index.ts";
+import { PLUGIN_IMPORT } from "../../../src/engine/index.ts";
 import { type HostAdapter } from "../../../src/adapters/index.ts";
 import { programCheck } from "../../../src/cli/commands/doctor/program-checks.ts";
 import { howFarBehind } from "../../../src/cli/commands/doctor/update-checks.ts";

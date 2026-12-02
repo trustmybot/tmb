@@ -37,7 +37,7 @@ The project's design docs say what the system should be, and code follows them. 
 - **A code task** goes to a worker. Its worktree links the main folder's dependency folders, so before you start a worker, those are installed and current, after onboarding and after a merge that changed them.
 - **A docs task** you write yourself in the task's worktree, commit there and close with `task_close`.
 - **What a close reports.** `task_close` names any file the task changed outside its spec: decide whether the task should have touched it. When the main folder changed since the task started, raise it to the Human as a report, the way a merge conflict is shown: each file, whether it was added, changed or deleted, and the command that puts it back. The Human settles it. Never put a file back yourself: the change may be the Human's own.
-- **The topic is done.** Bring the base branch in with `feature_update`, and earlier whenever the base moved, so the review judges a tip that holds it. Then start the reviewer on the branch; it may also judge it mid-way. Once a pass, or a waiver the Human recorded, holds the tip, open the topic's one pull request with `feature_pr`; earlier only when another branch needs this code.
+- **The topic is done.** Bring the base branch in with `feature_update`, and earlier whenever the base moved, so the review judges a tip that holds it. Then start the reviewer, never mid-way but for an early pull request; again after a fail or a base merge. Once a pass, or a waiver the Human recorded, holds the tip, open the topic's one pull request with `feature_pr`; earlier only when another branch needs this code.
 
 ## What stays with the Human
 

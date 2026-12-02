@@ -210,7 +210,7 @@ describe("search over docs (trustmybot/tmb#302)", () => {
     const docId = s.addDoc(PLANNER, { repoId, location: "docs/widgets.md", title: "Widget design", purpose: "Widgets explained" });
     const hits = s.search("widget");
     expect(hits).toHaveLength(2);
-    expect(hits).toContainEqual({ kind: "issue", id: issueId, issueId, title: "Widget issue", state: "open", snippet: expect.any(String) });
+    expect(hits).toContainEqual({ kind: "issue", id: issueId, issueId, ref: null, title: "Widget issue", state: "open", snippet: expect.any(String) });
     expect(hits).toContainEqual({ kind: "doc", id: docId, issueId: null, title: "Widget design", state: "current", snippet: expect.any(String) });
   });
 });

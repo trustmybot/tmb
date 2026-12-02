@@ -68,7 +68,7 @@ describe("Truest mode: every task is reviewed before its own pull request", () =
       callJson(client, "task_start", { issue_id: issue.id, kind: "code", intent, files, criteria: ["SC1: it works"] });
     try {
       // 1. No feature branches in truest mode: a task is cut from the base branch.
-      expect(await callRefused(client, "feature_start", { name: "feat/x" })).toContain("truest");
+      expect(await callRefused(client, "feature_start", { name: "feat/x" })).toContain("follows github-flow, which has no feature branches");
       const main = git(project, "rev-parse", "main");
       const task = await startTask("Fix line two");
       expect(task.brief.review).toMatchObject({ from: main, to: null, covered: false, reviewLine: `review_task=${task.id}` });

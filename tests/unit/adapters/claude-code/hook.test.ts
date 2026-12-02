@@ -1,7 +1,7 @@
 // Claude Code's PreToolUse, PostToolUseFailure and SubagentStop hooks, translated into tmb events and answered.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore } from "../../../../src/engine/index.ts";
@@ -195,6 +195,40 @@ describe("hook subagent-stop", () => {
   test("answers nothing even when the record cannot be read", () => {
     breakRecord();
     expect(adapter.answerHook("subagent-stop", JSON.stringify({ cwd: project }), ATTENDED)).toBe("");
+  });
+
+  test("passes the transcript's first prompt on the stop, so the run of the task it names ends while another worker's stays open", () => {
+    createRecord();
+    const planner = { kind: "agent", role: "planner", host: "claude-code" } as const;
+    const opened = openProjectStore(project, { create: false });
+    if (!opened.ok) throw opened.error;
+    const [first, second] = (() => {
+      try {
+        const issueId = opened.store.createIssue(planner, { title: "goal" });
+        const task = () => opened.store.appendTask(planner, { issueId, title: "task", spec: "{}", state: "in_progress", worktree: mkdtempSync(path.join(project, "wt-")) });
+        return [task(), task()];
+      } finally {
+        opened.store.close();
+      }
+    })();
+    for (const taskId of [first, second]) expect(preToolUse("Agent", { subagent_type: "worker", prompt: `task_id=${taskId}` })).toBe("");
+    const transcript = path.join(project, "agent.jsonl");
+    writeFileSync(
+      transcript,
+      [
+        JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text: `Carry out the task.\ntask_id=${second}` }] } }),
+        JSON.stringify({ type: "user", message: { role: "user", content: `task_id=${first}` } }),
+      ].join("\n"),
+    );
+    const input = { hook_event_name: "SubagentStop", cwd: project, agent_type: "worker", agent_transcript_path: transcript };
+    expect(adapter.answerHook("subagent-stop", JSON.stringify(input), ATTENDED)).toBe("");
+    const reopened = openProjectStore(project, { create: false });
+    if (!reopened.ok) throw reopened.error;
+    try {
+      expect(reopened.store.openRuns("worker").map((run) => run.taskId)).toEqual([first]);
+    } finally {
+      reopened.store.close();
+    }
   });
 
   describe("from a subfolder of the project", () => {

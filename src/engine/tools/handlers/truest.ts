@@ -245,7 +245,7 @@ export class TruestService {
   private requireInReview(id: string, doing: string): Task {
     const task = requireTask(this.store, id);
     if (task.reviewMode !== TRUEST) {
-      throw new HandlerError("refused", `task ${id} was started in agile mode, so it is reviewed with its feature branch, not on its own`);
+      throw new HandlerError("refused", `task ${id} was started on a feature branch, so it is reviewed with its feature branch, not on its own`);
     }
     if (task.state !== IN_REVIEW) {
       const why = task.state === IN_PROGRESS ? "its work is not closed yet: task_close runs its checks first" : `it is ${task.state}`;

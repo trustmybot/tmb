@@ -252,7 +252,7 @@ describe("the issue tools only gain fields (trustmybot/tmb#402)", () => {
     expect(Object.keys(detail).sort()).toEqual(["comments", "issue", "newestDecision"]);
     const list = issueList(s, HUMAN, {});
     expect(list.issues.map((issue) => issue.id)).toEqual([b, a]);
-    expect(list.issues[1]).toEqual({ id: a, title: "A", state: "open", milestone: null, snippet: "", priority: "urgent", type: "bug", labels: ["ui"], assignees: ["octocat"], links: [expect.objectContaining({ id: link })], blocked: false });
+    expect(list.issues[1]).toEqual({ id: a, ref: null, title: "A", state: "open", milestone: null, snippet: "", priority: "urgent", type: "bug", labels: ["ui"], assignees: ["octocat"], links: [expect.objectContaining({ id: link })], blocked: false });
     expect(Object.keys(issueListSchema.properties ?? {}).sort()).toEqual(["limit", "offset", "order", "state"]);
     expect(Object.keys(issueGetSchema.properties ?? {})).toEqual(["id"]);
     const names = Object.keys(OPERATIONS);

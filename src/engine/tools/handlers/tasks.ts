@@ -16,6 +16,7 @@ import { featureForTask, featureTip, noBaseBranch } from "./feature-branches.ts"
 import { backupPush, isAncestor, moveFeature, rebaseOnto } from "./fold.ts";
 import { branchHoldsWork, checkoutLeftAlone, removeTaskCheckout } from "./fold-checkout-cleanup.ts";
 import { validateInput } from "../input.ts";
+import { resolveIssueRef } from "./operations.ts";
 import { dropMainFolderSnapshot, snapshotMainFolder } from "./main-folder.ts";
 import { refreshLocalMerges } from "./pull-request-state.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
@@ -101,7 +102,8 @@ export class TaskService {
   start(input: unknown): TaskStartResult {
     const { store, actor } = this;
     const projectDir = this.projectDir();
-    const request = validateInput<TaskStartRequest>("task_start", taskStartSchema, input);
+    const named = validateInput<TaskStartRequest>("task_start", taskStartSchema, input);
+    const request: TaskStartRequest = named.issue_id === undefined ? named : { ...named, issue_id: resolveIssueRef(store, named.issue_id) };
     // Before the reopen branch, so a reopen is refused while frozen too (trustmybot/tmb#64).
     requireNotFrozen(store, "task_start");
     if (request.reopen !== undefined) return this.reopen(request, request.reopen);
@@ -128,7 +130,7 @@ export class TaskService {
       const base = resolveRepo(store, projectDir, request.repo).baseBranch ?? "base branch";
       throw new HandlerError(
         "refused",
-        `${mode.repo === null ? "the project is" : `the repo ${mode.repo} is`} in truest mode, which has no feature branches: each task is cut from the base branch ${base} and reaches it through its own pull request. Start the task without feature.`,
+        `${mode.repo === null ? "the project follows" : `the repo ${mode.repo} follows`} ${presetOf(settings, mode.repo)?.id ?? "a branch per task"}, which has no feature branches: each task is cut from the base branch ${base} and reaches it through its own pull request. Start the task without feature.`,
       );
     }
     // A repo with no commit refuses before anything is recorded (trustmybot/tmb#464). With several repos and

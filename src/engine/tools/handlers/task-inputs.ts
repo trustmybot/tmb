@@ -1,7 +1,7 @@
 // The task operations' input schemas and the results they return: task_start, task_brief,
 // task_list, task_close and task_abandon.
 import { DONE, ABANDONED, FAILED, FAILURE_CAUSES, IN_REVIEW, IN_PROGRESS, APPROVED } from "./common.ts";
-import { type InputSchema, NOT_BLANK, RECORD_ID } from "../input.ts";
+import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID } from "../input.ts";
 import type { SharedFile, TaskBrief } from "./task-brief.ts";
 
 /** Who writes a task: a worker writes code, the planner writes docs. The planner names it at start. */
@@ -47,7 +47,7 @@ const TEXT_ITEM = { type: "string", pattern: NOT_BLANK } as const;
 export const taskStartSchema: InputSchema = {
   type: "object",
   properties: {
-    issue_id: { type: "string", description: "An open issue.", pattern: RECORD_ID },
+    issue_id: { type: "string", description: "An open issue: id, or owner/repo#N.", pattern: ISSUE_REF },
     kind: {
       type: "string",
       description: "code: a worker writes it; docs: no behaviour, you write it.",
@@ -55,7 +55,7 @@ export const taskStartSchema: InputSchema = {
     },
     feature: {
       type: "string",
-      description: "Omit if only one is open, or in truest mode.",
+      description: "Omit if one is open, or for branch per task.",
       pattern: NOT_BLANK,
     },
     repo: {

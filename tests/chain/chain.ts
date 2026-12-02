@@ -14,8 +14,20 @@ export type Step = {
   covers: number[];
   /** A session step's token budget, all its runs together: a step over it is reported, not failed. */
   budget?: number;
-  run(world: World, checks: Checks): Promise<void> | void;
+  /**
+   * `ran` lists the steps that ran before this one: in this run, and in the saved state the run
+   * was opened from.
+   */
+  run(world: World, checks: Checks, ran: readonly number[]): Promise<void> | void;
 };
+
+/**
+ * Whether any session step (one that uses the model) of `steps` is in `ran`, the steps that ran
+ * in this run or in the saved state it was opened from.
+ */
+export function sessionStepsRan(ran: readonly number[], steps: readonly Step[]): boolean {
+  return steps.some((step) => step.model && ran.includes(step.n));
+}
 
 /** Thrown by a check that the rest of its step cannot go on without. */
 export class StepStopped extends Error {}
@@ -80,7 +92,7 @@ export function showFindings(findings: Finding[]): string {
  * A printed command of plain tmb: `tmb`, not part of a longer name or a path, then a command or a
  * flag. The same pattern as tests/unit/cli/program-name.test.ts.
  */
-const COMMANDS = ["init", "config", "remove", "migrate", "issue", "note", "feature", "task", "search", "history", "graph", "index", "tools", "dashboard", "update", "feedback", "doctor", "help", "mcp", "hook", "pre-push"];
+const COMMANDS = ["init", "config", "remove", "issue", "note", "feature", "task", "search", "history", "graph", "index", "tools", "dashboard", "update", "feedback", "doctor", "help", "mcp", "hook", "pre-push"];
 const PLAIN = new RegExp(`(?<![\\w./-])tmb (?:(?:${COMMANDS.join("|")})\\b|--)`);
 
 /** The lines tmb printed since the last call that tell their reader to run plain tmb. */

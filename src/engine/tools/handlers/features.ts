@@ -3,7 +3,7 @@
 import { type Git, gitFailure, SYSTEM_GIT } from "../../platform/index.ts";
 import { refreshLocalMerges, refreshPullRequestStates } from "./pull-request-state.ts";
 import { resolveRepo } from "../../workspace/index.ts";
-import { readSettings, reviewModeOf } from "../../workspace/index.ts";
+import { presetOf, readSettings, reviewModeOf } from "../../workspace/index.ts";
 import { type Actor, type Feature, sessionOfActor, type Store } from "../../record/index.ts";
 import { ABANDONED, APPROVED, CLOSED_UNMERGED, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, type OperationContext, PR_OPEN, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
 import { HandlerError } from "../errors.ts";
@@ -50,7 +50,7 @@ export class FeatureService {
     if (reviewModeOf(settings, repo.name) === TRUEST) {
       throw new HandlerError(
         "refused",
-        `${repo.name === null ? "the project is" : `the repo ${repo.name} is`} in truest mode, which has no feature branches: each task is cut from the base branch ${baseBranch}, reviewed on its own and opened as its own pull request. Start the task with task_start.`,
+        `${repo.name === null ? "the project follows" : `the repo ${repo.name} follows`} ${presetOf(settings, repo.name)?.id ?? "a branch per task"}, which has no feature branches: each task is cut from the base branch ${baseBranch}, reviewed on its own and opened as its own pull request. Start the task with task_start.`,
       );
     }
     this.refuseSecondOpen(repo.name);

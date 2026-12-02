@@ -97,8 +97,8 @@ function review(id: string, sha: string, verdict: "pass" | "fail") {
 describe("truest mode", () => {
   test("a task is cut from the base branch, and no feature branch exists", async () => {
     const main = git(project, "rev-parse", "main");
-    expect((await refusal(() => featureStart(store, HUMAN, { name: "feat/x" }, context()))).message).toContain("truest");
-    expect((await refusal(() => taskStart(store, PLANNER, { ...spec(), feature: "feat/x" }, context()))).message).toContain("truest");
+    expect((await refusal(() => featureStart(store, HUMAN, { name: "feat/x" }, context()))).message).toContain("the project follows github-flow, which has no feature branches");
+    expect((await refusal(() => taskStart(store, PLANNER, { ...spec(), feature: "feat/x" }, context()))).message).toContain("the project follows github-flow, which has no feature branches");
     const started = taskStart(store, PLANNER, spec(), context());
     expect(store.getTask(started.id)).toMatchObject({ reviewMode: "truest", featureId: null, baseCommit: main });
   });
@@ -220,7 +220,7 @@ describe("truest mode", () => {
     commit(agile.worktree, "b.txt", "b\n");
     await taskClose(store, WORKER, { id: agile.id }, context());
     expect(store.getTask(agile.id)?.state).toBe("done");
-    expect((await refusal(() => taskWaive(store, HUMAN, { id: agile.id, reason: "x" }, context()))).message).toContain("agile mode");
+    expect((await refusal(() => taskWaive(store, HUMAN, { id: agile.id, reason: "x" }, context()))).message).toContain("was started on a feature branch");
   });
 
   test("while the project is frozen, task_pr refuses naming who froze it, when, why and unfreeze, changing nothing; reviews and waivers still work; after unfreeze it goes through (trustmybot/tmb#64)", async () => {

@@ -17,6 +17,7 @@ import {
   ISSUE_PAGE_DEFAULT,
   ISSUE_PAGE_MAX,
   isConsultant,
+  issueRefOf,
   type IssueSummary,
   type MirroredRow,
   SEARCH_LIMIT_DEFAULT,
@@ -39,7 +40,7 @@ import {
 } from "../../workspace/index.ts";
 import { FAILED, IN_REVIEW, IN_PROGRESS, type OperationContext, APPROVED, type RemoteIssueEdit, type RemoteIssueWriter } from "./common.ts";
 import { HandlerError } from "../errors.ts";
-import { type InputSchema, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
+import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
 
 const ISSUE_STATES = ["open", "closed"] as const;
 const COMMENT_KINDS = ["note", "decision"] as const;
@@ -80,9 +81,11 @@ function noneIfBlank(text: string | undefined): string | null {
 }
 
 const TEXTS = { type: "string", pattern: NOT_BLANK } as const;
+/** How a field that names an issue describes itself: by its id or its reference. */
+const ISSUE_NAMED = "Issue id, or owner/repo#N.";
 const LINKS_ITEM = {
   type: "object",
-  properties: { kind: { type: "string", enum: ISSUE_LINK_KINDS }, target: { type: "string", pattern: RECORD_ID } },
+  properties: { kind: { type: "string", enum: ISSUE_LINK_KINDS }, target: { type: "string", pattern: ISSUE_REF } },
   required: ["kind", "target"],
   additionalProperties: false,
 } as const;
@@ -144,7 +147,7 @@ export type IssueList = { issues: IssueSummary[]; total: number; more?: string; 
 
 export const issueGetSchema: InputSchema = {
   type: "object",
-  properties: { id: { type: "string", description: "The issue's id.", pattern: RECORD_ID } },
+  properties: { id: { type: "string", description: ISSUE_NAMED, pattern: ISSUE_REF } },
   required: ["id"],
   additionalProperties: false,
 };
@@ -152,7 +155,7 @@ export const issueGetSchema: InputSchema = {
 export const issueUpdateSchema: InputSchema = {
   type: "object",
   properties: {
-    id: { type: "string", description: "The issue's id.", pattern: RECORD_ID },
+    id: { type: "string", description: ISSUE_NAMED, pattern: ISSUE_REF },
     state: { type: "string", description: "closed once done or abandoned.", enum: ISSUE_STATES },
     title: { type: "string", description: "A new title.", pattern: NOT_BLANK },
     body: { type: "string", description: "A new body." },
@@ -171,7 +174,7 @@ export const issueUpdateSchema: InputSchema = {
 export const discussionAppendSchema: InputSchema = {
   type: "object",
   properties: {
-    issue_id: { type: "string", description: "The issue's id.", pattern: RECORD_ID },
+    issue_id: { type: "string", description: ISSUE_NAMED, pattern: ISSUE_REF },
     body: { type: "string", description: "The note or decision, in full.", pattern: NOT_BLANK },
     kind: { type: "string", description: "decision: what was settled.", enum: COMMENT_KINDS },
   },
@@ -191,10 +194,48 @@ export const searchSchema: InputSchema = {
 
 export const historySchema: InputSchema = {
   type: "object",
-  properties: { id: { type: "string", description: "An issue's or a comment's id.", pattern: RECORD_ID } },
+  properties: { id: { type: "string", description: "An issue's or a comment's id, or owner/repo#N.", pattern: ISSUE_REF } },
   required: ["id"],
   additionalProperties: false,
 };
+
+/** A published issue's reference as a tool takes it: owner/repo#N, or #N. */
+const REFERENCE = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/u;
+const RECORD_ID_FORM = new RegExp(RECORD_ID, "u");
+
+/**
+ * The record id of the issue a tool input names: a record id as given (in upper case), or the issue
+ * a published or mirrored issue's reference, owner/repo#N or #N, points at. Input that is neither a
+ * reference nor a well-formed record id is refused. A reference that more than one issue holds is
+ * refused naming each full reference, or each remote address when the references read the same (the
+ * same owner/repo on two hosts); a reference no issue holds is not found.
+ */
+export function resolveIssueRef(store: Store, named: string): string {
+  const found = REFERENCE.exec(named);
+  if (found === null) {
+    if (!RECORD_ID_FORM.test(named)) {
+      // ISSUE_REF's pattern stays short and lets any 26 word characters through; the id's own form is checked here.
+      throw new HandlerError("invalid_input", `${named} is not an issue: give an issue's 26-character record id, or a published issue's reference such as owner/repo#12 or #12.`);
+    }
+    return named.toUpperCase();
+  }
+  const [, repo, number] = found;
+  const wanted = repo === undefined ? null : `${repo}#${number}`.toLowerCase();
+  const matches = store.mirror
+    .issuesNumbered(Number(number))
+    .map((row) => ({ id: row.id, remoteUrl: row.remoteUrl, ref: issueRefOf(row.remoteUrl) }))
+    .filter((match): match is { id: string; remoteUrl: string; ref: string } => match.ref !== null && (wanted === null || match.ref.toLowerCase() === wanted));
+  if (matches.length === 0) {
+    throw new HandlerError("not_found", `no issue ${named} in the record: no published or mirrored issue has that reference. A local issue is named by its record id.`);
+  }
+  if (new Set(matches.map((match) => match.id)).size > 1) {
+    const refs = [...new Set(matches.map((match) => match.ref))];
+    // Refs that read the same, as the same owner/repo on two hosts gives, only the remote address tells apart.
+    const names = refs.length === matches.length ? refs : matches.map((match) => match.remoteUrl);
+    throw new HandlerError("invalid_input", `${named} could mean ${names.join(", ")}; name the issue by its full reference, or by its record id.`);
+  }
+  return matches[0]!.id;
+}
 
 /** Why the list refuses these labels, one line each; empty when it takes them. */
 function labelRefusals(list: LabelList, labels: readonly string[], fromRemote: readonly string[]): string[] {
@@ -249,7 +290,8 @@ export class IssueService {
   }
 
   get(input: unknown): IssueDetail {
-    const { id } = validateInput<{ id: string }>("issue_get", issueGetSchema, input);
+    const named = validateInput<{ id: string }>("issue_get", issueGetSchema, input);
+    const id = resolveIssueRef(this.store, named.id);
     const issue = this.requireIssue(id);
     return { issue, comments: this.store.listComments(id), newestDecision: this.store.newestDecision(id) };
   }
@@ -261,16 +303,17 @@ export class IssueService {
    * type, labels and assignees cannot be written there yet, so a change to them is refused.
    */
   async update(input: unknown): Promise<IssueUpdateResult> {
-    const request = validateInput<IssueUpdateRequest>("issue_update", issueUpdateSchema, input);
-    if (!UPDATABLE.some((field) => request[field] !== undefined)) {
+    const named = validateInput<IssueUpdateRequest>("issue_update", issueUpdateSchema, input);
+    if (!UPDATABLE.some((field) => named[field] !== undefined)) {
       throw new HandlerError("invalid_input", `issue_update needs at least one of ${UPDATABLE.join(", ")}`);
     }
+    const resolveLinks = (links: IssueLinkInput[] | undefined) => links?.map((link) => ({ ...link, target: resolveIssueRef(this.store, link.target) }));
+    const request: IssueUpdateRequest = { ...named, id: resolveIssueRef(this.store, named.id), link: resolveLinks(named.link), unlink: resolveLinks(named.unlink) };
     const current = this.requireIssue(request.id);
     const row = this.store.mirror.rowOf("issue", request.id);
     const mirrored = row !== null && row.remote_id !== null ? row : null;
     let list: LabelList | undefined;
     const listInForce = () => (list ??= this.labelList(current.repoId));
-    if (request.labels !== undefined) this.checkLabels(listInForce(), request.labels, mirrored === null ? [] : current.labels);
     const wanted: IssueChanges = {
       state: request.state,
       title: request.title,
@@ -285,6 +328,9 @@ export class IssueService {
     for (const field of FIELDS) {
       if (wanted[field] !== undefined && JSON.stringify(wanted[field]) !== JSON.stringify(current[field])) Object.assign(changes, { [field]: wanted[field] });
     }
+    // Only a changed list is checked, so labels that predate a narrower list can be sent back as they
+    // are; a mirrored issue's changed labels get the mirrored refusal below instead.
+    if (mirrored === null && changes.labels !== undefined) this.checkLabels(listInForce(), changes.labels, []);
     // The triage mark goes with a local issue's own change; a mirrored issue's labels cannot be written to its remote (#70).
     if (mirrored === null && Object.keys(changes).length > 0) {
       const marked = withTriageMark(listInForce(), {
@@ -335,6 +381,18 @@ export class IssueService {
         }
       });
       await this.updateMirrored(mirrored, changes);
+      // The record may have changed during the remote write, so the links can still be refused here.
+      try {
+        recordWrite(() => this.store.transaction(writeLinks));
+      } catch (error) {
+        if (!(error instanceof HandlerError)) throw error;
+        const fields = Object.keys(changes).join(", ");
+        throw new HandlerError(
+          error.code,
+          `${error.message}\nThe change to the ${fields} of issue ${current.id} already landed on ${String(mirrored.remote)} and is recorded; its links were not written.`,
+        );
+      }
+      return { issue: this.requireIssue(current.id), changed };
     }
     recordWrite(() => this.store.transaction(writeLinks));
     return { issue: this.requireIssue(current.id), changed };
@@ -455,10 +513,11 @@ export class IssueService {
   }
 
   appendComment(input: unknown): Comment {
-    const { issue_id: issueId, body, kind } = validateInput<{ issue_id: string; body: string; kind: (typeof COMMENT_KINDS)[number] }>("issue_note", discussionAppendSchema, input);
+    const { issue_id: named, body, kind } = validateInput<{ issue_id: string; body: string; kind: (typeof COMMENT_KINDS)[number] }>("issue_note", discussionAppendSchema, input);
     if (kind === "decision" && this.actor.kind === "agent" && isConsultant(this.store, this.actor.role)) {
       throw new HandlerError("refused", `the ${this.actor.role} is a consultant, so it records no decision: it writes its analysis as a note (kind note), and the planner decides`);
     }
+    const issueId = resolveIssueRef(this.store, named);
     this.requireIssue(issueId);
     const id = this.store.appendComment(this.actor, { issueId, kind, body });
     return this.store.listComments(issueId).find((comment) => comment.id === id)!;
@@ -470,7 +529,7 @@ export class IssueService {
   }
 
   history(input: unknown): StoredEvent[] {
-    const { id } = validateInput<{ id: string }>("issue_history", historySchema, input);
+    const id = resolveIssueRef(this.store, validateInput<{ id: string }>("issue_history", historySchema, input).id);
     const events = this.store.history(id);
     if (events.length === 0) throw new HandlerError("not_found", `no record ${id}`);
     return events;

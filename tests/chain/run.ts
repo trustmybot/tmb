@@ -117,7 +117,7 @@ for (const step of chosen) {
   const started = performance.now();
   const startedAt = now();
   try {
-    await step.run(world, checks);
+    await step.run(world, checks, [...done]);
   } catch (error) {
     if (!(error instanceof StepStopped)) checks.ok("the step ran to its end", false, error instanceof Error ? (error.stack ?? error.message) : String(error));
   }
