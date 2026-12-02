@@ -198,14 +198,52 @@ function withCallers(db: Database, layer: string, symbol: SpanSymbol, removed: b
 }
 
 /**
+ * How long a close waits for the callers report's graph read. A cold read can build layers for
+ * minutes (trustmybot/tmb#439), and the report only informs the reviewer, so the close goes on.
+ */
+export const CALLERS_READ_BOUND_MS = 30_000;
+/** The callers report's why when the read outlasts its bound. */
+export const CALLERS_READ_TOO_LONG = "the graph took too long";
+
+/** The bound on the callers read, and the opener of each graph view, which a test may replace. */
+export type CallersReadOptions = { boundMs?: number; open?: typeof openView };
+
+/**
+ * `work`'s result, or `onTimeout()`'s once `ms` pass first. The timer is cleared when `work`
+ * settles first. A promise cannot be cancelled: `work` keeps running after a timeout, and its late
+ * result or error is dropped, never an unhandled rejection.
+ */
+export function withBound<T>(work: Promise<T>, ms: number, onTimeout: () => T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(onTimeout()), ms);
+  });
+  work.catch(() => {});
+  return Promise.race([work, timedOut]).finally(() => clearTimeout(timer));
+}
+
+/**
  * The symbols a code task's commit changed or removed that a file the commit did not change calls
  * or imports, from the code graph at the task's commit. Changed: a named symbol at the commit whose
  * span the diff touches. Removed: one the file had at the base, on the task's feature branch or else
  * the base branch, that the file at the commit has no longer, by kind and qualified name. Never
- * throws: a graph that cannot answer gives null callers and why.
+ * throws: a graph that cannot answer, or does not within the bound, gives null callers and why.
  */
-export async function downstreamCallers(store: Store, task: Task, base: string, head: string, projectDir: string): Promise<CallersReport> {
+export async function downstreamCallers(store: Store, task: Task, base: string, head: string, projectDir: string, options: CallersReadOptions = {}): Promise<CallersReport> {
   if (task.kind !== "code") return { callers: [], why: null, unread: [] };
+  const read = { abandoned: false };
+  return withBound(readCallers(store, task, base, head, projectDir, options.open ?? openView, read), options.boundMs ?? CALLERS_READ_BOUND_MS, () => {
+    read.abandoned = true;
+    return { callers: null, why: CALLERS_READ_TOO_LONG, unread: [] };
+  });
+}
+
+/**
+ * downstreamCallers' read. Once `read.abandoned`, a view that opens late is closed by the finally
+ * blocks without being read, and what it returns is dropped by withBound.
+ */
+async function readCallers(store: Store, task: Task, base: string, head: string, projectDir: string, open: typeof openView, read: { abandoned: boolean }): Promise<CallersReport> {
+  const abandoned: CallersReport = { callers: null, why: CALLERS_READ_TOO_LONG, unread: [] };
   try {
     const repo = repoOfRow(store, projectDir, task);
     const unindexed = notIndexed(projectDir, repo.name);
@@ -214,16 +252,18 @@ export async function downstreamCallers(store: Store, task: Task, base: string, 
     const changed = changedPaths(worktree, base, head);
     const touched = touchedLines(worktree, base, head);
     const outside = new Set(changed);
-    const atHead = await openView(projectDir, store, { taskId: task.id });
+    const atHead = await open(projectDir, store, { taskId: task.id });
     try {
+      if (read.abandoned) return abandoned;
       const feature = baseSide(store, task);
-      const atBase = feature === null ? null : await openView(projectDir, store, feature);
+      const atBase = feature === null ? null : await open(projectDir, store, feature);
       try {
+        if (read.abandoned) return abandoned;
         const baseDb = atBase?.db ?? atHead.db;
         const baseLayer = atBase?.layer ?? BASE_LAYER;
         const found: SymbolCallers[] = [];
         const unread: string[] = [];
-        const read = () => {
+        const readAll = () => {
           for (const file of changed) {
             const unreadFile = notReadNote(atHead.db, atHead.layer, file).unreadFile;
             if (unreadFile !== undefined) {
@@ -245,8 +285,8 @@ export async function downstreamCallers(store: Store, task: Task, base: string, 
           }
         };
         // One transaction per graph file connection, so each read sees one build of each layer.
-        if (atBase === null) atHead.db.transaction(read).deferred();
-        else atBase.db.transaction(() => atHead.db.transaction(read).deferred()).deferred();
+        if (atBase === null) atHead.db.transaction(readAll).deferred();
+        else atBase.db.transaction(() => atHead.db.transaction(readAll).deferred()).deferred();
         if (found.length === 0 && unread.length > 0) return { callers: null, why: `the code graph does not read the language of ${unread.join(", ")}`, unread };
         return { callers: found, why: null, unread };
       } finally {

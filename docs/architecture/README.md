@@ -46,7 +46,7 @@ tmb keeps each fact in exactly one of three layers: the lowest layer that can ho
 
 - **Example.** A rule that a check can enforce goes in code. A relationship that the code graph can derive goes in the code graph. Only the design and its reasons stay in these docs.
 - **Edge case 1.** A page here starts naming symbols. The detail has drifted into the wrong layer: move it down, do not copy it.
-- **Exception 1.** A generated page guarded by a freshness test: the schema tables in [TRAJECTORY.md](TRAJECTORY.md#details-schema) and [CODE_GRAPH.md](CODE_GRAPH.md#details). The keys in [CONFIG.md](CONFIG.md#keys) are to join them: Planned (trustmybot/tmb#440).
+- **Exception 1.** A table that names code, kept by hand and checked against the code in both directions by a freshness test: the schema tables in [TRAJECTORY.md](TRAJECTORY.md#details-schema) and [CODE_GRAPH.md](CODE_GRAPH.md#details), and the keys in [CONFIG.md](CONFIG.md#keys). The test fails naming each row that drifted.
 - **Exception 2.** The install and debugging sections of a detail page may name what a user types or sees: commands, settings, environment variables, messages and file locations. They never name internal functions or tables.
 - **Where the rule comes from.** Our experience of design and code drifting apart, not research evidence that it prevents that drift.
 
