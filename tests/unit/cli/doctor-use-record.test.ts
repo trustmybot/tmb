@@ -1,14 +1,11 @@
-// trustmybot/tmb#257: doctor says whether tmb is being used and its record is whole: work that went around it, a plugin record left behind and runs with no cost. Each is broken once here and found.
+// trustmybot/tmb#257: doctor says whether tmb is being used and its record is whole: work that went around it and runs with no cost. Each is broken once here and found.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { Database } from "bun:sqlite";
-import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
-import { PLUGIN_IMPORT } from "../../../src/adapters/claude-code/migrate-plugin/index.ts";
 import { sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
 import { workAroundCheck } from "../../../src/cli/commands/doctor/use.ts";
-import { costCheck, pluginHistoryCheck } from "../../../src/cli/commands/doctor/whole-record-checks.ts";
-import { readSettings, writeSetting } from "../../../src/engine/index.ts";
+import { costCheck } from "../../../src/cli/commands/doctor/whole-record-checks.ts";
+import { PLUGIN_IMPORT, readSettings, writeSetting } from "../../../src/engine/index.ts";
 import { COMMAND, commit, env, git, HUMAN, LATER, PLANNER, repo, root, setUpEachTest, withStore } from "./doctor-use-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -82,58 +79,6 @@ describe("work that went around tmb", () => {
     const line = sessionStartLine(env(project, { mergedPulls: () => (asked++, { numbers: [] }) }));
     expect(line).toMatch(/^\d+ things? needs? a look: `tmb doctor`$/);
     expect(asked).toBe(0);
-  });
-});
-
-/** A plugin record of version 76's shape, as far as doctor reads it, with rows in `rows` per repo. */
-function pluginRecord(dir: string, rows: Record<string, { issues: number; tasks: number; runs: number }>): void {
-  mkdirSync(path.join(dir, ".claude", "tmb"), { recursive: true });
-  const db = new Database(path.join(dir, ".claude", "tmb", "trajectory.db"));
-  db.run("CREATE TABLE issues (id INTEGER PRIMARY KEY, repo TEXT)");
-  db.run("CREATE TABLE tasks (id INTEGER PRIMARY KEY, issue_id INTEGER, repo TEXT)");
-  db.run("CREATE TABLE agent_runs (id INTEGER PRIMARY KEY, task_id INTEGER)");
-  db.run("INSERT INTO issues (id, repo) VALUES (-1, NULL)");
-  for (const [name, counts] of Object.entries(rows)) {
-    let issue = 0;
-    for (let i = 0; i < counts.issues; i++) issue = (db.query("INSERT INTO issues (repo) VALUES (?) RETURNING id").get(name) as { id: number }).id;
-    let task = 0;
-    for (let i = 0; i < counts.tasks; i++) task = (db.query("INSERT INTO tasks (issue_id, repo) VALUES (?, NULL) RETURNING id").get(issue) as { id: number }).id;
-    for (let i = 0; i < counts.runs; i++) db.query("INSERT INTO agent_runs (task_id) VALUES (?)").run(task);
-  }
-  db.close();
-}
-
-describe("a plugin record beside this one", () => {
-  let folder: string;
-  beforeEach(() => {
-    folder = path.join(root, "work");
-    repo(path.join(folder, "tmb"));
-    repo(path.join(folder, "plugin"));
-    pluginRecord(folder, { tmb: { issues: 2, tasks: 1, runs: 1 }, plugin: { issues: 3, tasks: 2, runs: 4 } });
-    withStore(folder, (store) => store.recordImport(HUMAN, { source: PLUGIN_IMPORT, repo: "tmb", detail: { repo: "tmb", into: null, ids: { tasks: {} } } }));
-  });
-
-  test("repos not named yet: the counts left behind, and the two steps, init first", () => {
-    const finding = withStore(folder, (store) => pluginHistoryCheck(env(folder), folder, store, readSettings(store)));
-    expect(finding.status).toBe("warn");
-    expect(finding.summary).toContain("holds 1 repo no migration brought here");
-    expect(finding.details).toEqual(["plugin repo plugin: 3 issues, 2 tasks, 4 runs"]);
-    expect(finding.fix!.say).toBe("two steps: `tmb init` again in the project folder, which names its repos; then `tmb migrate --repo plugin`");
-  });
-
-  test("repos named: the migrate step alone, with --into where the workspace has no repo of that name", () => {
-    withStore(folder, (store) => writeSetting(store, HUMAN, "repos", { tmb: { base_branch: "main" }, plugin: { base_branch: "main" } }));
-    const named = withStore(folder, (store) => pluginHistoryCheck(env(folder), folder, store, readSettings(store)));
-    expect(named.fix!.say).toBe("`tmb migrate --repo plugin`");
-    withStore(folder, (store) => writeSetting(store, HUMAN, "repos", { tmb: { base_branch: "main" }, "tmb-plugin": { base_branch: "main" } }));
-    const renamed = withStore(folder, (store) => pluginHistoryCheck(env(folder), folder, store, readSettings(store)));
-    expect(renamed.fix!.say).toBe("`tmb migrate --repo plugin --into <workspace repo>`");
-  });
-
-  test("every plugin repo migrated: fine", () => {
-    withStore(folder, (store) => store.recordImport(HUMAN, { source: PLUGIN_IMPORT, repo: "plugin", detail: { repo: "plugin", into: "plugin" } }));
-    const finding = withStore(folder, (store) => pluginHistoryCheck(env(folder), folder, store, readSettings(store)));
-    expect(finding.status).toBe("ok");
   });
 });
 

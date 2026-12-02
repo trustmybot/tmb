@@ -20,15 +20,6 @@ export function adapterById(id: string): HostAdapter {
   return registry.byId(id);
 }
 
-// The plugin tmb replaces ran on Claude Code only, so migrating from it is that adapter's.
-export {
-  findPluginDb,
-  MigrationError,
-  migratePluginProject,
-  migratePluginWorkspace,
-  type MigrationResult,
-  type WorkspaceMigration,
-} from "./claude-code/index.ts";
 export type { AskHuman, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, SessionTextLimit } from "./host-adapter.ts";
 // The log of the files of tmb's the Human edited, which init and the session-start refresh write and the session start reads.
 export { CONFLICT_LOG_SHOWN, conflictLogLine, writeConflictLog } from "./common/index.ts";
