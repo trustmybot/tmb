@@ -1,5 +1,5 @@
 // The review queue (trustmybot/tmb#442): truest tasks in review grouped by the files their commits
-// changed. task_list shows the groups; review_task uses them to find a group reviewer's run.
+// changed. task_list shows the groups; task_review uses them to find a group reviewer's run.
 import type { Git } from "../../platform/index.ts";
 import { repoOfRow } from "../../workspace/index.ts";
 import type { Store, Task } from "../../record/index.ts";

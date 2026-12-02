@@ -1,4 +1,4 @@
-// The door to the running program: its runtime, the command shape every command follows, argument
+// The entry point to the running program: its runtime, the command shape every command follows, argument
 // parsing, help and usage errors, and the terminal. Other cli folders import this folder only
 // through this file.
 export { isParseArgsError, noArguments, only, parseWithJson, words } from "./arguments.ts";

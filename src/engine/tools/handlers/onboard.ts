@@ -1,7 +1,7 @@
 // Onboard's questionnaire through the record's tools: the planner reads the Human's questions,
 // laid out for its host's question UI, shows them, and passes every answer back in one call. The
 // workflow is no question: the planner applies the one branching_strategy_scan recommends.
-import type { Action } from "../../gates/index.ts";
+import type { Permission } from "../../gates/index.ts";
 import {
   AnswerError,
   type Answers,
@@ -110,7 +110,7 @@ export const onboardAnswerSchema: InputSchema = {
 export type OnboardAnswerResult = { stored: string[]; unchanged: string[] };
 
 /** Storing an answer is setting what it is for; no answer sets the branching strategy. */
-export const ONBOARD_ANSWER_ACTIONS: readonly Action[] = ["settings.set"];
+export const ONBOARD_ANSWER_PERMISSIONS: readonly Permission[] = ["settings.set"];
 
 /** The ids of the workflow card and the question that set the branching strategy before it, neither asked now: `workflow`, `review_mode`, or either with `:<repo>`. */
 function isWorkflowAnswer(id: string): boolean {

@@ -23,7 +23,7 @@ const FORK = "github.com/someone/tmb";
 const ONLY_POLLED = "github.com/trustmybot/docs";
 const at = (n: number) => `2026-11-01T00:00:${String(n).padStart(2, "0")}.000Z`;
 
-const MIRRORED_TABLES = ["issues", "discussions", "milestones", "pull_requests"] as const;
+const MIRRORED_TABLES = ["issues", "comments", "milestones", "pull_requests"] as const;
 
 describe("remotes: every mirrored row names its remote by foreign key (trustmybot/tmb#467)", () => {
   /**
@@ -49,7 +49,15 @@ describe("remotes: every mirrored row names its remote by foreign key (trustmybo
     const second = write("issue", { title: "Second", body: "", remote: TMB, remote_id: "I2", remote_url: "https://github.com/trustmybot/tmb/issues/2" }, 3);
     const forked = write("issue", { title: "On the fork", body: "", remote: FORK, remote_id: "I3", remote_url: "https://github.com/someone/tmb/issues/3" }, 4);
     const local = write("issue", { title: "Local", body: "" }, 5);
-    const comment = write("discussion", { issue_id: first, kind: "comment", body: "words", remote: TMB, remote_id: "C1" }, 6);
+    // Version 19 named a comment a discussion, in its event and its table; today's fold knows only the comments table.
+    const comment = newId();
+    old
+      .query("INSERT INTO events (id, record_kind, record_id, type, data, actor_kind, actor_source, actor_remote, at) VALUES (?, 'discussion', ?, 'created', ?, 'tmb', 'syncer', 'octocat', ?)")
+      .run(newId(), comment, JSON.stringify({ issue_id: first, kind: "comment", body: "words", remote: TMB, remote_id: "C1" }), at(6));
+    old
+      .query("INSERT INTO discussions (id, issue_id, kind, body, remote, remote_id, created_by, created_at) VALUES (?, ?, 'comment', 'words', ?, 'C1', ?, ?)")
+      .run(comment, first, TMB, JSON.stringify({ kind: "tmb", source: "syncer", remote: "octocat" }), at(6));
+    old.query("INSERT INTO search (record_kind, record_id, issue_id, title, body) VALUES ('discussion', ?, ?, '', 'words')").run(comment, first);
     const pullRequest = write("pull_request", { url: "https://github.com/someone/tmb/pull/4", repo_id: web, state: "open", remote: FORK, remote_id: "P4" }, 7);
     // A later change keeps its own time, which the upgrade must leave as the row's updated_at.
     write("issue", { title: "Second, renamed" }, 8, "updated", second);
@@ -70,7 +78,7 @@ describe("remotes: every mirrored row names its remote by foreign key (trustmybo
     const s = (store = result.store);
 
     const urlOf = peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 30 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 34 });
       for (const table of [...MIRRORED_TABLES, "sync_state"]) {
         expect(db.query(`PRAGMA foreign_key_list(${table})`).all()).toContainEqual(expect.objectContaining({ table: "remotes", from: "remote", to: "id" }));
       }
@@ -84,7 +92,7 @@ describe("remotes: every mirrored row names its remote by foreign key (trustmybo
       ]);
       // A remote is stamped at the first row that named it.
       expect(db.query("SELECT created_at FROM remotes WHERE url = ?").get(TMB)).toEqual({ created_at: at(1) });
-      for (const [table, n] of [["issues", 4], ["discussions", 1], ["milestones", 1], ["pull_requests", 1]] as const) {
+      for (const [table, n] of [["issues", 4], ["comments", 1], ["milestones", 1], ["pull_requests", 1]] as const) {
         expect(db.query(`SELECT count(*) AS n FROM ${table}`).get()).toEqual({ n });
       }
       const rows = db
@@ -108,7 +116,7 @@ describe("remotes: every mirrored row names its remote by foreign key (trustmybo
     expect(s.mirror.findMirrored("issue", "I1")).toMatchObject({ id: ids.first, remote: TMB });
     expect(s.mirror.rowOf("pull_request", ids.pullRequest)).toMatchObject({ remote: FORK, remote_id: "P4" });
     expect(s.mirror.rowOf("issue", ids.local)).toMatchObject({ remote: null, remote_id: null });
-    expect(s.mirror.findMirrored("discussion", "C1")).toMatchObject({ id: ids.comment, remote: TMB });
+    expect(s.mirror.findMirrored("comment", "C1")).toMatchObject({ id: ids.comment, remote: TMB });
     expect(s.mirror.milestoneTitled(TMB, "Level 1")?.id).toBe(ids.milestone);
     expect(s.mirror.issueIdOn(TMB, 2)).toBe(ids.second);
     expect(s.mirror.issueIdOn(FORK, 2)).toBeNull();

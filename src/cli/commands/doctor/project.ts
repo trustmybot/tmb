@@ -39,7 +39,7 @@ const RECORD_CHECKS: readonly Check<RecordContext>[] = [
   { name: "extensions", run: ({ env, projectDir, store, settings }) => extensionsCheck(env, projectDir, store, settings) },
   { name: UNFINISHED_CHECK, run: ({ store }) => unfinishedCheck(store) },
   { name: "open tasks", run: ({ projectDir, store }) => openTasksCheck(projectDir, store) },
-  { name: "closed tasks", run: ({ env, projectDir, store }) => checkoutChecks(env, projectDir, store) },
+  { name: "done tasks", run: ({ env, projectDir, store }) => checkoutChecks(env, projectDir, store) },
   { name: "code graph", run: ({ env, projectDir, settings }) => graphChecks(env, projectDir, settings) },
   { name: "remote sync", run: ({ env, projectDir, store, settings }) => remoteSyncCheck(env, projectDir, store, settings) },
   // Whether tmb is used and its record is whole (trustmybot/tmb#257).

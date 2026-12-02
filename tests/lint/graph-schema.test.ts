@@ -1,6 +1,6 @@
 // CODE_GRAPH.md's "Schema" is the one schema the code graph's file is built to (trustmybot/tmb#440).
 // This test reads its tables, columns, search indexes and indexes and compares them, in both
-// directions, with a fresh graph file opened through the graph's own door, so the doc and the code
+// directions, with a fresh graph file opened through the graph's own entry point, so the doc and the code
 // cannot drift apart unseen. Each drift is named: the table, the column, what the doc says and what
 // the code has. The Diagram and Foreign keys sections are not compared.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";

@@ -84,7 +84,7 @@ export async function briefly(work: Promise<void> | void): Promise<boolean> {
   }
 }
 
-/** The tools whose change to the project's roles or their actions reaches the host's agent files. */
+/** The tools whose change to the project's roles or their permissions reaches the host's agent files. */
 const ROLE_TOOLS: readonly string[] = ["team_role_create", "team_role_delete", "team_role_change"];
 /** The tools whose failed agent-file write marks a role's agent row broken, each naming that role from its input. */
 const AGENT_FILE_TOOLS: Partial<Record<string, (input: Record<string, unknown>) => string | undefined>> = {

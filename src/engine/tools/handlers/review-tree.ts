@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { gitFailure, PROJECT_DIR_NAME, runGit } from "../../platform/index.ts";
 import type { Feature, Store } from "../../record/index.ts";
-import { CLOSED } from "./common.ts";
+import { DONE } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { branchRef, checkoutOf } from "./fold.ts";
 
@@ -159,7 +159,7 @@ export function lastTipTmbMade(store: Store, feature: Feature): string | null {
   }
   for (const task of store.listFeatureTasks(feature.id)) {
     for (const event of store.history(task.id)) {
-      if (event.type === "updated" && event.data.state === CLOSED) consider(event.id, event.data.commit_sha);
+      if (event.type === "updated" && event.data.state === DONE) consider(event.id, event.data.commit_sha);
     }
   }
   return (newest as { commit: string } | null)?.commit ?? null;

@@ -109,7 +109,7 @@ describe("an input names an issue by its reference", () => {
     expect(note.issueId).toBe(id);
   });
 
-  test("issue_history reads the issue's events by its reference, and still takes a discussion's id", () => {
+  test("issue_history reads the issue's events by its reference, and still takes a comment's id", () => {
     const id = published("Goal", "acme", "app", 4);
     expect(history(store, PLANNER, { id: "#4" })).toEqual(history(store, PLANNER, { id }));
     const note = discussionAppend(store, PLANNER, { issue_id: id, kind: "note", body: "a note" });

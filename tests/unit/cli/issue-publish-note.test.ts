@@ -81,7 +81,7 @@ const BODY = "Decided: keep **both** halves.\n\n- one\n- two";
 async function noteOn(kind: "note" | "decision", local = false): Promise<{ issueId: string; noteId: string }> {
   const issueId = OPERATIONS.issue_create.run(store, HUMAN, { title: "Publish me", body: "the body" }).id;
   if (!local) expect((await run(issueId)).code).toBe(0);
-  const noteId = store.appendDiscussion(HUMAN, { issueId, kind, body: BODY });
+  const noteId = store.appendComment(HUMAN, { issueId, kind, body: BODY });
   return { issueId, noteId };
 }
 
@@ -109,12 +109,12 @@ describe("tmb issue publish --note, once the Human typed yes", () => {
     expect(out.join("\n")).toBe(`Published ${kind} ${noteId} as ${COMMENT_URL}`);
     expect(fake.sent).toEqual([{ host: "github.com", path: "repos/trustmybot/tmb/issues/7/comments", method: "POST", fields: { body: BODY } }]);
     expect(events()).toBe(before + 1);
-    expect(store.mirror.rowOf("discussion", noteId)).toMatchObject({ kind, body: BODY, remote: REMOTE, remote_id: "IC_70" });
-    expect(store.mirror.discussionUrl(noteId)).toBe(COMMENT_URL);
+    expect(store.mirror.rowOf("comment", noteId)).toMatchObject({ kind, body: BODY, remote: REMOTE, remote_id: "IC_70" });
+    expect(store.mirror.commentUrl(noteId)).toBe(COMMENT_URL);
     expect(store.history(noteId).at(-1)?.actor).toEqual(HUMAN);
   });
 
-  test("with --json it prints the discussion as the record holds it after", async () => {
+  test("with --json it prints the comment as the record holds it after", async () => {
     const { noteId, issueId } = await noteOn("decision");
     const { code, out } = await run("--note", noteId, "--json");
     expect(code).toBe(0);
@@ -137,7 +137,7 @@ describe("the syncer's next fold that meets a published note", () => {
     expect(() => folder.fold(polled("edited on the remote"))).not.toThrow();
     expect(folder.count).toEqual({ created: 0, updated: 0, skipped: 2 });
     expect(events()).toBe(before);
-    expect(store.mirror.rowOf("discussion", noteId)).toMatchObject({ kind: "note", body: BODY });
+    expect(store.mirror.rowOf("comment", noteId)).toMatchObject({ kind: "note", body: BODY });
   });
 
   test("another comment on the same issue is still mirrored", async () => {
@@ -146,7 +146,7 @@ describe("the syncer's next fold that meets a published note", () => {
     const folder = new Folder(store, ".");
     folder.fold(polled("a teammate's reply", 7, "IC_71"));
     expect(folder.count.created).toBe(1);
-    expect(store.listDiscussions(issueId).map((one) => one.kind)).toEqual(["note", "comment"]);
+    expect(store.listComments(issueId).map((one) => one.kind)).toEqual(["note", "comment"]);
   });
 });
 
@@ -168,7 +168,7 @@ describe("a publish of a note that is refused changes nothing on the remote or i
   test("a comment mirrored from the remote", async () => {
     await noteOn("note");
     new Folder(store, ".").fold(polled("a teammate's reply", 7, "IC_71"));
-    const comment = store.mirror.findMirrored("discussion", "IC_71")!.id;
+    const comment = store.mirror.findMirrored("comment", "IC_71")!.id;
     expect(await refused(["--note", comment])).toContain(`${comment} is a comment mirrored from the remote, so it is on the remote already`);
   });
 
@@ -181,7 +181,7 @@ describe("a publish of a note that is refused changes nothing on the remote or i
   test("a note whose issue is local tells the Human to publish the issue first", async () => {
     const { noteId, issueId } = await noteOn("decision", true);
     expect(await refused(["--note", noteId])).toContain(`is on issue ${issueId}, which is local: run \`tmb issue publish ${issueId}\` first`);
-    expect(store.mirror.rowOf("discussion", noteId)?.remote_id).toBeNull();
+    expect(store.mirror.rowOf("comment", noteId)?.remote_id).toBeNull();
   });
 
   test("a gh failure is named in plain words", async () => {
@@ -202,18 +202,18 @@ describe("a publish of a note that is refused changes nothing on the remote or i
       expect(err.join("\n")).toContain("Nothing changed on the remote or in the record.");
     }
     expect(events()).toBe(before);
-    expect(store.mirror.rowOf("discussion", noteId)?.remote_id).toBeNull();
+    expect(store.mirror.rowOf("comment", noteId)?.remote_id).toBeNull();
   });
 
   test("when gh created the comment but the record cannot take it, the refusal says so with the url", async () => {
     const { noteId, issueId } = await noteOn("note");
     await run("--note", noteId);
     // A second note that the remote answers with the same comment, which the record holds already.
-    const other = store.appendDiscussion(HUMAN, { issueId, kind: "note", body: "another" });
+    const other = store.appendComment(HUMAN, { issueId, kind: "note", body: "another" });
     const { code, err } = await run("--note", other);
     expect(code).toBe(1);
     expect(err.join("\n")).toContain(`gh created the comment at ${COMMENT_URL}, but the record could not take it`);
-    expect(store.mirror.rowOf("discussion", other)?.remote_id).toBeNull();
+    expect(store.mirror.rowOf("comment", other)?.remote_id).toBeNull();
   });
 });
 

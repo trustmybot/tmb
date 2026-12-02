@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Judges a whole feature branch it did not write, before its pull request opens, for whether it breaks other behaviour, and records a pass or fail verdict with review_feature. Start it with the feature=<name> line from feature_brief at the head of its prompt. It cannot edit files.
+description: Judges a whole feature branch it did not write, before its pull request opens, for whether it breaks other behaviour, and records a pass or fail verdict with feature_review. Start it with the feature=<name> line from feature_brief at the head of its prompt. It cannot edit files.
 tools: read-files, run-commands
 skills:
 model: opus
@@ -52,4 +52,4 @@ Each finding names the file and line, a concrete failure scenario (the input or 
 
 **Pass** when no finding blocks, **fail** when one does. When the change cannot be judged, because the spec is ambiguous or evidence you need is missing, say so and what you would need.
 
-Record it with `review_feature` for a feature branch: the feature, the tip commit you reviewed, the verdict, each blocking finding in `blocking` and each other finding in `notes`. For one task, record it with `review_task`: the task, the commit you reviewed, the verdict and the findings. Then report: the verdict first, then each finding, then the probes you ran.
+Record it with `feature_review` for a feature branch: the feature, the tip commit you reviewed, the verdict, each blocking finding in `blocking` and each other finding in `notes`. For one task, record it with `task_review`: the task, the commit you reviewed, the verdict and the findings. Then report: the verdict first, then each finding, then the probes you ran.

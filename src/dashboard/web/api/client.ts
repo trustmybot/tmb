@@ -16,7 +16,7 @@ export interface Summary {
 
 export interface IssueDetail {
   issue: Row;
-  discussions: Row[];
+  comments: Row[];
   decision_in_force: string | null;
   tasks: Row[];
   milestones: string[];

@@ -51,7 +51,7 @@ describe("tmb init", () => {
     expect(denied("worker")).toContain("mcp__tmb__feature_pr");
     expect(denied("worker")).not.toContain("mcp__tmb__task_close");
     expect(denied("reviewer")).toContain("mcp__tmb__task_close");
-    expect(denied("reviewer")).not.toContain("mcp__tmb__review_feature");
+    expect(denied("reviewer")).not.toContain("mcp__tmb__feature_review");
     for (const role of ["reviewer", "worker"]) expect(denied(role).some((name) => name.startsWith("mcp__plugin_"))).toBe(false);
     for (const role of ["reviewer", "worker"]) expect(frontmatter(role)).not.toMatch(/^tools:/m);
   });

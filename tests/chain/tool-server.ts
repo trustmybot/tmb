@@ -1,6 +1,6 @@
 // The tool server as a host's agent reaches it: `tmb mcp --host claude-code`, spoken to over
 // stdio in JSON-RPC, one message per line. The chain reads the code graph and tries the
-// planner's own steps through it, the door bro uses, with no model. Uses only bun, so it runs in
+// planner's own steps through it, the entry point bro uses, with no model. Uses only bun, so it runs in
 // the container with no package installed.
 import { PROGRAM, type World } from "./world.ts";
 

@@ -60,7 +60,7 @@ export async function graphAreaRemove(store: Store, actor: Actor, input: unknown
   }, true);
 }
 
-// --- code_graph_areas --------------------------------------------------------------------------
+// --- code_graph_area_list --------------------------------------------------------------------------
 
 export const graphAreasSchema: InputSchema = {
   type: "object",
@@ -78,6 +78,6 @@ export async function graphAreas(
   input: unknown,
   context: OperationContext,
 ): Promise<GraphAnswer<{ areas: Area[]; unplaced: { count: number; files: string[] } }>> {
-  const { unplaced = 50, repo } = validateInput<{ unplaced?: number; repo?: string }>("code_graph_areas", graphAreasSchema, input);
+  const { unplaced = 50, repo } = validateInput<{ unplaced?: number; repo?: string }>("code_graph_area_list", graphAreasSchema, input);
   return withView(store, actor, context, { repo }, (view) => ({ areas: listAreas(view.db), unplaced: unplacedFiles(view.db, view.layer, unplaced) }));
 }

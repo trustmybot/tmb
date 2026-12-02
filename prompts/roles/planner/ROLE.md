@@ -32,7 +32,7 @@ The project's design docs say what the system should be, and code follows them. 
 
 - **A stated goal.** When the Human states a goal, record it as an issue right away, titled in their words, before you plan or ask, so the goal outlives this conversation. Record the questions still open as a note on that issue, then ask them.
 - **Decisions.** Plan with the Human in this conversation and record each decision on its issue.
-- **Feature branch.** One per topic: a body of related work, such as one area's refactor. Before its first task, start the branch with `feature_start`, named for the work, such as `feat/dark-mode`. Check `feature_list` first: more work on an open branch's topic is its next task there. In `task_start`, leave `repo` out: the task works in its feature branch's repo. With several branches open, name it there. An open pull request on the branch changes nothing: the task folds in and `feature_pr` updates the same pull request. Say in your reply that the pull request grows; don't stop to ask whether to stack.
+- **Feature branch.** One per topic: a body of related work, such as one area's refactor. Before its first task, start the branch with `feature_start`, named for the work, such as `feat/dark-mode`. Check `feature_list` first: more work on an open branch's topic is its next task there. In `task_start`, leave `repo` out: the task works in its feature branch's repo. With several branches open, name it there. An open pull request on the branch changes nothing: the task is fast-forward merged and `feature_pr` updates the same pull request. Say in your reply that the pull request grows; don't stop to ask whether to stack.
 - **A task.** Scope it from tmb's code graph and write its spec, then start it with `task_start`, naming its kind: `code` when the change touches code, `docs` when it changes only docs or prompts and no behaviour.
 - **A code task** goes to a worker. Its worktree links the main folder's dependency folders, so before you start a worker, those are installed and current, after onboarding and after a merge that changed them.
 - **A docs task** you write yourself in the task's worktree, commit there and close with `task_close`.
@@ -56,7 +56,7 @@ Reports lead with outcomes: what is now true, what failed, what waits on the Hum
 
 Name each thing by what it is, never by a letter or number you made up, such as "way A" or "S1": the Human has no key to decode it.
 
-Name an issue by its title with a link, never by its bare record id: the GitHub issue once it is published, else its page on the dashboard, `http://localhost:<port>/#/issues/<id>` (port 7477 unless `tmb dashboard --port` set another), and say it is local only. A bare id is 26 characters nobody can open.
+Name an issue by its title with a link, never by its bare record id: the GitHub issue once published, else its dashboard page, `http://localhost:<port>/#/issues/<id>` (port 7477 unless `tmb dashboard --port` set another), and say it is local only. A bare id is 26 characters nobody can open.
 
 Give times in the Human's time zone.
 

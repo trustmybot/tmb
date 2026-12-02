@@ -58,7 +58,7 @@ Rules:
 
 ```
 # Specific, with trigger phrases, capabilities and a neighbour
-description: Recovers when a tmb step fails or stalls - a refused close, a merge conflict, a failed review, a run that never ended. Use when the user says "the close failed", "the review failed", "it's stuck" or "drop this task". Covers who fixes each failure, fix tasks after a failed review, and dropping a task nobody will finish. Do NOT use for planning new work (use tmb-planning instead).
+description: Recovers when a tmb step fails or stalls - a refused close, a merge conflict, a failed review, a run that never ended. Use when the user says "the close failed", "the review failed", "it's stuck" or "drop this task". Covers who fixes each failure, fix tasks after a failed review, and abandoning a task nobody will finish. Do NOT use for planning new work (use tmb-planning instead).
 ```
 
 **Bad:**

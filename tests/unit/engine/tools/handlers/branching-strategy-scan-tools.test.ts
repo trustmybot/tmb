@@ -41,7 +41,7 @@ describe("branching_strategy_scan", () => {
     const operation = OPERATIONS.branching_strategy_scan;
     expect(operation.inputSchema.additionalProperties).toBe(false);
     expect(operation.annotations).toEqual({ readOnlyHint: true, openWorldHint: true });
-    expect("action" in operation && operation.action).toBe("record.read");
+    expect("permission" in operation && operation.permission).toBe("record.read");
   });
 
   test("names the preset, the built preset it maps to, the branching strategy it stores and the axis that differs", () => {

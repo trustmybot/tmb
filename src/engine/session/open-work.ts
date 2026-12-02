@@ -24,7 +24,7 @@ function openIssues(store: Store, max: number): string {
 
 /** The open tasks, oldest first, so a session resumes a task a worker left open; empty when none is. */
 function openTasks(store: Store, max: number): string {
-  const open = store.listTasks("open");
+  const open = store.listTasks("in_progress");
   if (open.length === 0) return "";
   const lines = open.slice(0, max).map((task) => {
     const feature = task.featureId === null ? null : store.getFeature(task.featureId)?.name;

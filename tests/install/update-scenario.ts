@@ -186,12 +186,12 @@ export function openTask(scenario: Scenario): () => void {
   if (!opened.ok) throw opened.error;
   const store = opened.store;
   const issueId = store.createIssue(HUMAN, { title: "Work in progress" });
-  const taskId = store.appendTask(HUMAN, { issueId, title: "A task in the middle", state: "open" });
+  const taskId = store.appendTask(HUMAN, { issueId, title: "A task in the middle", state: "in_progress" });
   store.close();
   return () => {
     const again = openProjectStore(scenario.project, { create: false });
     if (!again.ok) throw again.error;
-    again.store.updateTask(HUMAN, taskId, { state: "closed", move: { cause: "folded", causeRef: null } });
+    again.store.updateTask(HUMAN, taskId, { state: "done", move: { cause: "folded", causeRef: null } });
     again.store.close();
   };
 }

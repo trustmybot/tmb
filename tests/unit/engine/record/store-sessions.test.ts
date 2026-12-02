@@ -14,7 +14,7 @@ import { type Actor, ActorError, type Store, openStore } from "../../../../src/e
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { git } from "../../../lib/git.ts";
-import { HUMAN, PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, atV31, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -68,7 +68,7 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 30 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 34 });
       expect(columnsOf(db, "sessions").map((column) => column.name)).toEqual([
         "id", "host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "tmb_version", "created_by", "created_at", "updated_at",
       ]);
@@ -76,7 +76,7 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
       for (const [table, column] of [["events", "actor_session"], ["tasks", "session_id"], ["runs", "session_id"], ["freezes", "session_id"]] as const) {
         expect(columnsOf(db, table).find((each) => each.name === column)?.notnull).toBe(0);
       }
-      expect(db.query("SELECT * FROM tasks").all()).toEqual(oldTasks.map((row) => ({ ...row, session_id: null, doc_id: null })));
+      expect(db.query("SELECT * FROM tasks").all()).toEqual(oldTasks.map((row) => ({ ...atV31("task", row), session_id: null, doc_id: null })));
       expect(db.query("SELECT * FROM runs").all()).toEqual(oldRuns.map((row) => ({ ...row, session_id: null, tmb_version: null, ...RUN_MEASURES_V25, model: null, runner: null, extension_id: null })));
       // The freeze that named no session row is cleared; the other is kept as it was.
       expect(db.query("SELECT * FROM freezes ORDER BY id").all()).toEqual(oldFreezes.map((row) => ({ ...row, session_id: null })));
@@ -271,17 +271,17 @@ describe("Claude Code's hooks open, use and end the session (trustmybot/tmb#63)"
     });
   });
 
-  test("a subagent start names the session in its guard decision and its run", () => {
+  test("a subagent start names the session in its gate decision and its run", () => {
     withStore(() => undefined);
     hook("session-start", { hook_event_name: "SessionStart", session_id: "cc-1" });
     hook("pre-tool-use", { hook_event_name: "PreToolUse", session_id: "cc-1", tool_name: "Agent", tool_input: { subagent_type: "reviewer", prompt: "review it" } });
     const session = withStore((s) => {
       const id = s.sessionOf(HOST_ID, "cc-1")!.id;
-      expect(s.listGuardDecisions().map((guard) => guard.createdBy)).toEqual([{ kind: "agent", role: "reviewer", host: HOST_ID, session: id }]);
+      expect(s.listGateDecisions().map((guard) => guard.createdBy)).toEqual([{ kind: "agent", role: "reviewer", host: HOST_ID, session: id }]);
       return id;
     });
     expect(query("SELECT session_id FROM runs")).toEqual([{ session_id: session }]);
-    for (const row of query("SELECT actor_session FROM events WHERE record_kind IN ('guard_decision', 'run')")) expect(row).toEqual({ actor_session: session });
+    for (const row of query("SELECT actor_session FROM events WHERE record_kind IN ('gate_decision', 'run')")) expect(row).toEqual({ actor_session: session });
   });
 
   test("a hook event with no session_id stamps nothing", () => {

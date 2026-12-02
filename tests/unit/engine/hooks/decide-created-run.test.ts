@@ -37,8 +37,8 @@ function seed(): { extensionId: string; openTask: string; closedTask: string } {
     store.createRole(PLANNER, { name: ROLE, purpose: "advise", prompt: "You advise." });
     const extensionId = store.recordExtensionInstall({ kind: "agent", name: ROLE, source: null }, HUMAN).id;
     const issueId = store.createIssue(PLANNER, { title: "goal" });
-    const openTask = store.appendTask(PLANNER, { issueId, title: "open", spec: "{}", state: "open" });
-    const closedTask = store.appendTask(PLANNER, { issueId, title: "closed", spec: "{}", state: "closed" });
+    const openTask = store.appendTask(PLANNER, { issueId, title: "open", spec: "{}", state: "in_progress" });
+    const closedTask = store.appendTask(PLANNER, { issueId, title: "closed", spec: "{}", state: "done" });
     return { extensionId, openTask, closedTask };
   });
 }
@@ -102,7 +102,7 @@ describe("a created role's stop and failed start end its run", () => {
     expect(runsOf(ROLE)[0]).toMatchObject({ taskId: openTask, outcome: "stopped" });
 
     start(`Advise again.\ntask_id=${openTask}`);
-    withStore((store) => store.updateTask(PLANNER, openTask, { state: "closed", move: { cause: "folded", causeRef: null } }));
+    withStore((store) => store.updateTask(PLANNER, openTask, { state: "done", move: { cause: "folded", causeRef: null } }));
     decide(event({ type: "after-agent-stop", role: ROLE, action: ROLE }));
     expect(runsOf(ROLE)[1]).toMatchObject({ taskId: openTask, outcome: "finished" });
   });

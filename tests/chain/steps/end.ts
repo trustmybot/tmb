@@ -1,5 +1,5 @@
 // Step 17: the end check. Reads the whole record once the chain has run: every agent run ended
-// and kept its measures, no task is left open, and each feature branch ended where it should.
+// and kept its measures, no task is left unfinished, and each feature branch ended where it should.
 // Uses no model, so it runs on every pull request too, where it finds no session's work.
 import { type Step, sessionStepsRan } from "../chain.ts";
 import { features, RECORD_BUGS, runs, show, strandedRuns, tasks } from "../record.ts";
@@ -38,22 +38,22 @@ export const endCheck: Step = {
     }
 
     const allTasks = tasks(world);
-    const stillOpen = allTasks.filter((task) => task.state === "open");
-    checks.ok("no task is left open", stillOpen.length === 0, show(stillOpen));
+    const stillOpen = allTasks.filter((task) => ["in_progress", "in_review", "approved", "failed"].includes(task.state));
+    checks.ok("no task is left unfinished", stillOpen.length === 0, show(stillOpen));
     // Without the session steps (no --with-model) there is no session's feature branch to check.
     // The skip follows what ran, here or in the state the run was opened from, not what the record
-    // holds: session steps whose branches all ended dropped must fail the checks below, not skip them.
+    // holds: session steps whose branches all ended abandoned must fail the checks below, not skip them.
     if (!sessionStepsRan(ran, SESSION_STEPS)) {
       console.log("   no session step ran, so there is no feature branch to check");
       return;
     }
-    // The branching strategy step drops its probe feature branch in api, so dropped ones are left
+    // The branching strategy step abandons its probe feature branch in api, so abandoned ones are left
     // out of the counts.
-    const liveFeatures = features(world).filter((feature) => feature.state !== "dropped");
+    const liveFeatures = features(world).filter((feature) => feature.state !== "abandoned");
     const byRepo = (repo: string) => liveFeatures.filter((feature) => feature.repo === repo);
     checks.ok("api's feature branch ended merged, by its pull request", byRepo("api").length > 0 && byRepo("api").every((feature) => feature.state === "merged" && feature.pr_url !== null), show(byRepo("api")));
     checks.ok("notes' feature branch ended merged, by the Human's local merge", byRepo("notes").length > 0 && byRepo("notes").every((feature) => feature.state === "merged" && feature.pr_url === null), show(byRepo("notes")));
-    const tools = allTasks.filter((task) => task.repo === "tools" && task.state !== "dropped");
+    const tools = allTasks.filter((task) => task.repo === "tools" && task.state !== "abandoned");
     checks.ok("tools' task waits on its pull request", tools.length > 0 && tools.every((task) => task.pr_url !== null), show(tools));
   },
 };

@@ -50,11 +50,11 @@ describe("events", () => {
     const other = s.createIssue(PLANNER, { title: "Other" });
     s.updateIssue(PLANNER, issueId, { body: "events and projections" });
     s.updateIssue(HUMAN, other, { state: "closed", milestone: null });
-    s.appendDiscussion(HUMAN, { issueId, kind: "decision", body: "keep history as events" });
-    s.appendDiscussion(PLANNER, { issueId, kind: "note", body: "a note" });
+    s.appendComment(HUMAN, { issueId, kind: "decision", body: "keep history as events" });
+    s.appendComment(PLANNER, { issueId, kind: "note", body: "a note" });
     const featureId = s.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "abc1234" });
     const taskId = s.appendTask(PLANNER, { issueId, title: "Build the store", spec: "## Goal", branch: "tmb/x", featureId, kind: "code" });
-    s.updateTask(WORKER, taskId, { state: "closed", move: { cause: "folded", causeRef: null }, commitSha: "def5678", reviewMode: "agile", pushResult: "skipped", pushDetail: "no origin" });
+    s.updateTask(WORKER, taskId, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: "def5678", reviewMode: "agile", pushResult: "skipped", pushDetail: "no origin" });
     const session = s.openSession({ host: "host-b", hostSessionId: "host-session-1", role: "planner" });
     s.appendRun({ kind: "agent", role: "worker", host: "host-b", session }, { taskId, role: "worker", outcome: "completed", cost: { tokens: 1200 } });
     s.endSession("host-b", "host-session-1");
@@ -65,7 +65,7 @@ describe("events", () => {
       verdict: "pass",
       findings: [{ id: "F1", severity: "nit" }],
     });
-    s.appendGuardDecision(PLANNER, { event: "push", decision: "deny", reason: "no review" });
+    s.appendGateDecision(PLANNER, { event: "push", decision: "deny", reason: "no review" });
     const waiverId = s.recordWaiver(HUMAN, { taskId, commitSha: "def5678", reason: "skip a check once" });
     s.recordWaiver(PLANNER, { taskId, commitSha: "fed8765", reason: "skip a check once", carriedFrom: waiverId, detail: { from: "def5678", to: "fed8765" } });
     const reviewed = s.appendReview(PLANNER, { taskId, verdict: "pass", commitSha: "def5678" });
@@ -78,7 +78,7 @@ describe("events", () => {
     s.liftFreeze(HUMAN, freeze, "2026-11-18T00:00:02.000Z");
     s.recordFeedbackReport(PLANNER, { route: "issue", url: "https://github.com/trustmybot/tmb/issues/1", detail: { title: "t" } });
     s.recordImport(HUMAN, { source: "plugin", repo: "web", detail: { repo: "web", ids: {} } });
-    s.recordRoleChange(HUMAN, { role: "worker", action: "task.drop", change: "grant" });
+    s.recordRoleChange(HUMAN, { role: "worker", permission: "task.drop", change: "grant" });
     const designer = s.createRole(PLANNER, { name: "designer", purpose: "Draws the screens", prompt: "You draw screens." });
     s.createRole(PLANNER, { name: "tester", purpose: "Tests", prompt: "You test." });
     s.deleteRole(PLANNER, designer);
@@ -87,8 +87,8 @@ describe("events", () => {
     const remote = { remote: "github.com/o/r", remote_updated_at: "2026-11-18T00:00:00Z", remote_gone_at: null };
     const milestoneId = s.mirror.createMirrored(synced, "milestone", { title: "Level 1", description: "", state: "open", repo_id: repoId, remote_id: "M1", ...remote });
     const mirrored = s.mirror.createMirrored(synced, "issue", { title: "From the remote", body: "b", state: "open", milestone_id: milestoneId, labels: ["bug"], assignees: [], remote_url: "https://github.com/o/r/issues/1", remote_id: "I1", ...remote });
-    const comment = s.mirror.createMirrored(synced, "discussion", { issue_id: mirrored, kind: "comment", body: "first words", remote_author: "octocat", remote_id: "C1", ...remote });
-    s.mirror.updateMirrored({ kind: "tmb", source: "syncer" }, "discussion", comment, { body: "edited words", updated_at: "2026-11-18T00:00:03.000Z" });
+    const comment = s.mirror.createMirrored(synced, "comment", { issue_id: mirrored, kind: "comment", body: "first words", remote_author: "octocat", remote_id: "C1", ...remote });
+    s.mirror.updateMirrored({ kind: "tmb", source: "syncer" }, "comment", comment, { body: "edited words", updated_at: "2026-11-18T00:00:03.000Z" });
     s.mirror.createMirrored(synced, "pull_request", { url: "https://github.com/o/r/pull/2", repo_id: repoId, author: "octocat", state: "open", draft: false, remote_id: "P2", ...remote });
     s.linkIssues(issueId, "blocked_by", other, PLANNER);
     s.linkIssues(issueId, "parent", mirrored, PLANNER);

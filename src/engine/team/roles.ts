@@ -1,6 +1,6 @@
 // The subagent roles, written once in host-neutral form; each host adapter writes them in
 // its host's own format.
-import { type Action, effectiveActions } from "../gates/index.ts";
+import { type Permission, effectivePermissions } from "../gates/index.ts";
 import { namingProgram } from "../platform/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { readSettings, type RoleModels } from "../workspace/index.ts";
@@ -36,10 +36,10 @@ export type SubagentRole = {
   /** How long the host keeps the role's prompt cached, such as 5m or 1h; absent, the host's own choice. */
   cacheTtl?: string;
   /**
-   * The tmb actions the role may take in the project: its defaults with the grants and revokes the
+   * The tmb permissions the role holds in the project: its defaults with the grants and revokes the
    * project recorded, as the call-time gate reads them. Absent, the role's defaults.
    */
-  actions?: readonly Action[];
+  permissions?: readonly Permission[];
 };
 
 /** A shipped role from its folder: its header supplies what it may do, its skills, its default model and effort, its turns and its cache time. */
@@ -106,13 +106,13 @@ function skillsOf(store: Store, role: SubagentRole): { skills?: readonly string[
   return skills.length === 0 ? {} : { skills };
 }
 
-/** Every subagent role in a project, each on the model the project set for it and with its actions there: the ones tmb ships, then the ones the project created. */
+/** Every subagent role in a project, each on the model the project set for it and with its permissions there: the ones tmb ships, then the ones the project created. */
 export function subagentRolesOf(store: Store): SubagentRole[] {
   const changes = store.listRoleChanges();
   const roles = [...SUBAGENT_ROLES, ...store.listRoles().map(createdSubagentRole)];
   // Spread reads the prompt getter, so the prompt names the program running now.
-  const withActions = roles.map((role) => ({ ...role, prompt: role.prompt, actions: [...effectiveActions(role.name, changes)], ...skillsOf(store, role) }));
-  return withRoleModels(withActions, readSettings(store).role_models);
+  const withPermissions = roles.map((role) => ({ ...role, prompt: role.prompt, permissions: [...effectivePermissions(role.name, changes)], ...skillsOf(store, role) }));
+  return withRoleModels(withPermissions, readSettings(store).role_models);
 }
 
 /**

@@ -106,7 +106,7 @@ describe("host roles", () => {
     const named = (host: string) => decide({ type: "worker-in-folder", projectDir: project, host, role: MAIN_AGENT, action: project });
     expect(named(REVIEWER_HOST)).toMatchObject({ decision: "allow" });
     expect(named("host-a")).toMatchObject({ decision: "allow" });
-    const roles = store.listGuardDecisions().map((decision) => decision.createdBy);
+    const roles = store.listGateDecisions().map((decision) => decision.createdBy);
     expect(roles).toEqual([
       { kind: "agent", role: "reviewer", host: REVIEWER_HOST },
       { kind: "agent", role: "planner", host: "host-a" },
@@ -132,7 +132,7 @@ describe("host roles", () => {
     const session = new ToolSession(project, "host-a", false, undefined, undefined, (_dir, roles) => told.push(roles.map((role) => role.name)));
     const text = (result: Awaited<ReturnType<ToolSession["call"]>>) => (result.content[0] as { text: string }).text;
     try {
-      const created = await session.call("team_role_create", { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", actions: ["issue.create"] });
+      const created = await session.call("team_role_create", { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", permissions: ["issue.create"] });
       expect(created.isError).toBeFalsy();
       expect(told).toEqual([["worker", "reviewer", "designer"]]);
       const made = await session.call("issue_create", { title: "From the designer", role: "designer" });

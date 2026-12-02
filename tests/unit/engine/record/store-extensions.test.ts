@@ -56,7 +56,7 @@ describe("an upgrade from v28 (trustmybot/tmb#468)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 30 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 34 });
       expect(db.query("SELECT * FROM extensions").all()).toEqual([]);
       expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, extension_id: null })));
       expect(db.query("SELECT * FROM events ORDER BY id").all()).toEqual(oldEvents);
@@ -244,7 +244,7 @@ describe("a run the gate opens (trustmybot/tmb#468)", () => {
     const { taskId, agentId } = withProject((s) => {
       const agent = s.recordExtensionInstall({ kind: "agent", name: "designer", source: null }, HUMAN);
       const worktree = mkdtempSync(path.join(project, "wt-"));
-      return { agentId: agent.id, taskId: s.appendTask(PLANNER, { issueId: s.createIssue(PLANNER, { title: "Goal" }), title: "Work", spec: "{}", state: "open", worktree }) };
+      return { agentId: agent.id, taskId: s.appendTask(PLANNER, { issueId: s.createIssue(PLANNER, { title: "Goal" }), title: "Work", spec: "{}", state: "in_progress", worktree }) };
     }, true);
     decide({ type: "before-agent-start", projectDir: project, host: "host-a", role: "worker", runner: "designer", action: `task_id=${taskId}` });
     withProject((s) => expect(s.listTaskRuns(taskId)[0]).toMatchObject({ runner: "designer", extensionId: agentId }));

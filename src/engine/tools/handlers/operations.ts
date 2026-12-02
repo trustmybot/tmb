@@ -6,7 +6,7 @@ import type { Database } from "bun:sqlite";
 import { graphDbPath, listAreas, mainAreasOfPaths, openGraphDb, TESTS_AREA } from "../../graph/index.ts";
 import {
   type Actor,
-  type Discussion,
+  type Comment,
   type Issue,
   type IssueChanges,
   ISSUE_LINK_KINDS,
@@ -38,12 +38,12 @@ import {
   withGraphAreas,
   withTriageMark,
 } from "../../workspace/index.ts";
-import { FAILED, IN_REVIEW, OPEN, type OperationContext, READY, type RemoteIssueEdit, type RemoteIssueWriter } from "./common.ts";
+import { FAILED, IN_REVIEW, IN_PROGRESS, type OperationContext, APPROVED, type RemoteIssueEdit, type RemoteIssueWriter } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
 
 const ISSUE_STATES = ["open", "closed"] as const;
-const DISCUSSION_KINDS = ["note", "decision"] as const;
+const COMMENT_KINDS = ["note", "decision"] as const;
 /** The issue's own fields issue_update sets, in the order its result lists them. */
 const FIELDS = ["state", "title", "body", "milestone", "priority", "type", "labels", "assignees"] as const;
 const UPDATABLE = [...FIELDS, "link", "unlink"] as const;
@@ -51,7 +51,7 @@ const UPDATABLE = [...FIELDS, "link", "unlink"] as const;
 const LOCAL_ONLY_FIELDS = ["priority", "type", "labels", "assignees"] as const;
 const ISSUE_ORDERS = ["id", "priority"] as const;
 /** The task states that keep an issue from closing in tmb: work still under way or waiting on a decision. */
-const CLOSE_BLOCKING_TASK_STATES = [OPEN, IN_REVIEW, READY, FAILED] as const;
+const CLOSE_BLOCKING_TASK_STATES = [IN_PROGRESS, IN_REVIEW, APPROVED, FAILED] as const;
 
 /** The description of `area/tests` while the repo has no code graph yet to give the area's own purpose. */
 const TESTS_AREA_PURPOSE = "Test code: every file the test rule matches.";
@@ -82,7 +82,7 @@ function noneIfBlank(text: string | undefined): string | null {
 
 const TEXTS = { type: "string", pattern: NOT_BLANK } as const;
 /** How a field that names an issue describes itself: by its id or its reference. */
-const ISSUE_NAMED = "Issue id, or owner/repo#N.";
+const ISSUE_NAMED = "Issue id or owner/repo#N.";
 const LINKS_ITEM = {
   type: "object",
   properties: { kind: { type: "string", enum: ISSUE_LINK_KINDS }, target: { type: "string", pattern: ISSUE_REF } },
@@ -176,7 +176,7 @@ export const discussionAppendSchema: InputSchema = {
   properties: {
     issue_id: { type: "string", description: ISSUE_NAMED, pattern: ISSUE_REF },
     body: { type: "string", description: "The note or decision, in full.", pattern: NOT_BLANK },
-    kind: { type: "string", description: "decision: what was settled.", enum: DISCUSSION_KINDS },
+    kind: { type: "string", description: "decision: what was settled.", enum: COMMENT_KINDS },
   },
   required: ["issue_id", "body", "kind"],
   additionalProperties: false,
@@ -194,7 +194,7 @@ export const searchSchema: InputSchema = {
 
 export const historySchema: InputSchema = {
   type: "object",
-  properties: { id: { type: "string", description: "An issue's or a discussion entry's id, or owner/repo#N.", pattern: ISSUE_REF } },
+  properties: { id: { type: "string", description: "Issue or comment id, or owner/repo#N.", pattern: ISSUE_REF } },
   required: ["id"],
   additionalProperties: false,
 };
@@ -242,7 +242,7 @@ function labelRefusals(list: LabelList, labels: readonly string[], fromRemote: r
   return checkIssueLabels(list, { labels, hasType: true, hasPriority: true, fromRemote }).refusals;
 }
 
-export type IssueDetail = { issue: Issue; discussions: Discussion[]; newestDecision: Discussion | null };
+export type IssueDetail = { issue: Issue; comments: Comment[]; newestDecision: Comment | null };
 /** What an update changed: the issue's fields, and "links" when a link was added or removed. */
 export type IssueUpdateResult = { issue: Issue; changed: (keyof IssueChanges | "links")[] };
 
@@ -293,7 +293,7 @@ export class IssueService {
     const named = validateInput<{ id: string }>("issue_get", issueGetSchema, input);
     const id = resolveIssueRef(this.store, named.id);
     const issue = this.requireIssue(id);
-    return { issue, discussions: this.store.listDiscussions(id), newestDecision: this.store.newestDecision(id) };
+    return { issue, comments: this.store.listComments(id), newestDecision: this.store.newestDecision(id) };
   }
 
   /**
@@ -399,7 +399,7 @@ export class IssueService {
   }
 
   /**
-   * Refuses closing an issue while a task on it is open, in review, ready or failed, naming each, so
+   * Refuses closing an issue while a task on it is in progress, in review, approved or failed, naming each, so
    * no task is left working on a closed issue. A close folded from the remote does not come here.
    */
   private refuseCloseWithBusyTasks(issueId: string): void {
@@ -407,7 +407,7 @@ export class IssueService {
     if (busy.length === 0) return;
     throw new HandlerError(
       "refused",
-      `issue ${issueId} has tasks still open, in review, ready or failed (${busy.map((task) => `${task.id} ${task.state}`).join(", ")}); abandon them with task_drop or finish them first. Nothing was written.`,
+      `issue ${issueId} has tasks still in progress, in review, approved or failed (${busy.map((task) => `${task.id} ${task.state}`).join(", ")}); abandon them with task_abandon or finish them first. Nothing was written.`,
     );
   }
 
@@ -512,15 +512,15 @@ export class IssueService {
     this.store.mirror.updateMirrored(this.actor, "issue", id, { ...data, remote_updated_at: held.remoteUpdatedAt });
   }
 
-  appendDiscussion(input: unknown): Discussion {
-    const { issue_id: named, body, kind } = validateInput<{ issue_id: string; body: string; kind: (typeof DISCUSSION_KINDS)[number] }>("issue_note", discussionAppendSchema, input);
+  appendComment(input: unknown): Comment {
+    const { issue_id: named, body, kind } = validateInput<{ issue_id: string; body: string; kind: (typeof COMMENT_KINDS)[number] }>("issue_note", discussionAppendSchema, input);
     if (kind === "decision" && this.actor.kind === "agent" && isConsultant(this.store, this.actor.role)) {
       throw new HandlerError("refused", `the ${this.actor.role} is a consultant, so it records no decision: it writes its analysis as a note (kind note), and the planner decides`);
     }
     const issueId = resolveIssueRef(this.store, named);
     this.requireIssue(issueId);
-    const id = this.store.appendDiscussion(this.actor, { issueId, kind, body });
-    return this.store.listDiscussions(issueId).find((discussion) => discussion.id === id)!;
+    const id = this.store.appendComment(this.actor, { issueId, kind, body });
+    return this.store.listComments(issueId).find((comment) => comment.id === id)!;
   }
 
   search(input: unknown): SearchHit[] {
@@ -559,6 +559,6 @@ export const issueList = (store: Store, actor: Actor, input: unknown): IssueList
 export const issueGet = (store: Store, actor: Actor, input: unknown): IssueDetail => new IssueService(store, actor).get(input);
 export const issueUpdate = (store: Store, actor: Actor, input: unknown, context?: OperationContext): Promise<IssueUpdateResult> =>
   new IssueService(store, actor, context?.remoteIssues, context?.projectDir).update(input);
-export const discussionAppend = (store: Store, actor: Actor, input: unknown): Discussion => new IssueService(store, actor).appendDiscussion(input);
+export const discussionAppend = (store: Store, actor: Actor, input: unknown): Comment => new IssueService(store, actor).appendComment(input);
 export const search = (store: Store, actor: Actor, input: unknown): SearchHit[] => new IssueService(store, actor).search(input);
 export const history = (store: Store, actor: Actor, input: unknown): StoredEvent[] => new IssueService(store, actor).history(input);

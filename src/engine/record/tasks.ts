@@ -4,7 +4,7 @@ import { type EventLog, actorOf } from "./event-log.ts";
 import { assertCurrentDoc } from "./docs.ts";
 import { linkedPullRequestUrl, recordOpenedPullRequest } from "./pull-requests.ts";
 import { PROJECT_FOLDER_PATH, repoIdOfName, selectWithRepoName } from "./repos.ts";
-import { assertOneOf, CLOSED, NOTED_MOVE_CAUSES, TASK_MOVE_CAUSES, type TaskMoveCause, ValueError } from "./values.ts";
+import { assertOneOf, DONE, NOTED_MOVE_CAUSES, RENAMED_STATES, TASK_MOVE_CAUSES, type TaskMoveCause, ValueError } from "./values.ts";
 
 /** The state a task is recorded in when its start names none. */
 export const NEW_TASK_STATE = "pending";
@@ -26,7 +26,7 @@ export type NewTask = {
   mainSnapshot?: string | null;
   /** The repo the task was cut in, by its name in the workspace; null for the project folder itself. */
   repo?: string | null;
-  /** The dropped task this one replaces. */
+  /** The abandoned task this one replaces. */
   replaces?: string | null;
   /** The current doc the task implements as its design (trustmybot/tmb#302). */
   docId?: string | null;
@@ -52,9 +52,9 @@ export type Task = {
   mainSnapshot: string | null;
   /** The repo the task was cut in, by its name in the workspace; null for the project folder itself. */
   repo: string | null;
-  /** Why the task was dropped; null unless it is. */
-  dropReason: string | null;
-  /** The dropped task this one replaces; null when it replaces none. */
+  /** Why the task was abandoned; null unless it is. */
+  abandonReason: string | null;
+  /** The abandoned task this one replaces; null when it replaces none. */
   replaces: string | null;
   /** The doc the task implements as its design; null when it names none (trustmybot/tmb#302). */
   docId: string | null;
@@ -87,13 +87,13 @@ type TaskFields = {
   baseCommit?: string | null;
   /** The worktree a worker's host made and tmb adopted as the task's. */
   worktree?: string | null;
-  /** Why the planner or the Human dropped the task. */
-  dropReason?: string | null;
+  /** Why the planner or the Human abandoned the task. */
+  abandonReason?: string | null;
   /** The workspace repo of a task made before its project became a workspace (trustmybot/tmb#257). */
   repo?: string | null;
 };
 
-/** A closed task's commit and the issue it worked on, as the code graph's symbol lookup joins them (trustmybot/tmb#470). */
+/** A done task's commit and the issue it worked on, as the code graph's symbol lookup joins them (trustmybot/tmb#470). */
 export type ClosedTaskCommit = {
   taskId: string;
   commitSha: string;
@@ -118,7 +118,7 @@ type TaskRow = {
   pr_url?: string | null;
   main_snapshot?: string | null;
   repo?: string | null;
-  drop_reason?: string | null;
+  abandon_reason?: string | null;
   replaces?: string | null;
   doc_id?: string | null;
   created_by: string;
@@ -145,7 +145,7 @@ function toTask(row: TaskRow): Task {
     prUrl: row.pr_url ?? null,
     mainSnapshot: row.main_snapshot ?? null,
     repo: row.repo ?? null,
-    dropReason: row.drop_reason ?? null,
+    abandonReason: row.abandon_reason ?? null,
     replaces: row.replaces ?? null,
     docId: row.doc_id ?? null,
     createdBy: actorOf(row.created_by),
@@ -169,6 +169,11 @@ function moveData(changes: TaskChanges): Record<string, unknown> {
   const note = move.note?.trim() ?? "";
   if (NOTED_MOVE_CAUSES.includes(move.cause) && note === "") throw new ValueError(`a task move with cause ${move.cause} must carry a note saying why`);
   return { cause: move.cause, cause_ref: move.causeRef, ...(note === "" ? {} : { note }) };
+}
+
+/** A task state's name today and the old names an event before schema version 31 wrote for it. */
+function namesOf(state: string): string[] {
+  return [state, ...Object.entries(RENAMED_STATES.task).filter(([, now]) => now === state).map(([old]) => old)];
 }
 
 const TASK_SELECT = selectWithRepoName("tasks", `${linkedPullRequestUrl("tasks")} AS pr_url`);
@@ -238,7 +243,7 @@ export class TaskRepository {
         push_detail: changes.pushDetail,
         base_commit: changes.baseCommit,
         worktree: changes.worktree,
-        drop_reason: changes.dropReason,
+        abandon_reason: changes.abandonReason,
         repo_id: changes.repo === undefined ? undefined : repoIdOfName(this.log, actor, changes.repo),
       };
       if (prUrl === null || Object.values(columns).some((value) => value !== undefined)) this.log.update(actor, "task", id, columns);
@@ -261,15 +266,16 @@ export class TaskRepository {
   }
 
   /**
-   * The newest closed tasks of one repo that name a commit, newest closed first, at most `limit`.
-   * A task's close time is its newest event that set it closed; `repo` null is the project folder.
+   * The newest done tasks of one repo that name a commit, newest done first, at most `limit`.
+   * A task's done time is its newest event that set it done, by today's name or the one an event
+   * before schema version 31 used; `repo` null is the project folder.
    */
   listClosedTaskCommits(repo: string | null, limit: number): ClosedTaskCommit[] {
     const rows = this.log.db
       .query(
         `SELECT t.id, t.commit_sha, i.id AS issue_id, i.title AS issue_title, i.state AS issue_state,
                 (SELECT max(e.id) FROM events e
-                  WHERE e.record_kind = 'task' AND e.record_id = t.id AND json_extract(e.data, '$.state') = ?) AS closed_by
+                  WHERE e.record_kind = 'task' AND e.record_id = t.id AND json_extract(e.data, '$.state') IN (SELECT value FROM json_each(?))) AS closed_by
            FROM tasks t
            JOIN issues i ON i.id = t.issue_id
            LEFT JOIN repos r ON r.id = t.repo_id
@@ -277,7 +283,7 @@ export class TaskRepository {
           ORDER BY closed_by DESC, t.id DESC
           LIMIT ?`,
       )
-      .all(CLOSED, CLOSED, PROJECT_FOLDER_PATH, repo, limit) as { id: string; commit_sha: string; issue_id: string; issue_title: string; issue_state: string }[];
+      .all(JSON.stringify(namesOf(DONE)), DONE, PROJECT_FOLDER_PATH, repo, limit) as { id: string; commit_sha: string; issue_id: string; issue_title: string; issue_state: string }[];
     return rows.map((row) => ({ taskId: row.id, commitSha: row.commit_sha, issue: { id: row.issue_id, title: row.issue_title, state: row.issue_state } }));
   }
 

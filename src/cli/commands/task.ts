@@ -1,5 +1,5 @@
 // `tmb task`: list and brief tasks, and waive a review. The planner and the worker start, close,
-// drop and open them, with their tools.
+// abandon and open them, with their tools.
 import { markLine, markRequiredLine, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskPrResult, type TaskStartResult, type TaskSummary, type TaskWaiveResult } from "../../engine/index.ts";
 import { listed, only, parseWithJson, UsageError } from "../program/index.ts";
 import { JSON_NOTE, RecordCommand, type RecordRequest, reviewLines, who } from "./record.ts";
@@ -11,9 +11,9 @@ export class TaskCommand extends RecordCommand {
   override readonly actions = ["list", "brief", "waive"] as const;
 
   usage(): string {
-    return `  tmb task list [--state open|in_review|ready|closed|dropped|all]
-                            List the open tasks, or those in review, the closed ones, the
-                            dropped ones or all
+    return `  tmb task list [--state in_progress|in_review|approved|failed|done|abandoned|all]
+                            List the tasks in progress, or those in review, approved,
+                            failed, done, abandoned or all
   tmb task brief <id>       Show a task's spec, worktree, branch and checks
   tmb task waive <id> --reason <text>
                             Waive the review of a truest task at its commit (the Human only, on a terminal)
@@ -79,11 +79,11 @@ function briefLines(brief: TaskBrief): string[] {
     `Feature branch: ${brief.feature ?? "(none)"}`,
     `Branch: ${brief.branch ?? "(none)"}`,
     `Worktree: ${brief.worktree ?? "(none)"}`,
-    ...(brief.commitSha ? [`Closed at commit: ${brief.commitSha}`] : []),
+    ...(brief.commitSha ? [`Done at commit: ${brief.commitSha}`] : []),
     ...(brief.reviewMode ? [`Review mode: ${brief.reviewMode}`] : []),
     ...(brief.push ? [`Push: ${brief.push.result}, ${brief.push.detail}`] : []),
     ...(brief.review ? truestReviewLines(brief) : []),
-    ...(brief.dropReason === null ? [] : [`Dropped: ${brief.dropReason}`]),
+    ...(brief.abandonReason === null ? [] : [`Abandoned: ${brief.abandonReason}`]),
     ...(brief.replaces === null ? [] : [`Replaces task: ${brief.replaces}`]),
     ...(brief.replacedBy.length === 0 ? [] : [`Replaced by: ${brief.replacedBy.join(", ")}`]),
     "",
@@ -102,16 +102,17 @@ function briefLines(brief: TaskBrief): string[] {
 
 function taskLine(task: TaskSummary, withState: boolean): string {
   const state = withState ? `  ${task.state.padEnd(6)}` : "";
-  const commit = task.commitSha ? `\n  closed at: ${task.commitSha}` : "";
-  const dropped = task.dropReason === null ? "" : `\n  dropped: ${task.dropReason}`;
+  const commit = task.commitSha ? `\n  done at: ${task.commitSha}` : "";
+  const abandoned = task.abandonReason === null ? "" : `\n  abandoned: ${task.abandonReason}`;
   const replaces = task.replaces === null ? "" : `\n  replaces: ${task.replaces}`;
   const repo = task.repo ? `${task.repo}  ` : "";
-  return `${task.id}${state}  ${repo}${task.branch ?? ""}  ${task.title}\n  files: ${task.files.join(", ")}${commit}${dropped}${replaces}`;
+  return `${task.id}${state}  ${repo}${task.branch ?? ""}  ${task.title}\n  files: ${task.files.join(", ")}${commit}${abandoned}${replaces}`;
 }
 
-/** The open list keeps its plain form; a list that may mix states shows each task's state. */
+/** The list of tasks in progress keeps its plain form; a list that may mix states shows each task's state. */
 function formatTasks(state: string | undefined) {
-  const which = state === undefined || state === "open" ? "open " : state === "closed" || state === "dropped" ? `${state} ` : "";
-  return (tasks: TaskSummary[]) => (tasks.length === 0 ? `No ${which}tasks.` : tasks.map((task) => taskLine(task, which !== "open ")).join("\n"));
+  const inProgress = state === undefined || state === "in_progress";
+  const which = inProgress ? "in-progress " : state === "done" || state === "abandoned" ? `${state} ` : "";
+  return (tasks: TaskSummary[]) => (tasks.length === 0 ? `No ${which}tasks.` : tasks.map((task) => taskLine(task, !inProgress)).join("\n"));
 }
 

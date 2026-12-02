@@ -9,7 +9,7 @@ import path from "node:path";
 import { repoOfRow } from "../../workspace/index.ts";
 import { gitFailure, runGit } from "../../platform/index.ts";
 import type { Actor, Store, Task } from "../../record/index.ts";
-import { OPEN } from "./common.ts";
+import { IN_PROGRESS } from "./common.ts";
 
 /** What adoption did, as the decision's reason records it. */
 export type Adoption = { adopted: boolean; reason: string };
@@ -41,7 +41,7 @@ function commonDir(dir: string): string | null {
 export function adoptWorktree(store: Store, actor: Actor, recordDir: string, taskId: string, folder: string): Adoption {
   const keep = (reason: string): Adoption => ({ adopted: false, reason });
   const task = store.getTask(taskId);
-  if (!task || task.state !== OPEN || task.branch === null || task.worktree === null) return keep(`task ${taskId} is not an open task with a worktree, so no worktree was adopted`);
+  if (!task || task.state !== IN_PROGRESS || task.branch === null || task.worktree === null) return keep(`task ${taskId} is not a task in progress with a worktree, so no worktree was adopted`);
   // The repository is the one the task was cut in: the project folder, or its repo in a workspace.
   const projectDir = repoOfRow(store, recordDir, task).dir;
   if (!existsSync(folder)) return keep(`the worker's folder ${folder} does not exist, so no worktree was adopted`);
@@ -54,7 +54,7 @@ export function adoptWorktree(store: Store, actor: Actor, recordDir: string, tas
   }
   const common = commonDir(here);
   if (common === null || common !== commonDir(projectDir)) return keep(`${here} is not a worktree of this project, so it was not adopted`);
-  const other = store.listTasks(OPEN).find((open) => open.id !== taskId && open.worktree !== null && real(open.worktree) === here);
+  const other = store.listTasks(IN_PROGRESS).find((open) => open.id !== taskId && open.worktree !== null && real(open.worktree) === here);
   if (other) return keep(`${here} is task ${other.id}'s worktree, so it was not adopted for task ${taskId}`);
   if (git(here, ["status", "--porcelain"]) !== "") return keep(`${here} has changes that are not committed, so it was not adopted`);
   if (git(task.worktree, ["status", "--porcelain"]) !== "") {
@@ -93,7 +93,7 @@ export function workElsewhere(store: Store, task: Task): string[] {
   const listed = git(task.worktree, ["worktree", "list", "--porcelain"]);
   if (listed === null) return [];
   const folders = listed.split("\n").filter((line) => line.startsWith("worktree ")).map((line) => line.slice("worktree ".length));
-  const taken = new Set(store.listTasks(OPEN).flatMap((open) => (open.worktree === null ? [] : [real(open.worktree)])));
+  const taken = new Set(store.listTasks(IN_PROGRESS).flatMap((open) => (open.worktree === null ? [] : [real(open.worktree)])));
   const main = folders[0] === undefined ? null : real(folders[0]);
   return folders.filter((folder) => {
     const here = real(folder);

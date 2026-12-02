@@ -63,7 +63,7 @@ describe("pushing the feature branch as a backup", () => {
   test("with no origin, the push is skipped and recorded so", async () => {
     const { closed, id } = await closeOne("src/a/one.ts");
     expect(closed.push).toEqual({ result: "skipped", detail: "the repository has no remote named origin" });
-    expect(store.getTask(id)).toMatchObject({ state: "closed", pushResult: "skipped" });
+    expect(store.getTask(id)).toMatchObject({ state: "done", pushResult: "skipped" });
   });
 
   test("a rejected push is recorded as failed with git's message, and the task still closes", async () => {
@@ -75,7 +75,7 @@ describe("pushing the feature branch as a backup", () => {
     const { closed, id, head } = await closeOne("src/a/one.ts");
     expect(closed.push!.result).toBe("failed");
     expect(closed.push!.detail).toContain("rejected");
-    expect(store.getTask(id)).toMatchObject({ state: "closed", commitSha: head, pushResult: "failed", pushDetail: closed.push!.detail });
+    expect(store.getTask(id)).toMatchObject({ state: "done", commitSha: head, pushResult: "failed", pushDetail: closed.push!.detail });
     expect(tip()).toBe(head);
     expect(git(origin, "rev-parse", `refs/heads/${FEATURE}`)).toBe(unrelated);
   });
@@ -104,13 +104,13 @@ describe("feature_pr while a task on the branch is open", () => {
   const waive = () => featureWaive(store, HUMAN, { feature: FEATURE, reason: "the Human waived it" }, context());
   const featureEvents = () => store.history(store.findFeature(FEATURE)!.id);
 
-  test("is refused naming each open task, before any push or record write; closed and dropped tasks do not count", async () => {
+  test("is refused naming each task not done, before any push or record write; done and abandoned tasks do not count", async () => {
     const origin = addOrigin();
     const closed = startTask(["src/a"]);
     commitFile(closed.worktree, "src/a/one.ts");
     await taskClose(store, WORKER, { id: closed.id }, context());
-    const dropped = startTask(["src/b"]);
-    taskDrop(store, PLANNER, { id: dropped.id, reason: "not needed" }, context());
+    const abandoned = startTask(["src/b"]);
+    taskDrop(store, PLANNER, { id: abandoned.id, reason: "not needed" }, context());
     const open = startTask(["src/c"]);
     // A commit only on the feature branch, waived, so a push the refusal should not make would show on origin.
     git(project, "update-ref", `refs/heads/${FEATURE}`, git(project, "commit-tree", `${tip()}^{tree}`, "-p", tip(), "-m", "unpushed"));
@@ -123,7 +123,7 @@ describe("feature_pr while a task on the branch is open", () => {
     const error = refusal(() => new FeatureReviewService(store, PLANNER, context(), pullRequests).pr({ feature: FEATURE, title: "The goal" }));
     expect(error.code).toBe("refused");
     expect(error.message).toBe(
-      `1 task(s) on ${FEATURE} are still open (${open.id}); a pull request opens when the topic is done. If another branch needs this code now, pass needed_by with its name`,
+      `1 task(s) on ${FEATURE} are not done yet (${open.id}); a pull request opens when the topic is done. If another branch needs this code now, pass needed_by with its name`,
     );
     expect(git(origin, "rev-parse", `refs/heads/${FEATURE}`)).toBe(onOrigin);
     expect(pullRequests.calls).toEqual([]);
@@ -167,17 +167,17 @@ describe("feature_pr while a task on the branch is open", () => {
     startTask(["src/c"]);
     waive();
     expect(featurePr(store, PLANNER, { feature: FEATURE, title: "The goal", needed_by: NEEDER }, context()).url).toBeNull();
-    expect(store.findFeature(FEATURE)).toMatchObject({ state: "ready" });
-    expect(featureEvents().at(-1)!.data).toMatchObject({ state: "ready", needed_by: NEEDER });
+    expect(store.findFeature(FEATURE)).toMatchObject({ state: "approved" });
+    expect(featureEvents().at(-1)!.data).toMatchObject({ state: "approved", needed_by: NEEDER });
   });
 
-  test("with every task closed, the pull request opens without needed_by", async () => {
+  test("with every task done, the pull request opens without needed_by", async () => {
     const closed = startTask(["src/a"]);
     commitFile(closed.worktree, "src/a/one.ts");
     await taskClose(store, WORKER, { id: closed.id }, context());
     waive();
     expect(featurePr(store, PLANNER, { feature: FEATURE, title: "The goal" }, context()).url).toBeNull();
-    expect(store.findFeature(FEATURE)).toMatchObject({ state: "ready" });
+    expect(store.findFeature(FEATURE)).toMatchObject({ state: "approved" });
     expect(featureEvents().at(-1)!.data).not.toHaveProperty("needed_by");
   });
 });

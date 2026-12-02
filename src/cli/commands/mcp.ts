@@ -80,7 +80,7 @@ export class McpCommand extends ParsedCommand<McpOptions> {
     const feedback = this.runtime.feedbackEnvironment(adapter === undefined ? [] : [adapter]);
     // A change to the shared folders reaches the host's own files, so the worktrees it makes link them too.
     const onSharedFolders = adapter?.shareFolders === undefined ? undefined : (dir: string, folders: readonly string[]) => void adapter.shareFolders!(dir, folders);
-    // A role created or deleted, a grant or revoke that changed a role's actions, or a role's model changed, reaches the host's agent files, so the host starts the agent on it.
+    // A role created or deleted, a grant or revoke that changed a role's permissions, or a role's model changed, reaches the host's agent files, so the host starts the agent on it.
     const onRoles = adapter?.writeRoles === undefined ? undefined : (dir: string, roles: readonly SubagentRole[]) => void adapter.writeRoles!(dir, roles);
     // The session's start and the planner's reads of the issues bring the remote's changes in, at most once a floor.
     const onRecordRead = syncTrigger();

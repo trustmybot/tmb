@@ -117,7 +117,8 @@ export function peekOpenTask(dbPath: string): boolean | null {
   try {
     db = new Database(dbPath, { readonly: true, strict: true });
     if (readHeader(db).version > SCHEMA_VERSION) return null;
-    return db.query("SELECT 1 FROM tasks WHERE state = 'open' LIMIT 1").get() !== null;
+    // A record before schema version 31 names a task in progress `open`; no later task holds that state.
+    return db.query("SELECT 1 FROM tasks WHERE state IN ('in_progress', 'open') LIMIT 1").get() !== null;
   } catch {
     return null;
   } finally {
@@ -126,7 +127,7 @@ export function peekOpenTask(dbPath: string): boolean | null {
 }
 
 /**
- * Opens the trajectory database at `dbPath`. With `create`, a missing file is made and
+ * Opens the record database at `dbPath`. With `create`, a missing file is made and
  * given the current schema; a database an older tmb made is upgraded. Refuses a missing file without `create`, an empty file without `create`, a file that is not
  * a readable tmb database, and a database made by a newer tmb, naming the tmb that wrote it.
  * `writer` signs a shape this open writes; the running tmb unless given.

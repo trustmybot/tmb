@@ -1,4 +1,4 @@
-// The door to git, GitHub and the tmb program itself. Other engine folders import this folder only through this file.
+// The entry point to git, GitHub and the tmb program itself. Other engine folders import this folder only through this file.
 export { HandlerError, type HandlerErrorCode } from "./errors.ts";
 export { type Git, gitFailure, runGit, SYSTEM_GIT } from "./git.ts";
 export { ghApi, type GhResult, type GithubRepo, githubRepoOf, parseRemoteUrl, requiresStatusCheck, setCommitStatus } from "./github.ts";

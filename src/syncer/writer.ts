@@ -1,5 +1,5 @@
 // A change to a mirrored issue, written to its remote before the record takes it (trustmybot/tmb#70).
-// The engine asks for it whoever holds the issue action, the Human on the dashboard or the planner
+// The engine asks for it whoever holds the issue permission, the Human on the dashboard or the planner
 // through its tool. The answer is what the remote holds afterwards, or why it did not take the
 // change, in plain words. The Human's `tmb issue publish` also creates a local issue on its repo's
 // remote here, or a note or a decision as a comment on its published issue, before the record takes

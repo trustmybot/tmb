@@ -6,7 +6,7 @@ import path from "node:path";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Decision, decide, openProjectStore } from "../../../../src/engine/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
-import { project, useDecideProject, event, createRecord, guardDecisions } from "./decide-fixtures.ts";
+import { project, useDecideProject, event, createRecord, gateDecisions } from "./decide-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -27,7 +27,7 @@ describe("the worker gate", () => {
   }
 
   /** An open task whose worktree folder exists; the gate reads only the record and the folder. */
-  function openTask(state = "open", repo?: string | null): string {
+  function openTask(state = "in_progress", repo?: string | null): string {
     const worktree = mkdtempSync(path.join(project, "wt-"));
     return withStore((store) => {
       const issueId = store.createIssue(PLANNER, { title: "goal" });
@@ -44,15 +44,15 @@ describe("the worker gate", () => {
     expect(spawnSync("git", ["init", "-q"], { cwd: dir, timeout: 10_000 }).status).toBe(0);
   }
 
-  test("denies a worker start whose prompt names no task, a task not in the record, a closed task or a missing worktree", () => {
+  test("denies a worker start whose prompt names no task, a task not in the record, a done task or a missing worktree", () => {
     createRecord();
-    const closed = openTask("closed");
+    const closed = openTask("done");
     const gone = openTask();
     withStore((store) => rmSync(store.getTask(gone)!.worktree!, { recursive: true }));
     const cases: [string, string][] = [
       ["just do it", "names no task"],
       [`task_id=${newId()}`, "is in the record"],
-      [`task_id=${closed}`, "is closed"],
+      [`task_id=${closed}`, "is done"],
       [`task_id=${gone}`, "is missing"],
     ];
     for (const [prompt, why] of cases) {
@@ -62,7 +62,7 @@ describe("the worker gate", () => {
       expect(answer.reason).toContain("task_start");
     }
     withStore((store) => expect(store.openRuns("worker")).toEqual([]));
-    expect(guardDecisions().map((decision) => decision.decision)).toEqual(["deny", "deny", "deny", "deny"]);
+    expect(gateDecisions().map((decision) => decision.decision)).toEqual(["deny", "deny", "deny", "deny"]);
   });
 
   test("allows a worker start naming an open task with its worktree, recording a run start; the stop ends it", () => {
@@ -79,7 +79,7 @@ describe("the worker gate", () => {
       expect(store.openRuns("worker")).toEqual([]);
       expect(store.history(run!.id).map((e) => e.type)).toEqual(["created", "updated"]);
     });
-    expect(guardDecisions().map((decision) => decision.reason)).toEqual([
+    expect(gateDecisions().map((decision) => decision.reason)).toEqual([
       expect.stringContaining(`started on open task ${taskId}`),
       `worker run ${run!.id} ended, stopped`,
     ]);
@@ -93,7 +93,7 @@ describe("the worker gate", () => {
     workerStart(`task_id=${second}`);
     decide(event({ type: "after-agent-stop", role: "worker", action: "worker" }));
     withStore((store) => expect(store.openRuns("worker").map((run) => run.taskId)).toEqual([first, second]));
-    expect(guardDecisions().at(-1)!.reason).toContain("none was ended");
+    expect(gateDecisions().at(-1)!.reason).toContain("none was ended");
 
     decide(event({ type: "after-agent-stop", role: "worker", task: second, action: "worker" }));
     withStore((store) => expect(store.openRuns("worker").map((run) => run.taskId)).toEqual([first]));
@@ -188,8 +188,8 @@ describe("the worker gate", () => {
     createRecord();
     // A workspace: the project folder is no git repo, and the task works in its repo api.
     gitInit(path.join(project, "api"));
-    const inRepo = openTask("open", "api");
-    const noRepo = openTask("open", null);
+    const inRepo = openTask("in_progress", "api");
+    const noRepo = openTask("in_progress", null);
     for (const taskId of [inRepo, noRepo]) expect(workerStart(`task_id=${taskId}`).decision).toBe("allow");
     withStore((store) => expect(store.openRuns("worker").map((run) => run.taskId).sort()).toEqual([inRepo, noRepo].sort()));
   });

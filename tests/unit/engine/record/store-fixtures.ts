@@ -53,3 +53,79 @@ export function snapshot(db: Database): Record<string, unknown[]> {
   tables.search = db.query("SELECT * FROM search ORDER BY record_id").all();
   return tables;
 }
+
+const V31_TASK_STATES: Record<string, string> = { open: "in_progress", closed: "done", ready: "approved", dropped: "abandoned" };
+const V31_FEATURE_STATES: Record<string, string> = { ready: "approved", dropped: "abandoned" };
+
+/** A task or feature row from before version 31 as the upgrade leaves it: the adopted state name, and `drop_reason` as `abandon_reason`. */
+export function atV31(kind: "task" | "feature", row: Record<string, unknown>): Record<string, unknown> {
+  const states = kind === "task" ? V31_TASK_STATES : V31_FEATURE_STATES;
+  const { drop_reason: dropReason, ...rest } = row;
+  const upgraded: Record<string, unknown> = { ...rest, state: states[row.state as string] ?? row.state };
+  if ("drop_reason" in row) upgraded.abandon_reason = dropReason;
+  return upgraded;
+}
+
+/** Runs `rewrite` with the events table's triggers, which refuse an UPDATE, lifted, and puts them back after it. */
+function rewritingEvents(db: Database, rewrite: () => void): void {
+  const triggers = db.query("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'events'").all() as { name: string; sql: string }[];
+  for (const trigger of triggers) db.run(`DROP TRIGGER ${trigger.name}`);
+  rewrite();
+  for (const trigger of triggers) db.run(trigger.sql);
+}
+
+/**
+ * Turns a current database back into what version 33 stored: a run's stop cause `max_turns` is
+ * `out_of_turns` and `canceled` is `killed`, in its row and in the events that wrote it. The caller
+ * sets the user_version.
+ */
+export function downgradeStopCausesToV33(db: Database): void {
+  db.run("UPDATE runs SET stop_cause = 'out_of_turns' WHERE stop_cause = 'max_turns'");
+  db.run("UPDATE runs SET stop_cause = 'killed' WHERE stop_cause = 'canceled'");
+  rewritingEvents(db, () => {
+    db.run("UPDATE events SET data = json_set(data, '$.stop_cause', 'out_of_turns') WHERE record_kind = 'run' AND json_extract(data, '$.stop_cause') = 'max_turns'");
+    db.run("UPDATE events SET data = json_set(data, '$.stop_cause', 'killed') WHERE record_kind = 'run' AND json_extract(data, '$.stop_cause') = 'canceled'");
+  });
+}
+
+/**
+ * Turns a current database back into what version 32 stored, after what version 33 stored: a pending
+ * gate decision is `asked`, in its row and in the events that wrote it. The caller sets the user_version.
+ */
+export function downgradeVocabularyToV32(db: Database): void {
+  downgradeStopCausesToV33(db);
+  db.run("UPDATE gate_decisions SET decision = 'asked' WHERE decision = 'pending'");
+  rewritingEvents(db, () => {
+    db.run("UPDATE events SET data = json_set(data, '$.decision', 'asked') WHERE record_kind = 'gate_decision' AND json_extract(data, '$.decision') = 'pending'");
+    db.run("UPDATE events SET data = json_set(json_remove(data, '$.permission'), '$.action', json_extract(data, '$.permission')) WHERE record_kind = 'role_change' AND json_type(data, '$.permission') IS NOT NULL");
+  });
+  db.run("ALTER TABLE role_changes RENAME COLUMN permission TO action");
+}
+
+/**
+ * Turns a current database back into the table names version 31 stored, after what version 32 stored: `comments` is `discussions`,
+ * `gate_decisions` is `guard_decisions`, with their indexes, the search rows and the events naming the
+ * old record kinds. The caller sets the user_version.
+ */
+export function downgradeTableNamesToV31(db: Database): void {
+  downgradeVocabularyToV32(db);
+  db.run(`
+ALTER TABLE comments RENAME TO discussions;
+DROP INDEX idx_comments_issue;
+DROP INDEX idx_comments_remote;
+DROP INDEX idx_comments_pull_request;
+CREATE INDEX idx_discussions_issue ON discussions(issue_id, kind, id);
+CREATE UNIQUE INDEX idx_discussions_remote ON discussions(remote, remote_id);
+CREATE INDEX idx_discussions_pull_request ON discussions(pull_request_id, kind, id);
+ALTER TABLE gate_decisions RENAME TO guard_decisions;
+DROP INDEX idx_gate_decisions_session;
+DROP INDEX idx_gate_decisions_run;
+CREATE INDEX idx_guard_decisions_session ON guard_decisions(session_id, id);
+CREATE INDEX idx_guard_decisions_run ON guard_decisions(run_id, id);
+UPDATE search SET record_kind = 'discussion' WHERE record_kind = 'comment';
+`);
+  rewritingEvents(db, () => {
+    db.run("UPDATE events SET record_kind = 'discussion' WHERE record_kind = 'comment'");
+    db.run("UPDATE events SET record_kind = 'guard_decision' WHERE record_kind = 'gate_decision'");
+  });
+}

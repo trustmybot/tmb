@@ -26,9 +26,9 @@ flowchart LR
 | 3. Agent task handling | [3_TASKS.md](3_TASKS.md) | A task from ask to merge, who owns each check, the gates, retries, a stuck task |
 | 3. Agent task handling | [3_WORKFLOW.md](3_WORKFLOW.md) | Branching strategies: a feature branch per topic, or a branch per task |
 | 3. Agent task handling | [3_GIT.md](3_GIT.md) | Where the work sits in git at each step, and in which repo |
-| 4. Extending the team | [4_EXTENDING.md](4_EXTENDING.md) | Agents, skills and cheatcodes a project adds |
+| 4. Extending the team | [4_EXTENDING.md](4_EXTENDING.md) | Agents, skills and published extensions a project adds |
 
-- **Edge case.** A page with no number is not a flow page. Two flows have their steps in an architecture page, because a part owns them more than a sequence does: parallel lanes in [ROLES.md](../architecture/ROLES.md#parallel-lanes) and the unattended run in [ENGINE.md](../architecture/ENGINE.md#unattended-mode).
+- **Edge case.** A page with no number is not a flow page. Two flows have their steps in an architecture page, because a part owns them more than a sequence does: parallel sessions in [ROLES.md](../architecture/ROLES.md#parallel-sessions) and the unattended run in [ENGINE.md](../architecture/ENGINE.md#unattended-mode).
 
 ## How the two folders cite each other
 
@@ -69,5 +69,8 @@ The words for the steps. The first column names the page a word comes from. The 
 | [3_GIT](3_GIT.md) | Workspace | The folder where the Human ran `tmb init`: the root of a project, holding its record. It may be a git repo itself, or hold several repos that share the record (a multi-repo workspace). |
 | [3_GIT](3_GIT.md) | Base branch | The branch a pull request merges into. |
 | [3_GIT](3_GIT.md) | Feature branch | A long-lived branch that collects one topic's tasks. |
+| [3_GIT](3_GIT.md) | Fast-forward merge | Putting a closed task's commit on its feature branch: the branch moves to the commit, rebased onto the tip first if another task landed. |
+| [3_TASKS](3_TASKS.md) | Abandon | Ending a task or a feature branch without its work, with a reason. Its worktree and branch stay if they hold work. |
+| [3_WORKFLOW](3_WORKFLOW.md#feature-branch-review) | Review group | One task's commits on a feature branch, listed in the branch's brief in the order they landed. The reviewer reads each group against its task's spec. |
 | [4_EXTENDING](4_EXTENDING.md) | Skill | Guidance tmb ships for a role, loaded on demand. |
-| [4_EXTENDING](4_EXTENDING.md) | Cheatcode | Planned (trustmybot/tmb#112). A published skill, tool server or host plugin that the planner finds, vets and installs after the Human's yes. |
+| [4_EXTENDING](4_EXTENDING.md) | Published extension | Planned (trustmybot/tmb#112). A published skill, tool server or host plugin that the planner finds, vets and installs after the Human's yes. |

@@ -1,16 +1,16 @@
 // The Human's own steps from the command line: the rows of the permission table the Human may
-// take that change something (both waivers, granting or revoking a role's action, publishing a
+// take that change something (both waivers, granting or revoking a role's permission, publishing a
 // local issue, installing or removing a project skill, `tmb remove`, `tmb purge`, `tmb freeze` and
 // `tmb unfreeze`). The branching strategy is set through settings_set, or in .tmb/config.toml.
 // The command line records its caller as the Human, so it runs one only on a terminal, after the
 // Human types yes, as an agent's shell has none. tmb reads no shell command.
-import { type Action, ACTIONS } from "./permissions.ts";
+import { type Permission, PERMISSIONS } from "./permissions.ts";
 import { runningName } from "../platform/index.ts";
 
 /** One of the Human's own steps, as the command line was asked to run it. */
 export type HumanOnlyStep = {
-  /** The action in the permission table. */
-  action: Action;
+  /** The permission in the permission table. */
+  permission: Permission;
   /** The command, as `tmb task waive`; a message names the running program in its place. */
   command: string;
   /** What it does, in a few words: "waive a task's review". */
@@ -20,8 +20,8 @@ export type HumanOnlyStep = {
 /** The word a person types to go on with a Human-only step. */
 export const HUMAN_YES = "yes";
 
-function step(action: Action, command: string): HumanOnlyStep {
-  return { action, command, what: ACTIONS[action] };
+function step(permission: Permission, command: string): HumanOnlyStep {
+  return { permission, command, what: PERMISSIONS[permission] };
 }
 
 /**
@@ -56,7 +56,7 @@ export function noTerminalRefusal(step: HumanOnlyStep): string {
 
 /** The question a Human-only step asks on a terminal before it runs. */
 export function humanYesQuestion(step: HumanOnlyStep, args: readonly string[], folder?: string): string {
-  const where = folder === undefined ? "" : ` Project folder: ${folder}.${step.action === "project.purge" ? ` Its record there cannot be recovered.` : ""}`;
+  const where = folder === undefined ? "" : ` Project folder: ${folder}.${step.permission === "project.purge" ? ` Its record there cannot be recovered.` : ""}`;
   return `Only the Human may ${step.what}.${where} Type ${HUMAN_YES} to run ${runningName()} ${args.join(" ")}: `;
 }
 

@@ -22,14 +22,14 @@ setDefaultTimeout(30_000);
 useTaskProject();
 
 describe("task_brief and task_list", () => {
-  test("the brief gives the spec, worktree, branch and checks; the list gives open tasks only", () => {
+  test("the brief gives the spec, worktree, branch and checks; the list gives tasks in progress only", () => {
     const started = taskStart(store, PLANNER, spec(), context());
     expect(taskBrief(store, REVIEWER, { id: started.id.toLowerCase() }, context())).toEqual(started.brief);
     expect(taskList(store, WORKER, {})).toEqual([
       {
         id: started.id,
         issueId,
-        state: "open",
+        state: "in_progress",
         title: "Add the feature",
         feature: FEATURE,
         kind: "code",
@@ -38,7 +38,7 @@ describe("task_brief and task_list", () => {
         commitSha: null,
         files: ["src/a"],
         prUrl: null,
-        dropReason: null,
+        abandonReason: null,
         replaces: null,
         repo: null,
       },
@@ -46,7 +46,7 @@ describe("task_brief and task_list", () => {
     expect(refusal(() => taskBrief(store, HUMAN, { id: "01KA0000000000000000000000" }, context())).code).toBe("not_found");
   });
 
-  test("the list takes a state: open by default, closed, or all oldest first; any other is refused", async () => {
+  test("the list takes a state: in_progress by default, done, or all oldest first; any other, an old name among them, is refused", async () => {
     const done = taskStart(store, PLANNER, spec(), context());
     const head = commitWork(done.worktree);
     await taskClose(store, WORKER, { id: done.id }, context());
@@ -54,15 +54,15 @@ describe("task_brief and task_list", () => {
 
     const ids = (state?: string) => taskList(store, HUMAN, state === undefined ? {} : { state }).map((task) => task.id);
     expect(ids()).toEqual([open.id]);
-    expect(ids("open")).toEqual([open.id]);
-    expect(ids("closed")).toEqual([done.id]);
+    expect(ids("in_progress")).toEqual([open.id]);
+    expect(ids("done")).toEqual([done.id]);
     expect(ids("all")).toEqual([done.id, open.id]);
-    expect(taskList(store, HUMAN, { state: "closed" })[0]).toMatchObject({ state: "closed", commitSha: head });
-    expect(refusal(() => taskList(store, HUMAN, { state: "done" })).code).toBe("invalid_input");
+    expect(taskList(store, HUMAN, { state: "done" })[0]).toMatchObject({ state: "done", commitSha: head });
+    for (const old of ["open", "closed", "ready", "dropped", "finished"]) expect(refusal(() => taskList(store, HUMAN, { state: old })).code).toBe("invalid_input");
   });
 
   test("a task recorded without a task_start spec reads as its text, holding no files", () => {
-    const id = store.appendTask(HUMAN, { issueId, title: "by hand", spec: "## Goal", state: "open" });
+    const id = store.appendTask(HUMAN, { issueId, title: "by hand", spec: "## Goal", state: "in_progress" });
     expect(taskBrief(store, HUMAN, { id }, context()).spec).toEqual({ intent: "## Goal", files: [], checks: [], criteria: [] });
     expect(taskStart(store, PLANNER, spec(), context()).id).not.toBe(id);
   });

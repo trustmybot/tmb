@@ -25,7 +25,7 @@ export function pushGateProcesses(prefix: string) {
     const opened = openProjectStore(project, { create: false });
     if (!opened.ok) throw opened.error;
     try {
-      return opened.store.listGuardDecisions().filter((decision) => JSON.parse(decision.event).type === "before-push");
+      return opened.store.listGateDecisions().filter((decision) => JSON.parse(decision.event).type === "before-push");
     } finally {
       opened.store.close();
     }

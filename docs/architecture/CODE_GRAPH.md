@@ -55,7 +55,7 @@ The graph is worth building if its hypotheses hold. H1 to H3 are the core: they 
   - **Not claimed: search by meaning.** The graph searches by name and by the words in a name ([Substrate](#substrate)).
   - **Edge case.** `handlers[name](req)` names no function. The graph reports the call as unresolved, and the agent searches by text for it. A miss the graph does not report is the costly one: the agent does not know to look.
 
-The high level comes first: what the graph holds, how its parts connect and why. The per-language cases, the edge cases and the schema's tables are under [Details](#details). How the graph is built, kept fresh and read through a task's layer is flow 2.2, in [2_CODE_GRAPH.md](../flows/2_CODE_GRAPH.md).
+The high level comes first: what the graph holds, how its parts connect and why. The per-language cases, the edge cases and the schema's tables are under [Details](#details). How the graph is built, kept fresh and read through a task's overlay is flow 2.2, in [2_CODE_GRAPH.md](../flows/2_CODE_GRAPH.md).
 
 ## Terms
 
@@ -72,7 +72,8 @@ The high level comes first: what the graph holds, how its parts connect and why.
 | May edge | An edge that is possible but not proven: some run might take it. It carries its label and how many candidates there are, so the agent knows to check it | `cart.total()` again, where `GiftCart` extends `Cart` and defines its own `total`: a may edge to `GiftCart.total`, labelled "may, 1 of 1" |
 | Edge type | What kind of relation an edge is | calls, imports, reads, writes |
 | Resolve | To find which symbol a name means at the place it is used | `sum(...)` in `checkout.ts` resolves to `total` in `cart.ts` |
-| Layer | One snapshot of a repo at one commit | The base branch's commit; an open task's commit |
+| Snapshot | One repo indexed at one commit: the base graph or an overlay | The base branch's commit |
+| Overlay | A snapshot laid on top of the base graph for work not on the base branch yet: one per open task and one per open feature branch | An open task's commit; a feature branch's tip |
 
 ## What it holds
 
@@ -98,12 +99,12 @@ Two things contain a symbol:
 The code graph is not part of the record. It lives in its own file beside it, one per repo in a multi-repo workspace, and every row but the agent-written ones can be rebuilt from git. What the record holds is in [TRAJECTORY.md](TRAJECTORY.md).
 
 - **Built from git, never from the working folder.** Each repo is indexed at the commit of its base branch, so every session and worktree reads the same graph. One limit: the base branch is the local one, so a merge on GitHub is not seen until it is fetched. Planned (trustmybot/tmb#70): the syncer brings what happened on the remote in, so the graph follows it.
-- **One snapshot per repo, not history.** The graph holds each repo at one commit. On top sit layers: one per open feature branch and one per open task ([Task overlay](../flows/2_CODE_GRAPH.md#task-overlay)). Git is the history store, and the graph can be rebuilt at any commit.
-- **The commit is on the layer, not on each node.** A layer records the one commit it was built at. A node records its file and its lines. The graph links no commit to another and keeps no node's past.
-  - **Example.** "Who calls `total` now?" is a graph question, answered at the layer's commit. "When did `total` change, and why?" is a git question.
+- **One snapshot per repo, not history.** The graph holds each repo at one commit. On top sit overlays: one per open feature branch and one per open task ([Task overlay](../flows/2_CODE_GRAPH.md#task-overlay)). Git is the history store, and the graph can be rebuilt at any commit.
+- **The commit is on the snapshot, not on each node.** A snapshot records the one commit it was built at. A node records its file and its lines. The graph links no commit to another and keeps no node's past.
+  - **Example.** "Who calls `total` now?" is a graph question, answered at the snapshot's commit. "When did `total` change, and why?" is a git question.
 - **The graph file is not committed with the code.** It is a cache built from a commit, and the commit names it. Checking out an older commit and indexing gives that commit's graph again.
 - **It can always be rebuilt.** Everything except concepts and areas is derived from git. A rebuild throws the rest away, builds it again, keeps the concepts and areas and re-checks each against the new graph. One whose code is gone is marked broken, never dropped.
-- **One step per write.** An index reads and parses first, then applies the whole layer at once. A reader sees the old graph or the new one, never a mix.
+- **One step per write.** An index reads and parses first, then applies the whole snapshot at once. A reader sees the old graph or the new one, never a mix.
 - **The commit and the graph are written together.** The commit a repo is indexed at, and the indexer version it was built with, are stored with the graph in one step. So an absent or emptied file always reads as never indexed.
 - **Issues and decisions are not in the graph.** The record already ties a commit to its task and its issue. A concept may name the design page it carries out, by the doc's path ([Concepts](#concepts)).
 - **A symbol's answer names the issues that changed its file (trustmybot/tmb#470).** The symbol lookup joins them from the record when it answers, and nothing is stored in the graph. A task's commit names the files it changed, and the task names its issue. The answer lists at most the 5 newest issues, by when the task closed, each once.
@@ -114,7 +115,7 @@ The code graph is not part of the record. It lives in its own file beside it, on
   - **Edge case 3.** A task changed another function in the same file. Its issue is still listed: the join is by file. A join by the symbol's own lines is a possible later refinement.
   - **Edge case 4.** A task is read at its closing commit, compared with that commit's first parent. A task with several commits names only the files of its last one.
   - **Edge case 5.** One lookup reads only the repo's 200 newest closed tasks that have a commit, so its cost stays bounded. An issue whose tasks on the file all closed before those 200 is left out. Example: a file last changed 300 closed tasks ago names no issue.
-- **Indexing is not trajectory.** The record holds no entry for an index run. The graph file keeps, for each repo, the commit it was built at, when, and what it holds.
+- **Indexing is not part of the record.** The record holds no entry for an index run. The graph file keeps, for each repo, the commit it was built at, when, and what it holds.
 - **It works offline.** Indexing needs no network. Search is by name and by the words in a name; search by meaning is left out ([MEMORY.md](MEMORY.md#search)).
 - **Edge case.** A newer tmb made the graph file. The graph is refused, and the refusal says to update tmb.
 
@@ -324,7 +325,7 @@ flowchart LR
 - **Only what a repo needs.** A tool is looked for when a repo in its language is indexed.
 - **tmb installs a tool, never a language.** The `go` command, a JDK, the Rust toolchain and a Python environment are the user's. A repo cannot be built on a machine without them, and they are too large to add unasked.
 - **An install is asked for, checked, and never part of a read.** `tmb tools install` installs the tools the repo's languages miss, or one language's. Running the command is the yes: it asks nothing. `tmb init` asks nothing either ([2_ONBOARD.md](../flows/2_ONBOARD.md#init-asks-nothing)): it names the missing tools and the command. A read of the graph downloads nothing: it uses name-based resolution and names the command.
-- **The layer records whose copy built it**, with its version, so an answer can say which tool it rests on and a changed copy rebuilds the layer.
+- **The snapshot records whose copy built it**, with its version, so an answer can say which tool it rests on and a changed copy rebuilds the snapshot.
 - **`tmb tools` lists them.** For each language in the repo: the tool, whose copy, its version, or that it is missing.
 - **Edge case.** A copy of the TypeScript compiler or pyright in the repo's `node_modules` or on the PATH is never used. Their answers change from version to version, and each is a small library tmb loads, so tmb installs its pinned one and one tmb gives one answer.
 
@@ -684,9 +685,9 @@ flowchart LR
   - **Example.** A repo has a root config and one in `benchmarks/`. A file in `benchmarks/` is resolved by that folder's config, with whatever it extends.
   - **Edge case 2.** A file under no config gets the compiler's own defaults. tmb picks none of its own.
   - **The benchmark's ground truth reads the same configs**, so the ground truth is the compiler as the project sets it up.
-- **A type-based graph is stale when the tool or the installed packages change.** The layer records the tool's version, as the tool reports it, and the installed packages it read. A read that finds either changed rebuilds the layer, and the answer's freshness says so. A layer built by name-based resolution rests on neither.
-  - **Example.** `npm install` moves a package to a new version. The next read rebuilds the TypeScript layer.
-  - **Edge case 3.** The tool could not run when the layer was built. That is recorded too, so the layer is rebuilt once the tool can run.
+- **A type-based graph is stale when the tool or the installed packages change.** The snapshot records the tool's version, as the tool reports it, and the installed packages it read. A read that finds either changed rebuilds the layer, and the answer's freshness says so. A layer built by name-based resolution rests on neither.
+  - **Example.** `npm install` moves a package to a new version. The next read rebuilds the snapshot's TypeScript part.
+  - **Edge case 3.** The tool could not run when the snapshot was built. That is recorded too, so the snapshot is rebuilt once the tool can run.
 - **tmb installs nothing while it builds a graph.** It never installs a project's dependencies, and it installs a tool only when asked ([where a language's tool comes from](#where-a-languages-tool-comes-from)), and an index is used only for the commit it was made at.
   - **Example 1.** `const c = makeCart(); c.total()`. Name-based resolution has no written type for `c`, so no edge. Type-based resolution asks the compiler, which knows `makeCart` returns a `Cart`, and resolves the call to `Cart.total`.
   - **Example 2.** A Python repo with no virtual environment, on a machine with `python` on the PATH. Type-based resolution resolves the calls inside the repo. A call into a package that Python does not have installed is unresolved.
@@ -739,7 +740,7 @@ The per-language cases of [Name-based and type-based resolution](#name-based-and
   - **Which environment.** The one the project's config names, else the one folder at the top of the repo that holds `pyvenv.cfg`, else `python` on the PATH. The config's choice is read the way the tool reads it, also when it names a folder outside the repo.
   - **Edge case 1.** The config names a folder that is not there, or two or more folders hold `pyvenv.cfg` and no config names one. That is no environment, and `python` on the PATH is not tried: the project chose an environment, or holds several, and a guess could read the wrong packages. Freshness says which.
   - **Edge case 2.** The interpreter is started only to ask where its packages are, as pyright itself does. A repo's own virtual environment counts as the developer's Python.
-  - **Edge case 3.** A layer built with no Python environment is rebuilt once one is found, and when the environment found changes.
+  - **Edge case 3.** A snapshot built with no Python environment is rebuilt once one is found, and when the environment found changes.
   - **Example.** A laptop with no Python at all opens a Python repo. The graph is built by name-based resolution, and freshness says "no Python environment found".
 - **Type-based resolution for Go reads the packages already on the machine.** Go's module cache is its installed packages. The helper runs the user's `go` with downloads off and with the user's own Go settings.
   - **Example.** A call into a module in the cache is external. A call into a module that is not there is unresolved.
@@ -782,7 +783,7 @@ The cases of [Where a language's tool comes from](#where-a-languages-tool-comes-
   - **Example 1.** A Rust developer has rust-analyzer from rustup. tmb uses it.
   - **Example 2.** A machine has no clangd. tmb installs its pinned clangd into its tools folder, once, for every project on the machine.
   - **Edge case 1.** The user's copy is older than tmb supports. tmb uses its own copy and says why.
-  - **Edge case 2.** A setting names the path of a tool. That copy is used and nothing is searched. It is not held to the lowest version: the user named it, and the layer records its version. The setting does not apply to the TypeScript compiler or pyright: only tmb's pinned copy is used.
+  - **Edge case 2.** A setting names the path of a tool. That copy is used and nothing is searched. It is not held to the lowest version: the user named it, and the snapshot records its version. The setting does not apply to the TypeScript compiler or pyright: only tmb's pinned copy is used.
   - **Edge case 3.** Apple's clangd reports Apple's own version number. tmb takes it as the LLVM release it is built from.
 - **The path setting and tmb's tools folder are per machine.** Both sit in tmb's state folder, which each release channel keeps for itself. The setting is a file the user edits.
   - **Example.** A machine has the stable and the dev channel. Each keeps its own tools, so a pin that changes on dev never changes what stable uses.
@@ -807,7 +808,7 @@ The cases of [Where a language's tool comes from](#where-a-languages-tool-comes-
   - **How, for the TypeScript compiler and pyright.** The pinned package comes from the npm registry and is checked the same way.
   - **Edge case 5.** The repo has no index yet, and the command names no language. It refuses: the index is how tmb knows the repo's languages.
   - **Edge case 6.** A tool's project publishes no checksum file. tmb's checksum is the hash of the official download, matched to the release page's own digest.
-- **The layer records whose copy built it**, with its version, so an answer can say which tool it rests on and a changed copy rebuilds the layer.
+- **The snapshot records whose copy built it**, with its version, so an answer can say which tool it rests on and a changed copy rebuilds the snapshot.
 - **`tmb tools` lists them.** For each language in the repo: the tool, whose copy, its version, or that it is missing.
 
 | Language | Tool | The user's copy | tmb installs |
@@ -824,7 +825,7 @@ The cases of [Where a language's tool comes from](#where-a-languages-tool-comes-
   - **With the user's `go`,** the same one that then runs it. A helper built by an older `go` gives wrong answers, so it is rebuilt when the user's `go`, tmb's source or the machine's kind changes. The old one is removed once the new one is finished, so a build under way in another session is not cut off.
   - **The build takes none of the user's Go settings,** not the environment's and not Go's own settings file, and uses no network. The run takes them as before. The build uses the user's Go build cache.
   - **A failed build** means name-based resolution for Go, with a note that gives the whole error. It is not tried again until the user's `go` or tmb's source changes, or the user asks for a rebuild.
-  - **The layer records** the user's `go` and the helper: its source and the `go` that built it, also when the build failed. `tmb tools` lists the helper with Go.
+  - **The snapshot records** the user's `go` and the helper: its source and the `go` that built it, also when the build failed. `tmb tools` lists the helper with Go.
   - **Edge case 7.** The user sets Go to build for another operating system. The helper is still built for this machine.
   - **Edge case 8.** The helper cannot check a package at all, such as a repo or one of its dependencies that needs a newer Go than the user's. That is an error and name-based resolution is used; it is never taken as "no call is known". The helper tells these cases by Go's own signals, never by the text of a message. An ordinary type error in a file is not this case: its calls are unresolved, and counted.
 
@@ -860,7 +861,7 @@ flowchart LR
 - **A data source belongs to no file.** It is one node for the repo, wherever its name is written. A trigger is code, so it lives where it is written: in its file, or in the function that holds its string.
 - **The names come from a tool.** A table name in an SQL statement, in a file or in a string in code, comes from an SQL parser chosen as every tool is ([Name-based and type-based resolution](#name-based-and-type-based-resolution)). A call that reaches a store is known from the call's own answer: it is external, to a package.
   - **The parser.** tmb carries sqlparser-rs, built from its source at a pinned version and loaded only when a repo has SQL.
-  - **Edge case 6.** The parser cannot read a statement. The statement gives no edge and is counted in the layer's note. tmb keeps no pattern of its own beside the parser.
+  - **Edge case 6.** The parser cannot read a statement. The statement gives no edge and is counted in the snapshot's note. tmb keeps no pattern of its own beside the parser.
 - **SQL in a string is found by parsing it.** Any string that starts like a statement is given to the parser, in any letter case. An interpolated value becomes a placeholder. A table counts only when the statement parses cleanly.
   - **Example 1.** `"select * from orders where id = " + id` parses, so it is a read of `orders`.
   - **Example 2.** The label `"Insert row"` starts like a statement and does not parse, so it gives nothing.
@@ -1016,7 +1017,7 @@ flowchart LR
 | Many programs open it at once | Several sessions, the dashboard and git's hook read and write the same graph. SQLite lets many programs read while one writes. The embedded graph database tested (Kuzu) and DuckDB let one program hold the file, so every other session had no graph |
 | Nothing to install or run | SQLite is inside the tmb program. A graph database is a server to run, or a native engine to install beside tmb that can be missing or crash, and tmb runs no background program ([PRINCIPLES.md](PRINCIPLES.md#9-gate-the-outcome-never-babysit)) |
 | One file per repo | The graph is a cache built from git. It is thrown away and rebuilt as one file, and it works offline |
-| One step per write | A whole layer is applied in one transaction, so a reader sees the old graph or the new one |
+| One step per write | A whole snapshot is applied in one transaction, so a reader sees the old graph or the new one |
 | Search is built in | Search by name uses SQLite's own text index |
 | The same store as the record | One kind of storage to upgrade, check and debug |
 | The questions are short | Almost every question is one step or a few: who calls this, what is in this file. A graph database earns its place on long path queries, which tmb does not ask |
@@ -1039,7 +1040,7 @@ flowchart LR
 | Search | `symbols_fts`, `files_fts`, `dirs_fts` | the rows they index |
 
 - **Layers.** `base` is the base branch's commit. `task:<id>` is an open task's commit laid on top, and `feature:<id>` is a feature branch's tip, for each feature branch that is neither merged nor closed.
-- **Its own schema version.** The graph file has its own version and upgrade steps, apart from the record's. A file a newer tmb made is refused. A layer built by an older extractor is rebuilt at the next read.
+- **Its own schema version.** The graph file has its own version and upgrade steps, apart from the record's. A file a newer tmb made is refused. A snapshot built by an older extractor is rebuilt at the next read.
 - **No link across the two files.** A graph row holds a task id, a feature id or a commit as a plain value.
 - **Every graph has the `tests` area** from the start, marked `builtin`.
 

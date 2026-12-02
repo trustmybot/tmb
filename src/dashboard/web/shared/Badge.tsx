@@ -2,8 +2,10 @@ import { Label, LABEL_COLORS, type LabelVariant } from '../ui/index.ts';
 
 export const STATUS_VARIANT: Record<string, LabelVariant> = {
   open: 'accent',
+  in_progress: 'accent',
   running: 'attention',
   closed: 'secondary',
+  done: 'secondary',
   passed: 'success',
   pushed: 'success',
   allow: 'success',

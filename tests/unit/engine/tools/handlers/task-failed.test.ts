@@ -45,20 +45,20 @@ describe("task_close with failed", () => {
     store.appendRun(WORKER, { taskId: mine.id, role: "worker" });
     const error = await asyncRefusal(() => close(WORKER, { id: theirs.id, failed: "environment_broken", detail: "broken" }));
     expect(error.message).toContain("marks only its own task failed");
-    expect(store.getTask(theirs.id)!.state).toBe("open");
+    expect(store.getTask(theirs.id)!.state).toBe("in_progress");
   });
 
   test("a task that is not open is refused, and so is failed without detail or detail without failed", async () => {
     const started = taskStart(store, PLANNER, spec(), context());
     await close(PLANNER, { id: started.id, failed: "environment_broken", detail: "broken" });
     const again = await asyncRefusal(() => close(PLANNER, { id: started.id, failed: "environment_broken", detail: "still broken" }));
-    expect(again.message).toContain("only an open task is marked failed");
+    expect(again.message).toContain("only a task in progress is marked failed");
 
     const other = taskStart(store, PLANNER, spec({ files: ["src/b"] }), context());
     expect((await asyncRefusal(() => close(PLANNER, { id: other.id, failed: "environment_broken" }))).message).toContain("detail");
     expect((await asyncRefusal(() => close(PLANNER, { id: other.id, detail: "why" }))).message).toContain("failed");
     expect((await asyncRefusal(() => close(PLANNER, { id: other.id, failed: "bored", detail: "why" }))).code).toBe("invalid_input");
-    expect(store.getTask(other.id)!.state).toBe("open");
+    expect(store.getTask(other.id)!.state).toBe("in_progress");
   });
 
   test("a failed task shows in task_list and task_brief, and is dropped with its reason as the move's note", async () => {
@@ -70,8 +70,8 @@ describe("task_close with failed", () => {
     expect(taskBrief(store, PLANNER, { id: started.id }, context()).state).toBe("failed");
 
     taskDrop(store, PLANNER, { id: started.id, reason: "the registry stays down" }, context());
-    expect(store.getTask(started.id)!.state).toBe("dropped");
-    const drop = store.history(started.id).find((event) => event.data.state === "dropped")!.data;
+    expect(store.getTask(started.id)!.state).toBe("abandoned");
+    const drop = store.history(started.id).find((event) => event.data.state === "abandoned")!.data;
     expect(drop).toMatchObject({ cause: "dropped", cause_ref: null, note: "the registry stays down" });
   });
 });
@@ -83,8 +83,8 @@ describe("each task move names its cause", () => {
     await close(WORKER, { id: started.id });
     const [check] = store.listCheckRuns(started.id);
     const events = store.history(started.id);
-    expect(events[0]!.data).toMatchObject({ state: "open", cause: "started", cause_ref: started.brief.issueId });
-    expect(events.find((event) => event.data.state === "closed")!.data).toMatchObject({ cause: "folded", cause_ref: check!.id });
+    expect(events[0]!.data).toMatchObject({ state: "in_progress", cause: "started", cause_ref: started.brief.issueId });
+    expect(events.find((event) => event.data.state === "done")!.data).toMatchObject({ cause: "folded", cause_ref: check!.id });
 
     const trail = taskHistory(store, HUMAN, { id: started.id }).trail;
     expect(trail.find((entry) => entry.what === "close")).toMatchObject({ detail: { cause: "folded", cause_ref: check!.id } });
@@ -92,18 +92,18 @@ describe("each task move names its cause", () => {
 
   test("the record refuses a state change with no cause, or with one off the list, or a hand move with no note", () => {
     const started = taskStart(store, PLANNER, spec(), context());
-    expect(() => store.updateTask(HUMAN, started.id, { state: "closed" } as never)).toThrow(/must name its cause/);
-    expect(() => store.updateTask(HUMAN, started.id, { state: "closed", move: { cause: "finished" as never, causeRef: null } })).toThrow(/cause must be one of/);
-    expect(() => store.updateTask(HUMAN, started.id, { state: "dropped", move: { cause: "dropped", causeRef: null } })).toThrow(/must carry a note/);
+    expect(() => store.updateTask(HUMAN, started.id, { state: "done" } as never)).toThrow(/must name its cause/);
+    expect(() => store.updateTask(HUMAN, started.id, { state: "done", move: { cause: "finished" as never, causeRef: null } })).toThrow(/cause must be one of/);
+    expect(() => store.updateTask(HUMAN, started.id, { state: "abandoned", move: { cause: "dropped", causeRef: null } })).toThrow(/must carry a note/);
     expect(() => store.updateTask(HUMAN, started.id, { move: { cause: "folded", causeRef: null } } as never)).toThrow(/goes with the new state/);
-    expect(store.getTask(started.id)!.state).toBe("open");
+    expect(store.getTask(started.id)!.state).toBe("in_progress");
     // A change that keeps the state needs no cause.
     store.updateTask(HUMAN, started.id, { pushResult: "skipped", pushDetail: "no origin" });
   });
 
   test("a closed task is not dropped, and the refusal names a failed one among those that are", () => {
     const started = taskStart(store, PLANNER, spec(), context());
-    store.updateTask(HUMAN, started.id, { state: "closed", move: { cause: "folded", causeRef: null } });
-    expect(refusal(() => taskDrop(store, PLANNER, { id: started.id, reason: "late" }, context())).message).toContain("a failed one is dropped");
+    store.updateTask(HUMAN, started.id, { state: "done", move: { cause: "folded", causeRef: null } });
+    expect(refusal(() => taskDrop(store, PLANNER, { id: started.id, reason: "late" }, context())).message).toContain("approved or failed is abandoned");
   });
 });

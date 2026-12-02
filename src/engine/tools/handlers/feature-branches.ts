@@ -4,7 +4,7 @@ import { runningName } from "../../platform/index.ts";
 import { gitFailure, runGit } from "../../platform/index.ts";
 import { repoOfRow } from "../../workspace/index.ts";
 import type { Feature, Store } from "../../record/index.ts";
-import { CLOSED_UNMERGED, OPEN, PR_OPEN, READY } from "./common.ts";
+import { CLOSED_UNMERGED, FEATURE_OPEN, PR_OPEN, APPROVED } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { branchRef, isAncestor } from "./fold.ts";
 
@@ -71,17 +71,17 @@ export function featureTip(projectDir: string, feature: Feature): string {
  * several open, and a name the record does not hold open or closed.
  */
 export function featureForTask(store: Store, name: string | undefined, repo?: string): Feature {
-  const open = store.listFeatures(OPEN).filter((feature) => name !== undefined || repo === undefined || feature.repo === repo);
+  const open = store.listFeatures(FEATURE_OPEN).filter((feature) => name !== undefined || repo === undefined || feature.repo === repo);
   const names = open.map((feature) => feature.name).join(", ");
   if (name !== undefined) {
     const feature = store.findFeature(name);
     if (!feature) {
       throw new HandlerError("not_found", `no feature branch ${name} in the record; ${open.length === 0 ? howToStart() : `the open ones are ${names}`}`);
     }
-    if (feature.state !== OPEN && feature.state !== CLOSED_UNMERGED && feature.state !== PR_OPEN && feature.state !== READY) {
+    if (feature.state !== FEATURE_OPEN && feature.state !== CLOSED_UNMERGED && feature.state !== PR_OPEN && feature.state !== APPROVED) {
       throw new HandlerError(
         "refused",
-        `the feature branch ${name} is ${feature.state}; a task starts only on an open one, one whose pull request is open, one ready for a local merge, or one whose pull request closed without a merge`,
+        `the feature branch ${name} is ${feature.state}; a task starts only on an open one, one whose pull request is open, one approved for a local merge, or one whose pull request closed without a merge`,
       );
     }
     return feature;

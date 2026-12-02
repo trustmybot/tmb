@@ -19,8 +19,8 @@ describe("--fix", () => {
   test("with no terminal it changes nothing and says so", async () => {
     const old = path.join(stateDir, "builds", "1.1.0");
     mkdirSync(old, { recursive: true });
-    const { err, io: doors } = io(null);
-    await runDoctorCommand(["--fix"], env(), doors);
+    const { err, io: streams } = io(null);
+    await runDoctorCommand(["--fix"], env(), streams);
     expect(existsSync(old)).toBe(true);
     expect(err.join("\n")).toContain("nothing was changed");
   });
@@ -28,8 +28,8 @@ describe("--fix", () => {
   test("a check that throws looks like tmb's bug and names `tmb feedback`", async () => {
     const throwing = env({ gh: () => { throw new Error("boom"); } });
     const bugs: Finding[] = [];
-    const { io: doors } = io(null);
-    expect(await runDoctorCommand([], throwing, { ...doors, keepBug: (finding) => bugs.push(finding) })).toBe(1);
+    const { io: streams } = io(null);
+    expect(await runDoctorCommand([], throwing, { ...streams, keepBug: (finding) => bugs.push(finding) })).toBe(1);
     expect(bugs).toHaveLength(1);
     expect(bugs[0]!.fix!.say).toContain("tmb feedback");
     expect(findingsJson(bugs)).toContain('"bug": true');

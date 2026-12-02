@@ -65,7 +65,7 @@ describe("the review mode gate", () => {
   test("with the review mode chosen, a task starts in that mode, and the record says who chose it", () => {
     expect(chooseBranchingStrategy(store, HUMAN, "feature-branch", "onboard")).toBe(true);
     const started = taskStart(store, PLANNER, spec(), attended());
-    expect(started.brief.state).toBe("open");
+    expect(started.brief.state).toBe("in_progress");
     expect(store.getTask(started.id)!.reviewMode).toBe("agile");
     expect(branchingStrategyChosenVia(store)).toBe("onboard");
   });
@@ -94,7 +94,7 @@ describe("the review mode gate", () => {
     expect(settingsSet(store, PLANNER, { branching_strategy: "feature-branch" }, unattended()).changed).toEqual(["branching_strategy"]);
     expect(readSettings(store).branching_strategy).toBe("feature-branch");
     expect(branchingStrategyChosenVia(store)).toBe("planner");
-    expect(taskStart(store, PLANNER, spec(), unattended()).brief.state).toBe("open");
+    expect(taskStart(store, PLANNER, spec(), unattended()).brief.state).toBe("in_progress");
 
     // The other settings stay the planner's, unattended too.
     expect(settingsSet(store, PLANNER, { checks: ["echo ok"] }, unattended()).changed).toEqual(["checks"]);
@@ -108,12 +108,12 @@ describe("the review mode gate", () => {
     expect(changed.message).toBe("the branching strategy is already set, and only the Human changes it: they ask the planner in a session they attend, or edit branching_strategy in .tmb/config.toml");
     expect(readSettings(store).branching_strategy).toBe("feature-branch");
     expect(branchingStrategyChosenVia(store)).toBe("init");
-    expect(taskStart(store, PLANNER, spec(), unattended()).brief.state).toBe("open");
+    expect(taskStart(store, PLANNER, spec(), unattended()).brief.state).toBe("in_progress");
   });
 
   test("a project whose mode was set before tmb recorded the way keeps it, and its tasks start", () => {
     writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
     expect(branchingStrategyChosenVia(store)).toBeNull();
-    expect(taskStart(store, PLANNER, spec(), attended()).brief.state).toBe("open");
+    expect(taskStart(store, PLANNER, spec(), attended()).brief.state).toBe("in_progress");
   });
 });

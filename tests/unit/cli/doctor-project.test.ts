@@ -134,12 +134,12 @@ describe("the project", () => {
   test("runs and tasks with a start and no end are shown for the planner to decide", () => {
     withStore(project, (store) => {
       const issue = store.createIssue(PLANNER, { title: "x" });
-      store.appendTask(PLANNER, { issueId: issue, title: "never run", state: "open" });
+      store.appendTask(PLANNER, { issueId: issue, title: "never run", state: "in_progress" });
       store.appendRun(PLANNER, { role: "worker" });
     });
     const [work] = of(runChecks(env()), "unfinished work");
     expect(work!.status).toBe("warn");
-    expect(work!.details!.some((line) => line.includes('"never run" is open and no agent run is on it'))).toBe(true);
+    expect(work!.details!.some((line) => line.includes('"never run" is in progress and no agent run is on it'))).toBe(true);
     expect(work!.details!.some((line) => line.includes("(worker)") && line.includes("has no end"))).toBe(true);
     expect(work!.fix!.apply).toBeUndefined();
   });
@@ -164,31 +164,31 @@ describe("the project", () => {
   test("an open docs task with no run is not listed: the planner writes it (trustmybot/tmb#460)", () => {
     withStore(project, (store) => {
       const issue = store.createIssue(PLANNER, { title: "x" });
-      store.appendTask(PLANNER, { issueId: issue, title: "docs by the planner", state: "open", kind: "docs" });
-      store.appendTask(PLANNER, { issueId: issue, title: "code nobody runs", state: "open", kind: "code" });
+      store.appendTask(PLANNER, { issueId: issue, title: "docs by the planner", state: "in_progress", kind: "docs" });
+      store.appendTask(PLANNER, { issueId: issue, title: "code nobody runs", state: "in_progress", kind: "code" });
     });
     const [work] = of(runChecks(env()), "unfinished work");
     expect(work!.details!.some((line) => line.includes("docs by the planner"))).toBe(false);
-    expect(work!.details!.some((line) => line.includes('"code nobody runs" is open and no agent run is on it'))).toBe(true);
+    expect(work!.details!.some((line) => line.includes('"code nobody runs" is in progress and no agent run is on it'))).toBe(true);
   });
 
   test("only open docs tasks leave the unfinished work check ok", () => {
     withStore(project, (store) => {
       const issue = store.createIssue(PLANNER, { title: "x" });
-      store.appendTask(PLANNER, { issueId: issue, title: "docs by the planner", state: "open", kind: "docs" });
+      store.appendTask(PLANNER, { issueId: issue, title: "docs by the planner", state: "in_progress", kind: "docs" });
     });
     const [work] = of(runChecks(env()), "unfinished work");
     expect(work!.status).toBe("ok");
   });
 
-  test("a closed task's worktree and branch are removed after a yes", async () => {
+  test("a done task's worktree and branch are removed after a yes", async () => {
     const worktree = path.join(root, "wt");
     git(project, "worktree", "add", "-q", "-b", "task/1", worktree);
     withStore(project, (store) => {
       const issue = store.createIssue(PLANNER, { title: "x" });
-      store.appendTask(PLANNER, { issueId: issue, title: "done", state: "closed", branch: "task/1", worktree });
+      store.appendTask(PLANNER, { issueId: issue, title: "done", state: "done", branch: "task/1", worktree });
     });
-    const [kept] = of(runChecks(env()), "closed tasks");
+    const [kept] = of(runChecks(env()), "done tasks");
     expect(kept!.status).toBe("warn");
     expect(kept!.summary).toContain(`the worktree ${worktree} and the branch task/1 are still on disk`);
     await runDoctorCommand(["--fix"], env(), io(answering("y").ask).io);

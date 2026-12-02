@@ -12,14 +12,14 @@ export class HumanGate {
     const step = humanOnlyStep(argv);
     if (step === null) return true;
     // The command line records its caller as the Human: it asks the same check as a tool call.
-    if (!mayTake(HUMAN, step.action)) {
+    if (!mayTake(HUMAN, step.permission)) {
       this.runtime.err(`tmb: the Human may not ${step.what}; nothing was done.`);
       return false;
     }
-    if (!isHumanStep(step.action)) return true;
+    if (!isHumanStep(step.permission)) return true;
     // remove and purge name the project's home folder; the question names its full path.
     let folder: string | undefined;
-    if (step.action === "project.remove" || step.action === "project.purge") {
+    if (step.permission === "project.remove" || step.permission === "project.purge") {
       const given = firstPositional(argv.slice(1));
       // With no name, or a path, the command refuses with its usage, and does nothing.
       if (given === undefined || !isFolderName(given)) return true;

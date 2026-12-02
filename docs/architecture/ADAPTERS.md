@@ -1,6 +1,6 @@
 # The host adapter
 
-How tmb fits Claude Code: what the adapter does, how subagents start, how a session learns its role, and what the host can deny. tmb is a program of its own, and the host is wired to it. The engine, with its checkpoints and what it writes, is in [ENGINE.md](ENGINE.md).
+How tmb fits Claude Code: what the adapter does, how subagents start, how a session learns its role, and what the host can deny. tmb is a program of its own, and the host is wired to it. The engine, with its gates and what it writes, is in [ENGINE.md](ENGINE.md).
 
 ```mermaid
 flowchart LR
@@ -25,14 +25,14 @@ flowchart LR
     GH["git's pre-push hook"] --> E
 ```
 
-The words host, engine, host adapter and checkpoint are in [the glossary](README.md#glossary).
+The words host, engine, host adapter and gate are in [the glossary](README.md#glossary).
 
 ## The engine never names a host
 
 **The engine knows nothing about the host. Everything the host needs is in its adapter.**
 
 - **Example 1: every rule is in the engine.** Each rule is written once, against tmb's own events. A host hook and git's hook only raise an event.
-- **Example 2: hooks are for checkpoints.** tmb gates the outcome and does not watch each step an agent takes. A host hook is wired only where a checkpoint needs one, and git's own hook is used wherever git has one.
+- **Example 2: hooks are for gates.** tmb gates the outcome and does not watch each step an agent takes. A host hook is wired only where a gate needs one, and git's own hook is used wherever git has one.
 - **Example 3: tmb leaves the rest to the host.** tmb starts no agent, runs no model and manages no parallel sessions. The host does that better. tmb ships what the host lacks: one record, one code graph, and one workflow with the gate that enforces it.
 - **Edge case.** An adapter grows a rule of its own. That is a defect.
 
@@ -74,7 +74,7 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 | Run the checks, record the result, close or refuse, and report what changed outside the task | Engine |
 
 - **Example 1.** One task needs a worker. The planner asks the engine to start the task, then starts the worker as a subagent. The worker reads its brief through tmb's tools.
-- **Example 2.** Several workers at once. That is the host's parallel subagents plus git: each worker has its own task, branch and worktree ([ROLES.md](ROLES.md#parallel-lanes)).
+- **Example 2.** Several workers at once. That is the host's parallel subagents plus git: each worker has its own task, branch and worktree ([ROLES.md](ROLES.md#parallel-sessions)).
 - **Edge case.** The planner starts a worker whose task is not open or whose worktree is not ready. The engine denies the start.
 
 Why this way:
@@ -89,12 +89,12 @@ Why this way:
 
 - **Example 1.** A session opens. The host raises its session start event, and the engine answers with the role, the rules and the open work. The engine's own sections carry facts only; what to do with them is in the role and the skills.
 - **Example 2.** The role prompts tell the planner to plan, write a spec and ask the engine to start a task.
-- **Edge case.** The agent ignores a prompt. The gate still holds: the host itself asks the engine at a checkpoint, and the engine answers from the record.
+- **Edge case.** The agent ignores a prompt. The gate still holds: the host itself asks the engine at a gate, and the engine answers from the record.
 
 | Part | What it does | Can an agent skip it? |
 |---|---|---|
 | The role prompts guide | They tell the planner what to do. | Yes. An agent can ignore a prompt. |
-| The gate holds | The host asks the engine at a checkpoint. | No. |
+| The gate holds | The host asks the engine at a gate. | No. |
 
 ## Questions reach the Human the host's way
 
@@ -152,7 +152,7 @@ Every record names the role that made it. How the role is checked is in [ROLES.m
 
 ## What the host can deny
 
-**What the host cannot raise or deny, a later checkpoint catches.** The adapter reports the limit and nothing switches over.
+**What the host cannot raise or deny, a later gate catches.** The adapter reports the limit and nothing switches over.
 
 | Question | Claude Code |
 |---|---|

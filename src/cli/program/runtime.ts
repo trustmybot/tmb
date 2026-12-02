@@ -96,7 +96,7 @@ export class Runtime {
 
   /** Only `1` turns unattended mode on; unset or any other value leaves the run attended. */
   hookRun(): HookRun {
-    // Only this door reads the variable; the adapter and the engine get a plain flag.
+    // Only this entry point reads the variable; the adapter and the engine get a plain flag.
     return { unattended: this.ports.env[UNATTENDED_VARIABLE] === "1" };
   }
 

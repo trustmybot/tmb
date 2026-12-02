@@ -67,7 +67,7 @@ describe("work follows its repo's review mode", () => {
       await taskClose(store, WORKER, { id: task.id }, context());
     }
     expect(store.getTask(truest.id)?.state).toBe("in_review");
-    expect(store.getTask(agile.id)?.state).toBe("closed");
+    expect(store.getTask(agile.id)?.state).toBe("done");
   });
 
   test("a task start that names no repo is refused while the repos follow different modes", () => {

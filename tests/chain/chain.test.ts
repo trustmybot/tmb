@@ -63,8 +63,8 @@ test("the session steps ran only in the saved state the run opened, as --from 17
   expect(sessionStepsRan(openState(work, states, endCheck.n).ran, STEPS)).toBe(false);
 });
 
-/** A world whose record holds only feature branches, each in api and dropped. */
-function worldWithDroppedFeatures(): World {
+/** A world whose record holds only feature branches, each in api and abandoned. */
+function worldWithAbandonedFeatures(): World {
   const world = new World(mkdtempSync(path.join(tmpdir(), "chain-end-")));
   mkdirSync(path.join(world.project, ".tmb"), { recursive: true });
   const db = new Database(path.join(world.project, ".tmb", "trajectory.db"));
@@ -73,21 +73,21 @@ function worldWithDroppedFeatures(): World {
   db.run("CREATE TABLE features (id TEXT, name TEXT, repo_id TEXT, state TEXT, pr_url TEXT, created_at TEXT)");
   db.run("CREATE TABLE tasks (id TEXT, title TEXT, repo_id TEXT, state TEXT, pr_url TEXT, created_at TEXT)");
   db.run("INSERT INTO repos VALUES ('r1', 'api')");
-  db.run("INSERT INTO features VALUES ('f1', 'probe', 'r1', 'dropped', NULL, '1'), ('f2', 'feature', 'r1', 'dropped', NULL, '2')");
+  db.run("INSERT INTO features VALUES ('f1', 'probe', 'r1', 'abandoned', NULL, '1'), ('f2', 'feature', 'r1', 'abandoned', NULL, '2')");
   db.close();
   return world;
 }
 
 test("step 17 skips its feature-branch checks when no session step ran", async () => {
   const checks = new Checks("step 17");
-  await endCheck.run(worldWithDroppedFeatures(), checks, SETUP);
+  await endCheck.run(worldWithAbandonedFeatures(), checks, SETUP);
   expect(checks.failures).toBe(0);
   expect(printed.mock.calls.flat()).toContain("   no session step ran, so there is no feature branch to check");
 });
 
-test("step 17's feature-branch checks run and fail when a session step ran and every feature branch ended dropped", async () => {
+test("step 17's feature-branch checks run and fail when a session step ran and every feature branch ended abandoned", async () => {
   const checks = new Checks("step 17");
-  await endCheck.run(worldWithDroppedFeatures(), checks, [...SETUP, ...SESSION]);
+  await endCheck.run(worldWithAbandonedFeatures(), checks, [...SETUP, ...SESSION]);
   const lines = printed.mock.calls.flat();
   expect(lines).not.toContain("   no session step ran, so there is no feature branch to check");
   expect(lines).toContain("FAIL step 17: api's feature branch ended merged, by its pull request");

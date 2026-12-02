@@ -38,7 +38,7 @@ describe("a simple task: recorded, worked, closed and folded into its feature br
       expect(await callRefused(client, "task_start", { ...spec, role: "worker" })).toBe("the worker may not start a task (task.start)");
       expect(await callJson(client, "task_list", {})).toEqual([]);
       const started = await callJson(client, "task_start", spec);
-      expect(started.brief).toMatchObject({ state: "open", feature: FEATURE, kind: "code", baseCommit: base, checks: [CHECK] });
+      expect(started.brief).toMatchObject({ state: "in_progress", feature: FEATURE, kind: "code", baseCommit: base, checks: [CHECK] });
       expect(existsSync(started.worktree)).toBe(true);
       expect(git(project, "worktree", "list", "--porcelain")).toContain(`branch refs/heads/${started.branch}`);
 
@@ -56,7 +56,7 @@ describe("a simple task: recorded, worked, closed and folded into its feature br
       expect(git(project, "rev-parse", "main")).toBe(base);
       expect(existsSync(started.worktree)).toBe(false);
       expect(git(project, "branch", "--list", started.branch)).toBe("");
-      expect(await callJson(client, "task_brief", worker)).toMatchObject({ state: "closed", commitSha: commit, reviewMode: "agile" });
+      expect(await callJson(client, "task_brief", worker)).toMatchObject({ state: "done", commitSha: commit, reviewMode: "agile" });
       expect(await callJson(client, "feature_list", {})).toEqual([{ ...feature, tasks: [started.id] }]);
       expect((await callJson(client, "issue_get", { id: issue.id })).issue.state).toBe("open");
     } finally {
