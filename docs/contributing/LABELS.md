@@ -56,7 +56,7 @@ Priority is GitHub's built-in Priority field. The board has no priority label.
 | Label | Means |
 |---|---|
 | `area/workflow` | Issues, tasks, feature branches, review, the gate and its guards |
-| `area/trajectory` | The record: its store, its tools, sessions, the syncer, migration from the plugin |
+| `area/trajectory` | The record: its store, its tools, sessions, the syncer |
 | `area/code-graph` | Indexing, lookups, concepts |
 | `area/roles` | The planner, worker and reviewer prompts |
 | `area/adapters` | Host adapters and what setup writes for a host |
