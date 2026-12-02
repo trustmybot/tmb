@@ -20,7 +20,7 @@ describe("settings_questions", () => {
     expect(layout.cards[0]!.questions.map((question) => question.header)).toEqual(["Issue sync"]);
     expect(result.recommended).toEqual({ base_branch: "trunk", checks: ["cargo test"] });
     expect(result.no_question).toContain("Apply `recommended` with settings_set");
-    expect(result.no_question).toContain("Run branching_strategy_scan, judge its preset, and set the review mode it maps to with settings_set.");
+    expect(result.no_question).toContain("Run branching_strategy_scan, judge its preset, and set it as branching_strategy with settings_set.");
     expect(result.then).toContain("settings_answer in one call");
     // It is one JSON document: what the tool server sends is its text.
     expect(JSON.parse(JSON.stringify(result))).toEqual(result);
@@ -89,7 +89,7 @@ describe("settings_answer", () => {
       const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { [id]: "one-per-task", issue_sync: "all" } }, context({ ui: false })));
       expect(refused.code).toBe("invalid_input");
       expect(refused.message).toBe(
-        `${JSON.stringify(id)} is no question: the planner applies the workflow branching_strategy_scan recommends with settings_set, as review_mode or repos.<repo>.review_mode. Nothing was stored.`,
+        `${JSON.stringify(id)} is no question: the planner applies the preset branching_strategy_scan recommends with settings_set, as branching_strategy or repos.<repo>.branching_strategy. Nothing was stored.`,
       );
     }
     expect(readSettings(store)).toMatchObject({ branching_strategy: null, issue_sync: null });

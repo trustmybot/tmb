@@ -6,10 +6,10 @@ import { firstRunSection } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, tasksToCleanUp } from "../tools/handlers/index.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { fitted, frozenLine, joined, type ListSizes, listSizes, oneLineText, openWork, projectMapSection, reviewsHere, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
+import { fitted, frozenLine, joined, type ListSizes, listSizes, oneLineText, openWork, projectMapSection, repoStrategyText, reviewsHere, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
-import { DEFAULT_ISSUE_SYNC, hostRole, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, readSettings, REVIEW_MODE_COSTS, type ReviewMode } from "../workspace/index.ts";
+import { BRANCHING_STRATEGIES, BRANCHING_STRATEGY_COSTS, DEFAULT_ISSUE_SYNC, hostRole, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, presetLabel, readSettings } from "../workspace/index.ts";
 import { type Actor, CLOSED, MERGED, type Store, type Task } from "../record/index.ts";
 
 export const AWAITING_REVIEW_HEADING = "## Feature branches waiting for your review";
@@ -39,12 +39,12 @@ function emptySettingsSection(store: Store, projectDir: string): string {
   const found = [
     ...(detected.repos === undefined
       ? [`base branch: ${detected.base_branch === null ? "none found, as this is not a git work tree" : branch(detected.base_branch)}`, `checks: ${checks}`]
-      : Object.entries(detected.repos).map(([name, repo]) => `repo ${oneLineText(name)}: base branch ${branch(repo.base_branch)}`)),
-    `review modes: ${detected.review_modes.map((mode) => `${mode} (${REVIEW_MODE_COSTS[mode as ReviewMode]})`).join(" or ")}`,
+      : Object.entries(detected.repos).map(([name, repo]) => `repo ${oneLineText(name)}: base branch ${branch(repo.base_branch)}, ${repoStrategyText(settings, name)}`)),
+    `branching strategies: ${BRANCHING_STRATEGIES.map((id) => `${presetLabel(id)}: ${BRANCHING_STRATEGY_COSTS[id]}`).join("; or ")}`,
     ...(settings.issue_sync === null ? [`issue sync: ${ISSUE_SYNC_MODES.map((mode) => `${mode} (${ISSUE_SYNC_COSTS[mode]})`).join(", or ")}`] : []),
   ];
   const facts = [`Not set yet: ${empty.map((name) => SETTING_LABELS[name]).join(", ")}.`];
-  if (empty.includes("branching_strategy")) facts.push("task_start is refused until the review mode is set.");
+  if (empty.includes("branching_strategy")) facts.push("task_start is refused until the branching strategy is set.");
   if (settings.issue_sync === null) facts.push(`Issue sync is not answered yet; until it is, it reads as ${DEFAULT_ISSUE_SYNC}.`);
   facts.push("The planner changes the settings when the Human asks, or the Human edits .tmb/config.toml.");
   return `\n\n${EMPTY_SETTINGS_HEADING}\n\n${facts.join(" ")}\n\nWhat tmb found in the project:\n\n${found.map((line) => `- ${line}`).join("\n")}`;

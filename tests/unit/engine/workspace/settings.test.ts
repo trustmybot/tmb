@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { issueSyncOf, issueSyncOn, readSettings, SettingError, settingLines, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
-import { chooseReviewMode, noReviewMode, presetOf, reviewModeChosenVia, reviewModeOf, type Settings, WORKFLOW_PRESETS, writeRepos } from "../../../../src/engine/workspace/index.ts";
+import { chooseBranchingStrategy, noBranchingStrategy, presetOf, branchingStrategyChosenVia, reviewModeOf, type Settings, WORKFLOW_PRESETS, writeRepos } from "../../../../src/engine/workspace/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { configFilePath } from "../../../../src/engine/workspace/index.ts";
@@ -374,23 +374,23 @@ describe("the preset and the review unit a repo follows", () => {
 
 describe("which way the branching strategy was chosen", () => {
   test("a choice is recorded under branching_strategy, workspace and per repo", () => {
-    expect(chooseReviewMode(store, HUMAN, "github-flow", "init")).toBe(true);
+    expect(chooseBranchingStrategy(store, HUMAN, "github-flow", "init")).toBe(true);
     expect(store.newestSettingChange("branching_strategy")).toMatchObject({ newValue: '"github-flow"', how: "init" });
     expect(writeRepos(store, HUMAN, { web: { base_branch: "main", branching_strategy: "trunk-based" } }, "planner")).toBe(true);
     expect(store.newestSettingChange("branching_strategy", "web")).toMatchObject({ oldValue: null, newValue: '"trunk-based"', how: "planner" });
   });
 
   test("reads the newest of branching_strategy and the older review_mode key", () => {
-    expect(reviewModeChosenVia(store)).toBeNull();
+    expect(branchingStrategyChosenVia(store)).toBeNull();
     store.recordSettingChange(HUMAN, { key: "review_mode", oldValue: null, newValue: '"agile"', how: "onboard" });
-    expect(reviewModeChosenVia(store)).toBe("onboard");
-    chooseReviewMode(store, HUMAN, "github-flow", "planner");
-    expect(reviewModeChosenVia(store)).toBe("planner");
+    expect(branchingStrategyChosenVia(store)).toBe("onboard");
+    chooseBranchingStrategy(store, HUMAN, "github-flow", "planner");
+    expect(branchingStrategyChosenVia(store)).toBe("planner");
     store.recordSettingChange(HUMAN, { key: "review_mode", oldValue: null, newValue: null, how: "init" });
-    expect(reviewModeChosenVia(store)).toBe("init");
+    expect(branchingStrategyChosenVia(store)).toBe("init");
   });
 
   test("the refusal while none is set names the scan, settings_set and the config key", () => {
-    expect(noReviewMode()).toBe("no branching strategy is set; the planner applies the preset branching_strategy_scan recommends with settings_set, or set branching_strategy in .tmb/config.toml");
+    expect(noBranchingStrategy()).toBe("no branching strategy is set; the planner applies the preset branching_strategy_scan recommends with settings_set, or set branching_strategy in .tmb/config.toml");
   });
 });

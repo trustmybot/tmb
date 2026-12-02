@@ -6,7 +6,7 @@ import { type Git, gitFailure, SYSTEM_GIT } from "../../platform/index.ts";
 import { requireNotFrozen } from "../../gates/index.ts";
 import { newId } from "../../platform/index.ts";
 import { type Repo, resolveRepo, repoOfRow, workingRepos } from "../../workspace/index.ts";
-import { noReviewMode, readSettings, type ReviewMode, reviewModeOf, type Settings, sharedFoldersOf } from "../../workspace/index.ts";
+import { noBranchingStrategy, readSettings, type ReviewMode, reviewModeOf, type Settings, sharedFoldersOf } from "../../workspace/index.ts";
 import { SharedFolders } from "../../workspace/index.ts";
 import { type Actor, type Feature, type Role, type Store, type Task, clip } from "../../record/index.ts";
 import { CLOSED, CLOSED_UNMERGED, DROPPED, FAILED, type FailureCause, IN_REVIEW, OPEN, type OperationContext, READY, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
@@ -138,7 +138,7 @@ export class TaskService {
     }
     const baseBranch = repo.baseBranch;
     if (baseBranch === null) throw new HandlerError("refused", noBaseBranch(repo.name));
-    if (mode.reviewMode === null) throw new HandlerError("refused", noReviewMode());
+    if (mode.reviewMode === null) throw new HandlerError("refused", noBranchingStrategy());
     const dir = repo.dir;
 
     const id = newId();

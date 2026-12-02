@@ -1,7 +1,7 @@
 // `tmb init`: picks the host, has its adapter wire tmb into the project, adds git's push hook and
 // indexes the code graph. It asks nothing and never waits for input, on a terminal or not
-// (trustmybot/tmb#162, trustmybot/tmb#414): it leaves the settings empty, the review mode for the
-// Human to choose and the others for the planner to fill at the first session start, and names the
+// (trustmybot/tmb#162, trustmybot/tmb#414): it leaves the settings empty, the branching strategy for the
+// planner to apply and the others for the planner to fill at the first session start, and names the
 // languages whose tool is missing. A file of tmb's the Human edited is kept as theirs and named in the
 // conflict log; init writes everything else, then ends with exit status 1 while the log names any
 // (trustmybot/tmb#461): the planner reads it and asks the Human.
@@ -36,7 +36,7 @@ import {
 } from "../../../engine/index.ts";
 import { HUMAN } from "../../program/index.ts";
 import { projectLanguages } from "../code-languages.ts";
-import { CONFIG_FILE, howEmptySettingsFill, howReviewModeIsChosen, listed, reviewModeMissing, supportedHosts } from "./lines.ts";
+import { CONFIG_FILE, branchingStrategyMissing, howBranchingStrategyIsChosen, howEmptySettingsFill, listed, supportedHosts } from "./lines.ts";
 import { DEFAULT_PROGRAM_NAME, FALLBACK_BASE_BRANCH, SetupError, validatedFlags } from "./options.ts";
 import { NO_SETTINGS, SetupRun } from "./run.ts";
 
@@ -63,7 +63,7 @@ export class InitRun extends SetupRun {
     // tmb has no settings command: the Human asks the planner, or edits the config file.
     const config = this.code(CONFIG_FILE);
     const settings = this.storedSettings() ?? NO_SETTINGS;
-    // The review mode has its own line: the planner applies the workflow it recommends at the first session.
+    // The branching strategy has its own line: the planner applies the preset it recommends at the first session.
     const empty = emptySettings(settings)
       .filter((name) => name !== "branching_strategy")
       .map((name) => name.replace("_", " "));
@@ -72,7 +72,7 @@ export class InitRun extends SetupRun {
     } else {
       out(`The settings are still empty: ${listed(empty)}; ${howEmptySettingsFill(init.role)}. To set them yourself, ask the planner, or edit ${config}.`);
     }
-    if (reviewModeMissing(settings.branching_strategy, settings.repos)) out(howReviewModeIsChosen(init.role, config));
+    if (branchingStrategyMissing(settings.branching_strategy, settings.repos)) out(howBranchingStrategyIsChosen(init.role, config));
     this.nameMissingTools();
     // The feedback program's notice, once per program on this machine, only on a terminal; its question is the planner's.
     if (this.options.feedback !== undefined) firstRunAtInit(this.options.feedback, out);

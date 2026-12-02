@@ -125,8 +125,23 @@ describe("settings show and keep each repo's mode", () => {
     const lines = withStore((store) => settingLines(readSettings(store)));
     expect(lines).toContain("repos: a on dev, branching strategy Feature branch (feature-branch), the workspace's; b on main, branching strategy GitHub Flow (github-flow), its own");
     const context = sessionStartContext(workspace, false, "a");
-    expect(context).toContain("- a on `dev`, feature-branch mode (the workspace's)");
-    expect(context).toContain("- b on `main`, github-flow mode (its own)");
+    expect(context).toContain("- a on `dev`, branching strategy Feature branch (`feature-branch`), the workspace's");
+    expect(context).toContain("- b on `main`, branching strategy GitHub Flow (`github-flow`), its own");
+  });
+
+  test("with no strategy for the workspace, the session start and the project map name each repo's preset or that it has none", () => {
+    withStore((store) => {
+      writeSetting(store, HUMAN, "repos", { a: { base_branch: "dev" }, b: { base_branch: "main", branching_strategy: "github-flow" } });
+      writeConfigFile(store.folder, { ...readSettings(store), branching_strategy: null });
+    });
+    const context = sessionStartContext(workspace, false, "a");
+    expect(context).toContain("task_start is refused until the branching strategy is set.");
+    expect(context).toMatch(/- repo a: base branch `[^`]+`, no branching strategy set\n/);
+    expect(context).toMatch(/- repo b: base branch `[^`]+`, branching strategy GitHub Flow \(`github-flow`\), its own\n/);
+    expect(context).toContain("- a on `dev`, no branching strategy set: ");
+    expect(context).toContain("- b on `main`, branching strategy GitHub Flow (`github-flow`), its own: ");
+    expect(context).toContain("Each repo follows its own branching strategy, below: a repo on GitHub Flow or Trunk-based development has no feature branches.");
+    expect(context).not.toMatch(/review mode/i);
   });
 
   test("the review mode is not empty while every repo has a mode of its own, though the workspace has none", () => {
@@ -161,7 +176,7 @@ describe("settings show and keep each repo's mode", () => {
     withStore((store) => {
       const context = { projectDir: workspace, unattended: true };
       const refused = refusal(() => settingsSet(store, PLANNER, { repos: { a: { base_branch: "dev", branching_strategy: "github-flow" } } }, context));
-      expect(refused.message).toBe('the review mode of a is already set, and only the Human changes it: they ask the planner in a session they attend, or edit repos."<repo>".branching_strategy in .tmb/config.toml');
+      expect(refused.message).toBe('the branching strategy of a is already set, and only the Human changes it: they ask the planner in a session they attend, or edit repos."<repo>".branching_strategy in .tmb/config.toml');
       expect(refusal(() => settingsSet(store, PLANNER, { repos: { b: { base_branch: "main", branching_strategy: "workspace" } } }, context)).code).toBe("refused");
       // A change that leaves every repo's mode as it is goes through.
       expect(settingsSet(store, PLANNER, { repos: { b: { base_branch: "main", checks: ["true"] } } }, context).settings.repos?.b).toEqual({ base_branch: "main", checks: ["true"], branching_strategy: "github-flow" });

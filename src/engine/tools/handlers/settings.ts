@@ -1,6 +1,6 @@
 // The project's settings through the record's tools: the planner reads them, applies the ones
 // it recommends when a session starts with them empty, and changes one when the Human asks.
-// The review mode is set once to the workflow the planner recommends; after that only the Human
+// The branching strategy is set once to the preset the planner recommends; after that only the Human
 // changes it, by asking the planner or editing .tmb/config.toml.
 import type { Action } from "../../gates/index.ts";
 import { runningName } from "../../platform/index.ts";
@@ -9,21 +9,20 @@ import { detectChecks } from "../../gates/index.ts";
 import { inGitWorkTree, repoDirOf, scanRepos } from "../../workspace/index.ts";
 import {
   BRANCHING_STRATEGIES,
-  chooseReviewMode,
+  chooseBranchingStrategy,
   ISSUE_SYNC_MODES,
   labelListInForce,
   type LabelListInForce,
+  presetOf,
   readSettings,
-  REVIEW_MODES,
   renamedHint,
   type RepoPolicies,
-  reviewModeChanges,
-  reviewModeOf,
+  branchingStrategyChanges,
   type Settings,
   SettingError,
   validateRepoName,
   validateSetting,
-  WORKSPACE_REVIEW_MODE,
+  WORKSPACE_BRANCHING_STRATEGY,
   writeRepos,
   writeSetting,
 } from "../../workspace/index.ts";
@@ -34,9 +33,9 @@ import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
 
-/** The refusal when an unattended run would change a review mode already set: only the Human changes one. */
-export const UNATTENDED_REVIEW_MODE =
-  "the review mode is already set, and only the Human changes it: they ask the planner in a session they attend, or edit branching_strategy in .tmb/config.toml";
+/** The refusal when an unattended run would change a branching strategy already set: only the Human changes one. */
+export const UNATTENDED_BRANCHING_STRATEGY =
+  "the branching strategy is already set, and only the Human changes it: they ask the planner in a session they attend, or edit branching_strategy in .tmb/config.toml";
 
 /** The settings a project needs before work starts; empty until the planner or the Human's .tmb/config.toml sets them. */
 export const PROJECT_SETTINGS = ["base_branch", "branching_strategy", "checks"] as const;
@@ -44,13 +43,13 @@ export type ProjectSetting = (typeof PROJECT_SETTINGS)[number];
 
 /**
  * The project settings no one has set yet. In a workspace each repo keeps its own base branch and
- * checks in repos, so only the review mode can be empty.
+ * checks in repos, so only the branching strategy can be empty.
  */
 export function emptySettings(settings: Settings): ProjectSetting[] {
   if (settings.repos !== null) {
-    // A repo with a mode of its own needs none from the workspace; the mode is empty while a repo tmb works in follows none.
+    // A repo with a strategy of its own needs none from the workspace; the strategy is empty while a repo tmb works in follows none.
     const working = workingRepos(settings.repos);
-    const unchosen = working.length === 0 ? settings.branching_strategy === null : working.some((name) => reviewModeOf(settings, name) === null);
+    const unchosen = working.length === 0 ? settings.branching_strategy === null : working.some((name) => presetOf(settings, name) === null);
     return unchosen ? ["branching_strategy"] : [];
   }
   return PROJECT_SETTINGS.filter((name) => settings[name] === null);
@@ -63,7 +62,7 @@ export type DetectedRepo = { base_branch: string | null; checks: string[] };
  * What tmb finds in the project, offered to the planner as a start for its recommendation. In a
  * workspace (a folder that is not a git work tree), each repo it holds, by name.
  */
-export type Detected = { base_branch: string | null; review_modes: readonly string[]; checks: string[]; repos?: Record<string, DetectedRepo> };
+export type Detected = { base_branch: string | null; branching_strategies: readonly string[]; checks: string[]; repos?: Record<string, DetectedRepo> };
 
 export function detectedSettings(projectDir: string): Detected {
   const found = inGitWorkTree(projectDir) ? [] : scanRepos(projectDir);
@@ -73,9 +72,9 @@ export function detectedSettings(projectDir: string): Detected {
       const dir = repoDirOf(projectDir, name);
       repos[name] = { base_branch: detectBaseBranch(dir), checks: detectChecks(dir) };
     }
-    return { base_branch: null, review_modes: REVIEW_MODES, checks: [], repos };
+    return { base_branch: null, branching_strategies: BRANCHING_STRATEGIES, checks: [], repos };
   }
-  return { base_branch: detectBaseBranch(projectDir), review_modes: REVIEW_MODES, checks: detectChecks(projectDir) };
+  return { base_branch: detectBaseBranch(projectDir), branching_strategies: BRANCHING_STRATEGIES, checks: detectChecks(projectDir) };
 }
 
 // --- settings_get -------------------------------------------------------------------------
@@ -144,8 +143,8 @@ export const settingsSetSchema: InputSchema = {
           shared_folders: { type: "array", items: { type: "string", pattern: NOT_BLANK } },
           branching_strategy: {
             type: "string",
-            description: `As branching_strategy; ${WORKSPACE_REVIEW_MODE} makes the repo follow the workspace's.`,
-            enum: [...BRANCHING_STRATEGIES, WORKSPACE_REVIEW_MODE],
+            description: `As branching_strategy; ${WORKSPACE_BRANCHING_STRATEGY} makes the repo follow the workspace's.`,
+            enum: [...BRANCHING_STRATEGIES, WORKSPACE_BRANCHING_STRATEGY],
           },
           graph_resolution: { type: "string", description: "Left out, it follows the workspace's.",enum: RESOLUTION_STRATEGIES },
           exempt: { type: "boolean" },
@@ -166,16 +165,16 @@ export type SettingsSetResult = SettingsView & { changed: SetName[] };
 
 /** The workspace's repos with the named ones' policies replaced; a repo must already be registered. */
 function mergedRepos(current: RepoPolicies, value: unknown): RepoPolicies {
-  // A repo's review mode left out stays as it is; the workspace word takes it away.
-  const modes = new Map<string, unknown>();
+  // A repo's branching strategy left out stays as it is; the workspace word takes it away.
+  const strategies = new Map<string, unknown>();
   const rest: Record<string, unknown> = {};
   let given: RepoPolicies;
   try {
     for (const [raw, policy] of Object.entries(value as Record<string, Record<string, unknown>>)) {
-      const { branching_strategy: mode, ...others } = policy;
+      const { branching_strategy: strategy, ...others } = policy;
       const name = validateRepoName(raw);
-      modes.set(name, mode);
-      rest[name] = mode === undefined || mode === WORKSPACE_REVIEW_MODE ? others : { ...others, branching_strategy: mode };
+      strategies.set(name, strategy);
+      rest[name] = strategy === undefined || strategy === WORKSPACE_BRANCHING_STRATEGY ? others : { ...others, branching_strategy: strategy };
     }
     given = validateSetting("repos", rest);
   } catch (error) {
@@ -192,13 +191,13 @@ function mergedRepos(current: RepoPolicies, value: unknown): RepoPolicies {
       throw new HandlerError("refused", `the folder ${name} is not a repo, so it takes no policy; once it is a repo, ${runningName()} init records it as one`);
     }
     const kept = current[name]!.branching_strategy;
-    if (modes.get(name) === undefined && kept !== undefined) given[name] = { ...given[name]!, branching_strategy: kept };
+    if (strategies.get(name) === undefined && kept !== undefined) given[name] = { ...given[name]!, branching_strategy: kept };
   }
   return { ...current, ...given };
 }
 
 /**
- * The actions a settings_set call takes: the review mode, a project-wide one or a repo's, is its
+ * The actions a settings_set call takes: the branching strategy, a project-wide one or a repo's, is its
  * own action; every other setting is settings.set. A malformed call takes settings.set, and its
  * input is refused after.
  */
@@ -251,27 +250,27 @@ export class SettingsService {
         throw new HandlerError("refused", `this project is a workspace of several repos, each with its own base branch, checks and shared folders; set ${projectWide.join(" and ")} for a repo through repos`);
       }
     }
-    // With no one to ask, the planner sets a review mode where none is set, so a task can start; a set one only the Human changes.
+    // With no one to ask, the planner sets a branching strategy where none is set, so a task can start; a set one only the Human changes.
     const current = readSettings(this.store);
     if (this.context.unattended === true && named.includes("branching_strategy") && current.branching_strategy !== null && values.branching_strategy !== current.branching_strategy) {
-      throw new HandlerError("refused", UNATTENDED_REVIEW_MODE);
+      throw new HandlerError("refused", UNATTENDED_BRANCHING_STRATEGY);
     }
     const nextRepos = repos !== null && named.includes("repos") ? mergedRepos(repos, values.repos) : null;
-    const changedSetRepos = repos === null || nextRepos === null ? [] : reviewModeChanges(repos, nextRepos).filter((name) => reviewModeOf(current, name) !== null);
+    const changedSetRepos = repos === null || nextRepos === null ? [] : branchingStrategyChanges(repos, nextRepos).filter((name) => presetOf(current, name) !== null);
     if (this.context.unattended === true && changedSetRepos.length > 0) {
       throw new HandlerError(
         "refused",
-        `the review mode of ${changedSetRepos.join(", ")} is already set, and only the Human changes it: they ask the planner in a session they attend, or edit repos."<repo>".branching_strategy in .tmb/config.toml`,
+        `the branching strategy of ${changedSetRepos.join(", ")} is already set, and only the Human changes it: they ask the planner in a session they attend, or edit repos."<repo>".branching_strategy in .tmb/config.toml`,
       );
     }
     const changed: SetName[] = [];
     try {
       this.store.transaction(() => {
         for (const name of named) {
-          // The record says the planner set the review mode: its recommendation, or the Human's words it passes on.
+          // The record says the planner set the branching strategy: its recommendation, or the Human's words it passes on.
           const wrote =
             name === "branching_strategy"
-              ? chooseReviewMode(this.store, this.actor, values[name], "planner")
+              ? chooseBranchingStrategy(this.store, this.actor, values[name], "planner")
               : name === "repos"
                 ? writeRepos(this.store, this.actor, nextRepos, "planner")
                 : writeSetting(this.store, this.actor, name, values[name]);

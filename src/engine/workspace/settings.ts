@@ -6,7 +6,7 @@ import { DEFAULT_RESOLUTION_STRATEGY, type ResolutionStrategy } from "../graph/i
 import type { Actor, Store } from "../record/index.ts";
 import { configFilePath, configFileText, normalisedSettings, readConfigFile, restoreConfigFile, writeConfigFile } from "./config-file.ts";
 import { RESOLUTION_KEY_BEFORE_RENAME, STRATEGY_KEY_BEFORE_RENAME } from "./setting-renames.ts";
-import { DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, type HostRole, type IssueSync, type ReviewMode, type ReviewModeChooser, type RoleModels, SETTING_NAMES, type Settings, type SettingValues, type SettingName } from "./setting-types.ts";
+import { DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, type HostRole, type IssueSync, type ReviewMode, type BranchingStrategyChooser, type RoleModels, SETTING_NAMES, type Settings, type SettingValues, type SettingName } from "./setting-types.ts";
 import { roleModelsRefusal, SettingError, validateSetting, withoutStalePairs } from "./setting-validation.ts";
 import { WORKFLOW_PRESETS, type WorkflowPreset } from "./workflow-presets.ts";
 
@@ -41,7 +41,7 @@ export function readSettings(store: Store): Settings {
  * `actor`, as history; `how` is the way a branching strategy was set. A value equal to the one in
  * force writes and records nothing. Returns whether it changed.
  */
-export function writeSetting<N extends SettingName>(store: Store, actor: Actor, name: N, value: unknown, how: ReviewModeChooser | null = null): boolean {
+export function writeSetting<N extends SettingName>(store: Store, actor: Actor, name: N, value: unknown, how: BranchingStrategyChooser | null = null): boolean {
   let valid = validateSetting(name, value);
   const settings = readSettings(store);
   if (name === "role_models") {

@@ -6,7 +6,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { featureStart, HandlerError, issueCreate, settingsSet, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
-import { chooseReviewMode, openProjectStore, readSettings, reviewModeChosenVia, writeSetting } from "../../../../src/engine/index.ts";
+import { chooseBranchingStrategy, openProjectStore, readSettings, branchingStrategyChosenVia, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
 
@@ -63,11 +63,11 @@ function expectNoTask(): void {
 
 describe("the review mode gate", () => {
   test("with the review mode chosen, a task starts in that mode, and the record says who chose it", () => {
-    expect(chooseReviewMode(store, HUMAN, "feature-branch", "onboard")).toBe(true);
+    expect(chooseBranchingStrategy(store, HUMAN, "feature-branch", "onboard")).toBe(true);
     const started = taskStart(store, PLANNER, spec(), attended());
     expect(started.brief.state).toBe("open");
     expect(store.getTask(started.id)!.reviewMode).toBe("agile");
-    expect(reviewModeChosenVia(store)).toBe("onboard");
+    expect(branchingStrategyChosenVia(store)).toBe("onboard");
   });
 
   test("with no review mode, the start is refused naming the scan, settings_set and .tmb/config.toml; the planner sets it, and the task starts", () => {
@@ -80,7 +80,7 @@ describe("the review mode gate", () => {
     // The planner applies the workflow it recommends; the record names the planner.
     const set = settingsSet(store, PLANNER, { branching_strategy: "github-flow" }, attended());
     expect(set.changed).toEqual(["branching_strategy"]);
-    expect(reviewModeChosenVia(store)).toBe("planner");
+    expect(branchingStrategyChosenVia(store)).toBe("planner");
     expect(store.newestSettingChange("branching_strategy")!.createdBy).toEqual(PLANNER);
 
     // In truest mode a task names no feature branch.
@@ -93,7 +93,7 @@ describe("the review mode gate", () => {
 
     expect(settingsSet(store, PLANNER, { branching_strategy: "feature-branch" }, unattended()).changed).toEqual(["branching_strategy"]);
     expect(readSettings(store).branching_strategy).toBe("feature-branch");
-    expect(reviewModeChosenVia(store)).toBe("planner");
+    expect(branchingStrategyChosenVia(store)).toBe("planner");
     expect(taskStart(store, PLANNER, spec(), unattended()).brief.state).toBe("open");
 
     // The other settings stay the planner's, unattended too.
@@ -101,19 +101,19 @@ describe("the review mode gate", () => {
   });
 
   test("an unattended run keeps a mode the Human chose, and the planner may repeat it but not change it", () => {
-    chooseReviewMode(store, HUMAN, "feature-branch", "init");
+    chooseBranchingStrategy(store, HUMAN, "feature-branch", "init");
     expect(settingsSet(store, PLANNER, { branching_strategy: "feature-branch" }, unattended()).changed).toEqual([]);
     const changed = refusal(() => settingsSet(store, PLANNER, { branching_strategy: "github-flow" }, unattended()));
     expect(changed.code).toBe("refused");
-    expect(changed.message).toBe("the review mode is already set, and only the Human changes it: they ask the planner in a session they attend, or edit branching_strategy in .tmb/config.toml");
+    expect(changed.message).toBe("the branching strategy is already set, and only the Human changes it: they ask the planner in a session they attend, or edit branching_strategy in .tmb/config.toml");
     expect(readSettings(store).branching_strategy).toBe("feature-branch");
-    expect(reviewModeChosenVia(store)).toBe("init");
+    expect(branchingStrategyChosenVia(store)).toBe("init");
     expect(taskStart(store, PLANNER, spec(), unattended()).brief.state).toBe("open");
   });
 
   test("a project whose mode was set before tmb recorded the way keeps it, and its tasks start", () => {
     writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
-    expect(reviewModeChosenVia(store)).toBeNull();
+    expect(branchingStrategyChosenVia(store)).toBeNull();
     expect(taskStart(store, PLANNER, spec(), attended()).brief.state).toBe("open");
   });
 });

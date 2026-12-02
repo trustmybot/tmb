@@ -57,7 +57,7 @@ function noQuestionText(empty: readonly ProjectSetting[]): string {
     );
   }
   if (empty.includes("branching_strategy")) {
-    lines.push("Run branching_strategy_scan, judge its preset, and set the review mode it maps to with settings_set.");
+    lines.push("Run branching_strategy_scan, judge its preset, and set it as branching_strategy with settings_set.");
   }
   return `The Human gets no question for these. ${lines.join(" ")} Tell the Human what you applied and why.`;
 }
@@ -109,10 +109,10 @@ export const onboardAnswerSchema: InputSchema = {
 
 export type OnboardAnswerResult = { stored: string[]; unchanged: string[] };
 
-/** Storing an answer is setting what it is for; no answer sets the review mode. */
+/** Storing an answer is setting what it is for; no answer sets the branching strategy. */
 export const ONBOARD_ANSWER_ACTIONS: readonly Action[] = ["settings.set"];
 
-/** The ids of the workflow card and the review-mode question before it, neither asked now: `workflow`, `review_mode`, or either with `:<repo>`. */
+/** The ids of the workflow card and the question that set the branching strategy before it, neither asked now: `workflow`, `review_mode`, or either with `:<repo>`. */
 function isWorkflowAnswer(id: string): boolean {
   const kind = id.includes(":") ? id.slice(0, id.indexOf(":")) : id;
   return kind === "workflow" || kind === "review_mode";
@@ -129,7 +129,7 @@ export function onboardAnswer(store: Store, actor: Actor, input: unknown, contex
   if (workflow !== undefined) {
     throw new HandlerError(
       "invalid_input",
-      `${JSON.stringify(workflow)} is no question: the planner applies the workflow branching_strategy_scan recommends with settings_set, as review_mode or repos.<repo>.review_mode. Nothing was stored.`,
+      `${JSON.stringify(workflow)} is no question: the planner applies the preset branching_strategy_scan recommends with settings_set, as branching_strategy or repos.<repo>.branching_strategy. Nothing was stored.`,
     );
   }
   const settings = readSettings(store);

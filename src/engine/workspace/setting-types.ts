@@ -93,5 +93,5 @@ export type Settings = { [N in SettingName]: SettingValues[N] | null };
 
 /** The ways the branching strategy was set: at the end of `tmb init`, by the planner, or with the removed `onboard` command, which older records still name. */
 // "init" is kept for records written before init stopped asking (trustmybot/tmb#162).
-export const REVIEW_MODE_CHOOSERS = ["init", "onboard", "planner"] as const;
-export type ReviewModeChooser = (typeof REVIEW_MODE_CHOOSERS)[number];
+export const BRANCHING_STRATEGY_CHOOSERS = ["init", "onboard", "planner"] as const;
+export type BranchingStrategyChooser = (typeof BRANCHING_STRATEGY_CHOOSERS)[number];

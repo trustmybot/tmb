@@ -324,6 +324,18 @@ describe("session start", () => {
     expect(map.split("\n").filter((line) => line.startsWith("- ")).length).toBe(PROJECT_MAP_MAX_DIRS + 1);
   });
 
+  test("names the project's preset by label and id", async () => {
+    commit(project, { "src/a.ts": "export const a = 1;\n" });
+    await indexProject(project, store, { rebuild: false });
+    const map = () => {
+      const context = sessionStartContext(project, false);
+      return context.slice(context.indexOf(PROJECT_MAP_HEADING));
+    };
+    expect(map()).toContain(`${PROJECT_MAP_HEADING}\n\nThe project follows the branching strategy Feature branch (\`feature-branch\`). As indexed at `);
+    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
+    expect(map()).toContain(`${PROJECT_MAP_HEADING}\n\nThe project follows the branching strategy GitHub Flow (\`github-flow\`). As indexed at `);
+  });
+
   test("says nothing of the graph before it is indexed", () => {
     expect(sessionStartContext(project, false)).not.toContain(PROJECT_MAP_HEADING);
   });

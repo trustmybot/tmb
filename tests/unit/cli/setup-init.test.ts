@@ -76,7 +76,7 @@ describe("tmb init", () => {
       "  1. Run `host-a` in this folder.",
       "  2. Send `@bro`.",
       "The settings are still empty: base branch and checks; bro applies the ones it recommends. To set them yourself, ask the planner, or edit `.tmb/config.toml`.",
-      "No review mode is set yet: bro applies the workflow it recommends at the first session and tells you which and why; to change it, ask bro or edit `.tmb/config.toml`. No task starts until it is set.",
+      "No branching strategy is set yet: bro applies the preset it recommends at the first session and tells you which and why; to change it, ask bro or edit `.tmb/config.toml`. No task starts until it is set.",
     ]);
   });
 
@@ -116,7 +116,7 @@ describe("tmb init", () => {
       "The settings are still empty: base branch and checks; the planner's host applies the ones it recommends at its first session. To set them yourself, ask the planner, or edit `.tmb/config.toml`.",
     );
     expect(output.at(-1)).toBe(
-      "No review mode is set yet: the planner applies the workflow it recommends at the first session and tells you which and why; to change it, ask the planner or edit `.tmb/config.toml`. No task starts until it is set.",
+      "No branching strategy is set yet: the planner applies the preset it recommends at the first session and tells you which and why; to change it, ask the planner or edit `.tmb/config.toml`. No task starts until it is set.",
     );
   });
 

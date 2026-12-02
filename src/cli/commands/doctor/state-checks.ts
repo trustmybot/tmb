@@ -4,19 +4,24 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { BASE_LAYER, baseCommit, configFilePath, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, githubRepoOf, graphDbPath, issueSyncOn, keptCheckouts, labelListInForce, MINIFIED, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewModeOf, type Settings, type Store, type SyncRow, type Task, taskDrift, taskDriftLines, tasksToCleanUp, unnamedRepos, workingRepos } from "../../../engine/index.ts";
+import { BASE_LAYER, baseCommit, configFilePath, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, githubRepoOf, graphDbPath, issueSyncOn, keptCheckouts, labelListInForce, MINIFIED, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, type Settings, type Store, type SyncRow, type Task, taskDrift, taskDriftLines, tasksToCleanUp, unnamedRepos, workingRepos } from "../../../engine/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { unnamedFix, unnamedSummary } from "./wiring-checks.ts";
 
 const SETTING_LABELS: Record<string, string> = { base_branch: "base branch", checks: "checks", branching_strategy: "branching strategy" };
 
-/** In a workspace whose repos follow different review modes, each repo's (trustmybot/tmb#216); else nothing. */
-function repoModes(settings: Settings): string {
+/** In a workspace whose repos follow different branching strategies, each repo's preset (trustmybot/tmb#216); else nothing. */
+function repoStrategies(settings: Settings): string {
   if (settings.repos === null) return "";
   const working = workingRepos(settings.repos);
-  const modes = working.map((repo) => `${repo} ${reviewModeOf(settings, repo)}`);
-  return new Set(working.map((repo) => reviewModeOf(settings, repo))).size > 1 ? `; review mode per repo: ${modes.join(", ")}` : "";
+  const ids = working.map((repo) => presetOf(settings, repo)?.id ?? null);
+  if (new Set(ids).size <= 1) return "";
+  const strategies = working.map((repo) => {
+    const preset = presetOf(settings, repo);
+    return `${repo} ${preset === null ? "none" : presetLabel(preset.id)}`;
+  });
+  return `; branching strategy per repo: ${strategies.join(", ")}`;
 }
 
 export function settingsCheck(env: DoctorEnv, projectDir: string, settings: Settings): Finding[] {
@@ -35,8 +40,8 @@ export function settingsCheck(env: DoctorEnv, projectDir: string, settings: Sett
       fix: { say: `fix labels in ${configFilePath(path.join(projectDir, PROJECT_DIR_NAME))}, or ask the Human to` },
     }));
   }
-  if (empty.includes("branching_strategy")) findings.push(finding("settings", { status: "warn", summary: "the review mode is not set, so no task starts", fix: setIt }));
-  if (findings.length === 0) findings.push(finding("settings", { status: "ok", summary: `every setting is set, the review mode included${repoModes(settings)}` }));
+  if (empty.includes("branching_strategy")) findings.push(finding("settings", { status: "warn", summary: "the branching strategy is not set, so no task starts", fix: setIt }));
+  if (findings.length === 0) findings.push(finding("settings", { status: "ok", summary: `every setting is set, the branching strategy included${repoStrategies(settings)}` }));
   return findings;
 }
 

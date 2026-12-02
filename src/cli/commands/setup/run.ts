@@ -1,6 +1,6 @@
 // What a setup run works with: the project it works on, where it writes, and its way into the
 // project's record.
-import { addToForeignHook, chooseReviewMode, foreignHooks, HandlerError, indexProject, notReadSummary, openProjectStore, readSettings, type Repo, repoDirOf, type RepoPolicies, type RepoPolicy, type ReviewModeChooser, runningName, SETTING_NAMES, settingLines, type Settings, type SettingValues, writeRepos, writeSetting } from "../../../engine/index.ts";
+import { addToForeignHook, chooseBranchingStrategy, foreignHooks, HandlerError, indexProject, notReadSummary, openProjectStore, readSettings, type Repo, repoDirOf, type RepoPolicies, type RepoPolicy, type BranchingStrategyChooser, runningName, SETTING_NAMES, settingLines, type Settings, type SettingValues, writeRepos, writeSetting } from "../../../engine/index.ts";
 import type { HostAdapter } from "../../../adapters/index.ts";
 import { HUMAN, Paint } from "../../program/index.ts";
 import { wiredProgramAt } from "../../updates/index.ts";
@@ -45,7 +45,7 @@ export abstract class SetupRun {
   }
 
   /** Records each answer that differs from the stored one; returns how many it recorded. `via` is the command the Human answered in. */
-  protected storeAnswers(answers: Partial<SettingValues>, via: ReviewModeChooser): number {
+  protected storeAnswers(answers: Partial<SettingValues>, via: BranchingStrategyChooser): number {
     const opened = openProjectStore(this.projectDir, { create: false });
     if (!opened.ok) throw new SetupError(`cannot store the settings: ${opened.error.message}`);
     try {
@@ -57,7 +57,7 @@ export abstract class SetupRun {
           if (value === undefined) continue;
           const wrote =
             name === "branching_strategy"
-              ? chooseReviewMode(opened.store, HUMAN, value, via)
+              ? chooseBranchingStrategy(opened.store, HUMAN, value, via)
               : name === "repos"
                 ? writeRepos(opened.store, HUMAN, value, via)
                 : writeSetting(opened.store, HUMAN, name, value);

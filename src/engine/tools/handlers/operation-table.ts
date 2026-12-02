@@ -301,7 +301,7 @@ const DEFINITIONS = {
     action: "record.read",
     description:
       "Scan a repo's branches, remotes, tags and, with gh signed in, merged pull requests, to pick the workflow you apply. " +
-      "Returns the facts, sources it could not read, the recommended preset and the review mode for settings_set.",
+      "Returns the facts, sources it could not read, and the recommended preset to set as branching_strategy.",
     inputSchema: branchingStrategyScan.branchingStrategyScanSchema,
     run: branchingStrategyScan.branchingStrategyScan,
     annotations: { readOnlyHint: true, openWorldHint: true },

@@ -47,7 +47,7 @@ describe("settings_get", () => {
     const view = settingsGet(store, PLANNER, {}, context());
     expect(view.empty).toEqual(["base_branch", "branching_strategy", "checks"]);
     expect(view.detected.checks).toEqual(["cargo test"]);
-    expect(view.detected.review_modes).toEqual(["agile", "truest"]);
+    expect(view.detected.branching_strategies).toEqual(["feature-branch", "github-flow", "trunk-based"]);
   });
 
   test("shows the label list in force: tmb's default while unset, the project's once set", () => {
