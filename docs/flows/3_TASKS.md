@@ -183,7 +183,7 @@ Every failure and its path, in the order a task meets them:
 |---|---|
 | A worker start names no task in progress | The start is denied, with what would be allowed; the gate decision is recorded |
 | The host fails to make the worker | The run ends as stopped, in the record |
-| Worker runs out of turns | The brief lists the commits since the base, so the next run resumes. **Planned (trustmybot/tmb#438):** it commits its work so far in its worktree and hands back, and its run ends `out_of_turns`. This waits on a Claude Code signal: a subagent that hits its turn limit gets no SubagentStop and no stop reason; until then the next start on the task, or its close, ends the run |
+| Worker runs out of turns | The brief lists the commits since the base, so the next run resumes. **Planned (trustmybot/tmb#438):** it commits its work so far in its worktree and hands back, and its run ends `max_turns`. This waits on a Claude Code signal: a subagent that hits its turn limit gets no SubagentStop and no stop reason; until then the next start on the task, or its close, ends the run |
 | Broken environment or contradictory spec | The worker stops and marks the task failed with `task_close`, naming the cause and what failed; no check runs and the worktree stays. The planner drops it, or reopens it, with a new spec when the spec was wrong ([Reopening a task](#reopening-a-task)) |
 | A check fails at close | The close is refused and names the check, and the failing check run is recorded. The task stays in progress; the worker fixes and closes again |
 | Uncommitted work at close | The close is refused and names the files; then as for a failed check |

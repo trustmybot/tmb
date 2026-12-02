@@ -75,10 +75,25 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
 }
 
 /**
- * Turns a current database back into what version 32 stored: a pending gate decision is `asked`, in
- * its row and in the events that wrote it. The caller sets the user_version.
+ * Turns a current database back into what version 33 stored: a run's stop cause `max_turns` is
+ * `out_of_turns` and `canceled` is `killed`, in its row and in the events that wrote it. The caller
+ * sets the user_version.
+ */
+export function downgradeStopCausesToV33(db: Database): void {
+  db.run("UPDATE runs SET stop_cause = 'out_of_turns' WHERE stop_cause = 'max_turns'");
+  db.run("UPDATE runs SET stop_cause = 'killed' WHERE stop_cause = 'canceled'");
+  rewritingEvents(db, () => {
+    db.run("UPDATE events SET data = json_set(data, '$.stop_cause', 'out_of_turns') WHERE record_kind = 'run' AND json_extract(data, '$.stop_cause') = 'max_turns'");
+    db.run("UPDATE events SET data = json_set(data, '$.stop_cause', 'killed') WHERE record_kind = 'run' AND json_extract(data, '$.stop_cause') = 'canceled'");
+  });
+}
+
+/**
+ * Turns a current database back into what version 32 stored, after what version 33 stored: a pending
+ * gate decision is `asked`, in its row and in the events that wrote it. The caller sets the user_version.
  */
 export function downgradeVocabularyToV32(db: Database): void {
+  downgradeStopCausesToV33(db);
   db.run("UPDATE gate_decisions SET decision = 'asked' WHERE decision = 'pending'");
   rewritingEvents(db, () => {
     db.run("UPDATE events SET data = json_set(data, '$.decision', 'asked') WHERE record_kind = 'gate_decision' AND json_extract(data, '$.decision') = 'pending'");

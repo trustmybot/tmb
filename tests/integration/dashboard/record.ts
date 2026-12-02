@@ -83,7 +83,7 @@ export function seedRecord(projectDir: string): SeededIds {
     store.endRun(inSession, runId, {
       endedAt: "2026-01-01T10:05:00.000Z",
       outcome: "stopped",
-      stopCause: "out_of_turns",
+      stopCause: "max_turns",
       cost: SEED.workerCost.map((usage) => ({ ...usage })),
       usage: { usageSource: "transcript", toolCalls: SEED.workerToolCalls },
     });

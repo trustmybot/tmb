@@ -109,7 +109,7 @@ describe("the API reads the run measures (trustmybot/tmb#256)", () => {
       model: SEED.workerModel,
       runner: SEED.workerRunner,
       tool_calls: SEED.workerToolCalls,
-      stop_cause: "out_of_turns",
+      stop_cause: "max_turns",
       usage_source: "transcript",
       host: "claude-code",
       tokens: { input: 1050, output: 205, cacheRead: 5000, cacheWrite: 300 },

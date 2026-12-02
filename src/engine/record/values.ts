@@ -30,12 +30,14 @@ export const RENAMED_STATES: Readonly<Record<"task" | "feature", Readonly<Record
 /**
  * The values an event written before a schema step sets, by record kind and column, and the one each
  * now reads as: a task's or a feature branch's state before version 31, and a gate decision's
- * `asked` before version 33. Those events stay as they were written.
+ * `asked` before version 33, and a run's stop cause `out_of_turns` or `killed` before version 34.
+ * Those events stay as they were written.
  */
 export const RENAMED_VALUES: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, string>>>>>> = {
   task: { state: RENAMED_STATES.task },
   feature: { state: RENAMED_STATES.feature },
   gate_decision: { decision: { asked: "pending" } },
+  run: { stop_cause: { out_of_turns: "max_turns", killed: "canceled" } },
 };
 /**
  * The columns an event written before a schema step sets, by record kind, and the name each has now:
@@ -85,11 +87,11 @@ export const GATE_DECISIONS = ["pending", "allow", "deny"] as const;
 export const MARK_KINDS = ["pass", "fail", "waiver"] as const;
 export const MARK_STATES = ["success", "failure"] as const;
 /**
- * Why a run stopped, when tmb knows (trustmybot/tmb#256): it failed, ran out of turns, was killed (its
- * task dropped), was escalated, got stuck, or never started (its host's start failed). Only a stopped
+ * Why a run stopped, when tmb knows (trustmybot/tmb#256): it failed, hit its turn limit (`max_turns`, the
+ * Agent SDK's word), was canceled from outside (its task abandoned), was escalated, got stuck, or never started (its host's start failed). Only a stopped
  * run has one; a finished run never does.
  */
-export const STOP_CAUSES = ["failed", "out_of_turns", "killed", "escalated", "stuck", "not_started"] as const;
+export const STOP_CAUSES = ["failed", "max_turns", "canceled", "escalated", "stuck", "not_started"] as const;
 export type StopCause = (typeof STOP_CAUSES)[number];
 /**
  * Why a task moved to its new state (trustmybot/tmb#438). Each move names one, and the id of the

@@ -89,7 +89,7 @@ describe("an upgrade from v24 (trustmybot/tmb#256)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 33 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 34 });
       const nulls = Object.fromEntries(MEASURES.map((column) => [column, null]));
       expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, ...nulls, model: null, runner: null, extension_id: null })));
       // No row changed, so no event was written.
@@ -161,7 +161,7 @@ describe("why a run stopped (trustmybot/tmb#256)", () => {
     expect(s.getRun(run)).toMatchObject({ outcome: "stopped", stopCause: "stuck", stopDetail: "no progress" });
   });
 
-  test("task_drop ends the task's runs killed, with the drop's reason", () => {
+  test("task_drop ends the task's runs canceled, with the drop's reason", () => {
     git(project, "init", "-q", "-b", "main");
     git(project, "config", "user.name", "t");
     git(project, "config", "user.email", "t@example.com");
@@ -179,7 +179,7 @@ describe("why a run stopped (trustmybot/tmb#256)", () => {
       const started = taskStart(s, PLANNER, { issue_id: issueId, kind: "code", intent: "Add it", files: ["src/a"], criteria: ["SC1: it works"] }, context);
       const run = s.appendRun(WORKER, { taskId: started.id, role: "worker" });
       taskDrop(s, PLANNER, { id: started.id, reason: "  the approach is wrong  " }, context);
-      expect(s.getRun(run)).toMatchObject({ outcome: "stopped", stopCause: "killed", stopDetail: "the approach is wrong" });
+      expect(s.getRun(run)).toMatchObject({ outcome: "stopped", stopCause: "canceled", stopDetail: "the approach is wrong" });
     }, true);
   });
 

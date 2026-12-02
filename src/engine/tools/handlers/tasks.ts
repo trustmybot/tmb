@@ -427,7 +427,7 @@ export class TaskService {
       }
       store.updateTask(actor, id, { state: ABANDONED, move: { cause: "dropped", causeRef: null, note: reason.trim() }, abandonReason: reason.trim() });
       // The drop kills the task's runs, and its reason says why (trustmybot/tmb#256).
-      endTaskRuns(store, actor, id, STOPPED, { cause: "killed", detail: reason.trim() });
+      endTaskRuns(store, actor, id, STOPPED, { cause: "canceled", detail: reason.trim() });
     });
     const task = requireTask(store, id);
     // Abandoning the issue's last unfinished task can leave its work all merged. A mirrored issue
