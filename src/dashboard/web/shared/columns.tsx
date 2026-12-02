@@ -68,6 +68,49 @@ export const shaCell = (key: string) => (r: Row) => <span className="text-xs"><S
 export const endedBadge = (resultKey: string, done: string) => (r: Row) =>
   <Badge value={r['ended_at'] ? (r[resultKey] ?? done) : 'running'} />;
 
+const MUTED_DASH = <span className="text-fg-muted">—</span>;
+const count = (n: number) => n.toLocaleString();
+
+/** A run's tokens as the record's reads give them; never money (trustmybot/tmb#133). */
+type Tokens = { input: number; output: number; cacheRead: number; cacheWrite: number };
+/** One model's tokens in a session or a day. */
+type ModelTokens = Tokens & { model: string };
+
+const isTokens = (value: unknown): value is Tokens => typeof value === 'object' && value !== null && typeof (value as Tokens).input === 'number';
+const cacheText = (t: Tokens) => `cache read ${count(t.cacheRead)}, cache write ${count(t.cacheWrite)}`;
+
+/** How long something took, from milliseconds: seconds under a minute, minutes under an hour, else hours. */
+export function durationText(ms: number): string {
+  const digits = { maximumFractionDigits: 1 };
+  if (ms < 60_000) return `${(ms / 1000).toLocaleString(undefined, digits)} s`;
+  if (ms < 3_600_000) return `${(ms / 60_000).toLocaleString(undefined, digits)} min`;
+  return `${(ms / 3_600_000).toLocaleString(undefined, digits)} h`;
+}
+
+/** A run's input and output tokens, with its cache counts in the title; a dash when it was not measured. */
+const runTokensCell = (r: Row) => {
+  const t = r['tokens'];
+  if (!isTokens(t)) return MUTED_DASH;
+  return <span title={`input ${count(t.input)}, output ${count(t.output)}, ${cacheText(t)}`}>{count(t.input + t.output)}</span>;
+};
+
+/** Tokens per model as one input + output total, with each model's split in the title; a dash when none was measured. */
+export const modelTokensCell = (key: string) => (r: Row) => {
+  const perModel = Array.isArray(r[key]) ? (r[key] as ModelTokens[]) : [];
+  if (perModel.length === 0) return MUTED_DASH;
+  const total = perModel.reduce((sum, t) => sum + t.input + t.output, 0);
+  const split = perModel.map((t) => `${t.model}: input ${count(t.input)}, output ${count(t.output)}, ${cacheText(t)}`).join('\n');
+  return <span title={split}>{count(total)}</span>;
+};
+
+const textCell = (key: string) => (r: Row) => (r[key] === null || r[key] === undefined || r[key] === '' ? MUTED_DASH : String(r[key]));
+
+const runDurationCell = (r: Row) => {
+  const started = Date.parse(String(r['started_at'] ?? ''));
+  const ended = Date.parse(String(r['ended_at'] ?? ''));
+  return Number.isNaN(started) || Number.isNaN(ended) ? MUTED_DASH : durationText(ended - started);
+};
+
 export const TASK_TITLE_COLUMN: Column = { key: 'task_title', header: 'Task', cell: entityLink('task', 'task_id', 'task_title'), truncate: true };
 
 export const RUN_COLUMNS: Column[] = [
@@ -78,4 +121,10 @@ export const RUN_COLUMNS: Column[] = [
   { key: 'started_at', header: 'Started', cell: time('started_at') },
   { key: 'ended_at', header: 'Ended', cell: time('ended_at'), hideBelow: 'sm' },
   { key: 'outcome', header: 'Outcome', cell: endedBadge('outcome', 'ended') },
+  { key: 'model', header: 'Model', cell: textCell('model'), truncate: true, hideBelow: 'sm' },
+  { key: 'runner', header: 'Runner', cell: textCell('runner'), truncate: true, hideBelow: 'md' },
+  { key: 'tokens', header: 'Tokens', cell: runTokensCell },
+  { key: 'duration', header: 'Duration', cell: runDurationCell, hideBelow: 'sm' },
+  { key: 'tool_calls', header: 'Tool calls', cell: (r) => (typeof r['tool_calls'] === 'number' ? count(r['tool_calls']) : MUTED_DASH), hideBelow: 'md' },
+  { key: 'stop_cause', header: 'Stop cause', cell: textCell('stop_cause'), hideBelow: 'md' },
 ];
