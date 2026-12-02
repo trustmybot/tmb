@@ -1,10 +1,20 @@
 // A task's close pushes the feature branch to origin as a backup. Runs against real git repositories in a temporary folder.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
-import { featureStart, type TaskCloseResult, taskClose } from "../../../../../src/engine/tools/handlers/index.ts";
+import {
+  FeatureReviewService,
+  featurePr,
+  featureStart,
+  featureWaive,
+  type PullRequests,
+  type TaskCloseResult,
+  taskClose,
+  taskDrop,
+} from "../../../../../src/engine/tools/handlers/index.ts";
 import { git } from "../../../../lib/git.ts";
 import {
   HUMAN,
+  PLANNER,
   WORKER,
   FEATURE,
   scratch,
@@ -12,6 +22,7 @@ import {
   store,
   useFeatureProject,
   context,
+  refusal,
   startTask,
   commitFile,
   tip,
@@ -67,5 +78,94 @@ describe("pushing the feature branch as a backup", () => {
     expect(store.getTask(id)).toMatchObject({ state: "closed", commitSha: head, pushResult: "failed", pushDetail: closed.push!.detail });
     expect(tip()).toBe(head);
     expect(git(origin, "rev-parse", `refs/heads/${FEATURE}`)).toBe(unrelated);
+  });
+});
+
+describe("feature_pr while a task on the branch is open", () => {
+  const NEEDER = "feat/needs-it";
+
+  beforeEach(() => {
+    featureStart(store, HUMAN, { name: FEATURE }, context());
+  });
+
+  function addOrigin(): string {
+    const origin = path.join(scratch, "origin.git");
+    git(scratch, "init", "-q", "--bare", origin);
+    git(project, "remote", "add", "origin", origin);
+    return origin;
+  }
+
+  /** A fake GitHub that opens every pull request and keeps the arguments it was given. */
+  function fakePullRequests(): PullRequests & { calls: (readonly string[])[] } {
+    const calls: (readonly string[])[] = [];
+    return { calls, open: (_dir, args) => (calls.push(args), { ok: true, url: "https://github.com/o/r/pull/1" }), existing: () => null };
+  }
+
+  const waive = () => featureWaive(store, HUMAN, { feature: FEATURE, reason: "the Human waived it" }, context());
+  const featureEvents = () => store.history(store.findFeature(FEATURE)!.id);
+
+  test("is refused naming each open task, before any push or record write; closed and dropped tasks do not count", async () => {
+    const origin = addOrigin();
+    const closed = startTask(["src/a"]);
+    commitFile(closed.worktree, "src/a/one.ts");
+    await taskClose(store, WORKER, { id: closed.id }, context());
+    const dropped = startTask(["src/b"]);
+    taskDrop(store, PLANNER, { id: dropped.id, reason: "not needed" }, context());
+    const open = startTask(["src/c"]);
+    // A commit only on the feature branch, waived, so a push the refusal should not make would show on origin.
+    git(project, "update-ref", `refs/heads/${FEATURE}`, git(project, "commit-tree", `${tip()}^{tree}`, "-p", tip(), "-m", "unpushed"));
+    waive();
+    const onOrigin = git(origin, "rev-parse", `refs/heads/${FEATURE}`);
+    expect(onOrigin).not.toBe(tip());
+    const events = featureEvents().length;
+    const pullRequests = fakePullRequests();
+
+    const error = refusal(() => new FeatureReviewService(store, PLANNER, context(), pullRequests).pr({ feature: FEATURE, title: "The goal" }));
+    expect(error.code).toBe("refused");
+    expect(error.message).toBe(
+      `1 task(s) on ${FEATURE} are still open (${open.id}); a pull request opens when the topic is done. If another branch needs this code now, pass needed_by with its name`,
+    );
+    expect(git(origin, "rev-parse", `refs/heads/${FEATURE}`)).toBe(onOrigin);
+    expect(pullRequests.calls).toEqual([]);
+    expect(featureEvents().length).toBe(events);
+    expect(store.findFeature(FEATURE)).toMatchObject({ state: "open", prUrl: null });
+  });
+
+  test("with needed_by it passes that check, so only the review gate stands", () => {
+    startTask(["src/c"]);
+    const error = refusal(() => featurePr(store, PLANNER, { feature: FEATURE, title: "The goal", needed_by: NEEDER }, context()));
+    expect(error.message).toContain(`the pull request of ${FEATURE} opens only after the reviewer passes the branch`);
+    expect(error.message).not.toContain("still open");
+  });
+
+  test("with needed_by the early pull request opens, its body and the record naming the branch that needs it", () => {
+    addOrigin();
+    startTask(["src/c"]);
+    waive();
+    const pullRequests = fakePullRequests();
+    const result = new FeatureReviewService(store, PLANNER, context(), pullRequests).pr({ feature: FEATURE, title: "The goal", needed_by: ` ${NEEDER} ` });
+    expect(result.url).toBe("https://github.com/o/r/pull/1");
+    const args = pullRequests.calls[0]!;
+    expect(args[args.indexOf("--body") + 1]).toContain(`Opened before the topic is done: ${NEEDER} needs this code now.`);
+    expect(store.findFeature(FEATURE)).toMatchObject({ state: "pr_open" });
+    expect(featureEvents().at(-1)!.data).toMatchObject({ state: "pr_open", needed_by: NEEDER });
+  });
+
+  test("with no remote, needed_by makes the branch ready and stays in the record", () => {
+    startTask(["src/c"]);
+    waive();
+    expect(featurePr(store, PLANNER, { feature: FEATURE, title: "The goal", needed_by: NEEDER }, context()).url).toBeNull();
+    expect(store.findFeature(FEATURE)).toMatchObject({ state: "ready" });
+    expect(featureEvents().at(-1)!.data).toMatchObject({ state: "ready", needed_by: NEEDER });
+  });
+
+  test("with every task closed, the pull request opens without needed_by", async () => {
+    const closed = startTask(["src/a"]);
+    commitFile(closed.worktree, "src/a/one.ts");
+    await taskClose(store, WORKER, { id: closed.id }, context());
+    waive();
+    expect(featurePr(store, PLANNER, { feature: FEATURE, title: "The goal" }, context()).url).toBeNull();
+    expect(store.findFeature(FEATURE)).toMatchObject({ state: "ready" });
+    expect(featureEvents().at(-1)!.data).not.toHaveProperty("needed_by");
   });
 });
