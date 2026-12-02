@@ -778,6 +778,60 @@ function answerCalls(
       return indexes.length === 1 ? { nodes: [indexes[0]!] } : UNRESOLVED;
     };
 
+    /** How many aliases, `f = g` then `h = f`, the bindings of a called value are followed through before it stays unresolved. */
+    const MAX_ALIAS_STEPS = 4;
+
+    /**
+     * The value a declaration binds when it is a plain assignment of a single target, `x = <expr>`,
+     * `self.x = <expr>` or `x: T = <expr>`, whose right-hand side is a name or a member access; null
+     * for any other declaration: a parameter, a `for` or `with` target, an unpacking, an augmented
+     * assignment, a declaration with no value, or a value of another shape. A variable declaration's
+     * range is its target's name, the member's name for `self.x` (pyright's binder).
+     */
+    const aliasedValue = (uri: Uri, range: Range): ParseNode | null => {
+      const parsed = program.getParseResults(uri);
+      if (parsed === undefined) return null;
+      const at = convertPositionToOffset(range.start, parsed.tokenizerOutput.lines);
+      const name = at === undefined ? undefined : (findNodeByOffset(parsed.parserOutput.parseTree, at) as ParseNode | undefined);
+      if (name === undefined || name.nodeType !== NODE.Name || name.start !== at) return null;
+      let target: ParseNode = name;
+      if (target.parent?.nodeType === NODE.MemberAccess && target.parent.d.member === target) target = target.parent;
+      if (target.parent?.nodeType === FIXTURE_NODE.TypeAnnotation && target.parent.d.valueExpr === target) target = target.parent;
+      const assignment = target.parent;
+      if (assignment?.nodeType !== FIXTURE_NODE.Assignment || assignment.d.leftExpr !== target) return null;
+      const value = assignment.d.rightExpr as ParseNode;
+      return value.nodeType === NODE.Name || value.nodeType === NODE.MemberAccess ? value : null;
+    };
+
+    /**
+     * The one function node every declaration leads to, as pyright's definition provider names each
+     * step: a declaration of a function that functionNode takes is that node; a plain alias
+     * (aliasedValue) leads where the definition of its right-hand side leads, for at most `steps`
+     * aliases. Null when any declaration is of another shape, outside the repo, or leads elsewhere.
+     */
+    const boundFunction = (decls: readonly { uri: Uri; range: Range }[], steps: number): number | null => {
+      let found: number | null = null;
+      for (const d of decls) {
+        const node = boundBy(d, steps);
+        if (node === null || (found !== null && node !== found)) return null;
+        found = node;
+      }
+      return found;
+    };
+    const boundBy = (d: { uri: Uri; range: Range }, steps: number): number | null => {
+      if (!inRepo(d.uri)) return null;
+      if (declaredAt(d.uri, d.range) !== null) {
+        const fn = functionNode([d]);
+        return "nodes" in fn ? fn.nodes[0]! : null;
+      }
+      if (steps === 0) return null;
+      const value = aliasedValue(d.uri, d.range);
+      const at = value === null ? null : lastNameAt(value);
+      if (at === null) return null;
+      const position = convertOffsetToPosition(at, program.getParseResults(d.uri)!.tokenizerOutput.lines);
+      return boundFunction(definitionsAt(d.uri, position), steps - 1);
+    };
+
     /** Whether pyright's lookup skips instance attributes: Python looks a special method such as `__call__` up on the class. */
     const SKIP_INSTANCE_MEMBERS = 16;
 
@@ -788,17 +842,22 @@ function answerCalls(
      * gives through its method resolution order; a class object, what a direct call of the class gets;
      * external when every declaration the type gives is outside the repo. Unresolved for anything
      * else: a union, Unknown or Any, an overloaded function in the repo, a declaration that is no node.
+     * pyright compares functions by signature, so two functions of one signature may come back as one
+     * type: a function of the repo is the answer only when every one of the callee's declarations, as
+     * the definition provider gives them, leads to that same function's node (boundFunction).
      */
-    const calledValue = (callee: ParseNode): ToolAnswer => {
+    const calledValue = (callee: ParseNode, decls: readonly { uri: Uri; range: Range }[]): ToolAnswer => {
       const type = program.evaluator?.getType(callee);
       if (type === undefined || isAnyOrUnknown(type)) return UNRESOLVED;
       const declarationsOf = (decls: readonly ({ uri: Uri; range: Range } | undefined)[]): { uri: Uri; range: Range }[] | null =>
         decls.length > 0 && decls.every((d) => d !== undefined) ? decls.flatMap((d) => sourcesOf(d!)) : null;
       const outside = (decls: readonly { uri: Uri; range: Range }[] | null): boolean => decls !== null && decls.length > 0 && decls.every((d) => !inRepo(d.uri));
       if (isFunction(type)) {
-        const decls = declarationsOf([type.shared.declaration]);
-        if (decls === null) return UNRESOLVED;
-        return outside(decls) ? EXTERNAL : functionNode(decls);
+        const typed = declarationsOf([type.shared.declaration]);
+        if (typed === null) return UNRESOLVED;
+        if (outside(typed)) return EXTERNAL;
+        const fn = functionNode(typed);
+        return "nodes" in fn && boundFunction(decls, MAX_ALIAS_STEPS) === fn.nodes[0] ? fn : UNRESOLVED;
       }
       if (isOverloaded(type)) {
         const each = [...OverloadedType.getOverloads(type), ...[OverloadedType.getImplementation(type)].filter((f) => f !== undefined && isFunction(f))];
@@ -866,7 +925,7 @@ function answerCalls(
       // an attribute, is a value: its type is asked, and only then, so a call that resolves asks nothing more.
       if (answer === UNRESOLVED) {
         const own = decls.filter((d) => inRepo(d.uri));
-        if (own.length > 0 && own.every((d) => nodesOf(d.uri, d.range).length === 0)) return calledValue(parent?.nodeType === NODE.MemberAccess ? parent : name);
+        if (own.length > 0 && own.every((d) => nodesOf(d.uri, d.range).length === 0)) return calledValue(parent?.nodeType === NODE.MemberAccess ? parent : name, decls);
       }
       if (!("nodes" in answer) || answer.nodes.length !== 1 || parent?.nodeType !== NODE.MemberAccess) return answer;
       const may = overridesOf(call.path, parent.d.leftExpr as ParseNode, decls, answer.nodes[0]);

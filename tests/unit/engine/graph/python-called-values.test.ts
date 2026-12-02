@@ -1,7 +1,8 @@
 // A Python call whose callee is a value, in type-based resolution (CODE_GRAPH.md, "A called value
 // resolves by its type"): when pyright's definition of the callee is a variable, a parameter or an
 // attribute of the repo, which is no node, the call is answered from the type pyright gives the
-// callee where the call is. One function or bound method of the repo is that function's node; an
+// callee where the call is. One function or bound method of the repo is that function's node when
+// every binding of the callee is a plain alias that pyright's definition names as it; an
 // instance is the `__call__` its class gives; a class object is what a direct call of the class
 // gets; a type declared only outside the repo is external; anything else stays unresolved. The
 // fixtures are small programs of their own; each expectation is read off the rule, not off the
@@ -162,6 +163,152 @@ describe("a value bound to one function of the repo", () => {
       "app/main.py": lines("from pkg.api import start", "", "", "def go():", "    return start()"),
     });
     expect(call(rows, "app/main.py:go", "start")).toMatchObject(resolvedTo("pkg/api.py:start"));
+    db.close();
+  });
+});
+
+describe("a function value is proven by its bindings, not by its type alone", () => {
+  // pyright compares two functions of one signature as one type, so a name that may hold either is
+  // typed as one of them; only the bindings of the name can prove which function it holds.
+  test("a name bound to one of two functions of the same signature, by a conditional expression or by if/else assignments, stays unresolved", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/pick.py": lines(
+        "def a():",
+        "    return 0",
+        "",
+        "",
+        "def b():",
+        "    return 1",
+        "",
+        "",
+        "def ternary(flag: bool):",
+        "    pick = a if flag else b",
+        "    return pick()",
+        "",
+        "",
+        "def branches(flag: bool):",
+        "    if flag:",
+        "        pick = a",
+        "    else:",
+        "        pick = b",
+        "    return pick()",
+      ),
+    });
+    expect(call(rows, "pkg/pick.py:ternary", "pick")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/pick.py:branches", "pick")).toMatchObject(unresolved);
+    db.close();
+  });
+
+  test("two assignments of the same function and an alias of an alias each get a must edge; two assignments of different functions do not", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/bind.py": lines(
+        "from typing import Callable",
+        "",
+        "",
+        "def g():",
+        "    return 0",
+        "",
+        "",
+        "def h(x: int) -> str:",
+        "    return str(x)",
+        "",
+        "",
+        "def same(flag: bool):",
+        "    if flag:",
+        "        f = g",
+        "    else:",
+        "        f = g",
+        "    return f()",
+        "",
+        "",
+        "def different(flag: bool):",
+        "    if flag:",
+        "        f = g",
+        "    else:",
+        "        f = h",
+        "    return f()",
+        "",
+        "",
+        "def chained():",
+        "    first = g",
+        "    second = first",
+        "    return second()",
+        "",
+        "",
+        "def annotated():",
+        "    f: Callable[[], int] = g",
+        "    return f()",
+      ),
+    });
+    expect(call(rows, "pkg/bind.py:same", "f")).toMatchObject(resolvedTo("pkg/bind.py:g"));
+    expect(call(rows, "pkg/bind.py:different", "f")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/bind.py:chained", "second")).toMatchObject(resolvedTo("pkg/bind.py:g"));
+    expect(call(rows, "pkg/bind.py:annotated", "f")).toMatchObject(resolvedTo("pkg/bind.py:g"));
+    db.close();
+  });
+
+  test("a binding by a call, a subscript, an unpacking, a parameter, a for target, a with target or an assignment expression leaves the function unresolved", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/shapes.py": lines(
+        "def g():",
+        "    return 0",
+        "",
+        "",
+        "def make():",
+        "    return g",
+        "",
+        "",
+        "TABLE = (g,)",
+        "",
+        "",
+        "class Opened:",
+        "    def __enter__(self):",
+        "        return g",
+        "",
+        "    def __exit__(self, *args):",
+        "        return None",
+        "",
+        "",
+        "def from_call():",
+        "    f = make()",
+        "    return f()",
+        "",
+        "",
+        "def from_subscript():",
+        "    f = TABLE[0]",
+        "    return f()",
+        "",
+        "",
+        "def from_unpacking():",
+        "    f, _ = g, 1",
+        "    return f()",
+        "",
+        "",
+        "def from_parameter(f=g):",
+        "    return f()",
+        "",
+        "",
+        "def from_loop():",
+        "    for f in (g,):",
+        "        return f()",
+        "",
+        "",
+        "def from_with():",
+        "    with Opened() as f:",
+        "        return f()",
+        "",
+        "",
+        "def from_walrus():",
+        "    if (f := g):",
+        "        return f()",
+      ),
+    });
+    for (const src of ["from_call", "from_subscript", "from_unpacking", "from_parameter", "from_loop", "from_with", "from_walrus"]) {
+      expect(call(rows, `pkg/shapes.py:${src}`, "f")).toMatchObject(unresolved);
+    }
     db.close();
   });
 });
