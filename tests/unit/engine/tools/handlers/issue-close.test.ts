@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { HandlerError, history, issueCreate, issueGet, issueUpdate } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { RemoteIssueWriter } from "../../../../../src/engine/tools/handlers/common.ts";
+import { closeIssuesIfDone, issueWorkDone } from "../../../../../src/engine/tools/handlers/issue-close.ts";
 import { openProjectStore } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 
@@ -15,6 +16,7 @@ setDefaultTimeout(30_000);
 const HUMAN: Actor = { kind: "human" };
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };
 const SYNCER: Actor = { kind: "tmb", source: "syncer" };
+const LIFECYCLE = { kind: "tmb", source: "lifecycle" } as const;
 
 let project: string;
 let store: Store;
@@ -103,5 +105,29 @@ describe("closing an issue with tasks under way", () => {
     const busy = issueCreate(store, HUMAN, { title: "y" });
     task(busy.id, "open");
     expect((await update({ id: busy.id, title: "renamed" })).changed).toEqual(["title"]);
+  });
+});
+
+describe("an issue closing itself", () => {
+  test("an issue whose only task closed with cause base_holds_change closes itself, as tmb", async () => {
+    const issue = issueCreate(store, HUMAN, { title: "x" });
+    const id = store.appendTask(PLANNER, { issueId: issue.id, title: "a twin of a change on the base", state: "in_review" });
+    store.updateTask(PLANNER, id, { reviewMode: "truest" });
+    store.updateTask(PLANNER, id, { state: "closed", move: { cause: "base_holds_change", causeRef: "0".repeat(40) } });
+    expect(issueWorkDone(store, issue.id)).toBe(true);
+
+    await closeIssuesIfDone(store, LIFECYCLE, [issue.id]);
+
+    expect(issueGet(store, HUMAN, { id: issue.id }).issue.state).toBe("closed");
+    expect(store.history(issue.id).at(-1)).toMatchObject({ actor: LIFECYCLE, data: { state: "closed" } });
+  });
+
+  test("a task closed by its own close, with no merge, still leaves the issue open", async () => {
+    const issue = issueCreate(store, HUMAN, { title: "x" });
+    const id = store.appendTask(PLANNER, { issueId: issue.id, title: "folded", state: "open" });
+    store.updateTask(PLANNER, id, { state: "closed", move: { cause: "folded", causeRef: null } });
+    expect(issueWorkDone(store, issue.id)).toBe(false);
+    await closeIssuesIfDone(store, LIFECYCLE, [issue.id]);
+    expect(issueGet(store, HUMAN, { id: issue.id }).issue.state).toBe("open");
   });
 });

@@ -76,6 +76,19 @@ function requireReopenable(task: Task): void {
   }
 }
 
+/**
+ * Why a reopen moves the task (trustmybot/tmb#438): a truest task in review whose pull request the
+ * record holds open is reworked for that pull request (pull_request_fix, resting on its row); any
+ * other reopen is reopened, resting on the task.
+ */
+function reopenCause(store: Store, task: Task): { cause: "pull_request_fix" | "reopened"; causeRef: string } {
+  if (task.reviewMode === TRUEST && task.state === IN_REVIEW && task.prUrl !== null) {
+    const pullRequest = store.mirror.pullRequestAt(task.prUrl);
+    if (pullRequest?.state === "open") return { cause: "pull_request_fix", causeRef: pullRequest.id };
+  }
+  return { cause: "reopened", causeRef: task.id };
+}
+
 /** The task flow for one caller: start, brief, list, close and drop. */
 export class TaskService {
   constructor(
@@ -188,8 +201,8 @@ export class TaskService {
 
   /**
    * Reopens a task in review, failed or open on its own branch (trustmybot/tmb#458, trustmybot/tmb#438): it moves to
-   * open with cause reopened and the note, or stays open with the reopen still recorded. Spec fields given replace the
-   * old ones, which stay in the task's events. A missing worktree is added again from the task's branch.
+   * open with its cause (reopenCause) and the note, or stays open with the reopen still recorded. Spec fields given
+   * replace the old ones, which stay in the task's events. A missing worktree is added again from the task's branch.
    */
   private reopen(request: TaskStartRequest, id: string): TaskStartResult {
     const { store, actor } = this;
@@ -234,7 +247,7 @@ export class TaskService {
         if (feature !== null && (feature.state === CLOSED_UNMERGED || feature.state === READY)) store.updateFeature(actor, feature.id, { state: OPEN });
         store.updateTask(actor, id, {
           state: OPEN,
-          move: { cause: "reopened", causeRef: id, note },
+          move: { ...reopenCause(store, requireTask(store, id)), note },
           ...(amended ? { spec: JSON.stringify(spec), title: titleOf(spec.intent) } : {}),
           ...(worktree === task.worktree ? {} : { worktree }),
         });

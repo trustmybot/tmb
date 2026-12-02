@@ -3,7 +3,7 @@
 // review whose pull request closed without a merge.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { handleEvent, PULL_REQUESTS_ENDED_HEADING, settleFeatureByPullRequest, settleTaskByPullRequest } from "../../../../src/engine/index.ts";
-import { CLOSED_UNMERGED_TASKS_HEADING } from "../../../../src/engine/hooks/session-start.ts";
+import { CLOSED_UNMERGED_TASKS_HEADING, MERGED_DURING_REWORK_HEADING } from "../../../../src/engine/hooks/session-start.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
 import { commitFiles, gitRepo, RECORD_IGNORE } from "../../../lib/project.ts";
@@ -159,5 +159,55 @@ describe("a truest task whose pull request closed without a merge", () => {
       settleTaskByPullRequest(store, SYNCER, id, "https://github.com/o/r/pull/8", "merged");
     });
     expect(start("s1")).not.toContain(CLOSED_UNMERGED_TASKS_HEADING);
+  });
+});
+
+/** Folds an end of the pull request at `prUrl` into its record row, as the syncer does after adopting the row tmb made. */
+function foldEnd(store: Store, prUrl: string, state: "merged" | "closed"): void {
+  const row = store.mirror.pullRequestAt(prUrl)!;
+  const remote = store.mirror.remoteOf(SYNCER, "https://github.com/o/r");
+  store.mirror.updateMirrored(SYNCER, "pull_request", row.id, { remote, remote_id: prUrl.split("/").at(-1)!, state });
+}
+
+describe("a truest task whose pull request merged during rework", () => {
+  test("is named at every start, open, in review or failed, with the way out; one whose pull request is open or closed is not", () => {
+    const named: string[] = [];
+    let open = "";
+    let closed = "";
+    let agile = "";
+    withStore((store) => {
+      for (const [n, state] of [[1, "open"], [2, "in_review"], [3, "failed"]] as const) {
+        const id = truestTask(store, `${state} one`, `https://github.com/o/r/pull/${n}`);
+        foldEnd(store, `https://github.com/o/r/pull/${n}`, "merged");
+        if (state !== "in_review") store.updateTask(PLANNER, id, { state, move: state === "open" ? { cause: "pull_request_fix", causeRef: null, note: "a fix" } : { cause: "spec_contradictory", causeRef: null, note: "SC1 and SC2 disagree" } });
+        named.push(id);
+      }
+      open = truestTask(store, "still open", "https://github.com/o/r/pull/4");
+      closed = truestTask(store, "closed unmerged", "https://github.com/o/r/pull/5");
+      foldEnd(store, "https://github.com/o/r/pull/5", "closed");
+      const issueId = store.createIssue(PLANNER, { title: "agile" });
+      agile = store.appendTask(PLANNER, { issueId, title: "agile one", state: "open" });
+      store.updateTask(PLANNER, agile, { prUrl: "https://github.com/o/r/pull/6" });
+      foldEnd(store, "https://github.com/o/r/pull/6", "merged");
+    });
+    for (const session of ["s1", "s2"]) {
+      const lines = linesUnder(start(session), MERGED_DURING_REWORK_HEADING);
+      expect(lines).toHaveLength(3);
+      for (const [i, id] of named.entries()) {
+        expect(lines[i]).toContain(`task ${id}`);
+        expect(lines[i]).toContain(`https://github.com/o/r/pull/${i + 1} merged`);
+        expect(lines[i]).toContain("Carry its work into a new task, or abandon it with task_drop.");
+      }
+      for (const other of [open, closed, agile]) expect(lines.join("\n")).not.toContain(other);
+    }
+  });
+
+  test("a task the merge closed is not named", () => {
+    withStore((store) => {
+      const id = truestTask(store, "merged one", "https://github.com/o/r/pull/8");
+      settleTaskByPullRequest(store, SYNCER, id, "https://github.com/o/r/pull/8", "merged");
+      expect(store.getTask(id)!.state).toBe("closed");
+    });
+    expect(start("s1")).not.toContain(MERGED_DURING_REWORK_HEADING);
   });
 });

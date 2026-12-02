@@ -19,6 +19,7 @@ import { HandlerError } from "../errors.ts";
 import { noBaseBranch } from "./feature-branches.ts";
 import { hasOrigin, isAncestor, pushFeature, rebaseOnto, undoRebase } from "./fold.ts";
 import { removeTaskCheckout } from "./fold-checkout-cleanup.ts";
+import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { validateInput } from "../input.ts";
 import { markRequiredOn, markReviewed, trySendPendingMarks, waivedLine } from "./marks.ts";
 import { type Finding, summaryOf } from "./review-inputs.ts";
@@ -286,6 +287,8 @@ export class TruestService {
       // Nothing is left to bring: the task is done without a pull request, and its files are free again.
       undo();
       store.updateTask(actor, task.id, { state: CLOSED, move: { cause: "base_holds_change", causeRef: tip } });
+      // The change is on the base branch, so the task's issue may be done (trustmybot/tmb#438).
+      void closeIssuesIfDone(store, lifecycleActor(actor), [task.issueId], context.remoteIssues);
       const kept = removeTaskCheckout(dir, worktree, null).problems.map((problem) => ` Not cleaned up: ${problem}.`).join("");
       throw new HandlerError(
         "refused",
