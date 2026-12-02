@@ -137,7 +137,17 @@ flowchart TD
 
 - **Links.** issue_update's `link` and `unlink` add and remove a parent, blocked_by or duplicate_of link to another issue. An issue blocked by an open issue reads as blocked in issue_get and issue_list, and both issues list the link. A link to itself, or two issues blocking each other, is refused. One call's fields and links are written together or not at all.
 - **Order.** issue_list lists newest first, or by priority, urgent first and none last.
+- **Edge case.** issue_update is sent the issue's labels unchanged, after the project's list was narrowed. The label check runs only on a list that differs from the issue's current one, so an unchanged list is accepted, and on a mirrored issue the usual mirrored refusal answers rather than a label refusal.
 - **Edge case.** The issue is mirrored from a remote. tmb cannot write its priority, type, labels or assignees there yet (trustmybot/tmb#70), so a change to them is refused and the record is unchanged, even when the call also changes its title. Links stay in the record and are allowed on any issue. Nor does tmb mark a mirrored issue for triage.
+
+## How a tool names an issue
+
+A tool names an issue by the reference a person reads, not by the record's id. A bare record id is 26 characters nobody can open, so an agent that only has the id writes it where the Human reads it.
+
+- **A tool takes the reference.** Every tool input that names an issue also takes a published issue's reference: `owner/repo#N`, or `#N` when exactly one of the project's remotes holds issue N. That covers issue_get, issue_update and its link targets, issue_note, issue_history, and task_start's issue_id. tmb resolves the reference to the record's issue itself.
+- **An answer carries the reference.** A tool answer about a published issue carries its reference as `ref` beside its id, so the planner names it by that and its title.
+- **Edge case.** `#N` could mean an issue of several remotes in a workspace. The call is refused, and the refusal names each full reference it could mean.
+- **Edge case.** The issue is local only. It has no reference, and the tools take its record id as before.
 
 ## One board, two authors
 

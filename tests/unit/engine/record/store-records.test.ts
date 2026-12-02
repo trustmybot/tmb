@@ -73,7 +73,7 @@ describe("small reads", () => {
     const body = "word ".repeat(500).trim();
     const id = s.createIssue(HUMAN, { title: "Long", body });
     const [summary] = s.listIssues();
-    expect(summary).toEqual({ id, title: "Long", state: "open", milestone: null, snippet: expect.any(String), priority: null, type: null, labels: [], assignees: [], links: [], blocked: false });
+    expect(summary).toEqual({ id, ref: null, title: "Long", state: "open", milestone: null, snippet: expect.any(String), priority: null, type: null, labels: [], assignees: [], links: [], blocked: false });
     expect(Array.from(summary!.snippet).length).toBe(SNIPPET_MAX);
     expect(summary!.snippet.endsWith("…")).toBe(true);
     expect(s.getIssue(id)?.body).toBe(body);
