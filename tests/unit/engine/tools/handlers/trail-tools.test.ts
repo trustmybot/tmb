@@ -10,7 +10,7 @@ import { checkDryRun, type CheckDryRunResult } from "../../../../../src/engine/t
 import { runList, taskHistory, type TrailEntry } from "../../../../../src/engine/tools/handlers/trail.ts";
 import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
 import { unfinishedWork } from "../../../../../src/cli/commands/doctor/state-checks.ts";
-import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
+import type { Actor, Run, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -133,6 +133,22 @@ describe("trajectory_runs", () => {
     const named = unfinishedWork(store).filter((line) => line.startsWith("run "));
     expect(named.length).toBe(stale.length);
     for (const id of stale) expect(named.some((line) => line.includes(id))).toBe(true);
+  });
+
+  test("lists a run that tmb migrate brought over with the old plugin's flat cost", () => {
+    // The plugin migration wrote one flat object, not the v25 array of per-model usage.
+    const migrated = store.appendRun(WORKER, { role: "worker" });
+    const flatCost = { tokens_in: 10, tokens_out: 20, cache_read_tokens: 30, cache_creation_tokens: 40, model: "model-old", effort: "high", tool_uses: 5, duration_ms: 600 };
+    store.endRun(WORKER, migrated, { outcome: "finished", cost: flatCost as unknown as Run["cost"] });
+    const noCounts = store.appendRun(WORKER, { role: "worker" });
+    store.endRun(WORKER, noCounts, { outcome: "finished", cost: { model: "model-old", effort: "high" } as unknown as Run["cost"] });
+
+    const runs = runList(store, PLANNER, {}).runs;
+    expect(runs.find((run) => run.id === migrated)).toMatchObject({
+      models: ["model-old"],
+      cost: [{ model: "model-old", inputTokens: 10, outputTokens: 20, cacheReadTokens: 30, cacheWriteTokens: 40 }],
+    });
+    expect(runs.find((run) => run.id === noCounts)).toMatchObject({ models: [], cost: null });
   });
 
   test("pages like issue_list", () => {
