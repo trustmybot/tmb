@@ -165,7 +165,7 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   feature: {
     table: "features",
     columns: ["name", "base_branch", "base_commit", "repo_id"],
-    updatable: ["state", "abandon_reason", "base_merged_commit", "repo_id"],
+    updatable: ["state", "abandon_reason", "base_merged_commit", "repo_id", "base_commit"],
     // Before version 21 a feature kept its pull request's address, now a pull_requests row (trustmybot/tmb#405).
     retired: ["pr_url"],
     initial: { state: "open" },

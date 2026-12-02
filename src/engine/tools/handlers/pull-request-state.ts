@@ -58,7 +58,7 @@ export function settleFeatureByPullRequest(store: Store, actor: Actor, featureId
   if (feature === null) return null;
   // A feature reworked after a close opens a new pull request; the old one's end must not move it.
   // The url is compared as stored, the same way the syncer links a pull request to its feature.
-  if (feature.prUrl !== url) return null;
+  if (feature.prUrl !== url || endsEarlierRound(store, feature.id)) return null;
   const next = featureStateAfterPullRequest(feature.state, pullRequest);
   if (next === null) return null;
   store.updateFeature(actor, feature.id, { state: next });
@@ -72,6 +72,22 @@ export function settleFeatureByPullRequest(store: Store, actor: Actor, featureId
     });
   }
   return next;
+}
+
+/**
+ * Whether the feature `featureId`'s current pull request belongs to a round before its newest reopen
+ * (feature_start on a merged or closed branch). Until feature_pr opens the new round's pull request
+ * the record still links the old one, the newest pull_requests row, and a syncer that folds that
+ * pull request's end late (as after issue sync was off) would move the reopened feature back to
+ * merged or closed. The record tells the rounds apart: only a feature_pr after the reopen moves
+ * the feature to pr_open, so with none since then, the linked pull request ended the previous round.
+ * A pull request feature_pr links again after the reopen, one the Human reopened on GitHub, counts.
+ */
+function endsEarlierRound(store: Store, featureId: string): boolean {
+  const history = store.history(featureId);
+  const reopened = history.findLastIndex((event) => event.type === "updated" && event.data.reopened === true);
+  if (reopened === -1) return false;
+  return !history.slice(reopened + 1).some((event) => event.type === "updated" && event.data.state === PR_OPEN);
 }
 
 /** The commits of the feature branch `feature` that a pass or a waiver covers. */
@@ -269,6 +285,8 @@ export function refreshLocalMerges(store: Store, actor: Actor, projectDir: strin
   const moved: string[] = [];
   let stillReady = false;
   try {
+    // A reopened feature's base commit is the base tip it took in (feature_start), so the base holding
+    // the previous round's tip is no work of this round and never counts as its merge.
     for (const feature of store.listFeatures(APPROVED)) {
       const dir = featureDir(store, projectDir, feature);
       const tip = runGit(dir, ["rev-parse", "--verify", "--quiet", `${branchRef(feature.name)}^{commit}`]);

@@ -51,7 +51,7 @@ describe("feature branches", () => {
 
     const again = call(project, "feature_start", { name: FEATURE });
     expect(again.isError).toBe(true);
-    expect(again.text).toContain(`already holds a feature branch ${FEATURE}`);
+    expect(again.text).toContain(`the feature branch ${FEATURE} is still open; start its next task on it`);
     const bad = call(project, "feature_start", { name: "bad..name" });
     expect(bad.isError).toBe(true);
     expect(bad.text).toContain("is not a feature branch name");

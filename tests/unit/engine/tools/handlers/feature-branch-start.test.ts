@@ -57,7 +57,7 @@ describe("feature_start", () => {
   test("refuses a branch the record or git already has", () => {
     featureStart(store, PLANNER, { name: FEATURE }, context());
     const recorded = refusal(() => featureStart(store, PLANNER, { name: FEATURE }, context()));
-    expect(recorded.message).toContain(`the record already holds a feature branch ${FEATURE}`);
+    expect(recorded.message).toContain(`the feature branch ${FEATURE} is still open; start its next task on it with task_start`);
 
     git(project, "branch", "feat/in-git");
     for (const name of ["feat/in-git", "main"]) {
