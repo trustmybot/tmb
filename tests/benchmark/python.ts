@@ -338,6 +338,14 @@ export type NamedNodes = ReadonlyMap<string, readonly { name: string; start: num
  */
 export const CALLED_VALUE = "not judged: a called value (the references name the variable, not what it holds)";
 
+/**
+ * The resolution that made the edge being judged. Only type-based resolution resolves a call of a
+ * variable by what the variable holds, so only its edges can be called values; `other` is the
+ * reference asked beside the judging one, such as pyright beside the second judge.
+ */
+export type JudgedResolution = { resolution: "nameBased" } | { resolution: "typeBased"; other?: ReadonlyMap<string, CheckerAnswer> };
+const NAME_BASED: JudgedResolution = { resolution: "nameBased" };
+
 /** Whether an answer gives only declarations in the repo that are no node: the callee is a value. */
 const namesOnlyNoNode = (a: CheckerAnswer): boolean => a.answered && a.nodes.length === 0 && a.nameMismatch === 0 && a.outside === 0 && a.inRepo > 0;
 
@@ -345,12 +353,14 @@ const namesOnlyNoNode = (a: CheckerAnswer): boolean => a.answered && a.nodes.len
  * The verdict on one edge (CODE_GRAPH.md, Benchmark): right when the judging tool, at the edge's
  * position, gives a declaration that is the target node: in its file, of its name, on a line it
  * holds, and no smaller node of that name holds that line. Wrong when the tool gives declarations
- * and none is, those outside the repo included. Not judged when the tool gives none. A called value
- * ({@link CALLED_VALUE}) when every declaration it gives, and every one `other` gives there, another
- * reference such as pyright beside the second judge, is in the repo and no node.
+ * and none is, those outside the repo included. Not judged when the tool gives none. For an edge of
+ * type-based resolution, a called value ({@link CALLED_VALUE}) when every declaration it gives, and
+ * every one `by.other` gives there, another reference such as pyright beside the second judge, is in
+ * the repo and no node. Name-based resolution has no rule that resolves a variable by what it holds,
+ * so its edge on such a callee stays wrong.
  */
-export function judgeEdge(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes, other?: ReadonlyMap<string, CheckerAnswer>): "right" | "wrong" | "not judged" | typeof CALLED_VALUE {
-  const v = verdictOf(edge, answers, nodes, other);
+export function judgeEdge(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes, by: JudgedResolution = NAME_BASED): "right" | "wrong" | "not judged" | typeof CALLED_VALUE {
+  const v = verdictOf(edge, answers, nodes, by);
   return v === SAME_VARIABLE ? "right" : v;
 }
 
@@ -365,13 +375,15 @@ export function agreedBySameVariable(edge: PythonEdge, answers: ReadonlyMap<stri
   return verdictOf(edge, answers, nodes) === SAME_VARIABLE;
 }
 
-function verdictOf(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes, other?: ReadonlyMap<string, CheckerAnswer>): "right" | "wrong" | "not judged" | typeof SAME_VARIABLE | typeof CALLED_VALUE {
+function verdictOf(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes, by: JudgedResolution = NAME_BASED): "right" | "wrong" | "not judged" | typeof SAME_VARIABLE | typeof CALLED_VALUE {
   const key = placeKey(edge.file, edge.pos);
   const a = answers.get(key);
   if (a === undefined || !a.answered) return "not judged";
-  // A reference that gives no answer says nothing against the value; one that names a node or a place outside the repo does.
-  const second = other?.get(key);
-  if (namesOnlyNoNode(a) && (second === undefined || !second.answered || namesOnlyNoNode(second))) return CALLED_VALUE;
+  if (by.resolution === "typeBased" && namesOnlyNoNode(a)) {
+    // A reference that gives no answer says nothing against the value; one that names a node or a place outside the repo does.
+    const second = by.other?.get(key);
+    if (second === undefined || !second.answered || namesOnlyNoNode(second)) return CALLED_VALUE;
+  }
   const holds = (n: { start: number; end: number }, line: number) => n.start <= line && n.end >= line;
   const agreeing = a.nodes.filter(
     (d) =>
@@ -734,7 +746,7 @@ export async function measurePython(repoDir: string, sha: string, strategy: Stra
     const nodes = namedNodes(db);
     const verdicts = { right: 0, sameVariable: [] as string[], wrong: [] as string[], notJudged: [] as string[], notWritten: [] as string[], calledValue: [] as string[] };
     for (const edge of edges) {
-      const v = verdictOf(edge, judging, nodes, strategy === "typeBased" ? answers : undefined);
+      const v = verdictOf(edge, judging, nodes, strategy === "typeBased" ? { resolution: "typeBased", other: answers } : NAME_BASED);
       const at = `${edge.file}:${edge.line} \`${edge.name}\``;
       if (v === "right") verdicts.right++;
       else if (v === CALLED_VALUE) verdicts.calledValue.push(at);

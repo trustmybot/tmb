@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
 import { installPinnedTools, JEDI } from "../lib/pinned-tools.ts";
-import { agreedBySameVariable, CALLED_VALUE, type CheckerAnswer, checkerAnswers, JUDGED_BY, judgeEdge, EDGE_CAUSES, measurePython, pythonGroundTruth, groundTruthEdges } from "./python.ts";
+import { agreedBySameVariable, CALLED_VALUE, type CheckerAnswer, checkerAnswers, JUDGED_BY, judgeEdge, type JudgedResolution, EDGE_CAUSES, measurePython, pythonGroundTruth, groundTruthEdges } from "./python.ts";
 import { judgeCannotRun, judgeDeclarations, NOT_WRITTEN } from "./python_judge.ts";
 import { isRatio } from "./score.ts";
 
@@ -560,6 +560,7 @@ describe("an edge whose callee is a value the references name, not what it holds
       ],
     ],
   ]);
+  const typeBased = (other?: ReadonlyMap<string, CheckerAnswer>): JudgedResolution => ({ resolution: "typeBased", other });
   const alias = () => ({ file: "pour.py", pos: offsetOf(POUR, 10, "infuse") });
   const direct = () => ({ file: "pour.py", pos: offsetOf(POUR, 9, "steep") });
 
@@ -569,13 +570,13 @@ describe("an edge whose callee is a value the references name, not what it holds
     const jedi = await checkerAnswers(pourRepo, pourCommit, files, ref, asked, { tool: judgeDeclarations, sites: false });
     const pyright = await checkerAnswers(pourRepo, pourCommit, files, ref, asked, { sites: false });
     const toSteep = { ...alias(), dst: "pour.py", dstName: "steep", start: 1, end: 2 };
-    expect(judgeEdge(toSteep, jedi, nodes, pyright)).toBe(CALLED_VALUE);
-    expect(judgeEdge(toSteep, pyright, nodes)).toBe(CALLED_VALUE);
+    expect(judgeEdge(toSteep, jedi, nodes, typeBased(pyright))).toBe(CALLED_VALUE);
+    expect(judgeEdge(toSteep, pyright, nodes, typeBased())).toBe(CALLED_VALUE);
     // The references cannot tell one target from another: an edge to `rinse` is not judged either.
-    expect(judgeEdge({ ...toSteep, dstName: "rinse", start: 4, end: 5 }, jedi, nodes, pyright)).toBe(CALLED_VALUE);
+    expect(judgeEdge({ ...toSteep, dstName: "rinse", start: 4, end: 5 }, jedi, nodes, typeBased(pyright))).toBe(CALLED_VALUE);
     // A call the references name a node for is judged as before.
-    expect(judgeEdge({ ...direct(), dst: "pour.py", dstName: "steep", start: 1, end: 2 }, jedi, nodes, pyright)).toBe("right");
-    expect(judgeEdge({ ...direct(), dst: "pour.py", dstName: "rinse", start: 4, end: 5 }, jedi, nodes, pyright)).toBe("wrong");
+    expect(judgeEdge({ ...direct(), dst: "pour.py", dstName: "steep", start: 1, end: 2 }, jedi, nodes, typeBased(pyright))).toBe("right");
+    expect(judgeEdge({ ...direct(), dst: "pour.py", dstName: "rinse", start: 4, end: 5 }, jedi, nodes, typeBased(pyright))).toBe("wrong");
   });
 
   test("stays wrong when a reference names a node or a place outside the repo, and right when it names the target", () => {
@@ -584,15 +585,25 @@ describe("an edge whose callee is a value the references name, not what it holds
     const answers = (a: CheckerAnswer) => new Map([[key, a]]);
     const toSteep = { ...alias(), dst: "pour.py", dstName: "steep", start: 1, end: 2 };
     const naming = (name: string, line: number): CheckerAnswer => ({ answered: true, nodes: [{ file: "pour.py", name, kind: "function", line }], nameMismatch: 0, outside: 0, inRepo: 1 });
-    expect(judgeEdge(toSteep, answers(value), nodes, answers(naming("rinse", 4)))).toBe("wrong");
-    expect(judgeEdge(toSteep, answers(naming("rinse", 4)), nodes, answers(value))).toBe("wrong");
-    expect(judgeEdge(toSteep, answers(naming("steep", 1)), nodes, answers(value))).toBe("right");
-    expect(judgeEdge(toSteep, answers(value), nodes, answers({ answered: true, nodes: [], nameMismatch: 0, outside: 1, inRepo: 0 }))).toBe("wrong");
-    expect(judgeEdge(toSteep, answers({ ...value, outside: 1 }), nodes)).toBe("wrong");
+    expect(judgeEdge(toSteep, answers(value), nodes, typeBased(answers(naming("rinse", 4))))).toBe("wrong");
+    expect(judgeEdge(toSteep, answers(naming("rinse", 4)), nodes, typeBased(answers(value)))).toBe("wrong");
+    expect(judgeEdge(toSteep, answers(naming("steep", 1)), nodes, typeBased(answers(value)))).toBe("right");
+    expect(judgeEdge(toSteep, answers(value), nodes, typeBased(answers({ answered: true, nodes: [], nameMismatch: 0, outside: 1, inRepo: 0 })))).toBe("wrong");
+    expect(judgeEdge(toSteep, answers({ ...value, outside: 1 }), nodes, typeBased())).toBe("wrong");
     // A node of another name than the one called is no variable: the edge stays wrong.
-    expect(judgeEdge(toSteep, answers({ ...value, nameMismatch: 1 }), nodes)).toBe("wrong");
+    expect(judgeEdge(toSteep, answers({ ...value, nameMismatch: 1 }), nodes, typeBased())).toBe("wrong");
     // A reference that gives no answer says nothing against the value.
-    expect(judgeEdge(toSteep, answers(value), nodes, answers({ answered: false }))).toBe(CALLED_VALUE);
+    expect(judgeEdge(toSteep, answers(value), nodes, typeBased(answers({ answered: false })))).toBe(CALLED_VALUE);
+  });
+
+  test("is a called value only for type-based resolution: the same edge from name-based resolution stays wrong", async () => {
+    const ref = pythonGroundTruth(files);
+    const pyright = await checkerAnswers(pourRepo, pourCommit, files, ref, [alias()], { sites: false });
+    const toSteep = { ...alias(), dst: "pour.py", dstName: "steep", start: 1, end: 2 };
+    expect(judgeEdge(toSteep, pyright, nodes, typeBased())).toBe(CALLED_VALUE);
+    // Name-based resolution has no rule that resolves a variable by what it holds: its edge on one is wrong.
+    expect(judgeEdge(toSteep, pyright, nodes, { resolution: "nameBased" })).toBe("wrong");
+    expect(judgeEdge(toSteep, pyright, nodes)).toBe("wrong");
   });
 
   test("type-based resolution's edge through the alias is printed as a called value and left out of edge precision", async () => {
