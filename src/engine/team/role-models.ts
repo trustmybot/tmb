@@ -23,6 +23,10 @@ export type ModelChoice = RoleModel & {
   label: string;
   /** Its benefit and its cost, in one line. */
   detail: string;
+  /** Its benefit alone, one short line; with `cost`, the card shows the two in place of `detail`. */
+  benefit?: string;
+  /** Its risk or cost alone, one short line. */
+  cost?: string;
   /** Why the host recommends it, as the rest of a sentence; given on the recommended pair alone. */
   reason?: string;
 };

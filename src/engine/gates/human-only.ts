@@ -1,7 +1,7 @@
 // The Human's own steps from the command line: the rows of the permission table the Human may
-// take that change something (both waivers, setting the review mode, granting or revoking a role's
-// action, publishing a local issue, installing or removing a project skill, `tmb remove`,
-// `tmb purge`, `tmb freeze` and `tmb unfreeze`).
+// take that change something (both waivers, granting or revoking a role's action, publishing a
+// local issue, installing or removing a project skill, `tmb remove`, `tmb purge`, `tmb freeze` and
+// `tmb unfreeze`). The review mode is set through settings_set, or in .tmb/config.toml.
 // The command line records its caller as the Human, so it runs one only on a terminal, after the
 // Human types yes, as an agent's shell has none. tmb reads no shell command.
 import { type Action, ACTIONS } from "./permissions.ts";
@@ -19,8 +19,6 @@ export type HumanOnlyStep = {
 
 /** The word a person types to go on with a Human-only step. */
 export const HUMAN_YES = "yes";
-
-const REVIEW_MODE_FLAG = "--review-mode";
 
 function step(action: Action, command: string): HumanOnlyStep {
   return { action, command, what: ACTIONS[action] };
@@ -40,9 +38,6 @@ export function humanOnlyStep(args: readonly string[]): HumanOnlyStep | null {
   if (command === "remove") return step("project.remove", "tmb remove");
   if (command === "purge") return step("project.purge", "tmb purge");
   if (command === "freeze" || command === "unfreeze") return step("project.freeze", `tmb ${command}`);
-  if (command === "onboard" && args.some((arg) => arg === REVIEW_MODE_FLAG || arg.startsWith(`${REVIEW_MODE_FLAG}=`))) {
-    return step("settings.review-mode", "tmb onboard --review-mode");
-  }
   return null;
 }
 
@@ -56,17 +51,6 @@ export function noTerminalRefusal(step: HumanOnlyStep): string {
   return (
     `${spoken(step)} is a step only the Human may take (to ${step.what}): it runs only on a terminal, where the Human types ${HUMAN_YES}. ` +
     "There is no terminal here, so nothing was done. An agent asks the Human to run it in their own terminal."
-  );
-}
-
-/**
- * The refusal of an unattended run with no terminal that would change a review mode already set
- * (trustmybot/tmb#223): unattended mode only sets one where none is set, as for a fresh project in CI.
- */
-export function unattendedChangeRefusal(mode: string): string {
-  return (
-    `the review mode is already ${mode}, and unattended mode only sets one where none is set, so nothing was done. ` +
-    `Changing it is a step only the Human may take: it runs only on a terminal, where the Human types ${HUMAN_YES}.`
   );
 }
 

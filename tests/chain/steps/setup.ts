@@ -2,9 +2,12 @@
 import { Database } from "bun:sqlite";
 import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
+import type { RepoPolicies } from "../../../src/engine/workspace/setting-types.ts";
+import { writeSettings } from "../../lib/config.ts";
 import { type Checks, doctor, showFindings, type Step } from "../chain.ts";
 import { FOREIGN_HOOK } from "../demo.ts";
 import { chainVersions } from "../release.ts";
+import { actorOf, readRecord } from "../record.ts";
 import { callTools } from "../tool-server.ts";
 import { PROGRAM, REPOS, type World } from "../world.ts";
 
@@ -40,7 +43,7 @@ export const init: Step = {
     const result = world.tmb(["init"]);
     world.log("01-init.log", result.output);
     checks.must("init exits 0 with no terminal and asks nothing (trustmybot/tmb#162)", result.status === 0, result.output);
-    checks.ok("init says the review mode is the Human's choice and leaves it unset (trustmybot/tmb#162)", /review mode is chosen yet/.test(result.stdout), result.output);
+    checks.ok("init says the planner applies the workflow it recommends and leaves the review mode unset (trustmybot/tmb#162)", /No review mode is set yet: \S.* applies the workflow it recommends at the first session/.test(result.stdout) && result.stdout.includes(".tmb/config.toml"), result.output);
     checks.must("init makes the record in the project folder", existsSync(path.join(world.project, ".tmb", "trajectory.db")));
     checks.ok("init runs no git init in a folder that holds repos (trustmybot/tmb#167)", !existsSync(path.join(world.project, ".git")));
     const config = world.tmbJson<{ repos: Record<string, { base_branch?: string }> | null }>(["config"]);
@@ -71,7 +74,7 @@ export const doctorStep: Step = {
     checks.ok("the record is readable", of("record").some((finding) => finding.status === "ok"), showFindings(of("record")));
     checks.ok("the host files match", of("host files").some((finding) => finding.status === "ok" && /Claude Code/.test(finding.summary)), showFindings(of("host files")));
     checks.ok("doctor warns the push gate is off in tools, with the fix (trustmybot/tmb#184, trustmybot/tmb#258)", of("host files").some((finding) => finding.status === "warn" && /another tool's/.test(finding.summary) && /--add-push-gate/.test(finding.fix ?? "")), showFindings(of("host files")));
-    checks.ok("doctor warns no review mode is chosen, naming tmb onboard", of("settings").some((finding) => finding.status === "warn" && /review mode is not chosen/.test(finding.summary) && /onboard/.test(finding.fix ?? "")), showFindings(of("settings")));
+    checks.ok("doctor warns no review mode is set, naming the planner and .tmb/config.toml", of("settings").some((finding) => finding.status === "warn" && /review mode is not set/.test(finding.summary) && /planner/.test(finding.fix ?? "") && /config\.toml/.test(finding.fix ?? "")), showFindings(of("settings")));
     for (const repo of REPOS) checks.ok(`doctor finds the code graph of ${repo} current`, of("code graph").some((finding) => finding.status === "ok" && finding.summary.includes(` of ${repo} is current`)), showFindings(of("code graph")));
 
     // Broken on purpose: the push hook in api goes missing, as when a repo is cloned again.
@@ -91,58 +94,80 @@ export const doctorStep: Step = {
   },
 };
 
-export const onboard: Step = {
+export const reviewModes: Step = {
   n: 3,
-  name: "tmb onboard: a review mode per repo; no task can start before it",
+  name: "No task starts before a review mode is set; the planner sets it where none is, and the Human writes one per repo in .tmb/config.toml",
   model: false,
   covers: [120, 216, 223],
   async run(world, checks) {
-    // Before onboarding, the planner cannot start a task, and cannot choose the mode for the Human.
-    const [issue] = await callTools(world, [{ name: "issue_create", args: { title: "Check the review mode gate", body: "Opened by the chain before onboarding; closed after it." } }]);
+    // While no mode is set, no task starts; the planner sets the mode, attended or not, and an unattended run cannot change it after.
+    const [issue] = await callTools(world, [{ name: "issue_create", args: { title: "Check the review mode gate", body: "Opened by the chain before the review mode is set; closed after it." } }]);
     const issueId = (issue?.json as { id?: string } | null)?.id;
-    checks.must("the planner can record an issue before onboarding", issue?.ok === true && typeof issueId === "string", issue?.text);
-    const probe = { issue_id: issueId, kind: "code", repo: "api", intent: "Probe the review mode gate.", files: ["api/README.md"], criteria: ["It is refused."] };
-    const [start, choose] = await callTools(
+    checks.must("the planner can record an issue before the review mode is set", issue?.ok === true && typeof issueId === "string", issue?.text);
+    const unattended = { TMB_UNATTENDED: "1" };
+    const probeFeature = "probe/review-mode-gate";
+    const probe = { issue_id: issueId, kind: "code", repo: "api", intent: "Probe the review mode gate.", files: ["README.md"], criteria: ["It starts only once a review mode is set."] };
+    const [refused] = await callTools(world, [{ name: "task_start", args: probe }], unattended);
+    const named = ["branching_strategy_scan", "settings_set", ".tmb/config.toml"].every((word) => refused?.text.includes(word));
+    checks.ok("no task starts while no review mode is set, and the refusal names branching_strategy_scan, settings_set and .tmb/config.toml (trustmybot/tmb#120)", refused?.ok === false && named, refused?.text);
+
+    const [set] = await callTools(world, [{ name: "settings_set", args: { review_mode: "agile" } }], unattended);
+    const chosen = world.tmbJson<{ review_mode?: string | null }>(["config"]).review_mode;
+    const newest = readRecord(world, (db) => db.query("SELECT how, created_by FROM setting_changes WHERE key = 'review_mode' ORDER BY id DESC LIMIT 1").get() as { how: string | null; created_by: string } | null);
+    checks.ok(
+      "an unattended planner's settings_set stores the review mode where none is set, and the record names the planner as its chooser (trustmybot/tmb#223)",
+      set?.ok === true && chosen === "agile" && newest?.how === "planner" && actorOf(newest.created_by).role === "planner",
+      `${set?.text}\nreview_mode is now ${chosen}; newest change ${JSON.stringify(newest)}`,
+    );
+
+    // The planner's mode is agile, so the probe task goes on a feature branch; both are dropped after, so no later step sees them.
+    const [feature, started] = await callTools(
       world,
       [
-        { name: "task_start", args: probe },
-        { name: "settings_set", args: { review_mode: "agile" } },
+        { name: "feature_start", args: { name: probeFeature, repo: "api" } },
+        { name: "task_start", args: { ...probe, feature: probeFeature } },
       ],
-      { TMB_UNATTENDED: "1" },
+      unattended,
     );
-    checks.ok("no task starts before the review mode is chosen, and the refusal names tmb onboard (trustmybot/tmb#120)", start?.ok === false && /review mode/.test(start.text) && /onboard/.test(start.text), start?.text);
-    checks.ok("an unattended planner cannot choose the review mode (trustmybot/tmb#223)", choose?.ok === false && /Human/.test(choose.text), choose?.text);
-    const typed = world.tmb(["onboard", "--repo", "api", "--review-mode", "agile", "--yes"]);
-    checks.ok("onboard --review-mode with no terminal is refused as the Human's step (trustmybot/tmb#179)", typed.status !== 0 && /only the Human/.test(typed.output), typed.output);
+    const taskId = (started?.json as { id?: string } | null)?.id;
+    checks.ok("with the mode set, a task starts", feature?.ok === true && started?.ok === true && typeof taskId === "string", `${feature?.text}\n${started?.text}`);
+    const [dropTask, dropFeature] = await callTools(world, [
+      { name: "task_drop", args: { id: taskId ?? "", reason: "The chain's probe of the review mode gate; it holds no work." } },
+      { name: "feature_drop", args: { feature: probeFeature, reason: "The chain's probe of the review mode gate; it holds no work." } },
+    ]);
+    checks.ok("the planner drops the probe task and its feature branch", dropTask?.ok === true && dropFeature?.ok === true, `${dropTask?.text}\n${dropFeature?.text}`);
 
-    // The Human onboards, on a terminal, one repo at a time. Issue sync is off: the fake gh serves
-    // pull requests only, never the syncer, so a merge counts once the fetched base branch holds it.
-    const steps: [string, string[]][] = [
-      ["api", ["--repo", "api", "--review-mode", "agile", "--check", "bun test", "--issue-sync", "off"]],
-      ["tools", ["--repo", "tools", "--review-mode", "truest", "--check", "python3 -m unittest", "--add-push-gate"]],
-      ["notes", ["--repo", "notes", "--review-mode", "agile"]],
-    ];
-    let shown = "";
-    for (const [repo, args] of steps) {
-      const run = world.human(["onboard", ...args, "--yes"]);
-      shown += run.output;
-      checks.must(`the Human onboards ${repo} on a terminal`, run.status === 0, run.output);
-    }
-    world.log("03-onboard.log", shown);
+    const [changeMode] = await callTools(world, [{ name: "settings_set", args: { review_mode: "truest" } }], unattended);
+    const kept = world.tmbJson<{ review_mode?: string | null }>(["config"]).review_mode;
+    checks.ok("an unattended settings_set cannot change the review mode once it is set (trustmybot/tmb#223)", changeMode?.ok === false && kept === "agile", `${changeMode?.text}\nreview_mode is now ${kept}`);
+
+    // The Human writes each repo's review mode and checks in the config file, and adds the push gate to tools' hook.
+    // Issue sync is off: the fake gh serves pull requests only, never the syncer, so a merge counts
+    // once the fetched base branch holds it.
+    const before = world.tmbJson<{ repos: RepoPolicies }>(["config"]).repos;
+    writeSettings(world.project, {
+      repos: {
+        ...before,
+        api: { ...before.api, review_mode: "agile", checks: ["bun test"] },
+        tools: { ...before.tools, review_mode: "truest", checks: ["python3 -m unittest"] },
+        notes: { ...before.notes, review_mode: "agile" },
+      },
+      issue_sync: "off",
+    });
+    const gate = world.tmb(["init", "--add-push-gate"]);
+    world.log("03-review-modes.log", `${readFileSync(path.join(world.project, ".tmb", "config.toml"), "utf8")}\n${gate.output}`);
+    checks.must("init --add-push-gate exits 0", gate.status === 0, gate.output);
     const config = world.tmbJson<{ repos: Record<string, { review_mode?: string; checks?: string[] }> }>(["config"]);
     const modes = Object.fromEntries(REPOS.map((repo) => [repo, config.repos[repo]?.review_mode]));
     checks.ok("each repo keeps its own review mode: api agile, tools truest, notes agile (trustmybot/tmb#216)", modes.api === "agile" && modes.tools === "truest" && modes.notes === "agile", JSON.stringify(modes));
     checks.ok("api's and tools' checks are the ones the Human gave", config.repos.api?.checks?.join() === "bun test" && config.repos.tools?.checks?.join() === "python3 -m unittest", JSON.stringify(config.repos));
-    const change = world.tmb(["onboard", "--repo", "api", "--review-mode", "truest", "--yes"], { env: { TMB_UNATTENDED: "1" } });
+    const [change] = await callTools(world, [{ name: "settings_set", args: { repos: { ...config.repos, api: { ...config.repos.api, review_mode: "truest" } } } }], { TMB_UNATTENDED: "1" });
     const after = world.tmbJson<{ repos: Record<string, { review_mode?: string }> }>(["config"]).repos.api?.review_mode;
-    checks.ok("a run in unattended mode cannot change a review mode the Human chose (trustmybot/tmb#223)", change.status !== 0 && after === "agile", `${change.output}api's mode is now ${after}`);
+    checks.ok("a run in unattended mode cannot change a repo's review mode once it is set (trustmybot/tmb#223)", change?.ok === false && after === "agile", `${change?.text}\napi's mode is now ${after}`);
     const toolsHook = readIf(hookOf(world, "tools"));
     checks.ok("--add-push-gate puts the push gate first in tools' hook and keeps the other tool's line (trustmybot/tmb#184)", runsPushGate(toolsHook.split("\n")[1] ?? "") && toolsHook.includes('echo "lint: ok"'), toolsHook);
     const settings = doctor(world).filter((finding) => finding.check === "settings");
     checks.ok("doctor no longer warns about the review mode", settings.every((finding) => finding.status === "ok"), showFindings(settings));
-    const lastWord = shown.split("Settings in the record:").at(-1) ?? "";
-    const saysNoMode = /no task starts yet/.test(lastWord);
-    checks.ok("onboard does not say no task starts once every repo has its own mode (trustmybot/tmb#263)", !saysNoMode, lastWord);
 
     const [close] = await callTools(world, [{ name: "issue_update", args: { id: issueId, state: "closed" } }]);
     checks.ok("the planner closes the gate's issue", close?.ok === true, close?.text);
@@ -202,5 +227,5 @@ export const index: Step = {
   },
 };
 
-export const SETUP_STEPS: Step[] = [install, init, doctorStep, onboard, index];
+export const SETUP_STEPS: Step[] = [install, init, doctorStep, reviewModes, index];
 export type { Checks };

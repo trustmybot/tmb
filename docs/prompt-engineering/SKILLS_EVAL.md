@@ -20,7 +20,7 @@ Anthropic's skill-creator walks an agent through every part of a run by hand: sp
 | Part | Who |
 |---|---|
 | Checking the folder: frontmatter as strict YAML, name, description length, size, at least one case | `skill_eval`, refusing with the file, the problem and the fix |
-| A fresh copy of the project's base branch with tmb set up, per case | `skill_eval`: `tmb init` and an unattended `tmb onboard` with the project's own settings, then the case's own scaffold |
+| A fresh copy of the project's base branch with tmb set up, per case | `skill_eval`: `tmb init`, then the project's own settings written to the copy's `.tmb/config.toml`, then the case's own scaffold |
 | Both arms with tmb present: the skill, and the same plugin without it | `skill_eval`. `claude plugin eval`'s default baseline drops the whole plugin, tmb's server included, which would measure tmb rather than the skill |
 | Keeping the report local | `skill_eval` passes `--no-publish`; results go under `.tmb/skill-evals/<run>/`, never into the skill folder |
 | Writing the cases, reading the report, changing the skill | The agent, with tmb-skill-creator |

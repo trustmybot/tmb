@@ -16,10 +16,9 @@ import { hostRole, readSettings, sharedFoldersOf } from "../workspace/index.ts";
 import { type Actor, ROLES, type Store } from "../record/index.ts";
 
 export const SERVER_NAME = "tmb";
-const ROLE_FIELD = {
-  type: "string",
-  description: "A subagent must pass it.",
-} as const;
+// No description: every subagent's prompt says to pass its role (src/engine/team/roles.ts), and
+// one on each tool would cost the listing about 2,000 characters.
+const ROLE_FIELD = { type: "string" } as const;
 
 export function listTools(): Tool[] {
   return Object.entries(OPERATIONS).map(([name, operation]) => ({
@@ -127,6 +126,8 @@ export class ToolSession {
     readonly hostSessionId: string | null = null,
     /** The files tmb's wiring wrote for the host: the command line hands it the adapter's. */
     private readonly hostOwnFiles?: (projectDir: string) => string[],
+    /** The host's variables a check must not inherit: the command line hands it the adapter's. */
+    private readonly hostCheckVariables?: readonly string[],
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -177,6 +178,7 @@ export class ToolSession {
         modelAdvice: this.modelAdvice,
         skillEvaluator: this.skillEvaluator,
         hostOwnFiles: this.hostOwnFiles,
+        hostCheckVariables: this.hostCheckVariables,
       });
       if (name === "settings_set" && (result as { changed: string[] }).changed.includes("shared_folders")) {
         try {
@@ -243,6 +245,8 @@ export async function serveTools(options: {
   hostOwnFiles?: (projectDir: string) => string[];
   /** The host's own id for the session this server serves, which its adapter reads; none when not given. */
   hostSessionId?: string | null;
+  /** The host's environment variables a check must not inherit, which its adapter names; none when not given. */
+  hostCheckVariables?: readonly string[];
 }): Promise<void> {
   const session = new ToolSession(
     options.projectDir,
@@ -258,6 +262,7 @@ export async function serveTools(options: {
     options.skillEvaluator,
     options.hostSessionId ?? null,
     options.hostOwnFiles,
+    options.hostCheckVariables,
   );
   const server = new Server({ name: SERVER_NAME, version: options.version }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listTools() }));

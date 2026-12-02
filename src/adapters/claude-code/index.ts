@@ -76,6 +76,9 @@ export class ClaudeCodeAdapter implements HostAdapter {
     return id === undefined || id === "" ? null : id;
   }
 
+  /** Claude Code sets CLAUDE_PROJECT_DIR for the tool server to the real project; a check runs in a task's worktree. */
+  readonly checkHiddenVariables: readonly string[] = ["CLAUDE_PROJECT_DIR"];
+
   /** Runs `claude --version`, with no shell, from PATH or from `searchPath` when given. */
   detect(searchPath?: string): HostDetection {
     return detectProgram(HOST_COMMAND, searchPath);

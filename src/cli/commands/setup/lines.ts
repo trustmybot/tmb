@@ -1,7 +1,7 @@
 // The words setup says that depend only on what they are given: lists, host names and the lines on
 // the review mode.
 import type { HostAdapter } from "../../../adapters/index.ts";
-import { AVAILABLE_REVIEW_MODES, type HostRole, type RepoPolicies, type ReviewMode, runningName, workingRepos } from "../../../engine/index.ts";
+import { type HostRole, type RepoPolicies, type ReviewMode, workingRepos } from "../../../engine/index.ts";
 
 /** "A", "A and B", "A, B and C". */
 export function listed(items: readonly string[]): string {
@@ -12,16 +12,8 @@ export function supportedHosts(adapters: readonly HostAdapter[]): string {
   return listed(adapters.map((adapter) => `${adapter.name} (${adapter.id})`));
 }
 
-export function hostName(adapters: readonly HostAdapter[], id: string): string {
-  return adapters.find((adapter) => adapter.id === id)?.name ?? id;
-}
-
-export const notInitialised = () => `tmb is not set up in this project; run ${runningName()} init first`;
-
-/** The refusal every task start meets until the review mode is chosen, said where the Human can act on it. */
-export const noReviewModeLine = () =>
-  "No review mode is chosen, so no task starts yet: it is your choice, as it decides how many tokens the project uses. " +
-  `Run ${runningName()} onboard, or ${runningName()} onboard --review-mode <${AVAILABLE_REVIEW_MODES.join("|")}>, on a terminal.`;
+/** The project's config file, where the Human sets a value outside a session. */
+export const CONFIG_FILE = ".tmb/config.toml";
 
 /**
  * Whether some repo tmb works in has no review mode: none for the project, and in a workspace,
@@ -33,16 +25,17 @@ export function reviewModeMissing(reviewMode: ReviewMode | null, repos: RepoPoli
   return workingRepos(repos).some((name) => repos[name]!.review_mode === undefined);
 }
 
-/** Who fills the empty settings when the Human does not, except the review mode, which is the Human's (howReviewModeIsChosen). */
+/** Who fills the empty settings when the Human does not; the review mode has its own line (howReviewModeIsChosen). */
 export function howEmptySettingsFill(role: HostRole): string {
   return role === "planner" ? "bro applies the ones it recommends" : "the planner's host applies the ones it recommends at its first session";
 }
 
 /**
- * Who chooses the review mode while none is: always the Human, as it decides how many tokens the
- * project uses (trustmybot/tmb#114). A planner host asks them before the first task.
+ * How the review mode gets set while none is: the planner applies the workflow it recommends at the
+ * first session and says which and why; the Human changes it by asking or by editing `config`, the
+ * config file as the line shows it (the Human, 2026-12-01: "don't ask user questions, the Planner recommend").
  */
-export function howReviewModeIsChosen(role: HostRole, onboard: string): string {
-  const who = role === "planner" ? `bro asks you among its onboarding questions at the first session, or run ${onboard}` : `run ${onboard}`;
-  return `No review mode is chosen yet: it is your choice, as it decides how many tokens the project uses. To choose it, ${who}; no task starts until it is set.`;
+export function howReviewModeIsChosen(role: HostRole, config: string): string {
+  const planner = role === "planner" ? "bro" : "the planner";
+  return `No review mode is set yet: ${planner} applies the workflow it recommends at the first session and tells you which and why; to change it, ask ${planner} or edit ${config}. No task starts until it is set.`;
 }

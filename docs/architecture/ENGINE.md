@@ -23,7 +23,7 @@ Everything before [Containment](#containment) is the design. Containment is deta
 | Tool server | Agents in a host | They read briefs and the code graph, and record their work. |
 | Host events, through the host adapter | The host, at a gate | The engine can refuse an action no agent asked it about. |
 | Git's pre-push hook | git | A push to the base branch is checked even when typed by hand. |
-| Command line | The Human | Every step the Human runs by hand, such as init, onboard and `tmb doctor`, the health check, and the Human-only steps the planner asks for, such as installing or removing a project skill or a published extension. The list is in the [reference](../reference/README.md). |
+| Command line | The Human | Every step the Human runs by hand, such as init and `tmb doctor`, the health check, and the Human-only steps the planner asks for, such as installing or removing a project skill or a published extension. The list is in the [reference](../reference/README.md). |
 | Dashboard | The Human | A local web page over the record, where the Human also changes issues: a note, a decision, an edit, a close or a reopen. It changes no task ([PERMISSIONS.md](PERMISSIONS.md)). A page's read brings the remote's changes in first ([TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs)). |
 | Desktop program | The Human | Planned (trustmybot/tmb#79), with the dashboard built in. |
 
@@ -31,12 +31,12 @@ tmb has no slash commands: each action is a terminal command or a tool the plann
 
 **Every way in asks one permission check, and the command line checks for a terminal on the Human's rows.** A tool call and a command-line command take an action by name, and the [permission table](PERMISSIONS.md) says which roles may. The command line records every caller as the Human, so it runs an action of the Human's own rows only on a terminal, after the Human types yes.
 
-Those steps are: waiving a review, of a feature branch or of a task; setting the review mode; removing tmb from a project, or purging its record. An update is not one.
+Those steps are: waiving a review, of a feature branch or of a task; changing a role's actions; removing tmb from a project, or purging its record. An update is not one. Changing the review mode is also the Human's, but no command sets it: the Human asks the planner, or edits the config file ([CONFIG.md](CONFIG.md)). Where none is set, the planner applies the workflow it recommends.
 
 - **Example 1.** The Human waives a review on a terminal and types yes. The command line runs the step.
 - **Example 2.** An agent runs the same command in its shell, which has no terminal. The command line refuses and changes nothing.
 - **Example 3.** The planner waives the same review through tmb's tool, because the Human asked for it. The planner holds that action, so the tool records the waiver under the planner.
-- **Edge case: a run with no one to ask.** In unattended mode, such as CI, a run with no terminal may set the review mode where none is set, for the workspace or for one repo. It never changes a mode that is set, so an agent that turns unattended mode on for its own command cannot undo the Human's choice. Nothing else passes.
+- **Edge case: a run with no one to ask.** In unattended mode, such as CI, nothing of the Human's passes. A run with no review mode set gets the planner's recommended one; a set one is not changed.
 - **Edge case: the terminal check is not proof.** An agent that writes a script which opens its own terminal can pass it. tmb reads no shell command and builds no stronger check; the host's own permission prompt shows the Human a command before an agent runs it.
 
 ## Unattended mode

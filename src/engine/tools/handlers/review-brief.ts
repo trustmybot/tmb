@@ -2,6 +2,7 @@
 // as the groups to review in, its reviews and waivers, and whether one covers the tip.
 import { runGit } from "../../platform/index.ts";
 import type { Feature, Store } from "../../record/index.ts";
+import { docOf } from "./common.ts";
 import { featureDir, featureTip, knownBase } from "./feature-branches.ts";
 import { isAncestor } from "./fold.ts";
 import { type FeatureBrief, type ReviewGroup, summaryOf } from "./review-inputs.ts";
@@ -28,8 +29,16 @@ export function featureNameInPrompt(prompt: string): string | null {
  * upper case, or null when it names none.
  */
 export function reviewTaskIdInPrompt(prompt: string): string | null {
-  const match = /(?<![0-9A-Za-z_])review_task=([0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25})(?![0-9A-Za-z])/u.exec(prompt);
-  return match ? match[1]!.toUpperCase() : null;
+  return reviewTaskIdsInPrompt(prompt)[0] ?? null;
+}
+
+/**
+ * Every distinct task id a reviewer's start prompt names with review_task=<id> lines, upper case,
+ * in the order they first appear; two or more make a group review (trustmybot/tmb#442).
+ */
+export function reviewTaskIdsInPrompt(prompt: string): string[] {
+  const lines = prompt.matchAll(/(?<![0-9A-Za-z_])review_task=([0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25})(?![0-9A-Za-z])/gu);
+  return [...new Set([...lines].map((match) => match[1]!.toUpperCase()))];
 }
 
 /**
@@ -51,7 +60,7 @@ function groupsOf(store: Store, projectDir: string, feature: Feature, mergeBase:
   for (const [sha, ...parents] of lines) {
     const task = tasks.get(sha!);
     if (task !== undefined) {
-      groups.push({ task: task.id, title: task.title, kind: task.kind, from, to: sha! });
+      groups.push({ task: task.id, title: task.title, kind: task.kind, from, to: sha!, ...docOf(store, task) });
       from = sha!;
     } else if (parents.length > 1) {
       // A merge of the base branch: what came in with it is the base's, not the next task's.

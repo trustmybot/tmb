@@ -4,6 +4,7 @@
 // mark as it was.
 // A stand-in for GitHub keeps the marks; the project's origin has a GitHub address.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { writeSettings } from "../lib/config.ts";
 import { githubStandIn } from "../lib/github-stand-in.ts";
 import { callJson, tmbProcesses } from "../lib/tmb-processes.ts";
 
@@ -54,7 +55,7 @@ describe("a new commit has no mark until it is reviewed", () => {
 
   test("truest: rework after a fail is a new commit with no mark until the reviewer passes it and task_pr pushes it", async () => {
     const project = setUpProject("true", undefined, { origin: true });
-    human(["onboard", "--base", "main", "--review-mode", "truest", "--check", "true", "--yes"], project);
+    writeSettings(project, { review_mode: "truest" });
     const bare = git(project, "config", "--get", "remote.origin.url");
     github.point(project);
     const issue = tool(project, "issue_create", { title: "Lines" }).id as string;

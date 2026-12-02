@@ -21,7 +21,7 @@ flowchart TD
 **tmb calls the scan an index. It reads and parses each repo at its base commit, then applies the whole graph at once.**
 
 - **Example 1.** The Human runs `tmb init` or `tmb index`. The index builds the graph and prints the counts: files not parsed, unresolved imports, languages not read. A second line gives [the files per language](../architecture/CODE_GRAPH.md#what-is-not-read-and-a-files-language).
-- **Example 2.** `tmb onboard` sets a new base branch. The graph is indexed from it. After the graph is applied, tmb re-checks the concepts and areas and marks the broken ones.
+- **Example 2.** The planner sets a new base branch. The graph is indexed from it. After the graph is applied, tmb re-checks the concepts and areas and marks the broken ones.
 - **Example 3.** An index fails. Nothing changes: the old graph stays.
 - **Edge case.** Two processes build the same commit. The second keeps the first's graph.
 

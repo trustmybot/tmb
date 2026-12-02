@@ -7,7 +7,7 @@ import type { Tmb } from "../lib/driver.ts";
 /**
  * The project a case runs in, each a fresh copy of tests/agent-run/fixtures/shop:
  * - `fresh`: after tmb init only, so the session start says the settings are not set.
- * - `agile`: after init and onboard in agile mode, base main, check `bun test`.
+ * - `agile`: after init with the settings written in agile mode, base main, check `bun test`.
  * - `truest`: the same in truest mode, with a local origin and a fake gh standing in for GitHub.
  */
 export type Setup = "fresh" | "agile" | "truest";

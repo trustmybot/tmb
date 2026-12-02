@@ -1,6 +1,5 @@
 // A task's close short of its fold: the committed head, the checks run on it, what the close
 // finds beyond the checks, and the result it returns.
-import { runningName } from "../../platform/index.ts";
 import path from "node:path";
 import { type CheckCommandResult, CHECK_TIMEOUT_MS, overallResult, runChecks } from "../../gates/index.ts";
 import { gitFailure, runGit } from "../../platform/index.ts";
@@ -233,7 +232,7 @@ export async function checkCommit(
   let results: CheckCommandResult[];
   try {
     // The checks run in the project folder, which may be below the top of the worktree's repo.
-    results = await runChecks(commands, projectInWorktree(task, repoDirOf(context.projectDir, task.repo)), context.checkTimeoutMs ?? CHECK_TIMEOUT_MS);
+    results = await runChecks(commands, projectInWorktree(task, repoDirOf(context.projectDir, task.repo)), context.checkTimeoutMs ?? CHECK_TIMEOUT_MS, context.hostCheckVariables);
   } catch (error) {
     const reason = `the checks could not run: ${error instanceof Error ? error.message : String(error)}`;
     store.endCheckRun(actor, checkRunId, { result: "not_run", commands: commands.map((command) => ({ command, status: "not_run", reason })) });
@@ -279,8 +278,8 @@ export function closeChecks(store: Store, task: Task): string[] {
     throw new HandlerError(
       "refused",
       task.repo === null
-        ? `no checks are set, neither the project's nor the task's, and a task never closes unchecked; add the project's with \`${runningName()} onboard --check <command>\``
-        : `no checks are set, neither the repo ${task.repo}'s nor the task's, and a task never closes unchecked; add the repo's with \`${runningName()} onboard --repo ${task.repo} --check <command>\``,
+        ? `no checks are set, neither the project's nor the task's, and a task never closes unchecked; the planner sets the project's with settings_set, or the Human sets checks in .tmb/config.toml`
+        : `no checks are set, neither the repo ${task.repo}'s nor the task's, and a task never closes unchecked; the planner sets the repo's in repos with settings_set, or the Human sets repos.${JSON.stringify(task.repo)}.checks in .tmb/config.toml`,
     );
   }
   return commands;

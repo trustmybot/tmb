@@ -69,7 +69,7 @@ Where a source allows more than one value, as GitHub Flow does for squash or a m
 - **Example 1.** A preset's axes can be changed later, through settings. tmb's own repo runs one per topic with two base branches: `dev` where work lands, `main` for releases.
 - **Example 2.** A repo runs GitFlow. The planner starts `release/1.2` from `develop`, and its pull requests go into `main` and back into `develop`, because the preset says so; no GitFlow code decides it.
 - **Example 3.** A repo runs one per topic. A parallel session works on one branch until its topic is done, then ships one pull request. The engine refuses a second open branch in that session, and a pull request before the topic is done unless the planner names the branch that needs its code.
-- **Edge case.** A repo's history fits no preset. The planner recommends the nearest one and names the axis that differs ([The workflow card](2_ONBOARD.md#the-workflow-card)).
+- **Edge case.** A repo's history fits no preset. The planner recommends the nearest one and names the axis that differs ([The planner recommends the workflow](2_ONBOARD.md#the-planner-recommends-the-workflow)).
 
 ## Where the review mode is set
 
@@ -83,15 +83,15 @@ flowchart TD
     R -- yes --> RM["Use the repo's mode"]
     R -- no --> P{"A mode is set for the project?"}
     P -- yes --> PM["Use the project's mode"]
-    P -- no --> X["Refused: the Human chooses a mode first"]
+    P -- no --> X["Refused: the planner sets a mode first"]
     RM --> T["The task keeps that mode from its start"]
     PM --> T
 ```
 
-- **The Human chooses the mode,** because it decides how many tokens the project uses. tmb marks agile as recommended and shows what each mode costs. It never picks. The Human sets it on a terminal, or asks the planner to ([PERMISSIONS.md](../architecture/PERMISSIONS.md)).
-- **The Human is asked at onboarding** ([2_ONBOARD.md](2_ONBOARD.md)).
+- **The planner sets the mode at onboarding,** to the workflow it recommends from the repo, and tells the Human which and why ([2_ONBOARD.md](2_ONBOARD.md#the-planner-recommends-the-workflow)). The Human is asked nothing.
+- **A change is the Human's.** The Human asks the planner to change it, or edits `.tmb/config.toml` ([PERMISSIONS.md](../architecture/PERMISSIONS.md)).
 - **A repo that names no mode follows the workspace's,** and follows it when it changes ([3_GIT.md](3_GIT.md#multi-repo-workspaces)).
-- **The mode lives in the record,** and every change is kept as a setting change ([CONFIG.md](../architecture/CONFIG.md)).
+- **The mode lives in `.tmb/config.toml`,** and every change made through tmb is kept in the record as a setting change ([CONFIG.md](../architecture/CONFIG.md)).
 
 - **Example 1.** The project's mode is agile and the repo names none. The task starts agile.
 - **Example 2.** The workspace is agile and one repo names truest. A task in that repo starts truest.
@@ -185,7 +185,7 @@ flowchart TD
 - **A group per task.** The branch's brief lists each closed task's commits in the order they landed. The reviewer reads each group against its spec before it reads what the tasks break together.
 - **Whole diff.** The review reads what the feature branch adds to the base branch.
 - **Docs tasks are in the same review** ([3_TASKS.md](3_TASKS.md#docs-task)).
-- **The planner judges the design fit once,** on the whole branch after the reviewer, not at each close.
+- **The planner judges the design fit once,** on the whole branch after the reviewer, not at each close. Each task is judged against the design doc its spec names, which `feature_brief` shows on that task's group; a task that names none is judged against the issue's decisions.
 
 - **Example 1.** A later task undid an earlier task's change. That change is never reviewed.
 - **Example 2.** A conflict was settled on the branch. The reviewer reads it in its settled form.
@@ -307,4 +307,19 @@ The gates are the same as in agile mode ([Merge gate](#merge-gate)). Every failu
 
 The task stays in review, with its worktree, while its pull request is open, and closes when it merges: the sync with the remote (trustmybot/tmb#70) records the merge and who made it, and the task's worktree goes while its branch stays. With issue sync off, the task is done once the fetched base branch holds its commit. A fix reopens the same task on the same branch ([3_TASKS.md](3_TASKS.md#reopening-a-task)), and its new commit is reviewed or waived before `task_pr` pushes it to the same pull request. A pull request closed without a merge leaves the task in review. The session start names it at every start while it stays so, with its pull request, and it is taken up like [a closed feature branch](#a-closed-feature-branch-taken-up-again): a new pull request with `task_pr` once the task is reopened and its new commit reviewed, a reopen with `task_start`, or abandoning it with `task_drop`.
 
-**Planned (trustmybot/tmb#442).** The review queue: the tasks waiting for review, proposed in groups by the files they changed, one reviewer per group in parallel.
+### The review queue
+
+**Tasks waiting for review are reviewed in groups by the files they changed, one reviewer per group, in parallel** (trustmybot/tmb#442). Tasks that change the same files are read together, so a reviewer sees how they meet; groups that share no file cannot break each other, so their reviews run at once.
+
+| Step | Owner | Method | What it guarantees |
+|---|---|---|---|
+| Group | engine | deterministic | `task_list` shows each task in review with `changedFiles`, the files its commit changed since its base commit, and `reviewGroup`. Tasks in review in one repo that share a changed file, directly or through another task in review, share a group. Groups are numbered from 1 by their oldest task, and the number is the same whatever state the list asked for |
+| Propose | planner | judgment | The groups to review. The planner starts from the engine's groups and may split one that is too large to read in one run, saying why. It never joins two: tasks in different groups get their own reviewers, since a verdict finds its run through the task's group |
+| Review | reviewer | judgment | One reviewer per group, started at once, with one `review_task=<id>` line per task in its group. It records a verdict for each task with `review_task`, at each task's own commit |
+
+- **Example 1.** Three tasks wait for review: two change `src/billing/invoice.ts` and the third changes only `src/auth/login.ts`. `task_list` shows two groups, and the planner starts two reviewers at once.
+- **Example 2.** Task A shares a file with B, and B with C, but A shares none with C. All three are one group.
+- **Example 3.** A group's reviewer passes one task and fails the other. Each verdict is that task's own: the passed task goes on to its pull request, the failed one reopens.
+- **Edge case 1.** git cannot read a task's commit. Its `changedFiles` is empty and it is a group of its own; `task_list` never fails over git.
+- **Edge case 2.** A reviewer's start prompt that names two or more `review_task=<id>` lines is a group review. Its run names the first task, so it ends when that task ends, as a run on one task does. A verdict on another task in the group names that run: when no open run names the task, tmb takes this host's newest open reviewer run whose task is in the same review group, counting the run's own task even after a fail reopened it. A verdict on a task in no open run's group is refused.
+- **Edge case 3.** A task that renames a file counts both the old and the new path, so it shares a group with a task that edits the old one. `task_list` reads the changed files only when it lists tasks in review (`in_review` or `all`).

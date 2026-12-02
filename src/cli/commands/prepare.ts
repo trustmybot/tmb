@@ -1,10 +1,10 @@
-// What `tmb init` and `tmb onboard` share: the setup options they run with, from the call's flags.
+// What `tmb init` runs with: the setup options, from the call's flags.
 import { HOST_ADAPTERS } from "../../adapters/index.ts";
 import type { FeedbackEnv } from "../../engine/index.ts";
-import { type Ask, colourOn, ParsedCommand, type Runtime } from "../program/index.ts";
+import { colourOn, ParsedCommand, type Runtime } from "../program/index.ts";
 import type { SetupFlags, SetupOptions } from "./setup.ts";
 
-export const INIT_OPTIONS = { host: { type: "string" }, role: { type: "string" } } as const;
+export const INIT_OPTIONS = { host: { type: "string" }, role: { type: "string" }, "add-push-gate": { type: "boolean" } } as const;
 
 export abstract class PrepareCommand extends ParsedCommand<SetupFlags> {
   constructor(protected readonly runtime: Runtime) {
@@ -12,7 +12,7 @@ export abstract class PrepareCommand extends ParsedCommand<SetupFlags> {
   }
 
   /** The setup run's options in the folder the command runs in. */
-  protected setupOptions(flags: SetupFlags, ask: Ask | null, feedback: FeedbackEnv | undefined): SetupOptions {
+  protected setupOptions(flags: SetupFlags, feedback: FeedbackEnv | undefined): SetupOptions {
     const { runtime } = this;
     return {
       projectDir: runtime.cwd(),
@@ -20,11 +20,9 @@ export abstract class PrepareCommand extends ParsedCommand<SetupFlags> {
       program: runtime.runningProgram(),
       adapters: HOST_ADAPTERS,
       flags,
-      ask,
       out: runtime.out,
       colour: colourOn(runtime.ports.stdout, runtime.env),
       feedback,
-      env: runtime.env,
     };
   }
 }

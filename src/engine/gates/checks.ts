@@ -23,6 +23,27 @@ export type CheckCommandResult = {
 
 const IS_WINDOWS = process.platform === "win32";
 
+/**
+ * Variables a check never inherits from tmb: they mark a handed-over tmb binary
+ * (src/cli/updates/updater-options.ts names them; the engine cannot import the command line),
+ * so a check that starts tmb would otherwise act as that binary. A check's project is its cwd.
+ */
+const VARIABLES_KEPT_FROM_CHECKS = ["TMB_HANDED_OVER", "TMB_INSTALLED_FILE"] as const;
+
+/**
+ * tmb's environment without the engine's own variables and the host's `hostVariables`. On Windows
+ * a name matches whatever its case: the system ignores case, and the copy keeps the case a variable
+ * was set with. POSIX names are case-sensitive, so elsewhere a name matches exactly.
+ */
+export function checkEnvironment(hostVariables: readonly string[], platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  const ignoreCase = platform === "win32";
+  const key = (name: string) => (ignoreCase ? name.toUpperCase() : name);
+  const hidden = new Set([...VARIABLES_KEPT_FROM_CHECKS, ...hostVariables].map(key));
+  for (const name of Object.keys(env)) if (hidden.has(key(name))) delete env[name];
+  return env;
+}
+
 function keepTail(text: string): string {
   return text.length <= OUTPUT_TAIL_MAX ? text : text.slice(-OUTPUT_TAIL_MAX);
 }
@@ -37,8 +58,12 @@ function stop(pid: number | undefined, kill: () => void): void {
   }
 }
 
-/** Runs one command in `cwd` through the platform shell; never rejects. */
-export function runCheck(command: string, cwd: string, timeoutMs: number = CHECK_TIMEOUT_MS): Promise<CheckCommandResult> {
+/**
+ * Runs one command in `cwd` through the platform shell; never rejects. The command gets tmb's
+ * environment without tmb's own handover variables and `hostVariables`, the host's variables a
+ * check must not inherit.
+ */
+export function runCheck(command: string, cwd: string, timeoutMs: number = CHECK_TIMEOUT_MS, hostVariables: readonly string[] = []): Promise<CheckCommandResult> {
   return new Promise((resolve) => {
     const startedAt = new Date().toISOString();
     let tail = "";
@@ -51,7 +76,7 @@ export function runCheck(command: string, cwd: string, timeoutMs: number = CHECK
       resolve({ command, ...result, startedAt: result.status === "not_run" ? null : startedAt, endedAt: new Date().toISOString(), outputTail: tail });
     };
 
-    const child = spawn(command, { cwd, shell: true, detached: !IS_WINDOWS, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(command, { cwd, env: checkEnvironment(hostVariables), shell: true, detached: !IS_WINDOWS, stdio: ["ignore", "pipe", "pipe"] });
     for (const stream of [child.stdout, child.stderr]) {
       stream.setEncoding("utf8");
       stream.on("data", (chunk: string) => {
@@ -78,9 +103,9 @@ export function runCheck(command: string, cwd: string, timeoutMs: number = CHECK
 
 /**
  * Runs the commands in order and stops at the first that does not pass; each command after
- * it is recorded as not run, with the reason.
+ * it is recorded as not run, with the reason. `hostVariables` are kept from each command, as in runCheck.
  */
-export async function runChecks(commands: readonly string[], cwd: string, timeoutMs: number = CHECK_TIMEOUT_MS): Promise<CheckCommandResult[]> {
+export async function runChecks(commands: readonly string[], cwd: string, timeoutMs: number = CHECK_TIMEOUT_MS, hostVariables: readonly string[] = []): Promise<CheckCommandResult[]> {
   const results: CheckCommandResult[] = [];
   for (const command of commands) {
     const blocker = results.find((result) => result.status !== "passed");
@@ -96,7 +121,7 @@ export async function runChecks(commands: readonly string[], cwd: string, timeou
       });
       continue;
     }
-    results.push(await runCheck(command, cwd, timeoutMs));
+    results.push(await runCheck(command, cwd, timeoutMs, hostVariables));
   }
   return results;
 }

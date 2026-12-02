@@ -1,7 +1,7 @@
 // Session start, the hooks init wires: the role's text, then the project's state with the open
 // issue and its decision an agent recorded through the tool server.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { callJson, connect, newGitProject, openScratch, removeScratch, run, scratch, tmb } from "./doors-harness.ts";
+import { callJson, connect, newGitProject, openScratch, removeScratch, run, scratch, tmb, writeBaseBranch } from "./doors-harness.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -13,7 +13,7 @@ describe("session start", () => {
   test("lists an open issue and its decision", async () => {
     const project = newGitProject();
     tmb(["init"], project);
-    tmb(["onboard", "--yes"], project);
+    writeBaseBranch(project);
     const client = await connect(project);
     let created: any;
     try {

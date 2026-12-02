@@ -4,7 +4,7 @@ import type { FeedbackEnv } from "../../feedback/index.ts";
 import { hasNoCommit } from "../../graph/index.ts";
 import type { QuestionUi } from "../../session/index.ts";
 import type { ModelAdvice } from "../../team/index.ts";
-import { type Actor, CLOSED, MERGED, OPEN, type Role } from "../../record/index.ts";
+import { type Actor, CLOSED, MERGED, OPEN, type Role, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 
 /** Where an operation runs: the project's folder, and how long each check may take. */
@@ -15,6 +15,7 @@ import { HandlerError } from "../errors.ts";
 /** `modelAdvice` is the host's advice on the models its subagents run on, given by the door from the host's adapter; without it no role's model is asked. */
 /** `skillEvaluator` runs a skill's evaluation, given by the door from the host's adapter; without it the skill_eval tools refuse. */
 /** `hostOwnFiles` names the files tmb's wiring wrote for the host, from the project folder, given by the door from the host's adapter; without it only tmb's folder and its .gitignore lines are tmb's own at a verdict. */
+/** `hostCheckVariables` names the host's environment variables a check must not inherit, given by the door from the host's adapter; without it a check loses only tmb's own. */
 export type OperationContext = {
   projectDir: string;
   checkTimeoutMs?: number;
@@ -25,6 +26,7 @@ export type OperationContext = {
   modelAdvice?: ModelAdvice;
   skillEvaluator?: SkillEvaluator;
   hostOwnFiles?: (projectDir: string) => string[];
+  hostCheckVariables?: readonly string[];
 };
 
 /** What a skill evaluation starts with: the project, the skill's folder in it, and the host's options, passed as given. */
@@ -125,4 +127,16 @@ export function requireFirstCommit(repo: { name: string | null; dir: string }): 
     "refused",
     `${which} has no commit yet, so there is no first commit to cut branches from. The Human makes one, for example \`git commit --allow-empty -m "first commit"\`, or a commit of the files there; tmb commits nothing itself. Then start the work again.`,
   );
+}
+
+/** The design doc a task names, as its brief and its feature's review groups show it. */
+export type TaskDoc = { id: string; title: string; location: string };
+
+/**
+ * The `doc` field of a task's brief or review group: the design doc the task names, retired or
+ * not, or nothing when it names none.
+ */
+export function docOf(store: Store, task: Task): { doc?: TaskDoc } {
+  const doc = task.docId === null ? null : store.getDoc(task.docId);
+  return doc === null ? {} : { doc: { id: doc.id, title: doc.title, location: doc.location } };
 }

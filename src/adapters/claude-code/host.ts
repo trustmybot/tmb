@@ -107,7 +107,7 @@ export const MODELS = {
 export const CACHE_TTLS: readonly string[] = ["5m", "1h"];
 
 /** One pair offered for a role: Claude Code's names, and the words onboarding shows. */
-export type ModelOffer = { model: string; effort: string; label: string; detail: string; reason?: string };
+export type ModelOffer = { model: string; effort: string; label: string; detail: string; benefit: string; cost: string; reason?: string };
 
 /**
  * The pairs onboarding offers for the worker and the reviewer, the recommended one first. Each
@@ -119,10 +119,26 @@ export const MODEL_OFFERS: readonly ModelOffer[] = [
     effort: "medium",
     label: "Opus, medium effort",
     detail: "A strong model at a measured effort: careful work for a fair number of tokens.",
+    benefit: "A strong model at a measured effort does careful work.",
+    cost: "It uses a fair number of tokens.",
     reason: "it does a task or a review well without the tokens a higher effort or a session on the dearest model spends",
   },
-  { model: "opus", effort: "high", label: "Opus, high effort", detail: "More thinking on each step: better on hard work, and more tokens on every task." },
-  { model: "sonnet", effort: "medium", label: "Sonnet, medium effort", detail: "A faster, cheaper model: the fewest tokens, and it may miss more on hard work." },
+  {
+    model: "opus",
+    effort: "high",
+    label: "Opus, high effort",
+    detail: "More thinking on each step: better on hard work, and more tokens on every task.",
+    benefit: "More thinking on each step does better on hard work.",
+    cost: "It uses more tokens on every task.",
+  },
+  {
+    model: "sonnet",
+    effort: "medium",
+    label: "Sonnet, medium effort",
+    detail: "A faster, cheaper model: the fewest tokens, and it may miss more on hard work.",
+    benefit: "A faster, cheaper model uses the fewest tokens.",
+    cost: "It may miss more on hard work.",
+  },
 ];
 
 /** The roles onboarding offers the pairs for. */

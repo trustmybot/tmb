@@ -119,12 +119,12 @@ flowchart TD
 | Choose | Human |
 | Check the answers and store them, all or none | Engine |
 
-- **Example 1: in a Claude Code session.** The planner gets onboard's plan. The adapter has laid its questions out for AskUserQuestion. The planner says in two lines what tmb found, shows the cards and sends every answer back at once.
-- **Example 2: on a bare terminal.** `tmb onboard` walks the same questions one at a time. Each option has a number, tmb's suggestion is 1, and Enter takes it.
+- **Example 1: in a Claude Code session.** The planner gets onboarding's questions from `settings_questions`. The adapter has laid its questions out for AskUserQuestion. The planner says in two lines what tmb found, shows the cards and sends every answer back at once.
+- **Example 2: on a bare terminal.** `tmb doctor --fix` asks about each fix one at a time, `[y/N]`.
 - **Example 3: long output.** A command prints forty lines. In a session the planner tells the Human what matters in a few lines and offers the rest.
 - **Edge case 1: the host's limits.** AskUserQuestion takes four questions a card and four options a question. The adapter splits a longer plan into cards. The engine knows no such limit.
 - **Edge case 2: a command typed inside a session.** No terminal is there to answer. The command prints one line saying the planner asks, and the planner shows the cards.
-- **Edge case 3: nobody can answer.** In an unattended run each question takes its default; a step only the Human may take stays unset, except the review mode where none is set yet ([COMMAND_PLAN.md](COMMAND_PLAN.md#7-some-answers-are-the-humans-alone)).
+- **Edge case 3: nobody can answer.** In an unattended run each question takes its default; a step only the Human may take, such as waiving a review, is not taken; a review mode where none is set gets the one the planner recommends ([COMMAND_PLAN.md](COMMAND_PLAN.md#7-some-answers-are-the-humans-alone)).
 
 No role prompt or skill words a question of its own, so the card and the terminal always ask the same thing.
 
@@ -159,6 +159,8 @@ Every record names the role that made it. How the role is checked is in [ROLES.m
 | Can it deny an action? | Yes, from the project's settings, inside subagents too |
 | When does it ask tmb? | Only for the tools named in [tmb's own events](ENGINE.md#tmbs-own-events) |
 | Does it name the agent that makes a call? | Yes |
+| Which project does an event belong to? | The one the host opened, `CLAUDE_PROJECT_DIR`; else the `cwd` in the event's input; else tmb's own working folder. From that folder tmb walks up to the nearest one that holds a record, and stays there when none does |
 
 - **Example.** The engine refuses a worker's start. The adapter turns the refusal into the host's own deny, with the reason.
-- **Edge case.** The host raises no event for an action. The close and the push check every change, whatever the host raised.
+- **Edge case 1.** The host raises no event for an action. The close and the push check every change, whatever the host raised.
+- **Edge case 2.** An event's input names a `cwd` outside the project the host opened, such as a test's temporary folder. The adapter still answers for the opened project. A folder with no record is allowed with nothing recorded, so trusting that `cwd` would let the gates fail open; the opened project's record makes them fail closed ([ENGINE.md](ENGINE.md#gates-fail-closed)).

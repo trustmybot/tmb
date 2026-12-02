@@ -37,7 +37,7 @@ export function readSettings(store: Store): Settings {
 
 /**
  * Sets one setting: writes it to the config file and records the change, from what and to what, by
- * `actor`, as history; `how` is the way the Human chose a review mode. A value equal to the one in
+ * `actor`, as history; `how` is the way a review mode was set. A value equal to the one in
  * force writes and records nothing. Returns whether it changed.
  */
 export function writeSetting<N extends SettingName>(store: Store, actor: Actor, name: N, value: unknown, how: ReviewModeChooser | null = null): boolean {

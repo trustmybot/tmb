@@ -278,7 +278,7 @@ stateDiagram-v2
 
 - **Example.** A reviewer gives no verdict. Its run is stopped.
 - **A run also ends with its task** (trustmybot/tmb#459). Its task's close ends it finished and abandoning it ends it stopped; a new run on the task stops the earlier one. A stop that names no task and may be the stop of such a run ends no other run.
-- **A reviewer run names its target from the start prompt.** A `feature=` line names the feature branch, a `task_id=` line names the task, a `review_task=` line names the task a truest review judges, and a prompt naming neither, or a name not in the record, names nothing. A verdict attaches to the reviewer's open run that names the branch or task it judges; only when none does, to the oldest run naming nothing.
+- **A reviewer run names its target from the start prompt.** A `feature=` line names the feature branch, a `task_id=` line names the task, a `review_task=` line names the task a truest review judges (with several, a group review, the first: [3_WORKFLOW.md](../flows/3_WORKFLOW.md#the-review-queue)), and a prompt naming neither, or a name not in the record, names nothing. A verdict attaches to the reviewer's open run that names the branch or task it judges; only when none does, to the oldest run naming nothing; and for a truest task in a group review, failing both, to this host's newest open reviewer run whose task shares the task's review group.
 - **Edge case 1.** The gate allows a start and the host then fails to make the agent. No agent ran, so no stop would come to end the run. The run is stopped.
 - **A denied start opens no run.** It is recorded as a guard decision with its reason, so "why did the worker never start?" has a record.
 - **The planner's own turns are not a run.** They belong to the session record ([§8](#8-a-session-holds-the-runs)).
@@ -881,7 +881,7 @@ Each of the seven tables also has `id` (PK), `created_by` and `created_at`. Each
 | `setting_changes` | `key` | TEXT | NOT NULL |  |
 | | `repo_id` | TEXT | nullable | FK → `repos.id`. The repo of one repo's own setting; NULL for the project's (trustmybot/tmb#466) |
 | | `old_value`, `new_value` | TEXT | nullable | JSON |
-| | `how` | TEXT | nullable | The way the Human chose a review mode: `init`, `onboard` or `planner`. NULL for every other key |
+| | `how` | TEXT | nullable | The way a review mode was set: `init`, `onboard` or `planner`. NULL for every other key |
 | `freezes` | `reason` | TEXT | NOT NULL | Only the Human's request writes a freeze |
 | | `session_id` | TEXT | nullable | FK → `sessions.id`. The session it was asked in. The upgrade to version 23 cleared a value no session matched |
 | | `lifted_by` | TEXT | nullable | The JSON actor that lifted it |

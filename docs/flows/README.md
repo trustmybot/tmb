@@ -47,7 +47,7 @@ The decisions about the steps. The first column names the page that holds the de
 |---|---|---|
 | [1_INSTALL](1_INSTALL.md) | Platforms | macOS, Windows and Linux. |
 | [1_INSTALL](1_INSTALL.md) | Install and updates | One-step install. Three channels: dev, rc and stable. Updates are pushed to each channel. |
-| [3_WORKFLOW](3_WORKFLOW.md) | Review modes | Agile and truest, a mode per repo. Agile is recommended; the Human chooses. |
+| [3_WORKFLOW](3_WORKFLOW.md) | Review modes | Agile and truest, a mode per repo. The planner applies the one it recommends from the repo; the Human may change it. |
 | [3_TASKS](3_TASKS.md) | Sync with the remote | The remote's issues, comments, milestones and pull requests are read into the record, and a change to a mirrored issue goes to the remote first. Planned (trustmybot/tmb#70): pull request comments sorted into tasks. |
 | [4_EXTENDING](4_EXTENDING.md) | Created agents | Planned (trustmybot/tmb#437). An agent a project creates is recorded and harnessed like the worker and the reviewer. |
 
@@ -58,7 +58,7 @@ The words for the steps. The first column names the page a word comes from. The 
 | From | Word | Meaning |
 |---|---|---|
 | [2_ONBOARD](2_ONBOARD.md) | Init (`tmb init`) | Preparing a project folder for tmb. It asks nothing. |
-| [2_ONBOARD](2_ONBOARD.md) | Onboard (`tmb onboard`) | Setting tmb's settings for a project. The planner also onboards a project by itself at the first session with the settings not set, following its onboarding skill. |
+| [2_ONBOARD](2_ONBOARD.md) | Onboard | Setting tmb's settings for a project. The planner onboards it at the first session with the settings not set, following its onboarding skill and tmb's settings tools; the Human can also edit `.tmb/config.toml`. |
 | [2_CODE_GRAPH](2_CODE_GRAPH.md) | Index (`tmb index`) | Building the code graph. |
 | [3_TASKS](3_TASKS.md) | Task | One change that one agent can finish in one run, with its spec. |
 | [3_TASKS](3_TASKS.md) | Docs task | A task that changes only docs or prompts. The planner writes it. |

@@ -1,7 +1,7 @@
 // Workflow simulation of a cold restart: once the project is set
 // up and work is recorded, a new session's start, answered by the session start hook, lists the
 // open issue and the open task from the record, and asks for no init or onboarding; the settings
-// onboard stored are still in force. Scripted through the tool server and the hook, with no model.
+// in .tmb/config.toml are still in force. Scripted through the tool server and the hook, with no model.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { EMPTY_SETTINGS_HEADING, OPEN_WORK_HEADING, plannerRole } from "../../src/engine/index.ts";
 import { callJson, tmbProcesses } from "../lib/tmb-processes.ts";
@@ -13,7 +13,7 @@ const { tmbJson, setUpProject, sessionStart, connect, cleanup } = tmbProcesses("
 afterAll(cleanup);
 
 describe("a cold restart: a new session resumes from the record", () => {
-  test("a new session after init, onboard and recorded work is told the open issue and open task, and is not sent to init or onboarding", async () => {
+  test("a new session after init, the settings and recorded work is told the open issue and open task, and is not sent to init or onboarding", async () => {
     const project = setUpProject("true");
     const first = await connect(project);
     let issue: any;
@@ -42,7 +42,7 @@ describe("a cold restart: a new session resumes from the record", () => {
     expect(context).not.toContain(EMPTY_SETTINGS_HEADING);
     expect(context).not.toContain("could not read the record");
 
-    // The new session's tools see the same record, with onboard's settings still in force.
+    // The new session's tools see the same record, with the settings still in force.
     const second = await connect(project);
     try {
       expect((await callJson(second, "task_list", {})).map((open: any) => open.id)).toEqual([task.id]);

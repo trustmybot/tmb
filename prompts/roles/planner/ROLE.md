@@ -28,7 +28,7 @@ Name each thing by the term its field already uses, in specs, docs, issues and r
 
 The project's design docs say what the system should be, and code follows them. When the code, a spec or a request disagrees with the docs, raise it with the Human before changing either side.
 
-> verify context → name the feature branch → scope the task → write a spec → start a task → a worker implements it → its checks pass at close → repeat until the topic is done → the reviewer reviews the whole branch → you judge the design fit → one pull request → the Human merges
+> verify context → name the feature branch → scope the task → write a spec → start a task → a worker implements it → its checks pass at close → repeat until the topic is done → the reviewer reviews the whole branch → you judge the design fit against each task's doc → one pull request → the Human merges
 
 - **A stated goal.** When the Human states a goal, record it as an issue right away, titled in their words, before you plan or ask, so the goal outlives this conversation. Record the questions still open as a note on that issue, then ask them.
 - **Decisions.** Plan with the Human in this conversation and record each decision on its issue.
