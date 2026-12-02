@@ -48,6 +48,8 @@ export type TmbEvent = {
   model?: string;
   /** For an agent starting: the name of the configured agent the host starts, when it names one (trustmybot/tmb#411). */
   runner?: string;
+  /** For an agent stopping: the prompt it started with, when its host gives it; the stop is matched to its run by what it names. */
+  prompt?: string;
   /** For an agent whose start failed: the host's words for why. */
   error?: string;
   /**
@@ -101,6 +103,12 @@ export function eventSession(store: Store, host: string, hostSessionId: string |
 
 function recordedEvent(event: TmbEvent): string {
   return JSON.stringify({ type: event.type, role: event.role, task: event.task, action: event.action });
+}
+
+/** What a stop names of its run, in words: its task, its feature branch, or both. */
+function describeTarget(target: { taskId?: string; featureId?: string }): string {
+  const parts = [...(target.taskId === undefined ? [] : [`task ${target.taskId}`]), ...(target.featureId === undefined ? [] : [`feature branch ${target.featureId}`])];
+  return parts.join(" and ");
 }
 
 /**
@@ -291,8 +299,7 @@ class EventRules {
    * (trustmybot/tmb#442), so the run ends when that task ends; review_task finds it for the group's
    * other tasks through their review group.
    */
-  private reviewTarget(): { featureId?: string; taskId?: string } {
-    const prompt = this.event.action;
+  private reviewTarget(prompt: string = this.event.action): { featureId?: string; taskId?: string } {
     const name = featureNameInPrompt(prompt);
     const feature = name === null ? null : this.store.findFeature(name);
     // A truest task's review line names its task as a worker's start line does.
@@ -302,23 +309,43 @@ class EventRules {
   }
 
   /**
-   * Ends a worker's or the reviewer's run. Without a task to match on, it ends a run only when
-   * exactly one run of the role is open: guessing among several would record a false end, and a
-   * start left without an end is shown as a finding instead. A run its task's close or drop ended
-   * while that one was open makes the stop as unsure (trustmybot/tmb#459): it may be that run's
-   * agent stopping, not the open run's.
+   * What a stop names of its run (a worker's or created role's task, a reviewer's task or feature
+   * branch): the task the event names, else what its agent's start prompt named, read as the start
+   * read it. Nothing when the stop names nothing.
+   */
+  private stopTarget(role: RoleName): { taskId?: string; featureId?: string } {
+    const { event } = this;
+    if (event.task !== undefined) return { taskId: event.task };
+    if (event.prompt === undefined) return {};
+    if (role === REVIEWER) return this.reviewTarget(event.prompt);
+    const taskId = taskIdInPrompt(event.prompt);
+    return taskId === null ? {} : { taskId };
+  }
+
+  /**
+   * Ends a worker's or the reviewer's run, among the runs of its role and host on what the stop
+   * names (stopTarget). It ends a run only when exactly one such run is open: guessing among
+   * several would record a false end, and a start left without an end is shown as a finding
+   * instead. For a stop that names nothing, a run its task's close or drop ended while that one was
+   * open makes the stop as unsure (trustmybot/tmb#459): it may be that run's agent stopping, not the open run's.
    */
   private runStop(role: RoleName): Decision {
     const { event } = this;
+    const target = this.stopTarget(role);
+    const named = target.taskId !== undefined || target.featureId !== undefined;
     const ownHost = (run: Run) => run.createdBy.kind === "agent" && run.createdBy.host === event.host;
     // A stop ends only a run its own host started: another host's run is not this host's to end.
-    const open = this.store.openRuns(role, event.task).filter(ownHost);
-    if (open.length === 0) return this.lateCost(role);
+    const open = this.store
+      .openRuns(role, target.taskId)
+      .filter(ownHost)
+      .filter((run) => target.featureId === undefined || run.featureId === target.featureId);
+    if (open.length === 0) return this.lateCost(role, target);
     if (open.length !== 1) {
-      return { decision: "allow", reason: `${open.length} ${role} runs are open and the stop names no task, so none was ended` };
+      const names = named ? `the stop names ${describeTarget(target)}, which they share` : "the stop names no task";
+      return { decision: "allow", reason: `${open.length} ${role} runs are open and ${names}, so none was ended` };
     }
     const run = open[0]!;
-    if (event.task === undefined) {
+    if (!named) {
       const endedWithTask = this.store
         .runsEndedSince(role, run.startedAt)
         .find((other) => ownHost(other) && other.taskId !== null && this.store.getTask(other.taskId)?.state !== OPEN);
@@ -340,22 +367,24 @@ class EventRules {
    * A stop that found no open run to end: its agent's run may have ended with its task, closed or
    * dropped before the agent stopped, and the stop is the only event that carries the agent's cost
    * (trustmybot/tmb#133). The cost goes onto that ended run, which keeps its end and outcome: a run
-   * of this host and role, on the task the stop names when it names one, that ended with its task,
+   * of this host and role, on what the stop names when it names something, that ended with its task,
    * carries no cost, and ended no earlier than the newest such run started, so an older run whose
    * stop never came is not taken for it. With several such runs nothing tells them apart, and the
    * cost is written to none: never onto another agent's run.
    */
-  private lateCost(role: RoleName): Decision {
+  private lateCost(role: RoleName, target: { taskId?: string; featureId?: string }): Decision {
     const { event } = this;
-    const which = event.task === undefined ? "" : ` on task ${event.task}`;
+    const named = target.taskId !== undefined || target.featureId !== undefined;
+    const which = named ? ` on ${describeTarget(target)}` : "";
     const none = `no open ${role} run${which} to end`;
     if (!event.cost) return { decision: "allow", reason: none };
-    const newest = this.store.latestHostRun(role, event.host, event.task);
+    const newest = this.store.latestHostRun(role, event.host, target.taskId);
     if (newest === null) return { decision: "allow", reason: none };
     const candidates = this.store
       .runsEndedSince(role, newest.startedAt)
       .filter((run) => run.createdBy.kind === "agent" && run.createdBy.host === event.host)
-      .filter((run) => event.task === undefined || run.taskId === event.task)
+      .filter((run) => target.taskId === undefined || run.taskId === target.taskId)
+      .filter((run) => target.featureId === undefined || run.featureId === target.featureId)
       .filter((run) => run.cost === null && run.taskId !== null && this.store.getTask(run.taskId)?.state !== OPEN);
     if (candidates.length === 0) return { decision: "allow", reason: none };
     if (candidates.length > 1) {
