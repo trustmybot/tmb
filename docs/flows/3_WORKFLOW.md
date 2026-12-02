@@ -314,7 +314,7 @@ The task stays in review, with its worktree, while its pull request is open, and
 | Step | Owner | Method | What it guarantees |
 |---|---|---|---|
 | Group | engine | deterministic | `task_list` shows each task in review with `changedFiles`, the files its commit changed since its base commit, and `reviewGroup`. Tasks in review in one repo that share a changed file, directly or through another task in review, share a group. Groups are numbered from 1 by their oldest task, and the number is the same whatever state the list asked for |
-| Propose | planner | judgment | The groups to review. The planner starts from the engine's groups and may split one that is too large to read in one run, or join two, saying why |
+| Propose | planner | judgment | The groups to review. The planner starts from the engine's groups and may split one that is too large to read in one run, saying why. It never joins two: tasks in different groups get their own reviewers, since a verdict finds its run through the task's group |
 | Review | reviewer | judgment | One reviewer per group, started at once, with one `review_task=<id>` line per task in its group. It records a verdict for each task with `review_task`, at each task's own commit |
 
 - **Example 1.** Three tasks wait for review: two change `src/billing/invoice.ts` and the third changes only `src/auth/login.ts`. `task_list` shows two groups, and the planner starts two reviewers at once.
