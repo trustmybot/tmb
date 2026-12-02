@@ -5,6 +5,7 @@
 // languages whose tool is missing. A file of tmb's the Human edited is kept as theirs and named in the
 // conflict log; init writes everything else, then ends with exit status 1 while the log names any
 // (trustmybot/tmb#461): the planner reads it and asks the Human.
+import { readdirSync } from "node:fs";
 import { CONFLICT_LOG_SHOWN, type HostAdapter, type HostFileConflict, SUPPORTED_HOST_IDS, writeConflictLog } from "../../../adapters/index.ts";
 import {
   DEFAULT_HOST_ROLE,
@@ -13,7 +14,9 @@ import {
   detectChecks,
   emptySettings,
   firstRunAtInit,
+  gitFailure,
   giveTasksTheirRepos,
+  hasNoCommit,
   type HostRole,
   inGitWorkTree,
   installPushGates,
@@ -36,7 +39,7 @@ import {
 } from "../../../engine/index.ts";
 import { HUMAN } from "../../program/index.ts";
 import { projectLanguages } from "../code-languages.ts";
-import { CONFIG_FILE, branchingStrategyMissing, howBranchingStrategyIsChosen, howEmptySettingsFill, listed, supportedHosts } from "./lines.ts";
+import { CONFIG_FILE, branchingStrategyMissing, howBranchingStrategyIsChosen, howEmptySettingsFill, listed, noCommitYetLine, supportedHosts } from "./lines.ts";
 import { DEFAULT_PROGRAM_NAME, FALLBACK_BASE_BRANCH, SetupError, validatedFlags } from "./options.ts";
 import { NO_SETTINGS, SetupRun } from "./run.ts";
 
@@ -135,8 +138,15 @@ export class InitRun extends SetupRun {
     const role = answered.role ?? stored.host_roles?.[adapter.id] ?? DEFAULT_HOST_ROLE;
     const hostRoles = { ...(stored.host_roles ?? {}), [adapter.id]: role };
     const recorded = this.storeAnswers({ host: adapter.id, host_roles: hostRoles }, "init");
+    // A repo with no commit has no graph to build yet: init names it, and the Human makes its first commit (trustmybot/tmb#464).
     if (repos !== null) {
-      for (const name of workingRepos(repos)) await this.indexCodeGraph(this.repoOfPolicy(name, repos[name]!));
+      for (const name of workingRepos(repos)) {
+        const repo = this.repoOfPolicy(name, repos[name]!);
+        if (hasNoCommit(repo.dir)) out(noCommitYetLine(name));
+        else await this.indexCodeGraph(repo);
+      }
+    } else if (hasNoCommit(projectDir)) {
+      out(noCommitYetLine(null));
     } else if ((stored.base_branch ?? detectBaseBranch(projectDir)) !== null) {
       // With no base branch set, the graph is built from the one tmb detects.
       await this.indexCodeGraph();
@@ -268,16 +278,29 @@ export class InitRun extends SetupRun {
   /**
    * Makes a folder that holds no repo into one, so the project is a single repo. Only called when the
    * folder is in no git work tree, holds no repo below it and the record registers none: init never
-   * runs git init over repos it found.
+   * runs git init over repos it found. A folder that held nothing at all also gets an empty first
+   * commit, under the Human's own git identity, so work can start (trustmybot/tmb#464); one with files
+   * gets none, as the files are the Human's to commit.
    */
   private initGit(): void {
+    const empty = readdirSync(this.projectDir).length === 0;
     const result = runGit(this.projectDir, ["init", "--quiet"]);
     // Without git, init goes on as it always has: the project works, with the push gate off.
     if (!result.ok) {
       this.out(`This folder holds no git repo, and git init could not run in it (${result.stderr || result.stdout || "no output"}); tmb goes on without git.`);
       return;
     }
-    this.out("This folder held no git repo, so tmb ran git init in it: it is a project of one repo.");
+    if (!empty) {
+      this.out("This folder held no git repo, so tmb ran git init in it: it is a project of one repo.");
+      return;
+    }
+    const commit = runGit(this.projectDir, ["commit", "--allow-empty", "--quiet", "-m", "first commit"]);
+    if (commit.ok) {
+      this.out("This folder was empty, so tmb ran git init and made an empty first commit in it: it is a project of one repo.");
+      return;
+    }
+    // The commit is a convenience: without it init goes on, and its line below says the Human makes the first commit.
+    this.out(`This folder was empty, so tmb ran git init in it: it is a project of one repo. The empty first commit failed (${gitFailure(commit)}), so the Human makes the first commit.`);
   }
 
   /**

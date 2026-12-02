@@ -1,7 +1,7 @@
 // The words setup says that depend only on what they are given: lists, host names and the lines on
 // the branching strategy.
 import type { HostAdapter } from "../../../adapters/index.ts";
-import { type BranchingStrategy, type HostRole, type RepoPolicies, workingRepos } from "../../../engine/index.ts";
+import { type BranchingStrategy, FIRST_COMMIT_EXAMPLE, type HostRole, type RepoPolicies, workingRepos } from "../../../engine/index.ts";
 
 /** "A", "A and B", "A, B and C". */
 export function listed(items: readonly string[]): string {
@@ -10,6 +10,15 @@ export function listed(items: readonly string[]): string {
 
 export function supportedHosts(adapters: readonly HostAdapter[]): string {
   return listed(adapters.map((adapter) => `${adapter.name} (${adapter.id})`));
+}
+
+/**
+ * Init's line for a repo with no commit yet (trustmybot/tmb#464): the project's own repo when `repo`
+ * is null, else the workspace repo it names. Its how-to is the task_start refusal's.
+ */
+export function noCommitYetLine(repo: string | null): string {
+  const which = repo === null ? "This project's repo" : `The repo ${repo}`;
+  return `${which} has no commit yet, so work starts after its first commit, which the Human makes, ${FIRST_COMMIT_EXAMPLE}.`;
 }
 
 /** The project's config file, where the Human sets a value outside a session. */

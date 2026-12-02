@@ -116,7 +116,7 @@ The folder you run `tmb init` in decides the project's shape ([One record, one o
 | The folder | The project |
 |---|---|
 | Is a git work tree, or inside one | One repo, the folder itself, named `.` |
-| Is in no git work tree and holds no git repo | One repo: init runs `git init` in it and says so, before it writes anything, so `.gitignore` gets init's lines on the first run |
+| Is in no git work tree and holds no git repo | One repo: init runs `git init` in it and says so, before it writes anything, so `.gitignore` gets init's lines on the first run. A folder that held nothing also gets an empty first commit, under your git identity; one with files gets none, and init says you make the first commit ([A repo with no commit](../flows/2_ONBOARD.md#a-repo-with-no-commit)) |
 | Is not a git work tree but holds git repos | A workspace: its repos share one record in that folder |
 
 In a workspace init also:
