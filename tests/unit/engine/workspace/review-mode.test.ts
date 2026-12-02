@@ -73,7 +73,7 @@ describe("work follows its repo's review mode", () => {
   test("a task start that names no repo is refused while the repos follow different modes", () => {
     const spec = { issue_id: issueId, kind: "code", intent: "Change", files: ["src"], criteria: ["SC1"] };
     const refused = refusal(() => taskStart(store, PLANNER, spec, context()));
-    expect(refused.message).toContain("the repos of this workspace follow different review modes (a agile, b truest)");
+    expect(refused.message).toContain("the repos of this workspace follow different branching strategies (a feature-branch, b github-flow)");
     expect(refused.message).toContain("name the repo this task works in with repo");
   });
 

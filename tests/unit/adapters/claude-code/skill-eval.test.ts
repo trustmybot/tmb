@@ -227,7 +227,7 @@ describe("start", () => {
     if (!opened.ok) throw new Error(opened.error.message);
     writeSetting(opened.store, HUMAN, "branching_strategy", "feature-branch");
     opened.store.close();
-    expect(() => evaluator.start({ projectDir: project, skillDir })).toThrow(/base branch or review mode is not set; ask the planner to set them with settings_set, or set them in \.tmb\/config\.toml/);
+    expect(() => evaluator.start({ projectDir: project, skillDir })).toThrow(/base branch or branching strategy is not set; ask the planner to set them with settings_set, or set them in \.tmb\/config\.toml/);
   });
 });
 
