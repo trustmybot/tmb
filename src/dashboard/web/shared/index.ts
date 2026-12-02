@@ -2,7 +2,7 @@
 export { Avatar } from './Avatar.tsx';
 export { Badge, statusVariant } from './Badge.tsx';
 export { FIELD } from './classes.ts';
-export { actorText, authorCell, badge, endedBadge, ENTITY_LINK, hrefFor, RUN_COLUMNS, Sha, shaCell, TASK_TITLE_COLUMN, time } from './columns.tsx';
+export { actorText, authorCell, badge, durationText, endedBadge, ENTITY_LINK, hrefFor, modelTokensCell, RUN_COLUMNS, Sha, shaCell, TASK_TITLE_COLUMN, time } from './columns.tsx';
 export { type Column, DataTable } from './DataTable.tsx';
 export { DETAIL_PAGE, HELP, helpKey, type HelpKey } from './help-copy.ts';
 export { HelpToggletip } from './HelpToggletip.tsx';
