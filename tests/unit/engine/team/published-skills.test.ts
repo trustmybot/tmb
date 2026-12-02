@@ -7,7 +7,7 @@ setDefaultTimeout(30_000);
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { HUMAN } from "../../../../src/cli/program/index.ts";
@@ -289,5 +289,108 @@ describe("a published skill is one of the role's skills, and the drift check hol
     expect(drift().missingSkills).toEqual([{ name: "pdf-forms", file: path.join(skillFolder("pdf-forms"), "SKILL.md") }]);
     expect(withStore((store) => markMissingProjectSkills(store, project, host, HUMAN))).toEqual(["pdf-forms"]);
     expect(skillRows()[0]!.state).toBe("broken");
+  });
+});
+
+describe("a --path that is or goes through a link (Edge case 7)", () => {
+  /** A second source whose folders reach outside it through committed links, and its HEAD. */
+  function linkedSource(): { url: string; commit: string } {
+    const outside = path.join(root, "outside");
+    write(outside, "pdf-forms/SKILL.md", PDF_SKILL);
+    write(outside, "pdf-forms/secret.txt", "not the repository's\n");
+    const linked = path.join(root, "linked-source");
+    mkdirSync(path.join(linked, "skills"), { recursive: true });
+    git(linked, "init", "-q");
+    symlinkSync(path.join(outside, "pdf-forms"), path.join(linked, "skills", "pdf-forms"));
+    symlinkSync(outside, path.join(linked, "parent"));
+    write(linked, "inner/SKILL.md", PDF_SKILL);
+    symlinkSync(path.join(outside, "pdf-forms", "secret.txt"), path.join(linked, "inner", "secret.txt"));
+    git(linked, "add", "-A");
+    git(linked, "commit", "-qm", "links");
+    return { url: `file://${linked}`, commit: git(linked, "rev-parse", "HEAD") };
+  }
+
+  const installFrom = (from: { url: string; commit: string }, folder: string) =>
+    withStore((store) => installPublishedSkill(store, host, project, "pdf-forms", ["worker"], { url: from.url, commit: from.commit, path: folder }, HUMAN));
+
+  const nothingCopied = () => {
+    expect(skillRows()).toEqual([]);
+    expect(existsSync(skillFolder("pdf-forms"))).toBe(false);
+    expect(excludeLines()).not.toContain("/host-skills/pdf-forms/");
+  };
+
+  test("a --path that is a link to an absolute folder outside the repository is refused by vet and install", () => {
+    const from = linkedSource();
+    expect(() => vetPublishedSkill(host, from.url, "skills/pdf-forms")).toThrow("skills/pdf-forms is a link");
+    expect(() => installFrom(from, "skills/pdf-forms")).toThrow("skills/pdf-forms is a link");
+    nothingCopied();
+  });
+
+  test("a --path through a linked parent folder is refused by vet and install", () => {
+    const from = linkedSource();
+    expect(() => vetPublishedSkill(host, from.url, "parent/pdf-forms")).toThrow("parent is a link");
+    expect(() => installFrom(from, "parent/pdf-forms")).toThrow("parent is a link");
+    nothingCopied();
+  });
+
+  test("a link inside the folder is refused by vet and install", () => {
+    const from = linkedSource();
+    expect(() => vetPublishedSkill(host, from.url, "inner")).toThrow("secret.txt is a link");
+    expect(() => installFrom(from, "inner")).toThrow("secret.txt is a link");
+    nothingCopied();
+  });
+});
+
+describe("a project in a subfolder of its git repository (Keep out of git)", () => {
+  test("the installed folder does not show in git status, and remove takes the same line out", () => {
+    const top = path.join(root, "mono");
+    const pkg = path.join(top, "pkg");
+    mkdirSync(pkg, { recursive: true });
+    git(top, "init", "-q");
+    const opened = openProjectStore(pkg, { create: true });
+    if (!opened.ok) throw opened.error;
+    opened.store.close();
+    const inPkg = <T>(use: (store: Store) => T): T => {
+      const again = openProjectStore(pkg, { create: false });
+      if (!again.ok) throw again.error;
+      try {
+        return use(again.store);
+      } finally {
+        again.store.close();
+      }
+    };
+    const exclude = path.join(top, ".git", "info", "exclude");
+    const lines = () => (existsSync(exclude) ? readFileSync(exclude, "utf8").split("\n") : []);
+
+    inPkg((store) => installPublishedSkill(store, host, pkg, "pdf-forms", ["worker"], { url, path: "skills/pdf-forms", commit: tagged }, HUMAN));
+    expect(existsSync(path.join(pkg, "host-skills", "pdf-forms", "SKILL.md"))).toBe(true);
+    expect(lines()).toContain("/pkg/host-skills/pdf-forms/");
+    expect(git(top, "status", "--porcelain", "--untracked-files=all")).not.toContain("host-skills");
+
+    inPkg((store) => removeSkill(store, host, pkg, "pdf-forms", HUMAN));
+    expect(lines()).not.toContain("/pkg/host-skills/pdf-forms/");
+    expect(existsSync(path.join(pkg, "host-skills", "pdf-forms"))).toBe(false);
+  });
+});
+
+describe("a folder no installed row holds (Edge case 8)", () => {
+  test("a reinstall after a remove is refused when a hand-written folder of that name is there, and keeps it", () => {
+    install("pdf-forms", ["worker"], tagged);
+    withStore((store) => removeSkill(store, host, project, "pdf-forms", HUMAN));
+    write(project, "host-skills/pdf-forms/SKILL.md", "---\nname: pdf-forms\ndescription: Hand-written.\n---\n");
+    write(project, "host-skills/pdf-forms/notes.md", "mine\n");
+    expect(() => install("pdf-forms", ["worker"], tagged)).toThrow("is there already and no installed skill holds it");
+    expect(readFileSync(path.join(skillFolder("pdf-forms"), "SKILL.md"), "utf8")).toContain("Hand-written.");
+    expect(readFileSync(path.join(skillFolder("pdf-forms"), "notes.md"), "utf8")).toBe("mine\n");
+    expect(skillRows().map((row) => row.state)).toEqual(["removed"]);
+  });
+
+  test("a broken row for the same source does not let an install replace the folder", () => {
+    install("pdf-forms", ["worker"], tagged);
+    withStore((store) => store.markExtensionBroken(store.findExtension("skill", "pdf-forms", `${url}#skills/pdf-forms@${tagged}`)!.id, "test", HUMAN));
+    write(project, "host-skills/pdf-forms/notes.md", "mine\n");
+    expect(() => install("pdf-forms", ["worker"], tagged)).toThrow("is there already and no installed skill holds it");
+    expect(readFileSync(path.join(skillFolder("pdf-forms"), "notes.md"), "utf8")).toBe("mine\n");
+    expect(skillRows().map((row) => row.state)).toEqual(["broken"]);
   });
 });

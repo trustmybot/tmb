@@ -81,6 +81,17 @@ describe("tmb doctor's extensions check", () => {
     const details = extensions()[0]!.details!.join("\n");
     expect(details).toContain("skill tidy-css is recorded as broken: the agent file write failed");
     expect(details).toContain("tool server lint-server is recorded as broken");
+    expect(details).toContain("restore it and run `tmb skill install tidy-css --role <role>`, or run `tmb skill remove tidy-css`");
+  });
+
+  test("advises remove, then vet and install again, for a broken published skill", () => {
+    const sha = "a".repeat(40);
+    withStore(project, (store) => store.recordExtensionInstall({ kind: "skill", name: "pdf-forms", source: `file:///repo#skills/pdf-forms@${sha}`, attachments: [{ roles: ["worker"], commit: sha, sha256: "b".repeat(64) }], broken: true }, HUMAN));
+    const line = extensions()[0]!.details!.find((detail) => detail.includes("pdf-forms"))!;
+    expect(line).toContain("skill pdf-forms is recorded as broken");
+    expect(line).toContain(`the published skill from file:///repo#skills/pdf-forms@${sha}`);
+    expect(line).toContain("run `tmb skill remove pdf-forms`, then `tmb skill vet --from file:///repo --path skills/pdf-forms --ref " + sha + "`");
+    expect(line).not.toContain("skill install pdf-forms --role");
   });
 });
 

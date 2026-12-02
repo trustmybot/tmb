@@ -6,7 +6,7 @@
 // roles, the commit and a hash of the files. Where the folder goes and what tmb's mark is are the
 // host's, as for a project skill.
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { gitFailure, runGit, runningName } from "../platform/index.ts";
@@ -145,6 +145,29 @@ function allowedToolsOf(value: unknown): string | null {
   return String(value);
 }
 
+/**
+ * Refuses a `--path` that is a link or goes through one: a committed link could point at a folder
+ * outside the repository, whose files the vet would list and the install copy (Edge case 7).
+ */
+function refuseLinkedFolder(root: string, folder: string): void {
+  const parts = folder === "" ? [] : folder.split("/");
+  for (let index = 1; index <= parts.length; index += 1) {
+    const shown = parts.slice(0, index).join("/");
+    const full = path.join(root, ...parts.slice(0, index));
+    if (isLink(full)) throw new ValueError(`${shown} is a link; --path names a folder of the repository itself, so nothing outside it is copied`);
+    if (!existsSync(full)) return;
+  }
+}
+
+/** True when `file` is a symbolic link, whether or not what it points at exists. */
+function isLink(file: string): boolean {
+  try {
+    return lstatSync(file).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
 type CheckedFolder = { name: string; files: PublishedSkillFile[]; allowedTools: string | null; dir: string };
 
 /**
@@ -154,7 +177,11 @@ type CheckedFolder = { name: string; files: PublishedSkillFile[]; allowedTools: 
 function checkFolder(root: string, folder: string, host: ProjectSkillHost): CheckedFolder {
   const dir = path.join(root, folder);
   const shownDir = folder === "" ? "the repository's root" : folder;
+  refuseLinkedFolder(root, folder);
   if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new ValueError(`the repository has no folder ${shownDir} at this commit`);
+  const realRoot = realpathSync(root);
+  const realDir = realpathSync(dir);
+  if (realDir !== realRoot && !realDir.startsWith(`${realRoot}${path.sep}`)) throw new ValueError(`${shownDir} lies outside the repository, so nothing of it is copied`);
   const skillFile = path.join(dir, "SKILL.md");
   const shown = folder === "" ? "SKILL.md" : `${folder}/SKILL.md`;
   if (!existsSync(skillFile) || !lstatSync(skillFile).isFile()) throw new ValueError(`${shownDir} holds no SKILL.md, so it is no skill; name the skill's folder with --path`);
@@ -213,11 +240,17 @@ function excludeFileOf(projectDir: string): string {
   return path.resolve(projectDir, result.stdout);
 }
 
-/** The line that keeps `folder` out of git: its path from the project root, between slashes. */
+/**
+ * The line that keeps `folder` out of git: its path from the repository's top level, between slashes.
+ * git reads `info/exclude` from the top level, so a project in a subfolder of its repository puts
+ * that subfolder, as `git rev-parse --show-prefix` names it, before the folder's path in the project.
+ */
 function excludeLineOf(projectDir: string, folder: string): string {
   const relative = path.relative(projectDir, folder);
   if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) throw new ValueError(`the host's skill folder ${folder} is outside the project, so it cannot be kept out of its git`);
-  return `/${relative.split(path.sep).join("/")}/`;
+  const prefix = runGit(projectDir, ["rev-parse", "--show-prefix"], GIT_ENV);
+  if (!prefix.ok) throw new ValueError(`the project is not in a git repository, so a published skill cannot be kept out of git: ${gitFailure(prefix)}`);
+  return `/${prefix.stdout}${relative.split(path.sep).join("/")}/`;
 }
 
 function readLines(file: string): string[] {
@@ -275,8 +308,10 @@ export function installPublishedSkill(store: Store, host: ProjectSkillHost, proj
   const folder = path.dirname(host.skillFile(projectDir, skill));
   const excludeFile = excludeFileOf(projectDir);
   const excludeLine = excludeLineOf(projectDir, folder);
-  if (held === null && existsSync(folder)) {
-    throw new ValueError(`${path.relative(projectDir, folder)} is there already and the record holds no skill for it; move it away or install it as a project skill`);
+  // No installed row holds the folder here (that case returned above), so whatever is there is not
+  // this install's to replace, even with a removed or broken row for the same source (Edge case 8).
+  if (existsSync(folder) || isLink(folder)) {
+    throw new ValueError(`${path.relative(projectDir, folder)} is there already and no installed skill holds it; move it away, or install it as a project skill`);
   }
   return inTemporaryFolder((dir) => {
     const fetched = fetchCommit(dir, url, commit);
@@ -285,13 +320,15 @@ export function installPublishedSkill(store: Store, host: ProjectSkillHost, proj
     if (checked.name !== skill) throw new ValueError(`the skill at this source is named ${checked.name}, not ${skill}; install it as ${checked.name}`);
     const sha256 = filesHash(checked.dir, checked.files);
     let added = false;
+    let copied = false;
     try {
-      rmSync(folder, { recursive: true, force: true });
+      if (existsSync(folder) || isLink(folder)) throw new ValueError(`${path.relative(projectDir, folder)} appeared while the skill was fetched; move it away and install again`);
+      copied = true;
       copyFiles(checked.dir, folder, checked.files);
       added = addExcludeLine(excludeFile, excludeLine);
       return viewOf(store.recordExtensionInstall({ kind: "skill", name: skill, source, attachments: [{ roles: attached, commit, sha256 }] }, actor));
     } catch (error) {
-      rmSync(folder, { recursive: true, force: true });
+      if (copied) rmSync(folder, { recursive: true, force: true });
       if (added) removeExcludeLine(excludeFile, excludeLine);
       if (error instanceof ValueError) throw error;
       throw new ValueError(`copying the skill into ${folder} failed: ${error instanceof Error ? error.message : String(error)}`);
