@@ -21,6 +21,7 @@ import { refreshLocalMerges } from "./pull-request-state.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { truestClose } from "./truest.ts";
 import { truestBase } from "./truest-base.ts";
+import { changedFilesOf, reviewGroupsOf, reviewQueueTasks } from "./review-queue.ts";
 import { briefOf, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskWorktreePath, worktreeReady } from "./task-brief.ts";
 import { type CheckRunOutcome, checkCommit, closeChecks, closeFindings, type CloseFindings, closeResult, committedHead, recordFindings, requireHeadAt, type TaskCloseResult, undoRebaseAndRethrow } from "./task-close.ts";
 import { type TaskDropResult, type TaskFailResult, type TaskKind, type TaskListState, type TaskStartResult, type TaskSummary, NEW_TASK_FIELDS, NOT_ON_REOPEN, taskBriefSchema, taskCloseSchema, taskDropSchema, taskListSchema, taskStartSchema } from "./task-inputs.ts";
@@ -66,39 +67,6 @@ type NewTaskRequest = TaskStartRequest & { issue_id: string; kind: TaskKind; int
 
 function isNewTaskRequest(request: TaskStartRequest): request is NewTaskRequest {
   return NEW_TASK_FIELDS.every((field) => request[field] !== undefined);
-}
-
-/**
- * Each task's review group: tasks in one repo that share a changed file, directly or through
- * another task, are one group (connected components). Groups are numbered from 1 in the order of
- * each group's first task in `tasks`, which the caller gives oldest first.
- */
-function reviewGroupsOf(tasks: readonly { id: string; repo: string | null; changedFiles: readonly string[] }[]): Map<string, number> {
-  const parent = new Map(tasks.map((task) => [task.id, task.id]));
-  const root = (id: string): string => {
-    let at = id;
-    while (parent.get(at) !== at) at = parent.get(at)!;
-    parent.set(id, at);
-    return at;
-  };
-  // A path names a file only within its repo, so the repo is part of the key.
-  const holder = new Map<string, string>();
-  for (const task of tasks) {
-    for (const file of task.changedFiles) {
-      const key = `${task.repo ?? ""}\0${file}`;
-      const other = holder.get(key);
-      if (other === undefined) holder.set(key, task.id);
-      else parent.set(root(task.id), root(other));
-    }
-  }
-  const numbers = new Map<string, number>();
-  const groups = new Map<string, number>();
-  for (const task of tasks) {
-    const at = root(task.id);
-    if (!numbers.has(at)) numbers.set(at, numbers.size + 1);
-    groups.set(task.id, numbers.get(at)!);
-  }
-  return groups;
 }
 
 /** Refuses a reopen of a task that is not in review, failed or open, naming its state. */
@@ -292,8 +260,9 @@ export class TaskService {
     const { state = OPEN } = validateInput<{ state?: TaskListState }>("task_list", taskListSchema, input);
     // A ready task the Human merged locally moves on first (trustmybot/tmb#183).
     if (this.context !== undefined) refreshLocalMerges(store, this.actor, this.context.projectDir);
-    // Over every task in review, whatever the state asked for, so a task's group number never depends on the filter.
-    const queue = this.reviewQueue();
+    // Over every task in review, whatever the state asked for, so a task's group number never depends on the filter;
+    // its git diffs run only when the filter can show a task in review.
+    const queue = state === IN_REVIEW || state === "all" ? this.reviewQueue() : new Map<string, { changedFiles: string[]; reviewGroup: number }>();
     return store.listTasks(state === "all" ? undefined : state).map((task) => ({
       id: task.id,
       issueId: task.issueId,
@@ -319,25 +288,14 @@ export class TaskService {
    * files, so it shares no file and stands in a group of its own.
    */
   private reviewQueue(): Map<string, { changedFiles: string[]; reviewGroup: number }> {
-    const inReview = this.store
-      .listTasks(IN_REVIEW)
-      .filter((task) => task.reviewMode === TRUEST)
-      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    const changed = inReview.map((task) => ({ id: task.id, repo: task.repo, changedFiles: this.changedFiles(task) }));
+    const projectDir = this.context?.projectDir;
+    const changed = reviewQueueTasks(this.store).map((task) => ({
+      id: task.id,
+      repo: task.repo,
+      changedFiles: projectDir === undefined ? [] : changedFilesOf(this.store, this.git, projectDir, task),
+    }));
     const groups = reviewGroupsOf(changed);
     return new Map(changed.map((task) => [task.id, { changedFiles: task.changedFiles, reviewGroup: groups.get(task.id)! }]));
-  }
-
-  /** The files a task's commit changed since its base commit, sorted; empty when there is no project folder, no commit or git fails. */
-  private changedFiles(task: Task): string[] {
-    if (this.context === undefined || task.baseCommit === null || task.commitSha === null) return [];
-    const dir = repoOfRow(this.store, this.context.projectDir, task).dir;
-    const diff = this.git.run(dir, ["diff", "--name-only", "-z", `${task.baseCommit}..${task.commitSha}`]);
-    if (!diff.ok) return [];
-    return diff.stdout
-      .split("\0")
-      .filter((file) => file !== "")
-      .sort();
   }
 
   /**

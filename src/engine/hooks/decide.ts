@@ -5,7 +5,7 @@
 // judges no file write and reads no shell command: git's pre-push hook holds every push, whatever
 // was typed, and a step only the Human may take runs only on a terminal.
 // A record tmb cannot read denies, so nothing runs unguarded in a project whose record is broken.
-import { adoptWorktree, featureNameInPrompt, reviewTaskIdInPrompt, reviewTaskIdsInPrompt, taskIdInPrompt, taskStartLine, TRUEST, worktreeReady } from "../tools/handlers/index.ts";
+import { adoptWorktree, featureNameInPrompt, reviewTaskIdInPrompt, taskIdInPrompt, taskStartLine, TRUEST, worktreeReady } from "../tools/handlers/index.ts";
 import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { hostRole } from "../workspace/index.ts";
@@ -287,12 +287,12 @@ class EventRules {
 
   /**
    * What a reviewer's start prompt names for its run: a feature branch or a task in the record, each
-   * by id. A group review, two or more review_task= lines, names nothing (trustmybot/tmb#442), so
-   * each task's verdict in the group takes the run as one naming nothing.
+   * by id. A group review, two or more review_task= lines, names its first task, as one line does
+   * (trustmybot/tmb#442), so the run ends when that task ends; review_task finds it for the group's
+   * other tasks through their review group.
    */
   private reviewTarget(): { featureId?: string; taskId?: string } {
     const prompt = this.event.action;
-    if (reviewTaskIdsInPrompt(prompt).length > 1) return {};
     const name = featureNameInPrompt(prompt);
     const feature = name === null ? null : this.store.findFeature(name);
     // A truest task's review line names its task as a worker's start line does.
