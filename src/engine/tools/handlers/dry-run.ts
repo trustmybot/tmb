@@ -117,7 +117,7 @@ export async function checkDryRun(store: Store, _actor: Actor, input: unknown, c
     const prefix = projectPrefix(repoDir);
     const folder = prefix === "" ? worktree : path.join(worktree, ...prefix.split("/").filter((part) => part !== ""));
     for (const command of commands) {
-      const result = await runCheck(command, folder, context.checkTimeoutMs ?? CHECK_TIMEOUT_MS);
+      const result = await runCheck(command, folder, context.checkTimeoutMs ?? CHECK_TIMEOUT_MS, context.hostCheckVariables);
       results.push({
         command,
         status: result.status,

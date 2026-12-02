@@ -113,6 +113,11 @@ export interface HostAdapter {
    */
   toolServerSessionId?(env: Readonly<Record<string, string | undefined>>): string | null;
   /**
+   * The host's environment variables a project's check must not inherit from tmb, such as one that
+   * names the real project, so a check that starts tmb acts on its own worktree. Absent when there are none.
+   */
+  readonly checkHiddenVariables?: readonly string[];
+  /**
    * The command the project's wiring runs tmb with, as the host's files hold it: the program, then
    * its entry file when it runs from source, without the words the adapter adds after them. Null
    * when the host's files wire no tmb here, or cannot be read. Never throws.
