@@ -162,7 +162,7 @@
     },
     {
       "name": "adapters-folder-through-its-door",
-      "comment": "One door: a file in one adapters folder, at any depth such as claude-code/ or claude-code/migrate-plugin/, imports another adapters folder only through that folder's index.ts. Files in one folder import each other directly, and a subfolder may import its top folder's plain files, such as migrate-plugin/ -> claude-code/host.ts.",
+      "comment": "One door: a file in one adapters folder, at any depth such as <adapter>/ or <adapter>/<subfolder>/, imports another adapters folder only through that folder's index.ts. Files in one folder import each other directly, and a subfolder may import its top folder's plain files, such as <adapter>/<subfolder>/ -> <adapter>/host.ts.",
       "severity": "error",
       "from": {
         "path": "^src/adapters/(([^/]+)/?.*)/[^/]+\\.ts$"
