@@ -4,7 +4,7 @@ import { RESOLUTION_STRATEGIES, type ResolutionStrategy } from "../graph/index.t
 import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/index.ts";
 import { AXIS_LABELS, isWorkflowPresetId, nearestBuiltPreset, unbuiltAxes, WORKFLOW_PRESETS } from "./workflow-presets.ts";
 import { renamedHint, STRATEGY_KEY_BEFORE_RENAME, STRATEGY_RENAMED_TEXT, strategyRenamed } from "./setting-renames.ts";
-import { BRANCHING_STRATEGIES, type BranchingStrategy, HOST_ROLES, type HostRole, type HostRoles, ISSUE_SYNC_MODES, type IssueSync, type LabelGroup, type LabelList, type RepoPolicies, type RepoPolicy, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type SettingValues } from "./setting-types.ts";
+import { BRANCHING_STRATEGIES, type BranchingStrategy, HOST_ROLES, type HostRole, type HostRoles, ISSUE_SYNC_MODES, type IssueSync, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type SettingValues } from "./setting-types.ts";
 
 export class SettingError extends Error {
   override name = "SettingError";
@@ -162,6 +162,11 @@ export function roleModelsRefusal(store: Store, models: RoleModels): string | nu
   return `a model is set for the worker, the reviewer or a role the project created, not ${others.join(", ")}${created.size === 0 ? "" : `; the project's roles are ${[...created].join(", ")}`}`;
 }
 
+/** Names joined with commas and the last one with `conjunction`, as "a, b and c". */
+function listed(names: readonly string[], conjunction: "and" | "or"): string {
+  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${conjunction} ${names.at(-1)}`;
+}
+
 function repoPolicies(value: unknown): RepoPolicies {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`repos must map each repo to its policy, got ${JSON.stringify(value)}`);
   const repos: RepoPolicies = {};
@@ -171,14 +176,14 @@ function repoPolicies(value: unknown): RepoPolicies {
     const given = (value as Record<string, unknown>)[raw];
     if (typeof given !== "object" || given === null || Array.isArray(given)) throw new SettingError(`the repo ${name}'s policy must be an object, got ${JSON.stringify(given)}`, at);
     const fields = given as Record<string, unknown>;
-    const unknown = Object.keys(fields).filter((key) => !["base_branch", "checks", "shared_folders", "branching_strategy", "graph_resolution", "exempt", "git"].includes(key));
+    const unknown = Object.keys(fields).filter((key) => !(REPO_POLICY_FIELDS as readonly string[]).includes(key));
     if (unknown.length > 0) {
-      throw new SettingError(`the repo ${name}'s policy takes base_branch, checks, shared_folders, branching_strategy, graph_resolution, exempt and git, not ${unknown.join(", ")}${renamedHint(unknown)}`, [...at, unknown[0]!]);
+      throw new SettingError(`the repo ${name}'s policy takes ${listed(REPO_POLICY_FIELDS, "and")}, not ${unknown.join(", ")}${renamedHint(unknown)}`, [...at, unknown[0]!]);
     }
     if (fields.git !== undefined) {
       // A folder that is no repo takes no policy: tmb records it and leaves it alone.
       if (fields.git !== false) throw new SettingError(`git is given only as false, for a folder that is not a repo; got ${JSON.stringify(fields.git)} for ${name}`, [...at, "git"]);
-      if (Object.keys(fields).length > 1) throw new SettingError(`the folder ${name} is not a repo, so it takes no base_branch, checks, shared_folders, branching_strategy, graph_resolution or exempt`, at);
+      if (Object.keys(fields).length > 1) throw new SettingError(`the folder ${name} is not a repo, so it takes no ${listed(REPO_POLICY_FIELDS.filter((field) => field !== "git"), "or")}`, at);
       repos[name] = { git: false };
       continue;
     }
