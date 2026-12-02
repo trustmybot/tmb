@@ -63,7 +63,7 @@ function refusal(call: () => unknown): HandlerError {
 describe("feature_drop", () => {
   let featureId: string;
   beforeEach(() => {
-    writeSetting(store, HUMAN, "review_mode", "agile");
+    writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
     featureId = featureStart(store, HUMAN, { name: FEATURE }, context()).id;
   });
 

@@ -69,14 +69,14 @@ describe("tmb init", () => {
   test("with no terminal, asks nothing, sets only the host and its role, and ends saying how the settings get filled and that no task starts without a review mode", async () => {
     writeFileSync(path.join(project, "go.mod"), "module x\n");
     await init();
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
+    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
     expect(output).toContain("Settings in the record:");
     expect(output.slice(-5)).toEqual([
       "tmb is set up for Host A. Next:",
       "  1. Run `host-a` in this folder.",
       "  2. Send `@bro`.",
       "The settings are still empty: base branch and checks; bro applies the ones it recommends. To set them yourself, ask the planner, or edit `.tmb/config.toml`.",
-      "No review mode is set yet: bro applies the workflow it recommends at the first session and tells you which and why; to change it, ask bro or edit `.tmb/config.toml`. No task starts until it is set.",
+      "No branching strategy is set yet: bro applies the preset it recommends at the first session and tells you which and why; to change it, ask bro or edit `.tmb/config.toml`. No task starts until it is set.",
     ]);
   });
 
@@ -99,11 +99,11 @@ describe("tmb init", () => {
 
   test("keeps the settings in .tmb/config.toml, and a re-run changes nothing", async () => {
     await init();
-    writeSettings(project, { host_roles: { a: "reviewer" }, base_branch: "trunk", review_mode: "truest", checks: ["make check"] });
+    writeSettings(project, { host_roles: { a: "reviewer" }, base_branch: "trunk", branching_strategy: "github-flow", checks: ["make check"] });
     const recorded = auditCount();
     output.length = 0;
     await init();
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "reviewer" }, base_branch: "trunk", review_mode: "truest", checks: ["make check"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
+    expect(settings()).toEqual({ host: "a", host_roles: { a: "reviewer" }, base_branch: "trunk", branching_strategy: "github-flow", checks: ["make check"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
     expect(auditCount()).toBe(recorded);
     expect(output).toContain("No setting changed, so nothing was recorded.");
     expect(output.slice(-3)).toEqual(["tmb is set up for Host A. Next:", "  1. Run `host-a` in this folder; it starts as the reviewer.", "To change the settings, ask the planner, or edit `.tmb/config.toml`."]);
@@ -116,7 +116,7 @@ describe("tmb init", () => {
       "The settings are still empty: base branch and checks; the planner's host applies the ones it recommends at its first session. To set them yourself, ask the planner, or edit `.tmb/config.toml`.",
     );
     expect(output.at(-1)).toBe(
-      "No review mode is set yet: the planner applies the workflow it recommends at the first session and tells you which and why; to change it, ask the planner or edit `.tmb/config.toml`. No task starts until it is set.",
+      "No branching strategy is set yet: the planner applies the preset it recommends at the first session and tells you which and why; to change it, ask the planner or edit `.tmb/config.toml`. No task starts until it is set.",
     );
   });
 

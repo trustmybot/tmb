@@ -114,7 +114,7 @@ export function tmbProcesses(prefix: string) {
       git(project, "push", "-q", "-u", "origin", BASE_BRANCH);
     }
     tmb(["init"], project);
-    writeSettings(project, { base_branch: BASE_BRANCH, review_mode: "agile", checks: [check] });
+    writeSettings(project, { base_branch: BASE_BRANCH, branching_strategy: "feature-branch", checks: [check] });
     return project;
   }
 

@@ -38,7 +38,7 @@ export function useFeatureProject(): void {
     if (!opened.ok) throw opened.error;
     store = opened.store;
     writeSetting(store, HUMAN, "base_branch", "main");
-    writeSetting(store, HUMAN, "review_mode", "agile");
+    writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
     writeSetting(store, HUMAN, "checks", ["true"]);
     issueId = issueCreate(store, HUMAN, { title: "The goal" }).id;
   });

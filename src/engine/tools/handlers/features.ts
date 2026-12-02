@@ -4,7 +4,7 @@ import { type Git, gitFailure, SYSTEM_GIT } from "../../platform/index.ts";
 import { refreshLocalMerges, refreshPullRequestStates } from "./pull-request-state.ts";
 import { resolveRepo } from "../../workspace/index.ts";
 import { readSettings, reviewModeOf } from "../../workspace/index.ts";
-import type { Actor, Feature, Store } from "../../record/index.ts";
+import { type Actor, type Feature, sessionOfActor, type Store } from "../../record/index.ts";
 import { CLOSED_UNMERGED, DROPPED, IN_REVIEW, OPEN, type OperationContext, PR_OPEN, READY, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { backupPush, branchRef, isAncestor, moveFeature, type PushOutcome } from "./fold.ts";
@@ -53,6 +53,7 @@ export class FeatureService {
         `${repo.name === null ? "the project is" : `the repo ${repo.name} is`} in truest mode, which has no feature branches: each task is cut from the base branch ${baseBranch}, reviewed on its own and opened as its own pull request. Start the task with task_start.`,
       );
     }
+    this.refuseSecondOpen(repo.name);
     this.refuseRecorded(name);
     const ref = branchRef(name);
     if (this.git.run(dir, ["rev-parse", "--verify", "--quiet", ref]).ok) {
@@ -199,6 +200,28 @@ export class FeatureService {
     if (name === TASK_BRANCH_PREFIX.slice(0, -1) || name.startsWith(TASK_BRANCH_PREFIX)) {
       throw invalid(`tmb cuts its task branches under ${TASK_BRANCH_PREFIX}`);
     }
+  }
+
+  /**
+   * Refuses a second open feature branch from one planner session in one repo: a session works one
+   * topic at a time, and a branch's session is the one that created it. Only a branch in state open
+   * counts: one whose pull request is open, or that is ready to merge locally, has its topic done
+   * (decision 01M8TAM7V7). A call with no session is not refused.
+   */
+  private refuseSecondOpen(repo: string | null): void {
+    const session = sessionOfActor(this.actor);
+    if (session === null) return;
+    const held = this.store.listFeatures().find(
+      (feature) =>
+        feature.repo === repo &&
+        feature.state === OPEN &&
+        this.store.history(feature.id).some((event) => event.type === "created" && sessionOfActor(event.actor) === session),
+    );
+    if (held === undefined) return;
+    throw new HandlerError(
+      "refused",
+      `this session already has the open feature branch ${held.name} in ${repo ?? "this project"}; add the work to it as its next task, or finish it first. Separate work in parallel goes to another session`,
+    );
   }
 
   private refuseRecorded(name: string): void {

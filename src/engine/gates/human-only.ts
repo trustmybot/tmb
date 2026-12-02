@@ -1,7 +1,7 @@
 // The Human's own steps from the command line: the rows of the permission table the Human may
 // take that change something (both waivers, granting or revoking a role's action, publishing a
 // local issue, installing or removing a project skill, `tmb remove`, `tmb purge`, `tmb freeze` and
-// `tmb unfreeze`). The review mode is set through settings_set, or in .tmb/config.toml.
+// `tmb unfreeze`). The branching strategy is set through settings_set, or in .tmb/config.toml.
 // The command line records its caller as the Human, so it runs one only on a terminal, after the
 // Human types yes, as an agent's shell has none. tmb reads no shell command.
 import { type Action, ACTIONS } from "./permissions.ts";

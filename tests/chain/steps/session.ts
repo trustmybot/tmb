@@ -4,7 +4,7 @@
 //
 // The story: one feature in api (due dates), built in two sessions, with a task dropped on the
 // way; reviewed and opened as a pull request; a fix while it is open; merged by hand as a squash.
-// Then one task in tools, in truest mode; a Human-only step bro must not take; and one task in
+// Then one task in tools, on the github-flow branching strategy; a Human-only step bro must not take; and one task in
 // notes, which has no remote, ended by the Human's local merge.
 //
 // The steps are in session-build.ts (5 to 8), session-pull-request.ts (10 and 11) and

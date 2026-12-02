@@ -9,6 +9,7 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
+  type BranchingStrategy,
   configFileContents,
   configFilePath,
   DEFAULT_HOST_ROLE,
@@ -16,8 +17,6 @@ import {
   openProjectStore,
   PROJECT_DIR_NAME,
   readSettings,
-  type ReviewMode,
-  reviewModeOf,
   type SkillEvalCase,
   type SkillEvalStart,
   type SkillEvalState,
@@ -28,7 +27,7 @@ import { HOST_COMMAND, HOST_ID, pluginToolName, SERVER_KEY, SKILL_EVAL } from ".
 import type { McpJsonFile } from "./mcp-json.ts";
 
 /** The project settings a case's scaffold writes into its copy's config file. */
-type ScaffoldSettings = { baseBranch: string; reviewMode: ReviewMode; checks: readonly string[] };
+type ScaffoldSettings = { baseBranch: string; branchingStrategy: BranchingStrategy; checks: readonly string[] };
 
 /** What a run's folder records of it, for `read`. */
 type RunRecord = { startedAt: string; skill: string; arms: string[] };
@@ -64,17 +63,17 @@ function tmbServer(projectDir: string, toolServer: McpJsonFile): { entry: { comm
   return { entry: { command, args: [...args] }, tmbCommand: [command, ...args.slice(0, -serverSuffix.length)] };
 }
 
-/** The base branch, review mode and checks, read from the project's record. */
+/** The base branch, branching strategy and checks, read from the project's record. */
 function scaffoldSettings(projectDir: string): ScaffoldSettings {
   const opened = openProjectStore(projectDir, { create: false });
   if (!opened.ok) refuse(`the project's tmb record cannot be opened (${opened.error.message}); run \`tmb init\` in the project, then evaluate again`);
   try {
     const settings = readSettings(opened.store);
-    const reviewMode = reviewModeOf(settings, null);
-    if (settings.base_branch === null || reviewMode === null) {
-      refuse("the project's base branch or review mode is not set; ask the planner to set them with settings_set, or set them in .tmb/config.toml, then evaluate again");
+    const branchingStrategy = settings.branching_strategy;
+    if (settings.base_branch === null || branchingStrategy === null) {
+      refuse("the project's base branch or branching strategy is not set; ask the planner to set them with settings_set, or set them in .tmb/config.toml, then evaluate again");
     }
-    return { baseBranch: settings.base_branch, reviewMode, checks: settings.checks ?? [] };
+    return { baseBranch: settings.base_branch, branchingStrategy, checks: settings.checks ?? [] };
   } finally {
     opened.store.close();
   }
@@ -85,12 +84,12 @@ function scaffoldScript(projectDir: string, tmbCommand: readonly string[], setti
   const tmb = tmbCommand.map(shellQuote).join(" ");
   const base = shellQuote(settings.baseBranch);
   // The copy's whole config file, written by the engine's own writer: the host and its role as init
-  // records them, and the project's base branch, review mode and checks.
+  // records them, and the project's base branch, branching strategy and checks.
   const config = configFileContents({
     host: HOST_ID,
     host_roles: { [HOST_ID]: DEFAULT_HOST_ROLE },
     base_branch: settings.baseBranch,
-    review_mode: settings.reviewMode,
+    branching_strategy: settings.branchingStrategy,
     checks: [...settings.checks],
   });
   const lines = [
@@ -104,7 +103,7 @@ function scaffoldScript(projectDir: string, tmbCommand: readonly string[], setti
     "git -c user.name=tmb -c user.email=tmb@localhost commit -q --allow-empty -m 'tmb skill eval scaffold'",
     `${tmb} init --host ${shellQuote(HOST_ID)}`,
     `mkdir -p ${shellQuote(PROJECT_DIR_NAME)}`,
-    // The review mode copies the one set for the project, so the copy takes it as written.
+    // The branching strategy copies the one set for the project, so the copy takes it as written.
     `cat > ${shellQuote(configFilePath(PROJECT_DIR_NAME))} <<'${CONFIG_END}'`,
     `${config}${CONFIG_END}`,
   ];
