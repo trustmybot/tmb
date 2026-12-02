@@ -2,7 +2,7 @@
 // connection. Each returns rows in the shape the web pages show, snake_case as stored, with
 // `created_by` parsed back into its actor and an `author` name for display.
 import type { Database } from "bun:sqlite";
-import type { Actor } from "../../engine/index.ts";
+import { type Actor, type ModelUsage, runCostOf } from "../../engine/index.ts";
 
 export type Row = Record<string, unknown>;
 
@@ -71,7 +71,8 @@ LEFT JOIN features f ON f.id = t.feature_id`;
 
 const RUN_SQL = `
 SELECT r.id, r.task_id, t.title AS task_title, COALESCE(r.feature_id, t.feature_id) AS feature_id, f.name AS feature_name,
-  r.role, r.started_at, r.ended_at, r.outcome, r.cost, r.created_by, r.created_at
+  r.role, r.started_at, r.ended_at, r.outcome, r.cost, r.host, r.model, r.runner, r.stop_cause, r.usage_source, r.tool_calls,
+  r.created_by, r.created_at
 FROM runs r LEFT JOIN tasks t ON t.id = r.task_id
 LEFT JOIN features f ON f.id = COALESCE(r.feature_id, t.feature_id)`;
 
@@ -79,7 +80,71 @@ const CHECK_RUN_SQL = `
 SELECT c.id, c.task_id, t.title AS task_title, c.commit_sha, c.started_at, c.ended_at, c.result, c.commands, c.created_by, c.created_at
 FROM check_runs c JOIN tasks t ON t.id = c.task_id`;
 
-const runRow = (r: Row) => shape(r, { cost: null });
+/** A run's or a day's token counts, summed over its models; never money (trustmybot/tmb#133). */
+type Tokens = { input: number; output: number; cacheRead: number; cacheWrite: number };
+/** One model's tokens in a session or a day. */
+type ModelTokens = Tokens & { model: string };
+
+const noTokens = (): Tokens => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+
+function addUsage(into: Tokens, usage: ModelUsage): void {
+  into.input += usage.inputTokens;
+  into.output += usage.outputTokens;
+  into.cacheRead += usage.cacheReadTokens;
+  into.cacheWrite += usage.cacheWriteTokens;
+}
+
+/** A run's tokens summed over its models; null when it was not measured. */
+function tokensOf(cost: ModelUsage[] | null): Tokens | null {
+  if (cost === null) return null;
+  const total = noTokens();
+  for (const usage of cost) addUsage(total, usage);
+  return total;
+}
+
+/**
+ * Sums stored costs per model, in TypeScript over runCostOf so the v25 shape and the plugin's flat
+ * one both count. Each model once, by name.
+ */
+class TokensPerModel {
+  private readonly byModel = new Map<string, ModelTokens>();
+
+  add(cost: ModelUsage[] | null): void {
+    for (const usage of cost ?? []) {
+      let held = this.byModel.get(usage.model);
+      if (held === undefined) this.byModel.set(usage.model, (held = { model: usage.model, ...noTokens() }));
+      addUsage(held, usage);
+    }
+  }
+
+  rows(): ModelTokens[] {
+    return [...this.byModel.values()].sort((a, b) => a.model.localeCompare(b.model));
+  }
+}
+
+const MINUTE_MS = 60_000;
+/** The furthest a time zone sits from UTC, in minutes: UTC+14:00. */
+export const TZ_OFFSET_MAX = 14 * 60;
+
+/** The calendar day a UTC instant falls on at `tzOffset` minutes east of UTC, as YYYY-MM-DD. */
+function dayAt(instant: string, tzOffset: number): string | null {
+  const ms = Date.parse(instant);
+  return Number.isNaN(ms) ? null : new Date(ms + tzOffset * MINUTE_MS).toISOString().slice(0, 10);
+}
+
+function durationMs(startedAt: unknown, endedAt: unknown): number | null {
+  if (typeof startedAt !== "string" || typeof endedAt !== "string") return null;
+  const ms = Date.parse(endedAt) - Date.parse(startedAt);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+function runRow(r: Row): Row {
+  const out = shape(r);
+  const cost = runCostOf(r.cost);
+  out.cost = cost;
+  out.tokens = tokensOf(cost);
+  return out;
+}
 const checkRow = (r: Row) => shape(r, { commands: [] });
 
 /** The dashboard's reads of the record, on the read-only connection it is given. */
@@ -138,6 +203,55 @@ export class RecordQueries {
 
   runs(limit: number): Row[] {
     return this.all(`${RUN_SQL} ORDER BY r.id DESC LIMIT ?`, limit).map(runRow);
+  }
+
+  /**
+   * One row per session, newest first: its runs, those with no cost, and its tokens per model, the
+   * session's own cost and its runs' summed.
+   */
+  sessionMeasures(limit: number): Row[] {
+    const sessions = this.all("SELECT id, role, host, started_at, ended_at, cost FROM sessions ORDER BY started_at DESC, id DESC LIMIT ?", limit);
+    if (sessions.length === 0) return [];
+    const marks = sessions.map(() => "?").join(", ");
+    const runs = this.all(`SELECT session_id, cost FROM runs WHERE session_id IN (${marks})`, ...sessions.map((s) => String(s.id)));
+    return sessions.map((s) => {
+      const tokens = new TokensPerModel();
+      tokens.add(runCostOf(s.cost));
+      let count = 0;
+      let unmeasured = 0;
+      for (const run of runs) {
+        if (run.session_id !== s.id) continue;
+        count += 1;
+        const cost = runCostOf(run.cost);
+        if (cost === null) unmeasured += 1;
+        tokens.add(cost);
+      }
+      return { id: s.id, role: s.role, host: s.host, started_at: s.started_at, ended_at: s.ended_at, runs: count, unmeasured, tokens: tokens.rows() };
+    });
+  }
+
+  /**
+   * One row per day a run started on, newest first, the day read at `tzOffset` minutes east of UTC:
+   * its runs, those with no cost, its tokens per model, and the summed duration of those that ended.
+   */
+  dayMeasures(tzOffset: number, limit: number): Row[] {
+    type Day = { day: string; runs: number; unmeasured: number; tokens: TokensPerModel; duration_ms: number };
+    const days = new Map<string, Day>();
+    for (const run of this.all("SELECT started_at, ended_at, cost FROM runs")) {
+      const day = dayAt(String(run.started_at), tzOffset);
+      if (day === null) continue;
+      let held = days.get(day);
+      if (held === undefined) days.set(day, (held = { day, runs: 0, unmeasured: 0, tokens: new TokensPerModel(), duration_ms: 0 }));
+      held.runs += 1;
+      const cost = runCostOf(run.cost);
+      if (cost === null) held.unmeasured += 1;
+      held.tokens.add(cost);
+      held.duration_ms += durationMs(run.started_at, run.ended_at) ?? 0;
+    }
+    return [...days.values()]
+      .sort((a, b) => b.day.localeCompare(a.day))
+      .slice(0, limit)
+      .map((d) => ({ day: d.day, runs: d.runs, unmeasured: d.unmeasured, tokens: d.tokens.rows(), duration_ms: d.duration_ms }));
   }
 
   checkRuns(limit: number): Row[] {
