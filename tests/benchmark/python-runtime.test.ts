@@ -12,9 +12,10 @@ import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { BASE_LAYER } from "../../src/engine/graph/database/db.ts";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
 import { withGraph } from "./graph.ts";
-import { graphLinks, RUNTIME_UNMAPPED, relationNodes, type RuntimeNode, runtimeCalls, runtimeEndNode, runtimeNodes, scoreRuntime } from "./python.ts";
+import { graphLinks, graphMayLinks, mayEdgeVerdicts, ranCalls, RUNTIME_UNMAPPED, relationNodes, type RuntimeNode, runtimeCalls, runtimeEndNode, runtimeNodes, scoreRuntime } from "./python.ts";
 import { COLLECTOR, RUNTIME_VERSION, readRuntime, type RuntimeEdge, type RuntimeFile } from "./python_runtime.ts";
 import { runtimeEdgeRecall, runtimeRelationRecall } from "./score.ts";
 
@@ -470,5 +471,132 @@ describe("runtime recall per relation, a construction rolled up to its class", (
     expect(got.none).toEqual({ symbols: { n: 0, of: 1 }, filePairs: { n: 0, of: 1 } });
     // Per call site, the link to `__init__` finds the call, as it did before the roll-up.
     expect(got.edges.n).toBe(1);
+  });
+});
+
+// May edges are scored apart from must edges (CODE_GRAPH.md, Benchmark detail, "Must edges and may
+// edges are scored apart"): runtime edge recall is given by must edges alone and by must and may edges
+// together, and each may edge on a line the tests ran is confirmed or unconfirmed, one on a line no
+// test ran not judged. The rules first, on plain data.
+describe("may edges judged against the calls seen at runtime", () => {
+  const may = (line: number, dst: number, file = "m.py") => ({ src: 1, line, dst, file });
+  const ran = (line: number, callees: number[], lines?: readonly [number, number]) => ({ file: "m.py", line, callees, ...(lines === undefined ? {} : { lines }) });
+
+  test("on a line the tests ran, a may edge is confirmed when a call there reached its target and unconfirmed when none did; on a line no test ran it is not judged", () => {
+    // The doc's example: `s.area()` on line 3 has may edges to Circle.area (10) and Square.area (11); the tests ran it with circles only.
+    expect(mayEdgeVerdicts([may(3, 10), may(3, 11), may(7, 10)], [ran(3, [10])])).toEqual({ confirmed: 1, unconfirmed: 1, notJudged: 1 });
+  });
+
+  test("a line is run by any call seen there, implicit or to no node, and in the same file only", () => {
+    // A call whose callee maps to no node still runs its line: the may edge there is unconfirmed, not unjudged.
+    expect(mayEdgeVerdicts([may(3, 10)], [ran(3, [])])).toEqual({ confirmed: 0, unconfirmed: 1, notJudged: 0 });
+    expect(mayEdgeVerdicts([may(3, 10, "other.py")], [ran(3, [10])])).toEqual({ confirmed: 0, unconfirmed: 0, notJudged: 1 });
+  });
+
+  test("a call that spans lines stands on every line of its span", () => {
+    const calls = [ran(9, [10], [5, 9])];
+    expect(mayEdgeVerdicts([may(5, 10), may(7, 10), may(9, 11), may(10, 10)], calls)).toEqual({ confirmed: 2, unconfirmed: 1, notJudged: 1 });
+  });
+
+  test("no may edges is nothing judged", () => {
+    expect(mayEdgeVerdicts([], [ran(3, [10])])).toEqual({ confirmed: 0, unconfirmed: 0, notJudged: 0 });
+  });
+
+  test("every runtime call, explicit and implicit, runs its line, its callee mapped on its own", () => {
+    const nodes = new Map<string, RuntimeNode[]>([
+      [
+        "m.py",
+        [
+          { id: 1, path: "m.py", kind: "file", name: "m.py", start: 1, end: 20, unnamed: false, qualified: "m" },
+          { id: 2, path: "m.py", kind: "function", name: "f", start: 1, end: 4, unnamed: false, qualified: "f" },
+          { id: 3, path: "m.py", kind: "function", name: "g", start: 6, end: 8, unnamed: false, qualified: "g" },
+        ],
+      ],
+    ]);
+    const edges: RuntimeEdge[] = [
+      { caller: ["m.py", 1, "f"], callee: ["m.py", 6, "g"], line: 2, kind: "explicit", via: "call", count: 1 },
+      { caller: ["m.py", 1, "f"], callee: ["m.py", 6, "g"], line: 3, kind: "implicit", via: "property", count: 1, lines: [3, 4] },
+      { caller: ["m.py", 1, "f"], callee: ["m.py", 15, "h"], line: 4, kind: "explicit", via: "call", count: 1 },
+    ];
+    expect(ranCalls(edges, nodes)).toEqual([
+      { file: "m.py", line: 2, callees: [3] },
+      { file: "m.py", line: 3, lines: [3, 4], callees: [3] },
+      { file: "m.py", line: 4, callees: [] },
+    ]);
+  });
+});
+
+// The same on a built graph: may edges written into `may_edges` by hand, as the build writes them, so
+// these need no type checker. The must-only recall is today's whatever the may edges are.
+describe("runtime edge recall by must edges alone and by must and may edges together", () => {
+  const SOURCES: Record<string, string> = {
+    "shapes.py": [
+      "class Shape:", // 1
+      "    def area(self):", // 2
+      "        return 0", // 3
+      "", // 4
+      "class Circle(Shape):", // 5
+      "    def area(self):", // 6
+      "        return 1", // 7
+      "", // 8
+      "class Square(Shape):", // 9
+      "    def area(self):", // 10
+      "        return 2", // 11
+      "", // 12
+      "def paint(s: Shape):", // 13
+      "    return s.area()", // 14
+      "", // 15
+      "def unrun(s: Shape):", // 16
+      "    return s.area()", // 17
+      "",
+    ].join("\n"),
+  };
+  const PAINT: RuntimeEdge["caller"] = ["shapes.py", 13, "paint"];
+  const CIRCLE: RuntimeEdge["callee"] = ["shapes.py", 6, "Circle.area"];
+  const answer: RuntimeFile = {
+    version: RUNTIME_VERSION,
+    python: "3.12",
+    command: [],
+    tests: { passed: 1, failed: 0, errored: 0, skipped: 0 },
+    faults: 0,
+    errors: [],
+    // The tests ran `paint` with a circle only.
+    edges: [{ caller: PAINT, callee: CIRCLE, line: 14, kind: "explicit", via: "call", count: 1 }],
+  };
+  let dir = "";
+  let commit = "";
+  beforeAll(() => {
+    dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-benchmark-may-edges-")));
+    for (const [file, text] of Object.entries(SOURCES)) writeFileSync(path.join(dir, file), text);
+    for (const args of [["init", "-q"], ["add", "."], ["commit", "-q", "-m", "fixture"]]) {
+      const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: dir, encoding: "utf8" });
+      if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    }
+    commit = resolveCommit(dir, "HEAD")!;
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  test("may edges raise the recall of must and may edges, leave the must-only recall as it was, and are judged confirmed, unconfirmed or not judged", async () => {
+    const got = await withGraph(dir, commit, {}, (db) => {
+      const before = scoreRuntime(db, answer);
+      const nodes = runtimeNodes(db);
+      const id = (qualified: string) => nodes.get("shapes.py")!.find((n) => n.qualified === qualified)!.id;
+      // `s.area()` in paint and in unrun: a may edge to each override, 1 of 2.
+      const insert = db.prepare("INSERT INTO may_edges (layer, src_id, dst_id, kind, line, pos, candidates, rule) VALUES (?, ?, ?, 'calls', ?, ?, 2, 'override')");
+      for (const [caller, line] of [["paint", 14], ["unrun", 17]] as const) for (const dst of ["Circle.area", "Square.area"]) insert.run(BASE_LAYER, id(caller), id(dst), line, 11);
+      return { before, after: scoreRuntime(db, answer), mayLinks: graphMayLinks(db, nodes) };
+    });
+    // With no may edges, both recalls are the must-only one, and nothing is judged.
+    expect(got.before.withMay).toEqual(got.before.recall);
+    expect(got.before.may).toEqual({ confirmed: 0, unconfirmed: 0, notJudged: 0 });
+    // The must-only recall does not move when may edges are added.
+    expect(got.after.recall).toEqual(got.before.recall);
+    expect(got.after.withMay).toMatchObject({ n: 1, of: 1 });
+    expect(got.mayLinks).toHaveLength(4);
+    expect(got.mayLinks.every((m) => m.file === "shapes.py")).toBe(true);
+    // paint's line ran with a circle: Circle.area confirmed, Square.area unconfirmed; unrun's line never ran.
+    expect(got.after.may).toEqual({ confirmed: 1, unconfirmed: 1, notJudged: 2 });
+    expect(got.after.detail).toContain("runtime edge recall, must and may edges: 1 of 1 explicit edges that map to nodes");
+    expect(got.after.detail).toContain("may edges: 4; on lines the tests ran, 1 confirmed and 1 unconfirmed, 50.0% (1/2) confirmed; 2 on lines no test ran, not judged");
   });
 });

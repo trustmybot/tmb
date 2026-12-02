@@ -17,7 +17,7 @@ import { graphCallCounts, graphFileNodes, graphFunctionLines, graphTypeLines, la
 import { CHECKER_VERSION, checkerDeclarations, type Declaration, type LspPosition } from "./python_checker.ts";
 import { JUDGE, judgeDeclarations, NOT_WRITTEN, type NotWritten } from "./python_judge.ts";
 import type { RuntimeEdge, RuntimeEnd, RuntimeFile } from "./python_runtime.ts";
-import { type Causes, classifiedCallSites, fileRecall, functionRecall, type GraphCall, type GraphLink, edgeRecall, resolvedCallSites, type GroundTruthCall, type RelationNode, type RuntimeCall, runtimeEdgeRecall, runtimeRelationRecall, sortCauses, typeRecall, type Strategy, type StrategyScores } from "./score.ts";
+import { type Causes, classifiedCallSites, fileRecall, functionRecall, type GraphCall, type GraphLink, edgeRecall, resolvedCallSites, type GroundTruthCall, type RelationNode, type RuntimeCall, runtimeEdgeRecall, runtimeRelationRecall, sortCauses, format, typeRecall, type Strategy, type StrategyScores } from "./score.ts";
 import type { Measured } from "./typescript.ts";
 
 const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["python"]);
@@ -496,17 +496,37 @@ export function runtimeCallee(nodes: ReadonlyMap<string, readonly RuntimeNode[]>
  * Every resolved call of the graph: the node that owns it, its line, and its target. A call owned
  * by a node that is no file, type, function or method, such as the variable of a module-level or
  * class-level assignment (`BIG = Box(3)`), counts as owned by the innermost such node around it, as
- * a runtime caller is a module's top level or a class body.
+ * a runtime caller is a module's top level or a class body. Must edges only: a may edge is never
+ * counted as a must edge (CODE_GRAPH.md, "Edges on proof").
  */
 export function graphLinks(db: Database, nodes: ReadonlyMap<string, readonly RuntimeNode[]> = runtimeNodes(db)): GraphLink[] {
   const rows = db
     .query(
       "SELECT e.src_id AS src, e.line, e.dst_id AS dst, s.kind, s.path, s.start_line AS start, s.end_line AS end FROM edges e JOIN symbols s ON s.id = e.src_id WHERE e.layer = ? AND e.call_state = 'resolved' AND e.dst_id IS NOT NULL",
     )
-    .all(BASE_LAYER) as (GraphLink & { kind: string; path: string; start: number | null; end: number | null })[];
+    .all(BASE_LAYER) as OwnedRow[];
+  return ownedLinks(rows, nodes).map(({ src, line, dst }) => ({ src, line, dst }));
+}
+
+/** A may edge of the graph as a link, owned as `graphLinks` owns a call, with the file its call is written in. */
+export type MayLink = GraphLink & { file: string };
+
+/** Every may edge of the graph (CODE_GRAPH.md, "Edges on proof"), owned as `graphLinks` owns a call, with its file. */
+export function graphMayLinks(db: Database, nodes: ReadonlyMap<string, readonly RuntimeNode[]> = runtimeNodes(db)): MayLink[] {
+  const rows = db
+    .query("SELECT m.src_id AS src, m.line, m.dst_id AS dst, s.kind, s.path, s.start_line AS start, s.end_line AS end FROM may_edges m JOIN symbols s ON s.id = m.src_id WHERE m.layer = ? AND m.line IS NOT NULL")
+    .all(BASE_LAYER) as OwnedRow[];
+  return ownedLinks(rows, nodes);
+}
+
+/** A row of edges or may edges with its source node's kind, file and span. */
+type OwnedRow = GraphLink & { kind: string; path: string; start: number | null; end: number | null };
+
+/** Each row as a link from the file, type, function or method that owns it (`graphLinks`), with its file. */
+function ownedLinks(rows: readonly OwnedRow[], nodes: ReadonlyMap<string, readonly RuntimeNode[]>): MayLink[] {
   const owners: ReadonlySet<string> = new Set([NODE_LABELS.file, NODE_LABELS.type, NODE_LABELS.function, NODE_LABELS.method]);
   const around = new Map<number, number>();
-  const owner = (r: (typeof rows)[number]): number => {
+  const owner = (r: OwnedRow): number => {
     if (owners.has(r.kind)) return r.src;
     const known = around.get(r.src);
     if (known !== undefined) return known;
@@ -518,7 +538,56 @@ export function graphLinks(db: Database, nodes: ReadonlyMap<string, readonly Run
     around.set(r.src, id);
     return id;
   };
-  return rows.map((r) => ({ src: owner(r), line: r.line, dst: r.dst }));
+  return rows.map((r) => ({ src: owner(r), line: r.line, dst: r.dst, file: r.path }));
+}
+
+/** A call seen at runtime as the may edge judge reads it: where it is written and the nodes it reached. */
+export type RanCall = { file: string; line: number; lines?: readonly [first: number, last: number]; callees: readonly number[] };
+
+/**
+ * Every call of a runtime answer, explicit and implicit, with the nodes it reached: the function
+ * started and, for a construction, the class constructed (`runtimeCallee`), none when its callee maps
+ * to no node, as its line was still run.
+ */
+export function ranCalls(edges: readonly RuntimeEdge[], nodes: ReadonlyMap<string, readonly RuntimeNode[]>): RanCall[] {
+  const calleeOf = runtimeCallee(nodes);
+  return edges.map((e) => {
+    const callee = calleeOf(e);
+    const callees = "unmapped" in callee ? [] : callee.constructed === undefined ? [callee.started.id] : [callee.started.id, callee.constructed.id];
+    return { file: e.caller[0], line: e.line, ...(e.lines === undefined ? {} : { lines: e.lines }), callees };
+  });
+}
+
+/** How the may edges stand against the runtime calls (CODE_GRAPH.md, Benchmark detail, "Must edges and may edges are scored apart"). */
+export type MayVerdicts = { confirmed: number; unconfirmed: number; notJudged: number };
+
+/**
+ * Judges each may edge against the calls seen at runtime, on its call line, as the Python "what uses
+ * X" benchmark judges a use (uses.ts `lineJudge`): a line the tests ran is one any call seen,
+ * explicit or implicit, stands on, a call that spans lines standing on each line of its span. On such
+ * a line a may edge is confirmed when a call there reached its target, and unconfirmed when none did;
+ * a may edge on a line no test ran is not judged. Unconfirmed is not wrong: the tests may pass no
+ * value of the class that would take it.
+ */
+export function mayEdgeVerdicts(may: readonly MayLink[], calls: readonly RanCall[]): MayVerdicts {
+  const reached = new Map<string, Set<number>>();
+  for (const c of calls) {
+    const [first, last] = c.lines ?? [c.line, c.line];
+    for (const l of new Set([c.line, ...Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i)])) {
+      const at = `${c.file}:${l}`;
+      const here = reached.get(at) ?? new Set<number>();
+      for (const id of c.callees) here.add(id);
+      reached.set(at, here);
+    }
+  }
+  const out: MayVerdicts = { confirmed: 0, unconfirmed: 0, notJudged: 0 };
+  for (const m of may) {
+    const here = reached.get(`${m.file}:${m.line}`);
+    if (here === undefined) out.notJudged++;
+    else if (here.has(m.dst)) out.confirmed++;
+    else out.unconfirmed++;
+  }
+  return out;
 }
 
 /** The function labels whose nesting in one another is rolled up (CODE_GRAPH.md, "Named-symbol level"). */
@@ -561,11 +630,18 @@ export function relationNodes(db: Database): Map<number, RelationNode> {
 }
 
 /** Runtime edge recall of a graph against a runtime answer, per call site and per relation, with the lines that explain it. */
-export function scoreRuntime(db: Database, runtime: RuntimeFile): { recall: ReturnType<typeof runtimeEdgeRecall>; relations: ReturnType<typeof runtimeRelationRecall>; detail: string[] } {
+export function scoreRuntime(
+  db: Database,
+  runtime: RuntimeFile,
+): { recall: ReturnType<typeof runtimeEdgeRecall>; withMay: ReturnType<typeof runtimeEdgeRecall>; may: MayVerdicts; relations: ReturnType<typeof runtimeRelationRecall>; detail: string[] } {
   const nodes = runtimeNodes(db);
   const calls = runtimeCalls(runtime.edges, nodes);
   const links = graphLinks(db, nodes);
   const recall = runtimeEdgeRecall(calls, links);
+  // Recall is given twice: by must edges alone, the score of record, and by must and may edges together.
+  const mayLinks = graphMayLinks(db, nodes);
+  const withMay = runtimeEdgeRecall(calls, [...links, ...mayLinks.map(({ src, line, dst }) => ({ src, line, dst }))]);
+  const may = mayEdgeVerdicts(mayLinks, ranCalls(runtime.edges, nodes));
   const relations = runtimeRelationRecall(calls, links, relationNodes(db));
   const explicit = runtime.edges.filter((e) => e.kind === "explicit");
   const implicit: Causes = {};
@@ -574,11 +650,13 @@ export function scoreRuntime(db: Database, runtime: RuntimeFile): { recall: Retu
   const detail = [
     `runtime: Python ${runtime.python}, tests ${t.passed} passed, ${t.failed} failed, ${t.errored} errored, ${t.skipped} skipped; ${explicit.length} explicit edges, ${runtime.edges.length - explicit.length} implicit (not scored); ${runtime.faults} collector faults`,
     `runtime edge recall: ${recall.n} of ${recall.of} explicit edges that map to nodes, ${recall.otherLine} missed whose two nodes the graph links at another line`,
+    `runtime edge recall, must and may edges: ${withMay.n} of ${withMay.of} explicit edges that map to nodes`,
+    `may edges: ${mayLinks.length}; on lines the tests ran, ${may.confirmed} confirmed and ${may.unconfirmed} unconfirmed, ${format({ n: may.confirmed, of: may.confirmed + may.unconfirmed })} confirmed; ${may.notJudged} on lines no test ran, not judged`,
     `runtime relation recall: ${relations.symbols.n} of ${relations.symbols.of} relations between named symbols, ${relations.filePairs.n} of ${relations.filePairs.of} file pairs`,
     ...Object.entries(sortCauses(implicit)).map(([via, n]) => `runtime implicit edges, by ${via}: ${n}`),
     ...Object.entries(recall.unmapped).map(([cause, n]) => `runtime edges unmapped, ${cause}: ${n}`),
   ];
-  return { recall, relations, detail };
+  return { recall, withMay, may, relations, detail };
 }
 
 /** Why runtime edge recall has no value when the measure is given no runtime answer. */

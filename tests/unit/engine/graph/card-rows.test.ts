@@ -97,6 +97,8 @@ test("60 distinct callers give 50 rows and 10 more", async () => {
     expect(new Set(card!.callers.map((c) => c.qualifiedName)).size).toBe(CARD_LIST_MAX);
     expect(card!.callers.every((c) => c.lines.length === 1 && c.moreLines === 0)).toBe(true);
     expect(card!.more.callers).toBe(10);
+    // A graph with no may edges gives empty may lists, counted zero.
+    expect([card!.mayCallers, card!.mayCallees, card!.more.mayCallers, card!.more.mayCallees]).toEqual([[], [], 0, 0]);
   } finally {
     view.db.close();
   }

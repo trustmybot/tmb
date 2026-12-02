@@ -26,6 +26,8 @@ import {
   type SeenCall,
   scorePython,
   ARMS,
+  PYTHON_ARMS,
+  pythonArmAnswers,
   callAnswers,
   callLines,
   callLinks,
@@ -541,6 +543,67 @@ describe("Python: a use judged on its line against the calls the tests ran", () 
     for (const arm of ARMS) for (const head of [`${arm} precision`, `${arm} recall`, `${arm} unjudged`, `${arm} no call`]) expect(table).toContain(head);
     expect(table).toContain("no call: answers whose every line is a bare decorator");
     for (const head of ["named symbols, all", "named symbols, name shared by 2 to 4", "files, all", "reported as unresolved", "neither returned nor reported"]) expect(table).toContain(head);
+  });
+
+  // May edges are scored apart (CODE_GRAPH.md, Benchmark detail, "Must edges and may edges are scored
+  // apart"): the code graph arm stays must edges alone, and a further arm answers by must and may edges.
+  test("the arm of must and may edges answers the graph's uses and its may edge uses; the code graph arm stays must edges alone", () => {
+    // The tests ran a call to X in `a` and a call to Y in `b`; `c` never ran. The graph has a must edge
+    // to X in `a`, and may edges to X in `b` (the call reached Y) and in `c` (never ran).
+    const seen = [call(11, [1]), call(21, [2])];
+    const q: PythonQuestion = {
+      symbol: 1,
+      name: "relay",
+      file: "m.py",
+      sharing: 2,
+      key: [{ file: "m.py", line: 11 }],
+      answers: { "text-word": [], "text-call": [], graph: [{ file: "m.py", line: 11 }] },
+      may: [{ file: "m.py", line: 21 }, { file: "m.py", line: 31 }],
+    };
+    expect(pythonArmAnswers(q, "graph")).toEqual([{ file: "m.py", line: 11 }]);
+    expect(pythonArmAnswers(q, "graph-may")).toEqual([{ file: "m.py", line: 11 }, { file: "m.py", line: 21 }, { file: "m.py", line: 31 }]);
+    const s = scorePython([q], at, lineJudge(seen, rolled), () => false).symbols.pooled;
+    expect(s.arms.graph).toEqual({ precision: { n: 1, of: 1 }, recall: { n: 1, of: 1 }, unjudged: 0, noCall: 0 });
+    expect(s.arms["graph-may"]).toEqual({ precision: { n: 1, of: 2 }, recall: { n: 1, of: 1 }, unjudged: 1, noCall: 0 });
+  });
+
+  test("a may edge use the tests ran adds recall to the arm of must and may edges alone; a question with no may edges scores both graph arms alike", () => {
+    const seen = [call(11, [1]), call(21, [1])];
+    const key = [{ file: "m.py", line: 11 }, { file: "m.py", line: 21 }];
+    const withMay: PythonQuestion = { symbol: 1, name: "relay", file: "m.py", sharing: 2, key, answers: { "text-word": [], "text-call": [], graph: [{ file: "m.py", line: 11 }] }, may: [{ file: "m.py", line: 21 }] };
+    const s = scorePython([withMay], at, lineJudge(seen, rolled), () => false);
+    expect(s.symbols.pooled.arms.graph.recall).toEqual({ n: 1, of: 2 });
+    expect(s.symbols.pooled.arms["graph-may"].recall).toEqual({ n: 2, of: 2 });
+    // The graph's misses stay those of must edges: `b` is missed though a may edge answers it.
+    expect(s.missed).toEqual({ n: 1, reported: 0, silent: 1 });
+    const noMay: PythonQuestion = { ...withMay, may: undefined };
+    const t = scorePython([noMay], at, lineJudge(seen, rolled), () => false).symbols.pooled;
+    expect(t.arms["graph-may"]).toEqual(t.arms.graph);
+  });
+
+  test("the questions carry the graph's may edge uses of X, rolled up as its must edge uses are, apart from the code graph arm's answers", () => {
+    const seen = [call(11, [1]), call(21, [1])];
+    const { questions } = pythonQuestions({
+      rows: ROWS,
+      rolled,
+      at,
+      seen,
+      graph: [{ file: "m.py", line: 11, dst: 1 }],
+      may: [{ file: "m.py", line: 21, dst: 1 }, { file: "m.py", line: 31, dst: 2 }],
+      texts: new Map([["m.py", ""]]),
+    });
+    const q = questions.find((x) => x.symbol === 1)!;
+    expect(q.answers.graph).toEqual([{ file: "m.py", line: 11 }]);
+    expect(q.may).toEqual([{ file: "m.py", line: 21 }]);
+  });
+
+  test("the Python table shows the arm of must and may edges beside the code graph arm; TypeScript's arms do not change", () => {
+    expect([...ARMS]).toEqual(["text-word", "text-call", "graph"]);
+    expect([...PYTHON_ARMS]).toEqual(["text-word", "text-call", "graph", "graph-may"]);
+    const table = pythonTable("fixture", scorePython([], at, lineJudge([], rolled), () => false));
+    for (const head of ["graph-may precision", "graph-may recall", "graph-may unjudged", "graph-may no call"]) expect(table).toContain(head);
+    expect(table).toContain("graph: code graph; graph-may: code graph, must and may edges");
+    expect(usesTable("fixture", scoreUses([]))).not.toContain("graph-may");
   });
 });
 

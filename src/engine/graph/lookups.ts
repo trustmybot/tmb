@@ -48,6 +48,13 @@ export type CalleeRow = {
   moreLines: number;
 };
 
+/**
+ * One symbol at the other end of may edges (CODE_GRAPH.md, "Edges on proof"), with the lines of their
+ * call sites. `candidates` is the call sites' number of may edges, shown as `label`, "may, 1 of N";
+ * call sites with another N or rule are another row.
+ */
+export type MayEdgeRow = RefRow & { edge: string; rule: string; candidates: number; label: string };
+
 /** The calls written in a symbol, by state (trustmybot/tmb#252); the three add up to every call written there. */
 export type CallCounts = { resolved: number; external: number; unresolved: number };
 
@@ -59,8 +66,12 @@ export type SymbolCard = {
   importers: RefRow[];
   /** What it references, one row each, resolved to its definition only on proof. */
   callees: CalleeRow[];
-  /** How many distinct callers, importers and callees were left out past the cap. */
-  more: { callers: number; importers: number; callees: number };
+  /** Symbols with a may edge into it (into a symbol of it, for a file), apart from `callers` and never counted in them. */
+  mayCallers: MayEdgeRow[];
+  /** Targets of may edges out of it and the unnamed functions it owns, apart from `callees` and never counted in them. */
+  mayCallees: MayEdgeRow[];
+  /** How many distinct rows of each list were left out past the cap. */
+  more: { callers: number; importers: number; callees: number; mayCallers: number; mayCallees: number };
   /**
    * The calls written in it and in the unnamed functions inside it, by state: resolved to the repo's
    * code, external (code outside the repo: built-ins and packages), and unresolved (trustmybot/tmb#252).
@@ -295,6 +306,43 @@ function refRows(refs: readonly (SymbolRef & { id: number })[]): RefRow[] {
   }));
 }
 
+type MayEdgeRef = { id: number; qualified_name: string; kind: string; path: string; line: number | null; edge: string; rule: string; candidates: number };
+
+/** One row per symbol, edge kind, rule and candidate count, so no row shows a count another of its call sites does not have. */
+function mayEdgeRows(refs: readonly MayEdgeRef[]): MayEdgeRow[] {
+  return grouped(refs, (r) => JSON.stringify([r.id, r.edge, r.rule, r.candidates]), (r) => r.line).map(({ first, lines }) => ({
+    qualifiedName: first.qualified_name,
+    kind: first.kind,
+    path: first.path,
+    ...cutLines(lines),
+    edge: first.edge,
+    rule: first.rule,
+    candidates: first.candidates,
+    label: `may, 1 of ${first.candidates}`,
+  }));
+}
+
+/** May edges into the symbols `ids`, each from the nearest named symbol around its call site. */
+function mayEdgesInto(db: Database, layer: string, ids: readonly number[]): MayEdgeRef[] {
+  if (ids.length === 0) return [];
+  return db
+    .query(
+      `SELECT s.id, s.qualified_name, s.kind, s.path, e.line, e.kind AS edge, e.rule, e.candidates FROM may_edges e ${NAMED_SOURCE}
+        WHERE e.layer = ? AND e.dst_id IN (${placeholders(ids)}) ORDER BY s.path, e.line`,
+    )
+    .all(layer, ...ids) as MayEdgeRef[];
+}
+
+/** May edges out of the symbol `id` and the unnamed functions it owns, each to its target. */
+function mayEdgesOutOf(db: Database, layer: string, id: number): MayEdgeRef[] {
+  return db
+    .query(
+      `SELECT d.id, d.qualified_name, d.kind, d.path, e.line, e.kind AS edge, e.rule, e.candidates FROM may_edges e JOIN symbols d ON d.id = e.dst_id
+        WHERE e.layer = ? AND (e.src_id = ? OR e.src_id IN (SELECT id FROM symbols WHERE named_id = ?)) ORDER BY e.line, d.path, d.qualified_name`,
+    )
+    .all(layer, id, id) as MayEdgeRef[];
+}
+
 function isTestFile(db: Database, layer: string, path: string): boolean {
   return fileRow(db, layer, path)?.lane === "test";
 }
@@ -326,6 +374,9 @@ export function symbolCard(db: Database, layer: string, row: SymbolRow): SymbolC
   const calls = callCounts(db, row.id);
   const callerRows = refRows(callers);
   const importerRows = refRows(importers);
+  // May edges are read apart and feed none of the must edge lists, counts or tests above (CODE_GRAPH.md, "Edges on proof").
+  const mayCallerRows = mayEdgeRows(mayEdgesInto(db, layer, targetIds).filter((r) => !isModule || !targetIds.includes(r.id)));
+  const mayCalleeRows = mayEdgeRows(mayEdgesOutOf(db, layer, row.id));
 
   const tests = new Set<string>();
   const direct = [...callers, ...importers];
@@ -356,10 +407,14 @@ export function symbolCard(db: Database, layer: string, row: SymbolRow): SymbolC
     callers: callerRows.slice(0, CARD_LIST_MAX),
     importers: importerRows.slice(0, CARD_LIST_MAX),
     callees: callees.slice(0, CARD_LIST_MAX),
+    mayCallers: mayCallerRows.slice(0, CARD_LIST_MAX),
+    mayCallees: mayCalleeRows.slice(0, CARD_LIST_MAX),
     more: {
       callers: Math.max(0, callerRows.length - CARD_LIST_MAX),
       importers: Math.max(0, importerRows.length - CARD_LIST_MAX),
       callees: Math.max(0, callees.length - CARD_LIST_MAX),
+      mayCallers: Math.max(0, mayCallerRows.length - CARD_LIST_MAX),
+      mayCallees: Math.max(0, mayCalleeRows.length - CARD_LIST_MAX),
     },
     calls,
     ...(calls.unresolved > 0 ? { callsNote: callsNote(calls) } : {}),
