@@ -14,7 +14,7 @@ title = "Area"
 at_least = 1
 at_most = 1
 labels."area/workflow" = { description = "Issues, tasks, feature branches, review, the gate and its guards", color = "5319e7" }
-labels."area/trajectory" = { description = "The record: its store, its tools, sessions, the syncer, migration from the plugin", color = "5319e7" }
+labels."area/trajectory" = { description = "The record: its store, its tools, sessions, the syncer", color = "5319e7" }
 labels."area/code-graph" = { description = "Indexing, lookups, concepts", color = "5319e7" }
 labels."area/roles" = { description = "The planner, worker and reviewer prompts", color = "5319e7" }
 labels."area/adapters" = { description = "Host adapters and what setup writes for a host", color = "5319e7" }
