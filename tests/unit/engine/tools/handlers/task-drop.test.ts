@@ -91,7 +91,7 @@ function commitWork(worktree: string): string {
   return git(worktree, "rev-parse", "HEAD");
 }
 
-describe("task_drop", () => {
+describe("task_abandon", () => {
   beforeEach(() => setUp("agile"));
 
   test("the planner drops an open task with its reason; it is recorded as an event and its worktree and branch go", () => {
@@ -115,8 +115,8 @@ describe("task_drop", () => {
 
   test("the Human may drop a task; a worker and the reviewer are refused", () => {
     const started = taskStart(store, PLANNER, spec(), context());
-    expect(refusal(() => OPERATIONS.task_drop.run(store, WORKER, { id: started.id, reason: "x" }, context())).message).toContain("the worker may not drop a task (task.drop)");
-    expect(refusal(() => OPERATIONS.task_drop.run(store, REVIEWER, { id: started.id, reason: "x" }, context())).code).toBe("refused");
+    expect(refusal(() => OPERATIONS.task_abandon.run(store, WORKER, { id: started.id, reason: "x" }, context())).message).toContain("the worker may not drop a task (task.drop)");
+    expect(refusal(() => OPERATIONS.task_abandon.run(store, REVIEWER, { id: started.id, reason: "x" }, context())).code).toBe("refused");
     expect(store.getTask(started.id)!.state).toBe("in_progress");
     expect(taskDrop(store, HUMAN, { id: started.id, reason: "nobody will finish it" }, context()).brief.state).toBe("abandoned");
   });
@@ -188,9 +188,9 @@ describe("task_drop", () => {
   });
 
   test("the tool is published for the planner, not the worker", () => {
-    expect(OPERATIONS.task_drop).toBeDefined();
-    expect(toolsOutOfReach(defaultPermissions("planner"))).not.toContain("task_drop");
-    expect(toolsOutOfReach(defaultPermissions("worker"))).toContain("task_drop");
+    expect(OPERATIONS.task_abandon).toBeDefined();
+    expect(toolsOutOfReach(defaultPermissions("planner"))).not.toContain("task_abandon");
+    expect(toolsOutOfReach(defaultPermissions("worker"))).toContain("task_abandon");
   });
 });
 

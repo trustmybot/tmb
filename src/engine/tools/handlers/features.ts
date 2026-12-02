@@ -154,7 +154,7 @@ export class FeatureService {
    */
   drop(input: unknown): FeatureDropResult {
     const { store, actor } = this;
-    const given = validateInput<{ feature: string; reason: string }>("feature_drop", featureDropSchema, input);
+    const given = validateInput<{ feature: string; reason: string }>("feature_abandon", featureDropSchema, input);
     // A pull request that merged or closed, or a local merge, is recorded first: a merged branch is not dropped.
     refreshPullRequestStates(store, actor, this.projectDir());
     store.transaction(() => {

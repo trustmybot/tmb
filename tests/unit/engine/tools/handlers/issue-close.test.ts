@@ -55,7 +55,7 @@ describe("closing an issue with tasks under way", () => {
       const error = await refused(update({ id: issue.id, state: "closed", title: "renamed" }));
       expect(error.code).toBe("refused");
       expect(error.message).toContain(`${id} ${state}`);
-      expect(error.message).toContain("abandon them with task_drop or finish them first");
+      expect(error.message).toContain("abandon them with task_abandon or finish them first");
       expect(issueGet(store, HUMAN, { id: issue.id }).issue).toMatchObject({ state: "open", title: "x" });
       expect(history(store, HUMAN, { id: issue.id })).toHaveLength(before);
     });

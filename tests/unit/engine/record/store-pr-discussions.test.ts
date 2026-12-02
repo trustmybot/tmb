@@ -293,10 +293,10 @@ describe("a run's runner and model (trustmybot/tmb#411)", () => {
 
 describe("the MCP tools (parallel session constraint)", () => {
   test("no tool name or input schema changed: the runs list and search take the inputs they took", () => {
-    expect(Object.keys(OPERATIONS)).toContain("trajectory_runs");
+    expect(Object.keys(OPERATIONS)).toContain("run_list");
     expect(Object.keys(OPERATIONS)).toContain("issue_search");
     expect(Object.keys(OPERATIONS)).toContain("issue_note");
-    expect(Object.keys(OPERATIONS.trajectory_runs.inputSchema.properties ?? {}).sort()).toEqual(["limit", "offset", "run_role", "state", "task_id"]);
+    expect(Object.keys(OPERATIONS.run_list.inputSchema.properties ?? {}).sort()).toEqual(["limit", "offset", "run_role", "state", "task_id"]);
     expect(Object.keys(OPERATIONS.issue_search.inputSchema.properties ?? {}).sort()).toEqual(["limit", "query"]);
     expect(Object.keys(OPERATIONS.issue_note.inputSchema.properties ?? {}).sort()).toEqual(["body", "issue_id", "kind"]);
   });

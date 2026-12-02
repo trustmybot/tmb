@@ -96,13 +96,13 @@ describe("role files", () => {
       expect(tmbDenied).toEqual(toolsOutOfReach(defaultPermissions(role)).map((tool) => `mcp__tmb__${tool}`).sort());
     }
     const worker = deniedIn(readFileSync(roleFiles.filePath(project, "worker"), "utf8"));
-    for (const kept of ["task_brief", "task_close", "code_graph_map", "code_graph_find", "code_graph_symbol", "code_graph_scope", "code_graph_concepts", "code_graph_areas"]) {
+    for (const kept of ["task_brief", "task_close", "code_graph_map", "code_graph_find", "code_graph_symbol", "code_graph_scope", "code_graph_concept_list", "code_graph_area_list"]) {
       expect(worker).not.toContain(`mcp__tmb__${kept}`);
     }
     expect(worker).toContain("mcp__tmb__feature_pr");
-    expect(worker).toContain("mcp__tmb__review_feature");
+    expect(worker).toContain("mcp__tmb__feature_review");
     const reviewer = deniedIn(readFileSync(roleFiles.filePath(project, "reviewer"), "utf8"));
-    for (const kept of ["review_feature", "review_task", "feature_brief", "task_brief", "code_graph_scope"]) expect(reviewer).not.toContain(`mcp__tmb__${kept}`);
+    for (const kept of ["feature_review", "task_review", "feature_brief", "task_brief", "code_graph_scope"]) expect(reviewer).not.toContain(`mcp__tmb__${kept}`);
     expect(reviewer).toContain("mcp__tmb__task_close");
     expect(reviewer).toContain("mcp__tmb__feature_pr");
   });

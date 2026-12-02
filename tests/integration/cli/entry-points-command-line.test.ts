@@ -72,10 +72,10 @@ describe("tmb role grant and revoke", () => {
     writeBaseBranch(project);
     const workerFile = path.join(project, ".claude", "agents", "worker.md");
     const denied = () => readFileSync(workerFile, "utf8").split("\n").find((line) => line.startsWith("disallowedTools:")) ?? "";
-    expect(denied()).toContain("mcp__tmb__task_drop");
+    expect(denied()).toContain("mcp__tmb__task_abandon");
 
     expect(human(["role", "grant", "worker", "task.drop"], project)).toContain("Granted task.drop to worker.");
-    expect(denied()).not.toContain("mcp__tmb__task_drop");
+    expect(denied()).not.toContain("mcp__tmb__task_abandon");
 
     // tmb keeps an agent file the Human edited, so the file is made stale instead: text tmb no longer
     // writes, under a checksum that matches it, which any rewrite would replace.
@@ -86,7 +86,7 @@ describe("tmb role grant and revoke", () => {
     expect(readFileSync(workerFile, "utf8")).toBe(stale);
 
     expect(human(["role", "revoke", "worker", "task.drop"], project)).toContain("Revoked task.drop from worker.");
-    expect(denied()).toContain("mcp__tmb__task_drop");
+    expect(denied()).toContain("mcp__tmb__task_abandon");
 
     expect(() => human(["role", "grant", "worker", "graph.write"], project)).toThrow("graph.write is now code_graph.write");
   }, 90_000);

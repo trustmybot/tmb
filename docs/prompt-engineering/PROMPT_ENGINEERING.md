@@ -88,7 +88,7 @@ then a negative trigger when a neighbour skill could fit the same situation.
 
 About 2-4 sentences, under 1,024 characters, with no angle brackets. Example:
 
-> Recovers when a tmb step fails or stalls - a refused close, a merge conflict, a failed review, a run that never ended. Use when the user says "the close failed", "the review failed", "it's stuck" or "drop this task". Covers who fixes each failure, fix tasks after a failed review, and dropping a task nobody will finish. Do NOT use for planning new work (use tmb-planning instead).
+> Recovers when a tmb step fails or stalls - a refused close, a merge conflict, a failed review, a run that never ended. Use when the user says "the close failed", "the review failed", "it's stuck" or "drop this task". Covers who fixes each failure, fix tasks after a failed review, and abandoning a task nobody will finish. Do NOT use for planning new work (use tmb-planning instead).
 
 **The body**, in this order:
 
@@ -142,7 +142,7 @@ The tmb-planning skill, worked through:
 | Read the goal | A read of the record | `issue_get` | Planner: `record.read` |
 | Reuse or build | Judgment, then a write | `code_graph_find`, `code_graph_symbol`; the call recorded with `issue_note` | Planner |
 | Reproduce a defect | Judgment, then a write | `issue_note` with what was seen | Planner |
-| Scope the files | Judgment over reads | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`; a miss recorded with `code_graph_miss` | Planner: `code_graph.read` |
+| Scope the files | Judgment over reads | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`; a miss recorded with `code_graph_feedback` | Planner: `code_graph.read` |
 | Check the checks run | A fixed check | `check_dry_run` on the tip the task is cut from | Planner only: `checks.dry-run` |
 | Start the task | A fixed step | `task_start`; each refusal names its cause, such as a missing field or an unknown branch | Planner only: `task.start` |
 

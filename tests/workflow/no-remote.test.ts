@@ -52,7 +52,7 @@ describe("a project with no remote ends with a local merge by the Human", () => 
 
       // 2. The reviewer's pass says no pull request opens.
       expect(startSubagent(project, "reviewer", `${brief.reviewLine}\nReview the branch.`)).toBeNull();
-      const passed = await callJson(client, "review_feature", { feature: "feat/greet", commit: brief.tip, verdict: "pass", role: "reviewer" });
+      const passed = await callJson(client, "feature_review", { feature: "feat/greet", commit: brief.tip, verdict: "pass", role: "reviewer" });
       stopSubagent(project, "reviewer");
       expect(passed.next).toContain("no remote");
       expect(passed.next).not.toContain("pull request may open");
@@ -103,7 +103,7 @@ describe("a project with no remote ends with a local merge by the Human", () => 
 
       // 1. The reviewer's pass says no pull request opens.
       expect(startSubagent(project, "reviewer", `review_task=${task.id}`)).toBeNull();
-      const passed = await callJson(client, "review_task", { id: task.id, commit, verdict: "pass", role: "reviewer" });
+      const passed = await callJson(client, "task_review", { id: task.id, commit, verdict: "pass", role: "reviewer" });
       stopSubagent(project, "reviewer");
       expect(passed.next).toContain("no remote");
 
@@ -137,7 +137,7 @@ describe("a project with no remote ends with a local merge by the Human", () => 
         return { id: started.id, branch: started.branch, localMerge: answer.localMerge };
       };
       const squashed = await readyTask("Add three", "src/three.txt");
-      expect((await callJson(client, "task_drop", { id: squashed.id, reason: "The Human squashed it by hand" })).keptBranch).toContain(squashed.branch);
+      expect((await callJson(client, "task_abandon", { id: squashed.id, reason: "The Human squashed it by hand" })).keptBranch).toContain(squashed.branch);
       expect(await callJson(client, "task_brief", { id: squashed.id })).toMatchObject({ state: "abandoned" });
 
       // 5. A ready task asks again: the same merge command while there is no remote, its pull request once there is one.
@@ -205,8 +205,8 @@ describe("a project with no remote ends with a local merge by the Human", () => 
       human(["feature", "waive", "feat/limit", "--reason", "The Human read it"], project);
       const ready = await callJson(client, "feature_pr", { feature: "feat/limit", title: "Limit" });
       // The answer that names the ready branch says how to end it when tmb cannot see its merge.
-      expect(ready.localMerge.otherwise).toContain("the planner abandons feat/limit with feature_drop");
-      expect(tmb(["feature", "list"], project)).toContain("abandons feat/limit with feature_drop");
+      expect(ready.localMerge.otherwise).toContain("the planner abandons feat/limit with feature_abandon");
+      expect(tmb(["feature", "list"], project)).toContain("abandons feat/limit with feature_abandon");
 
       // The Human squashes it onto main, then main changes the same line again: tmb cannot tell.
       git(project, "merge", "--squash", "feat/limit");
@@ -216,7 +216,7 @@ describe("a project with no remote ends with a local merge by the Human", () => 
       expect(await list()).toMatchObject({ state: "approved" });
 
       // The Human ends it with the reason saying where the work went; the branch is kept.
-      const dropped = await callJson(client, "feature_drop", { feature: "feat/limit", reason: "squashed onto main, then changed there" });
+      const dropped = await callJson(client, "feature_abandon", { feature: "feat/limit", reason: "squashed onto main, then changed there" });
       expect(JSON.stringify(dropped)).toContain("git branch -D feat/limit");
       expect(await list()).toMatchObject({ state: "abandoned", abandonReason: "squashed onto main, then changed there" });
       expect(await callRefused(client, "feature_pr", { feature: "feat/limit", title: "Limit" })).toContain("is abandoned");

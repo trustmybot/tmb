@@ -418,7 +418,7 @@ export class TaskService {
    */
   drop(input: unknown): TaskDropResult {
     const { store, actor } = this;
-    const { id, reason } = validateInput<{ id: string; reason: string }>("task_drop", taskDropSchema, input);
+    const { id, reason } = validateInput<{ id: string; reason: string }>("task_abandon", taskDropSchema, input);
     store.transaction(() => {
       const task = requireTask(store, id);
       // A ready task the Human will not merge as it is (a squash, say, which tmb cannot see) is ended here too (trustmybot/tmb#183).
@@ -494,7 +494,7 @@ export class TaskService {
     const old = this.store.getTask(id);
     if (!old) throw new HandlerError("not_found", `no task ${id} in the record, so the new task cannot replace it`);
     if (old.state !== ABANDONED) {
-      throw new HandlerError("refused", `task ${id} is ${old.state}, not abandoned; abandon it with task_drop and the reason first, then start the task that replaces it`);
+      throw new HandlerError("refused", `task ${id} is ${old.state}, not abandoned; abandon it with task_abandon and the reason first, then start the task that replaces it`);
     }
   }
 

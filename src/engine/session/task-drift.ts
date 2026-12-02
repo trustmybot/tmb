@@ -15,7 +15,7 @@ export const TASK_DRIFT_MAX = 5;
 export const DRIFT_STATES = ["in_progress", "in_review", "approved", "failed"] as const;
 
 const REBASES = "the close rebases it";
-const REOPEN_OR_DROP = "reopen it (task_start reopen re-adds the worktree) or abandon it with task_drop";
+const REOPEN_OR_DROP = "reopen it (task_start reopen re-adds the worktree) or abandon it with task_abandon";
 const INFORMATION = "information only";
 /** A truest task in review with its pull request open is not closed again, so its moved base is only told. */
 const PULL_REQUEST_OPEN = "information only: the task's pull request is open, so no close follows";

@@ -133,7 +133,7 @@ const DEFINITIONS = {
     run: feature.featureUpdate,
     annotations: { readOnlyHint: false, openWorldHint: true },
   },
-  feature_drop: {
+  feature_abandon: {
     permission: "feature.drop",
     description:
       "End an unmerged feature branch, with the reason; the git branch is kept. Refused while its pull request is open or a task on it is in progress or in review.",
@@ -157,7 +157,7 @@ const DEFINITIONS = {
     run: review.featureBrief,
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
-  review_feature: {
+  feature_review: {
     permission: "review.record",
     description:
       "Record your verdict on a feature branch at the tip you reviewed: pass when no finding blocks, fail with each blocking finding. It counts only for that commit. For the reviewer.",
@@ -206,7 +206,7 @@ const DEFINITIONS = {
     run: task.taskCloseOrFail,
     annotations: { readOnlyHint: false, openWorldHint: true },
   },
-  review_task: {
+  task_review: {
     permission: "review.record",
     description:
       "Record your verdict on a truest task at the commit its brief shows: pass when no finding blocks, fail with each blocking finding, which reopens the task. It counts only for that commit. For the reviewer.",
@@ -231,7 +231,7 @@ const DEFINITIONS = {
     run: truest.taskPr,
     annotations: { readOnlyHint: false, openWorldHint: true },
   },
-  task_drop: {
+  task_abandon: {
     permission: "task.drop",
     description:
       "Abandon an in-progress, in-review or failed task that is wrong or nobody will finish. tmb removes its worktree unless it has uncommitted work, and keeps a branch with commits. For the planner.",
@@ -247,10 +247,10 @@ const DEFINITIONS = {
     run: task.taskList,
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
-  trajectory_runs: {
+  run_list: {
     permission: "record.read",
     description:
-      "List recorded agent runs, newest first, with role, task, times and how each ended. Use it to see what runs or never ended.",
+      "List recorded agent runs, newest first: role, task, times and how each ended, to see what runs or never ended.",
     inputSchema: trail.runListSchema,
     run: trail.runList,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -315,7 +315,7 @@ const DEFINITIONS = {
     run: onboard.onboardAnswer,
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
-  team_roles: {
+  team_role_list: {
     permission: "record.read",
     description:
       "List each role's permissions, tmb's defaults with the project's changes, and project-created roles. Use it when the Human asks who may do what, and before changing a role.",
@@ -387,7 +387,7 @@ const DEFINITIONS = {
     run: graphConcepts.graphConceptUpsert,
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
-  code_graph_concepts: {
+  code_graph_concept_list: {
     permission: "code_graph.read",
     description: "List the code graph's concepts or read one by name, with anchors, design page and whether they still exist.",
     inputSchema: graphConcepts.graphConceptsSchema,
@@ -409,7 +409,7 @@ const DEFINITIONS = {
     run: graphAreas.graphAreaRemove,
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
-  code_graph_areas: {
+  code_graph_area_list: {
     permission: "code_graph.read",
     description:
       "List the areas with patterns, file counts and whether each still matches, and the files in no area.",
@@ -417,7 +417,7 @@ const DEFINITIONS = {
     run: graphAreas.graphAreas,
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
-  code_graph_miss: {
+  code_graph_feedback: {
     permission: "code_graph.read",
     description:
       "Report a code graph lookup that answered wrong or missed what you found another way, to measure its value. Empty lookups are recorded already.",

@@ -263,7 +263,7 @@ describe("the session start's area line", () => {
     const line = flagLineOf(text);
     expect(line).toContain("Concepts broken for review: invoice rule.");
     expect(line).toContain("code_graph_concept_set");
-    expect(line).toContain("code_graph_concepts");
+    expect(line).toContain("code_graph_concept_list");
     expect(line).not.toContain("Areas: ");
     expect(text.split("\n").filter((l) => l.includes("broken for review"))).toHaveLength(1);
   });
@@ -274,8 +274,8 @@ describe("the session start's area line", () => {
       .split("\n")
       .filter((l) => l.includes("in no area") || l.includes("Concepts broken for review"));
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toStartWith("Areas: 4 files are in no area. Redraw them with code_graph_area_set or code_graph_area_remove; code_graph_areas lists them. ");
-    expect(lines[0]).toEndWith("Concepts broken for review: invoice rule. Rewrite their anchors with code_graph_concept_set; code_graph_concepts shows why each broke.");
+    expect(lines[0]).toStartWith("Areas: 4 files are in no area. Redraw them with code_graph_area_set or code_graph_area_remove; code_graph_area_list lists them. ");
+    expect(lines[0]).toEndWith("Concepts broken for review: invoice rule. Rewrite their anchors with code_graph_concept_set; code_graph_concept_list shows why each broke.");
   });
 
   test("has no line when no area is flagged and every concept is verified", async () => {

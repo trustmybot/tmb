@@ -32,7 +32,7 @@ Call MCP tool: `code_graph_find`
 Parameters: query (the fact's key terms)
 Wait for: the pages and symbols that hold them
 A page you know states the fact and the graph misses:
-Call MCP tool: `code_graph_miss`
+Call MCP tool: `code_graph_feedback`
 Parameters: lookup `code_graph_find`, query, detail (the page it missed)
 Wait for: the miss recorded; then search the docs folder for the fact.
 
@@ -83,4 +83,4 @@ Solution: ask the Human before you change either.
 
 Error: `code_graph_find` misses a page you know states the fact
 Cause: the graph did not index it.
-Solution: record it with `code_graph_miss`, and search the docs folder for it.
+Solution: record it with `code_graph_feedback`, and search the docs folder for it.

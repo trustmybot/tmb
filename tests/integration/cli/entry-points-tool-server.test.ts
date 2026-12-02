@@ -46,7 +46,7 @@ describe("tool server", () => {
       expect((await callJson<any[]>(client, "issue_search", { query: "stdio" }))[0].id).toBe(decision.id);
       expect((await callJson<any[]>(client, "issue_history", { id: issue.id })).map((event) => event.type)).toEqual(["created", "updated"]);
 
-      expect(await callJson(client, "trajectory_runs", { state: "ended" })).toEqual({ runs: [], total: 0 });
+      expect(await callJson(client, "run_list", { state: "ended" })).toEqual({ runs: [], total: 0 });
       expect(await callJson(client, "doc", { action: "list" })).toEqual([]);
       const noTask = await call(client, "task_history", { id: issue.id });
       expect(noTask.isError).toBe(true);

@@ -121,7 +121,7 @@ describe("each change under a task (trustmybot/tmb#69)", () => {
     expect(found!.changes.every((change) => !change.act)).toBe(true);
   });
 
-  test("a missing worktree or branch gives: reopen it or abandon it with task_drop", () => {
+  test("a missing worktree or branch gives: reopen it or abandon it with task_abandon", () => {
     agileTask("in_progress", "a");
     agileTask("in_progress", "b");
     git(project, "worktree", "remove", "--force", path.join(project, ".wt", "a"));
@@ -129,7 +129,7 @@ describe("each change under a task (trustmybot/tmb#69)", () => {
     git(project, "worktree", "prune");
     git(project, "branch", "-D", "tmb/b");
     const [a, b] = taskDrift(store, project);
-    expect(a!.line).toContain(`its worktree ${path.join(project, ".wt", "a")} is gone (reopen it (task_start reopen re-adds the worktree) or abandon it with task_drop)`);
+    expect(a!.line).toContain(`its worktree ${path.join(project, ".wt", "a")} is gone (reopen it (task_start reopen re-adds the worktree) or abandon it with task_abandon)`);
     expect(a!.line).not.toContain("its branch");
     expect(b!.line).toContain("its branch tmb/b is gone (reopen it");
   });

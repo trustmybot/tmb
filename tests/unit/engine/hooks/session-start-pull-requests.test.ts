@@ -146,7 +146,7 @@ describe("a truest task whose pull request closed without a merge", () => {
       expect(lines[0]).toContain("https://github.com/o/r/pull/8");
       expect(lines[0]).toContain("task_pr");
       expect(lines[0]).toContain("task_start and `reopen`");
-      expect(lines[0]).toContain("abandon it with task_drop");
+      expect(lines[0]).toContain("abandon it with task_abandon");
       expect(lines.join("\n")).not.toContain(open);
       // A close without a merge is not an end the ended section lists.
       expect(linesUnder(told, PULL_REQUESTS_ENDED_HEADING).join("\n")).not.toContain(closed);
@@ -196,7 +196,7 @@ describe("a truest task whose pull request merged during rework", () => {
       for (const [i, id] of named.entries()) {
         expect(lines[i]).toContain(`task ${id}`);
         expect(lines[i]).toContain(`https://github.com/o/r/pull/${i + 1} merged`);
-        expect(lines[i]).toContain("Carry its work into a new task, or abandon it with task_drop.");
+        expect(lines[i]).toContain("Carry its work into a new task, or abandon it with task_abandon.");
       }
       for (const other of [open, closed, agile]) expect(lines.join("\n")).not.toContain(other);
     }

@@ -118,7 +118,7 @@ export type LocalMerge = { dir: string; command: string; otherwise: string };
  * rebase by hand, but not one after which the base changed the same lines again.
  */
 export function endReadyLine(kind: "feature" | "task", name: string): string {
-  return `If its work reached the base branch another way and tmb still shows it approved, the planner abandons ${name} with ${kind}_drop, its reason saying where the work went`;
+  return `If its work reached the base branch another way and tmb still shows it approved, the planner abandons ${name} with ${kind}_abandon, its reason saying where the work went`;
 }
 export const TRUEST = "truest";
 /** Task branches live under this prefix, so no feature branch may take it. */

@@ -1,6 +1,6 @@
 ---
 name: tmb-code-graph-knowledge
-description: Writes the code graph's areas, the named parts of the project such as login or billing, and records concepts, the flows and rules that span files. Use when onboarding has built the code graph, when code_graph_areas shows files in no area or an area marked broken or for review, when the Human asks to change the project's parts ("split billing out", "add an area for the admin pages"), and whenever you learn a flow or a rule that spans files. Not for scoping one task from the graph - that is the tmb-planning skill.
+description: Writes the code graph's areas, the named parts of the project such as login or billing, and records concepts, the flows and rules that span files. Use when onboarding has built the code graph, when code_graph_area_list shows files in no area or an area marked broken or for review, when the Human asks to change the project's parts ("split billing out", "add an area for the admin pages"), and whenever you learn a flow or a rule that spans files. Not for scoping one task from the graph - that is the tmb-planning skill.
 metadata:
   mcp-server: tmb
 ---
@@ -23,7 +23,7 @@ Parameters: name, purpose, include (the path patterns, from Step 1), exclude whe
 Wait for: every file and symbol card names its areas.
 
 ### Step 3: Keep them current
-Call MCP tool: `code_graph_areas`
+Call MCP tool: `code_graph_area_list`
 Parameters: none
 Wait for: the areas, the files in no area, and each area marked broken or for review.
 - Files in no area: add them to an area that fits (Step 2), or name a new one (Step 1).
@@ -32,12 +32,12 @@ Wait for: the areas, the files in no area, and each area marked broken or for re
 
 ### Step 4: Record a concept
 When you learn a flow or a rule that spans files, look for one by that name first.
-Call MCP tool: `code_graph_concepts`
+Call MCP tool: `code_graph_concept_list`
 Parameters: name
 Wait for: the concept, or none.
 Call MCP tool: `code_graph_concept_set`
 Parameters: name, kind (`flow` or `rule`), body (a few sentences), anchors (the files and symbols that carry it out, in order)
-When `code_graph_concepts` marks a concept whose code is gone, rewrite its anchors from the current code, or record it again under the design that replaced it.
+When `code_graph_concept_list` marks a concept whose code is gone, rewrite its anchors from the current code, or record it again under the design that replaced it.
 
 ## Examples
 
@@ -56,7 +56,7 @@ Result:
 
 Example 2: a flow learned while scoping
 User says: "why does a refund send two emails?"
-Actions: you learn that a refund runs payment, then stock, then the email → `code_graph_concepts` finds none named "refund" → `code_graph_concept_set` anchored to the three handlers in that order.
+Actions: you learn that a refund runs payment, then stock, then the email → `code_graph_concept_list` finds none named "refund" → `code_graph_concept_set` anchored to the three handlers in that order.
 Result: a later session finds the refund flow without reading the files.
 
 ## Troubleshooting

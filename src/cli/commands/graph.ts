@@ -73,7 +73,7 @@ ${JSON_NOTE}`;
       case "concepts": {
         const { values, positionals } = parseWithJson(rest, REPO_OPTION);
         return {
-          operation: "code_graph_concepts",
+          operation: "code_graph_concept_list",
           input: { query: positionals.length === 0 ? undefined : positionals.join(" "), repo: values.repo },
           json: values.json === true,
           format: formatConcepts,
@@ -82,7 +82,7 @@ ${JSON_NOTE}`;
       case "areas": {
         const { values, positionals } = parseWithJson(rest, REPO_OPTION);
         if (positionals.length > 0) throw new UsageError("graph areas takes no arguments");
-        return { operation: "code_graph_areas", input: { repo: values.repo }, json: values.json === true, format: formatAreas };
+        return { operation: "code_graph_area_list", input: { repo: values.repo }, json: values.json === true, format: formatAreas };
       }
       default:
         throw this.actionError(action);

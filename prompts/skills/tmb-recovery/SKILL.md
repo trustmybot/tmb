@@ -13,7 +13,7 @@ A failure goes back to its owner. Only a question the Human alone can settle wai
 
 ### Step 1: Read what failed
 A refusal names its cause and the next step: start from its words, not from a guess. When nothing was refused and work simply stopped:
-Call MCP tool: `trajectory_runs`
+Call MCP tool: `run_list`
 Parameters: state `stale`
 Wait for: each run that never ended, with its role and task.
 
@@ -43,27 +43,27 @@ Never end a run that is still working: a silent run is a judgment, not a timeout
 
 ### Step 4: Abandon what nobody will finish
 A task in progress holds back tmb's updates, so end it rather than leave it.
-Call MCP tool: `task_drop`
+Call MCP tool: `task_abandon`
 Parameters: id, reason
 For a feature branch nobody will merge, or whose work reached the base branch another way:
-Call MCP tool: `feature_drop`
+Call MCP tool: `feature_abandon`
 Parameters: feature, reason (and where the work went)
 
 ## Examples
 
 Example 1: the same failure twice
 User says: "the discount task keeps failing"
-Actions: `task_history` shows two closes refused on the same test, which expects a rounding the spec never asked for → `task_drop` → `task_start` with the rounding in the criteria and `replaces` naming the old task.
+Actions: `task_history` shows two closes refused on the same test, which expects a rounding the spec never asked for → `task_abandon` → `task_start` with the rounding in the criteria and `replaces` naming the old task.
 Result: a new worker builds to the fixed spec, and the close passes.
 
 Example 2: a run that never ended
 User says: "is anything still running?"
-Actions: `trajectory_runs` state `stale` shows one worker run with no end → `task_history` shows its commit made and no close → `task_close` with the reason "the worker's run ended before its close; the work was committed".
+Actions: `run_list` state `stale` shows one worker run with no end → `task_history` shows its commit made and no close → `task_close` with the reason "the worker's run ended before its close; the work was committed".
 Result: the task is fast-forward merged into the feature branch.
 
 ## Troubleshooting
 
-Error: `feature_drop`: the pull request is open
+Error: `feature_abandon`: the pull request is open
 Cause: tmb never closes the Human's pull request.
 Solution: ask the Human to close it, then abandon again.
 
@@ -71,6 +71,6 @@ Error: `task_close` by you: a reason is needed
 Cause: you are closing a worker's task.
 Solution: pass `reason` with why the worker did not.
 
-Error: `feature_drop` refused: a task is in progress or in review
+Error: `feature_abandon` refused: a task is in progress or in review
 Cause: the branch still has work on it.
 Solution: close or abandon that task first (Step 4).

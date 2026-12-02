@@ -194,7 +194,7 @@ describe("a group review", () => {
     expect(() => taskReview(store, REVIEWER, { id: other.id, commit: other.sha, verdict: "pass" }, context())).toThrow(/names a task in its review group/);
   });
 
-  test("one review_task line, even repeated, still names its task", async () => {
+  test("one task_review line, even repeated, still names its task", async () => {
     const a = await inReview(["a.txt"]);
     reviewerStart(`review_task=${a.id}\nAgain: review_task=${a.id}`);
     expect(store.openRuns("reviewer")[0]).toMatchObject({ taskId: a.id, featureId: null });

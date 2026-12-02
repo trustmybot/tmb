@@ -54,7 +54,7 @@ Fill each gap the draft leaves with one lookup, passing `feature` to read the op
 | What calls, imports and tests a symbol or file | `code_graph_symbol` |
 
 Read a file only to settle what the graph cannot answer. For each miss or wrong answer:
-Call MCP tool: `code_graph_miss`
+Call MCP tool: `code_graph_feedback`
 Parameters: lookup, query, detail (what was wrong)
 Wait for: the miss recorded
 
@@ -90,7 +90,7 @@ A code task: start the worker with the brief's `task_id=<id>` line at the head o
 Call MCP tool: `task_brief`
 Parameters: id (from Step 7)
 Wait for: the task's state and its commit, if any.
-Call MCP tool: `trajectory_runs`
+Call MCP tool: `run_list`
 Parameters: task_id (from Step 7)
 Wait for: the task's runs and whether each is still running
 A run still going: wait for the worker's report; a close it is still fixing is the worker's. No run going and the task still open: the tmb-recovery skill. Never read the worker's files by hand.
@@ -154,7 +154,7 @@ Result: you ask the Human for the steps and the Safari version that fail.
 
 Example 3: checking on a worker
 User says: "is the export task done yet?"
-Actions: `task_brief` shows the task in progress with no commit; `trajectory_runs` shows its worker's run still going.
+Actions: `task_brief` shows the task in progress with no commit; `run_list` shows its worker's run still going.
 Result: you tell the Human it is in progress; no action yet.
 
 ## Troubleshooting

@@ -161,7 +161,7 @@ describe("why a run stopped (trustmybot/tmb#256)", () => {
     expect(s.getRun(run)).toMatchObject({ outcome: "stopped", stopCause: "stuck", stopDetail: "no progress" });
   });
 
-  test("task_drop ends the task's runs canceled, with the drop's reason", () => {
+  test("task_abandon ends the task's runs canceled, with the drop's reason", () => {
     git(project, "init", "-q", "-b", "main");
     git(project, "config", "user.name", "t");
     git(project, "config", "user.email", "t@example.com");

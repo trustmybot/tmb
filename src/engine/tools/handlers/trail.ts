@@ -7,7 +7,7 @@ import type { CheckCommandResult } from "../../gates/index.ts";
 import { type InputSchema, RECORD_ID, validateInput } from "../input.ts";
 import { requireTask } from "./task-brief.ts";
 
-// --- trajectory_runs -----------------------------------------------------------------------------
+// --- run_list -----------------------------------------------------------------------------
 
 export const runListSchema: InputSchema = {
   type: "object",
@@ -91,7 +91,7 @@ export function runList(store: Store, _actor: Actor, input: unknown): RunList {
     run_role?: string;
     limit?: number;
     offset?: number;
-  }>("trajectory_runs", runListSchema, input);
+  }>("run_list", runListSchema, input);
   if (task_id !== undefined) requireTask(store, task_id);
   const page = store.pageRuns({ state, taskId: task_id, role: run_role, limit, offset });
   const runs = page.runs.map(runView);

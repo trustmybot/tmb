@@ -288,7 +288,7 @@ class EventRules {
   /**
    * What a reviewer's start prompt names for its run: a feature branch or a task in the record, each
    * by id. A group review, two or more review_task= lines, names its first task, as one line does
-   * (trustmybot/tmb#442), so the run ends when that task ends; review_task finds it for the group's
+   * (trustmybot/tmb#442), so the run ends when that task ends; task_review finds it for the group's
    * other tasks through their review group.
    */
   private reviewTarget(): { featureId?: string; taskId?: string } {

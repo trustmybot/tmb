@@ -42,7 +42,7 @@ export const roleListSchema: InputSchema = { type: "object", properties: {}, req
 
 /** Every role tmb ships and every role the project created, each with its permissions now. */
 export function roleList(store: Store, _actor: Actor, input: unknown, _context?: OperationContext): RoleView[] {
-  validateInput("team_roles", roleListSchema, input);
+  validateInput("team_role_list", roleListSchema, input);
   const changes = changesInForce(store);
   return [...Object.keys(DEFAULT_ROLES), ...store.listRoles().map((role) => role.name)].map((role) => viewOf(store, role, changes));
 }

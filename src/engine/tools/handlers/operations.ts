@@ -349,7 +349,7 @@ export class IssueService {
     if (busy.length === 0) return;
     throw new HandlerError(
       "refused",
-      `issue ${issueId} has tasks still in progress, in review, approved or failed (${busy.map((task) => `${task.id} ${task.state}`).join(", ")}); abandon them with task_drop or finish them first. Nothing was written.`,
+      `issue ${issueId} has tasks still in progress, in review, approved or failed (${busy.map((task) => `${task.id} ${task.state}`).join(", ")}); abandon them with task_abandon or finish them first. Nothing was written.`,
     );
   }
 

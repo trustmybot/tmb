@@ -53,7 +53,7 @@ describe("closed issues with tasks not finished", () => {
     kept.forEach((id, at) => expect(lines[0]).toContain(`task ${id} "${titles[at]}" (${states[at]})`));
     expect(lines[0]).not.toContain(closedTask);
     expect(lines[0]).not.toContain(droppedTask);
-    expect(lines[0]).toContain("abandon it with task_drop");
+    expect(lines[0]).toContain("abandon it with task_abandon");
   });
 
   test("an issue whose tasks are all closed or dropped is not named, nor an open issue with an open task", () => {
@@ -113,6 +113,6 @@ describe("merged feature branches with tasks not finished", () => {
     expect(lines[0]).not.toContain(finished);
     expect(lines[0]).toContain("Carry each one's work into a task on a new feature branch");
     expect(lines[0]).not.toContain("Fold");
-    expect(lines[0]).toContain("abandon it with task_drop");
+    expect(lines[0]).toContain("abandon it with task_abandon");
   });
 });

@@ -177,7 +177,7 @@ function mergedDuringReworkTasks(store: Store): string[] {
     if (store.mirror.pullRequestAt(task.prUrl)?.state !== "merged") continue;
     lines.push(
       `task ${task.id} ${quoted(task.title)} (${task.state}): its pull request ${task.prUrl} merged, but the merge did not make the task done. ` +
-        "Carry its work into a new task, or abandon it with task_drop.",
+        "Carry its work into a new task, or abandon it with task_abandon.",
     );
   }
   return lines;
@@ -270,7 +270,7 @@ function leftBehindTasks(store: Store): string {
       if (issue === null || issue.state !== CLOSED) continue;
       // A mirrored issue is linked where it lives; a local one by its id, as the open work names it.
       const link = issue.remoteUrl;
-      issues.push(`issue ${issue.id} ${quoted(issue.title)}${link === null ? "" : ` (${link})`} is closed, and its tasks are not finished: ${taskList(tasks)}. Finish each one, or abandon it with task_drop.`);
+      issues.push(`issue ${issue.id} ${quoted(issue.title)}${link === null ? "" : ` (${link})`} is closed, and its tasks are not finished: ${taskList(tasks)}. Finish each one, or abandon it with task_abandon.`);
     }
     const byFeature = unfinishedTasksBy(store, (task) => task.featureId);
     const features: string[] = [];
@@ -278,7 +278,7 @@ function leftBehindTasks(store: Store): string {
       const tasks = byFeature.get(feature.id);
       if (tasks === undefined) continue;
       const where = feature.repo === null ? "" : ` in ${feature.repo}`;
-      features.push(`feature branch ${quoted(feature.name)}${where} is merged, and its tasks are not finished: ${taskList(tasks)}. Carry each one's work into a task on a new feature branch, or abandon it with task_drop.`);
+      features.push(`feature branch ${quoted(feature.name)}${where} is merged, and its tasks are not finished: ${taskList(tasks)}. Carry each one's work into a task on a new feature branch, or abandon it with task_abandon.`);
     }
     const section = (heading: string, lines: string[]) => (lines.length === 0 ? "" : `\n\n${heading}\n\n${lines.map((line) => `- ${line}`).join("\n")}`);
     return section(CLOSED_ISSUE_TASKS_HEADING, issues) + section(MERGED_FEATURE_TASKS_HEADING, features);

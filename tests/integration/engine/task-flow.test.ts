@@ -136,8 +136,8 @@ describe("task commands", () => {
     tool(project, "feature_start", { name: FEATURE });
     const old = tool(project, "task_start", { issue_id: issue.id, kind: "code", intent: "First try", files: ["src"], criteria: ["SC1"] });
 
-    expect(call(project, "task_drop", { id: old.id }).isError).toBe(true);
-    tool(project, "task_drop", { id: old.id, reason: "the approach is wrong" });
+    expect(call(project, "task_abandon", { id: old.id }).isError).toBe(true);
+    tool(project, "task_abandon", { id: old.id, reason: "the approach is wrong" });
     expect(existsSync(old.worktree)).toBe(false);
     expect(tmb(["task", "list"], project)).toContain("No in-progress tasks.");
     expect(tmb(["task", "list", "--state", "abandoned"], project)).toContain("abandoned: the approach is wrong");

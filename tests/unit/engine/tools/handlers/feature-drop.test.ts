@@ -60,7 +60,7 @@ function refusal(call: () => unknown): HandlerError {
   throw new Error("expected a HandlerError, but the call succeeded");
 }
 
-describe("feature_drop", () => {
+describe("feature_abandon", () => {
   let featureId: string;
   beforeEach(() => {
     writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
@@ -79,8 +79,8 @@ describe("feature_drop", () => {
   });
 
   test("the Human may drop one; a worker and the reviewer are refused; a reason is required", () => {
-    expect(refusal(() => OPERATIONS.feature_drop.run(store, WORKER, { feature: FEATURE, reason: "x" }, context())).message).toContain("the worker may not drop a feature branch (feature.drop)");
-    expect(refusal(() => OPERATIONS.feature_drop.run(store, REVIEWER, { feature: FEATURE, reason: "x" }, context())).code).toBe("refused");
+    expect(refusal(() => OPERATIONS.feature_abandon.run(store, WORKER, { feature: FEATURE, reason: "x" }, context())).message).toContain("the worker may not drop a feature branch (feature.drop)");
+    expect(refusal(() => OPERATIONS.feature_abandon.run(store, REVIEWER, { feature: FEATURE, reason: "x" }, context())).code).toBe("refused");
     expect(refusal(() => featureDrop(store, PLANNER, { feature: FEATURE }, context())).code).toBe("invalid_input");
     expect(refusal(() => featureDrop(store, PLANNER, { feature: FEATURE, reason: "  " }, context())).code).toBe("invalid_input");
     expect(refusal(() => featureDrop(store, PLANNER, { feature: "feat/none", reason: "x" }, context())).code).toBe("not_found");
@@ -121,6 +121,6 @@ describe("feature_drop", () => {
   });
 
   test("is an operation of both entry points", () => {
-    expect(Object.keys(OPERATIONS)).toContain("feature_drop");
+    expect(Object.keys(OPERATIONS)).toContain("feature_abandon");
   });
 });

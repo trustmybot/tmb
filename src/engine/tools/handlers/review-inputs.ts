@@ -89,7 +89,7 @@ export const featureBriefSchema: InputSchema = {
   additionalProperties: false,
 };
 
-// --- review_feature ------------------------------------------------------------------------
+// --- feature_review ------------------------------------------------------------------------
 
 const FINDING_ITEM = { type: "string", pattern: NOT_BLANK } as const;
 

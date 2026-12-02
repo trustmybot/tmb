@@ -228,7 +228,7 @@ function gitWritesMergeTrees(dir: string): boolean {
 
 /** The note tmb gives when its git cannot see a squash or a rebase merge. */
 export function oldGitNote(): string {
-  return "git is older than 2.38, so tmb records an approved branch merged only once the base branch holds its tip, not after a squash or a rebase merge by hand; the planner ends such a branch with feature_drop or task_drop and the reason";
+  return "git is older than 2.38, so tmb records an approved branch merged only once the base branch holds its tip, not after a squash or a rebase merge by hand; the planner ends such a branch with feature_abandon or task_abandon and the reason";
 }
 
 /**
@@ -370,7 +370,7 @@ export function closedUnmergedTasks(store: Store): string[] {
     if (store.mirror.pullRequestAt(task.prUrl!)?.state !== "closed") continue;
     lines.push(
       `task ${task.id} ${quotedLine(task.title)}: its pull request ${task.prUrl} was closed without a merge, and the task waits in review. ` +
-        "Take it up one of three ways: open a new pull request with task_pr once the task is reopened and its new commit reviewed; reopen the task with task_start and `reopen` to rework it; or abandon it with task_drop.",
+        "Take it up one of three ways: open a new pull request with task_pr once the task is reopened and its new commit reviewed; reopen the task with task_start and `reopen` to rework it; or abandon it with task_abandon.",
     );
   }
   return lines;

@@ -45,15 +45,15 @@ afterEach(() => {
 
 describe("team_role_change and the agent files", () => {
   test("a grant stops the worker's agent file denying the tool, and a revoke denies it again", async () => {
-    expect(deniedLine()).toContain("mcp__tmb__task_drop");
+    expect(deniedLine()).toContain("mcp__tmb__task_abandon");
 
     const granted = await session.call("team_role_change", { for_role: "worker", permission: "task.drop", change: "grant" });
     expect(granted.isError).toBeFalsy();
-    expect(deniedLine()).not.toContain("mcp__tmb__task_drop");
+    expect(deniedLine()).not.toContain("mcp__tmb__task_abandon");
 
     const revoked = await session.call("team_role_change", { for_role: "worker", permission: "task.drop", change: "revoke" });
     expect(revoked.isError).toBeFalsy();
-    expect(deniedLine()).toContain("mcp__tmb__task_drop");
+    expect(deniedLine()).toContain("mcp__tmb__task_abandon");
   });
 
   test("a grant that changes nothing rewrites nothing", async () => {

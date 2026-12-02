@@ -182,9 +182,9 @@ describe("a project's grants and revokes", () => {
     OPERATIONS.team_role_change.run(store, HUMAN, { for_role: "planner", permission: "task.waive", change: "revoke" }, context());
     const refused = refusal(() => OPERATIONS.task_waive.run(store, agent("planner"), { id: "01KA0000000000000000000000", reason: "x" }, context()));
     expect(refused.message).toBe(`the planner may not ${PERMISSIONS["task.waive"]} (task.waive)`);
-    expect(OPERATIONS.team_roles.run(store, HUMAN, {}, context()).find((view) => view.role === "planner")?.revoked).toEqual(["task.waive"]);
+    expect(OPERATIONS.team_role_list.run(store, HUMAN, {}, context()).find((view) => view.role === "planner")?.revoked).toEqual(["task.waive"]);
     OPERATIONS.team_role_change.run(store, HUMAN, { for_role: "planner", permission: "task.waive", change: "grant" }, context());
-    expect(OPERATIONS.team_roles.run(store, HUMAN, {}, context()).find((view) => view.role === "planner")).toMatchObject({ granted: [], revoked: [] });
+    expect(OPERATIONS.team_role_list.run(store, HUMAN, {}, context()).find((view) => view.role === "planner")).toMatchObject({ granted: [], revoked: [] });
   });
 
   test("a role is granted permissions only once it is created", () => {
@@ -259,7 +259,7 @@ describe("roles a project creates", () => {
     expect(created.role).toMatchObject({ role: "designer", purpose: designer.purpose, permissions: ["task.close", "record.read", "code_graph.read"], granted: ["task.close"] });
     expect(store.listRoles()).toMatchObject([{ name: "designer", prompt: "You are the designer.", createdBy: planner }]);
     expect(store.listRoleChanges()).toMatchObject([{ role: "designer", permission: "task.close", change: "grant", createdBy: planner }]);
-    expect(OPERATIONS.team_roles.run(store, HUMAN, {}, context()).map((view) => view.role)).toEqual(["human", "planner", "worker", "reviewer", "designer"]);
+    expect(OPERATIONS.team_role_list.run(store, HUMAN, {}, context()).map((view) => view.role)).toEqual(["human", "planner", "worker", "reviewer", "designer"]);
     // The one check: granted task.close is taken, task.start is refused.
     expect(() => requirePermission(agent("designer"), "task.close", store.listRoleChanges())).not.toThrow();
     expect(() => requirePermission(agent("designer"), "task.start", store.listRoleChanges())).toThrow("the designer may not");
@@ -308,7 +308,7 @@ describe("roles a project creates", () => {
     expect(mayTake(agent("designer"), "team.role_delete", changes)).toBe(true);
     expect(mayTake(agent("planner"), "team.role_delete", changes)).toBe(false);
     expect(mayTake(agent("planner"), "code_graph.write", changes)).toBe(false);
-    const views = OPERATIONS.team_roles.run(store, HUMAN, {}, context());
+    const views = OPERATIONS.team_role_list.run(store, HUMAN, {}, context());
     expect(views.find((view) => view.role === "worker")?.granted).toEqual(["code_graph.write"]);
     expect(views.find((view) => view.role === "designer")?.granted).toEqual(["team.role_create", "team.role_delete"]);
     expect(views.find((view) => view.role === "planner")?.revoked).toEqual(["team.role_delete", "code_graph.write"]);

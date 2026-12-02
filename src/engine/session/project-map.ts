@@ -75,10 +75,10 @@ export function areaLine(flags: AreaFlags, brokenConcepts: string[]): string | n
   if (flags.broken.length > 0) parts.push(`broken, matching no file: ${flags.broken.map(oneLineText).join(", ")}`);
   if (flags.review.length > 0) parts.push(`for review, their size moved by more than a quarter: ${flags.review.map(oneLineText).join(", ")}`);
   const sentences: string[] = [];
-  if (parts.length > 0) sentences.push(`Areas: ${parts.join("; ")}. Redraw them with code_graph_area_set or code_graph_area_remove; code_graph_areas lists them.`);
+  if (parts.length > 0) sentences.push(`Areas: ${parts.join("; ")}. Redraw them with code_graph_area_set or code_graph_area_remove; code_graph_area_list lists them.`);
   if (brokenConcepts.length > 0) {
     sentences.push(
-      `Concepts broken for review: ${brokenConcepts.map(oneLineText).join(", ")}. Rewrite their anchors with code_graph_concept_set; code_graph_concepts shows why each broke.`,
+      `Concepts broken for review: ${brokenConcepts.map(oneLineText).join(", ")}. Rewrite their anchors with code_graph_concept_set; code_graph_concept_list shows why each broke.`,
     );
   }
   return sentences.length === 0 ? null : sentences.join(" ");

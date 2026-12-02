@@ -19,17 +19,17 @@ const READ_ONLY = [
   "task_brief",
   "task_list",
   "task_history",
-  "trajectory_runs",
+  "run_list",
   "settings_get",
   "settings_questions",
   "branching_strategy_scan",
-  "team_roles",
+  "team_role_list",
   "code_graph_map",
   "code_graph_find",
   "code_graph_symbol",
   "code_graph_scope",
-  "code_graph_concepts",
-  "code_graph_areas",
+  "code_graph_concept_list",
+  "code_graph_area_list",
   "skill_eval_report",
 ];
 
@@ -41,14 +41,14 @@ const OPEN_WORLD: Record<string, string> = {
   issue_update: "a mirrored issue is changed on its remote first",
   feature_start: "fetches the base branch from origin",
   feature_update: "fetches the base branch from origin and pushes the feature branch",
-  feature_drop: "reads the pull request's state with gh",
+  feature_abandon: "reads the pull request's state with gh",
   feature_list: "reads pull request states with gh",
-  review_feature: "sets the review mark on GitHub",
+  feature_review: "sets the review mark on GitHub",
   feature_waive: "sets the review mark on GitHub",
   feature_pr: "pushes and opens the pull request with gh",
   task_start: "in truest mode, fetches the base branch from origin",
   task_close: "pushes the feature branch; in truest mode, fetches the base branch",
-  review_task: "sets the review mark on GitHub",
+  task_review: "sets the review mark on GitHub",
   task_waive: "sets the review mark on GitHub",
   task_pr: "fetches, pushes and opens the pull request with gh",
   skill_eval: "runs the host's evaluation, which calls its model",
@@ -83,12 +83,12 @@ describe("tools/list annotations", () => {
 });
 
 describe("tools out of a role's reach", () => {
-  test("the worker keeps task_brief, task_close and the code graph lookups, and loses feature_pr and review_feature", () => {
+  test("the worker keeps task_brief, task_close and the code graph lookups, and loses feature_pr and feature_review", () => {
     const denied: string[] = toolsOutOfReach(defaultPermissions("worker"));
-    for (const kept of ["task_brief", "task_close", "code_graph_map", "code_graph_find", "code_graph_symbol", "code_graph_scope", "code_graph_concepts", "code_graph_areas", "issue_get"]) {
+    for (const kept of ["task_brief", "task_close", "code_graph_map", "code_graph_find", "code_graph_symbol", "code_graph_scope", "code_graph_concept_list", "code_graph_area_list", "issue_get"]) {
       expect(denied).not.toContain(kept);
     }
-    for (const lost of ["feature_pr", "review_feature", "review_task", "task_start", "task_pr", "issue_create", "settings_set", "settings_answer"]) {
+    for (const lost of ["feature_pr", "feature_review", "task_review", "task_start", "task_pr", "issue_create", "settings_set", "settings_answer"]) {
       expect(denied).toContain(lost);
     }
   });
@@ -101,8 +101,8 @@ describe("tools out of a role's reach", () => {
         expect(denied.has(name)).toBe(!possiblePermissionsOf(operation).some((action) => actions.has(action)));
       }
     }
-    expect(toolsOutOfReach(defaultPermissions("reviewer"))).not.toContain("review_feature");
-    expect(toolsOutOfReach(defaultPermissions("planner"))).toEqual(["review_feature", "review_task"]);
+    expect(toolsOutOfReach(defaultPermissions("reviewer"))).not.toContain("feature_review");
+    expect(toolsOutOfReach(defaultPermissions("planner"))).toEqual(["feature_review", "task_review"]);
   });
 
   test("a tool whose action depends on its input stays for a role holding any action it can need", () => {

@@ -1,5 +1,5 @@
 // The task operations' input schemas and the results they return: task_start, task_brief,
-// task_list, task_close and task_drop.
+// task_list, task_close and task_abandon.
 import { DONE, ABANDONED, FAILED, FAILURE_CAUSES, IN_REVIEW, IN_PROGRESS, APPROVED } from "./common.ts";
 import { type InputSchema, NOT_BLANK, RECORD_ID } from "../input.ts";
 import type { SharedFile, TaskBrief } from "./task-brief.ts";
@@ -144,7 +144,7 @@ export const taskCloseSchema: InputSchema = {
   additionalProperties: false,
 };
 
-// --- task_drop ----------------------------------------------------------------------------
+// --- task_abandon ----------------------------------------------------------------------------
 
 export const taskDropSchema: InputSchema = {
   type: "object",

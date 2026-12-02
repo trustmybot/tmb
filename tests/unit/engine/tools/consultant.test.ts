@@ -105,7 +105,7 @@ describe("a consultant's actions", () => {
       ["issue_update", { id: issue, state: "closed" }],
       ["feature_start", { name: "db" }],
       ["task_start", { issue_id: issue, title: "x" }],
-      ["review_feature", { feature: "db", verdict: "pass", summary: "ok" }],
+      ["feature_review", { feature: "db", verdict: "pass", summary: "ok" }],
       ["issue_note", { issue_id: issue, body: "Pick SQLite.", kind: "decision" }],
     ] as const) {
       const refused = await callAs("analyst", tool, input);

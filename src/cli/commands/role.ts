@@ -42,7 +42,7 @@ ${JSON_NOTE}`;
       case "list": {
         const { values, positionals } = parseWithJson(rest, {});
         if (positionals.length > 0) throw new UsageError("role list takes no arguments");
-        return { operation: "team_roles", input: {}, json: values.json === true, format: (views: RoleView[]) => views.map(roleLine).join("\n") };
+        return { operation: "team_role_list", input: {}, json: values.json === true, format: (views: RoleView[]) => views.map(roleLine).join("\n") };
       }
       case "grant":
       case "revoke": {

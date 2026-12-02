@@ -232,7 +232,7 @@ describe("a multi-repo plugin project into a workspace", () => {
   }
 
   for (const exempt of [true, false]) {
-    test(`task_drop on a migrated open task in ${exempt ? "an exempt" : "a managed"} repo ends it in the record and leaves its worktree and branch`, () => {
+    test(`task_abandon on a migrated open task in ${exempt ? "an exempt" : "a managed"} repo ends it in the record and leaves its worktree and branch`, () => {
       const { workspace } = workspaceOver(["app", "other"]);
       const repoDir = path.join(workspace, "app");
       const running = pluginCheckout(workspace, "app", 12, "perf/search", "running");
@@ -241,7 +241,7 @@ describe("a multi-repo plugin project into a workspace", () => {
       const task = taskOfBranch(workspace, "perf/search");
       expect(task).toMatchObject({ state: "in_progress", worktree: running.worktree });
 
-      const dropped = t.tool(workspace, "task_drop", { id: task.id, reason: "nobody will finish it" });
+      const dropped = t.tool(workspace, "task_abandon", { id: task.id, reason: "nobody will finish it" });
       expect(dropped.leftAlone).toBe(`task ${task.id} was migrated from the plugin, so tmb did not make its branch or its worktree and leaves them as they are`);
       expect(dropped).toMatchObject({ cleanupProblems: [], cleanedUp: [], keptBranch: null });
       expect(dropped.brief).toMatchObject({ state: "abandoned", abandonReason: "nobody will finish it", branch: "perf/search", worktree: running.worktree });
