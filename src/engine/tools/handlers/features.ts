@@ -138,12 +138,16 @@ export class FeatureService {
    * Reopens the recorded feature branch `feature` for a new round on the same branch, so a lane keeps
    * one branch across pull requests: one whose pull request merged or closed without a merge takes the
    * base branch's tip in, as feature_update would, and is open again with that tip as its base commit,
-   * the same row. A dropped branch, one still open, and one in another repo are refused. A conflict
+   * the same row. A name in another repo, a dropped branch and one still open are refused. A conflict
    * refuses, names the files and changes nothing. The base commit moving is also what keeps the
    * previous round's end from counting again: see settleFeatureByPullRequest and refHolds.
    */
   private reopen(feature: Feature, repo: string | null): FeatureSummary {
     const { store, actor } = this;
+    // Names are unique in the whole record: one in another repo is that repo's branch, never reopened here.
+    if (feature.repo !== repo) {
+      throw new HandlerError("refused", `the record already holds a feature branch ${feature.name} in ${feature.repo === null ? "the project folder" : `the repo ${feature.repo}`}; pick another name`);
+    }
     if (feature.state === ABANDONED) {
       throw new HandlerError("refused", `the feature branch ${feature.name} was abandoned${feature.abandonReason === null ? "" : ` (${feature.abandonReason})`}, and a dropped branch is not reopened; start the work on a new name`);
     }
@@ -151,9 +155,6 @@ export class FeatureService {
       throw new HandlerError("refused", `the feature branch ${feature.name} is still ${feature.state}; start its next task on it with task_start, and finish it before starting it again`);
     }
     if (!REOPENED_FROM.has(feature.state)) throw new HandlerError("refused", `the feature branch ${feature.name} is ${feature.state}; only a merged or closed one is started again`);
-    if (feature.repo !== repo) {
-      throw new HandlerError("refused", `the feature branch ${feature.name} belongs to ${feature.repo === null ? "the project folder" : `the repo ${feature.repo}`}; start it again there, or pick another name`);
-    }
     const dir = featureDir(store, this.projectDir(), feature);
     const from = featureTip(dir, feature);
     const base = fetchedBase(dir, feature.baseBranch, `the feature branch ${feature.name}`);
