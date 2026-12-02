@@ -789,6 +789,255 @@ describe("an alias of a repo function a library decorator wrapped", () => {
   });
 });
 
+describe("every binding the syntax shows, reachable or not", () => {
+  // pyright leaves out a binding in a branch it judges unreachable, such as the else of
+  // `if TYPE_CHECKING:` or of a version check, though that branch is the one that runs.
+  test("a name, a class attribute and a self attribute bound in both branches of TYPE_CHECKING or a version check to different values stay unresolved", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/branch.py": lines(
+        "import sys",
+        "from typing import TYPE_CHECKING",
+        "",
+        "",
+        "def g():",
+        "    return 0",
+        "",
+        "",
+        "def h():",
+        "    return 1",
+        "",
+        "",
+        "class C:",
+        "    pass",
+        "",
+        "",
+        "class D:",
+        "    pass",
+        "",
+        "",
+        "def checking():",
+        "    if TYPE_CHECKING:",
+        "        f = g",
+        "    else:",
+        "        f = h",
+        "    return f()",
+        "",
+        "",
+        "def version():",
+        "    if sys.version_info >= (3, 99):",
+        "        f = g",
+        "    else:",
+        "        f = h",
+        "    return f()",
+        "",
+        "",
+        "class Maker:",
+        "    if TYPE_CHECKING:",
+        "        maker = C",
+        "    else:",
+        "        maker = D",
+        "",
+        "    def __init__(self):",
+        "        if TYPE_CHECKING:",
+        "            self.fn = g",
+        "        else:",
+        "            self.fn = h",
+        "",
+        "    def build(self):",
+        "        return self.maker()",
+        "",
+        "    def run(self):",
+        "        return self.fn()",
+      ),
+    });
+    expect(call(rows, "pkg/branch.py:checking", "f")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/branch.py:version", "f")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/branch.py:Maker.build", "maker")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/branch.py:Maker.run", "fn")).toMatchObject(unresolved);
+    db.close();
+  });
+
+  test("a parameter of the same name, a nonlocal rebinding, a global rebinding and an import rebound in an unreachable branch each leave the alias unresolved, while one alias in its scope still resolves", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/impl.py": lines("def g():", "    return 0", "", "", "def h():", "    return 1"),
+      "pkg/scopes.py": lines(
+        "from typing import TYPE_CHECKING",
+        "from pkg.impl import g, h",
+        "",
+        "if not TYPE_CHECKING:",
+        "    from pkg.impl import h as g",
+        "",
+        "handler = h",
+        "",
+        "",
+        "def parameter(f=None):",
+        "    if TYPE_CHECKING:",
+        "        f = h",
+        "    return f()",
+        "",
+        "",
+        "def closure():",
+        "    f = h",
+        "",
+        "    def rebind():",
+        "        nonlocal f",
+        "        if not TYPE_CHECKING:",
+        "            f = g",
+        "",
+        "    rebind()",
+        "    return f()",
+        "",
+        "",
+        "def rebind_global():",
+        "    global handler",
+        "    if not TYPE_CHECKING:",
+        "        handler = g",
+        "",
+        "",
+        "def through_global():",
+        "    f = handler",
+        "    return f()",
+        "",
+        "",
+        "def imported():",
+        "    f = g",
+        "    return f()",
+        "",
+        "",
+        "def plain():",
+        "    f = h",
+        "    return f()",
+      ),
+    });
+    expect(call(rows, "pkg/scopes.py:parameter", "f")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/scopes.py:closure", "f")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/scopes.py:through_global", "f")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/scopes.py:imported", "f")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/scopes.py:plain", "f")).toMatchObject(resolvedTo("pkg/impl.py:h"));
+    db.close();
+  });
+});
+
+describe("an attribute a class below rebinds", () => {
+  test("self.attr() is unresolved when a class below binds attr in its body or by self.attr in a method, whether attr holds a function or a class", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/rebind.py": lines(
+        "def g():",
+        "    return 0",
+        "",
+        "",
+        "def h():",
+        "    return 1",
+        "",
+        "",
+        "def mg(self):",
+        "    return 0",
+        "",
+        "",
+        "def mh(self):",
+        "    return 1",
+        "",
+        "",
+        "class C:",
+        "    pass",
+        "",
+        "",
+        "class D(C):",
+        "    pass",
+        "",
+        "",
+        "class Base:",
+        "    method_attr = mg",
+        "    factory = C",
+        "",
+        "    def __init__(self):",
+        "        self.handler = g",
+        "",
+        "    def by_body(self):",
+        "        return self.method_attr()",
+        "",
+        "    def by_method(self):",
+        "        return self.handler()",
+        "",
+        "    def class_by_method(self):",
+        "        return self.factory()",
+        "",
+        "",
+        "class Sub(Base):",
+        "    method_attr = mh",
+        "",
+        "    def __init__(self):",
+        "        self.handler = h",
+        "        self.factory = D",
+        "",
+        "",
+        "class Kept:",
+        "    method_attr = mg",
+        "",
+        "    def __init__(self):",
+        "        self.handler = g",
+        "",
+        "    def by_body(self):",
+        "        return self.method_attr()",
+        "",
+        "    def by_method(self):",
+        "        return self.handler()",
+        "",
+        "",
+        "class KeptSub(Kept):",
+        "    def other(self):",
+        "        return 0",
+      ),
+    });
+    expect(call(rows, "pkg/rebind.py:Base.by_body", "method_attr")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/rebind.py:Base.by_method", "handler")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/rebind.py:Base.class_by_method", "factory")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/rebind.py:Kept.by_body", "method_attr")).toMatchObject(resolvedTo("pkg/rebind.py:mg"));
+    expect(call(rows, "pkg/rebind.py:Kept.by_method", "handler")).toMatchObject(resolvedTo("pkg/rebind.py:g"));
+    db.close();
+  });
+});
+
+describe("a library object built from a callable of the repo", () => {
+  test("an instance a library call builds from a repo function, at any call of a chain, is unresolved; one built from no repo callable stays external", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/wrapped.py": lines(
+        "import functools",
+        "",
+        "",
+        "def compute(x: int) -> int:",
+        "    return x",
+        "",
+        "",
+        "class Worker:",
+        "    def __init__(self):",
+        "        self.cached = functools.lru_cache(maxsize=None)(compute)",
+        "        self.sized = functools.lru_cache(maxsize=None)(len)",
+        "",
+        "    def run(self):",
+        "        return self.cached(3)",
+        "",
+        "    def size(self):",
+        "        return self.sized([1])",
+        "",
+        "",
+        "def local():",
+        "    alias = compute",
+        "    cached = functools.lru_cache(maxsize=None)(alias)",
+        "    return cached(3)",
+      ),
+    });
+    expect(call(rows, "pkg/wrapped.py:Worker.run", "cached")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/wrapped.py:local", "cached")).toMatchObject(unresolved);
+    expect(call(rows, "pkg/wrapped.py:Worker.size", "sized")).toMatchObject(external);
+    db.close();
+  });
+});
+
 describe("calls that resolve today", () => {
   test("a directly named function, method and class keep their answers, and a call that resolves to a node is not asked the value rule", async () => {
     const { db, rows } = await typeBased({

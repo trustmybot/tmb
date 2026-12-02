@@ -455,9 +455,16 @@ function targetNames(target: ParseNode): ParseNode[] {
  * scope too, each by its `Parameter` node.
  */
 export function scopeBindings(scope: ParseNode): Map<string, (ParseNode | null)[]> {
-  const found: { at: number; name: string; node: ParseNode | null }[] = [];
+  const out = new Map<string, (ParseNode | null)[]>();
+  for (const { name, node } of scopeBindingNames(scope)) out.set(name.d.value as string, [...(out.get(name.d.value as string) ?? []), node]);
+  return out;
+}
+
+/** Every binding `scopeBindings` reads, in place order, with the name node each binds: a def's or class's name, an assignment's target name, a parameter's name. */
+export function scopeBindingNames(scope: ParseNode): { name: ParseNode; node: ParseNode | null }[] {
+  const found: { name: ParseNode; node: ParseNode | null }[] = [];
   const bind = (name: ParseNode, node: ParseNode | null): void => {
-    found.push({ at: name.start, name: name.d.value as string, node });
+    found.push({ name, node });
   };
   const visit = (node: ParseNode): void => {
     switch (node.nodeType) {
@@ -522,9 +529,7 @@ export function scopeBindings(scope: ParseNode): Map<string, (ParseNode | null)[
   };
   if (scope.nodeType === FIXTURE_NODE.Function) for (const param of scope.d.params as ParseNode[]) if (param.d.name !== undefined) bind(param.d.name as ParseNode, param);
   for (const statement of (scope.d.suite?.d.statements ?? scope.d.statements) as ParseNode[]) visit(statement);
-  const out = new Map<string, (ParseNode | null)[]>();
-  for (const { name, node } of found.sort((a, b) => a.at - b.at)) out.set(name, [...(out.get(name) ?? []), node]);
-  return out;
+  return found.sort((a, b) => a.name.start - b.name.start);
 }
 
 /** The names a class's body binds, each mapped to the node of its last binding by place, as `scopeBindings` reads them; a name `del` unbinds last is left out. */
