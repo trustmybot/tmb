@@ -1,8 +1,8 @@
 // The project's layout a new session is told, from the code graph as it was last indexed:
-// the base branch's directories, or in a workspace its repos, and the areas the index flagged.
+// the base branch's directories, or in a workspace its repos, and the areas and concepts the index flagged.
 import { existsSync } from "node:fs";
 import { runningName } from "../platform/index.ts";
-import { type AreaFlags, areaFlags, BASE_LAYER, graphDbPath, hasNoCommit, layerRow, openGraphDb } from "../graph/index.ts";
+import { type AreaFlags, areaFlags, BASE_LAYER, graphDbPath, hasNoCommit, layerRow, listConcepts, openGraphDb } from "../graph/index.ts";
 import { readSettings, repoDirOf, type RepoPolicies, type RepoPolicy, type ReviewMode, workspaceRepos } from "../workspace/index.ts";
 import type { Store } from "../record/index.ts";
 
@@ -41,7 +41,7 @@ export function projectMapSection(projectDir: string, store: Store, maxDirs: num
         return `- ${dir.path === "." ? "./" : `${oneLineText(dir.path)}/`} (${dir.file_count} files)${summary}`;
       });
       if (total > dirs.length) lines.push(`- …and ${total - dirs.length} more directories; code_graph_map shows them.`);
-      const areas = areaLine(areaFlags(db, BASE_LAYER));
+      const areas = graphFlagLine(db);
       return (
         `\n\n${PROJECT_MAP_HEADING}\n\nAs indexed at ${layer.commit_sha.slice(0, 12)}: ${layer.files} files, ${layer.symbols} symbols. ` +
         `code_graph_map, code_graph_find, code_graph_symbol and code_graph_scope bring the graph to the newest commit first.\n\n${lines.join("\n")}${areas === null ? "" : `\n\n${areas}`}`
@@ -54,18 +54,33 @@ export function projectMapSection(projectDir: string, store: Store, maxDirs: num
   }
 }
 
+/** The one line on what the base layer's last index flagged, areas and concepts; null when nothing is. */
+function graphFlagLine(db: ReturnType<typeof openGraphDb>): string | null {
+  const brokenConcepts = listConcepts(db)
+    .filter((concept) => concept.status === "broken")
+    .map((concept) => concept.name);
+  return areaLine(areaFlags(db, BASE_LAYER), brokenConcepts);
+}
+
 /**
  * The one line on the areas the last index flagged: files in no area, and areas marked broken or
- * for review; null when every file is placed and no area is marked. The planner redraws them
- * itself (trustmybot/tmb#465).
+ * for review, then the concepts the re-check marked broken; null when every file is placed and
+ * nothing is marked. The planner redraws areas itself (trustmybot/tmb#465) and rewrites a broken
+ * concept's anchors (trustmybot/tmb#310).
  */
-export function areaLine(flags: AreaFlags): string | null {
+export function areaLine(flags: AreaFlags, brokenConcepts: string[]): string | null {
   const parts: string[] = [];
   if (flags.unplaced > 0) parts.push(`${flags.unplaced} file${flags.unplaced === 1 ? " is" : "s are"} in no area`);
   if (flags.broken.length > 0) parts.push(`broken, matching no file: ${flags.broken.map(oneLineText).join(", ")}`);
   if (flags.review.length > 0) parts.push(`for review, their size moved by more than a quarter: ${flags.review.map(oneLineText).join(", ")}`);
-  if (parts.length === 0) return null;
-  return `Areas: ${parts.join("; ")}. Redraw them with code_graph_area_set or code_graph_area_remove; code_graph_areas lists them.`;
+  const sentences: string[] = [];
+  if (parts.length > 0) sentences.push(`Areas: ${parts.join("; ")}. Redraw them with code_graph_area_set or code_graph_area_remove; code_graph_areas lists them.`);
+  if (brokenConcepts.length > 0) {
+    sentences.push(
+      `Concepts broken for review: ${brokenConcepts.map(oneLineText).join(", ")}. Rewrite their anchors with code_graph_concept_set; code_graph_concepts shows why each broke.`,
+    );
+  }
+  return sentences.length === 0 ? null : sentences.join(" ");
 }
 
 /** A repo's graph as last indexed, in a few words, without bringing it forward. */
@@ -77,7 +92,7 @@ function indexedLine(projectDir: string, repo: string): string {
     try {
       const layer = layerRow(db, BASE_LAYER);
       if (layer === null) return "not indexed yet";
-      const areas = areaLine(areaFlags(db, BASE_LAYER));
+      const areas = graphFlagLine(db);
       return `indexed at ${layer.commit_sha.slice(0, 12)}: ${layer.files} files, ${layer.symbols} symbols${areas === null ? "" : `. ${areas}`}`;
     } finally {
       db.close();
