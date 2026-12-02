@@ -51,6 +51,70 @@ describe("task_start with reopen: the move", () => {
     expect(newestMove(started.id)).toMatchObject({ state: "open", cause: "reopened", cause_ref: started.id, note: "the design drifted" });
   });
 
+  /** Makes the task truest with its pull request at `url`, whose record row then moves to `state`; returns that row's id. */
+  function truestWithPullRequest(id: string, url: string, state: "open" | "merged" | "closed"): string {
+    store.updateTask(PLANNER, id, { reviewMode: "truest" });
+    store.updateTask(PLANNER, id, { prUrl: url });
+    const row = store.mirror.pullRequestAt(url)!;
+    if (state !== "open") {
+      // The syncer adopts the row tmb made when task_pr opened it, then folds the end.
+      const syncer = { kind: "tmb", source: "syncer", remote: "the-merger" } as const;
+      store.mirror.updateMirrored(syncer, "pull_request", row.id, { remote: store.mirror.remoteOf(syncer, "https://github.com/o/r"), remote_id: "7", state });
+    }
+    return row.id;
+  }
+
+  test("a truest task in review whose pull request is open moves with cause pull_request_fix, resting on the pull request's row, with its note", () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+    moveTo(started.id, "in_review");
+    const row = truestWithPullRequest(started.id, "https://github.com/o/r/pull/7", "open");
+
+    reopen(started.id);
+
+    expect(store.getTask(started.id)!.state).toBe("open");
+    expect(newestMove(started.id)).toMatchObject({ state: "open", cause: "pull_request_fix", cause_ref: row, note: "the check failed on its pull request" });
+  });
+
+  test("a pull_request_fix reopen still needs its note, and the record refuses that move without one", () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+    moveTo(started.id, "in_review");
+    const row = truestWithPullRequest(started.id, "https://github.com/o/r/pull/7", "open");
+
+    expect(refusal(() => taskStart(store, PLANNER, { reopen: started.id }, context())).message).toContain("a reopen needs note");
+    expect(() => store.updateTask(PLANNER, started.id, { state: "open", move: { cause: "pull_request_fix", causeRef: row } })).toThrow("must carry a note");
+    expect(store.getTask(started.id)!.state).toBe("in_review");
+  });
+
+  for (const [what, state, pullRequest] of [
+    ["in review whose pull request merged", "in_review", "merged"],
+    ["in review whose pull request closed", "in_review", "closed"],
+    ["failed with an open pull request", "failed", "open"],
+  ] as const) {
+    test(`a truest task ${what} moves with cause reopened, resting on the task`, () => {
+      const started = taskStart(store, PLANNER, spec(), context());
+      moveTo(started.id, state);
+      truestWithPullRequest(started.id, "https://github.com/o/r/pull/7", pullRequest);
+
+      reopen(started.id);
+
+      expect(newestMove(started.id)).toMatchObject({ state: "open", cause: "reopened", cause_ref: started.id });
+    });
+  }
+
+  test("an agile task in review with a pull request, and a truest one with none, move with cause reopened", () => {
+    const agile = taskStart(store, PLANNER, spec(), context());
+    moveTo(agile.id, "in_review");
+    store.updateTask(PLANNER, agile.id, { prUrl: "https://github.com/o/r/pull/8" });
+    reopen(agile.id);
+    expect(newestMove(agile.id)).toMatchObject({ cause: "reopened", cause_ref: agile.id });
+
+    const bare = taskStart(store, PLANNER, spec({ files: ["src/b"] }), context());
+    moveTo(bare.id, "in_review");
+    store.updateTask(PLANNER, bare.id, { reviewMode: "truest" });
+    reopen(bare.id);
+    expect(newestMove(bare.id)).toMatchObject({ cause: "reopened", cause_ref: bare.id });
+  });
+
   test("refuses a closed task and a dropped task, naming the state", async () => {
     const closed = taskStart(store, PLANNER, spec(), context());
     commitWork(closed.worktree);

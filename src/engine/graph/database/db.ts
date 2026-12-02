@@ -12,7 +12,7 @@ import { CALL_STATES, type CallState } from "../resolve.ts";
 import { NAME_BASED, RESOLUTION_STRATEGIES, type ResolutionStrategy } from "./strategies.ts";
 
 export const GRAPH_FILE_NAME = "graph.db";
-export const GRAPH_SCHEMA_VERSION = 18;
+export const GRAPH_SCHEMA_VERSION = 19;
 const BUSY_TIMEOUT_MS = 30_000;
 
 export const BASE_LAYER = "base";
@@ -55,6 +55,30 @@ CREATE INDEX IF NOT EXISTS edges_src ON edges(src_id);
 CREATE INDEX IF NOT EXISTS edges_dst ON edges(dst_id);
 CREATE INDEX IF NOT EXISTS edges_name ON edges(layer, dst_name);
 `;
+
+/**
+ * The may edges table (CODE_GRAPH.md, "Edges on proof"): one row per may edge, a target the code
+ * allows that no proof picks, from the call at `line` and `pos` to `dst_id`. `candidates` is the
+ * number of may edges of that call site; `rule` names the rule that made it (MayEdgeRule). Apart from `edges`, so
+ * no lookup, count or score of must edges counts a may edge.
+ */
+const MAY_EDGES_TABLE = `
+CREATE TABLE IF NOT EXISTS may_edges (
+  layer      TEXT NOT NULL,
+  src_id     INTEGER NOT NULL,
+  dst_id     INTEGER NOT NULL,
+  kind       TEXT NOT NULL,
+  line       INTEGER,
+  pos        INTEGER,
+  candidates INTEGER NOT NULL CHECK (candidates >= 1),
+  rule       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS may_edges_src ON may_edges(src_id);
+CREATE INDEX IF NOT EXISTS may_edges_dst ON may_edges(dst_id);
+`;
+
+/** The rules that make may edges: `override`, dispatch to an override in a class below the value's class. */
+export type MayEdgeRule = "override";
 
 /** The layers table: one row per layer, with the strategy it was asked to be built by and why a language fell back to name-based resolution. */
 const LAYERS_TABLE = `
@@ -128,6 +152,7 @@ CREATE INDEX IF NOT EXISTS symbols_path ON symbols(layer, path);
 CREATE INDEX IF NOT EXISTS symbols_parent ON symbols(parent_id);
 CREATE INDEX IF NOT EXISTS symbols_named ON symbols(named_id);
 ${EDGES_TABLE}
+${MAY_EDGES_TABLE}
 CREATE VIRTUAL TABLE IF NOT EXISTS symbols_fts USING fts5(symbol_id UNINDEXED, layer UNINDEXED, terms, doc);
 CREATE VIRTUAL TABLE IF NOT EXISTS files_fts USING fts5(layer UNINDEXED, path UNINDEXED, terms, summary);
 CREATE VIRTUAL TABLE IF NOT EXISTS dirs_fts USING fts5(layer UNINDEXED, path UNINDEXED, terms, summary);
@@ -381,6 +406,13 @@ const SCHEMA_16_TO_17 = ["ALTER TABLE concepts ADD COLUMN design_page TEXT"];
 const SCHEMA_17_TO_18_COLUMNS = ["ALTER TABLE files ADD COLUMN language TEXT", "ALTER TABLE files ADD COLUMN language_type TEXT"];
 const SCHEMA_17_TO_18 = ["UPDATE layers SET extractor = 0"];
 
+/**
+ * Schema 19 stores may edges in a table of their own, `may_edges` (CODE_GRAPH.md, "Edges on proof"),
+ * which the schema makes. A layer built before it holds none, so every layer is marked as built by
+ * an older extractor and the next read rebuilds it.
+ */
+const SCHEMA_18_TO_19 = ["UPDATE layers SET extractor = 0"];
+
 /** The graph file of the project folder (repo null), or of one repo of a workspace. */
 export function graphDbPath(projectDir: string, repo: string | null = null): string {
   if (repo === null) return path.join(projectDir, PROJECT_DIR_NAME, GRAPH_FILE_NAME);
@@ -441,6 +473,7 @@ export function openGraphDb(projectDir: string, repo: string | null = null): Dat
         const hasLanguage = (db.query("SELECT 1 FROM pragma_table_info('files') WHERE name = 'language'").get() ?? null) !== null;
         if (version >= 1 && version <= 17 && !hasLanguage) for (const statement of SCHEMA_17_TO_18_COLUMNS) db.run(statement);
         if (version >= 1 && version <= 17) for (const statement of SCHEMA_17_TO_18) db.run(statement);
+        if (version >= 1 && version <= 18) for (const statement of SCHEMA_18_TO_19) db.run(statement);
         ensureTestsArea(db);
         db.run(`PRAGMA user_version = ${GRAPH_SCHEMA_VERSION}`);
       }).immediate();
@@ -465,6 +498,7 @@ export function ensureTestsArea(db: Database): void {
 /** Removes every row of one layer. */
 export function dropLayer(db: Database, layer: string): void {
   db.run("DELETE FROM edges WHERE layer = ?", [layer]);
+  db.run("DELETE FROM may_edges WHERE layer = ?", [layer]);
   db.run("DELETE FROM symbols WHERE layer = ?", [layer]);
   db.run("DELETE FROM symbols_fts WHERE layer = ?", [layer]);
   db.run("DELETE FROM files WHERE layer = ?", [layer]);

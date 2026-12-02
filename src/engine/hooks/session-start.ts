@@ -4,7 +4,7 @@
 import { namingProgram, runningName } from "../platform/index.ts";
 import { firstRunSection } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
-import { closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, tasksToCleanUp } from "../tools/handlers/index.ts";
+import { closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, tasksToCleanUp, TRUEST } from "../tools/handlers/index.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
 import { fitted, frozenLine, joined, type ListSizes, listSizes, oneLineText, openWork, projectMapSection, repoStrategyText, reviewsHere, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
@@ -15,6 +15,7 @@ import { type Actor, CLOSED, MERGED, type Store, type Task } from "../record/ind
 export const AWAITING_REVIEW_HEADING = "## Feature branches waiting for your review";
 export const PULL_REQUESTS_ENDED_HEADING = "## Pull requests and local merges that ended since the last session";
 export const CLOSED_UNMERGED_TASKS_HEADING = "## Truest tasks whose pull request closed without a merge";
+export const MERGED_DURING_REWORK_HEADING = "## Truest tasks whose pull request merged during rework";
 export const CLOSED_ISSUE_TASKS_HEADING = "## Closed issues with tasks not finished";
 export const MERGED_FEATURE_TASKS_HEADING = "## Merged feature branches with tasks not finished";
 export const EMPTY_SETTINGS_HEADING = "## The project's settings are not set";
@@ -161,14 +162,37 @@ function feedbackSection(feedback: FeedbackEnv): string {
   }
 }
 
+/** The states of a truest task a merge of its pull request does not close: reopened for rework, back in review, or failed. */
+const REWORK_STATES = ["open", "in_review", "failed"] as const;
+
 /**
- * With no task open, tries again to remove the worktrees and branches closed and dropped tasks
- * kept (trustmybot/tmb#132, trustmybot/tmb#170), so one goes once its files are gone or ignored.
+ * Each truest task open, in review or failed whose current pull request the record holds as merged
+ * (trustmybot/tmb#438): the merge did not close it, as one that came during rework does not. A read
+ * of the record only. One line each, with the way out; empty when there is none.
+ */
+function mergedDuringReworkTasks(store: Store): string[] {
+  const lines: string[] = [];
+  for (const task of REWORK_STATES.flatMap((state) => store.listTasks(state)).sort((a, b) => a.id.localeCompare(b.id))) {
+    if (task.reviewMode !== TRUEST || task.prUrl === null) continue;
+    if (store.mirror.pullRequestAt(task.prUrl)?.state !== "merged") continue;
+    lines.push(
+      `task ${task.id} ${quoted(task.title)} (${task.state}): its pull request ${task.prUrl} merged, but the merge did not close the task. ` +
+        "Carry its work into a new task, or abandon it with task_drop.",
+    );
+  }
+  return lines;
+}
+
+/**
+ * With no task open, and none in review without a pull request yet, tries again to remove the
+ * worktrees and branches closed and dropped tasks kept (trustmybot/tmb#132, trustmybot/tmb#170), so
+ * one goes once its files are gone or ignored.
  * Only those tmb made, in a repo it works in. Never throws.
  */
 function tidyClosedTasks(store: Store, projectDir: string): void {
   try {
-    if (store.listTasks("open").length > 0 || store.listTasks("in_review").length > 0) return;
+    // A truest task in review that waits on its open pull request can wait for weeks; only one with no pull request yet still moves files.
+    if (store.listTasks("open").length > 0 || store.listTasks("in_review").some((task) => task.prUrl === null)) return;
     // Each repo's git holds its own tasks' worktrees and branches. A migrated task's, and those in an exempt repo, are left alone.
     const byRepo = new Map<string | null, Task[]>();
     for (const task of tasksToCleanUp(store, [...store.listTasks("closed"), ...store.listTasks("dropped")])) byRepo.set(task.repo, [...(byRepo.get(task.repo) ?? []), task]);
@@ -185,7 +209,8 @@ const PLANNER_ROLE = "planner";
  * What ended since the previous planner session, from the record and never from GitHub
  * (trustmybot/tmb#458): each feature that moved to merged or closed, and each truest task that
  * closed with cause `merged`, then the local merges this start makes. Then each truest task in
- * review whose pull request closed without a merge, at every start while it stays so. Empty when
+ * review whose pull request closed without a merge, and each truest task whose pull request merged
+ * during rework, at every start while it stays so. Empty when
  * there is nothing to say. Never throws.
  */
 function endedPullRequests(store: Store, projectDir: string, host: string | undefined, session: string | null): string {
@@ -201,8 +226,9 @@ function endedPullRequests(store: Store, projectDir: string, host: string | unde
     const moved = refreshPullRequestStates(store, actor, projectDir);
     const ended = [...recordedPullRequestEnds(store, { since: previous?.startedAt ?? null, through, exceptSession: previous?.id ?? null }), ...moved];
     const closed = closedUnmergedTasks(store);
+    const mergedInRework = mergedDuringReworkTasks(store);
     const section = (heading: string, lines: string[]) => (lines.length === 0 ? "" : `\n\n${heading}\n\n${lines.map((line) => `- ${line}`).join("\n")}`);
-    return section(PULL_REQUESTS_ENDED_HEADING, ended) + section(CLOSED_UNMERGED_TASKS_HEADING, closed);
+    return section(PULL_REQUESTS_ENDED_HEADING, ended) + section(CLOSED_UNMERGED_TASKS_HEADING, closed) + section(MERGED_DURING_REWORK_HEADING, mergedInRework);
   } catch {
     return "";
   }

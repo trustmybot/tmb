@@ -38,7 +38,8 @@ import { spawnSync } from "node:child_process";
 import { type Dirent, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, type Stats, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fixtureOverlays, type FixtureType, type Overlay, PYTEST_CONFIG_FILES } from "./fixtures.ts";
+import { childrenOf, FIXTURE_NODE, fixtureOverlays, type FixtureType, type Overlay, PYTEST_CONFIG_FILES, SIMPLE_ARGUMENT } from "./fixtures.ts";
+import { type ClassFacts, type ClassNode, classChildren, nameMangled, overridesBelow } from "./overrides.ts";
 import { type Exporting, loadPyright, PYRIGHT_DIR, PYRIGHT_HOLDS, TYPESHED_ROOT } from "./load.ts";
 import type { BuiltWith, FoundCopy, LanguageTool, OpenedTool, ToolAnswer, ToolCall, ToolInput, ToolNode, ToolRelease } from "../contract.ts";
 import { npmRelease } from "../npm.ts";
@@ -401,6 +402,7 @@ function answerCalls(
   const { convertOffsetToPosition, convertPositionToOffset } = part("convertOffsetToPosition");
   const { CacheManager } = part("CacheManager");
   const { findNodeByOffset } = part("findNodeByOffset");
+  const { isClass } = part("isClass");
 
   const console = new NullConsole();
   const tempFile = new RealTempFile();
@@ -536,8 +538,7 @@ function answerCalls(
 
     const definitionsAt = (uri: Uri, position: Position): { uri: Uri; range: Range }[] =>
       ((new DefinitionProvider(program, uri, position, DefinitionFilter.All, CancellationToken.None).getDefinitions() as { uri: Uri; range: Range }[] | undefined) ?? []).filter((d) => !d.uri.isEmpty());
-    const answerAt = (uri: Uri, position: Position): ToolAnswer => {
-      const decls = definitionsAt(uri, position);
+    const answerFrom = (decls: readonly { uri: Uri; range: Range }[]): ToolAnswer => {
       if (decls.length === 0) return UNRESOLVED;
       const own = decls.filter((d) => inRepo(d.uri));
       if (own.length === 0) return EXTERNAL;
@@ -558,21 +559,35 @@ function answerCalls(
       const provider = ask === "type" ? new TypeDefinitionProvider(program, uri, position, CancellationToken.None) : new DefinitionProvider(program, uri, position, DefinitionFilter.All, CancellationToken.None);
       return ((provider.getDefinitions() as { uri: Uri; range: Range }[] | undefined) ?? []).filter((d) => !d.uri.isEmpty());
     };
-    const classOf = (decls: readonly { uri: Uri; range: Range }[]): FixtureType | null => {
+    /** The syntax node a declaration names, when it is the name of a class or a function: that class or function. */
+    const declaredAt = (uri: Uri, range: Range): ParseNode | null => {
+      const parsed = program.getParseResults(uri);
+      if (parsed === undefined) return null;
+      const at = convertPositionToOffset(range.start, parsed.tokenizerOutput.lines);
+      const name = at === undefined ? undefined : (findNodeByOffset(parsed.parserOutput.parseTree, at) as ParseNode | undefined);
+      const declared = name?.parent;
+      if (name === undefined || declared === undefined || (declared.nodeType !== NODE.Class && declared.nodeType !== NODE.Function) || declared.d.name !== name) return null;
+      return declared;
+    };
+    /** The class of the repo a declaration names: exactly one declaration, in the repo, of a class that is a node of the graph, and that node. */
+    const classDeclared = (decls: readonly { uri: Uri; range: Range }[]): { uri: Uri; declared: ParseNode; index: number } | null => {
       if (decls.length !== 1 || !inRepo(decls[0]!.uri)) return null;
       const { uri: declUri, range } = decls[0]!;
-      if (nodesOf(declUri, range).length !== 1) return null;
-      const declParsed = program.getParseResults(declUri)!;
-      const at = convertPositionToOffset(range.start, declParsed.tokenizerOutput.lines);
-      const name = at === undefined ? undefined : (findNodeByOffset(declParsed.parserOutput.parseTree, at) as ParseNode | undefined);
-      const declared = name?.parent;
-      if (name === undefined || declared === undefined || declared.nodeType !== NODE.Class || declared.d.name !== name) return null;
+      const indexes = nodesOf(declUri, range);
+      if (indexes.length !== 1) return null;
+      const declared = declaredAt(declUri, range);
+      if (declared === null || declared.nodeType !== NODE.Class) return null;
+      return { uri: declUri, declared, index: indexes[0]! };
+    };
+    const classOf = (decls: readonly { uri: Uri; range: Range }[]): FixtureType | null => {
+      const found = classDeclared(decls);
+      if (found === null) return null;
       const qualified: string[] = [];
-      for (let n: ParseNode | undefined = declared; n !== undefined && n.nodeType !== NODE.Module; n = n.parent) {
+      for (let n: ParseNode | undefined = found.declared; n !== undefined && n.nodeType !== NODE.Module; n = n.parent) {
         if (n.nodeType === NODE.Function || n.nodeType === NODE.Lambda) return null;
         if (n.nodeType === NODE.Class) qualified.unshift(n.d.name.d.value as string);
       }
-      return { file: rel(declUri), qualified };
+      return { file: rel(found.uri), qualified };
     };
     const classAt = (file: string, offset: number, ask: "type" | "definition"): FixtureType | null => classOf(declarationsAt(file, offset, ask));
     /** What a class's base names, for the fixture module: a class as classAt names one, "external" when every declaration is outside the repo. */
@@ -633,6 +648,127 @@ function answerCalls(
       return out;
     };
 
+    /** A name's place in its file, as pyright's declarations give one. */
+    const rangeOf = (name: ParseNode, lines: unknown): Range => ({ start: convertOffsetToPosition(name.start, lines), end: convertOffsetToPosition(name.start + name.length, lines) });
+    /** The one node a class or a function declared at this name is, or null. */
+    const nodeNamed = (uri: Uri, name: ParseNode, lines: unknown): number | null => {
+      const indexes = nodesOf(uri, rangeOf(name, lines));
+      return indexes.length === 1 ? indexes[0]! : null;
+    };
+    /** Where the name an expression ends in is written: `x`, the `x` of `a.x`; null for any other expression. */
+    const lastNameAt = (e: ParseNode): number | null => {
+      if (e.nodeType === NODE.Name) return e.start;
+      if (e.nodeType === NODE.MemberAccess) return (e.d.member as ParseNode).start;
+      return null;
+    };
+
+    /**
+     * Each class of the repo that is a node, with what the override rule reads of it (overrides.ts):
+     * the parents pyright's definition names each as exactly one class of the repo, as baseAt reads
+     * a parent, and the methods its own body defines. A parent named so by no declaration, such as a
+     * call, a class outside the repo or one of several declarations, makes no link. Read once, on the
+     * first call that needs it.
+     */
+    let repoClasses: Map<ClassNode, ClassFacts> | null = null;
+    const classesOfRepo = (): ReadonlyMap<ClassNode, ClassFacts> => {
+      if (repoClasses !== null) return repoClasses;
+      const classes = new Map<ClassNode, ClassFacts>();
+      for (const file of input.files.keys()) {
+        const uri = uriOf(file);
+        const parsed = program.getParseResults(uri);
+        if (parsed === undefined) continue;
+        const lines = parsed.tokenizerOutput.lines;
+        const visit = (n: ParseNode): void => {
+          const own = n.nodeType === NODE.Class ? nodeNamed(uri, n.d.name as ParseNode, lines) : null;
+          if (own !== null) {
+            const parents: ClassNode[] = [];
+            for (const arg of n.d.arguments as ParseNode[]) {
+              if (arg.d.name !== undefined || arg.d.argCategory !== SIMPLE_ARGUMENT) continue;
+              // A generic parent, `B[T]`, is the class `B`.
+              let base = arg.d.valueExpr as ParseNode;
+              while (base.nodeType === FIXTURE_NODE.Index) base = base.d.leftExpr as ParseNode;
+              const at = lastNameAt(base);
+              const parent = at === null ? null : classDeclared(declarationsAt(file, at, "definition"));
+              if (parent !== null) parents.push(parent.index);
+            }
+            const methods = new Map<string, number[]>();
+            for (const statement of n.d.suite.d.statements as ParseNode[]) {
+              if (statement.nodeType !== NODE.Function) continue;
+              const method = nodeNamed(uri, statement.d.name as ParseNode, lines);
+              const named = statement.d.name.d.value as string;
+              if (method !== null) methods.set(named, [...(methods.get(named) ?? []), method]);
+            }
+            classes.set(own, { parents, methods });
+          }
+          for (const child of childrenOf(n)) visit(child);
+        };
+        visit(parsed.parserOutput.parseTree as ParseNode);
+      }
+      repoClasses = classes;
+      return classes;
+    };
+
+    /** Each class of the repo's direct children, for the override rule; built once, on the first call that needs it. */
+    let repoClassChildren: ReadonlyMap<ClassNode, readonly ClassNode[]> | null = null;
+    const classChildrenOfRepo = (): ReadonlyMap<ClassNode, readonly ClassNode[]> => (repoClassChildren ??= classChildren(classesOfRepo()));
+
+    /** The class of the repo whose own body defines the method a call's must edge goes to, by the declaration pyright named; null when it is no such method. */
+    const methodClass = (decls: readonly { uri: Uri; range: Range }[], must: number): ClassNode | null => {
+      for (const d of decls) {
+        if (!inRepo(d.uri) || !nodesOf(d.uri, d.range).includes(must)) continue;
+        const fn = declaredAt(d.uri, d.range);
+        const cls = fn?.nodeType === NODE.Function ? fn.parent?.parent : undefined;
+        if (cls === undefined || cls.nodeType !== NODE.Class || cls.d.suite !== fn!.parent) return null;
+        const parsed = program.getParseResults(d.uri)!;
+        return nodeNamed(d.uri, cls.d.name as ParseNode, parsed.tokenizerOutput.lines);
+      }
+      return null;
+    };
+
+    /** Whether a declaration is a class, in the repo or outside it; a declaration pyright gives no syntax for counts as one, so it is never taken for a value. */
+    const isClassDeclaration = (d: { uri: Uri; range: Range }): boolean => {
+      if (program.getParseResults(d.uri) === undefined) return true;
+      return declaredAt(d.uri, d.range)?.nodeType === NODE.Class;
+    };
+
+    /**
+     * The class of the repo an expression's value is, as pyright's type evaluator infers its type:
+     * a type variable, such as the Self pyright gives `self` and `cls`, as the class it stands for
+     * (its bound); then exactly one class, an instance of it or the class itself, whose declaration is
+     * one class node of the repo. Null for anything else: a union, a module, an unknown type, a type
+     * variable that stands for no single class, or a class outside the repo.
+     */
+    const valueClass = (expression: ParseNode): ClassNode | null => {
+      const evaluator = program.evaluator;
+      const type = evaluator?.getType(expression);
+      if (type === undefined) return null;
+      const concrete = evaluator.makeTopLevelTypeVarsConcrete(type);
+      if (!isClass(concrete)) return null;
+      const declaration = concrete.shared.declaration as { uri: Uri; range: Range } | undefined;
+      return declaration === undefined ? null : (classDeclared([declaration])?.index ?? null);
+    };
+
+    /**
+     * The may edges of a call `recv.m(...)` whose must edge goes to `B.m`, a method a class of the
+     * repo defines (CODE_GRAPH.md, "Edges on proof"): each method named `m` defined directly in a class
+     * below the value's class, the class pyright's type evaluator gives as the type of `recv`, else
+     * `B`. None for a call the value's class does not pick: `super().m()`, or a receiver whose
+     * declaration is a class.
+     */
+    const overridesOf = (file: string, receiver: ParseNode, decls: readonly { uri: Uri; range: Range }[], must: number): number[] => {
+      const name = input.nodes[must]!.name;
+      if (nameMangled(name)) return [];
+      const owner = methodClass(decls, must);
+      if (owner === null) return [];
+      if (receiver.nodeType === NODE.Call && receiver.d.leftExpr.nodeType === NODE.Name && receiver.d.leftExpr.d.value === "super") return [];
+      const at = lastNameAt(receiver);
+      if (at !== null) {
+        const defined = declarationsAt(file, at, "definition");
+        if (defined.length === 0 || defined.some(isClassDeclaration)) return [];
+      }
+      return overridesBelow(classesOfRepo(), valueClass(receiver) ?? owner, name, must, classChildrenOfRepo());
+    };
+
     /**
      * pyright's answer for one call. It names what is written at a position; it answers for the
      * call asked only when a name is written there and that name is what the call calls, alone or
@@ -654,7 +790,11 @@ function answerCalls(
         (parent?.nodeType === NODE.Call && parent.d.leftExpr === name) ||
         (parent?.nodeType === NODE.MemberAccess && parent.d.member === name && parent.parent?.nodeType === NODE.Call && parent.parent.d.leftExpr === parent);
       if (!called) return UNRESOLVED;
-      return answerAt(uri, convertOffsetToPosition(pos, parsed.tokenizerOutput.lines));
+      const decls = definitionsAt(uri, convertOffsetToPosition(pos, parsed.tokenizerOutput.lines));
+      const answer = answerFrom(decls);
+      if (!("nodes" in answer) || answer.nodes.length !== 1 || parent?.nodeType !== NODE.MemberAccess) return answer;
+      const may = overridesOf(call.path, parent.d.leftExpr as ParseNode, decls, answer.nodes[0]);
+      return may.length === 0 ? answer : { ...answer, may };
     };
 
     return input.calls.map(answerOf);

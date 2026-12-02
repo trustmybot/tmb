@@ -337,6 +337,8 @@ Add `--json` to any of them for JSON output. A change you make here is recorded 
 | `--feature <name>` | Read a feature branch at its tip, with the work already folded into it. Refused together with `--task` |
 | `--repo <name>` | In a workspace of several repos: the repo whose graph to read. Left out, it is the repo whose folder the command runs in; in the workspace folder itself a lookup that names none is refused with the list of repos. A task or a feature branch reads its own repo |
 
+`symbol` (the `code_graph_symbol` tool) lists, apart from the proven callers and calls, the may edges into and out of the symbol: `mayCallers` and `mayCallees`, shown as "may be called by" and "may call", each row labelled "may, 1 of N" with the rule that made it ([Edges on proof](../architecture/CODE_GRAPH.md#edges-on-proof)).
+
 With neither `--task` nor `--feature`, `scope` reads the repo's only open feature branch, and the base branch when several are open.
 
 ### Closing a task
@@ -365,7 +367,7 @@ What tmb does with a closed task's worktree depends on what is left in it:
 | A lock set by the host | Keeps both, and the close says so. |
 
 - A file nobody ignored may be work that was not committed, so tmb never deletes it by itself.
-- tmb tries a kept worktree again when the planner's session starts with no task open or in review. It goes once its files are gone or ignored, or the lock is lifted.
+- tmb tries a kept worktree again when the planner's session starts with no task open, and no task in review without a pull request yet (a task on its own branch waiting on its open pull request does not hold it back). It goes once its files are gone or ignored, or the lock is lifted.
 - The main folder is never removed.
 - Where a task opens its own pull request (GitHub Flow, trunk-based), the worktree follows the same rules and the branch is kept for the pull request.
 
