@@ -51,6 +51,11 @@ export const DEFAULT_HOST_ROLE: HostRole = "planner";
 export type RepoPolicy = { base_branch?: string; checks?: string[]; shared_folders?: string[]; branching_strategy?: BranchingStrategy; graph_resolution?: ResolutionStrategy; exempt?: boolean; git?: false };
 /** Each folder of a workspace by its path from the workspace folder, with forward slashes. */
 export type RepoPolicies = Record<string, RepoPolicy>;
+/** A repo policy's fields, in the order its refusals name them; the checks below keep it equal to RepoPolicy's keys. */
+export const REPO_POLICY_FIELDS = ["base_branch", "checks", "shared_folders", "branching_strategy", "graph_resolution", "exempt", "git"] as const satisfies readonly (keyof RepoPolicy)[];
+// A RepoPolicy field missing from the list fails here: the excluded keys must be none.
+const REPO_POLICY_FIELDS_COMPLETE: Exclude<keyof RepoPolicy, (typeof REPO_POLICY_FIELDS)[number]> extends never ? true : false = true;
+void REPO_POLICY_FIELDS_COMPLETE;
 
 /**
  * The model, and the effort when one is named, a role's subagents run on. The names are the host's,
