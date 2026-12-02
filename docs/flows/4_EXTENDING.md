@@ -204,8 +204,11 @@ This part ships. A published skill is a folder holding a `SKILL.md` in a git rep
 - **Edge case 1.** The fetch fails, or the commit is not in the repository. Nothing is copied and nothing is recorded; the command names the git error.
 - **Edge case 2.** The folder holds no `SKILL.md`, its name is not a valid skill name, or it carries tmb's mark. The vet and the install refuse it.
 - **Edge case 3.** A project skill already holds the name, or a published skill from another source does. A name is one folder, so the install is refused and names the holder.
-- **Edge case 4.** The copy lands but writing an agent file fails. The row is recorded broken, and `tmb doctor` reports it.
-- **Edge case 5.** The Human runs install again with other roles. The roles are replaced and nothing is fetched again when the source and commit are the same; another commit asks for a new vet and install.
+- **Edge case 4.** The copy lands but writing an agent file fails. As for a project skill, the skill stays recorded; the command names the failed write and says `tmb init` writes the agent files again.
+- **Edge case 5.** The Human runs install again with other roles. With the same source and commit, the roles are replaced and nothing is fetched again. Another commit of the installed skill is refused, naming the one installed: the Human removes it, then vets and installs the new commit.
+- **Edge case 6.** `--commit` is a short sha. It is refused: an install names the full commit the vet printed.
+- **Edge case 7.** The skill's folder holds a symbolic link. The vet and the install refuse it, so nothing outside the folder is copied.
+- **Edge case 8.** The host's skill folder already has a folder of that name that no row holds, or the project is not a git repository. The install is refused: it overwrites nothing, and it cannot keep the folder out of git.
 
 ### The record is checked against the disk
 
