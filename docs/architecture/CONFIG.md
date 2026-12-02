@@ -56,7 +56,7 @@ tmb writes the file whole, through a temp file it renames over the old one: the 
 
 ## Keys
 
-**This table lists every key in `SETTING_NAMES`, in `src/engine/workspace/setting-types.ts`.** Planned (trustmybot/tmb#440): a generator with a freshness test.
+**This table lists every key in `SETTING_NAMES`, in `src/engine/workspace/setting-types.ts`.** [settings-table.test.ts](../../tests/lint/settings-table.test.ts) checks it against the code.
 
 | Key | Type | Default | Set by | Effect |
 |---|---|---|---|---|
