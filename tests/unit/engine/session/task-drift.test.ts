@@ -108,7 +108,7 @@ describe("each change under a task (trustmybot/tmb#69)", () => {
   });
 
   test("a truest task in review whose pull request is open: a moved base is information only, with no close to rebase it", () => {
-    writeSetting(store, HUMAN, "review_mode", "truest");
+    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
     const base = git(project, "rev-parse", "main");
     const id = store.appendTask(HUMAN, { issueId: issue, title: "Truest with a pull request", state: "in_review", baseCommit: base });
     store.updateTask(HUMAN, id, { reviewMode: "truest" });
