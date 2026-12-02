@@ -173,7 +173,7 @@ flowchart TD
     F[Feature branch] --> T
     T --> R1["Run: a worker"]
     T --> C[Check run]
-    T --> V1["Review of a truest task's commit"]
+    T --> V1["Review of a task branch's commit"]
     F --> R2["Run: the reviewer on the branch"]
     R2 --> V2["Review of the branch's tip"]
     G[Guard decision] -.-> R1
@@ -278,7 +278,7 @@ stateDiagram-v2
 
 - **Example.** A reviewer gives no verdict. Its run is stopped.
 - **A run also ends with its task** (trustmybot/tmb#459). Its task's close ends it finished and its drop ends it stopped; a new run on the task stops the earlier one. A stop that names no task and may be the stop of such a run ends no other run.
-- **A reviewer run names its target from the start prompt.** A `feature=` line names the feature branch, a `task_id=` line names the task, a `review_task=` line names the task a truest review judges, and a prompt naming neither, or a name not in the record, names nothing. A verdict attaches to the reviewer's open run that names the branch or task it judges; only when none does, to the oldest run naming nothing.
+- **A reviewer run names its target from the start prompt.** A `feature=` line names the feature branch, a `task_id=` line names the task, a `review_task=` line names the task a task's review judges, and a prompt naming neither, or a name not in the record, names nothing. A verdict attaches to the reviewer's open run that names the branch or task it judges; only when none does, to the oldest run naming nothing.
 - **Edge case 1.** The gate allows a start and the host then fails to make the agent. No agent ran, so no stop would come to end the run. The run is stopped.
 - **A denied start opens no run.** It is recorded as a guard decision with its reason, so "why did the worker never start?" has a record.
 - **The planner's own turns are not a run.** They belong to the session record ([§8](#8-a-session-holds-the-runs)).
@@ -816,7 +816,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `created_at` | TEXT | NOT NULL |  |  |
 
 - **Edge case.** A rebase leaves a task's patch unchanged. The pass is carried as a new row for the rebased commit, with the same verdict and findings, naming the newest review of the old commit.
-- **Edge case.** Before version 24 a review named its target by `target_kind` and `target`, a name or a SHA (trustmybot/tmb#406). The upgrade rebuilt the table with every row and its id: a branch review kept its feature branch and commit; a commit review whose target was a task's id, as a truest review's is, took that task; any other commit review took its target as its commit and the task whose events ever set that commit as its task, the one still holding it first. A commit review of a commit no task ever held names neither a task nor a feature branch: the one row shape the engine never writes. A review that named no commit at all keeps the empty text. Each changed row got an `updated` event made by tmb, stamped at the review's own time, so a rebuild gives the same rows.
+- **Edge case.** Before version 24 a review named its target by `target_kind` and `target`, a name or a SHA (trustmybot/tmb#406). The upgrade rebuilt the table with every row and its id: a branch review kept its feature branch and commit; a commit review whose target was a task's id, as a task's review's is, took that task; any other commit review took its target as its commit and the task whose events ever set that commit as its task, the one still holding it first. A commit review of a commit no task ever held names neither a task nor a feature branch: the one row shape the engine never writes. A review that named no commit at all keeps the empty text. Each changed row got an `updated` event made by tmb, stamped at the review's own time, so a rebuild gives the same rows.
 
 #### `guard_decisions`
 
@@ -855,7 +855,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | A review mark sent to the remote, and a mark sent late | A `review_marks` row |
 | A review carried over a rebase | A `reviews` row with `carried_from`, or a `waivers` row with `carried_from` when a waiver covered the old commit |
 | A setting change | A `setting_changes` row for its key |
-| How a review mode was chosen | The `how` of that review mode's `setting_changes` row |
+| How a branching strategy was chosen | The `how` of its `setting_changes` row |
 | Which tmb program the project is tied to, tmb moved, and tmb's wiring redone after an update | A `setting_changes` row with the key `program`. History only: the tie in force is the project's wiring |
 | A base branch brought into a feature branch | An `updated` event on the feature branch, which sets `base_merged_commit` |
 | A freeze of every session's work, and its lifting | A `freezes` row. The table is built; freezing is Planned (trustmybot/tmb#64) |
@@ -881,7 +881,7 @@ Each of the seven tables also has `id` (PK), `created_by` and `created_at`. Each
 | `setting_changes` | `key` | TEXT | NOT NULL |  |
 | | `repo_id` | TEXT | nullable | FK → `repos.id`. The repo of one repo's own setting; NULL for the project's (trustmybot/tmb#466) |
 | | `old_value`, `new_value` | TEXT | nullable | JSON |
-| | `how` | TEXT | nullable | The way a review mode was set: `init`, `onboard` or `planner`. NULL for every other key |
+| | `how` | TEXT | nullable | The way a branching strategy (in older rows, a review mode) was set: `init`, `onboard` or `planner`. NULL for every other key |
 | `freezes` | `reason` | TEXT | NOT NULL | Only the Human's request writes a freeze |
 | | `session_id` | TEXT | nullable | FK → `sessions.id`. The session it was asked in. The upgrade to version 23 cleared a value no session matched |
 | | `lifted_by` | TEXT | nullable | The JSON actor that lifted it |
