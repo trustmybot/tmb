@@ -64,6 +64,7 @@ export function handleEvent(event: EngineEvent): EngineAnswer {
 export { type Decision, decide, MAIN_AGENT, UNNAMED_AGENT, TMB_EVENT_TYPES, type TmbEvent, type TmbEventType } from "./hooks/index.ts";
 export { CAPABILITIES, type Capability, createdSubagentRole, projectSubagentRoles, SUBAGENT_ROLES, type SubagentRole, subagentRolesOf, withRoleModels } from "./team/index.ts";
 export { installProjectSkill, listProjectSkills, PROJECT_SKILL_SOURCE, type ProjectSkill, type ProjectSkillHost, type ProjectSkillRemoval, removeProjectSkill } from "./team/index.ts";
+export { installPublishedSkill, publishedSkillSource, type PublishedSkillFile, type PublishedSkillSource, type PublishedSkillVet, removeSkill, vetPublishedSkill } from "./team/index.ts";
 export { type BrokenExtension, type DriftFile, type ExtensionDiskHost, type ExtensionDrift, extensionDrift, type HostAgentFile, markMissingProjectSkills, noDrift, type TeamFilesHost } from "./team/index.ts";
 export { isSessionModel, mergedRoleModels, type ModelAdvice, type ModelChoice, parseRoleModel, sameRoleModel, SESSION_MODEL, SESSION_ROLE_MODEL } from "./team/index.ts";
 export { type Skill, SKILLS, skillOf } from "./team/index.ts";

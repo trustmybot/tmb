@@ -5,7 +5,9 @@ import path from "node:path";
 import { PROJECT_DIR_NAME } from "../../platform/index.ts";
 import { repoChecks, repoDirOf, repoOfRow } from "../../workspace/index.ts";
 import type { Store, Task } from "../../record/index.ts";
-import { OPEN, TRUEST } from "./common.ts";
+import { docOf, OPEN, type TaskDoc, TRUEST } from "./common.ts";
+
+export type { TaskDoc };
 import { HandlerError } from "../errors.ts";
 import { type PushOutcome } from "./fold.ts";
 import { runGit } from "../../platform/index.ts";
@@ -60,9 +62,6 @@ export type TaskBrief = {
   /** The commits on the task's branch past its base commit; absent when there are none or git cannot read them. */
   commitsSinceBase?: CommitsSinceBase;
 };
-
-/** The design doc a task names, as its brief shows it. */
-export type TaskDoc = { id: string; title: string; location: string };
 
 /** An earlier run's commits, so a worker whose run was cut short resumes from them. */
 export type CommitsSinceBase = {
@@ -193,12 +192,6 @@ export function briefOf(store: Store, task: Task, projectDir: string | null): Ta
     ...docOf(store, task),
     ...commitsSinceBaseOf(task),
   };
-}
-
-/** The brief's `doc` field: the design doc the task names, or nothing when it names none. */
-function docOf(store: Store, task: Task): { doc?: TaskDoc } {
-  const doc = task.docId === null ? null : store.getDoc(task.docId);
-  return doc === null ? {} : { doc: { id: doc.id, title: doc.title, location: doc.location } };
 }
 
 /**
