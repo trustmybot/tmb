@@ -119,6 +119,17 @@ describe("a created role's stop and failed start end its run", () => {
     for (const run of runsOf(ROLE)) expect(run.endedAt).toBeNull();
   });
 
+  test("its stop, whose prompt names a task that was not open, ends the one open run that start opened with no task", () => {
+    const { closedTask } = seed();
+    for (const prompt of [`Advise.\ntask_id=${closedTask}`, "Advise.\ntask_id=01M8RHDQ7KA9Q3QDYN3MDGSVQS"]) {
+      start(prompt);
+      const [run] = runsOf(ROLE).filter((each) => each.endedAt === null);
+      const answer = decide(event({ type: "after-agent-stop", role: ROLE, action: ROLE, prompt }));
+      expect(answer.reason).toBe(`${ROLE} run ${run!.id} ended, finished`);
+    }
+    for (const run of runsOf(ROLE)) expect(run.endedAt).not.toBeNull();
+  });
+
   test("a failed start ends its run as stopped, not started", () => {
     seed();
     start("Advise.");

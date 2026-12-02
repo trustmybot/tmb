@@ -187,12 +187,17 @@ class EventRules {
    * recorded as a run of that role, naming the task of its prompt's task_id= line when that task is open.
    */
   private createdStart(role: RoleName): Decision {
-    const taskId = taskIdInPrompt(this.event.action);
-    const task = taskId === null ? null : this.store.getTask(taskId);
-    const openTask = task !== null && task.state === OPEN ? task.id : undefined;
+    const openTask = this.createdRunTask(this.event.action);
     const runId = this.store.appendRun(this.actor, { role, ...(openTask === undefined ? {} : { taskId: openTask }), ...runStart(this.event) });
     this.run = runId;
     return { decision: "allow", reason: `${role} run ${runId} started${openTask === undefined ? "" : ` on open task ${openTask}`}` };
+  }
+
+  /** The task a created role's run names for this prompt: its task_id= line's task, only when that task is open. */
+  private createdRunTask(prompt: string): string | undefined {
+    const taskId = taskIdInPrompt(prompt);
+    const task = taskId === null ? null : this.store.getTask(taskId);
+    return task !== null && task.state === OPEN ? task.id : undefined;
   }
 
   /**
@@ -311,13 +316,18 @@ class EventRules {
   /**
    * What a stop names of its run (a worker's or created role's task, a reviewer's task or feature
    * branch): the task the event names, else what its agent's start prompt named, read as the start
-   * read it. Nothing when the stop names nothing.
+   * read it (a created role's task only when open, as createdStart). Nothing when the stop names nothing.
    */
   private stopTarget(role: RoleName): { taskId?: string; featureId?: string } {
     const { event } = this;
     if (event.task !== undefined) return { taskId: event.task };
     if (event.prompt === undefined) return {};
     if (role === REVIEWER) return this.reviewTarget(event.prompt);
+    // A created role's start named a task only when it was open, so a stop names one by the same rule.
+    if (role !== WORKER) {
+      const openTask = this.createdRunTask(event.prompt);
+      return openTask === undefined ? {} : { taskId: openTask };
+    }
     const taskId = taskIdInPrompt(event.prompt);
     return taskId === null ? {} : { taskId };
   }
