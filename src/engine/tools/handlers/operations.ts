@@ -14,6 +14,7 @@ import {
   ISSUE_PAGE_DEFAULT,
   ISSUE_PAGE_MAX,
   isConsultant,
+  issueRefOf,
   type IssueSummary,
   type MirroredRow,
   SEARCH_LIMIT_DEFAULT,
@@ -26,7 +27,7 @@ import {
 import { checkIssueLabels, labelListInForce, readSettings } from "../../workspace/index.ts";
 import { FAILED, IN_REVIEW, OPEN, type OperationContext, READY, type RemoteIssueEdit, type RemoteIssueWriter } from "./common.ts";
 import { HandlerError } from "../errors.ts";
-import { type InputSchema, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
+import { type InputSchema, ISSUE_REF, NOT_BLANK, validateInput } from "../input.ts";
 
 const ISSUE_STATES = ["open", "closed"] as const;
 const DISCUSSION_KINDS = ["note", "decision"] as const;
@@ -45,9 +46,11 @@ function noneIfBlank(text: string | undefined): string | null {
 }
 
 const TEXTS = { type: "string", pattern: NOT_BLANK } as const;
+/** How a field that names an issue describes itself: by its id or its reference. */
+const ISSUE_NAMED = "Issue id, or owner/repo#N.";
 const LINKS_ITEM = {
   type: "object",
-  properties: { kind: { type: "string", enum: ISSUE_LINK_KINDS }, target: { type: "string", pattern: RECORD_ID } },
+  properties: { kind: { type: "string", enum: ISSUE_LINK_KINDS }, target: { type: "string", pattern: ISSUE_REF } },
   required: ["kind", "target"],
   additionalProperties: false,
 } as const;
@@ -109,7 +112,7 @@ export type IssueList = { issues: IssueSummary[]; total: number; more?: string; 
 
 export const issueGetSchema: InputSchema = {
   type: "object",
-  properties: { id: { type: "string", description: "The issue's id.", pattern: RECORD_ID } },
+  properties: { id: { type: "string", description: ISSUE_NAMED, pattern: ISSUE_REF } },
   required: ["id"],
   additionalProperties: false,
 };
@@ -117,7 +120,7 @@ export const issueGetSchema: InputSchema = {
 export const issueUpdateSchema: InputSchema = {
   type: "object",
   properties: {
-    id: { type: "string", description: "The issue's id.", pattern: RECORD_ID },
+    id: { type: "string", description: ISSUE_NAMED, pattern: ISSUE_REF },
     state: { type: "string", description: "closed once done or abandoned.", enum: ISSUE_STATES },
     title: { type: "string", description: "A new title.", pattern: NOT_BLANK },
     body: { type: "string", description: "A new body." },
@@ -136,7 +139,7 @@ export const issueUpdateSchema: InputSchema = {
 export const discussionAppendSchema: InputSchema = {
   type: "object",
   properties: {
-    issue_id: { type: "string", description: "The issue's id.", pattern: RECORD_ID },
+    issue_id: { type: "string", description: ISSUE_NAMED, pattern: ISSUE_REF },
     body: { type: "string", description: "The note or decision, in full.", pattern: NOT_BLANK },
     kind: { type: "string", description: "decision: what was settled.", enum: DISCUSSION_KINDS },
   },
@@ -156,10 +159,35 @@ export const searchSchema: InputSchema = {
 
 export const historySchema: InputSchema = {
   type: "object",
-  properties: { id: { type: "string", description: "An issue's or a discussion entry's id.", pattern: RECORD_ID } },
+  properties: { id: { type: "string", description: "An issue's or a discussion entry's id, or owner/repo#N.", pattern: ISSUE_REF } },
   required: ["id"],
   additionalProperties: false,
 };
+
+/** A published issue's reference as a tool takes it: owner/repo#N, or #N. */
+const REFERENCE = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/u;
+
+/**
+ * The record id of the issue a tool input names: a record id as given (in upper case), or the issue
+ * a published or mirrored issue's reference, owner/repo#N or #N, points at. A #N that more than one
+ * remote holds is refused naming each full reference; a reference no issue holds is not found.
+ */
+export function resolveIssueRef(store: Store, named: string): string {
+  const found = REFERENCE.exec(named);
+  if (found === null) return named.toUpperCase();
+  const [, repo, number] = found;
+  const wanted = repo === undefined ? null : `${repo}#${number}`.toLowerCase();
+  const matches = store.mirror
+    .issuesNumbered(Number(number))
+    .map((row) => ({ id: row.id, ref: issueRefOf(row.remoteUrl) }))
+    .filter((match): match is { id: string; ref: string } => match.ref !== null && (wanted === null || match.ref.toLowerCase() === wanted));
+  if (matches.length === 0) {
+    throw new HandlerError("not_found", `no issue ${named} in the record: no published or mirrored issue has that reference. A local issue is named by its record id.`);
+  }
+  const refs = [...new Set(matches.map((match) => match.ref))];
+  if (refs.length > 1) throw new HandlerError("invalid_input", `${named} could mean ${refs.join(", ")}; name the issue by its full reference.`);
+  return matches[0]!.id;
+}
 
 export type IssueDetail = { issue: Issue; discussions: Discussion[]; newestDecision: Discussion | null };
 /** What an update changed: the issue's fields, and "links" when a link was added or removed. */
@@ -199,7 +227,8 @@ export class IssueService {
   }
 
   get(input: unknown): IssueDetail {
-    const { id } = validateInput<{ id: string }>("issue_get", issueGetSchema, input);
+    const named = validateInput<{ id: string }>("issue_get", issueGetSchema, input);
+    const id = resolveIssueRef(this.store, named.id);
     const issue = this.requireIssue(id);
     return { issue, discussions: this.store.listDiscussions(id), newestDecision: this.store.newestDecision(id) };
   }
@@ -211,10 +240,12 @@ export class IssueService {
    * type, labels and assignees cannot be written there yet, so a change to them is refused.
    */
   async update(input: unknown): Promise<IssueUpdateResult> {
-    const request = validateInput<IssueUpdateRequest>("issue_update", issueUpdateSchema, input);
-    if (!UPDATABLE.some((field) => request[field] !== undefined)) {
+    const named = validateInput<IssueUpdateRequest>("issue_update", issueUpdateSchema, input);
+    if (!UPDATABLE.some((field) => named[field] !== undefined)) {
       throw new HandlerError("invalid_input", `issue_update needs at least one of ${UPDATABLE.join(", ")}`);
     }
+    const resolveLinks = (links: IssueLinkInput[] | undefined) => links?.map((link) => ({ ...link, target: resolveIssueRef(this.store, link.target) }));
+    const request: IssueUpdateRequest = { ...named, id: resolveIssueRef(this.store, named.id), link: resolveLinks(named.link), unlink: resolveLinks(named.unlink) };
     const current = this.requireIssue(request.id);
     const row = this.store.mirror.rowOf("issue", request.id);
     const mirrored = row !== null && row.remote_id !== null ? row : null;
@@ -337,10 +368,11 @@ export class IssueService {
   }
 
   appendDiscussion(input: unknown): Discussion {
-    const { issue_id: issueId, body, kind } = validateInput<{ issue_id: string; body: string; kind: (typeof DISCUSSION_KINDS)[number] }>("issue_note", discussionAppendSchema, input);
+    const { issue_id: named, body, kind } = validateInput<{ issue_id: string; body: string; kind: (typeof DISCUSSION_KINDS)[number] }>("issue_note", discussionAppendSchema, input);
     if (kind === "decision" && this.actor.kind === "agent" && isConsultant(this.store, this.actor.role)) {
       throw new HandlerError("refused", `the ${this.actor.role} is a consultant, so it records no decision: it writes its analysis as a note (kind note), and the planner decides`);
     }
+    const issueId = resolveIssueRef(this.store, named);
     this.requireIssue(issueId);
     const id = this.store.appendDiscussion(this.actor, { issueId, kind, body });
     return this.store.listDiscussions(issueId).find((discussion) => discussion.id === id)!;
@@ -352,7 +384,7 @@ export class IssueService {
   }
 
   history(input: unknown): StoredEvent[] {
-    const { id } = validateInput<{ id: string }>("issue_history", historySchema, input);
+    const id = resolveIssueRef(this.store, validateInput<{ id: string }>("issue_history", historySchema, input).id);
     const events = this.store.history(id);
     if (events.length === 0) throw new HandlerError("not_found", `no record ${id}`);
     return events;
