@@ -132,6 +132,66 @@ describe("capAnswer", () => {
     expect(answer.nextOffset).toBeUndefined();
   });
 
+  test("a page whose first item alone passes the cap keeps that item, cuts its longest string and moves the next offset past it", () => {
+    const huge = { id: "huge", title: "t".repeat(25_000), body: "short" };
+    const items = [huge, item(2), item(3)];
+    const text = JSON.stringify({ issues: items, total: 4, more: "2 more open issues are not shown; list again with offset 4 for the next ones.", nextOffset: 4 });
+    const capped = capAnswer(text, ["limit", "offset"], TOOL_ANSWER_CAP, { offset: 1 });
+    expect(capped.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
+    const answer = JSON.parse(capped) as { issues: { id: string; title: string; body: string }[]; total: number; more: string; nextOffset: number; [ANSWER_CUT_FIELD]: string };
+    expect(answer.issues.length).toBe(1);
+    const [kept] = answer.issues;
+    expect(kept?.id).toBe("huge");
+    expect(kept?.body).toBe("short");
+    expect(kept?.title.length).toBeGreaterThan(15_000);
+    expect(huge.title.startsWith(kept?.title as string)).toBe(true);
+    expect(answer.total).toBe(4);
+    expect(answer.nextOffset).toBe(2);
+    expect(answer.more).toBe("2 more open issues are not shown; list again with offset 2 for the next ones.");
+    const note = answer[ANSWER_CUT_FIELD];
+    expect(note).toContain(`left out the last 2 of 3 items of "issues"`);
+    expect(note).toContain(`cut "issues[0].title" after ${kept?.title.length} of 25000 characters, leaving out ${25_000 - (kept?.title.length as number)} characters`);
+    expect(note).toContain("Ask again with offset 2 to read the rest");
+    // The cut is deterministic.
+    expect(capAnswer(text, ["limit", "offset"], TOOL_ANSWER_CAP, { offset: 1 })).toBe(capped);
+  });
+
+  test("a one-item page whose item passes the cap is cut at a line boundary inside the item", () => {
+    const lines = Array.from({ length: 3_000 }, (_, index) => `body line ${index}`);
+    const body = `${lines.join("\n")}\n`;
+    const text = JSON.stringify({ runs: [{ id: "r", body }] });
+    const capped = capAnswer(text, ["offset"], TOOL_ANSWER_CAP, { offset: 7 });
+    expect(capped.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
+    const answer = JSON.parse(capped) as { runs: { id: string; body: string }[]; nextOffset: number; [ANSWER_CUT_FIELD]: string };
+    expect(answer.runs.length).toBe(1);
+    expect(answer.runs[0]?.body.endsWith("\n")).toBe(true);
+    expect(body.startsWith(answer.runs[0]?.body as string)).toBe(true);
+    expect(answer.nextOffset).toBe(8);
+    expect(answer[ANSWER_CUT_FIELD]).toContain(`cut "runs[0].body"`);
+    expect(answer[ANSWER_CUT_FIELD]).not.toContain("items of");
+  });
+
+  test("an over-long first item is never cut inside a surrogate pair", () => {
+    const title = "😀".repeat(15_000);
+    const capped = capAnswer(JSON.stringify({ issues: [{ title }, item(1)] }), ["offset"], TOOL_ANSWER_CAP, { offset: 0 });
+    expect(capped.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
+    const answer = JSON.parse(capped) as { issues: { title: string }[]; nextOffset: number };
+    expect(answer.nextOffset).toBe(1);
+    const kept = answer.issues[0]?.title as string;
+    expect(kept.length % 2).toBe(0);
+    expect(title.startsWith(kept)).toBe(true);
+  });
+
+  test("a list that is not paged, with one over-long first item, is cut as before: no item kept and no field cut", () => {
+    const text = JSON.stringify({ nodes: [{ name: "n".repeat(25_000) }, item(1)] });
+    const capped = capAnswer(text, ["query", "k"], TOOL_ANSWER_CAP, { k: 5 });
+    const answer = JSON.parse(capped) as { nodes: unknown[]; nextOffset?: number; [ANSWER_CUT_FIELD]: string };
+    expect(answer.nodes).toEqual([]);
+    expect(answer.nextOffset).toBeUndefined();
+    expect(answer[ANSWER_CUT_FIELD]).toContain(`left out the last 2 of 2 items of "nodes"`);
+    expect(answer[ANSWER_CUT_FIELD]).not.toContain("cut \"nodes[0]");
+  });
+
   test("an answer at or under the cap is unchanged", () => {
     const small = JSON.stringify({ issues: [item(1)] });
     expect(capAnswer(small)).toBe(small);
@@ -208,6 +268,39 @@ describe("the tool server's answers", () => {
       }
       expect(seen.length).toBe(100);
       expect(new Set(seen)).toEqual(created);
+    } finally {
+      session.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("paging issue_list by nextOffset moves past an issue whose title alone passes the cap", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "tmb-answer-cap-"));
+    const opened = openProjectStore(dir, { create: true });
+    if (!opened.ok) throw new Error(opened.error.message);
+    opened.store.close();
+    const session = new ToolSession(dir, "test-host");
+    try {
+      const created = new Set<string>();
+      for (const title of ["first", "t".repeat(25_000), "third"]) {
+        const result = await session.call("issue_create", { title });
+        expect(result.isError).toBeFalsy();
+        created.add((JSON.parse((result.content[0] as { text: string }).text) as { id: string }).id);
+      }
+      const seen: string[] = [];
+      let offset: number | undefined = 0;
+      for (let calls = 0; offset !== undefined; calls++) {
+        expect(calls).toBeLessThan(10);
+        const result = await session.call("issue_list", { limit: 50, offset });
+        const text = (result.content[0] as { text: string }).text;
+        expect(text.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
+        const page = JSON.parse(text) as { issues: { id: string }[]; nextOffset?: number };
+        expect(page.issues.length).toBeGreaterThan(0);
+        seen.push(...page.issues.map((issue) => issue.id));
+        offset = page.nextOffset;
+      }
+      expect(new Set(seen)).toEqual(created);
+      expect(seen.length).toBe(3);
     } finally {
       session.close();
       rmSync(dir, { recursive: true, force: true });

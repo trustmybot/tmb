@@ -144,20 +144,49 @@ function cutArray(root: Json, howToRest: string, pageOffset: number | null, cap:
     return render(paged ? correctPaging(root, next) : root, path, items.slice(0, kept), note);
   };
   const kept = largestFitting(items.length - 1, (count) => attempt(count).length <= cap);
+  if (kept === 0 && paged) return cutFirstItem(root, path, items, pageOffset, cap);
   return kept < 0 ? null : attempt(kept);
+}
+
+/**
+ * A page whose first item alone passes the cap: that item is kept with its longest string cut, so the
+ * next offset still moves past it and a pager never asks for the same page again; null when no cut fits.
+ */
+function cutFirstItem(root: Json, path: readonly Step[], items: Json[], pageOffset: number, cap: number): string | null {
+  const first = items[0] as Json;
+  const longest = longestString(first);
+  if (longest === null) return null;
+  const { text } = longest;
+  const next = pageOffset + 1;
+  const page = replaceAt(correctPaging(root, next), path, [first]);
+  const stringPath = [...path, 0, ...longest.path];
+  const leftItems = items.length - 1;
+  const itemsCut = leftItems > 0 ? `left out the last ${leftItems} of ${items.length} items of ${fieldName(path)}, and ` : "";
+  const attempt = (end: number): string => {
+    const note = `${header(cap)} ${itemsCut}cut ${fieldName(stringPath)} after ${end} of ${text.length} characters, leaving out ${text.length - end} characters. Ask again with offset ${next} to read the rest, or narrow the query.`;
+    return render(page, stringPath, text.slice(0, end), note);
+  };
+  const end = cutPoint(text, (candidate) => attempt(candidate).length <= cap);
+  return end < 0 ? null : attempt(end);
 }
 
 /** Cuts the answer's longest string at a line boundary until it fits; null when no cut of it fits. */
 function cutString(root: Json, howToRest: string, cap: number): string | null {
-  let longest: { path: Step[]; text: string } | null = null;
-  for (const { path, value } of walk(root)) {
-    if (typeof value === "string" && (longest === null || value.length > longest.text.length)) longest = { path, text: value };
-  }
+  const longest = longestString(root);
   if (longest === null) return null;
   const { path, text } = longest;
   const attempt = (end: number): string => render(root, path, text.slice(0, end), stringNote(text, end, path, howToRest, cap));
   const end = cutPoint(text, (candidate) => attempt(candidate).length <= cap);
   return end < 0 ? null : attempt(end);
+}
+
+/** The longest string in `value`, with its path from `value`; the first in walk order on a tie, null when none. */
+function longestString(value: Json): { path: Step[]; text: string } | null {
+  let longest: { path: Step[]; text: string } | null = null;
+  for (const found of walk(value)) {
+    if (typeof found.value === "string" && (longest === null || found.value.length > longest.text.length)) longest = { path: found.path, text: found.value };
+  }
+  return longest;
 }
 
 function stringNote(text: string, end: number, path: readonly Step[], howToRest: string, cap: number): string {
