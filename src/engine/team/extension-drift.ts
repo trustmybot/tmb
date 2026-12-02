@@ -1,5 +1,5 @@
 // The record's extensions checked against the disk (trustmybot/tmb#437, docs/flows/4_EXTENDING.md
-// "The record is checked against the disk"): installed project skills whose skill file is gone,
+// "The record is checked against the disk"): installed project and published skills whose skill file is gone,
 // rows marked broken, and capability files the record does not hold, which no work is routed to.
 // Where the host keeps its skill and agent folders and what tmb's mark is are the adapter's: this
 // file names no host path.
@@ -29,11 +29,11 @@ export type BrokenExtension = { kind: ExtensionKind; name: string; detail: strin
 
 /** Where the record and the disk disagree; every list empty when they agree. */
 export type ExtensionDrift = {
-  /** Installed project skills whose skill file is missing. */
+  /** Installed project and published skills whose skill file is missing. */
   missingSkills: DriftFile[];
   /** Rows in state broken, with their detail. */
   broken: BrokenExtension[];
-  /** Project skill folders with no tmb mark and no row the record holds in force. */
+  /** Skill folders with no tmb mark and no row the record holds in force, project or published. */
   untrackedSkills: DriftFile[];
   /** Agent files tmb did not write and no created role names. */
   untrackedAgents: DriftFile[];
@@ -89,7 +89,7 @@ export function extensionDrift(store: Store, projectDir: string, host: Extension
 }
 
 /**
- * Marks broken each installed project skill whose skill file is missing, as a session start does,
+ * Marks broken each installed project or published skill whose skill file is missing, as a session start does,
  * and returns their names. A row already broken is left alone, and nothing else is written.
  */
 export function markMissingProjectSkills(store: Store, projectDir: string, host: ProjectSkillHost, actor: Actor): string[] {

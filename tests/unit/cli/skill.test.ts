@@ -92,7 +92,7 @@ describe("tmb skill install", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]!.attachments).toEqual([{ roles: ["planner", "reviewer"] }]);
     const listed = await skill(["list", "--json"]);
-    expect(JSON.parse(listed.out)).toEqual([{ id: rows[0]!.id, name: "tidy-css", state: "installed", roles: ["planner", "reviewer"] }]);
+    expect(JSON.parse(listed.out)).toEqual([{ id: rows[0]!.id, name: "tidy-css", source: "project", state: "installed", roles: ["planner", "reviewer"] }]);
   });
 
   test("is refused with no SKILL.md, a SKILL.md with tmb's mark, or a role neither shipped nor active, and records nothing", async () => {
