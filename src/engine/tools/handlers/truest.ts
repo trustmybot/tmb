@@ -19,11 +19,13 @@ import { HandlerError } from "../errors.ts";
 import { noBaseBranch } from "./feature-branches.ts";
 import { hasOrigin, isAncestor, pushFeature, rebaseOnto, undoRebase } from "./fold.ts";
 import { removeTaskCheckout } from "./fold-checkout-cleanup.ts";
+import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { validateInput } from "../input.ts";
 import { markRequiredOn, markReviewed, trySendPendingMarks, waivedLine } from "./marks.ts";
 import { type Finding, summaryOf } from "./review-inputs.ts";
 import { requireUntouchedReview } from "./review-tree.ts";
 import { GH_PULL_REQUESTS, type PullRequests } from "./review-pull-requests.ts";
+import { mergeStyleLine } from "./reviews.ts";
 import {
   type CheckRunOutcome,
   checkCommit,
@@ -226,7 +228,7 @@ export class TruestService {
       coveredBy === "review"
         ? `Reviewed by the tmb reviewer: pass at ${review.to}${onto === null ? "" : `, carried to ${commit} by a rebase onto ${onto} that kept the patch`}.`
         : waivedLine(String(review.to), firstOf(store, review.waivers.filter((waiver) => waiver.commit === review.to).at(-1)));
-    const body = [given.body?.trim() ?? "", how].filter((part) => part !== "").join("\n\n");
+    const body = [given.body?.trim() ?? "", mergeStyleLine(store, task.repo), how].filter((part) => part !== "").join("\n\n");
     let opened = this.pullRequests.open(dir, ["--base", baseBranch, "--head", task.branch!, "--title", given.title, "--body", body]);
     if (!opened.ok) {
       // An earlier task_pr may have opened it before failing: that pull request is this task's.
@@ -286,6 +288,8 @@ export class TruestService {
       // Nothing is left to bring: the task is done without a pull request, and its files are free again.
       undo();
       store.updateTask(actor, task.id, { state: DONE, move: { cause: "base_holds_change", causeRef: tip } });
+      // The change is on the base branch, so the task's issue may be done (trustmybot/tmb#438).
+      void closeIssuesIfDone(store, lifecycleActor(actor), [task.issueId], context.remoteIssues);
       const kept = removeTaskCheckout(dir, worktree, null).problems.map((problem) => ` Not cleaned up: ${problem}.`).join("");
       throw new HandlerError(
         "refused",

@@ -1,5 +1,5 @@
-// branching_strategy_scan: reads one repo's branching facts and recommends a workflow preset, the
-// built preset it maps to and the review mode that one stores, which the planner applies with settings_set.
+// branching_strategy_scan: reads one repo's branching facts and recommends a preset, the built preset
+// that stands in for it and the axes it differs on; the planner stores the built one as branching_strategy with settings_set.
 import type { Actor, Store } from "../../record/index.ts";
 import { resolveRepo, scanWorkflow, type WorkflowEvidence, type WorkflowRecommendation } from "../../workspace/index.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";

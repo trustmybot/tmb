@@ -67,7 +67,7 @@ describe("what the planner is told", () => {
     takeOutsideChanges(store);
     store.appendComment(PLANNER, { issueId: id, kind: "note", body: "my own note" });
     store.appendComment(WORKER, { issueId: id, kind: "note", body: "a worker's note" });
-    writeSetting(store, HUMAN, "review_mode", "agile");
+    writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
     expect(takeOutsideChanges(store)).toBe("");
   });
 

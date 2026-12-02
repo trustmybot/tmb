@@ -46,7 +46,7 @@ beforeEach(() => {
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
-  writeSetting(store, HUMAN, "review_mode", "agile");
+  writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
   issue = store.createIssue(HUMAN, { title: "Drift" });
   feature = store.createFeature(HUMAN, { name: FEATURE, baseBranch: "main", baseCommit: git(project, "rev-parse", "main") });
 });
@@ -81,7 +81,7 @@ describe("each change under a task (trustmybot/tmb#69)", () => {
 
   test("a changed review mode is information, as a task keeps its mode", () => {
     agileTask();
-    writeSetting(store, HUMAN, "review_mode", "truest");
+    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
     const [found] = taskDrift(store, project);
     expect(found!.line).toContain("the review mode is truest now; the task keeps agile (information only)");
   });
@@ -96,7 +96,7 @@ describe("each change under a task (trustmybot/tmb#69)", () => {
   });
 
   test("a truest task's base branch that moved gives: the close rebases it", () => {
-    writeSetting(store, HUMAN, "review_mode", "truest");
+    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
     const base = git(project, "rev-parse", "main");
     const id = store.appendTask(HUMAN, { issueId: issue, title: "Truest", state: "in_review", baseCommit: base });
     store.updateTask(HUMAN, id, { reviewMode: "truest" });
@@ -105,6 +105,20 @@ describe("each change under a task (trustmybot/tmb#69)", () => {
     const [found] = taskDrift(store, project);
     expect(found!.line).toContain("the base moved: the base branch main is at");
     expect(found!.line).toContain(`the task was cut from ${base.slice(0, 12)} (the close rebases it)`);
+  });
+
+  test("a truest task in review whose pull request is open: a moved base is information only, with no close to rebase it", () => {
+    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
+    const base = git(project, "rev-parse", "main");
+    const id = store.appendTask(HUMAN, { issueId: issue, title: "Truest with a pull request", state: "in_review", baseCommit: base });
+    store.updateTask(HUMAN, id, { reviewMode: "truest" });
+    store.updateTask(HUMAN, id, { prUrl: "https://github.com/o/r/pull/7" });
+    commit("main moved");
+    const [found] = taskDrift(store, project);
+    expect(found!.line).toContain(`the base moved: the base branch main is at`);
+    expect(found!.line).toContain(`the task was cut from ${base.slice(0, 12)} (information only: the task's pull request is open, so no close follows)`);
+    expect(found!.line).not.toContain("the close rebases it");
+    expect(found!.changes.every((change) => !change.act)).toBe(true);
   });
 
   test("a missing worktree or branch gives: reopen it or abandon it with task_drop", () => {
@@ -121,7 +135,7 @@ describe("each change under a task (trustmybot/tmb#69)", () => {
   });
 
   test("a ready truest task whose worktree task_pr removed gives no finding; an open or in-review task's still does", () => {
-    writeSetting(store, HUMAN, "review_mode", "truest");
+    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
     const base = git(project, "rev-parse", "main");
     const ids: Record<string, string> = {};
     for (const state of ["approved", "in_progress", "in_review"]) {
@@ -143,7 +157,7 @@ describe("each change under a task (trustmybot/tmb#69)", () => {
   });
 
   test("a ready task still reports its other changes: the base moved, its branch gone", () => {
-    writeSetting(store, HUMAN, "review_mode", "truest");
+    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
     const base = git(project, "rev-parse", "main");
     const worktree = path.join(project, ".wt", "r");
     git(project, "worktree", "add", "-q", "-b", "tmb/r", worktree, "main");

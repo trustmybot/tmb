@@ -39,7 +39,7 @@ beforeEach(() => {
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
   writeSetting(store, HUMAN, "checks", ["true"]);
-  writeSetting(store, HUMAN, "review_mode", "truest");
+  writeSetting(store, HUMAN, "branching_strategy", "github-flow");
   issueId = issueCreate(store, HUMAN, { title: "The goal" }).id;
 });
 

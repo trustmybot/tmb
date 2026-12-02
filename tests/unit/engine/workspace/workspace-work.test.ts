@@ -24,7 +24,7 @@ describe("features and tasks in a workspace", () => {
     const opened = openProjectStore(workspace, { create: false });
     if (!opened.ok) throw opened.error;
     store = opened.store;
-    writeSetting(store, HUMAN, "review_mode", "agile");
+    writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
     issueId = issueCreate(store, HUMAN, { title: "The goal" }).id;
   });
 
@@ -119,7 +119,7 @@ describe("features and tasks in a workspace", () => {
   }, 30_000);
 
   test("a truest task names its repo and is cut there from that repo's base branch", () => {
-    writeSetting(store, HUMAN, "review_mode", "truest");
+    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
     const spec = { issue_id: issueId, kind: "code", intent: "Change b", files: ["src"], criteria: ["SC1"] };
     expect(refusal(() => taskStart(store, PLANNER, spec, context())).message).toContain("name the one this works in with repo");
     const started = taskStart(store, PLANNER, { ...spec, repo: "b" }, context());
@@ -142,7 +142,7 @@ describe("the push gate in a workspace", () => {
   }
 
   beforeEach(() => {
-    withStore((store) => writeSetting(store, HUMAN, "review_mode", "agile"));
+    withStore((store) => writeSetting(store, HUMAN, "branching_strategy", "feature-branch"));
     for (const [dir, base] of [[a, "dev"], [b, "main"]] as const) {
       mkdirSync(path.join(dir, "nested", "deeper"), { recursive: true });
       writeFileSync(path.join(dir, "nested", "deeper", "hotfix.txt"), "fix\n");

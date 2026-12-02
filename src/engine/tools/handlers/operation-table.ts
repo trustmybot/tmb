@@ -281,7 +281,7 @@ const DEFINITIONS = {
   },
   settings_set: {
     action: settings.settingsSetActions,
-    possibleActions: ["settings.set", "settings.review-mode"],
+    possibleActions: ["settings.set", "settings.branching-strategy"],
     description:
       "Set the project's settings; only those you pass change. Use it to fill empty ones with your recommendations, and when the Human asks for a change.",
     inputSchema: settings.settingsSetSchema,
@@ -301,7 +301,7 @@ const DEFINITIONS = {
     action: "record.read",
     description:
       "Scan a repo's branches, remotes, tags and, with gh signed in, merged pull requests, to pick the workflow you apply. " +
-      "Returns the facts, sources it could not read, the recommended preset and the review mode for settings_set.",
+      "Returns the facts, sources it could not read, and the recommended preset to set as branching_strategy.",
     inputSchema: branchingStrategyScan.branchingStrategyScanSchema,
     run: branchingStrategyScan.branchingStrategyScan,
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -366,7 +366,7 @@ const DEFINITIONS = {
   code_graph_symbol: {
     action: "code_graph.read",
     description:
-      "Look up a symbol, or a file by path, in the code graph: definition, callers or importers, calls, tests and issues whose tasks changed its file; references link only on proof. Use it before a change to see what may break.",
+      "Look up a symbol, or a file by path, in the code graph: definition, callers or importers, calls, tests and issues whose tasks changed its file; references link only on proof. May edges, possible but unproven calls such as to an override, are listed apart as mayCallers and mayCallees, labelled \"may, 1 of N\" (CODE_GRAPH.md, \"Edges on proof\"). Use it before a change to see what may break.",
     inputSchema: graph.graphSymbolSchema,
     run: graph.graphSymbol,
     annotations: { readOnlyHint: true, openWorldHint: false },

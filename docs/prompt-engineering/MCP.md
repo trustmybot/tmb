@@ -35,7 +35,7 @@ Each alone falls short. With tools and no skill, the agent has access but does n
 
 | The need | Goes to | In tmb |
 |---|---|---|
-| Steps that always run in the same order | One tool that runs them all, so they land together or not at all | A close in agile mode: run the checks, fast-forward merge the commit, remove the worktree, push |
+| Steps that always run in the same order | One tool that runs them all, so they land together or not at all | A close on a feature branch: run the checks, fast-forward merge the commit, remove the worktree, push |
 | A check with a yes or no answer | The tool that does the step | A close refuses when a check fails |
 | A choice that depends on the case | A skill | Whether to resume a stalled task or abandon it |
 | Steps in an order that depends on the case | A skill over tools | The recovery skill: what failed, then which tool |

@@ -8,8 +8,8 @@
 import type { Actor, MirroredRow, Store, Task } from "../../record/index.ts";
 import { DONE, ABANDONED, MERGED, type RemoteIssueWriter } from "./common.ts";
 
-/** The close causes that put a task's own commit on the base branch. */
-const MERGE_CAUSES: ReadonlySet<string> = new Set(["merged", "merged_unreviewed", "merged_locally"]);
+/** The close causes that put a task's own commit, or its change, on the base branch: base_holds_change found the base already held it. */
+const MERGE_CAUSES: ReadonlySet<string> = new Set(["merged", "merged_unreviewed", "merged_locally", "base_holds_change"]);
 
 /** tmb itself, as the part of it that writes: the actor of a move tmb makes after another one. */
 export type TmbActor = Extract<Actor, { kind: "tmb" }>;

@@ -172,7 +172,7 @@ describe("why a run stopped (trustmybot/tmb#256)", () => {
     withProject((s) => {
       writeSetting(s, HUMAN, "base_branch", "main");
       writeSetting(s, HUMAN, "checks", ["echo check"]);
-      writeSetting(s, HUMAN, "review_mode", "agile");
+      writeSetting(s, HUMAN, "branching_strategy", "feature-branch");
       const context = { projectDir: project };
       featureStart(s, HUMAN, { name: "feat/goal" }, context);
       const issueId = issueCreate(s, HUMAN, { title: "The goal" }).id;

@@ -168,14 +168,22 @@ Cause: it does not test the new work.
 Solution: point it at the test the worker will write, or add a criterion it proves.
 
 Error: `no feature branch is open, and every task is cut from one; …`
-Cause: `task_start` in agile mode with no open feature branch.
+Cause: `task_start` under a branching strategy with feature branches, and no open feature branch.
 Solution: `feature_start` with a name for the work, then start the task.
 
 Error: `<n> feature branches are open (<names>); name the one this task belongs to with feature`
 Cause: more than one branch is open and `task_start` named none.
 Solution: pass `feature`; a request that adds to an open branch's work goes on that branch.
 
-Error: `no review mode is set; …`
+Error: `feature_pr` is refused: `<n> task(s) on <feature> are not done yet`
+Cause: the topic is not done; a pull request opens when it is.
+Solution: wait for the tasks, or, when another branch needs this one's code now, pass `needed_by` with that branch's name.
+
+Error: `feature_start` is refused: `this session already has the open feature branch <name> in <repo>`
+Cause: one planner session carries one topic at a time in each repo.
+Solution: add the work to that branch as its next task, or finish it first; separate work in parallel goes to another session.
+
+Error: `no branching strategy is set; …`
 Cause: onboarding is not done.
 Solution: the tmb-onboarding skill.
 

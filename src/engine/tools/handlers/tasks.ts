@@ -6,7 +6,7 @@ import { type Git, gitFailure, SYSTEM_GIT } from "../../platform/index.ts";
 import { requireNotFrozen } from "../../gates/index.ts";
 import { newId } from "../../platform/index.ts";
 import { type Repo, resolveRepo, repoOfRow, workingRepos } from "../../workspace/index.ts";
-import { noReviewMode, readSettings, type ReviewMode, reviewModeOf, type Settings, sharedFoldersOf } from "../../workspace/index.ts";
+import { noBranchingStrategy, presetOf, readSettings, type ReviewMode, reviewModeOf, type Settings, sharedFoldersOf } from "../../workspace/index.ts";
 import { SharedFolders } from "../../workspace/index.ts";
 import { type Actor, type Feature, OPEN as ISSUE_OPEN, type Role, type Store, type Task, clip } from "../../record/index.ts";
 import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, FAILED, type FailureCause, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, type OperationContext, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
@@ -76,6 +76,19 @@ function requireReopenable(task: Task): void {
   }
 }
 
+/**
+ * Why a reopen moves the task (trustmybot/tmb#438): a truest task in review whose pull request the
+ * record holds open is reworked for that pull request (pull_request_fix, resting on its row); any
+ * other reopen is reopened, resting on the task.
+ */
+function reopenCause(store: Store, task: Task): { cause: "pull_request_fix" | "reopened"; causeRef: string } {
+  if (task.reviewMode === TRUEST && task.state === IN_REVIEW && task.prUrl !== null) {
+    const pullRequest = store.mirror.pullRequestAt(task.prUrl);
+    if (pullRequest?.state === "open") return { cause: "pull_request_fix", causeRef: pullRequest.id };
+  }
+  return { cause: "reopened", causeRef: task.id };
+}
+
 /** The task flow for one caller: start, brief, list, close and drop. */
 export class TaskService {
   constructor(
@@ -107,8 +120,8 @@ export class TaskService {
     if (request.replaces !== undefined) this.requireDropped(request.replaces);
     if (request.doc !== undefined) this.requireCurrentDoc(request.doc);
     const settings = readSettings(store);
-    // The review mode decides how many tokens the project uses, so no task starts until it is set.
-    // In a workspace each repo follows its own mode, or the workspace's (trustmybot/tmb#216).
+    // The branching strategy decides how many tokens the project uses, so no task starts until it is set.
+    // In a workspace each repo follows its own strategy, or the workspace's (trustmybot/tmb#216).
     const mode = this.reviewModeFor(settings, request.repo, request.feature);
     const truest = mode.reviewMode === TRUEST;
     if (truest && request.feature !== undefined) {
@@ -139,7 +152,7 @@ export class TaskService {
     }
     const baseBranch = repo.baseBranch;
     if (baseBranch === null) throw new HandlerError("refused", noBaseBranch(repo.name));
-    if (mode.reviewMode === null) throw new HandlerError("refused", noReviewMode());
+    if (mode.reviewMode === null) throw new HandlerError("refused", noBranchingStrategy());
     const dir = repo.dir;
 
     const id = newId();
@@ -188,8 +201,8 @@ export class TaskService {
 
   /**
    * Reopens a task in review, failed or open on its own branch (trustmybot/tmb#458, trustmybot/tmb#438): it moves to
-   * open with cause reopened and the note, or stays open with the reopen still recorded. Spec fields given replace the
-   * old ones, which stay in the task's events. A missing worktree is added again from the task's branch.
+   * open with its cause (reopenCause) and the note, or stays open with the reopen still recorded. Spec fields given
+   * replace the old ones, which stay in the task's events. A missing worktree is added again from the task's branch.
    */
   private reopen(request: TaskStartRequest, id: string): TaskStartResult {
     const { store, actor } = this;
@@ -234,7 +247,7 @@ export class TaskService {
         if (feature !== null && (feature.state === CLOSED_UNMERGED || feature.state === APPROVED)) store.updateFeature(actor, feature.id, { state: FEATURE_OPEN });
         store.updateTask(actor, id, {
           state: IN_PROGRESS,
-          move: { cause: "reopened", causeRef: id, note },
+          move: { ...reopenCause(store, requireTask(store, id)), note },
           ...(amended ? { spec: JSON.stringify(spec), title: titleOf(spec.intent) } : {}),
           ...(worktree === task.worktree ? {} : { worktree }),
         });
@@ -516,7 +529,7 @@ export class TaskService {
    * tmb never picks a repo, or a mode, for the planner.
    */
   private reviewModeFor(settings: Settings, repo: string | undefined, feature: string | undefined): { repo: string | null; reviewMode: ReviewMode | null } {
-    if (settings.repos === null) return { repo: null, reviewMode: settings.review_mode };
+    if (settings.repos === null) return { repo: null, reviewMode: reviewModeOf(settings, null) };
     if (repo !== undefined) {
       const name = resolveRepo(this.store, this.projectDir(), repo).name;
       return { repo: name, reviewMode: reviewModeOf(settings, name) };
@@ -526,10 +539,10 @@ export class TaskService {
     const working = workingRepos(settings.repos);
     const modes = new Set(working.map((name) => reviewModeOf(settings, name)));
     if (modes.size > 1) {
-      const each = working.map((name) => `${name} ${reviewModeOf(settings, name) ?? "(no mode chosen)"}`).join(", ");
-      throw new HandlerError("refused", `the repos of this workspace follow different review modes (${each}); name the repo this task works in with repo`);
+      const each = working.map((name) => `${name} ${presetOf(settings, name)?.id ?? "(no branching strategy chosen)"}`).join(", ");
+      throw new HandlerError("refused", `the repos of this workspace follow different branching strategies (${each}); name the repo this task works in with repo`);
     }
-    return { repo: working.length === 1 ? working[0]! : null, reviewMode: working.length === 0 ? settings.review_mode : [...modes][0]! };
+    return { repo: working.length === 1 ? working[0]! : null, reviewMode: working.length === 0 ? reviewModeOf(settings, null) : [...modes][0]! };
   }
 
   /** Cuts the task's branch from `baseCommit` into a new worktree; on failure removes what it made and says why. */

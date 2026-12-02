@@ -51,7 +51,7 @@ export async function healthyProject(dir: string): Promise<void> {
     writeSetting(store, HUMAN, "host", "claude-code");
     writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner" });
     writeSetting(store, HUMAN, "base_branch", "main");
-    writeSetting(store, HUMAN, "review_mode", "agile");
+    writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
     writeSetting(store, HUMAN, "checks", ["bun test"]);
   });
   const graph = openGraphDb(dir);

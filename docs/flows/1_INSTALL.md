@@ -116,8 +116,8 @@ What else a session start does:
 | Which record | The nearest record in the session's folder or a folder above it. |
 | The remote first | Before the state is read, tmb reads what changed on the remote, so the open work is fresh ([TRAJECTORY.md](../architecture/TRAJECTORY.md#when-the-syncer-runs)). It waits a few seconds at most: a slow or unreachable remote leaves the record as it is, and the start goes on. The role's text never waits for it. |
 | One line per finding | The engine states, in one line each: a host-file refresh, what `tmb doctor` would find ("N things need a look"), each pull request that ended since the last session, and a repo whose push gate is off. It runs only doctor's quick checks, asks git and not GitHub, and says nothing when there is nothing to say. Each line is a fact; the planner's role says to tell the Human in one line, or to name it in its answer in an unattended run. |
-| Open tasks | For each task open, in review, ready or failed, one line when something changed since its newest run: the base moved, its worktree or branch is gone, or tmb's version or the review mode changed. Each line says what the planner may do. At most 5 lines, then "and N more: tmb doctor", which gives them all. It reads only ([3_TASKS.md](3_TASKS.md#debugging-a-stuck-task)). |
-| It tidies | With no task open or in review, tmb tries again to remove the worktrees that closed and abandoned tasks kept. |
+| Open tasks | For each task in progress, in review, approved or failed, one line when something changed since its newest run: the base moved, its worktree or branch is gone, or tmb's version or the branching strategy changed. Each line says what the planner may do. At most 5 lines, then "and N more: tmb doctor", which gives them all. It reads only ([3_TASKS.md](3_TASKS.md#debugging-a-stuck-task)). |
+| It tidies | With no task in progress, and no task in review without a pull request yet (a task on its own branch waiting on its open pull request does not hold it back), tmb tries again to remove the worktrees that done and abandoned tasks kept. |
 | Unattended runs | A run with no one to answer is told so first; what the planner does then is in its role ([ENGINE.md](../architecture/ENGINE.md#unattended-mode)). |
 | Claude Code's own instruction file | tmb never writes it. |
 
@@ -260,7 +260,7 @@ flowchart TD
 | No role, tools or events in a session | Init has not run here, the session started before init, or the worktree is one the host files do not wire | `tmb init`, then start a new session; `tmb doctor` lists unwired worktrees |
 | Writes and agent starts denied: `tmb cannot read the project's record, so it allows nothing` | The record is damaged, empty, or not a tmb database | `tmb doctor --fix` repairs it on a yes and keeps the damaged file beside it |
 | `has schema version N, made by a newer tmb` | Another program, or a newer build, reshaped the record | Run the program the message names, or `tmb update` |
-| `task_start` is refused: no review mode | None is set yet | Ask the planner to set the workflow it recommends, or set `review_mode` in `.tmb/config.toml` |
+| `task_start` is refused: no branching strategy | None is set yet | Ask the planner to set the one it recommends, or set `branching_strategy` in `.tmb/config.toml` |
 | Session start says the push gate is off in a repo | The repo's pre-push hook is another tool's, or the record names none of the folder's repos | `tmb init --add-push-gate`; or `tmb init` again in the project folder |
 | Host files are still an older version's | A task is open, so the refresh waits | Close or abandon the task; the next session start refreshes |
 | A session stays on an old build | A task is open in its project, or the move failed | `tmb update` says which and why; reconnect the tool server as the session says (`/mcp`, then Reconnect on tmb) |

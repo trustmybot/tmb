@@ -1,15 +1,19 @@
-// The workflow scan's judgement: each row of the scan table in docs/flows/2_ONBOARD.md, from its
-// evidence to its preset and the facts it cites, and the built preset each preset maps to.
+// The presets as data on six axes, which are built, and the workflow scan's judgement: each row of
+// the scan table in docs/flows/2_ONBOARD.md, from its evidence to its preset and the facts it cites,
+// and the built preset each preset maps to.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
-  builtPresetOf,
+  BUILT_PRESET_IDS,
   LONG_LIVED_DAYS,
   type MergedPullRequest,
+  nearestBuiltPreset,
+  type PresetAxes,
   recommendWorkflow,
   SMALL_PULL_REQUEST_LINES,
   type WorkflowEvidence,
   WORKFLOW_PRESETS,
   type WorkflowPresetId,
+  unbuiltAxes,
 } from "../../../../src/engine/workspace/workflow-presets.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -64,7 +68,7 @@ describe("recommendWorkflow: one test per row of the scan table, in its order", 
     [7, "stacked pull requests", withPulls([pull(1), pull(2, { baseBranch: "branch-1" })]), "stacked", /#2 merged into `branch-1`, the branch of #1/],
     [8, "small, quick pull requests", withPulls([1, 2, 3, 4, 5].map((n) => pull(n, { additions: SMALL_PULL_REQUEST_LINES, days: 1 }))), "trunk-based", /5 of the last 5 merged pull requests into `main` changed at most/],
     [9, "one pull request per issue", withPulls([1, 2, 3].map((n) => pull(n, { closesIssues: 1, days: 5 }))), "github-flow", /3 of the last 3 .* each closed one issue/],
-    [10, "long-lived, many issues", withPulls([1, 2, 3, 4].map((n) => pull(n, { closesIssues: n <= 2 ? 4 : 0, days: n <= 2 ? LONG_LIVED_DAYS : 3 }))), "one-per-topic", /2 of the last 4 .* open 14 days or more/],
+    [10, "long-lived, many issues", withPulls([1, 2, 3, 4].map((n) => pull(n, { closesIssues: n <= 2 ? 4 : 0, days: n <= 2 ? LONG_LIVED_DAYS : 3 }))), "feature-branch", /2 of the last 4 .* open 14 days or more/],
   ];
 
   for (const [row, label, facts, preset, cited] of rows) {
@@ -123,32 +127,75 @@ describe("recommendWorkflow: one test per row of the scan table, in its order", 
   });
 });
 
-describe("the built preset and the review mode it stores", () => {
-  test("one per topic stores agile, one per task stores truest", () => {
-    expect(builtPresetOf("one-per-topic")).toEqual({ builtPreset: "one-per-topic", reviewMode: "agile" });
-    expect(builtPresetOf("one-per-task")).toEqual({ builtPreset: "one-per-task", reviewMode: "truest" });
+describe("the presets' axes", () => {
+  // The preset table of docs/flows/3_WORKFLOW.md ("Branching strategies"), row by row.
+  const TABLE: Record<WorkflowPresetId, PresetAxes> = {
+    "feature-branch": { baseBranches: "one", branchHolds: "topic", pullRequestOpens: "unit-done", releaseBranches: "none", mergeStyle: "squash", baseSync: "merge" },
+    "github-flow": { baseBranches: "one", branchHolds: "task", pullRequestOpens: "unit-done", releaseBranches: "none", mergeStyle: "merge", baseSync: "rebase" },
+    "trunk-based": { baseBranches: "one", branchHolds: "task", pullRequestOpens: "unit-done", releaseBranches: "none", mergeStyle: "squash", baseSync: "rebase" },
+    gitflow: { baseBranches: "develop-and-main", branchHolds: "topic", pullRequestOpens: "unit-done", releaseBranches: "release-and-hotfix", mergeStyle: "merge", baseSync: "merge" },
+    "gitlab-flow": { baseBranches: "environments", branchHolds: "issue", pullRequestOpens: "unit-done", releaseBranches: "promotion", mergeStyle: "merge", baseSync: "merge" },
+    "release-branches": { baseBranches: "one", branchHolds: "issue", pullRequestOpens: "unit-done", releaseBranches: "versioned", mergeStyle: "squash", baseSync: "rebase" },
+    forking: { baseBranches: "upstream", branchHolds: "issue", pullRequestOpens: "unit-done", releaseBranches: "none", mergeStyle: "merge", baseSync: "merge" },
+    stacked: { baseBranches: "one", branchHolds: "task", pullRequestOpens: "stacked", releaseBranches: "none", mergeStyle: "rebase", baseSync: "rebase" },
+  };
+
+  test("each preset carries the six axes of the table in 3_WORKFLOW.md, in the table's order", () => {
+    expect(Object.keys(WORKFLOW_PRESETS)).toEqual(Object.keys(TABLE));
+    for (const [id, axes] of Object.entries(TABLE)) expect(WORKFLOW_PRESETS[id as WorkflowPresetId]).toMatchObject({ id, ...axes });
   });
 
-  test("each preset not built maps to its nearest built one", () => {
-    for (const preset of ["github-flow", "gitflow", "gitlab-flow", "release-branches", "forking"] as const) {
-      expect(builtPresetOf(preset)).toEqual({ builtPreset: "one-per-topic", reviewMode: "agile" });
-    }
-    for (const preset of ["trunk-based", "stacked"] as const) {
-      expect(builtPresetOf(preset)).toEqual({ builtPreset: "one-per-task", reviewMode: "truest" });
-    }
+  test("feature-branch, github-flow and trunk-based are built, the rest are not", () => {
+    expect(Object.values(WORKFLOW_PRESETS).filter((preset) => preset.built).map((preset) => preset.id)).toEqual(["feature-branch", "github-flow", "trunk-based"]);
+    expect(BUILT_PRESET_IDS).toEqual(["feature-branch", "github-flow", "trunk-based"]);
   });
 
-  test("only the two built presets are marked built", () => {
-    expect(Object.values(WORKFLOW_PRESETS).filter((preset) => preset.built).map((preset) => preset.id)).toEqual(["one-per-topic", "one-per-task"]);
+  test("built follows the axis values, not the preset: a value not built on any axis makes a preset not built", () => {
+    const githubFlow = TABLE["github-flow"];
+    expect(unbuiltAxes(githubFlow)).toEqual([]);
+    expect(unbuiltAxes({ ...githubFlow, baseBranches: "develop-and-main" })).toEqual([]);
+    expect(unbuiltAxes({ ...githubFlow, branchHolds: "issue" })).toEqual([]);
+    expect(unbuiltAxes({ ...githubFlow, baseBranches: "upstream" })).toEqual(["baseBranches"]);
+    expect(unbuiltAxes({ ...githubFlow, pullRequestOpens: "draft" })).toEqual(["pullRequestOpens"]);
+    expect(unbuiltAxes({ ...githubFlow, releaseBranches: "promotion", baseBranches: "environments" })).toEqual(["baseBranches", "releaseBranches"]);
+    for (const preset of Object.values(WORKFLOW_PRESETS)) expect(preset.built).toBe(unbuiltAxes(preset).length === 0);
   });
 
-  test("the recommendation names the preset, the built preset and the review mode", () => {
+  test("each preset not built names the axis tmb does not build", () => {
+    expect(unbuiltAxes(WORKFLOW_PRESETS.gitflow)).toEqual(["releaseBranches"]);
+    expect(unbuiltAxes(WORKFLOW_PRESETS["gitlab-flow"])).toEqual(["baseBranches", "releaseBranches"]);
+    expect(unbuiltAxes(WORKFLOW_PRESETS["release-branches"])).toEqual(["releaseBranches"]);
+    expect(unbuiltAxes(WORKFLOW_PRESETS.forking)).toEqual(["baseBranches"]);
+    expect(unbuiltAxes(WORKFLOW_PRESETS.stacked)).toEqual(["pullRequestOpens"]);
+  });
+});
+
+describe("the built preset that stands in", () => {
+  test("a built preset stands for itself", () => {
+    for (const id of BUILT_PRESET_IDS) expect(nearestBuiltPreset(id)).toBe(id);
+  });
+
+  test("GitFlow, GitLab Flow, release branches and forking store feature-branch; stacked stores github-flow", () => {
+    for (const preset of ["gitflow", "gitlab-flow", "release-branches", "forking"] as const) expect(nearestBuiltPreset(preset)).toBe("feature-branch");
+    expect(nearestBuiltPreset("stacked")).toBe("github-flow");
+  });
+
+  test("the recommendation names the preset, the built preset, the branching strategy it stores and the axis that differs", () => {
     const result = recommendWorkflow(evidence({ localBranches: ["develop", "main"] }));
     expect(result.preset.name).toBe("GitFlow");
-    expect(result.builtPreset.name).toBe("One per topic");
-    expect(result.reviewMode).toBe("agile");
+    expect(result.builtPreset.name).toBe("Feature branch");
+    expect(result.branchingStrategy).toBe("feature-branch");
+    expect(result.unbuiltAxes).toEqual(["releaseBranches"]);
     const stacked = recommendWorkflow(withPulls([pull(1), pull(2, { baseBranch: "branch-1" })]));
-    expect(stacked.builtPreset.id).toBe("one-per-task");
-    expect(stacked.reviewMode).toBe("truest");
+    expect(stacked.builtPreset.id).toBe("github-flow");
+    expect(stacked.branchingStrategy).toBe("github-flow");
+    expect(stacked.unbuiltAxes).toEqual(["pullRequestOpens"]);
+  });
+
+  test("a recommended built preset stores itself and differs on no axis", () => {
+    const result = recommendWorkflow(evidence({ hasHistory: false, baseBranch: null, localBranches: [], remoteBranches: [], remotes: [] }));
+    expect(result.preset.id).toBe("github-flow");
+    expect(result.branchingStrategy).toBe("github-flow");
+    expect(result.unbuiltAxes).toEqual([]);
   });
 });

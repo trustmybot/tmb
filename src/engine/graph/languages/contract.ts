@@ -337,7 +337,10 @@ export interface ToolInput {
 // its index in ToolInput.nodes, of the declarations the language proves the call can go to, one or
 // more (trustmybot/tmb#344); else external, or unresolved. For a name in a macro's input
 // (ToolCall.inMacro), `{ call: false }` says the tool does not answer it as a call: it is dropped.
-export type ToolAnswer = { nodes: readonly [number, ...number[]] } | { state: 'external' | 'unresolved' } | { call: false };
+// `may` lists the call's may edges beside its must edges (CODE_GRAPH.md, "Edges on proof"): each
+// node, by its index in ToolInput.nodes as `nodes`, that the code allows as a target and no proof
+// picks; its length is each may edge's candidates. Absent when the call has none.
+export type ToolAnswer = { nodes: readonly [number, ...number[]]; may?: readonly number[] } | { state: 'external' | 'unresolved' } | { call: false };
 
 // A language's own tool, opened for one repo with the copy the find order found (CODE_GRAPH.md,
 // "Where a language's tool comes from"); one that cannot run in the repo says why. Opening may wait

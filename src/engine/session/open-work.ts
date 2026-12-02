@@ -41,7 +41,7 @@ function inReviewTasks(store: Store, max: number): string {
   if (waiting.length === 0) return "";
   const lines = waiting.slice(0, max).map((task) => `- ${task.id} ${task.title} (issue ${task.issueId}, at ${task.commitSha?.slice(0, 12) ?? "no commit"})`);
   if (waiting.length > max) lines.push(`- …and ${waiting.length - max} newer tasks in review; task_list shows them all.`);
-  return `\n\nTasks in review, oldest first (task_brief shows whether a review covers each; task_pr opens a covered one's pull request):\n\n${lines.join("\n")}`;
+  return `\n\nTasks in review, oldest first (task_brief shows whether a review covers each; task_pr opens a covered task's pull request, or updates the one already open):\n\n${lines.join("\n")}`;
 }
 
 /** One line per broken extension, with its kind, name and source; empty when none is broken. */

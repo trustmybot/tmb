@@ -74,7 +74,7 @@ In the order a task meets them:
 
 - **Example 1.** A scope names nothing. It reads where the task will be cut: the repo's only open feature branch, or the base branch when the repo does not have exactly one.
 - **Example 2.** A worker's read names its open task. The answer comes from the task's commit laid on the base, so the worker sees its change and its base together.
-- **Example 3.** A truest task is in review. It keeps its overlay, so the reviewer reads it.
+- **Example 3.** A task on its own branch is in review. It keeps its overlay, so the reviewer reads it.
 - **Example 4.** A task closes into its feature branch. The next read drops the task's overlay, and a read that names the closed task answers from the feature branch, which now holds the work.
 - **Example 5.** A lookup names a feature branch. Its overlay lives while the branch does: tmb brings it forward when the tip moves and drops it once the branch is merged or closed.
 - **Edge case 1.** A lookup names a feature branch and a task. It is refused.

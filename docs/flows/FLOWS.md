@@ -36,7 +36,7 @@ The three gates are in [ENGINE.md](../architecture/ENGINE.md), and who owns each
 **Flows are grouped by when they run and numbered inside their group. Other pages cite a flow by its number, so the number does not change.**
 
 - **Example 1.** "Flow 1.1" is Install and session start: group 1, first flow.
-- **Example 2.** [3_WORKFLOW.md](3_WORKFLOW.md) writes "flows 3.9 and 3.10" to point at the two review modes.
+- **Example 2.** [3_WORKFLOW.md](3_WORKFLOW.md) writes "flows 3.9 and 3.10" to point at the two built paths, a feature branch and one branch per task.
 - **Edge case.** A flow is removed. The flows after it keep their numbers, so every citation still points at the same flow. Its number stays unused: there is no flow 3.2.
 
 ## 4. An unbuilt flow is marked Planned
@@ -61,12 +61,12 @@ The complete list. "Steps" links the page that holds every case of the flow.
 |---|---|---|---|---|
 | 1.1 | [Install and session start](#11-install-and-session-start) | The Human installs tmb in one step and runs `tmb init` once per project. Every session start then briefs the planner from the record. | Built | [1_INSTALL.md](1_INSTALL.md) |
 | 1.2 | [Updates and channels](#12-updates-and-channels) | An install follows one channel and updates itself. A running session keeps its build while a task is open. | Built | [1_INSTALL.md](1_INSTALL.md#upgrade) |
-| 2.1 | [First contact](#21-first-contact) | At the first session with the settings not set, the planner applies the base branch and the checks tmb suggests from the repo's files, and the workflow it recommends from a scan of the repo, and tells the Human which and why ([The planner recommends the workflow](2_ONBOARD.md#the-planner-recommends-the-workflow)). | Built | [2_ONBOARD.md](2_ONBOARD.md) |
+| 2.1 | [First contact](#21-first-contact) | At the first session with the settings not set, the planner applies the base branch and the checks tmb suggests from the repo's files, and the branching strategy it recommends from a scan of the repo, and tells the Human which and why ([The planner recommends the branching strategy](2_ONBOARD.md#the-planner-recommends-the-branching-strategy)). | Built | [2_ONBOARD.md](2_ONBOARD.md) |
 | 2.2 | [Index and code-graph refresh](#22-index-and-code-graph-refresh) | `tmb init` or `tmb index` builds a code graph per repo from its base branch. A lookup that finds the graph behind brings it forward first. | Built | [2_CODE_GRAPH.md](2_CODE_GRAPH.md) |
 | 3.1 | [Task](#31-task) | The planner writes the spec, a worker implements, the engine runs the checks at close, the reviewer reviews, and the Human merges. A docs task is the same, written by the planner. | Built | [3_TASKS.md](3_TASKS.md) |
 | 3.5 | [Pull request comment triage](#35-pull-request-comment-triage) | A sync with the remote brings review comments into the record, and the planner sorts them into tasks on the pull request's branch. | Planned (trustmybot/tmb#70) | [3_TASKS.md](3_TASKS.md) |
-| 3.9 | [Agile mode](#39-agile-mode) | Tasks close on their checks and are fast-forward merged into one feature branch per topic. The branch is reviewed once and merges as one pull request when the topic is done. | Built | [3_WORKFLOW.md](3_WORKFLOW.md) |
-| 3.10 | [Truest mode](#310-truest-mode) | Each task is cut from the base branch, is reviewed after its checks pass, and gets its own pull request. | Built | [3_WORKFLOW.md](3_WORKFLOW.md) |
+| 3.9 | [Feature branch](#39-feature-branch) | Tasks close on their checks and are fast-forward merged into one feature branch per topic. The branch is reviewed once and merges as one pull request when the topic is done. | Built | [3_WORKFLOW.md](3_WORKFLOW.md) |
+| 3.10 | [One branch per task](#310-one-branch-per-task) | Each task is cut from the base branch, is reviewed after its checks pass, and gets its own pull request. | Built | [3_WORKFLOW.md](3_WORKFLOW.md) |
 | 4.1 | [Published extension lifecycle](#41-published-extension-lifecycle) | The planner finds and vets a published skill, tool server or host plugin for a capability gap, and the Human approves each install. | Planned (trustmybot/tmb#112) | [4_EXTENDING.md](4_EXTENDING.md) |
 | 4.2 | [Creating an agent or a skill](#42-creating-an-agent-or-a-skill) | The planner creates an agent on its own call, or drafts a project skill for the Human to approve. A consultant is such an agent: it advises, and the Human decides. | Planned (trustmybot/tmb#437) | [4_EXTENDING.md](4_EXTENDING.md) |
 | 5.1 | [Bug report](#51-bug-report) | When tmb itself breaks, or on `tmb feedback`, the Human reads a cleaned draft. Nothing is sent without the Human's yes. | Built | [1_INSTALL.md](1_INSTALL.md#bug-reports) |
@@ -104,8 +104,8 @@ flowchart LR
 flowchart LR
     A["Session start: settings are not set"] --> B["Engine tells the planner what is not set and what it found in the project"]
     B --> C["Planner follows the onboarding skill: applies the base branch and the checks tmb suggests, and shows them"]
-    C --> D["Planner applies the workflow tmb's scan recommends and tells the Human which and why"]
-    D --> E["Review mode stored, with the way it was set"]
+    C --> D["Planner applies the branching strategy tmb's scan recommends and tells the Human which and why"]
+    D --> E["Branching strategy stored, with the way it was set"]
     E --> F["Tasks can start"]
 ```
 
@@ -127,7 +127,7 @@ flowchart LR
     B --> C["Planner writes the spec; engine cuts the task's branch and worktree"]
     C --> D["A worker implements and closes; a docs task the planner writes itself"]
     D --> E["Checks pass on the task's commit"]
-    E --> F["Review, per the review mode: 3.9 or 3.10"]
+    E --> F["Review, per the branching strategy: 3.9 or 3.10"]
     F --> G["Merge gate: the pull request opens on the covered commit"]
     G --> H["Human merges"]
 ```
@@ -142,7 +142,7 @@ flowchart LR
     D --> E["New tip reviewed, then pushed to the same pull request"]
 ```
 
-### 3.9 Agile mode
+### 3.9 Feature branch
 
 ```mermaid
 flowchart LR
@@ -160,7 +160,7 @@ flowchart LR
     K -.-> G
 ```
 
-### 3.10 Truest mode
+### 3.10 One branch per task
 
 ```mermaid
 flowchart LR

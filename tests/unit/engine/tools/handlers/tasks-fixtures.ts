@@ -34,7 +34,7 @@ export function useTaskProject(): void {
     if (!opened.ok) throw opened.error;
     store = opened.store;
     writeSetting(store, HUMAN, "base_branch", "main");
-    writeSetting(store, HUMAN, "review_mode", "agile");
+    writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
     writeSetting(store, HUMAN, "checks", ["echo project check"]);
     issueId = issueCreate(store, HUMAN, { title: "The goal" }).id;
     featureStart(store, HUMAN, { name: FEATURE }, context());

@@ -21,7 +21,7 @@ const PASSED = { state: "success", context: "tmb/review", description: "Passed t
 /** A truest project whose origin is the stand-in's repository; returns it and the bare repository behind it. */
 function truestProject(): { project: string; bare: string } {
   const project = setUpProject("true", undefined, { origin: true });
-  writeSettings(project, { review_mode: "truest" });
+  writeSettings(project, { branching_strategy: "github-flow" });
   const bare = git(project, "config", "--get", "remote.origin.url");
   github.point(project);
   return { project, bare };

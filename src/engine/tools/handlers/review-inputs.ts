@@ -140,6 +140,7 @@ export const featurePrSchema: InputSchema = {
     feature: FEATURE_FIELD,
     title: { type: "string", description: "Its title.", pattern: NOT_BLANK },
     body: { type: "string", description: "The pull request's description; tmb adds how the review went." },
+    needed_by: { type: "string", description: "The branch that needs this code now, while a task on the feature branch is not done yet.", pattern: NOT_BLANK },
   },
   required: ["feature", "title"],
   additionalProperties: false,

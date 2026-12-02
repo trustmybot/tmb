@@ -85,10 +85,10 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | The planner's open work restored from the record at each session start | 2 (injection) |
 | Project `.gitignore` excludes tmb's project folder | 1 (init) |
 | tmb cuts every task branch and worktree; a worker starts only on a task whose worktree is ready | 1 + 2 |
-| Feature branch cut from the fetched base branch; a truest task rebased onto a moved base before its pull request | 1 |
+| Feature branch cut from the fetched base branch; a task on its own branch rebased onto a moved base before its pull request | 1 |
 | Base branch brought into a feature branch before its review | 6 only; the brief says whether the branch holds the base |
 | Worktree cleanup on task close | 1 (close) |
-| No task starts until the review mode is set | 1 |
+| No task starts until the branching strategy is set | 1 |
 | The code graph read before a task starts | 6 only |
 | A decision recorded for every task | 6 only |
 | Project skill and published extension files change only with the Human's approval; a created agent's only through the planner's recorded call | Planned (trustmybot/tmb#437) |
@@ -104,7 +104,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 |---|---|
 | Started only when its prompt names an open task whose worktree is ready | 2 |
 | A role's model and effort written into its role file; no effort per task | 3 |
-| Rework after a failed review | 1 in truest mode (a fail reopens the task); 6 only in agile mode. Escalation after two fails since the last pass: 2 in truest mode (trustmybot/tmb#400) |
+| Rework after a failed review | 1 with one branch per task (a fail reopens the task); 6 only on a feature branch. Escalation after two fails since the last pass: 2 with one branch per task (trustmybot/tmb#400) |
 | Runs in the task's own worktree, which tmb cut or adopted from the host | 1 + 2 |
 | Its start and stop recorded as a run | 2 |
 | Cannot create branches | 6 only |
@@ -129,7 +129,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | The reviewer role is the caller's word, checked against an open reviewer run on that host | 1 |
 | Recording a verdict is reviewer-only | 1 |
 | A verdict is taken only on the branch's current tip | 1 |
-| A fail reopens a truest task; in agile mode the planner starts fix tasks | 1 (truest); 6 only (agile) |
+| A fail reopens a task on its own branch; on a feature branch the planner starts fix tasks | 1 (own branch); 6 only (feature branch) |
 | Cannot edit code (read-only review) | 3 (Claude Code) |
 | Diff-level judgment: whether a behaviour change the probes show is a bug | 6 only |
 | Special-casing judged against the spec's rule, including existing test lines changed alongside code, which the reviewer lists with git | 6 only; layer 1's close report carries the same evidence to the planner |

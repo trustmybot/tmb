@@ -39,7 +39,7 @@ export const endCheck: Step = {
     const allTasks = tasks(world);
     const stillOpen = allTasks.filter((task) => task.state === "open");
     checks.ok("no task is left open", stillOpen.length === 0, show(stillOpen));
-    // The review mode step drops its probe feature branch in api, so dropped ones are left out:
+    // The branching strategy step abandons its probe feature branch in api, so abandoned ones are left out:
     // without the session steps (no --with-model) that probe is the only feature branch.
     const liveFeatures = features(world).filter((feature) => feature.state !== "abandoned");
     if (liveFeatures.length === 0) {

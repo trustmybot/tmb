@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { issueSyncOf, issueSyncOn, readSettings, SettingError, settingLines, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
+import { chooseBranchingStrategy, noBranchingStrategy, presetOf, branchingStrategyChosenVia, reviewModeOf, type Settings, WORKFLOW_PRESETS, writeRepos } from "../../../../src/engine/workspace/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { configFilePath } from "../../../../src/engine/workspace/index.ts";
@@ -30,7 +31,7 @@ afterEach(() => {
 
 describe("settings in the record", () => {
   test("start unset", () => {
-    expect(readSettings(store)).toEqual({ host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
+    expect(readSettings(store)).toEqual({ host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
   });
 
   test("each set is one setting change by the actor, and the current value is the newest", () => {
@@ -38,7 +39,7 @@ describe("settings in the record", () => {
     expect(writeSetting(store, HUMAN, "checks", ["bun run lint", "bun test"])).toBe(true);
     expect(writeSetting(store, HUMAN, "base_branch", "develop")).toBe(true);
 
-    expect(readSettings(store)).toEqual({ host: null, host_roles: null, base_branch: "develop", review_mode: null, checks: ["bun run lint", "bun test"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
+    expect(readSettings(store)).toEqual({ host: null, host_roles: null, base_branch: "develop", branching_strategy: null, checks: ["bun run lint", "bun test"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
     const audit = store.listSettingChanges();
     expect(audit).toHaveLength(3);
     expect(audit.every((entry) => entry.createdBy.kind === "human")).toBe(true);
@@ -61,22 +62,32 @@ describe("settings in the record", () => {
   });
 
   test("the store keeps them across a rebuild of the projections", () => {
-    writeSetting(store, HUMAN, "review_mode", "agile");
+    writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
     store.rebuildProjections();
-    expect(readSettings(store).review_mode).toBe("agile");
+    expect(readSettings(store).branching_strategy).toBe("feature-branch");
   });
 });
 
 describe("validation", () => {
-  test("takes truest, and refuses a mode that does not exist, recording nothing for it", () => {
-    expect(writeSetting(store, HUMAN, "review_mode", "truest")).toBe(true);
-    expect(readSettings(store).review_mode).toBe("truest");
-    expect(() => writeSetting(store, HUMAN, "review_mode", "strict")).toThrow(new SettingError('review mode must be agile or truest, got "strict"'));
-    expect(store.listSettingChanges()).toHaveLength(1);
+  test("takes each built preset, and refuses a strategy that does not exist, recording nothing for it", () => {
+    expect(writeSetting(store, HUMAN, "branching_strategy", "github-flow")).toBe(true);
+    expect(readSettings(store).branching_strategy).toBe("github-flow");
+    expect(writeSetting(store, HUMAN, "branching_strategy", "trunk-based")).toBe(true);
+    expect(() => writeSetting(store, HUMAN, "branching_strategy", "strict")).toThrow(new SettingError('branching strategy must be feature-branch, github-flow, trunk-based, got "strict"'));
+    expect(store.listSettingChanges()).toHaveLength(2);
   });
 
-  test("refuses an unknown review mode", () => {
-    expect(() => validateSetting("review_mode", "fast")).toThrow(/review mode must be agile or truest, got "fast"/);
+  test("refuses a preset not built yet, naming its nearest built one and the axis tmb does not build", () => {
+    expect(() => validateSetting("branching_strategy", "gitflow")).toThrow(
+      "the branching strategy gitflow (GitFlow) is not built yet: tmb does not build its release branches (release-and-hotfix); its nearest built one is feature-branch (Feature branch), so set branching_strategy to feature-branch",
+    );
+    expect(() => validateSetting("branching_strategy", "stacked")).toThrow(/when its pull request opens \(stacked\); its nearest built one is github-flow/);
+    expect(() => validateSetting("branching_strategy", "gitlab-flow")).toThrow(/its base branches \(environments\) or release branches \(promotion\); its nearest built one is feature-branch/);
+    expect(() => validateSetting("repos", { web: { base_branch: "main", branching_strategy: "forking" } })).toThrow(/its base branches \(upstream\); its nearest built one is feature-branch/);
+  });
+
+  test("refuses the old values as a branching strategy, naming the new ones", () => {
+    expect(() => validateSetting("branching_strategy", "agile")).toThrow("review_mode is now branching_strategy, a preset's id: agile is feature-branch and truest is github-flow");
   });
 
   test("refuses an empty base branch or host, and trims the text it keeps", () => {
@@ -142,11 +153,11 @@ describe("validation", () => {
 
 describe("settingLines", () => {
   test("shows one line per setting, quoting each check and naming what is unset", () => {
-    expect(settingLines({ host: "host-a", host_roles: { "host-a": "planner", "host-b": "reviewer" }, base_branch: "main", review_mode: "agile", checks: ["bun run lint", "go test ./..."], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null })).toEqual([
+    expect(settingLines({ host: "host-a", host_roles: { "host-a": "planner", "host-b": "reviewer" }, base_branch: "main", branching_strategy: "feature-branch", checks: ["bun run lint", "go test ./..."], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null })).toEqual([
       "host: host-a",
       "host roles: host-a planner, host-b reviewer",
       "base branch: main",
-      "review mode: agile",
+      "branching strategy: Feature branch (feature-branch)",
       'checks: "bun run lint", "go test ./..."',
       "shared folders: (not set)",
       "graph resolution: (not set)",
@@ -154,14 +165,14 @@ describe("settingLines", () => {
       "role models: each role on its own default (not set)",
       "labels: status (at most 1): status/triage; decision (at most 1): decision/needs-human, decision/reviewed; theme: theme/design-gap, theme/docs-drift, theme/regression, theme/tech-debt; area: (none) (tmb's default, not set)",
     ]);
-    const none = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, labels: null } as const;
+    const none = { host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, labels: null } as const;
     expect(settingLines({ ...none, role_models: { worker: { model: "m", effort: "e" }, reviewer: { model: "n" } } }).at(-2)).toBe("role models: worker m:e, reviewer n");
     expect(settingLines({ ...none, role_models: {} }).at(-2)).toBe("role models: each role on its own default");
-    expect(settingLines({ host: null, host_roles: null, base_branch: null, review_mode: null, checks: [], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null })).toEqual([
+    expect(settingLines({ host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: [], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null })).toEqual([
       "host: (not set)",
       "host roles: (not set)",
       "base branch: (not set)",
-      "review mode: (not set)",
+      "branching strategy: (not set)",
       "checks: (none)",
       "shared folders: (not set)",
       "graph resolution: (not set)",
@@ -196,7 +207,7 @@ describe("issue sync", () => {
   });
 });
 
-const NO_SETTINGS_FOR_SYNC = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null } as const;
+const NO_SETTINGS_FOR_SYNC = { host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null } as const;
 
 describe("shared folders (trustmybot/tmb#286)", () => {
   test("are folders inside the repo, cleaned and named once", () => {
@@ -268,5 +279,118 @@ describe("graph resolution under its old name", () => {
     expect((refused as HandlerError).message).toContain("graph_resolution");
     expect(store.listSettingChanges()).toEqual([]);
     expect(settingsSet(store, PLANNER, { graph_resolution: "name-based" }, { projectDir: dir }).changed).toEqual(["graph_resolution"]);
+  });
+});
+
+// The branching strategy was stored as review_mode, agile or truest, before presets on six axes
+// (3_WORKFLOW.md, "Branching strategies"). A config file or record written then keeps working.
+describe("the branching strategy under its old name", () => {
+  const PLANNER: Actor = { kind: "agent", role: "planner", host: "test" };
+
+  test("a config file naming review_mode agile or truest reads as feature-branch or github-flow, workspace and per repo", () => {
+    writeFileSync(configFilePath(dir), 'review_mode = "agile"\n');
+    expect(readSettings(store).branching_strategy).toBe("feature-branch");
+    writeFileSync(configFilePath(dir), 'review_mode = "truest"\n\n[repos.web]\nbase_branch = "main"\nreview_mode = "agile"\n\n[repos.api]\nbase_branch = "main"\nreview_mode = "truest"\n');
+    const settings = readSettings(store);
+    expect(settings.branching_strategy).toBe("github-flow");
+    expect(settings.repos).toEqual({ web: { base_branch: "main", branching_strategy: "feature-branch" }, api: { base_branch: "main", branching_strategy: "github-flow" } });
+  });
+
+  test("a config file naming both keys takes branching_strategy", () => {
+    writeFileSync(configFilePath(dir), 'review_mode = "agile"\nbranching_strategy = "trunk-based"\n');
+    expect(readSettings(store).branching_strategy).toBe("trunk-based");
+  });
+
+  test("a config file whose review_mode is no mode is refused at its line, as a branching strategy", () => {
+    writeFileSync(configFilePath(dir), 'base_branch = "main"\nreview_mode = "fast"\n');
+    expect(() => readSettings(store)).toThrow(/config\.toml:2: branching strategy must be feature-branch, github-flow, trunk-based, got "fast"/);
+  });
+
+  test("a record holding review_mode rows reads as branching_strategy, workspace and per repo, and the file takes the new names", () => {
+    store.recordSettingChange(HUMAN, { key: "review_mode", oldValue: null, newValue: '"truest"', how: "planner" });
+    store.recordSettingChange(HUMAN, { key: "repos", oldValue: null, newValue: JSON.stringify({ web: { base_branch: "main", review_mode: "agile" } }) });
+    const settings = readSettings(store);
+    expect(settings.branching_strategy).toBe("github-flow");
+    expect(settings.repos).toEqual({ web: { base_branch: "main", branching_strategy: "feature-branch" } });
+    const text = readFileSync(configFilePath(dir), "utf8");
+    expect(text).toContain('branching_strategy = "github-flow"');
+    expect(text).not.toContain("review_mode");
+    expect(writeSetting(store, HUMAN, "branching_strategy", "github-flow")).toBe(false);
+  });
+
+  test("a write of review_mode is refused, naming branching_strategy, recording nothing", () => {
+    expect(() => writeSetting(store, HUMAN, "review_mode" as never, "agile")).toThrow(/review_mode is now branching_strategy.*set branching_strategy instead/);
+    expect(() => validateSetting("repos", { web: { base_branch: "main", review_mode: "agile" } })).toThrow(/not review_mode; review_mode is now branching_strategy/);
+    expect(store.listSettingChanges()).toEqual([]);
+  });
+
+  test("settings_set with review_mode is refused, and the refusal names branching_strategy", () => {
+    let refused: unknown;
+    try {
+      settingsSet(store, PLANNER, { review_mode: "agile" }, { projectDir: dir });
+    } catch (error) {
+      refused = error;
+    }
+    expect(refused).toBeInstanceOf(HandlerError);
+    expect((refused as HandlerError).code).toBe("invalid_input");
+    expect((refused as HandlerError).message).toContain("settings_set does not take review_mode; review_mode is now branching_strategy");
+    expect(store.listSettingChanges()).toEqual([]);
+  });
+});
+
+describe("the preset and the review unit a repo follows", () => {
+  const NONE: Settings = { host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null };
+
+  test("reviewModeOf is truest when one branch holds a task, agile when it holds an issue or a topic", () => {
+    expect(reviewModeOf({ ...NONE, branching_strategy: "feature-branch" }, null)).toBe("agile");
+    expect(reviewModeOf({ ...NONE, branching_strategy: "github-flow" }, null)).toBe("truest");
+    expect(reviewModeOf({ ...NONE, branching_strategy: "trunk-based" }, null)).toBe("truest");
+    expect(reviewModeOf(NONE, null)).toBeNull();
+  });
+
+  test("reviewModeOf reads the branchHolds axis, never the preset's id", () => {
+    const original = WORKFLOW_PRESETS["feature-branch"].branchHolds;
+    const preset = WORKFLOW_PRESETS["feature-branch"] as { branchHolds: string };
+    try {
+      preset.branchHolds = "task";
+      expect(reviewModeOf({ ...NONE, branching_strategy: "feature-branch" }, null)).toBe("truest");
+      preset.branchHolds = "issue";
+      expect(reviewModeOf({ ...NONE, branching_strategy: "feature-branch" }, null)).toBe("agile");
+    } finally {
+      preset.branchHolds = original;
+    }
+  });
+
+  test("presetOf takes the repo's own, else the workspace's", () => {
+    const settings: Settings = { ...NONE, branching_strategy: "feature-branch", repos: { web: { base_branch: "main", branching_strategy: "trunk-based" }, api: { base_branch: "main" } } };
+    expect(presetOf(settings, "web")!.id).toBe("trunk-based");
+    expect(presetOf(settings, "api")!.id).toBe("feature-branch");
+    expect(presetOf(settings, null)!.id).toBe("feature-branch");
+    expect(reviewModeOf(settings, "web")).toBe("truest");
+    expect(reviewModeOf(settings, "api")).toBe("agile");
+    expect(presetOf(NONE, "web")).toBeNull();
+  });
+});
+
+describe("which way the branching strategy was chosen", () => {
+  test("a choice is recorded under branching_strategy, workspace and per repo", () => {
+    expect(chooseBranchingStrategy(store, HUMAN, "github-flow", "init")).toBe(true);
+    expect(store.newestSettingChange("branching_strategy")).toMatchObject({ newValue: '"github-flow"', how: "init" });
+    expect(writeRepos(store, HUMAN, { web: { base_branch: "main", branching_strategy: "trunk-based" } }, "planner")).toBe(true);
+    expect(store.newestSettingChange("branching_strategy", "web")).toMatchObject({ oldValue: null, newValue: '"trunk-based"', how: "planner" });
+  });
+
+  test("reads the newest of branching_strategy and the older review_mode key", () => {
+    expect(branchingStrategyChosenVia(store)).toBeNull();
+    store.recordSettingChange(HUMAN, { key: "review_mode", oldValue: null, newValue: '"agile"', how: "onboard" });
+    expect(branchingStrategyChosenVia(store)).toBe("onboard");
+    chooseBranchingStrategy(store, HUMAN, "github-flow", "planner");
+    expect(branchingStrategyChosenVia(store)).toBe("planner");
+    store.recordSettingChange(HUMAN, { key: "review_mode", oldValue: null, newValue: null, how: "init" });
+    expect(branchingStrategyChosenVia(store)).toBe("init");
+  });
+
+  test("the refusal while none is set names the scan, settings_set and the config key", () => {
+    expect(noBranchingStrategy()).toBe("no branching strategy is set; the planner applies the preset branching_strategy_scan recommends with settings_set, or set branching_strategy in .tmb/config.toml");
   });
 });

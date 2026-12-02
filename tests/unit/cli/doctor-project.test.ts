@@ -5,7 +5,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import path from "node:path";
 import { adapter as claudeCode, roleFiles } from "../../../src/adapters/claude-code/index.ts";
 import { exitCode, runChecks, runDoctorCommand } from "../../../src/cli/commands/doctor/index.ts";
-import { projectDbPath, tieProgram, writeSetting } from "../../../src/engine/index.ts";
+import { settingsCheck } from "../../../src/cli/commands/doctor/state-checks.ts";
+import { projectDbPath, SETTING_NAMES, type Settings, tieProgram, writeSetting } from "../../../src/engine/index.ts";
 import { git } from "../../lib/git.ts";
 import { answering, env, HUMAN, io, notOk, of, PLANNER, project, root, setUpEachTest, stateDir, withStore } from "./doctor-fixtures.ts";
 
@@ -90,7 +91,7 @@ describe("the project", () => {
     expect(findings.some((finding) => finding.summary.includes("keeps this project on tmb 1.1.0"))).toBe(true);
   });
 
-  test("the review mode not set names the planner and the config file", () => {
+  test("the branching strategy not set names the planner and the config file", () => {
     const other = path.join(root, "unchosen");
     mkdirSync(other);
     git(other, "init", "-q");
@@ -99,9 +100,19 @@ describe("the project", () => {
       writeSetting(store, HUMAN, "checks", ["bun test"]);
     });
     const [settings] = notOk(of(runChecks(env({ cwd: other })), "settings"));
-    expect(settings!.summary).toContain("review mode is not set");
+    expect(settings!.summary).toBe("the branching strategy is not set, so no task starts");
     expect(settings!.fix!.say).toBe(`ask the planner to set it, or edit ${path.join(other, ".tmb", "config.toml")}`);
     expect(settings!.fix!.say).not.toContain("onboard");
+  });
+
+  test("a workspace whose repos follow different presets names each repo's, by label and id", () => {
+    const settings = { ...Object.fromEntries(SETTING_NAMES.map((name) => [name, null])), branching_strategy: "feature-branch" } as Settings;
+    const ok = (repos: Settings["repos"]) => settingsCheck(env(), root, { ...settings, repos })[0]!;
+    const differ = ok({ a: { base_branch: "dev" }, b: { base_branch: "main", branching_strategy: "github-flow" } });
+    expect(differ.status).toBe("ok");
+    expect(differ.summary).toBe("every setting is set, the branching strategy included; branching strategy per repo: a Feature branch (`feature-branch`), b GitHub Flow (`github-flow`)");
+    // A repo naming the workspace's preset as its own follows the same one: nothing per repo to name.
+    expect(ok({ a: { base_branch: "dev" }, b: { base_branch: "main", branching_strategy: "feature-branch" } }).summary).toBe("every setting is set, the branching strategy included");
   });
 
   test("a hand-edited label list that fails the rules is named with the rule, and tmb reads its default", () => {
@@ -110,7 +121,7 @@ describe("the project", () => {
     git(other, "init", "-q");
     withStore(other, (store) => {
       writeSetting(store, HUMAN, "base_branch", "main");
-      writeSetting(store, HUMAN, "review_mode", "agile");
+      writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
       writeSetting(store, HUMAN, "checks", ["bun test"]);
     });
     const config = path.join(other, ".tmb", "config.toml");

@@ -798,8 +798,27 @@ function textUses(lines: (text: string, name: string) => number[], name: string,
 /** A call of the graph as a use: the file and line it is written at, and the node it reaches. */
 export type GraphUse = Use & { dst: number };
 
-/** One Python "what uses X" question: X, its file, how many named symbols share its name, the runtime's uses of X, and each arm's. */
-export type PythonQuestion = { symbol: number; name: string; file: string; sharing: number; key: readonly Use[]; answers: Record<Arm, readonly Use[]> };
+/**
+ * One Python "what uses X" question: X, its file, how many named symbols share its name, the
+ * runtime's uses of X, each arm's, and the graph's uses of X by may edge, which the arm of must and
+ * may edges adds to the graph's own (`pythonArmAnswers`).
+ */
+export type PythonQuestion = { symbol: number; name: string; file: string; sharing: number; key: readonly Use[]; answers: Record<Arm, readonly Use[]>; may?: readonly Use[] };
+
+/**
+ * The Python arms: those of every language, the code graph by must edges alone, and the code graph
+ * by must and may edges together (CODE_GRAPH.md, Benchmark detail, "Must edges and may edges are
+ * scored apart"). TypeScript has no may edges, so its arms stay `ARMS`.
+ */
+export const PYTHON_ARMS = [...ARMS, "graph-may"] as const;
+export type PythonArm = (typeof PYTHON_ARMS)[number];
+/** What each Python arm is, for a reader. */
+export const PYTHON_ARM_LABELS: Record<PythonArm, string> = { ...ARM_LABELS, "graph-may": "code graph, must and may edges" };
+
+/** An arm's answer to a Python question: the arm of must and may edges answers the graph's uses and its may edge uses. */
+export function pythonArmAnswers(q: PythonQuestion, arm: PythonArm): readonly Use[] {
+  return arm === "graph-may" ? [...q.answers.graph, ...(q.may ?? [])] : q.answers[arm];
+}
 
 /** How many questions of each split the sample takes, and the seed it is drawn with. */
 export const PYTHON_SAMPLE = { perSplit: 50, seed: 3 } as const;
@@ -818,6 +837,8 @@ export function pythonQuestions(input: {
   at: Locator;
   seen: readonly SeenCall[];
   graph: readonly GraphUse[];
+  /** The graph's uses by may edge, which only the arm of must and may edges answers. */
+  may?: readonly GraphUse[];
   texts: ReadonlyMap<string, string>;
   sample?: { perSplit: number; seed: number };
 }): { questions: PythonQuestion[]; candidates: number } {
@@ -849,11 +870,16 @@ export function pythonQuestions(input: {
     });
     return seededSample(inSplit, sample.perSplit, sample.seed);
   });
-  const graphOf = new Map<number, Use[]>();
-  for (const g of input.graph) {
-    const dst = input.rolled.get(g.dst) ?? g.dst;
-    graphOf.set(dst, [...(graphOf.get(dst) ?? []), { file: g.file, line: g.line }]);
-  }
+  const usesOf = (graph: readonly GraphUse[]): Map<number, Use[]> => {
+    const out = new Map<number, Use[]>();
+    for (const g of graph) {
+      const dst = input.rolled.get(g.dst) ?? g.dst;
+      out.set(dst, [...(out.get(dst) ?? []), { file: g.file, line: g.line }]);
+    }
+    return out;
+  };
+  const graphOf = usesOf(input.graph);
+  const mayOf = usesOf(input.may ?? []);
   const questions = drawn.map(({ x, uses }): PythonQuestion => {
     const declaration = { file: x.path, line: x.start };
     return {
@@ -863,6 +889,7 @@ export function pythonQuestions(input: {
       sharing: sharing.get(x.name) ?? 1,
       key: uses,
       answers: { "text-word": textUses(wordLines, x.name, input.texts, declaration), "text-call": textUses(callLines, x.name, input.texts, declaration), graph: graphOf.get(x.id) ?? [] },
+      may: mayOf.get(x.id) ?? [],
     };
   });
   return { questions, candidates: candidates.length };
@@ -870,7 +897,7 @@ export function pythonQuestions(input: {
 
 /** One arm's scores where precision is judged on run lines: precision, recall, the answers left unjudged, and those that are no call. */
 export type JudgedScores = ArmScores & { unjudged: number; noCall: number };
-export type JudgedGroup = { questions: number; arms: Record<Arm, JudgedScores> };
+export type JudgedGroup = { questions: number; arms: Record<PythonArm, JudgedScores> };
 /**
  * A Python repo's scores: at the named-symbol level, pooled and split by how many symbols share X's
  * name; at the file level, pooled; and the runtime uses the graph misses at the named-symbol level,
@@ -890,7 +917,7 @@ export type PythonScores = { symbols: { pooled: JudgedGroup; bySharing: Record<S
  * is an unresolved call site of the graph (`unresolved`) inside that same caller.
  */
 export function scorePython(questions: readonly PythonQuestion[], at: Locator, judge: (use: Use, x: number) => Verdict, unresolved: (file: string, line: number) => boolean): PythonScores {
-  const empty = (): JudgedGroup => ({ questions: 0, arms: Object.fromEntries(ARMS.map((a) => [a, { precision: { n: 0, of: 0 }, recall: { n: 0, of: 0 }, unjudged: 0, noCall: 0 }])) as Record<Arm, JudgedScores> });
+  const empty = (): JudgedGroup => ({ questions: 0, arms: Object.fromEntries(PYTHON_ARMS.map((a) => [a, { precision: { n: 0, of: 0 }, recall: { n: 0, of: 0 }, unjudged: 0, noCall: 0 }])) as Record<PythonArm, JudgedScores> });
   const scores: PythonScores = { symbols: { pooled: empty(), bySharing: Object.fromEntries(SPLITS.map((s) => [s.label, empty()])) as Record<SplitLabel, JudgedGroup> }, files: empty(), missed: { n: 0, reported: 0, silent: 0 } };
   const symbolOf = (u: Use): string | undefined => at(u.file, u.line)?.toString();
   const fileOf = (u: Use): string => u.file;
@@ -906,8 +933,8 @@ export function scorePython(questions: readonly PythonQuestion[], at: Locator, j
   const add = (groups: readonly JudgedGroup[], q: PythonQuestion, unit: (u: Use) => string | undefined, own: string): Map<string, Use[]> => {
     const key = byUnit(q.key, unit, own);
     for (const g of groups) g.questions++;
-    for (const arm of ARMS) {
-      const answers = byUnit(q.answers[arm], unit, own);
+    for (const arm of PYTHON_ARMS) {
+      const answers = byUnit(pythonArmAnswers(q, arm), unit, own);
       let right = 0;
       let wrong = 0;
       let noCall = 0;
@@ -945,6 +972,9 @@ export function scorePython(questions: readonly PythonQuestion[], at: Locator, j
   return scores;
 }
 
+/** What each Python arm is, on one line. */
+const PYTHON_ARM_LEGEND = PYTHON_ARMS.map((a) => `${a}: ${PYTHON_ARM_LABELS[a]}`).join("; ");
+
 const NO_CALL_LEGEND = "no call: answers whose every line is a bare decorator, as @d or @obj.x, a use that is no call, left out of precision and of the recall key";
 
 /** A Python repo's scores as a table for a reader, with a line naming what each arm is and one for the graph's misses. */
@@ -954,11 +984,11 @@ export function pythonTable(title: string, scores: PythonScores): string {
     ...SPLITS.map((s): [string, JudgedGroup] => [`named symbols, name shared by ${s.label}`, scores.symbols.bySharing[s.label]]),
     ["files, all", scores.files],
   ];
-  const head = ["questions", ...ARMS.flatMap((a) => [`${a} precision`, `${a} recall`, `${a} unjudged`, `${a} no call`])];
-  const cells = rows.map(([label, g]) => [label, String(g.questions), ...ARMS.flatMap((a) => [format(g.arms[a].precision), format(g.arms[a].recall), String(g.arms[a].unjudged), String(g.arms[a].noCall)])]);
+  const head = ["questions", ...PYTHON_ARMS.flatMap((a) => [`${a} precision`, `${a} recall`, `${a} unjudged`, `${a} no call`])];
+  const cells = rows.map(([label, g]) => [label, String(g.questions), ...PYTHON_ARMS.flatMap((a) => [format(g.arms[a].precision), format(g.arms[a].recall), String(g.arms[a].unjudged), String(g.arms[a].noCall)])]);
   const m = scores.missed;
   const misses = `graph, named symbols: ${m.n} runtime uses missed, reported as unresolved ${format({ n: m.reported, of: m.n })}, neither returned nor reported ${m.silent}`;
-  return [title, ARM_LEGEND, "unjudged: answers on lines where no test ran a call, left out of precision", NO_CALL_LEGEND, ...columns([["", ...head], ...cells]), misses].join("\n");
+  return [title, PYTHON_ARM_LEGEND, "unjudged: answers on lines where no test ran a call, left out of precision", NO_CALL_LEGEND, ...columns([["", ...head], ...cells]), misses].join("\n");
 }
 
 /** The graph's calls as uses: every edge that is a call (`callLinks`), from the given files, at its line. */
@@ -969,6 +999,14 @@ function graphCallUses(db: Database, files: ReadonlySet<string>): GraphUse[] {
     )
     .all(BASE_LAYER) as { path: string; line: number; dst: number; callState: string | null }[];
   return rows.filter((r) => r.callState !== null && files.has(r.path)).map((r) => ({ file: r.path, line: r.line, dst: r.dst }));
+}
+
+/** The graph's may edges as uses (CODE_GRAPH.md, "Edges on proof"), from the given files, at their line. */
+function graphMayUses(db: Database, files: ReadonlySet<string>): GraphUse[] {
+  const rows = db
+    .query("SELECT s.path AS path, m.line AS line, m.dst_id AS dst FROM may_edges m JOIN symbols s ON s.id = m.src_id WHERE m.layer = ? AND m.line IS NOT NULL")
+    .all(BASE_LAYER) as { path: string; line: number; dst: number }[];
+  return rows.filter((r) => files.has(r.path)).map((r) => ({ file: r.path, line: r.line, dst: r.dst }));
 }
 
 /** The graph's unresolved call sites, `file:line`. */
@@ -1000,7 +1038,7 @@ export async function measurePythonUses(repoDir: string, sha: string, strategy: 
     const texts = languageTexts(repoDir, sha, PYTHON);
     const read = new Set([...parsedFiles(db)].filter((f) => texts.has(f)));
     const seen = throughDecorators(seenCalls(runtime.edges, runtimeNodes(db)), rows, rolled, texts);
-    const { questions, candidates } = pythonQuestions({ rows, rolled, at, seen, graph: graphCallUses(db, read), texts, sample });
+    const { questions, candidates } = pythonQuestions({ rows, rolled, at, seen, graph: graphCallUses(db, read), may: graphMayUses(db, read), texts, sample });
     const sites = unresolvedSites(db);
     const scores = scorePython(questions, at, lineJudge(seen, rolled, noCallLines(texts)), (file, line) => sites.has(`${file}:${line}`));
     return { scores, questions, candidates, seen: seen.length, unmapped: seen.filter((c) => c.callees.length === 0).length };

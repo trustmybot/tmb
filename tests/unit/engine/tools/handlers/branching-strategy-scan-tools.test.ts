@@ -1,5 +1,5 @@
 // branching_strategy_scan: the operation scans the project's repo and returns the evidence, the
-// preset, the built preset it maps to and the review mode that one stores.
+// preset, the built preset it maps to and the branching strategy that one stores.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -44,13 +44,14 @@ describe("branching_strategy_scan", () => {
     expect("action" in operation && operation.action).toBe("record.read");
   });
 
-  test("names the preset, the built preset it maps to and the review mode it stores", () => {
+  test("names the preset, the built preset it maps to, the branching strategy it stores and the axis that differs", () => {
     const result = branchingStrategyScan(store, PLANNER, {}, context());
     expect(result.repo).toBe(".");
     expect(result.evidence.localBranches).toEqual(["develop", "main"]);
     expect(result.preset.id).toBe("gitflow");
-    expect(result.builtPreset.id).toBe("one-per-topic");
-    expect(result.reviewMode).toBe("agile");
+    expect(result.builtPreset.id).toBe("feature-branch");
+    expect(result.branchingStrategy).toBe("feature-branch");
+    expect(result.unbuiltAxes).toEqual(["releaseBranches"]);
     expect(result.matched[0]!.facts[0]).toMatch(/`develop` and `main` both exist/);
     expect(result.evidence.unread.map((source) => source.source)).toEqual(["github"]);
   });

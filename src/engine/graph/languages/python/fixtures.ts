@@ -75,7 +75,7 @@ export type ParseNode = { nodeType: number; start: number; length: number; paren
 /** A parameter written as a name alone, neither `*args` nor `**kwargs` (pyright's `ParamCategory.Simple`). */
 const SIMPLE_PARAMETER = 0;
 /** An argument written as a value alone, not unpacked (pyright's `ArgCategory.Simple`). */
-const SIMPLE_ARGUMENT = 0;
+export const SIMPLE_ARGUMENT = 0;
 
 /** How many rounds of typing: a fixture that takes fixtures is typed in the round after them. */
 export const ROUNDS = 4;

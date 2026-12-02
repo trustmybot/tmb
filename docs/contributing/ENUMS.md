@@ -136,8 +136,8 @@ The engine checks it.
 | Value | Source | Meaning |
 |---|---|---|
 | `in_progress` | tmb | Started: its worktree is cut and a worker may run on it |
-| `in_review` | tmb | A truest task whose checks passed at its commit; it waits for the reviewer, or for its pull request once passed |
-| `approved` | tmb | A truest task in a repo with no remote whose review passed or was waived; the Human merges it locally |
+| `in_review` | tmb | A task on its own branch whose checks passed at its commit; it waits for the reviewer, or for its pull request once passed |
+| `approved` | tmb | A task on its own branch in a repo with no remote whose review passed or was waived; the Human merges it locally |
 | `done` | tmb | Its work is fast-forward merged into its feature branch, or merged |
 | `abandoned` | tmb | Ended by the planner or the Human without its work; `abandon_reason` says why |
 | `failed` | tmb | Its worker stopped on a broken environment or a contradictory spec; the planner reopens it or abandons it |
@@ -151,19 +151,19 @@ Each move of a task's state names one cause and the id of the record it rests on
 | Value | Move | Rests on |
 |---|---|---|
 | `started` | to `in_progress` | the issue |
-| `folded` | `in_progress` to `done`, agile | the check run |
-| `checks_passed` | `in_progress` to `in_review`, truest | the check run |
+| `folded` | `in_progress` to `done`, on a feature branch | the check run |
+| `checks_passed` | `in_progress` to `in_review`, on its own branch | the check run |
 | `review_failed` | `in_review` to `in_progress` | the review |
 | `rebase_conflict` | `in_review` to `in_progress` | the task's base commit |
 | `rebase_checks_failed` | `in_review` to `in_progress` | the check run |
-| `pull_request_fix` | `in_review` to `in_progress`, by a reopen | the pull request |
+| `pull_request_fix` | `in_review` to `in_progress`, by a reopen of a task on its own branch whose pull request is open | the pull request, with the note saying why |
 | `passed_no_remote` | `in_review` to `approved` | the review or the waiver |
 | `merged` | to `done`: its pull request merged, or the base branch holds a covered commit | the pull request, or the commit |
 | `merged_unreviewed` | to `done`, a merge no pass or waiver covered: a bypass | the pull request, or the commit |
 | `merged_locally` | `approved` to `done` | the commit |
 | `base_holds_change` | `in_review` to `done` | the commit |
 | `environment_broken`, `spec_contradictory` | `in_progress` to `failed` | the worker's run |
-| `reopened` | `in_review`, `failed` or `in_progress` to `in_progress`, by a reopen | the task itself, with the note saying why |
+| `reopened` | `in_review`, `failed` or `in_progress` to `in_progress`, by any other reopen | the task itself, with the note saying why |
 | `dropped` | to `abandoned` | none; `abandon_reason` is its note |
 
 Owned by the code (`TASK_MOVE_CAUSES` in `src/engine/record/values.ts`). [`3_TASKS.md`](../flows/3_TASKS.md#task-lifecycle) holds the moves.
@@ -184,7 +184,7 @@ Owned by the code (`TASK_KINDS` in `src/engine/tools/handlers/task-inputs.ts`). 
 | `agile` | Reviewed with its feature branch as a whole |
 | `truest` | Reviewed on its own before its pull request |
 
-The same two values as the `review_mode` setting. A task keeps the mode of its start. NULL reads as `agile`.
+Set at the task's start from what one branch holds in its branching strategy: `agile` for a topic or an issue, `truest` for a task ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#where-the-branching-strategy-is-set)). The values keep their old names until the stored values are renamed. A task keeps the value of its start. NULL reads as `agile`.
 
 ### `tasks.push_result` — the backup push at close
 
@@ -214,7 +214,7 @@ Owned by the code (`FEATURE_STATES` in `src/engine/record/values.ts`, named in `
 | Value | Source | Meaning |
 |---|---|---|
 | `pass` | tmb | The commit may go on to its pull request |
-| `fail` | tmb | Blocking findings; a truest task goes back to `in_progress` |
+| `fail` | tmb | Blocking findings; a task on its own branch goes back to `in_progress` |
 
 Owned by the code (`VERDICTS` in `src/engine/tools/handlers/review-inputs.ts`). There is no `escalate`. Each entry of `reviews.findings` is `{text, blocking}`.
 

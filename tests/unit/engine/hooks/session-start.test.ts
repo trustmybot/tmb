@@ -1,7 +1,7 @@
 // The session start's context: what it shows the planner and the worker, and its area line.
 import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { DOCTOR_HEADING, handleEvent, OPEN_WORK_HEADING, OPEN_WORK_MAX, openProjectStore, plannerRole, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
@@ -9,6 +9,7 @@ import { namingProgram } from "../../../../src/engine/platform/program.ts";
 import { indexProject } from "../../../../src/engine/workspace/fresh.ts";
 import { graphAreaUpsert } from "../../../../src/engine/tools/handlers/graph-areas.ts";
 import { git } from "../../../lib/git.ts";
+import { gitRepo, RECORD_IGNORE } from "../../../lib/project.ts";
 import { context, onboarded, setUpEachTest, withStore } from "./session-start-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -257,4 +258,50 @@ describe("the session start in a repo with no commit (trustmybot/tmb#464)", () =
     expect(lines.find((line) => line.startsWith("- api "))).toEndWith(": not indexed yet");
     expect(lines.find((line) => line.startsWith("- web "))).toContain(`: ${NO_COMMIT}`);
   });
+});
+
+describe("the session start's tidy of done tasks' kept worktrees", () => {
+  /** A repo with a closed agile task whose worktree and branch tmb kept; returns that worktree. */
+  function keptWorktree(): string {
+    gitRepo(project, { ".gitignore": RECORD_IGNORE, "a.txt": "a\n" });
+    const worktree = path.join(project, ".tmb", "worktrees", "old");
+    git(project, "worktree", "add", "-q", "-b", "tmb/old", worktree);
+    withStore((store) => {
+      const issueId = store.createIssue({ kind: "human" }, { title: "done" });
+      const id = store.appendTask({ kind: "human" }, { issueId, title: "old", state: "in_progress", worktree, branch: "tmb/old" });
+      store.updateTask({ kind: "human" }, id, { state: "done", move: { cause: "folded", causeRef: null } });
+    });
+    return worktree;
+  }
+
+  /** Another task on its own issue, in `state`, truest with its pull request open when `prUrl` is given. */
+  function otherTask(state: "in_progress" | "in_review", prUrl: string | null): void {
+    withStore((store) => {
+      const issueId = store.createIssue({ kind: "human" }, { title: "other" });
+      const id = store.appendTask({ kind: "human" }, { issueId, title: "other", state });
+      store.updateTask({ kind: "human" }, id, { reviewMode: "truest" });
+      if (prUrl !== null) store.updateTask({ kind: "human" }, id, { prUrl });
+    });
+  }
+
+  test("a truest task in review waiting on its open pull request does not hold the tidy back", () => {
+    const worktree = keptWorktree();
+    otherTask("in_review", "https://github.com/o/r/pull/3");
+    context();
+    expect(existsSync(worktree)).toBe(false);
+    expect(git(project, "branch", "--list", "tmb/old")).toBe("");
+  });
+
+  for (const [what, state, prUrl] of [
+    ["a task in progress", "in_progress", null],
+    ["a task in review with no pull request yet", "in_review", null],
+  ] as const) {
+    test(`with ${what}, the tidy still waits`, () => {
+      const worktree = keptWorktree();
+      otherTask(state, prUrl);
+      context();
+      expect(existsSync(worktree)).toBe(true);
+      expect(git(project, "branch", "--list", "tmb/old")).toContain("tmb/old");
+    });
+  }
 });

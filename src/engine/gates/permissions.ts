@@ -20,7 +20,7 @@ export const ACTIONS = {
   "team.role_delete": "delete a role the project created",
   "extension.install": "install a project skill and attach it to roles",
   "extension.remove": "remove a project skill and delete its folder",
-  "settings.review-mode": "set the review mode",
+  "settings.branching-strategy": "set the branching strategy",
   "settings.set": "set the project's other settings",
   "issue.create": "record an issue",
   "issue.update": "change an issue",
@@ -57,7 +57,7 @@ export const EVERY_ROLE: readonly Action[] = ["record.read", "code_graph.read"];
 export const FIXED_HUMAN_ACTIONS: readonly Action[] = ["tmb.uninstall", "project.remove", "project.purge", "project.freeze", "issue.publish", "extension.install", "extension.remove"];
 
 /** The Human's own steps: the command line runs each only on a terminal, after the Human types yes. */
-const HUMAN_STEPS: readonly Action[] = [...FIXED_HUMAN_ACTIONS, "permissions.manage", "settings.review-mode", "feature.waive", "task.waive"];
+const HUMAN_STEPS: readonly Action[] = [...FIXED_HUMAN_ACTIONS, "permissions.manage", "settings.branching-strategy", "feature.waive", "task.waive"];
 
 /**
  * What the Human and the planner decide together, so both hold it: issues, feature branches,
@@ -76,7 +76,7 @@ const SHARED_WITH_PLANNER: readonly Action[] = [
   "feature.waive",
   "task.waive",
   "settings.set",
-  "settings.review-mode",
+  "settings.branching-strategy",
   "team.role_create",
   "team.role_delete",
   "permissions.manage",
@@ -130,6 +130,7 @@ const RENAMED_ACTIONS: Readonly<Record<string, Action>> = {
   "graph.write": "code_graph.write",
   "role.create": "team.role_create",
   "role.delete": "team.role_delete",
+  "settings.review-mode": "settings.branching-strategy",
 };
 
 /** The action a stored name stands for today: its new name when it was renamed, else the name itself. */

@@ -93,7 +93,7 @@ describe("a project with no remote ends with a local merge by the Human", () => 
 
   test("truest: a passed task is rebased onto the local base, ready, and closed once the Human merges it", async () => {
     const project = setUpProject("true", { "README.md": "hello\n", "src/lines.txt": "one\ntwo\n" });
-    writeSettings(project, { review_mode: "truest" });
+    writeSettings(project, { branching_strategy: "github-flow" });
     const issue = tool(project, "issue_create", { title: "Fix the lines" });
     const client = await connect(project, "claude-code");
     try {
@@ -228,7 +228,7 @@ describe("a project with no remote ends with a local merge by the Human", () => 
 
   test("a truest task cherry-picked onto the base branch by hand is closed", async () => {
     const project = setUpProject("true", { "README.md": "hello\n", "src/lines.txt": "one\ntwo\n" });
-    writeSettings(project, { review_mode: "truest" });
+    writeSettings(project, { branching_strategy: "github-flow" });
     const issue = tool(project, "issue_create", { title: "Fix the lines" });
     const client = await connect(project, "claude-code");
     try {

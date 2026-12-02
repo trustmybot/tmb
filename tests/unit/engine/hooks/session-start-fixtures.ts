@@ -29,7 +29,7 @@ export const HUMAN = { kind: "human" } as const;
 /** The project settings onboarding fills, so a session start has none to ask for. */
 export function onboarded(store: Store): void {
   writeSetting(store, HUMAN, "base_branch", "main");
-  writeSetting(store, HUMAN, "review_mode", "agile");
+  writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
   writeSetting(store, HUMAN, "checks", ["bun test"]);
 }
 

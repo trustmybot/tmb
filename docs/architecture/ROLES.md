@@ -4,7 +4,7 @@ What each tmb role is for, what it may and may not do, and why the roles are spl
 
 ```mermaid
 flowchart LR
-    H["Human<br/>goal, review mode, waiver, merge"] --> P["Planner (bro)<br/>issue, spec, design fit, pull request"]
+    H["Human<br/>goal, branching strategy, waiver, merge"] --> P["Planner (bro)<br/>issue, spec, design fit, pull request"]
     P -- "starts, with a task" --> W["Worker<br/>code in the task's worktree"]
     P -- "starts, with a branch or task" --> R["Reviewer<br/>verdict, no edits"]
     W -- "close: checks" --> E[Engine]
@@ -15,7 +15,7 @@ flowchart LR
 
 | Role | Who | Owns | Why it exists |
 |---|---|---|---|
-| Human | The developer | Intent | Sets the goal and the review mode, waives a review, and merges. |
+| Human | The developer | Intent | Sets the goal and the branching strategy, waives a review, and merges. |
 | Planner, addressed as bro | The host's main agent | The spec and design fit | Holds the full picture: the system design and alignment with the Human. It does everything except coding, is the only agent that talks to the Human, and owns the plan, the spec and the design call. |
 | Worker | A subagent the host starts | Functionality | Codes. |
 | Reviewer | A subagent the host starts | The diff | An independent third party before the pull request, with no edit tools. Its verdict, or a Human waiver, is the only thing the gates accept. |
@@ -55,7 +55,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 | **Writes only docs tasks** | A change to docs or prompts that changes no behaviour is a docs task. The planner writes it itself, in that task's worktree. The close refuses one that touches a file that is not a docs type ([3_TASKS.md](../flows/3_TASKS.md#docs-task)). |
 | **Keeps the code graph's knowledge** | Records the flows and rules that span files, and proposes the project's areas to the Human. Only the planner writes or removes an area. |
 | **Talks to the Human** | Only the planner asks the Human questions and reports to them. It raises main-folder changes as a report and never puts a file back itself. |
-| **Takes the Human's steps only when asked** | It changes a review mode already set or waives a review only when the Human asked for it, and never removes tmb ([PERMISSIONS.md](PERMISSIONS.md#3-the-planner-takes-the-humans-steps-only-when-asked)). |
+| **Takes the Human's steps only when asked** | It changes a branching strategy already set or waives a review only when the Human asked for it, and never removes tmb ([PERMISSIONS.md](PERMISSIONS.md#3-the-planner-takes-the-humans-steps-only-when-asked)). |
 | **Runs parallel sessions** | With the tmb-parallel-sessions skill ([Parallel sessions](#parallel-sessions)). |
 
 - **Edge case.** A run has no one to answer. The planner applies its defaults ([ENGINE.md](ENGINE.md#unattended-mode)).
@@ -82,8 +82,8 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 
 | The reviewer | Rule |
 |---|---|
-| **Agile: once per feature branch** | Tasks close and are fast-forward merged without a verdict of their own, code and docs alike. The reviewer judges the whole branch at its tip before its pull request opens ([3_WORKFLOW.md](../flows/3_WORKFLOW.md)). |
-| **Truest: once per task** | On the task's commit, before that task's pull request opens. |
+| **Feature branch: once per feature branch** | Tasks close and are fast-forward merged without a verdict of their own, code and docs alike. The reviewer judges the whole branch at its tip before its pull request opens ([3_WORKFLOW.md](../flows/3_WORKFLOW.md)). |
+| **One branch per task: once per task** | On the task's commit, before that task's pull request opens. |
 | **Judges what the diff breaks** | A success criterion, a caller or reader of the changed code, a security property, a stated performance budget. Style, naming and design fit are the planner's call, not findings. |
 | **Reviews from the record and its own probes** | It reads the branch's and each task's brief, asks the code graph what calls or reads each changed thing, and probes with read-only commands. |
 | **Signs off with a recorded verdict** | Pass or fail on the exact commit. Each finding is marked blocking, not blocking, or already there. |
@@ -148,7 +148,7 @@ A parallel session is one session with the work it took. The host starts session
 | tmb gives | Rule |
 |---|---|
 | **The record as the handoff** | A session resumes from the record and needs nothing from another conversation. The planner records a goal as an issue at once, and each decision on its issue, so every session sees them. |
-| **The open work at session start** | Whichever session started it: open issues with their newest decision, open tasks with their issue, feature branch, worktree and the host session that started each, truest tasks in review, and pull requests that ended since the last session. |
+| **The open work at session start** | Whichever session started it: open issues with their newest decision, tasks in progress with their issue, feature branch, worktree and the host session that started each, tasks on their own branch in review, and pull requests that ended since the last session. |
 | **A check of the feature branches first** | The planner's prompt has it add to an open feature branch rather than cut a second one for the same work. Feature names are unique in the record. |
 | **Shared files named at task start** | When a file in the new task's spec is also in another open task's spec, the task still starts and the answer names those tasks. It is information, never a refusal. Only tasks in the same repo are compared. |
 | **No lock, and no lost merge** | Each task has its own branch and worktree, so two tasks may change the same file. A fast-forward merge is refused when the feature branch moved under it: the engine rebases the later task and runs its checks again first. So git settles the overlap, and a clash holds back only the later task's close. |
@@ -175,7 +175,7 @@ Two sessions may both be planners.
 - **No merge queue, session priority or merge order of its own.** The Human decides what merges first by merging it first.
 - **No file leases and no dependency between sessions.** Two sessions that changed the same file meet as an ordinary rebase or merge conflict.
 - **No hub.** No session holds the state of the others.
-- **No review mode per parallel session.** A mode belongs to the project or to a repo ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#where-the-review-mode-is-set)).
+- **No branching strategy per parallel session.** It belongs to the project or to a repo ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#where-the-branching-strategy-is-set)). A parallel session holds one open feature branch per repo at a time ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#the-feature-branch)).
 
 ## Agents a project creates
 

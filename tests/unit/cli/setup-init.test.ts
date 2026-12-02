@@ -1,6 +1,8 @@
 // tmb init with fake host adapters: choosing the host, an unsupported host, and what init sets.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { SUPPORTED_HOST_IDS } from "../../../src/adapters/index.ts";
 import { SettingError } from "../../../src/engine/index.ts";
@@ -8,6 +10,8 @@ import { SetupError, type SetupFlags } from "../../../src/cli/commands/setup.ts"
 import { InitCommand } from "../../../src/cli/commands/init.ts";
 import type { Runtime } from "../../../src/cli/program/index.ts";
 import { writeSettings } from "../../lib/config.ts";
+import { git } from "../../lib/git.ts";
+import { TEST_AUTHOR } from "../../lib/values.ts";
 import { A, auditCount, B, fakeHost, init, MISSING, output, project, settings, setUpEachTest, setUpWith } from "./setup-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -69,14 +73,14 @@ describe("tmb init", () => {
   test("with no terminal, asks nothing, sets only the host and its role, and ends saying how the settings get filled and that no task starts without a review mode", async () => {
     writeFileSync(path.join(project, "go.mod"), "module x\n");
     await init();
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
+    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
     expect(output).toContain("Settings in the record:");
     expect(output.slice(-5)).toEqual([
       "tmb is set up for Host A. Next:",
       "  1. Run `host-a` in this folder.",
       "  2. Send `@bro`.",
       "The settings are still empty: base branch and checks; bro applies the ones it recommends. To set them yourself, ask the planner, or edit `.tmb/config.toml`.",
-      "No review mode is set yet: bro applies the workflow it recommends at the first session and tells you which and why; to change it, ask bro or edit `.tmb/config.toml`. No task starts until it is set.",
+      "No branching strategy is set yet: bro applies the preset it recommends at the first session and tells you which and why; to change it, ask bro or edit `.tmb/config.toml`. No task starts until it is set.",
     ]);
   });
 
@@ -99,11 +103,11 @@ describe("tmb init", () => {
 
   test("keeps the settings in .tmb/config.toml, and a re-run changes nothing", async () => {
     await init();
-    writeSettings(project, { host_roles: { a: "reviewer" }, base_branch: "trunk", review_mode: "truest", checks: ["make check"] });
+    writeSettings(project, { host_roles: { a: "reviewer" }, base_branch: "trunk", branching_strategy: "github-flow", checks: ["make check"] });
     const recorded = auditCount();
     output.length = 0;
     await init();
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "reviewer" }, base_branch: "trunk", review_mode: "truest", checks: ["make check"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
+    expect(settings()).toEqual({ host: "a", host_roles: { a: "reviewer" }, base_branch: "trunk", branching_strategy: "github-flow", checks: ["make check"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
     expect(auditCount()).toBe(recorded);
     expect(output).toContain("No setting changed, so nothing was recorded.");
     expect(output.slice(-3)).toEqual(["tmb is set up for Host A. Next:", "  1. Run `host-a` in this folder; it starts as the reviewer.", "To change the settings, ask the planner, or edit `.tmb/config.toml`."]);
@@ -116,7 +120,7 @@ describe("tmb init", () => {
       "The settings are still empty: base branch and checks; the planner's host applies the ones it recommends at its first session. To set them yourself, ask the planner, or edit `.tmb/config.toml`.",
     );
     expect(output.at(-1)).toBe(
-      "No review mode is set yet: the planner applies the workflow it recommends at the first session and tells you which and why; to change it, ask the planner or edit `.tmb/config.toml`. No task starts until it is set.",
+      "No branching strategy is set yet: the planner applies the preset it recommends at the first session and tells you which and why; to change it, ask the planner or edit `.tmb/config.toml`. No task starts until it is set.",
     );
   });
 
@@ -124,6 +128,103 @@ describe("tmb init", () => {
     await expect(init({ flags: { role: "boss" } })).rejects.toThrow(new SettingError('a host\'s role must be planner or reviewer, got "boss"'));
     expect(setUpWith).toEqual([]);
     expect(existsSync(path.join(project, ".tmb"))).toBe(false);
+  });
+});
+
+describe("a repo with no commit (trustmybot/tmb#464)", () => {
+  const IDENTITY = { GIT_AUTHOR_NAME: TEST_AUTHOR.name, GIT_AUTHOR_EMAIL: TEST_AUTHOR.email, GIT_COMMITTER_NAME: TEST_AUTHOR.name, GIT_COMMITTER_EMAIL: TEST_AUTHOR.email };
+  const head = (dir: string) => spawnSync("git", ["rev-parse", "--verify", "--quiet", "HEAD"], { cwd: dir, encoding: "utf8" }).stdout.trim();
+  const noCommitLine = (which: string) =>
+    `${which} has no commit yet, so work starts after its first commit, which the Human makes, for example \`git commit --allow-empty -m "first commit"\`, or a commit of the files there.`;
+
+  /** Runs init with these variables set in git's environment, and puts the old ones back after. */
+  async function initWith(env: Record<string, string | undefined>): Promise<void> {
+    const before = Object.fromEntries(Object.keys(env).map((name) => [name, process.env[name]]));
+    const set = (values: Record<string, string | undefined>) => {
+      for (const [name, value] of Object.entries(values)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    };
+    set(env);
+    try {
+      await init();
+    } finally {
+      set(before);
+    }
+  }
+
+  test("in an empty folder in no repo, runs git init and makes an empty first commit as the Human, so HEAD names a commit", async () => {
+    await initWith(IDENTITY);
+    expect(head(project)).toMatch(/^[0-9a-f]{40}$/);
+    expect(git(project, "log", "--format=%an <%ae>|%s")).toBe(`${TEST_AUTHOR.name} <${TEST_AUTHOR.email}>|first commit`);
+    expect(git(project, "show", "--name-only", "--format=", "HEAD")).toBe("");
+    expect(output).toContain("This folder was empty, so tmb ran git init and made an empty first commit in it: it is a project of one repo.");
+    expect(output.join("\n")).not.toContain("has no commit yet");
+  });
+
+  test("in a folder with files in no repo, runs git init, makes no commit, and says the Human makes the first", async () => {
+    writeFileSync(path.join(project, "notes.md"), "# notes\n");
+    await initWith(IDENTITY);
+    expect(existsSync(path.join(project, ".git"))).toBe(true);
+    expect(head(project)).toBe("");
+    expect(output).toContain("This folder held no git repo, so tmb ran git init in it: it is a project of one repo.");
+    expect(output).toContain(noCommitLine("This project's repo"));
+  });
+
+  test("in a repo the Human made with no commit, makes none and says the Human makes the first", async () => {
+    git(project, "init", "--quiet");
+    await initWith(IDENTITY);
+    expect(head(project)).toBe("");
+    expect(output.join("\n")).not.toContain("git init");
+    expect(output).toContain(noCommitLine("This project's repo"));
+  });
+
+  test("in a workspace, names the repo with no commit and indexes the one with a commit", async () => {
+    const fresh = path.join(project, "fresh");
+    const done = path.join(project, "done");
+    for (const dir of [fresh, done]) {
+      mkdirSync(dir);
+      git(dir, "init", "--quiet", "--initial-branch=main");
+    }
+    writeFileSync(path.join(done, "a.ts"), "export const a = 1;\n");
+    git(done, "add", "-A");
+    git(done, "commit", "--quiet", "-m", "first");
+    await initWith(IDENTITY);
+    expect(head(fresh)).toBe("");
+    expect(output).toContain(noCommitLine("The repo fresh"));
+    expect(output.join("\n")).not.toContain("The repo done has no commit");
+    expect(output.some((said) => said.startsWith("Indexed the code graph of done"))).toBe(true);
+  });
+
+  test("when the empty first commit fails for want of a git identity, init finishes, says why, and says the Human makes the first commit", async () => {
+    const home = mkdtempSync(path.join(tmpdir(), "tmb-no-identity-"));
+    try {
+      await initWith({
+        HOME: home,
+        XDG_CONFIG_HOME: home,
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_CONFIG_GLOBAL: path.join(home, "none"),
+        // Without a configured identity, git would otherwise guess one from the machine's names.
+        GIT_CONFIG_COUNT: "1",
+        GIT_CONFIG_KEY_0: "user.useConfigOnly",
+        GIT_CONFIG_VALUE_0: "true",
+        GIT_AUTHOR_NAME: undefined,
+        GIT_AUTHOR_EMAIL: undefined,
+        GIT_COMMITTER_NAME: undefined,
+        GIT_COMMITTER_EMAIL: undefined,
+        EMAIL: undefined,
+      });
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+    expect(head(project)).toBe("");
+    const failed = output.find((said) => said.startsWith("This folder was empty, so tmb ran git init in it"));
+    expect(failed).toContain("The empty first commit failed (");
+    expect(failed).toContain("user.email");
+    expect(failed).toEndWith("so the Human makes the first commit.");
+    expect(output).toContain(noCommitLine("This project's repo"));
+    expect(output.at(-1)).toContain("No task starts until it is set.");
   });
 });
 

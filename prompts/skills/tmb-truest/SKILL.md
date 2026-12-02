@@ -1,13 +1,13 @@
 ---
 name: tmb-truest
-description: Runs a task in truest review mode from task_start to its own pull request - each task gets its own review, its rework after a fail, and its pull request with task_pr. Use whenever the project's or a repo's review mode is truest, or the Human asks for "a PR per task" or "review every task". Not for agile mode, where tasks are fast-forward merged into a feature branch the reviewer reviews as a whole; not for a refused close, which is the tmb-recovery skill.
+description: Runs a task on its own branch from task_start to its own pull request - each task gets its own review, its rework after a fail, and its pull request with task_pr. Use whenever the project's or a repo's branching strategy is GitHub Flow or trunk-based, or the Human asks for "a PR per task" or "review every task". Not for the Feature branch strategy, where tasks are fast-forward merged into a feature branch the reviewer reviews as a whole; not for a refused close, which is the tmb-recovery skill.
 metadata:
   mcp-server: tmb
 ---
 
-# Truest mode: a review and a pull request per task
+# One branch per task: a review and a pull request per task
 
-In truest mode every task is cut from the base branch, with no feature branch, so each one stands alone through its own review and its own pull request.
+With GitHub Flow or trunk-based development every task is cut from the base branch, with no feature branch, so each one stands alone through its own review and its own pull request.
 
 ## Instructions
 
