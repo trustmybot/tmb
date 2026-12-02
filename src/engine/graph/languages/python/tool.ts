@@ -601,6 +601,17 @@ function answerCalls(
       if (decls.length > 0 && decls.every((d) => !inRepo(d.uri))) return "external";
       return classOf(decls);
     };
+    /**
+     * Where pyright's definition at an offset leads, for the fixture module: exactly one declaration,
+     * in a file of the repo, as that file and the offset its range starts at, 0 for a module itself.
+     */
+    const definitionAt = (file: string, offset: number): { file: string; offset: number } | null => {
+      const decls = declarationsAt(file, offset, "definition");
+      if (decls.length !== 1 || !inRepo(decls[0]!.uri)) return null;
+      const parsed = program.getParseResults(decls[0]!.uri);
+      const at = parsed === undefined ? undefined : convertPositionToOffset(decls[0]!.range.start, parsed.tokenizerOutput.lines);
+      return at === undefined ? null : { file: rel(decls[0]!.uri), offset: at };
+    };
 
     /** The files pyright reads with another text than the commit's, and that text. */
     const shownNow = new Map<string, string>();
@@ -629,6 +640,7 @@ function answerCalls(
         show,
         classAt,
         baseAt,
+        definitionAt,
       },
       input.configs,
     );
