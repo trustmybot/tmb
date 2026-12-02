@@ -39,11 +39,13 @@ export const RENAMED_VALUES: Readonly<Record<string, Readonly<Record<string, Rea
 };
 /**
  * The columns an event written before a schema step sets, by record kind, and the name each has now:
- * an abandoned task's or feature branch's reason before version 31.
+ * an abandoned task's or feature branch's reason before version 31, and the permission a role change
+ * grants or revokes, its `action`, before version 33.
  */
 export const RENAMED_COLUMNS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   task: { drop_reason: "abandon_reason" },
   feature: { drop_reason: "abandon_reason" },
+  role_change: { action: "permission" },
 };
 /**
  * The record kinds an event written before schema version 32 names, and the one each now reads as: a
@@ -117,7 +119,7 @@ export const NOTED_MOVE_CAUSES: readonly TaskMoveCause[] = ["environment_broken"
 /** Where a run's tokens came from (trustmybot/tmb#256): the host's transcript, the host's own report, or nowhere. */
 export const USAGE_SOURCES = ["transcript", "host_report", "not_measured"] as const;
 export type UsageSource = (typeof USAGE_SOURCES)[number];
-/** What a project did to one of a role's actions. */
+/** What a project did to one of a role's permissions. */
 export const ROLE_CHANGE_KINDS = ["grant", "revoke"] as const;
 /** Whether a role the project created is in use or was deleted. */
 export const ROLE_STATES = ["active", "deleted"] as const;

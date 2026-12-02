@@ -82,8 +82,8 @@ tmb is set up for Claude Code. Next:
 | `tmb init` | Prepares the project: creates its record, wires the host, adds git's push hook and indexes the code graph. It leaves tmb's other settings empty. | None |
 | `tmb remove <project-name>` | Undoes what `tmb init` added ([Remove](#remove)). | Yes, a typed yes |
 | `tmb purge <project-name>` | Does what remove does, then deletes the record for good ([Remove](#remove)). | Yes, a typed yes |
-| `tmb role list` | Lists each role's actions in this project. A role the project changed is marked, a granted action with `+` and a revoked one with `-` ([Roles and their actions](#roles-and-their-actions)). | None |
-| `tmb role grant <role> <action>`, `tmb role revoke <role> <action>` | Lets a role take an action, or takes one away ([Roles and their actions](#roles-and-their-actions)). | Yes, a typed yes |
+| `tmb role list` | Lists each role's permissions in this project. A role the project changed is marked, a granted permission with `+` and a revoked one with `-` ([Roles and their permissions](#roles-and-their-permissions)). | None |
+| `tmb role grant <role> <permission>`, `tmb role revoke <role> <permission>` | Gives a role a permission, or takes one away ([Roles and their permissions](#roles-and-their-permissions)). | Yes, a typed yes |
 | `tmb freeze --reason <text>` | Freezes all work in the project: worker and reviewer starts, `task_start`, `task_close`, `task_pr` and `feature_pr` are refused, each naming who froze, when and why, until `tmb unfreeze` ([Steps only you may take](#steps-only-you-may-take)). | Yes, a typed yes |
 | `tmb unfreeze` | Lifts the freeze, so the work goes on ([Steps only you may take](#steps-only-you-may-take)). | Yes, a typed yes |
 | `tmb skill list` | Lists the project and published skills installed, each with its source and the roles it is attached to ([4_EXTENDING.md](../flows/4_EXTENDING.md#skills)). | None |
@@ -413,10 +413,10 @@ It keeps the record in `.tmb/`, because that is your data. It does not remove th
 
 ## Tools
 
-The agents work through tmb's tool server, registered as `tmb`. Each call is gated by the caller's role and its [actions](#roles-and-their-actions).
+The agents work through tmb's tool server, registered as `tmb`. Each call is gated by the caller's role and its [permissions](#roles-and-their-permissions).
 
-**A subagent role is offered only the tools its actions allow.** Its agent file denies every tmb tool it can never call, read from the same permission table as the gate. Example: the worker keeps `task_brief`, `task_close` and the `code_graph_` lookups, and does not see `feature_pr` or `review_feature`. The planner is the session itself, so it sees every tool, and the gate still decides each call. Edge cases:
-- A tool whose action depends on its input, such as `settings_set`, stays listed when the role holds any action it can need.
+**A subagent role is offered only the tools its permissions allow.** Its agent file denies every tmb tool it can never call, read from the same permission table as the gate. Example: the worker keeps `task_brief`, `task_close` and the `code_graph_` lookups, and does not see `feature_pr` or `review_feature`. The planner is the session itself, so it sees every tool, and the gate still decides each call. Edge cases:
+- A tool whose permission depends on its input, such as `settings_set`, stays listed when the role holds any permission it can need.
 - A grant or revoke rewrites the agent files at once, through `team_role_change` or `tmb role grant` and `tmb role revoke`. A grant or revoke that changes nothing leaves them as they are.
 
 **Each tool carries two MCP annotations.** `readOnlyHint` is true for a tool that only reads. A read that records bookkeeping still counts, such as a code graph lookup recording a miss. `openWorldHint` is true for a tool that may reach GitHub, git's remote or a model, such as `feature_pr`, `task_close` (it pushes) or `issue_get` (it waits on a poll of the remote's issues).
@@ -451,13 +451,13 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 
 Open, for the Human (trustmybot/tmb#566): whether `feature_pr` and `task_pr` keep "pr".
 
-## Roles and their actions
+## Roles and their permissions
 
-Each role takes the actions in tmb's [permission table](../architecture/PERMISSIONS.md), changed by your grants and revokes. `tmb role grant worker task.drop` lets the worker abandon its own task; `tmb role revoke planner task.waive` takes waiving away from the planner. Each change is recorded with who made it.
+Each role holds the permissions in tmb's [permission table](../architecture/PERMISSIONS.md), changed by your grants and revokes. `tmb role grant worker task.drop` lets the worker abandon its own task; `tmb role revoke planner task.waive` takes waiving away from the planner. Each change is recorded with who made it.
 
-- The planner creates and deletes the project's own roles. A role with no actions granted holds only reading the record and the code graph, and a grant to a role that does not exist is refused.
-- Refused: granting `tmb.uninstall`, `project.remove`, `project.purge`, `project.freeze`, `issue.publish`, `extension.install` or `extension.remove`, which stay yours; revoking reading; changing your own actions; an action tmb does not have.
-- The planner makes these changes too, through its tool, but never grants its own role an action, nor one it does not hold. Those are yours, with `tmb role grant`.
+- The planner creates and deletes the project's own roles. A role with no permissions granted holds only reading the record and the code graph, and a grant to a role that does not exist is refused.
+- Refused: granting `tmb.uninstall`, `project.remove`, `project.purge`, `project.freeze`, `issue.publish`, `extension.install` or `extension.remove`, which stay yours; revoking reading; changing your own permissions; a permission tmb does not have.
+- The planner makes these changes too, through its tool, but never grants its own role a permission, nor one it does not hold. Those are yours, with `tmb role grant`.
 
 ## Steps only you may take
 

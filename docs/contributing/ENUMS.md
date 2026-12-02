@@ -302,10 +302,10 @@ The engine checks both.
 
 | Value | Meaning |
 |---|---|
-| `grant` | The role may take the action |
-| `revoke` | The role may not take the action |
+| `grant` | The role holds the permission |
+| `revoke` | The role does not hold the permission |
 
-The engine checks it. The actions themselves are the permission table's ([PERMISSIONS.md](../architecture/PERMISSIONS.md)).
+The engine checks it. The permissions themselves are the permission table's ([PERMISSIONS.md](../architecture/PERMISSIONS.md)), named in `role_changes.permission`, which was `action` before schema version 33.
 
 ### `roles.state` — a created role's life
 

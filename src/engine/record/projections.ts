@@ -188,7 +188,7 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   freeze: { table: "freezes", columns: ["reason", "session_id"], updatable: ["lifted_by", "lifted_at", "session_id"], hasUpdatedAt: false, searchable: false },
   feedback_report: { table: "feedback_reports", columns: ["route", "url", "issue_id"], updatable: [], hasUpdatedAt: false, searchable: false },
   import: { table: "imports", columns: ["source", "repo_id", "detail"], updatable: ["repo_id"], retired: ["repo"], hasUpdatedAt: false, searchable: false },
-  role_change: { table: "role_changes", columns: ["role", "action", "change"], updatable: [], hasUpdatedAt: false, searchable: false, lists: { change: ROLE_CHANGE_KINDS } },
+  role_change: { table: "role_changes", columns: ["role", "permission", "change"], updatable: [], hasUpdatedAt: false, searchable: false, lists: { change: ROLE_CHANGE_KINDS } },
   repo: { table: "repos", columns: ["path"], updatable: [], hasUpdatedAt: false, searchable: false },
   // A remote first made for the project folder moves to the repo the syncer polls it for (trustmybot/tmb#467).
   remote: { table: "remotes", columns: ["repo_id", "url", "remote_id"], updatable: ["repo_id"], hasUpdatedAt: true, searchable: false },
@@ -264,7 +264,7 @@ export function storedRecordKinds(kinds: readonly string[]): string[] {
 /**
  * An event's data as it reads today: an event written before a schema step that renamed a value or a
  * column (a task's or a feature branch's state and `drop_reason` before version 31, a gate decision's
- * `asked` before version 33) reads with the new names. The stored event stays as it was written.
+ * `asked` and a role change's `action` before version 33) reads with the new names. The stored event stays as it was written.
  */
 export function currentEventData(recordKind: string, data: Record<string, unknown>): Record<string, unknown> {
   const values = RENAMED_VALUES[recordKind] ?? {};

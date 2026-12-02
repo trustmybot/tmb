@@ -2,7 +2,7 @@
 // schema, for every tool its role can reach. Each description and each role's listing fits its
 // budget, so the listing does not crowd out the work (docs/architecture/MEMORY.md §4).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { defaultActions, type RoleName, toolsOutOfReach } from "../../src/engine/index.ts";
+import { defaultPermissions, type RoleName, toolsOutOfReach } from "../../src/engine/index.ts";
 import { listTools } from "../../src/engine/tools/server.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -18,7 +18,7 @@ const tools = listTools();
 
 /** A role's listing as the host receives it: each reachable tool's JSON, as `listTools()` returns it. */
 function listingOf(role: RoleName): { tools: number; characters: number } {
-  const outOfReach = new Set<string>(toolsOutOfReach(defaultActions(role)));
+  const outOfReach = new Set<string>(toolsOutOfReach(defaultPermissions(role)));
   const reachable = tools.filter((tool) => !outOfReach.has(tool.name));
   const characters = reachable.reduce((sum, tool) => sum + JSON.stringify({ name: tool.name, description: tool.description, annotations: tool.annotations, inputSchema: tool.inputSchema }).length, 0);
   return { tools: reachable.length, characters };

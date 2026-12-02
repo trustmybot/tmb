@@ -29,9 +29,9 @@ Everything before [Containment](#containment) is the design. Containment is deta
 
 tmb has no slash commands: each action is a terminal command or a tool the planner calls.
 
-**Every way in asks one permission check, and the command line checks for a terminal on the Human's rows.** A tool call and a command-line command take an action by name, and the [permission table](PERMISSIONS.md) says which roles may. The command line records every caller as the Human, so it runs an action of the Human's own rows only on a terminal, after the Human types yes.
+**Every way in asks one permission check, and the command line checks for a terminal on the Human's rows.** A tool call and a command-line command name the permission they need, and the [permission table](PERMISSIONS.md) says which roles hold it. The command line records every caller as the Human, so it runs a step of the Human's own rows only on a terminal, after the Human types yes.
 
-Those steps are: waiving a review, of a feature branch or of a task; changing a role's actions; removing tmb from a project, or purging its record. An update is not one. Changing the branching strategy is also the Human's, but no command sets it: the Human asks the planner, or edits the config file ([CONFIG.md](CONFIG.md)). Where none is set, the planner applies the preset it recommends.
+Those steps are: waiving a review, of a feature branch or of a task; changing a role's permissions; removing tmb from a project, or purging its record. An update is not one. Changing the branching strategy is also the Human's, but no command sets it: the Human asks the planner, or edits the config file ([CONFIG.md](CONFIG.md)). Where none is set, the planner applies the preset it recommends.
 
 - **Example 1.** The Human waives a review on a terminal and types yes. The command line runs the step.
 - **Example 2.** An agent runs the same command in its shell, which has no terminal. The command line refuses and changes nothing.
@@ -78,7 +78,7 @@ flowchart LR
 | A docs task changes code | The close refuses, and names the file |
 | The reviewer edits what it judges | Its role has no editing tool ([ROLES.md](ROLES.md#reviewer)) |
 | An unreviewed commit heads for the base branch | The merge gate refuses its pull request. git's pre-push hook refuses a push straight to the base branch, whoever typed it |
-| An agent takes an action its role does not hold | The permission check refuses it, and the command line's terminal check holds the Human's rows ([Ways into the engine](#ways-into-the-engine)) |
+| An agent takes a step its role holds no permission for | The permission check refuses it, and the command line's terminal check holds the Human's rows ([Ways into the engine](#ways-into-the-engine)) |
 | Two tasks change the same file | No lock. git settles it when the work is merged, and a clash holds back the later task's close. |
 
 - **The engine does the git steps itself.** It, not an agent, cuts branches and worktrees, fast-forward merges, pushes and opens pull requests, so every step is recorded.

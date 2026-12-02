@@ -90,8 +90,8 @@ export type ProjectionTable = (typeof PROJECTION_TABLES)[number];
 // with the new names; upgrade-state-names.ts.
 // Version 32: `discussions` becomes `comments` and `guard_decisions` becomes `gate_decisions`, with their indexes;
 // old events read with the new record kinds; upgrade-table-names.ts.
-// Version 33: a gate decision waiting for its answer is `pending`, no longer `asked`; old events read with
-// the new value; upgrade-vocabulary-names.ts.
+// Version 33: a gate decision waiting for its answer is `pending`, no longer `asked`, and `role_changes.action`
+// becomes `permission`; old events read with the new names; upgrade-vocabulary-names.ts.
 
 /** One step: SQL, or code for a step SQL alone cannot take. A step's code is frozen with it and never reads today's projections. */
 export type SchemaStep = string | ((db: Database) => void);

@@ -45,14 +45,14 @@ export type GateDecision = {
   updatedAt: string;
 };
 
-/** A project's grant or revoke of one action for one role. */
-export type NewRoleChange = { role: string; action: string; change: "grant" | "revoke" };
+/** A project's grant or revoke of one permission for one role. */
+export type NewRoleChange = { role: string; permission: string; change: "grant" | "revoke" };
 export type RoleChange = NewRoleChange & { id: string; createdBy: Actor; createdAt: string };
-/** A role the project created: its name, what it is for, and its prompt. Its actions are role changes. */
+/** A role the project created: its name, what it is for, and its prompt. Its permissions are role changes. */
 export type NewProjectRole = { name: string; purpose: string; prompt: string };
 export type ProjectRole = NewProjectRole & { id: string; state: "active" | "deleted"; createdBy: Actor; createdAt: string; updatedAt: string };
 type ProjectRoleRow = { id: string; name: string; purpose: string; prompt: string; state: "active" | "deleted"; created_by: string; created_at: string; updated_at: string };
-type RoleChangeRow = { id: string; role: string; action: string; change: "grant" | "revoke"; created_by: string; created_at: string };
+type RoleChangeRow = { id: string; role: string; permission: string; change: "grant" | "revoke"; created_by: string; created_at: string };
 
 type SettingChangeRow = {
   id: string;
@@ -263,18 +263,18 @@ export class AuditRepository {
   }
 }
 
-/** The project's grants and revokes of roles' actions. */
+/** The project's grants and revokes of roles' permissions. */
 export class RoleChangeRepository {
   constructor(private readonly log: EventLog) {}
 
   recordRoleChange(actor: Actor, change: NewRoleChange): string {
-    return this.log.create(actor, "role_change", { role: change.role, action: change.action, change: change.change });
+    return this.log.create(actor, "role_change", { role: change.role, permission: change.permission, change: change.change });
   }
 
   /** Every grant and revoke, oldest first. */
   listRoleChanges(): RoleChange[] {
     const rows = this.log.db.query("SELECT * FROM role_changes ORDER BY id").all() as RoleChangeRow[];
-    return rows.map((row) => ({ id: row.id, role: row.role, action: row.action, change: row.change, createdBy: actorOf(row.created_by), createdAt: row.created_at }));
+    return rows.map((row) => ({ id: row.id, role: row.role, permission: row.permission, change: row.change, createdBy: actorOf(row.created_by), createdAt: row.created_at }));
   }
 }
 

@@ -66,7 +66,7 @@ describe("command line", () => {
 });
 
 describe("tmb role grant and revoke", () => {
-  test("rewrite the agent files at once, leave them as they are when nothing changed, and name a former action's new name", () => {
+  test("rewrite the agent files at once, leave them as they are when nothing changed, and name a former permission's new name", () => {
     const project = newGitProject();
     tmb(["init"], project);
     writeBaseBranch(project);

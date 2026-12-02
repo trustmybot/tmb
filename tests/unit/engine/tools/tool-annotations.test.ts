@@ -2,8 +2,8 @@
 // checked against the tool's handler: the reason a tool may reach the remote is named beside it.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { listTools } from "../../../../src/engine/tools/server.ts";
-import { OPERATIONS, possibleActionsOf, settingsSetActions, toolsOutOfReach } from "../../../../src/engine/tools/handlers/index.ts";
-import { type Action, defaultActions } from "../../../../src/engine/gates/index.ts";
+import { OPERATIONS, possiblePermissionsOf, settingsSetPermissions, toolsOutOfReach } from "../../../../src/engine/tools/handlers/index.ts";
+import { type Permission, defaultPermissions } from "../../../../src/engine/gates/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -84,7 +84,7 @@ describe("tools/list annotations", () => {
 
 describe("tools out of a role's reach", () => {
   test("the worker keeps task_brief, task_close and the code graph lookups, and loses feature_pr and review_feature", () => {
-    const denied: string[] = toolsOutOfReach(defaultActions("worker"));
+    const denied: string[] = toolsOutOfReach(defaultPermissions("worker"));
     for (const kept of ["task_brief", "task_close", "code_graph_map", "code_graph_find", "code_graph_symbol", "code_graph_scope", "code_graph_concepts", "code_graph_areas", "issue_get"]) {
       expect(denied).not.toContain(kept);
     }
@@ -95,31 +95,31 @@ describe("tools out of a role's reach", () => {
 
   test("a role is denied exactly the tools none of whose actions it holds", () => {
     for (const role of ["worker", "reviewer", "planner", "made-up"]) {
-      const actions = defaultActions(role);
+      const actions = defaultPermissions(role);
       const denied = new Set<string>(toolsOutOfReach(actions));
       for (const [name, operation] of Object.entries(OPERATIONS)) {
-        expect(denied.has(name)).toBe(!possibleActionsOf(operation).some((action) => actions.has(action)));
+        expect(denied.has(name)).toBe(!possiblePermissionsOf(operation).some((action) => actions.has(action)));
       }
     }
-    expect(toolsOutOfReach(defaultActions("reviewer"))).not.toContain("review_feature");
-    expect(toolsOutOfReach(defaultActions("planner"))).toEqual(["review_feature", "review_task"]);
+    expect(toolsOutOfReach(defaultPermissions("reviewer"))).not.toContain("review_feature");
+    expect(toolsOutOfReach(defaultPermissions("planner"))).toEqual(["review_feature", "review_task"]);
   });
 
   test("a tool whose action depends on its input stays for a role holding any action it can need", () => {
-    const base = [...defaultActions("worker")];
-    const withSet = new Set<Action>([...base, "settings.set"]);
+    const base = [...defaultPermissions("worker")];
+    const withSet = new Set<Permission>([...base, "settings.set"]);
     expect(toolsOutOfReach(withSet)).not.toContain("settings_set");
     expect(toolsOutOfReach(withSet)).not.toContain("settings_answer");
-    const withMode = new Set<Action>([...base, "settings.branching-strategy"]);
+    const withMode = new Set<Permission>([...base, "settings.branching-strategy"]);
     expect(toolsOutOfReach(withMode)).not.toContain("settings_set");
-    expect(toolsOutOfReach(new Set<Action>(base))).toContain("settings_set");
+    expect(toolsOutOfReach(new Set<Permission>(base))).toContain("settings_set");
   });
 
   test("the actions read from a tool's input are always among its possible actions", () => {
     const inputs: unknown[] = [null, {}, { base_branch: "main" }, { branching_strategy: "feature-branch" }, { repos: { a: { branching_strategy: "github-flow", checks: [] } } }, { repos: { a: 1 } }];
     for (const input of inputs) {
-      for (const action of settingsSetActions(input)) expect(possibleActionsOf(OPERATIONS.settings_set)).toContain(action);
+      for (const action of settingsSetPermissions(input)) expect(possiblePermissionsOf(OPERATIONS.settings_set)).toContain(action);
     }
-    for (const action of OPERATIONS.settings_answer.action()) expect(possibleActionsOf(OPERATIONS.settings_answer)).toContain(action);
+    for (const action of OPERATIONS.settings_answer.permission()) expect(possiblePermissionsOf(OPERATIONS.settings_answer)).toContain(action);
   });
 });

@@ -21,7 +21,7 @@ flowchart LR
 
 ## Nothing is written without the Human's approval
 
-This rule holds for skills and published extensions. A created agent is the planner's own call, signed in the record ([Created agents](#created-agents)). The planner drafts or proposes, the Human approves each item, and only then does tmb record it and write it. The approval is the Human's: a command the planner names, run on a terminal with a typed yes, like a waiver. It takes the action `extension.install`, or `extension.remove` to uninstall, which only the Human holds ([PERMISSIONS.md](../architecture/PERMISSIONS.md#1-each-role-holds-a-set-of-actions-and-nothing-else)). A project skill's commands are `tmb skill install` and `tmb skill remove` ([docs/reference](../reference/README.md#set-up-a-project)). A published skill's are the same, with `--from` ([A published skill from git](#a-published-skill-from-git)). Planned (trustmybot/tmb#112): the commands for the other published extensions.
+This rule holds for skills and published extensions. A created agent is the planner's own call, signed in the record ([Created agents](#created-agents)). The planner drafts or proposes, the Human approves each item, and only then does tmb record it and write it. The approval is the Human's: a command the planner names, run on a terminal with a typed yes, like a waiver. It takes the action `extension.install`, or `extension.remove` to uninstall, which only the Human holds ([PERMISSIONS.md](../architecture/PERMISSIONS.md#1-each-role-holds-a-set-of-permissions-and-nothing-else)). A project skill's commands are `tmb skill install` and `tmb skill remove` ([docs/reference](../reference/README.md#set-up-a-project)). A published skill's are the same, with `--from` ([A published skill from git](#a-published-skill-from-git)). Planned (trustmybot/tmb#112): the commands for the other published extensions.
 
 - **Example 1.** The planner drafts a skill and the Human says yes. The skill lands in the project.
 - **Example 2.** The planner drafts a skill and the Human says no. The draft is discarded and nothing is written.
@@ -228,24 +228,24 @@ Acquisition must be reversible. In one transaction, an uninstall reverses each r
 
 ## Created agents
 
-**The planner creates a role, and the role becomes a real agent of the host.** A role is data in the record: a name, a purpose, a prompt and its actions, with who created it ([PERMISSIONS.md](../architecture/PERMISSIONS.md#4-roles-are-data)). The adapter writes the agent's file, and later sessions start it like a worker. Its tool calls are checked against its actions, and its work passes the same gates ([ROLES.md](../architecture/ROLES.md#agents-a-project-creates)).
+**The planner creates a role, and the role becomes a real agent of the host.** A role is data in the record: a name, a purpose, a prompt and its permissions, with who created it ([PERMISSIONS.md](../architecture/PERMISSIONS.md#4-roles-are-data)). The adapter writes the agent's file, and later sessions start it like a worker. Its tool calls are checked against its permissions, and its work passes the same gates ([ROLES.md](../architecture/ROLES.md#agents-a-project-creates)).
 
 ```mermaid
 flowchart TD
     A["The planner needs a role tmb does not ship"] --> B{"Name allowed?"}
     B -- "one of tmb's own, as planner, bro, worker or reviewer" --> X["Refused"]
-    B -- "the project already has it" --> Y["Refused: change its actions, or delete it first"]
-    B -- new --> C{"Each action one the planner holds and may grant?"}
+    B -- "the project already has it" --> Y["Refused: change its permissions, or delete it first"]
+    B -- new --> C{"Each permission one the planner holds and may grant?"}
     C -- no --> X
-    C -- yes --> W["Role recorded: its purpose, prompt, actions and who created it"]
+    C -- yes --> W["Role recorded: its purpose, prompt, permissions and who created it"]
     W --> P["The adapter writes its agent file"]
     P --> R["Later sessions start it"]
     W -. "deleted later" .-> D["Its grants are revoked, its file removed, and its skills detached"]
 ```
 
-- **Example 1.** The planner creates `designer` with a prompt and the action `task.close`. tmb records it, the adapter writes `designer`'s agent file, and the planner starts it on a task.
+- **Example 1.** The planner creates `designer` with a prompt and the permission `task.close`. tmb records it, the adapter writes `designer`'s agent file, and the planner starts it on a task.
 - **Example 2.** The name is planner, bro, worker or reviewer. The create is refused: a project agent with that name would shadow the workflow backbone.
-- **Example 3.** The planner gives `designer` an action the planner does not hold, such as `review.record`. The create is refused; the Human grants such an action with `tmb role grant`.
+- **Example 3.** The planner gives `designer` a permission the planner does not hold, such as `review.record`. The create is refused; the Human grants such a permission with `tmb role grant`.
 - **Edge case 1.** The project already has an agent file of that name that tmb did not write. Setup leaves it alone and says so ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
 - **Edge case 2.** The role is deleted while skills are attached to it. Each skill loses the role from its attachments; a skill left on no role stays installed until the Human removes it.
 - **Where.** The create signs the agent's `extensions` row, with the planner as author; the delete marks it removed ([TRAJECTORY.md](../architecture/TRAJECTORY.md#extensions)).

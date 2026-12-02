@@ -16,7 +16,7 @@ export type RoleName = string;
 /** The Human: the caller the command line records. */
 export const HUMAN_ROLE = "human";
 
-/** Every role tmb ships: the Human and its agent roles. gates' DEFAULT_ROLES gives each of these, and only these, its actions. */
+/** Every role tmb ships: the Human and its agent roles. gates' DEFAULT_ROLES gives each of these, and only these, its permissions. */
 export const SHIPPED_ROLES = [HUMAN_ROLE, ...ROLES] as const;
 export type ShippedRole = (typeof SHIPPED_ROLES)[number];
 

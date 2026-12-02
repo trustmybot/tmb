@@ -12,21 +12,21 @@ describe("humanOnlyStep", () => {
     expect(humanOnlyStep(["remove"])?.command).toBe("tmb remove");
     expect(humanOnlyStep(["remove", "--host", "claude-code"])?.command).toBe("tmb remove");
     expect(humanOnlyStep(["purge", "web"])?.command).toBe("tmb purge");
-    expect(humanOnlyStep(["freeze", "--reason", "x"])).toMatchObject({ action: "project.freeze", command: "tmb freeze" });
-    expect(humanOnlyStep(["freeze"])?.action).toBe("project.freeze");
-    expect(humanOnlyStep(["unfreeze"])).toMatchObject({ action: "project.freeze", command: "tmb unfreeze" });
-    expect(humanOnlyStep(["role", "grant", "worker", "task.drop"])?.action).toBe("permissions.manage");
+    expect(humanOnlyStep(["freeze", "--reason", "x"])).toMatchObject({ permission: "project.freeze", command: "tmb freeze" });
+    expect(humanOnlyStep(["freeze"])?.permission).toBe("project.freeze");
+    expect(humanOnlyStep(["unfreeze"])).toMatchObject({ permission: "project.freeze", command: "tmb unfreeze" });
+    expect(humanOnlyStep(["role", "grant", "worker", "task.drop"])?.permission).toBe("permissions.manage");
     expect(humanOnlyStep(["role", "revoke", "planner", "task.waive"])?.command).toBe("tmb role revoke");
-    expect(humanOnlyStep(["skill", "install", "tidy-css", "--role", "worker"])).toMatchObject({ action: "extension.install", command: "tmb skill install" });
-    expect(humanOnlyStep(["skill", "remove", "tidy-css"])).toMatchObject({ action: "extension.remove", command: "tmb skill remove" });
+    expect(humanOnlyStep(["skill", "install", "tidy-css", "--role", "worker"])).toMatchObject({ permission: "extension.install", command: "tmb skill install" });
+    expect(humanOnlyStep(["skill", "remove", "tidy-css"])).toMatchObject({ permission: "extension.remove", command: "tmb skill remove" });
     for (const args of [["skill", "list"], ["skill"], ["update"], ["role", "list"], ["onboard", "--review-mode", "agile"], ["onboard", "--review-mode=truest"], ["task", "close", "T-1"], ["feature", "pr", "feat/a"], ["init"], []]) {
       expect(humanOnlyStep(args)).toBeNull();
     }
   });
 
   test("publishing an issue is the Human's; listing and showing issues are not", () => {
-    expect(humanOnlyStep(["issue", "publish", "01KA0000000000000000000000"])).toMatchObject({ action: "issue.publish", command: "tmb issue publish" });
-    expect(humanOnlyStep(["issue", "publish", "X", "--json"])?.action).toBe("issue.publish");
+    expect(humanOnlyStep(["issue", "publish", "01KA0000000000000000000000"])).toMatchObject({ permission: "issue.publish", command: "tmb issue publish" });
+    expect(humanOnlyStep(["issue", "publish", "X", "--json"])?.permission).toBe("issue.publish");
     for (const args of [["issue", "list"], ["issue", "show", "X"], ["issue"]]) expect(humanOnlyStep(args)).toBeNull();
   });
 });

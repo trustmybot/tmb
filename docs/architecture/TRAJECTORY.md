@@ -117,7 +117,7 @@ flowchart LR
 
 ### A change to a mirrored issue goes to the remote first
 
-**A change to a mirrored issue's title, body, milestone or state is written to the remote first, through the user's own `gh`, and recorded only once the remote took it.** It is one path for whoever holds the issue action, the Human on the dashboard or the planner in its chat ([PERMISSIONS.md](PERMISSIONS.md)), and the event names that one. A change the remote did not take is refused with the reason, and the record is unchanged.
+**A change to a mirrored issue's title, body, milestone or state is written to the remote first, through the user's own `gh`, and recorded only once the remote took it.** It is one path for whoever holds the issue permission, the Human on the dashboard or the planner in its chat ([PERMISSIONS.md](PERMISSIONS.md)), and the event names that one. A change the remote did not take is refused with the reason, and the record is unchanged.
 
 ```mermaid
 flowchart LR
@@ -865,7 +865,7 @@ Named `guard_decisions` before version 32, its indexes too; an older event names
 | A freeze of every session's work, and its lifting | A `freezes` row. The table is built; freezing is Planned (trustmybot/tmb#64) |
 | A feedback report filed or its form opened | A `feedback_reports` row |
 | A migration from the plugin | An `imports` row |
-| A grant or a revoke of a role's action | A `role_changes` row |
+| A grant or a revoke of a role's permission | A `role_changes` row |
 
 Each of the seven tables also has `id` (PK), `created_by` and `created_at`. Each is a projection, and its record kind is its name in the singular.
 
@@ -896,15 +896,15 @@ Each of the seven tables also has `id` (PK), `created_by` and `created_at`. Each
 | `imports` | `source` | TEXT | NOT NULL | What was imported from, such as the plugin |
 | | `repo_id` | TEXT | nullable | FK → `repos.id`. The repo the import names; NULL when it names none (trustmybot/tmb#466) |
 | | `detail` | TEXT | NOT NULL | JSON: what was carried and what was left behind |
-| `role_changes` | `role` | TEXT | NOT NULL | The role whose action changed: one tmb ships or one a project added |
-| | `action` | TEXT | NOT NULL | The action, as `task.drop` ([PERMISSIONS.md](PERMISSIONS.md)) |
-| | `change` | TEXT | NOT NULL | `grant` or `revoke`. The newest row for a role and an action is in force |
+| `role_changes` | `role` | TEXT | NOT NULL | The role whose permission changed: one tmb ships or one a project added |
+| | `permission` | TEXT | NOT NULL | The permission, as `task.drop` ([PERMISSIONS.md](PERMISSIONS.md)). Named `action` before version 33; an older event's `action` reads as `permission` |
+| | `change` | TEXT | NOT NULL | `grant` or `revoke`. The newest row for a role and a permission is in force |
 
 #### `roles`
 
-**One row per role the project created, with what it is for and its prompt** ([PERMISSIONS.md](PERMISSIONS.md#4-roles-are-data)). Record kind `role`. Its actions are `role_changes` rows.
+**One row per role the project created, with what it is for and its prompt** ([PERMISSIONS.md](PERMISSIONS.md#4-roles-are-data)). Record kind `role`. Its permissions are `role_changes` rows.
 
-- **Example.** The planner creates `designer`. Its row names the planner as creator, and a grant row follows for each of its actions.
+- **Example.** The planner creates `designer`. Its row names the planner as creator, and a grant row follows for each of its permissions.
 - **Edge case.** The role is deleted. Its row stays, as `deleted`, so the records its agent wrote still name it; its grants are revoked.
 
 | Column | Type | Null | Holds and constraints |
@@ -1078,12 +1078,12 @@ Planned, with each table above: one index per new foreign key column, in the sam
 - **Current state is a fold.** The live write path and the rebuild apply the same function to each event, so a rebuilt projection matches the live one.
 - **Two event types.** An event is `created` or `updated`. Each record kind lists the columns a created event fills and the columns an updated event may change; `comments`, `reviews`, `waivers`, `setting_changes`, `feedback_reports`, `imports` and `role_changes` rows never change, except a mirrored comment, the one comment that may, and a note or a decision the Human publishes, which changes once, by the event that fills its remote columns. A `gate_decisions` row changes once, from `pending` to its answer. A `reviews` row changed once, by the upgrade to version 24's event that linked it to its task and its commit.
 - **Every write has an actor.** The Human, or an agent named by its role and host. A human actor carries no role or host; an agent actor carries both. Or tmb, named by its source.
-- **The remote is the truth for what it holds.** A mirrored row changes only by an event the syncer wrote, or by a change tmb first wrote to the remote for whoever holds the issue action ([A change to a mirrored issue goes to the remote first](#a-change-to-a-mirrored-issue-goes-to-the-remote-first)).
+- **The remote is the truth for what it holds.** A mirrored row changes only by an event the syncer wrote, or by a change tmb first wrote to the remote for whoever holds the issue permission ([A change to a mirrored issue goes to the remote first](#a-change-to-a-mirrored-issue-goes-to-the-remote-first)).
 - **Verdicts are append-only.** A new review adds a row. A review names the exact commit it judged, so a later commit is never taken as reviewed.
 - **Checks are recorded, not re-run.** Each run of a task's checks is a `check_runs` row with each command it ran and the commit it ran at.
 - **Cost is metered, not stored as totals.** A run's `cost` holds the tokens it used per model, filled when the run ends.
 - **Nothing is dropped silently.** An abandoned task or feature branch keeps its row and its `abandon_reason`.
-- **Roles are enforced by the engine, not the schema.** Each operation checks that the caller's role may take its action: tmb's defaults with the project's `role_changes` on top ([`PERMISSIONS.md`](PERMISSIONS.md)).
+- **Roles are enforced by the engine, not the schema.** Each operation checks that the caller's role holds its permission: tmb's defaults with the project's `role_changes` on top ([`PERMISSIONS.md`](PERMISSIONS.md)).
 
 ### Schema migration policy
 

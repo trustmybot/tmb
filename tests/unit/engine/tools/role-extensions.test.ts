@@ -17,7 +17,7 @@ let session: ToolSession;
 /** The error the agent-file listener throws, or null for a write that succeeds. */
 let writeError: Error | null;
 
-const DESIGNER = { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", actions: [] as string[] };
+const DESIGNER = { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", permissions: [] as string[] };
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-role-extensions-")));
@@ -58,8 +58,8 @@ describe("team_role_create signs its agent", () => {
   test.each([
     ["a reserved name", { ...DESIGNER, name: "worker" }],
     ["a bad name", { ...DESIGNER, name: "Designer!" }],
-    ["an action the planner does not hold", { ...DESIGNER, actions: ["review.record"] }],
-    ["an action no role is granted", { ...DESIGNER, actions: ["project.purge"] }],
+    ["a permission the planner does not hold", { ...DESIGNER, permissions: ["review.record"] }],
+    ["a permission no role is granted", { ...DESIGNER, permissions: ["project.purge"] }],
   ])("a create refused for %s writes no row", async (_why, input) => {
     const refused = await session.call("team_role_create", input);
     expect(refused.isError).toBe(true);
@@ -102,7 +102,7 @@ describe("a failed agent-file write", () => {
   test("after team_role_change, the tool still succeeds and the changed role's agent row is broken", async () => {
     await session.call("team_role_create", DESIGNER);
     writeError = new Error("permission denied");
-    const changed = await session.call("team_role_change", { for_role: "designer", action: "issue.note", change: "grant" });
+    const changed = await session.call("team_role_change", { for_role: "designer", permission: "issue.note", change: "grant" });
     expect(changed.isError).toBeFalsy();
     expect(agents()[0]).toMatchObject({ name: "designer", state: "broken" });
   });
@@ -110,7 +110,7 @@ describe("a failed agent-file write", () => {
   test("after team_role_change on a shipped role, nothing is marked", async () => {
     await session.call("team_role_create", DESIGNER);
     writeError = new Error("permission denied");
-    const changed = await session.call("team_role_change", { for_role: "worker", action: "task.drop", change: "grant" });
+    const changed = await session.call("team_role_change", { for_role: "worker", permission: "task.drop", change: "grant" });
     expect(changed.isError).toBeFalsy();
     expect(agents()[0]!.state).toBe("installed");
   });

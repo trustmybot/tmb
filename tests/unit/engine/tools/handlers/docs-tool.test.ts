@@ -3,7 +3,7 @@
 // as the task's design, and the brief shows it.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { OPERATIONS, taskBrief, taskStart, toolsOutOfReach } from "../../../../../src/engine/tools/handlers/index.ts";
-import { defaultActions } from "../../../../../src/engine/gates/index.ts";
+import { defaultPermissions } from "../../../../../src/engine/gates/index.ts";
 import type { Doc } from "../../../../../src/engine/record/index.ts";
 import { HUMAN, PLANNER, REVIEWER, WORKER, context, expectNothingWritten, refusal, spec, store, useTaskProject } from "./tasks-fixtures.ts";
 
@@ -67,11 +67,11 @@ describe("doc", () => {
   });
 
   test("the tool stays in every shipped role's listing; the write action is the planner's and the Human's", () => {
-    for (const role of ["planner", "worker", "reviewer"]) expect(toolsOutOfReach(defaultActions(role))).not.toContain("doc");
-    expect(defaultActions("planner").has("doc.manage")).toBe(true);
-    expect(defaultActions("human").has("doc.manage")).toBe(true);
-    expect(defaultActions("worker").has("doc.manage")).toBe(false);
-    expect(defaultActions("reviewer").has("doc.manage")).toBe(false);
+    for (const role of ["planner", "worker", "reviewer"]) expect(toolsOutOfReach(defaultPermissions(role))).not.toContain("doc");
+    expect(defaultPermissions("planner").has("doc.manage")).toBe(true);
+    expect(defaultPermissions("human").has("doc.manage")).toBe(true);
+    expect(defaultPermissions("worker").has("doc.manage")).toBe(false);
+    expect(defaultPermissions("reviewer").has("doc.manage")).toBe(false);
   });
 
   describe("refusals name their cause and write nothing", () => {

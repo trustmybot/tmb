@@ -131,7 +131,7 @@ flowchart TD
 
 ## Permissions
 
-**Each role holds a set of actions, and the engine checks every call against it.** Who may do what, and why, is in [PERMISSIONS.md](PERMISSIONS.md).
+**Each role holds a set of permissions, and the engine checks every call against it.** Who may do what, and why, is in [PERMISSIONS.md](PERMISSIONS.md).
 
 ## Parallel sessions
 
@@ -179,10 +179,10 @@ Two sessions may both be planners.
 
 ## Agents a project creates
 
-**A role the project creates is a real agent of the host, harnessed like the worker and the reviewer.** The planner creates it with a name, a purpose, its prompt and its actions; the adapter writes its file in the host's format, and deleting the role removes the file. What it may do is in [PERMISSIONS.md](PERMISSIONS.md#4-roles-are-data), and how one is made in [4_EXTENDING.md](../flows/4_EXTENDING.md#created-agents).
+**A role the project creates is a real agent of the host, harnessed like the worker and the reviewer.** The planner creates it with a name, a purpose, its prompt and its permissions; the adapter writes its file in the host's format, and deleting the role removes the file. What it may do is in [PERMISSIONS.md](PERMISSIONS.md#4-roles-are-data), and how one is made in [4_EXTENDING.md](../flows/4_EXTENDING.md#created-agents).
 
 - **Example 1.** The planner creates `designer` to draw a screen. Init and every later setup keep its file, and the planner starts it like a worker.
-- **Example 2.** A designer agent calls tmb's tools with its role. The calls are checked against the actions the designer holds, and its work passes the same gates.
+- **Example 2.** A designer agent calls tmb's tools with its role. The calls are checked against the permissions the designer holds, and its work passes the same gates.
 - **Edge case.** The name is one of tmb's own, such as planner, bro, worker or reviewer. The create is refused: it would shadow the workflow's backbone.
 - **Runs.** A created agent's runs are recorded like a worker's, each naming its role and the agent extension that ran it. Its skills are the project skills attached to it, recorded with each skill's row and listed in its agent file.
 

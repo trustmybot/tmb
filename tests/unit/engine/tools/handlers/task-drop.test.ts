@@ -18,7 +18,7 @@ import {
   taskStart,
 } from "../../../../../src/engine/tools/handlers/index.ts";
 import { retryKeptCheckouts } from "../../../../../src/engine/tools/handlers/fold-checkout-cleanup.ts";
-import { defaultActions, openProjectStore, toolsOutOfReach, writeSetting } from "../../../../../src/engine/index.ts";
+import { defaultPermissions, openProjectStore, toolsOutOfReach, writeSetting } from "../../../../../src/engine/index.ts";
 import { sessionStartContext } from "../../../../../src/engine/hooks/session-start.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
@@ -189,8 +189,8 @@ describe("task_drop", () => {
 
   test("the tool is published for the planner, not the worker", () => {
     expect(OPERATIONS.task_drop).toBeDefined();
-    expect(toolsOutOfReach(defaultActions("planner"))).not.toContain("task_drop");
-    expect(toolsOutOfReach(defaultActions("worker"))).toContain("task_drop");
+    expect(toolsOutOfReach(defaultPermissions("planner"))).not.toContain("task_drop");
+    expect(toolsOutOfReach(defaultPermissions("worker"))).toContain("task_drop");
   });
 });
 

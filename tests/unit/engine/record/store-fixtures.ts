@@ -82,7 +82,9 @@ export function downgradeVocabularyToV32(db: Database): void {
   db.run("UPDATE gate_decisions SET decision = 'asked' WHERE decision = 'pending'");
   rewritingEvents(db, () => {
     db.run("UPDATE events SET data = json_set(data, '$.decision', 'asked') WHERE record_kind = 'gate_decision' AND json_extract(data, '$.decision') = 'pending'");
+    db.run("UPDATE events SET data = json_set(json_remove(data, '$.permission'), '$.action', json_extract(data, '$.permission')) WHERE record_kind = 'role_change' AND json_type(data, '$.permission') IS NOT NULL");
   });
+  db.run("ALTER TABLE role_changes RENAME COLUMN permission TO action");
 }
 
 /**
