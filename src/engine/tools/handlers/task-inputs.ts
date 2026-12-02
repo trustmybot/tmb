@@ -28,6 +28,16 @@ export type TaskSummary = {
   dropReason: string | null;
   /** The dropped task this one replaces; null when it replaces none. */
   replaces: string | null;
+  /**
+   * A truest task in review only: the files its commit changed since its base commit, repo-relative
+   * and sorted; empty when git could not tell.
+   */
+  changedFiles?: string[];
+  /**
+   * A truest task in review only: its review group, numbered from 1 by each group's oldest task.
+   * Tasks in review in one repo that share a changed file, directly or through another, share a group.
+   */
+  reviewGroup?: number;
 };
 
 // --- task_start ---------------------------------------------------------------------------

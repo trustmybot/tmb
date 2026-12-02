@@ -79,6 +79,28 @@ describe("the reviewer's run names its target from the start prompt", () => {
     expect(openReviewerRuns()[0]).toMatchObject({ taskId });
   });
 
+  test("two distinct review_task= lines are a group review: the run names the first task, as one line does (trustmybot/tmb#442)", () => {
+    const { taskId } = seed();
+    const other = withStore((store) => store.appendTask(PLANNER, { issueId: store.getTask(taskId)!.issueId, title: "other", spec: "{}", state: "in_review" }));
+    const answer = reviewerStart(`Review the group.\nreview_task=${taskId}\nreview_task=${other.toLowerCase()}`);
+    expect(answer.decision).toBe("allow");
+    expect(openReviewerRuns()[0]).toMatchObject({ role: "reviewer", taskId, featureId: null });
+    expect(answer.reason).toContain(`on task ${taskId}`);
+  });
+
+  test("a group's first task is the first line's, whichever task is older", () => {
+    const { taskId } = seed();
+    const other = withStore((store) => store.appendTask(PLANNER, { issueId: store.getTask(taskId)!.issueId, title: "other", spec: "{}", state: "in_review" }));
+    reviewerStart(`review_task=${other}\nreview_task=${taskId}`);
+    expect(openReviewerRuns()[0]).toMatchObject({ taskId: other });
+  });
+
+  test("the same review_task= line twice names its one task, as one line does", () => {
+    const { taskId } = seed();
+    reviewerStart(`review_task=${taskId}\nreview_task=${taskId.toLowerCase()}`);
+    expect(openReviewerRuns()[0]).toMatchObject({ taskId, featureId: null });
+  });
+
   test("a prompt naming neither opens a run naming nothing, as before", () => {
     seed();
     const answer = reviewerStart("Review whatever changed.");
