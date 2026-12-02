@@ -7,6 +7,8 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { workspaceRepos } from "../../../src/engine/workspace/repos.ts";
 import { sessionStartContext } from "../../../src/engine/hooks/session-start.ts";
+import { readProjectSettings } from "../../../src/engine/workspace/config-file.ts";
+import { writeSettings } from "../../lib/config.ts";
 import { tmbProcesses } from "../../lib/tmb-processes.ts";
 import { pluginFixtures } from "./migrate-plugin.ts";
 
@@ -105,6 +107,12 @@ describe("a multi-repo plugin project into a workspace", () => {
     expect(tasksByRepo(workspace)).toEqual({ web: ["docs/dark-mode", "feat/dark-mode", "perf/search"], other: ["other/x"] });
   });
 
+  /** Marks the repo exempt in the workspace's config file, as the Human would, keeping its other settings. */
+  function makeExempt(workspace: string, name: string): void {
+    const repos = readProjectSettings(workspace).repos ?? {};
+    writeSettings(workspace, { repos: { ...repos, [name]: { ...repos[name], exempt: true } } });
+  }
+
   /** Whether the workspace's settings still hold the repo as exempt. */
   function isExempt(workspace: string, name: string): boolean {
     const store = openRecord(workspace);
@@ -117,7 +125,7 @@ describe("a multi-repo plugin project into a workspace", () => {
 
   test("an exempt repo named with --repo takes its plugin repo's history and stays exempt", () => {
     const { workspace } = workspaceOver(["app", "other"]);
-    t.tmb(["onboard", "--repo", "app", "--exempt", "--yes"], workspace);
+    makeExempt(workspace, "app");
     const before = t.run(["doctor"], workspace).stdout;
     expect(before).toContain("migrate --repo app");
 
@@ -138,7 +146,7 @@ describe("a multi-repo plugin project into a workspace", () => {
 
   test("with no --repo, an exempt repo of the same name is copied and not listed as left out", () => {
     const { workspace } = workspaceOver(["app", "other"]);
-    t.tmb(["onboard", "--repo", "app", "--exempt", "--yes"], workspace);
+    makeExempt(workspace, "app");
     const output = t.tmb(["migrate"], workspace);
     expect(output).toContain("(repo app)");
     expect(output).toContain("(repo other)");
@@ -149,7 +157,7 @@ describe("a multi-repo plugin project into a workspace", () => {
 
   test("an exempt repo takes another plugin repo's history with --into", () => {
     const { workspace } = workspaceOver(["web", "other"]);
-    t.tmb(["onboard", "--repo", "web", "--exempt", "--yes"], workspace);
+    makeExempt(workspace, "web");
     expect(t.tmb(["migrate", "--repo", "app", "--into", "web"], workspace)).toContain("(repo app, into web)");
     expect(tasksByRepo(workspace)).toEqual({ web: ["docs/dark-mode", "feat/dark-mode", "perf/search"] });
     expect(isExempt(workspace, "web")).toBe(true);
@@ -196,7 +204,7 @@ describe("a multi-repo plugin project into a workspace", () => {
       // The plugin's escalated and failed tasks are closed in the record, so no task is open after the migration.
       const escalated = pluginCheckout(workspace, "app", 11, "docs/dark-mode", "escalated");
       const failed = pluginCheckout(workspace, "app", 12, "perf/search", "failed");
-      if (exempt) t.tmb(["onboard", "--repo", "app", "--exempt", "--yes"], workspace);
+      if (exempt) makeExempt(workspace, "app");
       t.tmb(["migrate", "--repo", "app"], workspace);
       expect(isExempt(workspace, "app")).toBe(exempt);
 
@@ -228,7 +236,7 @@ describe("a multi-repo plugin project into a workspace", () => {
       const { workspace } = workspaceOver(["app", "other"]);
       const repoDir = path.join(workspace, "app");
       const running = pluginCheckout(workspace, "app", 12, "perf/search", "running");
-      if (exempt) t.tmb(["onboard", "--repo", "app", "--exempt", "--yes"], workspace);
+      if (exempt) makeExempt(workspace, "app");
       t.tmb(["migrate", "--repo", "app"], workspace);
       const task = taskOfBranch(workspace, "perf/search");
       expect(task).toMatchObject({ state: "open", worktree: running.worktree });

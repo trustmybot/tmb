@@ -10,6 +10,7 @@
 // Needs a logged-in claude (or CLAUDE_CODE_OAUTH_TOKEN), git and bun. Exits 0 PASS, 1 FAIL, 2 when it cannot run.
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { writeSettings } from "../lib/config.ts";
 import { CODE_TOOLS, MODEL, Tmb, agentLog, askClaude, bareOrigin, fail, fixtureProject, git, preflight, readPrompt, show, tempDir } from "../lib/driver.ts";
 import { fakeGh } from "../lib/fake-gh.ts";
 
@@ -29,7 +30,7 @@ fixtureProject(fixture, project, { base, name: "tmb truest run", email: "truest-
 const origin = path.join(work, "origin.git");
 bareOrigin(project, origin, base);
 tmb.shown(["init"], `tmb init failed in ${project}`);
-tmb.human(["onboard", "--yes", "--base", base, "--review-mode", "truest", "--check", check], `tmb onboard failed in ${project}`);
+writeSettings(project, { base_branch: base, review_mode: "truest", checks: [check] });
 
 // A fake gh: it logs its arguments and prints a pull request address, as `gh pr create` does.
 const { bin: fakeBin, log: ghLog } = fakeGh(work, { url: "https://github.com/example/math/pull/1" });

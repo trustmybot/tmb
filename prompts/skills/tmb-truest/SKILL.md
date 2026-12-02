@@ -24,6 +24,8 @@ Wait for: the task waits in review at its commit; nothing is folded or pushed.
 ### Step 3: Start the reviewer
 Start the reviewer with the brief's `review_task=<id>` line at the head of its prompt.
 Wait for: its verdict, recorded with `review_task` at the task's commit.
+With several tasks in review, call `task_list` with state `in_review`: tasks that changed the same files share a `reviewGroup`. Start one reviewer per group, all at once, each with one `review_task=<id>` line per task in its group. Split a group too large to read in one run, and say why; never join two groups in one reviewer, as tmb refuses the verdicts of the second.
+On a pass, judge the design fit against the task's `doc` in `task_brief` before Step 5.
 
 ### Step 4: On a fail
 The task reopens in the same worktree. Start a worker on it again with the blocking findings in its prompt; it closes again, and you go back to Step 3.

@@ -63,13 +63,13 @@ describe("the models Claude Code recommends", () => {
 });
 
 describe("the session's questions on Claude Code", () => {
-  test("ask the review mode, issue sync, the worker's model and the reviewer's on one card, Opus at medium effort first, within the tool's limits", () => {
+  test("ask issue sync, the worker's model and the reviewer's on one card, and no workflow, Opus at medium effort first, within the tool's limits", () => {
     const layout = onboardQuestions(store, PLANNER, {}, context()).ask as AskUserQuestionLayout;
     expect(layout.tool).toBe(ASK_TOOL.name);
     expect(layout.cards).toHaveLength(1);
-    const asked = layout.cards[0]!.questions;
-    expect(asked.map((question) => question.header)).toEqual(["Review mode", "Issue sync", "Worker model", "Review model"]);
-    for (const model of asked.slice(2)) {
+    const asked = layout.cards.flatMap((card) => card.questions);
+    expect(asked.map((question) => question.header)).toEqual(["Issue sync", "Worker model", "Review model"]);
+    for (const model of asked.slice(1)) {
       expect(model.options.map((option) => option.label)).toEqual(["Opus, medium effort (Recommended)", "Opus, high effort", "Sonnet, medium effort", "Same as this session"]);
       expect(model.multiSelect).toBe(false);
     }
@@ -103,7 +103,7 @@ describe("the session's questions on Claude Code", () => {
   test("the Human's picks are stored, and each role's agent file then carries its model and effort", () => {
     const layout = onboardQuestions(store, PLANNER, {}, context()).ask as AskUserQuestionLayout;
     const answers: Record<string, string> = {};
-    for (const question of layout.cards[0]!.questions) {
+    for (const question of layout.cards.flatMap((card) => card.questions)) {
       if (question.header === "Worker model") answers[question.question] = question.options[0]!.label;
       if (question.header === "Review model") answers[question.question] = "Same as this session";
     }

@@ -9,6 +9,7 @@
 // Needs a logged-in claude (or CLAUDE_CODE_OAUTH_TOKEN), git and bun. Exits 0 PASS, 1 FAIL, 2 when it cannot run.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { writeSettings } from "../lib/config.ts";
 import { CODE_TOOLS, MODEL, Tmb, agentLog, askClaude, bareOrigin, fail, fixtureProject, git, preflight, readPrompt, show, tempDir } from "../lib/driver.ts";
 
 // prompts/reviewer.txt is Human-authored: never edit it to make this test pass.
@@ -28,7 +29,7 @@ fixtureProject(fixture, project, { base, name: "tmb reviewer run", email: "revie
 // A bare origin that already holds the base branch, so the feature branch's backup push and the review have somewhere to go.
 bareOrigin(project, path.join(work, "origin.git"), base);
 tmb.shown(["init"], `tmb init failed in ${project}`);
-tmb.human(["onboard", "--yes", "--base", base, "--review-mode", "agile", "--check", check], `tmb onboard failed in ${project}`);
+writeSettings(project, { base_branch: base, review_mode: "agile", checks: [check] });
 
 // The fix lands as a task on the feature branch, through the planner's and the worker's tools, so there is a finished branch to review.
 const issue = tmb.tool<{ id: string }>("issue_create", { title: "add returns the wrong sum" }).id;

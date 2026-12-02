@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { callJson, connect, human, newGitProject, openScratch, removeScratch, run, tmb, tmbJson } from "./doors-harness.ts";
+import { callJson, connect, human, newGitProject, openScratch, removeScratch, run, tmb, tmbJson, writeBaseBranch } from "./doors-harness.ts";
 import { CHECKSUM_LINE_PREFIX } from "../../../src/adapters/claude-code/host.ts";
 import { withTmbChecksum } from "../../../src/adapters/claude-code/role-files.ts";
 import { runningName } from "../../../src/engine/index.ts";
@@ -18,7 +18,7 @@ describe("command line", () => {
   test("reads the record an agent writes, and keeps no command that writes an issue", async () => {
     const project = newGitProject();
     tmb(["init"], project);
-    tmb(["onboard", "--yes"], project);
+    writeBaseBranch(project);
 
     const client = await connect(project);
     let id: string;
@@ -52,7 +52,7 @@ describe("command line", () => {
     expect(missing.stderr).toContain(`${runningName()} init`);
 
     tmb(["init"], project);
-    tmb(["onboard", "--yes"], project);
+    writeBaseBranch(project);
     const badState = run(["issue", "list", "--state", "done"], project);
     expect(badState.status).toBe(1);
     expect(badState.stderr).toContain("state must be one of open, closed, all");
@@ -69,7 +69,7 @@ describe("tmb role grant and revoke", () => {
   test("rewrite the agent files at once, leave them as they are when nothing changed, and name a former action's new name", () => {
     const project = newGitProject();
     tmb(["init"], project);
-    tmb(["onboard", "--yes"], project);
+    writeBaseBranch(project);
     const workerFile = path.join(project, ".claude", "agents", "worker.md");
     const denied = () => readFileSync(workerFile, "utf8").split("\n").find((line) => line.startsWith("disallowedTools:")) ?? "";
     expect(denied()).toContain("mcp__tmb__task_drop");
@@ -96,7 +96,7 @@ describe("one record, two doors", () => {
   test("a record written through one door reads back through the other", async () => {
     const project = newGitProject();
     tmb(["init"], project);
-    tmb(["onboard", "--yes"], project);
+    writeBaseBranch(project);
     const client = await connect(project);
     let created: any;
     let agentNote: any;

@@ -235,7 +235,8 @@ function sideBySide(programs: Record<string, string>, extraEnv: Record<string, s
   }
   const stateRoot = path.join(root, "state");
   const env: Record<string, string> = { ...(process.env as Record<string, string>), HOME: path.join(root, "home"), USERPROFILE: path.join(root, "home"), XDG_STATE_HOME: stateRoot, LOCALAPPDATA: stateRoot, ...extraEnv };
-  for (const name of ["TMB_NO_UPDATE", "TMB_UPDATE_FILE", "TMB_STATE_DIR"]) delete env[name];
+  // A handed-over tmb (one running the checks at a task's close) would make each build answer as the installed one.
+  for (const name of ["TMB_NO_UPDATE", "TMB_UPDATE_FILE", "TMB_STATE_DIR", "TMB_HANDED_OVER", "TMB_INSTALLED_FILE"]) delete env[name];
   const run = async (name: string, ...args: string[]) => {
     const child = Bun.spawn([files[name]!, ...args], { env, stdout: "pipe", stderr: "pipe", timeout: 120_000 });
     const [stdout, stderr, status] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);

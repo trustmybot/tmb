@@ -11,6 +11,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { writeSettings } from "../lib/config.ts";
 import {
   CODE_TOOLS,
   MODEL,
@@ -59,7 +60,7 @@ if (!bunTest(project, path.join(logs, "base.log"))) {
   fail(`the project's tests fail before any work, so a refused close would prove nothing: ${readFileSync(path.join(logs, "base.log"), "utf8")}`);
 }
 tmb.shown(["init"], `tmb init failed in ${project}`);
-tmb.human(["onboard", "--yes", "--base", base, "--review-mode", "agile", "--check", check], `tmb onboard failed in ${project}`);
+writeSettings(project, { base_branch: base, review_mode: "agile", checks: [check] });
 
 const firstLog = path.join(logs, "session-1.log");
 console.log(`Session 1, asking claude (${MODEL}): ${firstPrompt}`);

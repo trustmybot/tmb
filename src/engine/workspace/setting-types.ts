@@ -37,8 +37,8 @@ export const DEFAULT_HOST_ROLE: HostRole = "planner";
 /**
  * One folder's policy in a workspace: for a repo, the branch its pull requests merge into and the
  * checks its tasks run, or exempt, when tmb wires nothing in it; git false for a folder that is no
- * repo, recorded and left alone (trustmybot/tmb#163). A repo may name its own review mode, the
- * Human's choice; one that names none uses the workspace's (trustmybot/tmb#216). Its shared folders
+ * repo, recorded and left alone (trustmybot/tmb#163). A repo may name its own review mode; one
+ * that names none uses the workspace's (trustmybot/tmb#216). Its shared folders
  * are linked from its main folder into every task worktree (trustmybot/tmb#286).
  */
 export type RepoPolicy = { base_branch?: string; checks?: string[]; shared_folders?: string[]; review_mode?: ReviewMode; graph_resolution?: ResolutionStrategy; exempt?: boolean; git?: false };
@@ -84,7 +84,7 @@ export type SettingValues = {
 /** Each setting's current value, null while it has never been set. */
 export type Settings = { [N in SettingName]: SettingValues[N] | null };
 
-/** The ways the Human chooses the review mode: at the end of `tmb init`, with `tmb onboard`, or by answering the planner. */
+/** The ways the review mode was set: at the end of `tmb init`, by the planner, or with the removed `onboard` command, which older records still name. */
 // "init" is kept for records written before init stopped asking (trustmybot/tmb#162).
 export const REVIEW_MODE_CHOOSERS = ["init", "onboard", "planner"] as const;
 export type ReviewModeChooser = (typeof REVIEW_MODE_CHOOSERS)[number];

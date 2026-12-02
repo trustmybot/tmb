@@ -29,15 +29,6 @@ export function noArguments(command: string, positionals: readonly string[]): vo
   if (positionals.length > 0) throw new Error(`${command} takes no arguments, got ${positionals.join(" ")}`);
 }
 
-/** The value given to a long option in `argv`, as `--repo api` or `--repo=api`; null when it is not given. */
-export function optionValue(argv: readonly string[], name: string): string | null {
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === name) return argv[i + 1] ?? null;
-    if (argv[i]!.startsWith(`${name}=`)) return argv[i]!.slice(name.length + 1);
-  }
-  return null;
-}
-
 /** An error node:util's parseArgs throws for a flag or argument a command does not take. */
 export function isParseArgsError(error: unknown): error is Error {
   const code = error instanceof Error ? (error as Error & { code?: unknown }).code : undefined;

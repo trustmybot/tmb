@@ -81,8 +81,8 @@ describe("init's exit status", () => {
       exit: () => undefined,
     } as unknown as ProcessPorts;
     class OnHost extends InitCommand {
-      protected override setupOptions(flags: SetupFlags, ask: null, feedback: FeedbackEnv | undefined): SetupOptions {
-        return { ...super.setupOptions(flags, ask, feedback), adapters: [host], supportedHostIds: [host.id] };
+      protected override setupOptions(flags: SetupFlags, feedback: FeedbackEnv | undefined): SetupOptions {
+        return { ...super.setupOptions(flags, feedback), adapters: [host], supportedHostIds: [host.id] };
       }
     }
     return new OnHost(new Runtime(ports)).run([]);

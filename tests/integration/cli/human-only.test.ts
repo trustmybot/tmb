@@ -46,8 +46,6 @@ function humanEntries(project: string): number {
 const steps = (name: string): { args: string[]; command: string }[] => [
   { args: ["feature", "waive", "feat/wave", "--reason", "an agent says it is fine"], command: "tmb feature waive" },
   { args: ["task", "waive", "T-1", "--reason", "an agent says it is fine"], command: "tmb task waive" },
-  { args: ["onboard", "--review-mode", "truest", "--yes"], command: "tmb onboard --review-mode" },
-  { args: ["onboard", "--review-mode=truest"], command: "tmb onboard --review-mode" },
   { args: ["remove", name], command: "tmb remove" },
   { args: ["remove", name, "--host", "claude-code"], command: "tmb remove" },
   { args: ["purge", name], command: "tmb purge" },
@@ -79,13 +77,13 @@ describe("a step only the Human may take", () => {
   test("on a terminal, anything but yes refuses it and changes nothing; yes runs it", () => {
     const project = setUpProject("true");
     const before = snapshot(project);
-    const refused = asHuman(process.execPath, [CLI, "onboard", "--review-mode", "truest"], { cwd: project, env, answers: ["y"] });
+    const refused = asHuman(process.execPath, [CLI, "role", "grant", "worker", "task.drop"], { cwd: project, env, answers: ["y"] });
     expect(refused.status).toBe(1);
-    expect(refused.output).toContain("Only the Human may set the review mode. Type yes to run tmb onboard --review-mode truest: ");
-    expect(refused.output).toContain("tmb onboard --review-mode needs yes typed on the terminal; nothing was done.");
+    expect(refused.output).toContain("Type yes to run tmb role grant worker task.drop: ");
+    expect(refused.output).toContain("tmb role grant needs yes typed on the terminal; nothing was done.");
     expect(snapshot(project)).toEqual(before);
 
-    expect(human(["onboard", "--review-mode", "truest", "--yes"], project)).toContain("Recorded 1 change in the record's setting changes.");
+    expect(human(["role", "grant", "worker", "task.drop"], project)).toContain("Granted task.drop to worker.");
   }, 90_000);
 
   test("tmb role grant, on a terminal with yes, lets the worker drop a task; tmb role list marks it; a fixed step is refused", () => {
@@ -141,31 +139,11 @@ describe("a step only the Human may take", () => {
     expect(lifted.rows).toEqual([{ id: active!.id, lifted_by: JSON.stringify({ kind: "human" }), lifted_at: expect.any(String) }]);
   }, 90_000);
 
-  test("with unattended mode on and no terminal, a run such as CI sets a review mode where none is set, never changes one, and lets nothing else through (trustmybot/tmb#223)", () => {
+  test("with unattended mode on and no terminal, a Human-only step is still refused (trustmybot/tmb#223)", () => {
     const unattended = { ...env, TMB_UNATTENDED: "1" };
-    const onboard = (project: string, ...args: string[]) => Bun.spawnSync([process.execPath, CLI, "onboard", ...args], { cwd: project, env: unattended });
-
-    // A fresh project, as CI meets it: no review mode yet.
     const fresh = mkdtempSync(path.join(scratch, "fresh-"));
     git(fresh, "init", "-q", "-b", BASE_BRANCH);
     tmb(["init"], fresh);
-    const set = onboard(fresh, "--base", BASE_BRANCH, "--review-mode", "truest", "--check", "true", "--yes");
-    expect(set.exitCode).toBe(0);
-    expect(set.stdout.toString()).toContain("review mode: truest");
-
-    // Now one is set: the same run, or one in the project the Human chose agile for, changes nothing.
-    for (const project of [fresh, setUpProject("true")]) {
-      const before = snapshot(project);
-      const entries = humanEntries(project);
-      for (const args of [["--review-mode", "agile", "--yes"], ["--review-mode=agile"]]) {
-        const changed = onboard(project, ...args);
-        expect(changed.exitCode).toBe(1);
-        expect(changed.stderr.toString()).toContain("unattended mode only sets one where none is set, so nothing was done");
-        expect(changed.stdout.toString()).toBe("");
-      }
-      expect(snapshot(project)).toEqual(before);
-      expect(humanEntries(project)).toBe(entries);
-    }
 
     const removed = Bun.spawnSync([process.execPath, CLI, "remove", path.basename(fresh)], { cwd: fresh, env: unattended });
     expect(removed.exitCode).toBe(1);

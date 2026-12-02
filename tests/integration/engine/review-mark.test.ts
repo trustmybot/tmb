@@ -1,18 +1,18 @@
 // The mark on GitHub, against a stand-in for GitHub: a pass, a fail and a waiver each set the
 // commit status tmb/review on the reviewed commit; a mark that could not be sent is recorded and
-// sent at the next occasion; a pull request and `tmb onboard` say whether the base branch
-// requires the mark. The project's origin has a GitHub address that git rewrites to a bare repository.
+// sent at the next occasion; a pull request says whether the base branch requires the mark. The project's origin has a GitHub address that git rewrites to a bare repository.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { writeSettings } from "../../lib/config.ts";
 import { githubStandIn, PR_URL } from "../../lib/github-stand-in.ts";
 import { callJson, tmbProcesses } from "../../lib/tmb-processes.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-const { scratch, env, git, run, tmb, human, tmbJson, setUpProject, commitFile, startSubagent, stopSubagent, connect, cleanup, tool } = tmbProcesses("tmb-review-mark-");
+const { scratch, env, git, human, tmbJson, setUpProject, commitFile, startSubagent, stopSubagent, connect, cleanup, tool } = tmbProcesses("tmb-review-mark-");
 afterAll(cleanup);
 const github = githubStandIn(scratch, env, git);
 
@@ -21,7 +21,7 @@ const PASSED = { state: "success", context: "tmb/review", description: "Passed t
 /** A truest project whose origin is the stand-in's repository; returns it and the bare repository behind it. */
 function truestProject(): { project: string; bare: string } {
   const project = setUpProject("true", undefined, { origin: true });
-  human(["onboard", "--base", "main", "--review-mode", "truest", "--check", "true", "--yes"], project);
+  writeSettings(project, { review_mode: "truest" });
   const bare = git(project, "config", "--get", "remote.origin.url");
   github.point(project);
   return { project, bare };
@@ -196,28 +196,5 @@ describe("the mark on GitHub, in agile mode", () => {
     } finally {
       await client.close();
     }
-  }, 60_000);
-});
-
-describe("tmb onboard and the mark", () => {
-  test("says whether main requires tmb/review, how to turn it on, or why it could not tell; nothing for a local origin", () => {
-    const local = setUpProject("true", undefined, { origin: true });
-    expect(tmb(["onboard", "--base", "main", "--yes"], local)).not.toContain("tmb/review");
-
-    const project = setUpProject("true", undefined, { origin: true });
-    github.point(project);
-    const off = tmb(["onboard", "--base", "main", "--yes"], project);
-    expect(off).toContain("Branch protection on main does not require tmb/review; to require it, turn on 'Require status checks to pass'");
-    expect(off).toContain("tmb never changes this setting.");
-    expect(off).toContain("only on its paid plans");
-    github.protect("main", ["tmb/review"]);
-    expect(tmb(["onboard", "--base", "main", "--yes"], project)).toContain("Branch protection on main requires tmb/review");
-    github.protect("main", null);
-    github.down(true);
-    const unknown = run(["onboard", "--base", "main", "--yes"], project);
-    github.down(false);
-    expect(unknown.status).toBe(0);
-    expect(unknown.stdout).toContain("tmb could not tell whether branch protection on main requires tmb/review: ");
-    expect(unknown.stdout).toContain("HTTP 502");
   }, 60_000);
 });

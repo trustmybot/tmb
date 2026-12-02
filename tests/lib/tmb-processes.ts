@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { asHuman } from "./as-human.ts";
+import { writeSettings } from "./config.ts";
 import { pathWithFakeClaude } from "./fake-host.ts";
 import { REPO_ROOT } from "./paths.ts";
 
@@ -113,7 +114,7 @@ export function tmbProcesses(prefix: string) {
       git(project, "push", "-q", "-u", "origin", BASE_BRANCH);
     }
     tmb(["init"], project);
-    human(["onboard", "--base", BASE_BRANCH, "--review-mode", "agile", "--check", check, "--yes"], project);
+    writeSettings(project, { base_branch: BASE_BRANCH, review_mode: "agile", checks: [check] });
     return project;
   }
 
