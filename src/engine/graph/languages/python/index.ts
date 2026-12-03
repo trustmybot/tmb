@@ -5,7 +5,7 @@ import { type CallAt, type CallMark, type Collector, type LanguageModule, NODE_L
 import { clip, DOC_MAX, docOf, md5, memberHint, named, normalizedHash, oneLine, signatureOf, spliced, syntaxTree } from '../kit.ts';
 import { SQL_HOLE, sqlInCode } from '../sql/index.ts';
 import { BUILTINS } from './builtins.ts';
-import { pyright, STUB_EXTENSION } from './tool.ts';
+import { CALLEE_TEXT_MAX, pyright, STUB_EXTENSION } from './tool.ts';
 
 // The character a Python escape sequence stands for (The Python Language Reference, "Escape
 // sequences"); an unknown one stays as written.
@@ -79,8 +79,6 @@ const PY_RECEIVERS_OF_CLASS = new Set(['self', 'cls']);
 
 /** Whether an expression is a name or a dotted chain of names, `d` or `a.b.d`, and nothing else. */
 const isDottedName = (node: Node): boolean => node.type === 'identifier' || (node.type === 'attribute' && node.childForFieldName('object') !== null && isDottedName(node.childForFieldName('object')!));
-/** The longest a call's text is kept as its name when its callee is no name. */
-const CALLEE_TEXT_MAX = 80;
 
 /** What code is written directly in: the module, a class body, or a function's or a lambda's body. */
 type PyPlace = 'module' | 'class' | 'function';

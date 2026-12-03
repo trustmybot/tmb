@@ -46,8 +46,12 @@ import { type ClassFacts, type ClassNode, classChildren, nameMangled, overridesB
 import { type Def, type DecoratorFacts, decoratorTargets, valueDef } from "./decorators.ts";
 import { type Exporting, loadPyright, PYRIGHT_DIR, PYRIGHT_HOLDS, TYPESHED_ROOT } from "./load.ts";
 import type { BuiltWith, FoundCopy, LanguageTool, OpenedTool, ToolAnswer, ToolCall, ToolInput, ToolNode, ToolRelease } from "../contract.ts";
+import { oneLine } from "../kit.ts";
 import { npmRelease } from "../npm.ts";
 import { machinePlaces, onPath } from "../tool-kit.ts";
+
+/** The longest a call's text is kept as its name when its callee is no name (index.ts records it so; calledConstruction reads it back). */
+export const CALLEE_TEXT_MAX = 80;
 
 const UNRESOLVED: ToolAnswer = { state: "unresolved" };
 const EXTERNAL: ToolAnswer = { state: "external" };
@@ -1311,11 +1315,8 @@ function answerCalls(
         return outside(declarationsOf(each.map((f: any) => f.shared.declaration))) && !unseen() ? EXTERNAL : UNRESOLVED;
       }
       if (isClassInstance(type)) {
-        const member = lookUpObjectMember(type, "__call__", SKIP_INSTANCE_MEMBERS);
-        if (member === undefined || !isClass(member.classType) || anyCallableSatisfies(member.classType)) return UNRESOLVED;
-        const called = declarationsOf(member.symbol.getDeclarations());
-        if (called === null) return UNRESOLVED;
-        if (!outside(called)) return functionNode(called);
+        const runs = instanceCall(type);
+        if (runs !== "outside") return runs;
         return unseen() || builtFromRepoCallable(decls, use) ? UNRESOLVED : EXTERNAL;
       }
       if (isInstantiableClass(type)) {
@@ -1325,6 +1326,68 @@ function answerCalls(
         return answerFrom([bound.decl]);
       }
       return UNRESOLVED;
+    };
+    /**
+     * What a called instance of a type runs, the `__call__` its class gives through its method
+     * resolution order, as a must edge: a function node of the repo (functionNode), its `@overload`
+     * stubs read as the one implementation after them (heldCall); "outside" when every declaration
+     * of it is outside the repo, for the caller to prove external. Unresolved when no class gives it,
+     * when a class any callable satisfies gives it (anyCallableSatisfies), or for any other declaration.
+     */
+    const instanceCall = (type: any): ToolAnswer | "outside" => {
+      const member = lookUpObjectMember(type, "__call__", SKIP_INSTANCE_MEMBERS);
+      if (member === undefined || !isClass(member.classType) || anyCallableSatisfies(member.classType)) return UNRESOLVED;
+      const declared = member.symbol.getDeclarations() as ({ uri: Uri; range: Range } | undefined)[];
+      if (declared.length === 0 || declared.some((d) => d === undefined)) return UNRESOLVED;
+      const called = declared.flatMap((d) => sourcesOf(d!));
+      if (called.length > 0 && called.every((d) => !inRepo(d.uri))) return "outside";
+      return functionNode(heldCall(called));
+    };
+    /**
+     * A class's `__call__` declarations as the one function a call of its instance runs: of several,
+     * the one heldDeclaration takes, the implementation that comes last after `@overload` stubs of
+     * the same class body, when every binding of `__call__` the syntax shows there is one of them
+     * (syntaxBindings); else the declarations as given, which functionNode refuses when they are more than one.
+     */
+    const heldCall = (called: { uri: Uri; range: Range }[]): { uri: Uri; range: Range }[] => {
+      if (called.length <= 1) return called;
+      const read = syntaxBindings(called, null);
+      const held = read.complete ? heldDeclaration([...called, ...read.decls]) : null;
+      return held === null ? called : [held];
+    };
+
+    /**
+     * The answer for a call whose callee is a construction, `C(…)(x)` or `m.C(…)(x)` (README.md,
+     * "Calls"): Python runs `__call__` on the new instance. Only when the inner call's callee is a
+     * name or a dotted name whose definition is exactly one class C of the repo (classDeclared),
+     * pyright's type of the inner call is an instance of that same class (valueClass), and nothing
+     * may make the construction give another value: C gets `__new__` from `object` and its metaclass
+     * gets `__call__` from `type`. The answer is then the `__call__` a called instance of C runs
+     * (instanceCall), a must edge; unresolved for anything else, a `__call__` outside the repo among
+     * them, since the instance holds whatever C's own `__init__` stored. `row` is the call's name as
+     * the built-in parser recorded it, its callee's text on one line, and must be the inner call's.
+     */
+    const calledConstruction = (file: string, text: string, lines: unknown, name: ParseNode, row: string): ToolAnswer => {
+      let callee = name;
+      while (callee.parent?.nodeType === NODE.MemberAccess && callee.parent.d.leftExpr === callee) callee = callee.parent;
+      const inner = callee.parent;
+      if (inner?.nodeType !== NODE.Call || inner.d.leftExpr !== callee) return UNRESOLVED;
+      const outer = inner.parent;
+      if (outer?.nodeType !== NODE.Call || outer.d.leftExpr !== inner) return UNRESOLVED;
+      // The row is this outer call's only when its name is the inner call's whole text, never cut short.
+      const written = oneLine(text.slice(inner.start, inner.start + inner.length));
+      if (written.length > CALLEE_TEXT_MAX || written !== row) return UNRESOLVED;
+      const cls = classDeclared(definitionsAt(uriOf(file), convertOffsetToPosition(lastNameAt(callee)!, lines)));
+      if (cls === null) return UNRESOLVED;
+      const type = program.evaluator?.getType(inner);
+      if (type === undefined || !isClassInstance(type) || valueClass(inner) !== cls.index) return UNRESOLVED;
+      const made = lookUpObjectMember(type, "__new__", SKIP_INSTANCE_MEMBERS);
+      if (made === undefined || !isClass(made.classType) || !ClassType.isBuiltIn(made.classType, "object")) return UNRESOLVED;
+      const meta = type.shared.effectiveMetaclass;
+      const metaCall = meta !== undefined && isClass(meta) ? lookUpClassMember(meta, "__call__") : undefined;
+      if (metaCall === undefined || !isClass(metaCall.classType) || !ClassType.isBuiltIn(metaCall.classType, "type")) return UNRESOLVED;
+      const runs = instanceCall(type);
+      return runs === "outside" ? UNRESOLVED : runs;
     };
 
     /**
@@ -1592,7 +1655,8 @@ function answerCalls(
      * pyright's answer for one call. It names what is written at a position; it answers for the
      * call asked only when a name is written there and that name is what the call calls, alone or
      * after a dot. Another call there, one whose callee is no name such as `f()()` or `h[k]()`, is
-     * not the one it answers for: that is unresolved.
+     * not the one it answers for: that is unresolved, but for a called construction `C(…)(x)`
+     * (calledConstruction).
      */
     const answerOf = (call: ToolCall): ToolAnswer => {
       const uri = uriOf(call.path);
@@ -1603,7 +1667,10 @@ function answerCalls(
       const name = findNodeByOffset(parsed.parserOutput.parseTree, pos) as ParseNode | undefined;
       if (name === undefined || name.nodeType !== NODE.Name || name.start !== pos) return UNRESOLVED;
       const written = name.d.value as string;
-      if (call.name !== written && originalsOf(call.path, parsed.parserOutput.parseTree).get(written) !== call.name) return UNRESOLVED;
+      if (call.name !== written && originalsOf(call.path, parsed.parserOutput.parseTree).get(written) !== call.name) {
+        // A call whose callee is no name is recorded at its callee's start by its callee's text.
+        return calledConstruction(call.path, parsed.text as string, parsed.tokenizerOutput.lines, name, call.name);
+      }
       const parent = name.parent;
       // What is called: the name, or the attribute it ends; and where: a written call of it, or a bare
       // decorator `@expr`, which Python calls with the def or class below (CODE_GRAPH.md, "What a call site is").
