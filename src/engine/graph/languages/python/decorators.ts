@@ -41,7 +41,9 @@ type Held = { value: Def; forwards: boolean };
 
 /**
  * The nodes a call also reaches through decorators, beside `callee`, the one def pyright's
- * declaration names as the call's answer. `site` is the call's own syntax node.
+ * declaration names as the call's answer. `site.call` is the call's own syntax node, or, for a bare
+ * decorator `@expr`, its expression, which Python calls with the def once and whose result it never
+ * calls again: only the wrapper rule applies to it.
  */
 export function decoratorTargets(site: { file: string; call: ParseNode }, callee: Def, facts: DecoratorFacts): number[] {
   const out: number[] = [];
@@ -54,9 +56,9 @@ export function decoratorTargets(site: { file: string; call: ParseNode }, callee
     const held = heldValue(callee, facts, new Set());
     if (held !== null && held.value.def !== callee.def) add(held.value);
   }
-  // The factory rule: a decorator line above a def, not above a class.
+  // The factory rule: a decorator line written as a call above a def, not above a class.
   const decorator = site.call.parent;
-  if (decorator?.nodeType === FIXTURE_NODE.Decorator && decorator.parent?.nodeType === FIXTURE_NODE.Function) add(factoryWrapper(callee, facts, new Set()));
+  if (site.call.nodeType === FIXTURE_NODE.Call && decorator?.nodeType === FIXTURE_NODE.Decorator && decorator.parent?.nodeType === FIXTURE_NODE.Function) add(factoryWrapper(callee, facts, new Set()));
   return out;
 }
 

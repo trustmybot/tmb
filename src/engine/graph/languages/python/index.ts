@@ -76,6 +76,9 @@ function pyDocstring(body: Node | null): string {
 }
 
 const PY_RECEIVERS_OF_CLASS = new Set(['self', 'cls']);
+
+/** Whether an expression is a name or a dotted chain of names, `d` or `a.b.d`, and nothing else. */
+const isDottedName = (node: Node): boolean => node.type === 'identifier' || (node.type === 'attribute' && node.childForFieldName('object') !== null && isDottedName(node.childForFieldName('object')!));
 /** The longest a call's text is kept as its name when its callee is no name. */
 const CALLEE_TEXT_MAX = 80;
 
@@ -787,6 +790,42 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
   // lambda: a def or a class declared there is named only there.
   type Around = { scope: number; container: number; owner: number; place: PyPlace; holder: string | null; cls: string | null; inFunction: boolean };
 
+  // A call of `fn` written on `line` in `at`, when `fn` is a name or an attribute: recorded where the
+  // name it calls is written. False when `fn` is anything else, which the caller records by its text.
+  const calledName = (fn: Node, line: number, at: Around): boolean => {
+    const scope = at.scope;
+    const cls = at.cls;
+    // Its position: where the name it calls is written.
+    const pos = (n: Node) => ({ pos: n.startIndex });
+    if (fn.type === 'identifier') {
+      const b = localBinding(fn, fn.text);
+      if (b === undefined) moduleReference(scope, isClass(fn.text) ? 'instantiates' : 'calls', fn.text, line, { ...externalMark(fn, fn.text), ...pos(fn) });
+      else if (b.kind === 'import') out.edge(scope, /^[A-Z]/.test(b.name) ? 'instantiates' : 'calls', b.name, line, b.module, 'import', undefined, { ...importMark(b.module), ...pos(fn) });
+      else if (b.kind === 'function') out.edge(scope, 'calls', fn.text, line, String(b.line), 'function', undefined, pos(fn));
+      // A class declared in a function or a class body around the call: the one class it may construct.
+      else if (b.kind === 'class') out.edge(scope, 'instantiates', fn.text, line, String(b.line), 'function', undefined, pos(fn));
+      else out.edge(scope, 'calls', fn.text, line, null, 'value', undefined, pos(fn));
+      return true;
+    }
+    if (fn.type !== 'attribute') return false;
+    const attribute = fn.childForFieldName('attribute');
+    const object = fn.childForFieldName('object');
+    if (!attribute?.text || !object) return false;
+    const callee = attribute.text;
+    const ofClass = object.type === 'identifier' && PY_RECEIVERS_OF_CLASS.has(object.text) && cls;
+    // A receiver bound in the function around the call is no class or module the file names,
+    // unless a class statement of that function binds it: the resolver then finds that class
+    // among those declared around the call's line.
+    const where = !ofClass && object.type === 'identifier' ? bindingWhere(bindingsOf, object, object.text) : undefined;
+    const local = where !== undefined;
+    const localClass = where?.binding.kind === 'class' && where.scope.type === 'function_definition';
+    const mark = { ...(!ofClass && !local && object.type === 'identifier' ? externalMark(object, object.text, callee) : {}), ...pos(attribute) };
+    if (ofClass) out.edge(scope, 'calls', callee, line, cls, 'self', undefined, mark);
+    // The receiver by the name the module binds it: the resolver follows an import under a new name to its file.
+    else out.edge(scope, 'calls', callee, line, memberHint(object.text), local && !localClass ? 'value' : undefined, undefined, mark);
+    return true;
+  };
+
   const visit = (node: Node, at: Around): void => {
     let next = at;
     const t = node.type;
@@ -894,44 +933,18 @@ function extractPython(root: Node, src: string, out: Collector, moduleSymbol: nu
       const header = node.childForFieldName('body')?.previousSibling ?? node;
       for (const name of new Set(names)) globalVariable(name, node, header);
     } else if (t === 'call') {
-      const scope = at.scope;
-      const cls = at.cls;
       const fn = node.childForFieldName('function');
-      const line = node.startPosition.row + 1;
-      // Its position: where the name it calls is written, else where the call starts.
-      const pos = (n: Node) => ({ pos: n.startIndex });
-      let written = false;
-      if (fn?.type === 'identifier') {
-        const b = localBinding(fn, fn.text);
-        if (b === undefined) moduleReference(scope, isClass(fn.text) ? 'instantiates' : 'calls', fn.text, line, { ...externalMark(fn, fn.text), ...pos(fn) });
-        else if (b.kind === 'import') out.edge(scope, /^[A-Z]/.test(b.name) ? 'instantiates' : 'calls', b.name, line, b.module, 'import', undefined, { ...importMark(b.module), ...pos(fn) });
-        else if (b.kind === 'function') out.edge(scope, 'calls', fn.text, line, String(b.line), 'function', undefined, pos(fn));
-        // A class declared in a function or a class body around the call: the one class it may construct.
-        else if (b.kind === 'class') out.edge(scope, 'instantiates', fn.text, line, String(b.line), 'function', undefined, pos(fn));
-        else out.edge(scope, 'calls', fn.text, line, null, 'value', undefined, pos(fn));
-        written = true;
-      } else if (fn?.type === 'attribute') {
-        const attribute = fn.childForFieldName('attribute');
-        const object = fn.childForFieldName('object');
-        if (attribute?.text && object) {
-          const callee = attribute.text;
-          const ofClass = object.type === 'identifier' && PY_RECEIVERS_OF_CLASS.has(object.text) && cls;
-          // A receiver bound in the function around the call is no class or module the file names,
-          // unless a class statement of that function binds it: the resolver then finds that class
-          // among those declared around the call's line.
-          const where = !ofClass && object.type === 'identifier' ? bindingWhere(bindingsOf, object, object.text) : undefined;
-          const local = where !== undefined;
-          const localClass = where?.binding.kind === 'class' && where.scope.type === 'function_definition';
-          const mark = { ...(!ofClass && !local && object.type === 'identifier' ? externalMark(object, object.text, callee) : {}), ...pos(attribute) };
-          if (ofClass) out.edge(scope, 'calls', callee, line, cls, 'self', undefined, mark);
-          // The receiver by the name the module binds it: the resolver follows an import under a new name to its file.
-          else out.edge(scope, 'calls', callee, line, memberHint(object.text), local && !localClass ? 'value' : undefined, undefined, mark);
-          written = true;
-        }
-      }
       // A call whose callee is no name, such as `f()()` or `handlers[k]()`, is a call all the same:
       // it is named by its callee's text and is unresolved.
-      if (!written) out.edge(scope, 'calls', clip(oneLine((fn ?? node).text), CALLEE_TEXT_MAX), line, null, undefined, undefined, pos(node));
+      if (!fn || !calledName(fn, node.startPosition.row + 1, at)) out.edge(at.scope, 'calls', clip(oneLine((fn ?? node).text), CALLEE_TEXT_MAX), node.startPosition.row + 1, null, undefined, undefined, { pos: node.startIndex });
+    } else if (t === 'decorator') {
+      // A bare decorator, `@d` or `@a.b.d`, is a call: Python evaluates the expression and calls it
+      // with the def or class below, on the decorator's line, in the code around that def or class
+      // (CODE_GRAPH.md, "What a call site is"). It is recorded as a written call of the expression on
+      // that line is. A decorator written as a call, `@d(...)`, is that call; any other expression,
+      // such as a subscript, is out of the rule and records nothing.
+      const expression = named(node).find((c) => c.type !== 'comment');
+      if (expression && isDottedName(expression)) calledName(expression, node.startPosition.row + 1, at);
     }
     if ((t === 'string' || joinsStrings(node)) && !joinsStrings(node.parent)) {
       // SQL in a string, read whole across what joins it.

@@ -1393,20 +1393,47 @@ function answerCalls(
       return overridesBelow(classesOfRepo(), valueClass(receiver) ?? owner, name, must, classChildrenOfRepo());
     };
 
+    /** The standard library's `overload`, under both modules that give it (The Python Standard Library, `typing.overload`). */
+    const OVERLOAD_NAMES = ["typing.overload", "typing_extensions.overload"] as const;
+    /** Whether a def is an `@overload` stub: one of its decorators is proven the standard library's `overload` where the def is written. */
+    const isOverloadStub = (file: string, fn: ParseNode): boolean =>
+      ((fn.d.decorators as ParseNode[] | undefined) ?? []).some((decorator) => OVERLOAD_NAMES.some((name) => decoratorFacts.isStandard(file, decorator.d.expr as ParseNode, name)));
+    /**
+     * The one declaration a name holds, of the declarations of its bindings: the one declaration
+     * there is; or, when they are all defs of the repo in one scope, every one but the last an
+     * `@overload` stub (isOverloadStub) and the last no stub, that last def, since Python binds the
+     * name to each in turn and the last one stays. Null otherwise: a stub after the definition, two
+     * definitions, or any other binding, such as an assignment or an import.
+     */
+    const heldDeclaration = (decls: readonly { uri: Uri; range: Range }[]): { uri: Uri; range: Range } | null => {
+      const unique = [...new Map(decls.map((d) => [declKey(d), d])).values()];
+      if (unique.length === 1) return unique[0]!;
+      if (unique.length === 0 || unique.some((d) => !inRepo(d.uri))) return null;
+      const defs = unique.map((d) => ({ d, fn: declaredAt(d.uri, d.range) }));
+      if (defs.some(({ fn }) => fn?.nodeType !== NODE.Function)) return null;
+      const scope = scopeOf(defs[0]!.fn!);
+      if (defs.some(({ d, fn }) => d.uri.getFilePath() !== defs[0]!.d.uri.getFilePath() || scopeOf(fn!) !== scope)) return null;
+      defs.sort((a, b) => a.fn!.start - b.fn!.start);
+      const file = rel(defs[0]!.d.uri);
+      const last = defs[defs.length - 1]!;
+      if (isOverloadStub(file, last.fn!) || defs.slice(0, -1).some(({ fn }) => !isOverloadStub(file, fn!))) return null;
+      return last.d;
+    };
+
     /** What the decorator rule (decorators.ts) asks pyright. */
     const decoratorFacts: DecoratorFacts = {
       defNamed: (file, expr) => {
         const at = lastNameAt(expr);
         if (at === null) return null;
         const decls = declarationsAt(file, at, "definition");
-        if (decls.length !== 1 || !inRepo(decls[0]!.uri)) return null;
-        const declared = declaredAt(decls[0]!.uri, decls[0]!.range);
-        if (declared?.nodeType !== NODE.Function) return null;
-        // Every binding the syntax shows of the name, reachable or not, is that one def.
+        if (decls.length === 0 || decls.some((d) => !inRepo(d.uri))) return null;
+        // Every binding the syntax shows of the name, reachable or not, is that one def, or `@overload` stubs before it.
         const read = syntaxBindings(decls, { uri: uriOf(file), node: expr });
-        if (!read.complete || read.decls.some((d) => declKey(d) !== declKey(decls[0]!))) return null;
+        const held = read.complete ? heldDeclaration([...decls, ...read.decls]) : null;
+        const declared = held === null ? null : declaredAt(held.uri, held.range);
+        if (declared?.nodeType !== NODE.Function) return null;
         if (reboundBelow(file, expr, decls)) return null;
-        return { file: rel(decls[0]!.uri), def: declared };
+        return { file: rel(held!.uri), def: declared };
       },
       isStandard: (file, expr, fullName) => {
         if ((expr.nodeType !== NODE.Name && expr.nodeType !== NODE.MemberAccess) || !provenArgument(file, expr)) return false;
@@ -1479,14 +1506,18 @@ function answerCalls(
      * `class B(A): route = lazy(A.route)`, adds nothing through `A.route`.
      */
     const throughDecorators = (file: string, site: ParseNode, decls: readonly { uri: Uri; range: Range }[], answer: ToolAnswer): ToolAnswer => {
-      if (!("nodes" in answer) || answer.nodes.length !== 1 || site?.nodeType !== NODE.Call) return answer;
-      const own = decls.filter((d) => inRepo(d.uri));
-      if (own.length !== 1) return answer;
-      const declared = declaredAt(own[0]!.uri, own[0]!.range);
-      if (declared?.nodeType !== NODE.Function || nodeNamed(own[0]!.uri, declared.d.name as ParseNode, program.getParseResults(own[0]!.uri)!.tokenizerOutput.lines) !== answer.nodes[0]) return answer;
-      const read = syntaxBindings(own, null);
-      if (!read.complete || read.decls.some((d) => declKey(d) !== declKey(own[0]!))) return answer;
-      const callee = site.d.leftExpr as ParseNode;
+      if (!("nodes" in answer) || answer.nodes.length !== 1 || (site?.nodeType !== NODE.Call && site?.nodeType !== FIXTURE_NODE.Decorator)) return answer;
+      const given = decls.filter((d) => inRepo(d.uri));
+      if (given.length === 0) return answer;
+      // Every binding of the name in the def's scope is the def, or `@overload` stubs before it (heldDeclaration).
+      const read = syntaxBindings(given, null);
+      const held = read.complete ? heldDeclaration([...given, ...read.decls]) : null;
+      if (held === null) return answer;
+      const own = [held];
+      const declared = declaredAt(held.uri, held.range);
+      if (declared?.nodeType !== NODE.Function || nodeNamed(held.uri, declared.d.name as ParseNode, program.getParseResults(held.uri)!.tokenizerOutput.lines) !== answer.nodes[0]) return answer;
+      // A bare decorator `@expr` calls its expression; a written call, its callee.
+      const callee = (site.nodeType === NODE.Call ? site.d.leftExpr : site.d.expr) as ParseNode;
       if (callee.nodeType === NODE.MemberAccess) {
         const cls = valueClass(callee.d.leftExpr as ParseNode);
         if (cls !== null) {
@@ -1496,7 +1527,7 @@ function answerCalls(
           if (first === undefined || first !== methodClass(own, answer.nodes[0])) return answer;
         }
       }
-      const more = decoratorTargets({ file, call: site }, { file: rel(own[0]!.uri), def: declared }, decoratorFacts).filter((n) => !answer.nodes.includes(n));
+      const more = decoratorTargets({ file, call: site.nodeType === NODE.Call ? site : callee }, { file: rel(held.uri), def: declared }, decoratorFacts).filter((n) => !answer.nodes.includes(n));
       return more.length === 0 ? answer : { ...answer, nodes: [...answer.nodes, ...more] };
     };
 
@@ -1517,9 +1548,11 @@ function answerCalls(
       const written = name.d.value as string;
       if (call.name !== written && originalsOf(call.path, parsed.parserOutput.parseTree).get(written) !== call.name) return UNRESOLVED;
       const parent = name.parent;
-      const called =
-        (parent?.nodeType === NODE.Call && parent.d.leftExpr === name) ||
-        (parent?.nodeType === NODE.MemberAccess && parent.d.member === name && parent.parent?.nodeType === NODE.Call && parent.parent.d.leftExpr === parent);
+      // What is called: the name, or the attribute it ends; and where: a written call of it, or a bare
+      // decorator `@expr`, which Python calls with the def or class below (CODE_GRAPH.md, "What a call site is").
+      const callee = parent?.nodeType === NODE.MemberAccess && parent.d.member === name ? parent : name;
+      const site = callee.parent;
+      const called = (site?.nodeType === NODE.Call && site.d.leftExpr === callee) || (site?.nodeType === FIXTURE_NODE.Decorator && site.d.expr === callee);
       if (!called) return UNRESOLVED;
       const decls = definitionsAt(uri, convertOffsetToPosition(pos, parsed.tokenizerOutput.lines));
       const answer = answerFrom(decls);
@@ -1529,14 +1562,13 @@ function answerCalls(
         const own = decls.filter((d) => inRepo(d.uri));
         if (own.length > 0 && own.every((d) => nodesOf(d.uri, d.range).length === 0)) {
           // A called fixture parameter is answered before the called-value rule, and not through the decorator rule.
-          const fixture = parent?.nodeType === NODE.Call ? calledFixture(call.path, name) : null;
-          return fixture ?? calledValue(call.path, parent?.nodeType === NODE.MemberAccess ? parent : name, decls);
+          const fixture = callee === name ? calledFixture(call.path, name) : null;
+          return fixture ?? calledValue(call.path, callee, decls);
         }
       }
-      const site = (parent?.nodeType === NODE.MemberAccess ? parent.parent : parent) as ParseNode;
-      const reached = throughDecorators(call.path, site, decls, answer);
-      if (!("nodes" in answer) || answer.nodes.length !== 1 || parent?.nodeType !== NODE.MemberAccess) return reached;
-      const may = overridesOf(call.path, parent.d.leftExpr as ParseNode, decls, answer.nodes[0]);
+      const reached = throughDecorators(call.path, site!, decls, answer);
+      if (!("nodes" in answer) || answer.nodes.length !== 1 || callee.nodeType !== NODE.MemberAccess) return reached;
+      const may = overridesOf(call.path, callee.d.leftExpr as ParseNode, decls, answer.nodes[0]);
       return may.length === 0 ? reached : { ...reached, may };
     };
 

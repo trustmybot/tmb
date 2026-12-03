@@ -138,12 +138,25 @@ Anything else leaves the call as it was, unresolved: a lambda, `functools.partia
 
 ## Decorators
 
-A bare `@g` is a use of `g`, not a call, so it adds no call edge. `@g(...)` is a written call to `g` and resolves like any other call: its callee is pyright's answer, with the fixture module's typing applied. Edges into the nested function a decorator returns, such as the wrapper that runs in place of a decorated def, are added only where the decorator module proves them.
+A bare `@g` or `@a.b.g` is a call of `g`: Python calls the expression with the def or class below, on the decorator's line. `@g(...)` is a written call to `g` and resolves like any other call: its callee is pyright's answer, with the fixture module's typing applied. Edges into the nested function a decorator returns, such as the wrapper that runs in place of a decorated def, are added only where the decorator module proves them.
 
 ## The decorator module
 
 pyright says where a name points; it does not say what a decorator does to a call. The decorator module ([decorators.ts](decorators.ts), run by [tool.ts](tool.ts) after a call has its answer) reads that from Python's own semantics and appends must edges where they prove one: a decorator line `@f(...)` above a def also reaches the def `f` returns as a wrapper, and a call of a decorated def also reaches the wrapper its name holds once every decorator is proven. It appends only to a call pyright's declaration resolves to exactly one def, through that def itself, never to an answer of the called-value rule, and it never changes or removes an answer. Anything it cannot prove adds nothing.
 
 A return wrapped in `typing.cast(T, X)` (or `typing_extensions.cast`, the same function) is read as X, since `cast` returns its second argument unchanged by its documented definition: `return t.cast(t.Any, update_wrapper(w, f))` gives the wrapper `w` as `return update_wrapper(w, f)` does, at any nesting with the functools forms, and so does a cast return of the argument or of a forwarding wrapper's call. The `cast` must be proven the standard library's: typeshed declares it overloaded, so every overload must carry the name `typing.cast` and be declared outside the repo. A `cast` the repo defines or rebinds proves nothing, and the call keeps the def alone.
+
+A bare decorator, `@g` or `@x.m` with no call written, is a call of its expression on the decorator's line ([index.ts](index.ts) records it as a written call there would be, at the last name's position, owned by the function, class body or module around the decorated def or class; [tool.ts](tool.ts) answers it as that written call). Only the wrapper half of the rule applies to it: when the expression resolves to a def D whose name holds a proven wrapper W, the line also reaches W, as `x.m(f)` would. It never reaches what D returns as a factory, since Python does not call a bare decorator's result again.
+
+- For example, `@setup def before_request(self, f): ...` in `class App`, where `setup` returns a forwarding wrapper `w`: `@app.before_request` above `def load()` on a typed `app` resolves to `App.before_request` and to `w`.
+- A class decorator, `@register` above `class Job`, is a call of `register` owned by the code around the class.
+- A stack, `@documented` over `@functools.cache`, is two calls, one on each decorator's line.
+- A standard decorator, `@property`, `@staticmethod` or `@functools.cache`, is an external call, as `property(f)` is.
+- A decorator of another shape, `@handlers[0]`, records no call; `@g(...)` is its written call alone, as before.
+
+A name whose other bindings in its scope are all `@typing.overload` or `typing_extensions.overload` stubs, every one written before exactly one definition that comes last, holds that definition: Python binds the name to each in turn and the last stays. The rule reads the name as that definition, both where it checks the bindings of a called def and where it reads a decorator's name, so both halves of the rule apply. The `overload` must be proven the standard library's, as `functools.wraps` is.
+
+- For example, two `@t.overload` stubs of `route`, then `@setup def route(self, rule=None):` returning its nested `decorator`: `app.route("/x")` resolves to `App.route` and `w`, and `@app.route("/")` to `decorator` as well.
+- Edge case: a stub after the definition, any other binding of the name, such as `route = None`, or an `overload` the repo defines adds nothing: the call keeps the def alone.
 
 The rule, its examples and its edge cases are in CODE_GRAPH.md, [A decorator's calls](../../../../../docs/architecture/CODE_GRAPH.md#type-based-resolution-per-language).
