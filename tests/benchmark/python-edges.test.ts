@@ -70,7 +70,7 @@ const MILL = [
   "    return w.turn()", // 10: a parameter with no type: no answer, though its one caller passes a Waterwheel
   "", // 11
   "def run():", // 12
-  "    ww = Waterwheel(3)", // 13: a construction resolves to the class, not to its __init__
+  "    ww = Waterwheel(3)", // 13: a construction resolves to the class; type-based resolution adds its __init__ beside it
   "    ww.turn()", // 14: an inherited method resolves to the base's
   "    grind(ww)", // 15
   "    hopper = []", // 16
@@ -394,9 +394,17 @@ describe("Jedi as the second judge of Python's edges", () => {
     // is a node (CODE_GRAPH.md, Node labels). It resolves `Tint.parse` in dye.py too, which Jedi
     // does not judge. Jedi answers for every other edge. `brewer(2)` also reaches `steep`, the function
     // the module-level variable holds, a further target the references cannot judge: a called value.
+    // `Waterwheel(3)` also reaches `Waterwheel.__init__`, what the construction runs, which the references cannot judge either.
     const typeBasedEdges = FIXTURE_EDGES.length;
     if (isRatio(scores.edgePrecision)) expect(scores.edgePrecision).toMatchObject({ n: typeBasedEdges, of: typeBasedEdges });
-    expect(detail.some((d) => d.startsWith(`edge precision, by Jedi ${JEDI.version}: ${typeBasedEdges + 2} edges, ${typeBasedEdges} right, 0 wrong, 0 not judged (Jedi ${JEDI.version} gives no answer), 1 not judged (Jedi ${JEDI.version}'s answer is ${NOT_WRITTEN}), such as dye.py:11 \`parse\``) && d.includes(`, 1 ${CALLED_VALUE}, such as brew.py:21 \`brewer\``))).toBe(true);
+    expect(
+      detail.some(
+        (d) =>
+          d.startsWith(`edge precision, by Jedi ${JEDI.version}: ${typeBasedEdges + 3} edges, ${typeBasedEdges} right, 0 wrong, 0 not judged (Jedi ${JEDI.version} gives no answer), 1 not judged (Jedi ${JEDI.version}'s answer is ${NOT_WRITTEN}), such as dye.py:11 \`parse\``) &&
+          d.includes(`, 1 ${CALLED_VALUE}, such as brew.py:21 \`brewer\``) &&
+          d.includes(`, 1 ${CONSTRUCTION_RUNS}, such as mill.py:13 \`Waterwheel\``),
+      ),
+    ).toBe(true);
     // The edges right only by another binding of the same variable are shown apart: kiln.py's `heat`.
     expect(detail.some((d) => d.startsWith("edge precision, agreed by same variable: ") && d.includes("kiln.py:3 `heat`"))).toBe(true);
     expect(groundTruth).toContain("Jedi");
