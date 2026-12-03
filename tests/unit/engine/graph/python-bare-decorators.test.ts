@@ -262,7 +262,7 @@ describe("a bare decorator is a call of its expression on its line", () => {
   });
 });
 
-describe("a decorator line naming a wrapped def reaches that def, never its wrapper or the factory's nested def", () => {
+describe("a decorator line naming a wrapped def reaches that def and the named symbol around its wrapper, never a nested def", () => {
   const APP = lines(
     "from pkg.lib import wrap", // 1
     "",
@@ -278,21 +278,24 @@ describe("a decorator line naming a wrapped def reaches that def, never its wrap
     "app = App()",
     "",
     "",
-    "@app.route", // 15: bare: route alone, not its wrapper w
+    "@app.route", // 15: bare: route and wrap, around the wrapper w Python runs, not w itself
     "def index():",
     "    pass",
     "",
     "",
-    '@app.route("/")', // 20: a call: route alone, not w nor the nested decorator
+    '@app.route("/")', // 20: a call: route and wrap, not w nor the nested decorator
     "def home():",
     "    pass",
   );
 
-  test("`@app.route` and `@app.route(\"/\")` reach `route` alone", async () => {
+  test("`@app.route` and `@app.route(\"/\")` reach `route` and the named symbol around the wrapper its name holds", async () => {
     const { db } = await typeBased({ "pkg/__init__.py": "", "pkg/lib.py": LIB, "pkg/app.py": APP });
     const rows = allRows(db, "pkg/app.py");
-    expect(callAt(rows, "route", 15)).toEqual({ src: "pkg/app.py", state: "resolved", targets: ["pkg/app.py:App.route"] });
-    expect(callAt(rows, "route", 20)).toEqual({ src: "pkg/app.py", state: "resolved", targets: ["pkg/app.py:App.route"] });
+    // A call on a decorator line is a call like any other (CODE_GRAPH.md, "A decorator's calls").
+    expect(callAt(rows, "route", 15)).toEqual({ src: "pkg/app.py", state: "resolved", targets: ["pkg/app.py:App.route", "pkg/lib.py:wrap"] });
+    expect(callAt(rows, "route", 20)).toEqual({ src: "pkg/app.py", state: "resolved", targets: ["pkg/app.py:App.route", "pkg/lib.py:wrap"] });
+    // Nothing else on either line: no row into the wrapper w nor the factory's nested decorator.
+    for (const line of [15, 20]) expect(rows.filter((r) => r.line === line).map((r) => r.dst).sort()).toEqual(["pkg/app.py:App.route", "pkg/lib.py:wrap"]);
     expect(rows.filter((r) => r.line === 15 && r.call_state !== null).length).toBe(1);
     db.close();
   });

@@ -2009,8 +2009,9 @@ function answerCalls(
       const held = heldByVariable(call.path, callee, decls, answer);
       // A class reached through an attribute of an instance or a class may be another one at run time: it adds no `__init__`.
       const constructed = writtenAsClass(uri, callee) ? constructionInit(held) : held;
-      // A decorator line calls the decorator alone (CODE_GRAPH.md, "A decorator's calls"): its own call gains no wrapper.
-      const valued = site.nodeType === NODE.Call && site.parent?.nodeType !== FIXTURE_NODE.Decorator ? wrapperRun(decls, constructed) : constructed;
+      // Every call site runs the wrapper a decorated def's name holds, a decorator line's too: the written
+      // call of `@f(args)` and the bare `@g` are calls like any other (CODE_GRAPH.md, "A decorator's calls").
+      const valued = wrapperRun(decls, constructed);
       if (!("nodes" in answer) || answer.nodes.length !== 1 || callee.nodeType !== NODE.MemberAccess) return valued;
       const may = overridesOf(call.path, callee.d.leftExpr as ParseNode, decls, answer.nodes[0]);
       return may.length === 0 ? valued : { ...valued, may: [...new Set([...may, ...("may" in valued ? (valued.may ?? []) : [])])] };

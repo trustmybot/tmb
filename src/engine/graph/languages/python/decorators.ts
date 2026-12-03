@@ -1,8 +1,8 @@
 // What a value written in a def's body holds, for a called pytest fixture parameter (README.md, "A
 // called fixture parameter") and a called variable (README.md, "Calls"), what a decorated def's name
 // holds once its decorators ran (README.md, "A call of a decorated def"), and the facts tool.ts asks
-// pyright for them. A decorator line reaches the decorator alone (CODE_GRAPH.md, "A decorator's
-// calls"). A def nested in a function, or a lambda, that a value is proven to hold is a use of the
+// pyright for them. A call on a decorator line is a call like any other, so it too gains the
+// wrapper a decorated def's name holds (README.md, "A call of a decorated def"). A def nested in a function, or a lambda, that a value is proven to hold is a use of the
 // named symbol around it: tool.ts maps it there (CODE_GRAPH.md, "Granularity").
 import { childrenOf, FIXTURE_NODE, type ParseNode, scopeBindingNames, SIMPLE_ARGUMENT } from "./fixtures.ts";
 

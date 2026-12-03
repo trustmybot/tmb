@@ -5,8 +5,8 @@
 // decorator's named symbol: the call keeps its edge to the def and gains a must edge to the named
 // symbol around the wrapper, as a separate row at the call's place (src/engine/graph/languages/python/README.md,
 // "A call of a decorated def"). An unproven decorator, a pass-through one alone, a call written in
-// the decorator's own named symbol, and a decorator line itself add nothing; no row leads into a
-// nested def. Each expectation is read off Python's semantics, not off the graph's output.
+// the decorator's own named symbol add nothing. A call on a decorator line, the written call of
+// `@f(args)` or the bare `@g`, is a call like any other; no row leads into a nested def. Each expectation is read off Python's semantics, not off the graph's output.
 import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -209,6 +209,40 @@ const DECORATORS = lines(
   "        return fn",
   "",
   "    return decorate",
+  "",
+  "",
+  "@differing",
+  "def unproven_decorator(fn):",
+  "    return fn",
+  "",
+  "",
+  "def self_wrapping(fn):",
+  "    @functools.wraps(fn)",
+  "    def wrapper(*a):",
+  "        return fn(*a)",
+  "",
+  "    @wrapped_by_self",
+  "    def helper():",
+  "        return 0",
+  "",
+  "    @factory_by_self(1)",
+  "    def helper_two():",
+  "        return 0",
+  "",
+  "    return wrapper",
+  "",
+  "",
+  "@self_wrapping",
+  "def wrapped_by_self(fn):",
+  "    return fn",
+  "",
+  "",
+  "@self_wrapping",
+  "def factory_by_self(level):",
+  "    def decorate(fn):",
+  "        return fn",
+  "",
+  "    return decorate",
 );
 
 const APP = lines(
@@ -223,7 +257,9 @@ const APP = lines(
   "    passing,",
   "    passing_factory,",
   "    two_wrappers,",
+  "    unproven_decorator,",
   "    updating,",
+  "    wrapped_by_self,",
   "    wrapped_decorator,",
   "    wrapped_factory,",
   "    wrapping,",
@@ -336,6 +372,31 @@ const APP = lines(
   "    return 1",
   "",
   "",
+  "@unproven_decorator",
+  "def by_unproven_decorator():",
+  "    return 1",
+  "",
+  "",
+  "@wrapped_by_self",
+  "def by_wrapped_by_self():",
+  "    return 1",
+  "",
+  "",
+  "class Prop:",
+  "    @property",
+  "    @wrapping",
+  "    def value(self):",
+  "        return 1",
+  "",
+  "    @value.setter",
+  "    def value(self, v):",
+  "        pass",
+  "",
+  "    @wrapped_factory(2)",
+  "    def in_class(self):",
+  "        return 1",
+  "",
+  "",
   "def undecorated():",
   "    return 1",
   "",
@@ -438,9 +499,32 @@ describe("a call of a decorated def gains the named symbol around the wrapper it
     // No self edge: the call written in the decorator's own named symbol gains nothing.
     expect(reached(rows, files, "pkg/deco.py", "inside_wrapping", "    inside_wrapping()")).toEqual(["pkg/deco.py:inside_wrapping"]);
 
-    // A decorator line itself gains nothing new, though its decorator is itself wrapped.
-    expect(reached(rows, files, "pkg/app.py", "wrapped_decorator", "@wrapped_decorator")).toEqual(["pkg/deco.py:wrapped_decorator"]);
-    expect(reached(rows, files, "pkg/app.py", "wrapped_factory", "@wrapped_factory(1)")).toEqual(["pkg/deco.py:wrapped_factory"]);
+    // A call on a decorator line is a call like any other: a bare `@g` calls `g`, and `@f(args)`
+    // calls `f(args)` first; when `g` or `f` is a def whose name holds a proven wrapper, that call
+    // runs the wrapper and gains the named symbol around it, beside the decorator's own edge.
+    expect(reached(rows, files, "pkg/app.py", "wrapped_decorator", "@wrapped_decorator")).toEqual(["pkg/deco.py:wrapped_decorator", "pkg/deco.py:wrapping"]);
+    expect(reached(rows, files, "pkg/app.py", "wrapped_factory", "@wrapped_factory(1)")).toEqual(["pkg/deco.py:wrapped_factory", "pkg/deco.py:wrapping"]);
+    expect(reached(rows, files, "pkg/app.py", "wrapped_by_self", "@wrapped_by_self")).toEqual(["pkg/deco.py:self_wrapping", "pkg/deco.py:wrapped_by_self"]);
+    // In a class body too: the class owns the line, as before.
+    const inClass = callRows(rows, files, "pkg/app.py", "wrapped_factory", "    @wrapped_factory(2)");
+    expect(inClass.map((r) => r.dst).sort()).toEqual(["pkg/deco.py:wrapped_factory", "pkg/deco.py:wrapping"]);
+    expect(new Set(inClass.map((r) => `${r.line}:${r.pos}`)).size).toBe(1);
+    expect(inClass.map((r) => r.call_state)).toEqual(["resolved", null]);
+
+    // A decorator line gains nothing new when its decorator is undecorated, pass-through-decorated,
+    // a class, a library function, unproven, or a property's setter.
+    expect(reached(rows, files, "pkg/app.py", "factory", "@factory(3)")).toEqual(["pkg/deco.py:factory"]);
+    expect(reached(rows, files, "pkg/app.py", "decorated_decorator", "@decorated_decorator")).toEqual(["pkg/deco.py:decorated_decorator"]);
+    expect(reached(rows, files, "pkg/app.py", "unproven_decorator", "@unproven_decorator")).toEqual(["pkg/deco.py:unproven_decorator"]);
+    expect(reached(rows, files, "pkg/app.py", "differing", "@differing")).toEqual(["pkg/deco.py:differing"]);
+    for (const needle of ["@functools.lru_cache", "    @value.setter"]) {
+      const line = lineOf(files["pkg/app.py"], needle);
+      expect(rows.filter((r) => r.file === "pkg/app.py" && r.line === line && r.dst !== null && r.dst.startsWith("pkg/deco.py:"))).toEqual([]);
+    }
+
+    // No self edge: a decorator line written in the named symbol around the wrapper gains nothing.
+    expect(reached(rows, files, "pkg/deco.py", "wrapped_by_self", "    @wrapped_by_self")).toEqual(["pkg/deco.py:wrapped_by_self"]);
+    expect(reached(rows, files, "pkg/deco.py", "factory_by_self", "    @factory_by_self(1)")).toEqual(["pkg/deco.py:factory_by_self"]);
 
     // No row this rule reads leads into a nested def or a lambda: no call of app.py, and no further
     // target anywhere. (A def's call of its own local helper, as `differing`'s, is left as it is.)
