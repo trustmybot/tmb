@@ -111,6 +111,28 @@ describe("runtime edge recall's arithmetic", () => {
   test("no calls is a share of nothing", () => {
     expect(runtimeEdgeRecall([], [])).toEqual({ n: 0, of: 0, unmapped: {}, otherLine: 0 });
   });
+
+  test("a call into a nested def is found by an edge to its own node or to the named symbol around it, with the calls counted unchanged and the roll-up's gain counted apart", () => {
+    // Node 30 is a def nested in the named symbol 3; node 10 is a named symbol of its own.
+    const around = new Map([[30, 3]]);
+    const calls = [
+      { caller: 1, line: 3, callees: [30] }, // found by the edge to 3, the named symbol around 30
+      { caller: 1, line: 4, callees: [30] }, // found by the edge to 30 itself
+      { caller: 1, line: 5, callees: [10] }, // a named callee: an edge to 3 does not find it
+      { caller: 1, line: 6, callees: [30] }, // missed: 3 is linked at another line only
+    ];
+    const graph = [
+      { src: 1, line: 3, dst: 3 },
+      { src: 1, line: 4, dst: 30 },
+      { src: 1, line: 5, dst: 3 },
+      { src: 1, line: 9, dst: 3 },
+    ];
+    expect(runtimeEdgeRecall(calls, graph, around)).toEqual({ n: 2, of: 4, unmapped: {}, otherLine: 1, rolledUp: 1 });
+    // Without the roll-up the same calls are counted, and only the direct match is found.
+    expect(runtimeEdgeRecall(calls, graph)).toEqual({ n: 1, of: 4, unmapped: {}, otherLine: 2 });
+    // A call found both ways counts once, as a direct match.
+    expect(runtimeEdgeRecall([{ caller: 1, line: 3, callees: [30] }], [{ src: 1, line: 3, dst: 3 }, { src: 1, line: 3, dst: 30 }], around)).toEqual({ n: 1, of: 1, unmapped: {}, otherLine: 0, rolledUp: 0 });
+  });
 });
 
 describe("the collector", () => {
@@ -235,7 +257,7 @@ describe("runtime edges mapped to the graph", () => {
     // Of the 8, name-based resolution misses one: `cart.count()` on a parameter whose type is not
     // written. `@logged` runs as a call and the graph records it as one (CODE_GRAPH.md, "What a call
     // site is"). Both constructions are found by the graph's edge to the class.
-    expect(got.score.recall).toEqual({ n: 7, of: 8, unmapped: {}, otherLine: 0 });
+    expect(got.score.recall).toEqual({ n: 7, of: 8, unmapped: {}, otherLine: 0, rolledUp: 0 });
     expect(got.score.detail[0]).toContain(`${explicit.length} explicit edges, ${runtime.edges.length - explicit.length} implicit (not scored)`);
   });
 
@@ -268,7 +290,7 @@ describe("runtime edges mapped to the graph", () => {
     const got = await withGraph(repo, sha, {}, (db) => scoreRuntime(db, extras));
     // Of the 13, name-based resolution misses three, calls on a value whose type is not written:
     // `(query(...)).first()`, `Rows([top]).top()` and `guard.__exit__(...)`.
-    expect(got.recall).toEqual({ n: 10, of: 13, unmapped: {}, otherLine: 0 });
+    expect(got.recall).toEqual({ n: 10, of: 13, unmapped: {}, otherLine: 0, rolledUp: 0 });
     // The exit is implicit, via with, under any Python; `__enter__` is too under 3.14 alone.
     expect(got.detail.filter((line) => line.startsWith("runtime implicit edges, by with: "))).toHaveLength(1);
   });
@@ -596,7 +618,7 @@ describe("runtime edge recall by must edges alone and by must and may edges toge
     expect(got.mayLinks.every((m) => m.file === "shapes.py")).toBe(true);
     // paint's line ran with a circle: Circle.area confirmed, Square.area unconfirmed; unrun's line never ran.
     expect(got.after.may).toEqual({ confirmed: 1, unconfirmed: 1, notJudged: 2 });
-    expect(got.after.detail).toContain("runtime edge recall, must and may edges: 1 of 1 explicit edges that map to nodes");
+    expect(got.after.detail).toContain("runtime edge recall, must and may edges: 1 of 1 explicit edges that map to nodes, 0 of them by the named symbol around a nested callee (1 without that roll-up)");
     expect(got.after.detail).toContain("may edges: 4; on lines the tests ran, 1 confirmed and 1 unconfirmed, 50.0% (1/2) confirmed; 2 on lines no test ran, not judged");
   });
 });

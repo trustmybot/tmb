@@ -12,7 +12,7 @@ import path from "node:path";
 import { BASE_LAYER, openGraphDb } from "../../src/engine/graph/database/db.ts";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
 import { installPinnedTools, JEDI } from "../lib/pinned-tools.ts";
-import { agreedBySameVariable, CALLED_VALUE, type CheckerAnswer, CONSTRUCTION_RUNS, checkerAnswers, ENCLOSING_DEF, graphLinks, JUDGED_BY, judgeEdge, type JudgedResolution, EDGE_CAUSES, measurePython, pythonGroundTruth, groundTruthEdges, type RuntimeNode } from "./python.ts";
+import { agreedBySameVariable, CALLED_VALUE, type CheckerAnswer, CONSTRUCTION_RUNS, checkerAnswers, DECORATOR_WRAPPER, ENCLOSING_DEF, graphLinks, JUDGED_BY, judgeEdge, type JudgedResolution, EDGE_CAUSES, measurePython, pythonGroundTruth, groundTruthEdges, type RuntimeNode } from "./python.ts";
 import { judgeCannotRun, judgeDeclarations, NOT_WRITTEN } from "./python_judge.ts";
 import type { RuntimeFile } from "./python_runtime.ts";
 import { isRatio, runtimeEdgeRecall } from "./score.ts";
@@ -709,7 +709,7 @@ describe("a call's extra target rows", () => {
     }
   });
 
-  test("type-based resolution makes no edge to the wrapper a decorator returns: every edge of a decorated def's call is judged", async () => {
+  test("type-based resolution makes no edge to the wrapper a decorator returns: a decorated def's call is judged, and the decorator beside it is not judged", async () => {
     if (judgeMissing !== null) {
       console.warn(`skipped: a decorated def's call measured: ${judgeMissing}`);
       return;
@@ -722,9 +722,10 @@ describe("a call's extra target rows", () => {
         if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
       }
       const { scores, detail } = await measurePython(repo, resolveCommit(repo, "HEAD")!, "typeBased");
-      // Edges: `f(*a)` (a parameter, a called value or unresolved), `@deco` to `deco` and `g()` to `g`, each judged right; none to the nested `w`.
+      // Edges: `f(*a)` (a parameter, a called value or unresolved), `@deco` to `deco` and `g()` to `g`, each judged right, and
+      // `g()` to `deco`, the named symbol around the wrapper `w` the call runs, not judged; none to the nested `w`.
       expect(scores.edgePrecision).toMatchObject({ n: 2, of: 2 });
-      expect(detail.some((d) => d.startsWith("edge precision, by ") && d.includes(": 2 edges, 2 right, 0 wrong"))).toBe(true);
+      expect(detail.some((d) => d.startsWith("edge precision, by ") && d.includes(": 3 edges, 2 right, 0 wrong") && d.includes(`, 1 ${DECORATOR_WRAPPER}, such as deco.py:11 \`g\``))).toBe(true);
       expect(detail.some((d) => d.startsWith("wrong edge: "))).toBe(false);
     } finally {
       rmSync(repo, { recursive: true, force: true });
@@ -891,6 +892,108 @@ describe("an edge to the named def around the def the references name", () => {
       expect(scores.edgePrecision).toMatchObject({ n: 1, of: 1 });
       expect(detail.some((d) => d.startsWith(`edge precision, by Jedi ${JEDI.version}: 2 edges, 1 right, 0 wrong, `) && d.includes(`, 0 ${ENCLOSING_DEF}`))).toBe(true);
       expect(detail.some((d) => d.startsWith("wrong edge: "))).toBe(false);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
+// A call of a decorated def runs the wrapper its name holds, a def nested in the decorator, and
+// type-based resolution adds the named symbol around it beside the def (CODE_GRAPH.md, "A decorator's
+// calls"): the references name the decorated def.
+const DECORATED = [
+  "import functools", // 1
+  "", // 2
+  "", // 3
+  "def logged(fn):", // 4
+  "    @functools.wraps(fn)", // 5
+  "    def wrapper(*a):", // 6: nested in `logged`, so the call of `work` ends at `logged` too
+  "        return fn(*a)", // 7
+  "", // 8
+  "    return wrapper", // 9
+  "", // 10
+  "", // 11
+  "@logged", // 12
+  "def work():", // 13
+  "    return 1", // 14
+  "", // 15
+  "", // 16
+  "def other():", // 17
+  "    def helper():", // 18
+  "        return 0", // 19
+  "", // 20
+  "    return helper", // 21
+  "", // 22
+  "", // 23
+  "def main():", // 24
+  "    return work()", // 25: `work` and, as a further target, `logged`
+  "",
+].join("\n");
+
+describe("an edge to the decorator whose wrapper a decorated def's name holds", () => {
+  const nodes = new Map([
+    [
+      "run.py",
+      [
+        { name: "logged", start: 4, end: 9 },
+        { name: "wrapper", start: 5, end: 7 },
+        { name: "work", start: 12, end: 14, decorators: ["logged"] },
+        { name: "other", start: 17, end: 21 },
+        { name: "helper", start: 18, end: 19 },
+        { name: "main", start: 24, end: 25 },
+      ],
+    ],
+  ]);
+  const at = { file: "run.py", pos: offsetOf(DECORATED, 25, "work") };
+  const answers = new Map([[`run.py:${at.pos}`, { answered: true, nodes: [{ file: "run.py", name: "work", kind: "function", line: 13 }], nameMismatch: 0, outside: 0, inRepo: 1, places: [{ file: "run.py", line: 13 }] } as CheckerAnswer]]);
+  const own = { ...at, dst: "run.py", dstName: "work", start: 12, end: 14, namedFunction: true };
+  const toLogged = { ...at, dst: "run.py", dstName: "logged", start: 4, end: 9, namedFunction: true, besideFunction: true };
+  const typeBased: JudgedResolution = { resolution: "typeBased" };
+
+  test("is not judged, in its own class, beside the call's own target, which stays right", () => {
+    expect(judgeEdge(own, answers, nodes, typeBased)).toBe("right");
+    expect(judgeEdge(toLogged, answers, nodes, typeBased)).toBe(DECORATOR_WRAPPER);
+  });
+
+  test("a further target that is no such decorator is still counted wrong", () => {
+    // A named function holding a nested def, beside the def, but no decorator written above it.
+    expect(judgeEdge({ ...toLogged, dstName: "other", start: 17, end: 21 }, answers, nodes, typeBased)).toBe("wrong");
+    // The decorator's name, but not a further target beside a def.
+    expect(judgeEdge({ ...toLogged, besideFunction: undefined }, answers, nodes, typeBased)).toBe("wrong");
+    // A target that holds no nested node returns no wrapper nested in it.
+    const flat = new Map([["run.py", nodes.get("run.py")!.filter((n) => n.name !== "wrapper")]]);
+    expect(judgeEdge(toLogged, answers, flat, typeBased)).toBe("wrong");
+    // The references name another def, with no decorator.
+    const naming = new Map([[`run.py:${at.pos}`, { ...answers.get(`run.py:${at.pos}`)!, nodes: [{ file: "run.py", name: "main", kind: "function", line: 24 }] } as CheckerAnswer]]);
+    expect(judgeEdge(toLogged, naming, nodes, typeBased)).toBe("wrong");
+    // Name-based resolution has no such rule.
+    expect(judgeEdge(toLogged, answers, nodes, { resolution: "nameBased" })).toBe("wrong");
+  });
+
+  test.skipIf(judgeMissing !== null)("type-based resolution prints the class and runtime edge recall counts the call into the wrapper by the roll-up", async () => {
+    const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-benchmark-pydecorated-")));
+    try {
+      writeFileSync(path.join(repo, "run.py"), DECORATED);
+      for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "first"]]) {
+        const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo, encoding: "utf8" });
+        if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+      }
+      // The runtime names the wrapper that ran, by its first line, its decorator's.
+      const runtime: RuntimeFile = {
+        version: 2,
+        python: "3.12.0",
+        command: [],
+        tests: { passed: 1, failed: 0, errored: 0, skipped: 0 },
+        faults: 0,
+        errors: [],
+        edges: [{ caller: ["run.py", 24, "main"], callee: ["run.py", 5, "logged.<locals>.wrapper"], line: 25, kind: "explicit", via: "call", count: 1 }],
+      };
+      const { scores, detail } = await measurePython(repo, resolveCommit(repo, "HEAD")!, "typeBased", runtime);
+      // `@logged` to logged and `work()` to work are right; `work()` to logged is not judged.
+      expect(detail.some((d) => d.startsWith("wrong edge: "))).toBe(false);
+      expect(detail.some((d) => d.startsWith("edge precision, by ") && d.includes(", 0 wrong") && d.includes(`, 1 ${DECORATOR_WRAPPER}, such as run.py:25 \`work\``))).toBe(true);
+      expect(scores.runtimeEdgeRecall).toMatchObject({ n: 1, of: 1 });
+      expect(detail).toContain("runtime edge recall: 1 of 1 explicit edges that map to nodes, 1 of them by the named symbol around a nested callee (0 without that roll-up), 0 missed whose two nodes the graph links at another line");
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
