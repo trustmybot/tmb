@@ -151,7 +151,7 @@ Today the graph stores code at function level, and no function is left out. The 
 
 - **Example.** `checkout` calls `Cart.total` at three lines, and a callback inside `checkout` calls it once more. The graph holds two nodes and one relation, `checkout` to `Cart.total`.
   - **Edge case 1.** A helper `retry` is defined inside `chargeCard` and called only there. It is not a node; what `retry` calls is a relation from `chargeCard`.
-  - **Edge case 2.** A decorator returns a wrapper defined inside it. The wrapper is not a node, and no edge leads into it ([The three states of a call site](#the-three-states-of-a-call-site)).
+  - **Edge case 2.** A decorator returns a wrapper defined inside it. The wrapper is not a node, and no edge leads into it beyond what [a decorator's calls](#type-based-resolution-per-language) prove.
 - **State.** Today every function is a node, nested and unnamed ones included, and they are hidden from answers ([Every function](#every-function)). Planned ([Planned](#planned)): they stop being nodes. Until then nothing new is built on them, and the relation-level scores already leave them out.
 - **The rule for going deeper.** A level below the named symbol, or a new [complementary module](#complementary-modules-for-dynamic-languages), is added only when it improves an [outcome measure](#outcome-measures) of a hypothesis. A higher score per call site is not a reason.
   - **Example.** A Python module that followed decorators into the wrappers they return was built and retired. On 11 public repos it raised runtime recall by 3.5 points per call site and by about 1 point per relation between named symbols; most of that gain started in test files.

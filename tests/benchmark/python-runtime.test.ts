@@ -232,10 +232,10 @@ describe("runtime edges mapped to the graph", () => {
     expect(got.calls).toHaveLength(explicit.length);
     expect(got.calls.filter((c) => "unmapped" in c)).toEqual([]);
     expect(got.score.recall.of).toBe(explicit.length);
-    // Of the 8, name-based resolution misses two: `cart.count()` on a parameter whose type is not
-    // written, and `@logged`, which runs as a call but which the graph counts as a use (CODE_GRAPH.md,
-    // "What a call is"). Both constructions are found by the graph's edge to the class.
-    expect(got.score.recall).toEqual({ n: 6, of: 8, unmapped: {}, otherLine: 0 });
+    // Of the 8, name-based resolution misses one: `cart.count()` on a parameter whose type is not
+    // written. `@logged` runs as a call and the graph records it as one (CODE_GRAPH.md, "What a call
+    // site is"). Both constructions are found by the graph's edge to the class.
+    expect(got.score.recall).toEqual({ n: 7, of: 8, unmapped: {}, otherLine: 0 });
     expect(got.score.detail[0]).toContain(`${explicit.length} explicit edges, ${runtime.edges.length - explicit.length} implicit (not scored)`);
   });
 

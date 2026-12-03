@@ -693,8 +693,8 @@ describe("a call's extra target rows", () => {
         if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
       }
       const { scores, detail } = await measurePython(repo, resolveCommit(repo, "HEAD")!, "typeBased");
-      // Edges: `f(*a)` (a parameter, a called value or unresolved), `g()` to `g`, judged right, and `g()` to `w`, added by the decorator rule.
-      expect(scores.edgePrecision).toMatchObject({ n: 1, of: 1 });
+      // Edges: `f(*a)` (a parameter, a called value or unresolved), `@deco` to `deco` and `g()` to `g`, each judged right, and `g()` to `w`, added by the decorator rule.
+      expect(scores.edgePrecision).toMatchObject({ n: 2, of: 2 });
       expect(detail.some((d) => d.startsWith("edge precision, by ") && d.includes(`, 1 ${DECORATOR_ADDED}, such as deco.py:11 \`g\``))).toBe(true);
       expect(detail.some((d) => d.startsWith("wrong edge: "))).toBe(false);
     } finally {

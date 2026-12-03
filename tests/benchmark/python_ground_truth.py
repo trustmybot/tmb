@@ -15,9 +15,12 @@ bound to either module. A call in a stub's body belongs to the code around the s
 `def` of their name follows in their scope are one function together, a function with only a
 declaration: from the first one's first decorator to the last one's end, holding their calls.
 
-A call is an `ast.Call`. It belongs to the function whose body runs it, by Python's own rule: a
-function's decorators, default values and annotations are evaluated where the function is defined,
-so they belong to the code around it. A call in a class body belongs to the file (""), as a
+A call is an `ast.Call`, or a decorator written as a name or a dotted name, `@d` or `@a.b.d`, with
+no call written: Python calls it with the `def` or `class` below, on the decorator's line, as the
+call `d(f)` would. A decorator of any other shape, such as `@handlers[0]`, is no call of its own.
+A call belongs to the function whose body runs it, by Python's own rule: a function's decorators,
+default values and annotations are evaluated where the function is defined, so they belong to the
+code around it. A call in a class body belongs to the file (""), as a
 TypeScript ground truth puts a call in a class body outside its methods, and so does a call outside
 every function.
 
@@ -27,7 +30,7 @@ and what is declared where it may answer:
     "sites": [[offset, line, character, [name, ...], shape], ...]
     "declarations": {"line:character": [name, kind, line of the node], ...}
 
-A site is a call whose callee is a name, alone or after a dot: where that name is written, as an
+A site is a call whose callee is a name, alone or after a dot, a bare decorator's included: where that name is written, as an
 offset in the file's text and as a line and a character, both counted in UTF-16 units as a language
 server counts them; the names the call may be recorded by, its own and, for a name an import under a
 new name binds, the name it imports; and how the callee is written (SHAPES). A call whose callee is
@@ -367,8 +370,7 @@ def measure(tree, places):
                     for n in bound_names(item.optional_vars):
                         declare(n.lineno, n.col_offset, n.id, "data", n.lineno)
 
-    def site(node, chain):
-        callee = node.func
+    def site(callee, chain):
         if isinstance(callee, ast.Name):
             name, line, col, shape = callee.id, callee.lineno, callee.col_offset, "name"
         elif isinstance(callee, ast.Attribute):
@@ -409,6 +411,16 @@ def measure(tree, places):
     def first_line(node):
         return min([d.lineno for d in node.decorator_list] + [node.lineno])
 
+    def dotted(node):
+        return isinstance(node, ast.Name) or (isinstance(node, ast.Attribute) and dotted(node.value))
+
+    def decorate(node, owner, chain):
+        # A bare decorator, `@d` or `@a.b.d`, is a call of its expression, by the code around.
+        for child in node.decorator_list:
+            if dotted(child):
+                calls[owner] = calls.get(owner, 0) + 1
+                site(child, chain)
+
     def visit(node, owner, chain):
         declare_bindings(node, len(chain) == 1)
         if isinstance(node, FUNCTIONS + (ast.ClassDef,)):
@@ -428,6 +440,7 @@ def measure(tree, places):
             else:
                 key = span(node, first_line(node))
                 functions.append(key)
+            decorate(node, owner, chain)
             for child in node.decorator_list:
                 visit(child, owner, chain)
             visit(node.args, owner, chain)
@@ -453,6 +466,7 @@ def measure(tree, places):
             classes.append([span(node, first_line(node)), place])
             if len(chain) == 1:
                 fields.extend("%d-%d" % (a.lineno, a.end_lineno) for a in class_fields(node).values())
+            decorate(node, owner, chain)
             for child in node.decorator_list + node.bases + node.keywords:
                 visit(child, owner, chain)
             inner = chain + [(node, bindings(node))]
@@ -461,7 +475,7 @@ def measure(tree, places):
             return
         if isinstance(node, ast.Call):
             calls[owner] = calls.get(owner, 0) + 1
-            site(node, chain)
+            site(node.func, chain)
         for child in ast.iter_child_nodes(node):
             visit(child, owner, chain)
 
