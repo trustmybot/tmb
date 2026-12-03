@@ -12,7 +12,7 @@ import path from "node:path";
 import { BASE_LAYER, openGraphDb } from "../../src/engine/graph/database/db.ts";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
 import { installPinnedTools, JEDI } from "../lib/pinned-tools.ts";
-import { agreedBySameVariable, CALLED_VALUE, type CheckerAnswer, CONSTRUCTION_RUNS, checkerAnswers, graphLinks, JUDGED_BY, judgeEdge, type JudgedResolution, EDGE_CAUSES, measurePython, pythonGroundTruth, groundTruthEdges, type RuntimeNode } from "./python.ts";
+import { agreedBySameVariable, CALLED_VALUE, type CheckerAnswer, CONSTRUCTION_RUNS, checkerAnswers, ENCLOSING_DEF, graphLinks, JUDGED_BY, judgeEdge, type JudgedResolution, EDGE_CAUSES, measurePython, pythonGroundTruth, groundTruthEdges, type RuntimeNode } from "./python.ts";
 import { judgeCannotRun, judgeDeclarations, NOT_WRITTEN } from "./python_judge.ts";
 import type { RuntimeFile } from "./python_runtime.ts";
 import { isRatio, runtimeEdgeRecall } from "./score.ts";
@@ -483,9 +483,9 @@ describe("a tool's answer that is a node of another name than the one called", (
   test("is counted apart, not among the answer's nodes, and gives no ground truth edge; a right name and a construction still count", async () => {
     const ref = pythonGroundTruth(files);
     const answers = await checkerAnswers(dishRepo, dishCommit, files, ref, [], { tool: standIn });
-    expect(answers.get(`dish.py:${offsetOf(DISH, 16, "stir")}`)).toEqual({ answered: true, nodes: [], nameMismatch: 1, outside: 0, inRepo: 1 });
+    expect(answers.get(`dish.py:${offsetOf(DISH, 16, "stir")}`)).toMatchObject({ answered: true, nodes: [], nameMismatch: 1, outside: 0, inRepo: 1 });
     // Spoon's `__new__` is no constructor of Ladle.
-    expect(answers.get(`dish.py:${offsetOf(DISH, 17, "Ladle")}`)).toEqual({ answered: true, nodes: [], nameMismatch: 1, outside: 0, inRepo: 1 });
+    expect(answers.get(`dish.py:${offsetOf(DISH, 17, "Ladle")}`)).toMatchObject({ answered: true, nodes: [], nameMismatch: 1, outside: 0, inRepo: 1 });
     expect(answers.get(`dish.py:${offsetOf(DISH, 12, "stir")}`)).toMatchObject({ answered: true, nodes: [{ name: "stir", line: 9 }], nameMismatch: 0 });
     const edges = groundTruthEdges(ref, answers, new Set(["dish.py"]));
     expect(edgeLines(edges.calls)).toEqual(["dish.py:12 stir -> dish.py:9", "dish.py:13 Ladle -> dish.py:2", "dish.py:14 Spoon -> dish.py:5", "dish.py:15 Fork -> dish.py:7"]);
@@ -516,7 +516,7 @@ describe("a tool's answer that is a node of another name than the one called", (
     const unnamed = await checkerAnswers(dishRepo, dishCommit, files, ref, [{ file: "dish.py", pos }], { tool: standIn, sites: false });
     expect(unnamed.get(`dish.py:${pos}`)).toMatchObject({ answered: true, nodes: [{ name: "serve", line: 11 }], nameMismatch: 0 });
     const named = await checkerAnswers(dishRepo, dishCommit, files, ref, [{ file: "dish.py", pos, names: ["stir"] }], { tool: standIn, sites: false });
-    expect(named.get(`dish.py:${pos}`)).toEqual({ answered: true, nodes: [], nameMismatch: 1, outside: 0, inRepo: 1 });
+    expect(named.get(`dish.py:${pos}`)).toMatchObject({ answered: true, nodes: [], nameMismatch: 1, outside: 0, inRepo: 1 });
   });
 });
 
@@ -801,6 +801,96 @@ describe("what a construction runs", () => {
       expect(detail.some((d) => d.startsWith("edge precision, by ") && d.includes(": 4 edges, 2 right, 0 wrong") && d.includes(`, 2 ${CONSTRUCTION_RUNS}, such as run.py:16 \`Child\`, run.py:17 \`Mark()\``))).toBe(true);
       expect(detail.some((d) => d.startsWith("wrong edge: "))).toBe(false);
       expect(scores.runtimeEdgeRecall).toMatchObject({ n: 2, of: 2 });
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
+// A call proven to run a def nested in a function is a use of the named def around it
+// (CODE_GRAPH.md, "Granularity"): the references name the nested def, written inside the target.
+const MAKE = [
+  "def make():", // 1
+  "    def inner():", // 2: nested in `make`, so a call of it is a use of `make`
+  "        return 1", // 3
+  "    return inner", // 4
+  "", // 5
+  "def use():", // 6
+  "    run = make()", // 7
+  "    return run()", // 8: runs `inner`, so its edge ends at `make`
+  "", // 9
+  "def other():", // 10
+  "    return 0", // 11
+  "",
+].join("\n");
+
+describe("an edge to the named def around the def the references name", () => {
+  const nodes = new Map([
+    [
+      "make.py",
+      [
+        { name: "make", start: 1, end: 4 },
+        { name: "inner", start: 2, end: 3 },
+        { name: "use", start: 6, end: 8 },
+        { name: "other", start: 10, end: 11 },
+      ],
+    ],
+  ]);
+  const at = { file: "make.py", pos: offsetOf(MAKE, 8, "run") };
+  const key = `make.py:${at.pos}`;
+  const toMake = { ...at, dst: "make.py", dstName: "make", start: 1, end: 4, namedFunction: true };
+  const naming = (name: string, line: number): Extract<CheckerAnswer, { answered: true }> => ({ answered: true, nodes: [{ file: "make.py", name, kind: "function", line }], nameMismatch: 0, outside: 0, inRepo: 1, places: [{ file: "make.py", line }] });
+  const answers = (a: CheckerAnswer) => new Map([[key, a]]);
+  const typeBased = (other?: ReadonlyMap<string, CheckerAnswer>): JudgedResolution => ({ resolution: "typeBased", other });
+
+  test("is not judged, in its own class, when every declaration a reference gives is inside the target's lines", () => {
+    expect(judgeEdge(toMake, answers(naming("inner", 2)), nodes, typeBased())).toBe(ENCLOSING_DEF);
+    expect(judgeEdge(toMake, answers(naming("inner", 2)), nodes, typeBased(answers(naming("inner", 2))))).toBe(ENCLOSING_DEF);
+    // A second reference that gives no answer says nothing against it.
+    expect(judgeEdge(toMake, answers(naming("inner", 2)), nodes, typeBased(answers({ answered: false })))).toBe(ENCLOSING_DEF);
+    // The nested def is a node of another name than the one called, `run`: counted apart, and still inside.
+    expect(judgeEdge(toMake, answers({ answered: true, nodes: [], nameMismatch: 1, outside: 0, inRepo: 1, places: [{ file: "make.py", line: 2 }] }), nodes, typeBased())).toBe(ENCLOSING_DEF);
+  });
+
+  test("a truly wrong edge is still counted wrong", () => {
+    // The target does not hold the def the references name.
+    const toOther = { ...at, dst: "make.py", dstName: "other", start: 10, end: 11, namedFunction: true };
+    expect(judgeEdge(toOther, answers(naming("inner", 2)), nodes, typeBased())).toBe("wrong");
+    // A target that is not a named def of the function kinds, such as a def nested in another, is judged as before.
+    expect(judgeEdge({ ...toMake, namedFunction: undefined }, answers(naming("inner", 2)), nodes, typeBased())).toBe("wrong");
+    // A declaration in another file, outside the repo, or one place of two outside the target.
+    expect(judgeEdge(toMake, answers({ ...naming("inner", 2), places: [{ file: "else.py", line: 2 }] }), nodes, typeBased())).toBe("wrong");
+    expect(judgeEdge(toMake, answers({ ...naming("inner", 2), outside: 1 }), nodes, typeBased())).toBe("wrong");
+    expect(judgeEdge(toMake, answers({ ...naming("inner", 2), inRepo: 2, places: [{ file: "make.py", line: 2 }, { file: "make.py", line: 10 }] }), nodes, typeBased())).toBe("wrong");
+    // A reference naming the target's own def by another name, as the function around a call, names nothing nested in it.
+    expect(judgeEdge(toMake, answers({ answered: true, nodes: [], nameMismatch: 1, outside: 0, inRepo: 1, places: [{ file: "make.py", line: 1 }] }), nodes, typeBased())).toBe("wrong");
+    // A second reference that names another place speaks against it.
+    expect(judgeEdge(toMake, answers(naming("inner", 2)), nodes, typeBased(answers(naming("other", 10))))).toBe("wrong");
+    // Name-based resolution has no such rule: its edge stays wrong.
+    expect(judgeEdge(toMake, answers(naming("inner", 2)), nodes, { resolution: "nameBased" })).toBe("wrong");
+  });
+
+  test("an edge the references agree with stays right", () => {
+    expect(judgeEdge(toMake, answers(naming("make", 1)), nodes, typeBased())).toBe("right");
+  });
+  test.skipIf(judgeMissing !== null)("type-based resolution prints the class and gives each declaration's place", async () => {
+    const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-benchmark-pyenclosing-")));
+    try {
+      writeFileSync(path.join(repo, "make.py"), MAKE);
+      for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "first"]]) {
+        const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo, encoding: "utf8" });
+        if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+      }
+      const commit = resolveCommit(repo, "HEAD")!;
+      // Each declaration in the repo a tool gives carries its place, which the class is decided from.
+      const files = new Map([["make.py", MAKE]]);
+      const pyright = await checkerAnswers(repo, commit, files, pythonGroundTruth(files), [{ file: "make.py", pos: offsetOf(MAKE, 7, "make") }], { sites: false });
+      expect([...pyright.values()]).toEqual([expect.objectContaining({ answered: true, places: [{ file: "make.py", line: 1 }] })]);
+      // Jedi names the variable `run` at line 8, a called value; no edge is counted wrong, and the class is printed.
+      const { scores, detail } = await measurePython(repo, commit, "typeBased");
+      expect(scores.edgePrecision).toMatchObject({ n: 1, of: 1 });
+      expect(detail.some((d) => d.startsWith(`edge precision, by Jedi ${JEDI.version}: 2 edges, 1 right, 0 wrong, `) && d.includes(`, 0 ${ENCLOSING_DEF}`))).toBe(true);
+      expect(detail.some((d) => d.startsWith("wrong edge: "))).toBe(false);
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }

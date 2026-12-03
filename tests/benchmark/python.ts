@@ -141,8 +141,11 @@ type NodeDeclaration = { file: string; name: string; kind: DeclaredKind; line: n
  * A tool's answer at one place: none, or the declarations it gives, those that are nodes apart.
  * `nameMismatch` counts the declarations in the repo that are nodes of another name than the one
  * called, which are no declaration for that name and so not among `nodes`; `inRepo` counts them too.
+ * `places` gives the file and the line, from 1, of each declaration in the repo, a node or not.
  */
-export type CheckerAnswer = { answered: false; notWritten?: boolean } | { answered: true; nodes: NodeDeclaration[]; nameMismatch: number; outside: number; inRepo: number };
+export type CheckerAnswer = { answered: false; notWritten?: boolean } | { answered: true; nodes: NodeDeclaration[]; nameMismatch: number; outside: number; inRepo: number; places?: DeclarationPlace[] };
+/** Where a declaration a tool gives is written: its file and the line, from 1, its name starts on. */
+export type DeclarationPlace = { file: string; line: number };
 
 const placeKey = (file: string, pos: number) => `${file}:${pos}`;
 
@@ -272,7 +275,8 @@ export async function checkerAnswers(
       if (p.names === undefined || declaresName(answer, n, p.names)) nodes.push(n);
       else nameMismatch++;
     }
-    out.set(placeKey(p.file, p.pos), { answered: true, nodes, nameMismatch, outside: decls.length - own.length, inRepo: own.length });
+    const places = own.map((d) => ({ file: path.relative(root, d.file).split(path.sep).join("/"), line: d.start.line + 1 }));
+    out.set(placeKey(p.file, p.pos), { answered: true, nodes, nameMismatch, outside: decls.length - own.length, inRepo: own.length, places });
   });
   return out;
 }
@@ -336,7 +340,12 @@ export function groundTruthEdges(
  * whose own row goes to a class (the `__init__` the construction runs), and the `__call__` a call
  * of a construction's result reaches, `C()(x)`, a resolved call whose name is the inner call's text.
  */
-export type PythonEdge = { file: string; pos: number; dst: string; dstName: string; start: number; end: number; calledValueAdded?: boolean; constructionRuns?: boolean };
+/**
+ * An edge of the graph to judge. `namedFunction` is set when its target is a named symbol of the
+ * function kinds: a function or a method no function holds, so every def, lambda or name written in
+ * its lines has it as the nearest named def around it.
+ */
+export type PythonEdge = { file: string; pos: number; dst: string; dstName: string; start: number; end: number; calledValueAdded?: boolean; constructionRuns?: boolean; namedFunction?: boolean };
 export type NamedNodes = ReadonlyMap<string, readonly { name: string; start: number; end: number }[]>;
 
 /**
@@ -352,6 +361,16 @@ export const CALLED_VALUE = "not judged: a called value (the references name the
  * cannot judge the edge; the runtime calls do.
  */
 export const CONSTRUCTION_RUNS = "not judged: what a construction runs (the references name the class, not the __init__ or __call__ that runs)";
+
+/**
+ * The verdict on an edge of type-based resolution to the named def around what the references
+ * name: a call proven to run a def nested in a function, or a lambda, ends at the named symbol
+ * around it (CODE_GRAPH.md, "Granularity"), while the references name that nested def, or the
+ * variable or parameter that holds it, all written inside the target's lines. Decided from the
+ * syntax alone: the target is a function or a method no function holds (PythonEdge's
+ * `namedFunction`) and every declaration a reference gives there is in the repo, inside its lines.
+ */
+export const ENCLOSING_DEF = "not judged: a use of the named def around a nested one (the references name the nested def, or the variable or parameter that holds it, not the named def around it)";
 
 /**
  * The resolution that made the edge being judged. Only type-based resolution resolves a call of a
@@ -376,7 +395,7 @@ const namesOnlyNoNode = (a: CheckerAnswer): boolean => a.answered && a.nodes.len
  * called-value rule added beside a module-level variable's node is {@link CALLED_VALUE}; an edge to
  * what a construction runs is {@link CONSTRUCTION_RUNS}.
  */
-export function judgeEdge(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes, by: JudgedResolution = NAME_BASED): "right" | "wrong" | "not judged" | typeof CALLED_VALUE | typeof CONSTRUCTION_RUNS {
+export function judgeEdge(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes, by: JudgedResolution = NAME_BASED): "right" | "wrong" | "not judged" | typeof CALLED_VALUE | typeof CONSTRUCTION_RUNS | typeof ENCLOSING_DEF {
   const v = verdictOf(edge, answers, nodes, by);
   return v === SAME_VARIABLE ? "right" : v;
 }
@@ -392,7 +411,7 @@ export function agreedBySameVariable(edge: PythonEdge, answers: ReadonlyMap<stri
   return verdictOf(edge, answers, nodes) === SAME_VARIABLE;
 }
 
-function verdictOf(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes, by: JudgedResolution = NAME_BASED): "right" | "wrong" | "not judged" | typeof SAME_VARIABLE | typeof CALLED_VALUE | typeof CONSTRUCTION_RUNS {
+function verdictOf(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes, by: JudgedResolution = NAME_BASED): "right" | "wrong" | "not judged" | typeof SAME_VARIABLE | typeof CALLED_VALUE | typeof CONSTRUCTION_RUNS | typeof ENCLOSING_DEF {
   // The references name the class at a construction, never the __init__ or __call__ it runs.
   if (edge.constructionRuns === true) return CONSTRUCTION_RUNS;
   const key = placeKey(edge.file, edge.pos);
@@ -413,8 +432,19 @@ function verdictOf(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>
       holds(edge, d.line) &&
       !(nodes.get(edge.dst) ?? []).some((n) => n.name === d.name && holds(n, d.line) && n.end - n.start < edge.end - edge.start),
   );
-  if (agreeing.length === 0) return "wrong";
+  if (agreeing.length === 0) {
+    // As for a called value: a second reference that gives no answer says nothing against it; one that names another place does.
+    const second = by.resolution === "typeBased" ? by.other?.get(key) : undefined;
+    const inside = by.resolution === "typeBased" && namesInside(edge, a) && (second === undefined || !second.answered || namesInside(edge, second));
+    return inside ? ENCLOSING_DEF : "wrong";
+  }
   return agreeing.some((d) => d.sameVariable !== true) ? "right" : SAME_VARIABLE;
+}
+
+/** Whether an edge's target is the named def around every declaration a reference gives: the target is `namedFunction` and each declaration is in the repo, in its file, on a line it holds below its own first line, so nested in it. */
+function namesInside(edge: PythonEdge, a: CheckerAnswer | undefined): boolean {
+  if (edge.namedFunction !== true || a === undefined || !a.answered || a.outside > 0 || a.places === undefined || a.places.length === 0) return false;
+  return a.places.every((p) => p.file === edge.dst && p.line > edge.start && p.line <= edge.end);
 }
 
 /**
@@ -429,11 +459,12 @@ function graphEdges(db: Database, files: ReadonlySet<string>): (PythonEdge & Gra
   const rows = db
     .query(
       `SELECT s.path AS file, e.line AS line, e.pos AS pos, e.dst_name AS name, e.call_state AS state, d.path AS dst, d.qualified_name AS qualified, d.start_line AS start, d.end_line AS end,
-              (SELECT k.kind FROM edges r JOIN symbols k ON k.id = r.dst_id WHERE r.layer = e.layer AND r.src_id = e.src_id AND r.kind = e.kind AND r.dst_name = e.dst_name AND r.line IS e.line AND r.pos IS e.pos AND r.call_state = 'resolved') AS callKind
+              (SELECT k.kind FROM edges r JOIN symbols k ON k.id = r.dst_id WHERE r.layer = e.layer AND r.src_id = e.src_id AND r.kind = e.kind AND r.dst_name = e.dst_name AND r.line IS e.line AND r.pos IS e.pos AND r.call_state = 'resolved') AS callKind,
+              d.kind AS dstKind, (SELECT p.kind FROM symbols p WHERE p.id = d.parent_id) AS parentKind
          FROM edges e JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id
         WHERE e.layer = ? AND ${TARGET_OF_RESOLVED_CALL}`,
     )
-    .all(BASE_LAYER) as { file: string; line: number; pos: number | null; name: string; state: string | null; dst: string; qualified: string; start: number | null; end: number | null; callKind: string | null }[];
+    .all(BASE_LAYER) as { file: string; line: number; pos: number | null; name: string; state: string | null; dst: string; qualified: string; start: number | null; end: number | null; callKind: string | null; dstKind: string; parentKind: string | null }[];
   return rows
     .filter((r) => files.has(r.file) && r.pos !== null)
     .map((r) => ({
@@ -447,6 +478,7 @@ function graphEdges(db: Database, files: ReadonlySet<string>): (PythonEdge & Gra
       end: r.end ?? r.start ?? 0,
       ...(r.state === null && r.callKind === NODE_LABELS.globalVariable ? { calledValueAdded: true } : {}),
       ...((r.state === null && r.callKind === NODE_LABELS.type) || (r.state === "resolved" && r.qualified.endsWith(".__call__") && r.name.endsWith(")")) ? { constructionRuns: true } : {}),
+      ...(ROLLED_FUNCTIONS.has(r.dstKind) && (r.parentKind === null || !ROLLED_FUNCTIONS.has(r.parentKind)) ? { namedFunction: true } : {}),
     }));
 }
 
@@ -785,13 +817,14 @@ export async function measurePython(repoDir: string, sha: string, strategy: Stra
     const judging = strategy === "typeBased" ? await checkerAnswers(repoDir, sha, texts, ref, edges, { tool: judgeDeclarations, sites: false }) : answers;
     const judge = strategy === "typeBased" ? JUDGE : `pyright ${CHECKER_VERSION}`;
     const nodes = namedNodes(db);
-    const verdicts = { right: 0, sameVariable: [] as string[], wrong: [] as string[], notJudged: [] as string[], notWritten: [] as string[], calledValue: [] as string[], constructionRuns: [] as string[] };
+    const verdicts = { right: 0, sameVariable: [] as string[], wrong: [] as string[], notJudged: [] as string[], notWritten: [] as string[], calledValue: [] as string[], constructionRuns: [] as string[], enclosingDef: [] as string[] };
     for (const edge of edges) {
       const v = verdictOf(edge, judging, nodes, strategy === "typeBased" ? { resolution: "typeBased", other: answers } : NAME_BASED);
       const at = `${edge.file}:${edge.line} \`${edge.name}\``;
       if (v === "right") verdicts.right++;
       else if (v === CALLED_VALUE) verdicts.calledValue.push(at);
       else if (v === CONSTRUCTION_RUNS) verdicts.constructionRuns.push(at);
+      else if (v === ENCLOSING_DEF) verdicts.enclosingDef.push(at);
       else if (v === SAME_VARIABLE) {
         verdicts.right++;
         verdicts.sameVariable.push(at);
@@ -824,7 +857,7 @@ export async function measurePython(repoDir: string, sha: string, strategy: Stra
     };
     const c = groundTruth.counts;
     const detail = [
-      `edge precision, by ${judge}: ${edges.length} edges, ${verdicts.right} right, ${verdicts.wrong.length} wrong, ${verdicts.notJudged.length} not judged (${judge} gives no answer)${verdicts.notJudged.length > 0 ? `, such as ${verdicts.notJudged.slice(0, EXAMPLES).join(", ")}` : ""}, ${verdicts.notWritten.length} not judged (${judge}'s answer is ${NOT_WRITTEN})${verdicts.notWritten.length > 0 ? `, such as ${verdicts.notWritten.slice(0, EXAMPLES).join(", ")}` : ""}, ${verdicts.calledValue.length} ${CALLED_VALUE}${verdicts.calledValue.length > 0 ? `, such as ${verdicts.calledValue.slice(0, EXAMPLES).join(", ")}` : ""}, ${verdicts.constructionRuns.length} ${CONSTRUCTION_RUNS}${verdicts.constructionRuns.length > 0 ? `, such as ${verdicts.constructionRuns.slice(0, EXAMPLES).join(", ")}` : ""}`,
+      `edge precision, by ${judge}: ${edges.length} edges, ${verdicts.right} right, ${verdicts.wrong.length} wrong, ${verdicts.notJudged.length} not judged (${judge} gives no answer)${verdicts.notJudged.length > 0 ? `, such as ${verdicts.notJudged.slice(0, EXAMPLES).join(", ")}` : ""}, ${verdicts.notWritten.length} not judged (${judge}'s answer is ${NOT_WRITTEN})${verdicts.notWritten.length > 0 ? `, such as ${verdicts.notWritten.slice(0, EXAMPLES).join(", ")}` : ""}, ${verdicts.calledValue.length} ${CALLED_VALUE}${verdicts.calledValue.length > 0 ? `, such as ${verdicts.calledValue.slice(0, EXAMPLES).join(", ")}` : ""}, ${verdicts.constructionRuns.length} ${CONSTRUCTION_RUNS}${verdicts.constructionRuns.length > 0 ? `, such as ${verdicts.constructionRuns.slice(0, EXAMPLES).join(", ")}` : ""}, ${verdicts.enclosingDef.length} ${ENCLOSING_DEF}${verdicts.enclosingDef.length > 0 ? `, such as ${verdicts.enclosingDef.slice(0, EXAMPLES).join(", ")}` : ""}`,
       ...(strategy === "typeBased" ? [`edge precision, agreed by same variable: ${verdicts.sameVariable.length} of the ${verdicts.right} right, by another binding of the name in the same scope as the one ${judge} names${verdicts.sameVariable.length > 0 ? `, such as ${verdicts.sameVariable.slice(0, EXAMPLES).join(", ")}` : ""}`] : []),
       `ground truth edges: ${c.sites} calls whose callee is a name, ${groundTruth.calls.length} declared as a node, ${c.misplaced} not where Python's parser places them (not judged), ${c.noAnswer} no answer (not judged), ${c.outside} outside the repo, ${c.noNode} declared in the repo as no node, ${groundTruth.nameMismatch} declared only as a node of another name than the one called`,
       `calls: ${graph.resolved + graph.external + graph.unresolved} with a state, ${graph.resolved} resolved, ${graph.external} external, ${graph.unresolved} unresolved`,
