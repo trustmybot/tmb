@@ -1835,13 +1835,21 @@ function answerCalls(
       return resolution !== undefined && resolution.resolvedUris.every((u) => !u.isEmpty() && !inRepo(u));
     };
     /**
-     * The one binding of a name that Python's lookup reaches from where it is written: of the
-     * nearest scope that binds it, a class's skipped from a scope nested in it, that scope's one
-     * binding (scopeBindingNames); null when that scope binds it more than once, a `global` or
-     * `nonlocal` statement under the scope names it, a lambda or comprehension binds it, a class
-     * skipped binds it, or no scope of the file does.
+     * The one binding of a name that Python's lookup reaches from where it is written (lookedUpBindings);
+     * null when that scope binds it more than once, or when the lookup proves no scope.
      */
     const onlyBinding = (name: ParseNode): ParseNode | null => {
+      const entries = lookedUpBindings(name);
+      return entries !== null && entries.length === 1 ? entries[0]!.node : null;
+    };
+    /**
+     * Every binding of a name that Python's lookup reaches from where it is written: of the nearest
+     * scope that binds it, each binding there (scopeBindingNames). A class's body is skipped from a
+     * def, lambda or comprehension nested in it, as Python's lookup skips it, whatever it binds. Null
+     * when a `global` or `nonlocal` statement under the scope names it, a lambda or comprehension
+     * binds it, or no scope of the file does.
+     */
+    const lookedUpBindings = (name: ParseNode): { name: ParseNode; node: ParseNode | null }[] | null => {
       const written = name.d.value as string;
       let nested = false;
       for (let scope = scopeOf(name); scope !== undefined; scope = scopeOf(scope)) {
@@ -1850,13 +1858,10 @@ function answerCalls(
           nested = true;
           continue;
         }
+        if (scope.nodeType === NODE.Class && nested) continue;
         if (namesDeclaredOutside(scope).has(written)) return null;
         const entries = scopeBindingNames(scope).filter((b) => b.name.d.value === written);
-        if (scope.nodeType === NODE.Class && nested) {
-          if (entries.length > 0) return null;
-          continue;
-        }
-        if (entries.length > 0) return entries.length === 1 ? entries[0]!.node : null;
+        if (entries.length > 0) return entries;
         nested = true;
       }
       return null;
