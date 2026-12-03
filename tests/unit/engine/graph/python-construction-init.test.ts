@@ -723,3 +723,59 @@ describe("an exception class runs its __init__ after BaseException.__new__", () 
     db.close();
   });
 });
+
+describe("a name gains the __init__ only when its one binding in its scope brings the class in", () => {
+  const BASE = lines("class Base:", "    def __init__(self, *args):", "        self.args = args");
+  const MIXED = lines(
+    "from pkg.models import Base", // 1
+    "",
+    "",
+    "class Holder:",
+    "    runner_class = None", // 5
+    "",
+    "    def run(self):",
+    "        cls = self.runner_class",
+    "        if cls is None:",
+    "            from .models import Base as cls", // 10
+    "        return cls(self)",
+    "",
+    "",
+    "def through(kind=None):",
+    "    if kind is None:", // 15
+    "        from pkg.models import Base as kind",
+    "    return kind()",
+    "",
+    "",
+    "def imported_once():", // 20
+    "    from pkg.models import Base as Made",
+    "    return Made()",
+    "",
+    "",
+    "def module_name():", // 25
+    "    return Base()",
+  );
+  const files = { "pkg/__init__.py": "", "pkg/models.py": BASE, "pkg/mixed.py": MIXED };
+  const init = "pkg/models.py:Base.__init__";
+
+  test("a name in a def bound by an assignment from an attribute or by a parameter, and also by an import of the class, gains no __init__", async () => {
+    const { db, rows } = await typeBased(files);
+    // pyright names the import alone; the other binding may hold any class, so the call is unresolved, as the called-value rule leaves an import beside other bindings.
+    const unresolved = { state: "unresolved", target: null, more: [] };
+    expect(callAt(rows, "pkg/mixed.py", "cls", 11)).toEqual(unresolved);
+    expect(callAt(rows, "pkg/mixed.py", "kind", 17)).toEqual(unresolved);
+    db.close();
+  });
+
+  test("a name whose one binding in its scope is an import of the class, in a def and at module level, gains it", async () => {
+    const { db, rows } = await typeBased(files);
+    expect(callAt(rows, "pkg/mixed.py", "Base", 22)).toEqual(withInit("pkg/models.py:Base", init));
+    expect(callAt(rows, "pkg/mixed.py", "Base", 26)).toEqual(withInit("pkg/models.py:Base", init));
+    db.close();
+  });
+
+  test("a name no binding of the file shows, brought in by a star import, keeps the class alone", async () => {
+    const { db, rows } = await typeBased({ ...files, "pkg/star.py": lines("from pkg.models import *", "", "", "def go():", "    return Base()") });
+    expect(callAt(rows, "pkg/star.py", "Base", 5)).toEqual(alone("pkg/models.py:Base"));
+    db.close();
+  });
+});

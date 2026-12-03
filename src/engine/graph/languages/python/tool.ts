@@ -1133,15 +1133,37 @@ function answerCalls(
       return scopeOf(name)?.nodeType === NODE.Module;
     };
     /**
-     * Whether an expression names what it calls as only a class's own name can: a name, or an
-     * attribute of a module, `m.C` (pyright's type of `m` is a module). An attribute of anything else,
-     * an instance, a class, `self` or `cls`, is a place a subclass or a caller may bind another class.
+     * Whether an expression names what it calls as only a class's own name can: an attribute of a
+     * module, `m.C` (pyright's type of `m` is a module), or a name whose one binding in the scope
+     * Python looks it up in, reachable or not (onlyBinding), is a class statement, an import, or an
+     * assignment at module level, a variable the called-value rule proves bound to the class. A name
+     * bound twice there, such as `cls = self.runner_class` beside `from .testing import Runner as cls`,
+     * a parameter or a local variable, and an attribute of anything else, an instance, a class, `self`
+     * or `cls`, is a place a subclass or a caller may bind another class.
      */
     const writtenAsClass = (e: ParseNode): boolean => {
-      if (e.nodeType === NODE.Name) return true;
+      if (e.nodeType === NODE.Name) {
+        const binding = onlyBinding(e);
+        if (binding === null) return false;
+        if (binding.nodeType === NODE.Class || binding.nodeType === FIXTURE_NODE.ImportAs || binding.nodeType === FIXTURE_NODE.ImportFromAs) return true;
+        return binding.nodeType === FIXTURE_NODE.Assignment && scopeOf(binding)?.nodeType === NODE.Module;
+      }
       if (e.nodeType !== NODE.MemberAccess) return false;
       const type = program.evaluator?.getType(e.d.leftExpr as ParseNode);
       return type !== undefined && isModule(type);
+    };
+    /**
+     * Whether a called name pyright's definition names as a class of the repo has a binding pyright
+     * did not give: of every binding the syntax shows in the scopes its declarations live in and the
+     * scope the name is looked up in, reachable or not (syntaxBindings), one that is none of
+     * pyright's declarations, or one no declaration stands for. An import beside other bindings is
+     * always such a binding, since pyright gives the class the import brings in.
+     */
+    const boundUnseen = (file: string, name: ParseNode, decls: readonly { uri: Uri; range: Range }[]): boolean => {
+      if (!decls.some((d) => inRepo(d.uri) && declaredAt(d.uri, d.range)?.nodeType === NODE.Class)) return false;
+      const read = syntaxBindings(decls, { uri: uriOf(file), node: name });
+      const given = new Set(decls.map(declKey));
+      return !read.complete || read.decls.some((d) => !given.has(declKey(d)));
     };
     /**
      * Where every binding of a called value leads: each declaration pyright's definition provider
@@ -1929,6 +1951,8 @@ function answerCalls(
       const owner = enclosingNamedDef(name);
       callOwner = owner === null ? null : nodeNamed(uri, owner.d.name as ParseNode, parsed.tokenizerOutput.lines);
       const answer = answerFrom(decls);
+      // A class named by a name the syntax binds more than pyright says is unresolved, as the called-value rule leaves it.
+      if (callee === name && "nodes" in answer && boundUnseen(call.path, name, decls)) return UNRESOLVED;
       // A callee whose declarations are the repo's and name no node, such as a variable, a parameter or
       // an attribute, is a value: its type is asked, and only then, so a call that resolves asks nothing more.
       if (answer === UNRESOLVED) {
