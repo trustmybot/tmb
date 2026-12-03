@@ -9,7 +9,9 @@
 //   function or a class inside another), more than one node, or an answer for another call than the
 //   one asked, such as a callee that is no name.
 // A callee whose declarations are the repo's and no node, a variable, a parameter or an attribute, is
-// then answered from the type pyright gives it at the call (calledValue).
+// then answered from the type pyright gives it at the call (calledValue). A call a rule proves runs one
+// def nested in a function, or one lambda, is a use of the named symbol around it, and its must edge
+// ends there (usedNode; CODE_GRAPH.md, "Granularity").
 // No answer is ever replaced by a guess, and none is corrected (CODE_GRAPH.md, "The tool's answer
 // stands"). Two rules of the page read the tool's own answer: a function's `@overload` stubs are
 // one function, the one definition that runs, so a stub matches no node by place, unless no
@@ -18,7 +20,8 @@
 // gives pyright, in memory, a copy of each test file whose pytest fixture parameters it can type,
 // and the calls of that file are answered from the copy; a file that imports from or subclasses a
 // copied file is answered with the types pyright infers from the copy. A call of a fixture parameter
-// whose fixture's every value is one def of the repo resolves to that def (calledFixture).
+// whose fixture's every value is one def of the repo resolves to that def, or to the named symbol
+// around it (calledFixture).
 //
 // tmb uses its pinned pyright, installed on ask into its tools folder (load.ts), loaded only when
 // type-based resolution builds a Python graph, with the developer's own Python environment (CODE_GRAPH.md,
@@ -98,6 +101,19 @@ export function nestedInFunction(fn: ParseNode): boolean {
   }
   return false;
 }
+
+/**
+ * The named symbol a node is written in (CODE_GRAPH.md, "Granularity"): the nearest def around it,
+ * the node itself when it is one, that is a target the graph builds on (no nestedInFunction), walking
+ * outward past every def, lambda, class written in a function and comprehension. Null when there is
+ * none, as for a lambda written at a module's top level or a node of a class body at the top.
+ */
+export function enclosingNamedDef(node: ParseNode): ParseNode | null {
+  for (let n: ParseNode | undefined = node; n !== undefined && n.nodeType !== NODE.Module; n = n.parent) {
+    if (n.nodeType === NODE.Function && !nestedInFunction(n)) return n;
+  }
+  return null;
+}
 type Position = { line: number; character: number };
 type Range = { start: Position; end: Position };
 type Uri = { getFilePath(): string; isEmpty(): boolean };
@@ -107,10 +123,11 @@ type AliasStep = { uri: Uri; receiver: ParseNode; decls: { uri: Uri; range: Rang
  * Where the bindings of a called value lead (boundFunction): one function node, one class declaration, or outside the repo.
  * A class is `written` when every alias step to it binds a module-level variable to the class's name as a call may write
  * it (writtenAsClass), so no subclass or caller can bind another class there: only then may its construction add the
- * `__init__` it runs (constructionInit).
+ * `__init__` it runs (constructionInit). A function is `byValue` when every binding reaches it through a call read to give one
+ * def or lambda (valueDef), never through a declaration of the def itself.
  */
 type Bound =
-  | { kind: "function"; node: number; reachedBy: (AliasStep | null | "declared")[] }
+  | { kind: "function"; node: number; reachedBy: (AliasStep | null | "declared")[]; byValue: boolean }
   | { kind: "class"; key: string; decl: { uri: Uri; range: Range }; written: boolean }
   | { kind: "external" };
 
@@ -842,16 +859,51 @@ function answerCalls(
       decl.uri.getFilePath().endsWith(STUB_EXTENSION) && program.getParseResults(decl.uri) !== undefined ? definitionsAt(decl.uri, decl.range.start) : [decl];
 
     /**
-     * The one node a function's declarations are: exactly one declaration, in the repo, of a function
-     * held by classes alone up to its file's top, that is a node of the graph. A nested function or a
-     * lambda (nestedInFunction) is none, as is anything that is not a function.
+     * The one node a function's declarations are as a named symbol: exactly one declaration, in the
+     * repo, of a def held by classes alone up to its file's top, that is a node of the graph. A nested
+     * function or a lambda (nestedInFunction) is none, as is anything that is not a function.
      */
-    const functionNode = (decls: readonly { uri: Uri; range: Range }[]): ToolAnswer => {
+    const namedFunctionNode = (decls: readonly { uri: Uri; range: Range }[]): ToolAnswer => {
       if (decls.length !== 1 || !inRepo(decls[0]!.uri)) return UNRESOLVED;
       const declared = declaredAt(decls[0]!.uri, decls[0]!.range);
       if (declared === null || declared.nodeType !== NODE.Function || nestedInFunction(declared)) return UNRESOLVED;
       const indexes = nodesOf(decls[0]!.uri, decls[0]!.range);
       return indexes.length === 1 ? { nodes: [indexes[0]!] } : UNRESOLVED;
+    };
+
+    /**
+     * The named symbol the call being answered is written in (enclosingNamedDef), by its node; null
+     * when it is written in none. answerOf sets it before each call is answered, for usedNode.
+     */
+    let callOwner: number | null = null;
+
+    /**
+     * The node a call proven to run one def or lambda of the repo is a use of (CODE_GRAPH.md,
+     * "Granularity"): the def's own node when it is a named symbol; else the named symbol around it
+     * (enclosingNamedDef), since a nested function reaches other code only through it. Null when
+     * there is none, or when it is the named symbol the call itself is written in (callOwner): a
+     * function's call of its own local helper is no edge.
+     */
+    const usedNode = (d: Def): number | null => {
+      const named = nestedInFunction(d.def) ? enclosingNamedDef(d.def) : d.def;
+      if (named === null || named.nodeType !== NODE.Function) return null;
+      const uri = uriOf(d.file);
+      const node = nodeNamed(uri, named.d.name as ParseNode, program.getParseResults(uri)!.tokenizerOutput.lines);
+      return node === null || (named !== d.def && node === callOwner) ? null : node;
+    };
+
+    /**
+     * The one node a function's declarations are: exactly one declaration, in the repo, of a def,
+     * as the node a call of it is a use of (usedNode): a named symbol's own node, or the named symbol
+     * around a nested def. Anything that is not a def is none.
+     */
+    const functionNode = (decls: readonly { uri: Uri; range: Range }[]): ToolAnswer => {
+      if (decls.length !== 1 || !inRepo(decls[0]!.uri)) return UNRESOLVED;
+      const declared = declaredAt(decls[0]!.uri, decls[0]!.range);
+      if (declared === null || declared.nodeType !== NODE.Function) return UNRESOLVED;
+      if (!nestedInFunction(declared)) return namedFunctionNode(decls);
+      const node = usedNode({ file: rel(decls[0]!.uri), def: declared });
+      return node === null ? UNRESOLVED : { nodes: [node] };
     };
 
     /** How many aliases, `f = g` then `h = f`, the bindings of a called value are followed through before it stays unresolved. */
@@ -1122,7 +1174,7 @@ function answerCalls(
     };
     /** Two bindings of one called value as one: the same function, with both its alias steps; the same class; or both external. Null when they differ. */
     const sameBound = (a: Bound, b: Bound): Bound | null => {
-      if (a.kind === "function") return b.kind === "function" && a.node === b.node ? { kind: "function", node: a.node, reachedBy: [...a.reachedBy, ...b.reachedBy] } : null;
+      if (a.kind === "function") return b.kind === "function" && a.node === b.node ? { kind: "function", node: a.node, reachedBy: [...a.reachedBy, ...b.reachedBy], byValue: a.byValue && b.byValue } : null;
       if (a.kind === "class") return b.kind === "class" && a.key === b.key ? { ...a, written: a.written && b.written } : null;
       return b.kind === "external" ? a : null;
     };
@@ -1132,7 +1184,15 @@ function answerCalls(
       if (declared?.nodeType === NODE.Class) return { kind: "class", key: `${d.uri.getFilePath()}:${declared.start}`, decl: d, written: true };
       if (declared !== null) {
         const fn = functionNode([d]);
-        return "nodes" in fn ? { kind: "function", node: fn.nodes[0]!, reachedBy: ["declared"] } : null;
+        return "nodes" in fn ? { kind: "function", node: fn.nodes[0]!, reachedBy: ["declared"], byValue: false } : null;
+      }
+      // A variable bound to a call proven to give one def or lambda of the repo (valueDef) holds it.
+      const assigned = assignedValue(d.uri, d.range);
+      if (assigned?.nodeType === NODE.Call) {
+        const owner = scopeOf(assigned);
+        const held = owner === undefined ? null : valueDef({ file: rel(d.uri), def: owner }, assigned, decoratorFacts);
+        const node = held === null ? null : usedNode(held);
+        return node === null ? null : { kind: "function", node, reachedBy: ["declared"], byValue: true };
       }
       if (steps === 0) return null;
       const value = aliasedValue(d.uri, d.range);
@@ -1336,7 +1396,11 @@ function answerCalls(
       };
       if (isFunction(type)) {
         const typed = declarationsOf([type.shared.declaration]);
-        if (typed === null) return UNRESOLVED;
+        if (typed === null) {
+          // A lambda, or a callable type pyright writes with no def, such as `typing.cast`'s: only a value every binding is read to hold.
+          const bound = type.shared.declaration === undefined ? boundFunction(decls, MAX_ALIAS_STEPS, use) : null;
+          return bound?.kind === "function" && bound.byValue ? boundAnswer(bound) : UNRESOLVED;
+        }
         if (outside(typed)) return unseen() ? UNRESOLVED : EXTERNAL;
         const fn = functionNode(typed);
         const bound = boundFunction(decls, MAX_ALIAS_STEPS, use);
@@ -1548,14 +1612,14 @@ function answerCalls(
         }
         return (isFunction(type) || isInstantiableClass(type)) && type.shared.fullName === fullName;
       },
-      nodeOf: ({ file, def }) => nodeNamed(uriOf(file), def.d.name as ParseNode, program.getParseResults(uriOf(file))!.tokenizerOutput.lines),
+      declaredOutside: (scope, name) => namesDeclaredOutside(scope).has(name),
     };
 
     /**
      * The called-fixture rule (README.md, "A called fixture parameter"): a call `p(…)` of a parameter
      * `p` that the fixture module fills from a fixture F resolves, as a must edge, to the def W every
-     * value of F holds (calledFixtureValues, valueDef), by W's own node, when W is no def nested in a
-     * function (nestedInFunction). Only for a call written in the def's own scope, not in a def, lambda, class or
+     * value of F holds (calledFixtureValues, valueDef), by W's own node, or by the named symbol around
+     * W when W is nested in a function or is a lambda (usedNode). Only for a call written in the def's own scope, not in a def, lambda, class or
      * comprehension nested in it, and only when the parameter is the name's one binding there: no
      * other binding, no `global` or `nonlocal` naming it anywhere under the def, and no
      * comprehension of the def's own body that binds it. Null otherwise: the call is answered as before.
@@ -1584,8 +1648,7 @@ function answerCalls(
         if (d === null || (held !== null && (d.def !== held.def || d.file !== held.file))) return null;
         held = d;
       }
-      if (nestedInFunction(held!.def)) return null;
-      const node = decoratorFacts.nodeOf(held!);
+      const node = usedNode(held!);
       return node === null ? null : { nodes: [node] };
     };
     /** Whether a comprehension written in a def's own body, not in a def, class or lambda nested in it, binds `name` as a target. */
@@ -1667,7 +1730,7 @@ function answerCalls(
      * such as `tuple`'s or `str`'s, whose classes read their arguments there. Its metaclass gets
      * `__call__` from `type`, as calledConstruction requires. An order that cannot be built, or a
      * class outside the repo before the deciding one, is null: `object.__init__` or a library's runs.
-     * The def is a node no function holds (functionNode), so a class written in a function adds none.
+     * The def is a node no function holds (namedFunctionNode), so a class written in a function adds none.
      */
     const constructionRunsInit = (cls: ClassNode): number | null => {
       classesOfRepo();
@@ -1699,7 +1762,7 @@ function answerCalls(
         const def = bindings.length === 1 ? bindings[0]!.node : null;
         if (def?.nodeType !== NODE.Function || def.parent !== at.node.d.suite || ((def.d.decorators as ParseNode[] | undefined) ?? []).length > 0) return null;
         if (selfBound(at.node).includes("__init__")) return null;
-        const fn = functionNode([declOf(at.uri, def.d.name as ParseNode)]);
+        const fn = namedFunctionNode([declOf(at.uri, def.d.name as ParseNode)]);
         return "nodes" in fn ? fn.nodes[0]! : null;
       }
       return null;
@@ -1794,6 +1857,8 @@ function answerCalls(
       const called = (site?.nodeType === NODE.Call && site.d.leftExpr === callee) || (site?.nodeType === FIXTURE_NODE.Decorator && site.d.expr === callee);
       if (!called) return UNRESOLVED;
       const decls = definitionsAt(uri, convertOffsetToPosition(pos, parsed.tokenizerOutput.lines));
+      const owner = enclosingNamedDef(name);
+      callOwner = owner === null ? null : nodeNamed(uri, owner.d.name as ParseNode, parsed.tokenizerOutput.lines);
       const answer = answerFrom(decls);
       // A callee whose declarations are the repo's and name no node, such as a variable, a parameter or
       // an attribute, is a value: its type is asked, and only then, so a call that resolves asks nothing more.

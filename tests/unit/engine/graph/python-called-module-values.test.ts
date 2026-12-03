@@ -334,12 +334,12 @@ describe("nothing is added when the bindings prove nothing", () => {
         "        return value",
         "",
         "",
-        "def pick():",
-        "    return lambda value: value", // 15
+        "def pick(chosen):",
+        "    return chosen", // 15
         "",
         "",
         "hook: Hook = Impl()",
-        "fn: types.FunctionType = pick()",
+        "fn: types.FunctionType = pick(lambda value: value)",
         "", // 20
         "",
         "def go():",

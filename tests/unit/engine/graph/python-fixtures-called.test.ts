@@ -1,10 +1,11 @@
 // A called pytest fixture parameter (src/engine/graph/languages/python/README.md, "A called fixture
 // parameter"): pytest fills a test's parameter with its fixture's value, and when every value of the
 // fixture is one def of the repo, a call of the parameter calls that def. The fixture module hands
-// tool.ts each parameter's fixture, and the call resolves to the def's own node as a must edge when
-// that def is no def nested in a function, which is no target (CODE_GRAPH.md, "Granularity"); any
-// value the rule cannot prove, a nested def among them, leaves the call unresolved, as before. A fixture whose value is a
-// class object leaves its parameter untyped. Each expectation is read off pytest's and Python's
+// tool.ts each parameter's fixture, and the call resolves to the def's own node as a must edge; a
+// def nested in a function, or a lambda, is no target, so the call is a use of the named symbol
+// around it, the fixture or the factory (CODE_GRAPH.md, "Granularity"); any value the rule cannot
+// prove leaves the call unresolved, as before. A fixture whose value is a class object leaves its
+// parameter untyped. Each expectation is read off pytest's and Python's
 // documented rules, not off the graph's output.
 import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Database } from "bun:sqlite";
@@ -149,7 +150,7 @@ const HELPERS = lines(
 );
 
 describe("a call of a fixture parameter resolves to the def its fixture's every value holds", () => {
-  test("a module-level def is the target; a nested def returned, a factory's call, a generator's one yield and a def through functools.wraps are no target", async () => {
+  test("a module-level def is the target; a nested def returned, a generator's one yield and a def through functools.wraps reach the fixture, a factory's call the factory", async () => {
     const { db, rows } = await typeBased({
       "tests/__init__.py": "",
       "tests/helpers.py": HELPERS,
@@ -204,8 +205,9 @@ describe("a call of a fixture parameter resolves to the def its fixture's every 
       ),
     });
     const src = "tests/test_x.py:test_a";
-    // Each of these holds a def nested in a function: the call is answered as without the rule.
-    for (const name of ["own_nested", "via_factory", "yields_nested", "wrapped"]) expect([name, reached(rows, src, name)]).toEqual([name, "unresolved"]);
+    // Each of these holds a def nested in a function: the call is a use of the named symbol around it.
+    for (const name of ["own_nested", "yields_nested", "wrapped"]) expect([name, reached(rows, src, name)]).toEqual([name, [`tests/conftest.py:${name}`]]);
+    expect(reached(rows, src, "via_factory")).toEqual(["tests/helpers.py:prepare"]);
     expect(reached(rows, src, "module_level")).toEqual(["tests/helpers.py:plain"]);
     db.close();
   });
@@ -256,7 +258,7 @@ describe("a call of a fixture parameter resolves to the def its fixture's every 
 });
 
 describe("a value the rule cannot prove leaves the call unresolved", () => {
-  test("different defs on different returns, a lambda, functools.partial, an async fixture, `yield from`, a decorated nested def", async () => {
+  test("different defs on different returns, functools.partial, an async fixture, `yield from`, a decorated nested def", async () => {
     const { db, rows } = await typeBased({
       "tests/__init__.py": "",
       "tests/helpers.py": HELPERS,
@@ -328,7 +330,9 @@ describe("a value the rule cannot prove leaves the call unresolved", () => {
       ),
     });
     const src = "tests/test_x.py:test_a";
-    for (const name of ["two_defs", "a_lambda", "a_partial", "an_async", "delegated", "decorated"]) expect([name, reached(rows, src, name)]).toEqual([name, "unresolved"]);
+    for (const name of ["two_defs", "a_partial", "an_async", "delegated", "decorated"]) expect([name, reached(rows, src, name)]).toEqual([name, "unresolved"]);
+    // A lambda written in the fixture's return is a use of the fixture.
+    expect(reached(rows, src, "a_lambda")).toEqual(["tests/conftest.py:a_lambda"]);
     db.close();
   });
 

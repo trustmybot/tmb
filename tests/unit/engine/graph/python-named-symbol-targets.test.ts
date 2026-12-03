@@ -3,8 +3,9 @@
 // decorated def reaches that def, never the wrapper or the nested def a decorator or a factory
 // returns (CODE_GRAPH.md, "A decorator's calls"). The rules that prove a call's target from source,
 // a called value, a called fixture parameter, a called module-level variable and a called instance
-// or construction, answer with no def nested in a function nor a lambda: the call is then answered
-// as without the rule, while a top-level function, a method or a class stays its target. Each
+// or construction, answer with no def nested in a function nor a lambda: a call proven to run one
+// is a use of the named symbol around it, and none when that is the symbol the call is written in
+// or there is none, while a top-level function, a method or a class stays its target. Each
 // expectation is read off Python's semantics and that rule, not off the graph's output.
 import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -162,7 +163,7 @@ describe("a decorator's calls reach named symbols alone", () => {
   });
 });
 
-describe("a rule that proves a call's target from source gives no nested def nor lambda", () => {
+describe("a rule that proves a call's target from source gives no nested def nor lambda, only the named symbol around it", () => {
   const VALUES = lines(
     "def top(x):",
     "    return x",
@@ -213,7 +214,7 @@ describe("a rule that proves a call's target from source gives no nested def nor
     "    kept(3)",
   );
 
-  test("a called value: a nested def or a lambda leaves the call unresolved; a top-level function stays its target", async () => {
+  test("a called value: a nested def or a lambda of the function the call is written in leaves the call unresolved; a top-level function stays its target", async () => {
     const files = { "pkg/__init__.py": "", "pkg/vals.py": VALUES };
     const { db, rows } = await typeBased(files);
     expect(callAt(rows, files, "pkg/vals.py", "alias", "alias(1)")).toEqual(UNRESOLVED);
@@ -222,7 +223,7 @@ describe("a rule that proves a call's target from source gives no nested def nor
     db.close();
   });
 
-  test("a called instance and a called construction: a `__call__` of a class written in a function leaves the call unresolved; a module-level class's `__call__` stays its target", async () => {
+  test("a called instance and a called construction: a `__call__` of a class written in the function the call is written in leaves the call unresolved; a module-level class's `__call__` stays its target", async () => {
     const files = { "pkg/__init__.py": "", "pkg/vals.py": VALUES };
     const { db, rows } = await typeBased(files);
     expect(callAt(rows, files, "pkg/vals.py", "obj", "obj(4)")).toEqual(UNRESOLVED);
@@ -232,16 +233,16 @@ describe("a rule that proves a call's target from source gives no nested def nor
     db.close();
   });
 
-  test("a called module-level variable: a nested def or a lambda adds nothing beside the variable's node; a top-level function is added", async () => {
+  test("a called module-level variable: a factory's nested def adds the factory, a module-level lambda adds nothing beside the variable's node; a top-level function is added", async () => {
     const files = { "pkg/__init__.py": "", "pkg/vals.py": VALUES };
     const { db, rows } = await typeBased(files);
-    expect(callAt(rows, files, "pkg/vals.py", "made", "made(1)")).toEqual(resolvedTo("pkg/vals.py:made"));
+    expect(callAt(rows, files, "pkg/vals.py", "made", "made(1)")).toEqual(resolvedTo("pkg/vals.py:made", ["pkg/vals.py:make"]));
     expect(callAt(rows, files, "pkg/vals.py", "lam", "lam(2)")).toEqual(resolvedTo("pkg/vals.py:lam"));
     expect(callAt(rows, files, "pkg/vals.py", "kept", "kept(3)")).toEqual(resolvedTo("pkg/vals.py:kept", ["pkg/vals.py:top"]));
     db.close();
   });
 
-  test("a called fixture parameter: a fixture's nested def or lambda leaves the call unresolved; a top-level function stays its target", async () => {
+  test("a called fixture parameter: a fixture's nested def or lambda reaches the fixture function; a top-level function stays its target", async () => {
     const files = {
       "tests/__init__.py": "",
       "tests/conftest.py": lines(
@@ -272,8 +273,8 @@ describe("a rule that proves a call's target from source gives no nested def nor
       "tests/test_x.py": lines("def test_a(nested, anonymous, named):", "    nested(1)", "    anonymous(2)", "    named(3)"),
     };
     const { db, rows } = await typeBased(files);
-    expect(callAt(rows, files, "tests/test_x.py", "nested", "nested(1)")).toEqual(UNRESOLVED);
-    expect(callAt(rows, files, "tests/test_x.py", "anonymous", "anonymous(2)")).toEqual(UNRESOLVED);
+    expect(callAt(rows, files, "tests/test_x.py", "nested", "nested(1)")).toEqual(resolvedTo("tests/conftest.py:nested"));
+    expect(callAt(rows, files, "tests/test_x.py", "anonymous", "anonymous(2)")).toEqual(resolvedTo("tests/conftest.py:anonymous"));
     expect(callAt(rows, files, "tests/test_x.py", "named", "named(3)")).toEqual(resolvedTo("tests/conftest.py:top"));
     db.close();
   });
