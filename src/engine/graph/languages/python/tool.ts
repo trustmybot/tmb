@@ -455,6 +455,7 @@ function answerCalls(
   const { findNodeByOffset } = part("findNodeByOffset");
   const { isClass, isFunction, isOverloaded, isClassInstance, isInstantiableClass, isAnyOrUnknown, isModule, OverloadedType, ClassType } = part("isClass");
   const { lookUpObjectMember, lookUpClassMember } = part("lookUpObjectMember");
+  const { getImportInfo, getInfoReader } = part("getImportInfo");
 
   const console = new NullConsole();
   const tempFile = new RealTempFile();
@@ -1772,6 +1773,58 @@ function answerCalls(
       (cls.d.arguments as ParseNode[]).some((arg) => arg.d.name?.d.value === "metaclass" && !decoratorFacts.isStandard(rel(uri), arg.d.valueExpr as ParseNode, "builtins.type"));
 
     /**
+     * Whether an expression is proven a value an import of a library brings in: a name, or an
+     * attribute chain rooted at one (`lib.sub.C`), whose one binding Python's lookup reaches from
+     * there (onlyBinding) is an `import` or `from … import` statement, `as` included, of an absolute
+     * module that pyright's own import resolution for that statement leads to no file the graph
+     * reads: unresolved, or resolved outside the repo only. A relative import, a module of the
+     * repo, a part of the module found as a folder alone (a namespace package, which may be the
+     * repo's), and a name bound any other way as well prove nothing.
+     */
+    const importedFromLibrary = (uri: Uri, e: ParseNode): boolean => {
+      let root = e;
+      while (root.nodeType === NODE.MemberAccess) root = root.d.leftExpr as ParseNode;
+      if (root.nodeType !== NODE.Name) return false;
+      const binding = onlyBinding(root);
+      const statement = binding?.nodeType === FIXTURE_NODE.ImportAs ? binding : binding?.nodeType === FIXTURE_NODE.ImportFromAs ? binding.parent : undefined;
+      const module = statement?.d.module as ParseNode | undefined;
+      if (module === undefined || module.d.leadingDots !== 0) return false;
+      // pyright records an import's resolution as it binds the file; the tree asked is the one it bound.
+      program.getBoundSourceFile(uri);
+      let top: ParseNode = module;
+      while (top.parent !== undefined) top = top.parent;
+      if (program.getParseResults(uri)?.parserOutput.parseTree !== top) return false;
+      const resolution = getImportInfo(module, getInfoReader(program)) as { resolvedUris: Uri[] } | undefined;
+      return resolution !== undefined && resolution.resolvedUris.every((u) => !u.isEmpty() && !inRepo(u));
+    };
+    /**
+     * The one binding of a name that Python's lookup reaches from where it is written: of the
+     * nearest scope that binds it, a class's skipped from a scope nested in it, that scope's one
+     * binding (scopeBindingNames); null when that scope binds it more than once, a `global` or
+     * `nonlocal` statement under the scope names it, a lambda or comprehension binds it, a class
+     * skipped binds it, or no scope of the file does.
+     */
+    const onlyBinding = (name: ParseNode): ParseNode | null => {
+      const written = name.d.value as string;
+      let nested = false;
+      for (let scope = scopeOf(name); scope !== undefined; scope = scopeOf(scope)) {
+        if (scope.nodeType === NODE.Lambda || scope.nodeType === NODE.Comprehension) {
+          if (bindsInline(scope, written)) return null;
+          nested = true;
+          continue;
+        }
+        if (namesDeclaredOutside(scope).has(written)) return null;
+        const entries = scopeBindingNames(scope).filter((b) => b.name.d.value === written);
+        if (scope.nodeType === NODE.Class && nested) {
+          if (entries.length > 0) return null;
+          continue;
+        }
+        if (entries.length > 0) return entries.length === 1 ? entries[0]!.node : null;
+        nested = true;
+      }
+      return null;
+    };
+    /**
      * The rebindings of `__init__` after a class body, which replace what a construction runs, read
      * from every file the graph reads, tests and plugins included: an assignment, annotated or
      * augmented, or a `del` of `<recv>.__init__`, and a call `setattr(<recv>, "__init__", ...)` or
@@ -1779,8 +1832,9 @@ function answerCalls(
      * plain string. Each receiver is the class of the repo pyright's definition at it names, or the
      * class whose method has it as its first parameter (`self`, as selfBound reads it); a receiver
      * every declaration of which is outside the repo is left out, since a library class in the order
-     * already stops the rule; any other receiver names no one class, and `unknown` is then true.
-     * Read once, with one walk of every file, on the first construction that needs it; pyright is
+     * already stops the rule, and so is one an import of a library brings in (importedFromLibrary),
+     * which the library being installed or not must not change; any other receiver names no one
+     * class, and `unknown` is then true. Read once, with one walk of every file, on the first construction that needs it; pyright is
      * asked only at each rebinding found.
      */
     let rebindings: { classes: Set<ClassNode>; unknown: boolean } | null = null;
@@ -1810,7 +1864,7 @@ function answerCalls(
           const decls = at === null ? [] : declarationsAt(file, at, "definition");
           const cls = classDeclared(decls);
           if (cls !== null) found.classes.add(cls.index);
-          else if (decls.length === 0 || decls.some((d) => inRepo(d.uri))) found.unknown = true;
+          else if ((decls.length === 0 || decls.some((d) => inRepo(d.uri))) && !importedFromLibrary(uri, receiver)) found.unknown = true;
         };
         const visit = (n: ParseNode): void => {
           if (n.nodeType === NODE.MemberAccess && n.d.member.d.value === "__init__" && writtenTo(n)) receiverClass(n.d.leftExpr as ParseNode);

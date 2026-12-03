@@ -459,6 +459,119 @@ describe("a rebinding of __init__ after the class body leaves the construction t
   });
 });
 
+describe("a rebinding of a library class's __init__ changes no construction of the repo, installed or not", () => {
+  const MODELS = lines(
+    "class Base:", // 1
+    "    def __init__(self):",
+    "        self.n = 0",
+    "",
+    "", // 5
+    "class Child(Base):",
+    "    pass",
+    "",
+    "",
+    "class Unrelated:", // 10
+    "    def __init__(self):",
+    "        self.u = 0",
+    "",
+    "",
+    "def go():", // 15
+    "    Base()",
+    "    Child()",
+    "    Unrelated()",
+    "    return 0",
+  );
+  const WRAPPER = ["def wrapper(self):", "    return None", "", ""];
+  const run = (patch: Record<string, string>) => typeBased({ "pkg/__init__.py": "", "pkg/models.py": MODELS, ...patch });
+  const base = "pkg/models.py:Base";
+  const child = "pkg/models.py:Child";
+  const unrelated = "pkg/models.py:Unrelated";
+  const unchanged = (rows: Row[]): void => {
+    expect(callAt(rows, "pkg/models.py", "Base", 16)).toEqual(withInit(base, "pkg/models.py:Base.__init__"));
+    expect(callAt(rows, "pkg/models.py", "Child", 17)).toEqual(withInit(child, "pkg/models.py:Base.__init__"));
+    expect(callAt(rows, "pkg/models.py", "Unrelated", 18)).toEqual(withInit(unrelated, "pkg/models.py:Unrelated.__init__"));
+  };
+  const everyAlone = (rows: Row[]): void => {
+    expect(callAt(rows, "pkg/models.py", "Base", 16)).toEqual(alone(base));
+    expect(callAt(rows, "pkg/models.py", "Child", 17)).toEqual(alone(child));
+    expect(callAt(rows, "pkg/models.py", "Unrelated", 18)).toEqual(alone(unrelated));
+  };
+  /** The stand-in Python on the PATH names a package folder outside the repo that holds these files. */
+  const installed = (files: Record<string, string>): void => {
+    const site = path.join(bin, "site-packages");
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(site, file)), { recursive: true });
+      writeFileSync(path.join(site, file), text);
+    }
+    writeFileSync(path.join(bin, "python3"), `#!/bin/sh\necho '${JSON.stringify({ path: [site], prefix: "/fake/prefix" })}'\n`);
+  };
+  const MONKEYPATCHED = { "tests/test_patch.py": lines("from somelib import Thing", "", "", ...WRAPPER, "def test_it(monkeypatch):", '    monkeypatch.setattr(Thing, "__init__", wrapper)') };
+  const LIBRARY = { "somelib/__init__.py": lines("class Thing:", "    def __init__(self):", "        self.t = 0") };
+
+  test("`monkeypatch.setattr` on a class imported from a library that is not installed", async () => {
+    const { db, rows } = await run(MONKEYPATCHED);
+    unchanged(rows);
+    db.close();
+  });
+
+  test("the same line with the library installed gives the same edges", async () => {
+    installed(LIBRARY);
+    const withPackage = await run(MONKEYPATCHED);
+    unchanged(withPackage.rows);
+    withPackage.db.close();
+  });
+
+  test("the same line with only a stub package for the library installed", async () => {
+    installed({ "somelib-stubs/__init__.pyi": lines("class Thing:", "    def __init__(self) -> None: ...") });
+    const { db, rows } = await run(MONKEYPATCHED);
+    unchanged(rows);
+    db.close();
+  });
+
+  test("`import lib` then an assignment through its attributes, `setattr` on an `as` alias, and `del` through a module alias", async () => {
+    const { db, rows } = await run({
+      "pkg/patch.py": lines(
+        "import somelib",
+        "import somelib.sub as sub",
+        "from somelib.sub import Thing as Other",
+        "",
+        "",
+        ...WRAPPER,
+        "somelib.sub.Thing.__init__ = wrapper",
+        'setattr(Other, "__init__", wrapper)',
+        "del sub.Thing.__init__",
+      ),
+    });
+    unchanged(rows);
+    db.close();
+  });
+
+  test.each([
+    ["a parameter", lines(...WRAPPER, "def patch(k):", "    k.__init__ = wrapper")],
+    ["a local", lines("import somelib", "", "", ...WRAPPER, "def patch():", "    k = somelib.make()", "    k.__init__ = wrapper")],
+    ["a name the unresolved import and an assignment bind", lines("from somelib import Thing", "", "", ...WRAPPER, "Thing = Thing.make()", "Thing.__init__ = wrapper")],
+    ["a name the unresolved import binds under `try` and `except ImportError` rebinds", lines("try:", "    from somelib import Thing", "except ImportError:", "    Thing = object", "", "", ...WRAPPER, 'setattr(Thing, "__init__", wrapper)')],
+  ])("a receiver that is %s still leaves every construction the class alone", async (_, patch) => {
+    const { db, rows } = await run({ "pkg/patch.py": patch });
+    everyAlone(rows);
+    db.close();
+  });
+
+  test("a relative import of a missing module is never a library: every construction keeps the class alone", async () => {
+    const missing = await run({ "pkg/patch.py": lines("from .missing import Thing", "", "", ...WRAPPER, "Thing.__init__ = wrapper") });
+    everyAlone(missing.rows);
+    missing.db.close();
+  });
+
+  test("a repo class reached by a relative import keeps the class alone for that class only", async () => {
+    const { db, rows } = await run({ "pkg/patch.py": lines("from .models import Base", "", "", ...WRAPPER, "Base.__init__ = wrapper") });
+    expect(callAt(rows, "pkg/models.py", "Base", 16)).toEqual(alone(base));
+    expect(callAt(rows, "pkg/models.py", "Child", 17)).toEqual(alone(child));
+    expect(callAt(rows, "pkg/models.py", "Unrelated", 18)).toEqual(withInit(unrelated, "pkg/models.py:Unrelated.__init__"));
+    db.close();
+  });
+});
+
 describe("only a class proven as one class at the call gains the __init__ it runs", () => {
   const BASE = lines("class Base:", "    def __init__(self, *args):", "        self.args = args");
   const HELD = lines(
