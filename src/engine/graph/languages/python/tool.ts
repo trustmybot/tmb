@@ -43,7 +43,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { calledFixtureKey, calledFixtureValues, childrenOf, FIXTURE_NODE, fixtureFacts, type FixtureType, linearization, PYTEST_CONFIG_FILES, scopeBindingNames, SIMPLE_ARGUMENT } from "./fixtures.ts";
 import { type ClassFacts, type ClassNode, classChildren, nameMangled, overridesBelow } from "./overrides.ts";
-import { type Def, type DecoratorFacts, decoratorTargets, valueDef } from "./decorators.ts";
+import { type Def, type DecoratorFacts, valueDef } from "./decorators.ts";
 import { type Exporting, loadPyright, PYRIGHT_DIR, PYRIGHT_HOLDS, TYPESHED_ROOT } from "./load.ts";
 import type { BuiltWith, FoundCopy, LanguageTool, OpenedTool, ToolAnswer, ToolCall, ToolInput, ToolNode, ToolRelease } from "../contract.ts";
 import { oneLine } from "../kit.ts";
@@ -84,6 +84,20 @@ export const NODE = { Call: 9, Class: 10, Comprehension: 11, ComprehensionFor: 1
 
 /** A node of pyright's syntax tree, as far as tool.ts reads it. */
 type ParseNode = { nodeType: number; start: number; length: number; parent?: ParseNode; d: Record<string, any> };
+
+/**
+ * Whether a function is no target the graph builds on (CODE_GRAPH.md, "Granularity"): a lambda, or a
+ * def whose nearest enclosing scope, classes skipped, is a function or a lambda, such as a closure a
+ * decorator or a fixture returns, or a method of a class written in a function. A rule that proves a
+ * call's target from source answers with no such function and adds none as a further target.
+ */
+export function nestedInFunction(fn: ParseNode): boolean {
+  if (fn.nodeType === NODE.Lambda) return true;
+  for (let n = fn.parent; n !== undefined && n.nodeType !== NODE.Module; n = n.parent) {
+    if (n.nodeType === NODE.Function || n.nodeType === NODE.Lambda) return true;
+  }
+  return false;
+}
 type Position = { line: number; character: number };
 type Range = { start: Position; end: Position };
 type Uri = { getFilePath(): string; isEmpty(): boolean };
@@ -822,15 +836,12 @@ function answerCalls(
     /**
      * The one node a function's declarations are: exactly one declaration, in the repo, of a function
      * held by classes alone up to its file's top, that is a node of the graph. A nested function or a
-     * lambda is none, as is anything that is not a function.
+     * lambda (nestedInFunction) is none, as is anything that is not a function.
      */
     const functionNode = (decls: readonly { uri: Uri; range: Range }[]): ToolAnswer => {
       if (decls.length !== 1 || !inRepo(decls[0]!.uri)) return UNRESOLVED;
       const declared = declaredAt(decls[0]!.uri, decls[0]!.range);
-      if (declared === null || declared.nodeType !== NODE.Function) return UNRESOLVED;
-      for (let n = declared.parent; n !== undefined && n.nodeType !== NODE.Module; n = n.parent) {
-        if (n.nodeType === NODE.Function || n.nodeType === NODE.Lambda) return UNRESOLVED;
-      }
+      if (declared === null || declared.nodeType !== NODE.Function || nestedInFunction(declared)) return UNRESOLVED;
       const indexes = nodesOf(decls[0]!.uri, decls[0]!.range);
       return indexes.length === 1 ? { nodes: [indexes[0]!] } : UNRESOLVED;
     };
@@ -1483,7 +1494,7 @@ function answerCalls(
       return last.d;
     };
 
-    /** What the decorator rule (decorators.ts) asks pyright. */
+    /** What the called-fixture rule (decorators.ts, valueDef) and the overload-stub rule ask pyright. */
     const decoratorFacts: DecoratorFacts = {
       defNamed: (file, expr) => {
         const at = lastNameAt(expr);
@@ -1509,15 +1520,14 @@ function answerCalls(
         }
         return (isFunction(type) || isInstantiableClass(type)) && type.shared.fullName === fullName;
       },
-      declaredOutside: (scope, name) => namesDeclaredOutside(scope).has(name),
       nodeOf: ({ file, def }) => nodeNamed(uriOf(file), def.d.name as ParseNode, program.getParseResults(uriOf(file))!.tokenizerOutput.lines),
     };
 
     /**
      * The called-fixture rule (README.md, "A called fixture parameter"): a call `p(…)` of a parameter
      * `p` that the fixture module fills from a fixture F resolves, as a must edge, to the def W every
-     * value of F holds (calledFixtureValues, valueDef), by W's own node, which a def nested in
-     * another has too. Only for a call written in the def's own scope, not in a def, lambda, class or
+     * value of F holds (calledFixtureValues, valueDef), by W's own node, when W is no def nested in a
+     * function (nestedInFunction). Only for a call written in the def's own scope, not in a def, lambda, class or
      * comprehension nested in it, and only when the parameter is the name's one binding there: no
      * other binding, no `global` or `nonlocal` naming it anywhere under the def, and no
      * comprehension of the def's own body that binds it. Null otherwise: the call is answered as before.
@@ -1546,6 +1556,7 @@ function answerCalls(
         if (d === null || (held !== null && (d.def !== held.def || d.file !== held.file))) return null;
         held = d;
       }
+      if (nestedInFunction(held!.def)) return null;
       const node = decoratorFacts.nodeOf(held!);
       return node === null ? null : { nodes: [node] };
     };
@@ -1560,41 +1571,6 @@ function answerCalls(
     };
 
     /**
-     * A call's answer with the nodes the decorator rule adds (decorators.ts), appended: only for an
-     * answer of exactly one node that pyright's declaration gives as that def itself, never one the
-     * called-value rule gave, and only when the def is what the callee's name holds: every binding
-     * of the name in the def's scope is the def (syntaxBindings), and for `recv.name` on a value of
-     * a class of the repo, the first class of that class's method resolution order that binds `name`
-     * is the class whose body holds the def. So a wrapper bound to the name in a subclass, such as
-     * `class B(A): route = lazy(A.route)`, adds nothing through `A.route`.
-     */
-    const throughDecorators = (file: string, site: ParseNode, decls: readonly { uri: Uri; range: Range }[], answer: ToolAnswer): ToolAnswer => {
-      if (!("nodes" in answer) || answer.nodes.length !== 1 || (site?.nodeType !== NODE.Call && site?.nodeType !== FIXTURE_NODE.Decorator)) return answer;
-      const given = decls.filter((d) => inRepo(d.uri));
-      if (given.length === 0) return answer;
-      // Every binding of the name in the def's scope is the def, or `@overload` stubs before it (heldDeclaration).
-      const read = syntaxBindings(given, null);
-      const held = read.complete ? heldDeclaration([...given, ...read.decls]) : null;
-      if (held === null) return answer;
-      const own = [held];
-      const declared = declaredAt(held.uri, held.range);
-      if (declared?.nodeType !== NODE.Function || nodeNamed(held.uri, declared.d.name as ParseNode, program.getParseResults(held.uri)!.tokenizerOutput.lines) !== answer.nodes[0]) return answer;
-      // A bare decorator `@expr` calls its expression; a written call, its callee.
-      const callee = (site.nodeType === NODE.Call ? site.d.leftExpr : site.d.expr) as ParseNode;
-      if (callee.nodeType === NODE.MemberAccess) {
-        const cls = valueClass(callee.d.leftExpr as ParseNode);
-        if (cls !== null) {
-          const name = callee.d.member.d.value as string;
-          const order = orderOf(cls);
-          const first = order?.find((c) => (typeof c === "string" ? outsideBinds(c, name) : classBindingsOfRepo().get(c)?.has(name)));
-          if (first === undefined || first !== methodClass(own, answer.nodes[0])) return answer;
-        }
-      }
-      const more = decoratorTargets({ file, call: site.nodeType === NODE.Call ? site : callee }, { file: rel(held.uri), def: declared }, decoratorFacts).filter((n) => !answer.nodes.includes(n));
-      return more.length === 0 ? answer : { ...answer, nodes: [...answer.nodes, ...more] };
-    };
-
-    /**
      * A call's answer with the nodes a module-level variable's value runs, appended as must edges
      * (README.md, "Calls"): only for an answer of exactly one node that every declaration pyright
      * gives for it names as a global variable, not as a def or class. The called-value rule
@@ -1603,11 +1579,10 @@ function answerCalls(
      * the call's target and those nodes follow it, with the may edges the rule gives. An instance's
      * `__call__` is taken only when every binding of the variable constructs it, `x = C(...)`, from
      * the class pyright's type of the callee is, so a value a factory returns or a subclass's
-     * instance held under a base class's type adds nothing. A module-level def the rule proves gets
-     * the decorator rule's targets a direct call of it gets (decoratorTargets). Anything else, the
-     * value external or unresolved, leaves the answer as it was.
+     * instance held under a base class's type adds nothing. Anything else, the value external or
+     * unresolved, leaves the answer as it was.
      */
-    const heldByVariable = (file: string, site: ParseNode, callee: ParseNode, decls: readonly { uri: Uri; range: Range }[], answer: ToolAnswer): ToolAnswer => {
+    const heldByVariable = (file: string, callee: ParseNode, decls: readonly { uri: Uri; range: Range }[], answer: ToolAnswer): ToolAnswer => {
       if (!("nodes" in answer) || answer.nodes.length !== 1) return answer;
       const variable = answer.nodes[0];
       const naming = decls.filter((d) => inRepo(d.uri) && nodesOf(d.uri, d.range).includes(variable));
@@ -1617,9 +1592,7 @@ function answerCalls(
       const type = program.evaluator?.getType(callee);
       const use = { uri: uriOf(file), node: callee };
       if (type !== undefined && isClassInstance(type) && boundFunction(decls, MAX_ALIAS_STEPS, use)?.kind !== "function" && !constructedAsTyped(callee, decls, use)) return answer;
-      const def = moduleDefOf(held.nodes[0]);
-      const decorated = held.nodes.length === 1 && def !== null ? decoratorTargets({ file, call: site.nodeType === NODE.Call ? site : callee }, def, decoratorFacts) : [];
-      const added = [...new Set([...held.nodes, ...decorated])].filter((n) => n !== variable);
+      const added = held.nodes.filter((n) => n !== variable);
       if (added.length === 0) return answer;
       return { nodes: [variable, ...added], ...(held.may !== undefined && held.may.length > 0 ? { may: held.may } : {}) };
     };
@@ -1637,20 +1610,6 @@ function answerCalls(
         return at !== null && classDeclared(declarationsAt(rel(d.uri), at, "definition"))?.index === typed;
       });
     };
-    /** The def a function node is, when it is written directly at its file's top; null otherwise. */
-    const moduleDefOf = (index: number): Def | null => {
-      const node = input.nodes[index];
-      if (node === undefined) return null;
-      const uri = uriOf(node.path);
-      const parsed = program.getParseResults(uri);
-      if (parsed === undefined) return null;
-      const lines = parsed.tokenizerOutput.lines;
-      for (const statement of (parsed.parserOutput.parseTree as ParseNode).d.statements as ParseNode[]) {
-        if (statement.nodeType === NODE.Function && nodeNamed(uri, statement.d.name as ParseNode, lines) === index) return { file: node.path, def: statement };
-      }
-      return null;
-    };
-
     /**
      * pyright's answer for one call. It names what is written at a position; it answers for the
      * call asked only when a name is written there and that name is what the call calls, alone or
@@ -1685,13 +1644,12 @@ function answerCalls(
       if (answer === UNRESOLVED) {
         const own = decls.filter((d) => inRepo(d.uri));
         if (own.length > 0 && own.every((d) => nodesOf(d.uri, d.range).length === 0)) {
-          // A called fixture parameter is answered before the called-value rule, and not through the decorator rule.
+          // A called fixture parameter is answered before the called-value rule.
           const fixture = callee === name ? calledFixture(call.path, name) : null;
           return fixture ?? calledValue(call.path, callee, decls);
         }
       }
-      const reached = throughDecorators(call.path, site!, decls, answer);
-      const valued = heldByVariable(call.path, site!, callee, decls, reached);
+      const valued = heldByVariable(call.path, callee, decls, answer);
       if (!("nodes" in answer) || answer.nodes.length !== 1 || callee.nodeType !== NODE.MemberAccess) return valued;
       const may = overridesOf(call.path, callee.d.leftExpr as ParseNode, decls, answer.nodes[0]);
       return may.length === 0 ? valued : { ...valued, may: [...new Set([...may, ...("may" in valued ? (valued.may ?? []) : [])])] };

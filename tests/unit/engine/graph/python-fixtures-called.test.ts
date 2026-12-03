@@ -1,8 +1,9 @@
 // A called pytest fixture parameter (src/engine/graph/languages/python/README.md, "A called fixture
 // parameter"): pytest fills a test's parameter with its fixture's value, and when every value of the
 // fixture is one def of the repo, a call of the parameter calls that def. The fixture module hands
-// tool.ts each parameter's fixture, and the call resolves to the def's own node as a must edge; any
-// value the rule cannot prove leaves the call unresolved, as before. A fixture whose value is a
+// tool.ts each parameter's fixture, and the call resolves to the def's own node as a must edge when
+// that def is no def nested in a function, which is no target (CODE_GRAPH.md, "Granularity"); any
+// value the rule cannot prove, a nested def among them, leaves the call unresolved, as before. A fixture whose value is a
 // class object leaves its parameter untyped. Each expectation is read off pytest's and Python's
 // documented rules, not off the graph's output.
 import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -148,7 +149,7 @@ const HELPERS = lines(
 );
 
 describe("a call of a fixture parameter resolves to the def its fixture's every value holds", () => {
-  test("each accepted shape: a nested def returned, a factory's call, a generator's one yield, a module-level def, through functools.wraps", async () => {
+  test("a module-level def is the target; a nested def returned, a factory's call, a generator's one yield and a def through functools.wraps are no target", async () => {
     const { db, rows } = await typeBased({
       "tests/__init__.py": "",
       "tests/helpers.py": HELPERS,
@@ -203,11 +204,9 @@ describe("a call of a fixture parameter resolves to the def its fixture's every 
       ),
     });
     const src = "tests/test_x.py:test_a";
-    expect(reached(rows, src, "own_nested")).toEqual(["tests/conftest.py:nested_inner"]);
-    expect(reached(rows, src, "via_factory")).toEqual(["tests/helpers.py:prepared"]);
-    expect(reached(rows, src, "yields_nested")).toEqual(["tests/conftest.py:started"]);
+    // Each of these holds a def nested in a function: the call is answered as without the rule.
+    for (const name of ["own_nested", "via_factory", "yields_nested", "wrapped"]) expect([name, reached(rows, src, name)]).toEqual([name, "unresolved"]);
     expect(reached(rows, src, "module_level")).toEqual(["tests/helpers.py:plain"]);
-    expect(reached(rows, src, "wrapped")).toEqual(["tests/conftest.py:kept"]);
     db.close();
   });
 
@@ -218,11 +217,12 @@ describe("a call of a fixture parameter resolves to the def its fixture's every 
         "import pytest",
         "",
         "",
+        "def run(x):",
+        "    return x",
+        "",
+        "",
         "@pytest.fixture",
         "def runner():",
-        "    def run(x):",
-        "        return x",
-        "",
         "    return run",
         "",
         "",
@@ -238,7 +238,7 @@ describe("a call of a fixture parameter resolves to the def its fixture's every 
   });
 
   test("the nearest fixture by pytest's lookup decides: a nearer conftest.py and the test module override the name", async () => {
-    const fixture = (inner: string) => lines("import pytest", "", "", "@pytest.fixture", "def tool():", `    def ${inner}(x):`, "        return x", "", `    return ${inner}`);
+    const fixture = (inner: string) => lines("import pytest", "", "", `def ${inner}(x):`, "    return x", "", "", "@pytest.fixture", "def tool():", `    return ${inner}`);
     const { db, rows } = await typeBased({
       "tests/__init__.py": "",
       "tests/conftest.py": fixture("top_tool"),
@@ -339,11 +339,12 @@ describe("a value the rule cannot prove leaves the call unresolved", () => {
         "import pytest",
         "",
         "",
+        "def used(x):",
+        "    return x",
+        "",
+        "",
         "@pytest.fixture",
         "def tool():",
-        "    def used(x):",
-        "        return x",
-        "",
         "    return used",
       ),
       "tests/test_x.py": lines(
@@ -396,11 +397,12 @@ describe("a pytest_generate_tests hook on the lookup path", () => {
       "        return 1",
       "",
       "",
+      "def used(x):",
+      "    return x",
+      "",
+      "",
       "@pytest.fixture",
       "def tool():",
-      "    def used(x):",
-      "        return x",
-      "",
       "    return used",
       "",
       "",

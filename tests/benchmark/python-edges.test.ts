@@ -12,7 +12,7 @@ import path from "node:path";
 import { BASE_LAYER, openGraphDb } from "../../src/engine/graph/database/db.ts";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
 import { installPinnedTools, JEDI } from "../lib/pinned-tools.ts";
-import { agreedBySameVariable, CALLED_VALUE, type CheckerAnswer, checkerAnswers, DECORATOR_ADDED, graphLinks, JUDGED_BY, judgeEdge, type JudgedResolution, EDGE_CAUSES, measurePython, pythonGroundTruth, groundTruthEdges, type RuntimeNode } from "./python.ts";
+import { agreedBySameVariable, CALLED_VALUE, type CheckerAnswer, checkerAnswers, graphLinks, JUDGED_BY, judgeEdge, type JudgedResolution, EDGE_CAUSES, measurePython, pythonGroundTruth, groundTruthEdges, type RuntimeNode } from "./python.ts";
 import { judgeCannotRun, judgeDeclarations, NOT_WRITTEN } from "./python_judge.ts";
 import { isRatio, runtimeEdgeRecall } from "./score.ts";
 
@@ -667,20 +667,6 @@ describe("a call's extra target rows", () => {
     db.close();
   });
 
-  test("the edge-precision scorer counts a target the decorator rule added as not judged, never wrong, whatever the references answer", () => {
-    const pos = offsetOf(DECO, 11, "g");
-    const nodes = new Map([["deco.py", [{ name: "deco", start: 1, end: 4 }, { name: "w", start: 2, end: 3 }, { name: "g", start: 6, end: 8 }, { name: "main", start: 10, end: 11 }]]]);
-    const naming = (name: string, line: number): CheckerAnswer => ({ answered: true, nodes: [{ file: "deco.py", name, kind: "function", line }], nameMismatch: 0, outside: 0, inRepo: 1 });
-    const answers = new Map([[`deco.py:${pos}`, naming("g", 7)]]);
-    const own = { file: "deco.py", pos, dst: "deco.py", dstName: "g", start: 6, end: 8 };
-    const added = { file: "deco.py", pos, dst: "deco.py", dstName: "w", start: 2, end: 3, decoratorAdded: true };
-    expect(judgeEdge(own, answers, nodes, { resolution: "typeBased" })).toBe("right");
-    expect(judgeEdge(added, answers, nodes, { resolution: "typeBased" })).toBe(DECORATOR_ADDED);
-    expect(judgeEdge(added, new Map(), nodes, { resolution: "typeBased" })).toBe(DECORATOR_ADDED);
-    // The same target not flagged as added is judged, and the references name `g`: wrong.
-    expect(judgeEdge({ ...added, decoratorAdded: false }, answers, nodes, { resolution: "typeBased" })).toBe("wrong");
-  });
-
   test("the edge-precision scorer counts a target the called-value rule added beside a module-level variable as a called value, never wrong", () => {
     const text = ["def attrs(x=None):", "    return x", "", "s = attrs", "", "def main():", "    return s(1)", ""].join("\n");
     const pos = offsetOf(text, 7, "s");
@@ -714,9 +700,9 @@ describe("a call's extra target rows", () => {
     }
   });
 
-  test("type-based resolution's edge to the wrapper is printed in its own not-judged count and left out of edge precision", async () => {
+  test("type-based resolution makes no edge to the wrapper a decorator returns: every edge of a decorated def's call is judged", async () => {
     if (judgeMissing !== null) {
-      console.warn(`skipped: a decorator-added target measured: ${judgeMissing}`);
+      console.warn(`skipped: a decorated def's call measured: ${judgeMissing}`);
       return;
     }
     const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-benchmark-pydeco-")));
@@ -727,9 +713,9 @@ describe("a call's extra target rows", () => {
         if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
       }
       const { scores, detail } = await measurePython(repo, resolveCommit(repo, "HEAD")!, "typeBased");
-      // Edges: `f(*a)` (a parameter, a called value or unresolved), `@deco` to `deco` and `g()` to `g`, each judged right, and `g()` to `w`, added by the decorator rule.
+      // Edges: `f(*a)` (a parameter, a called value or unresolved), `@deco` to `deco` and `g()` to `g`, each judged right; none to the nested `w`.
       expect(scores.edgePrecision).toMatchObject({ n: 2, of: 2 });
-      expect(detail.some((d) => d.startsWith("edge precision, by ") && d.includes(`, 1 ${DECORATOR_ADDED}, such as deco.py:11 \`g\``))).toBe(true);
+      expect(detail.some((d) => d.startsWith("edge precision, by ") && d.includes(": 2 edges, 2 right, 0 wrong"))).toBe(true);
       expect(detail.some((d) => d.startsWith("wrong edge: "))).toBe(false);
     } finally {
       rmSync(repo, { recursive: true, force: true });

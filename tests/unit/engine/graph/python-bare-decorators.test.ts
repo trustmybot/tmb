@@ -1,9 +1,9 @@
 // A bare decorator is a call (CODE_GRAPH.md, "What a call site is"): `@expr` above a def or class
 // makes Python evaluate `expr` and call it with the def or class, on the decorator's line, in the
 // code around the decorated def or class. The graph records it as a written call of `expr` on that
-// line would be, and the decorator rule's wrapper half applies to it, never its factory half. And
-// `@typing.overload` stubs written before one definition are no other bindings of its name for the
-// decorator rule. Every expectation is read off Python's semantics, not off the graph's output.
+// line would be, reaching the decorator itself and never a function nested in another (CODE_GRAPH.md,
+// "A decorator's calls"). And `@typing.overload` stubs written before one definition are no other
+// bindings of its name. Every expectation is read off Python's semantics, not off the graph's output.
 import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
@@ -259,7 +259,7 @@ describe("a bare decorator is a call of its expression on its line", () => {
   });
 });
 
-describe("a bare decorator naming a wrapped def reaches the wrapper, and never the factory's def", () => {
+describe("a decorator line naming a wrapped def reaches that def, never its wrapper or the factory's nested def", () => {
   const APP = lines(
     "from pkg.lib import wrap", // 1
     "",
@@ -275,22 +275,21 @@ describe("a bare decorator naming a wrapped def reaches the wrapper, and never t
     "app = App()",
     "",
     "",
-    "@app.route", // 15: bare: route and its wrapper w, no nested decorator
+    "@app.route", // 15: bare: route alone, not its wrapper w
     "def index():",
     "    pass",
     "",
     "",
-    '@app.route("/")', // 20: a call: route, w and the nested decorator, as before
+    '@app.route("/")', // 20: a call: route alone, not w nor the nested decorator
     "def home():",
     "    pass",
   );
 
-  test("`@app.route` reaches `route` and `w`; `@app.route(\"/\")` reaches `route`, `w` and `decorator`", async () => {
+  test("`@app.route` and `@app.route(\"/\")` reach `route` alone", async () => {
     const { db } = await typeBased({ "pkg/__init__.py": "", "pkg/lib.py": LIB, "pkg/app.py": APP });
     const rows = allRows(db, "pkg/app.py");
-    expect(callAt(rows, "route", 15)).toEqual({ src: "pkg/app.py", state: "resolved", targets: ["pkg/app.py:App.route", "pkg/lib.py:w"] });
-    expect(callAt(rows, "route", 20)).toEqual({ src: "pkg/app.py", state: "resolved", targets: ["pkg/app.py:App.route", "pkg/app.py:decorator", "pkg/lib.py:w"] });
-    // The wrapper's row is the call's further target, at the decorator's place: still one call row there.
+    expect(callAt(rows, "route", 15)).toEqual({ src: "pkg/app.py", state: "resolved", targets: ["pkg/app.py:App.route"] });
+    expect(callAt(rows, "route", 20)).toEqual({ src: "pkg/app.py", state: "resolved", targets: ["pkg/app.py:App.route"] });
     expect(rows.filter((r) => r.line === 15 && r.call_state !== null).length).toBe(1);
     db.close();
   });
@@ -321,13 +320,13 @@ describe("`@typing.overload` stubs before the definition are no other bindings",
   /** The lines of the plain call and of the factory line, after a class body of `n` lines. */
   const at = (n: number) => ({ call: 7 + n + 3, factory: 7 + n + 6 });
 
-  test("two stubs, then the definition under a proven wrapping decorator: a call reaches it and its wrapper; a factory line its nested def too", async () => {
+  test("two stubs, then the definition under a proven wrapping decorator: a call and a factory line reach the definition alone", async () => {
     const body = [...STUBS, ...IMPLEMENTATION];
     const { db } = await typeBased({ "pkg/__init__.py": "", "pkg/lib.py": LIB, "pkg/app.py": app(body) });
     const rows = allRows(db, "pkg/app.py");
     const { call, factory } = at(body.length);
-    expect(callAt(rows, "route", call)).toEqual({ src: "pkg/app.py", state: "resolved", targets: ["pkg/app.py:App.route", "pkg/lib.py:w"] });
-    expect(callAt(rows, "route", factory)).toEqual({ src: "pkg/app.py", state: "resolved", targets: ["pkg/app.py:App.route", "pkg/app.py:decorator", "pkg/lib.py:w"] });
+    expect(callAt(rows, "route", call)).toEqual({ src: "pkg/app.py", state: "resolved", targets: ["pkg/app.py:App.route"] });
+    expect(callAt(rows, "route", factory)).toEqual({ src: "pkg/app.py", state: "resolved", targets: ["pkg/app.py:App.route"] });
     db.close();
   });
 

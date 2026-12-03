@@ -158,7 +158,7 @@ describe("a module-level variable whose every binding proves one function of the
     db.close();
   });
 
-  test("a module-level alias of a decorated function gains the function and the wrapper a direct call of it reaches", async () => {
+  test("a module-level alias of a decorated function gains the function, never the wrapper nested in its decorator", async () => {
     const { db, rows } = await typeBased({
       "pkg/__init__.py": "",
       "pkg/wrapped.py": lines(
@@ -185,9 +185,8 @@ describe("a module-level variable whose every binding proves one function of the
         "    return run()",
       ),
     });
-    const direct = callAt(rows, "pkg/wrapped.py", "work", 20);
-    expect(direct).toEqual({ state: "resolved", target: "pkg/wrapped.py:work", more: ["pkg/wrapped.py:wrapper"] });
-    expect(callAt(rows, "pkg/wrapped.py", "run", 21)).toEqual({ state: "resolved", target: "pkg/wrapped.py:run", more: [direct.target!, ...direct.more].sort() });
+    expect(callAt(rows, "pkg/wrapped.py", "work", 20)).toEqual({ state: "resolved", target: "pkg/wrapped.py:work", more: [] });
+    expect(callAt(rows, "pkg/wrapped.py", "run", 21)).toEqual({ state: "resolved", target: "pkg/wrapped.py:run", more: ["pkg/wrapped.py:work"] });
     db.close();
   });
 });
