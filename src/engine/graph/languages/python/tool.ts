@@ -729,6 +729,8 @@ function answerCalls(
      * holds its type); null when a base is unpacked or is no class pyright names as either.
      */
     const repoClassBases = new Map<ClassNode, (ClassNode | string)[] | null>();
+    /** Each class of the repo's syntax, by its node, for the construction rule (constructionInit). */
+    const repoClassSyntax = new Map<ClassNode, { uri: Uri; node: ParseNode }>();
     /** Each class outside the repo a class of the repo names as a base, by its key: the class pyright's type evaluator gives for it, null when it gives none. */
     const outsideClasses = new Map<string, any>();
     const classesOfRepo = (): ReadonlyMap<ClassNode, ClassFacts> => {
@@ -767,6 +769,7 @@ function answerCalls(
               } else bases = null;
             }
             repoClassBases.set(own, bases);
+            repoClassSyntax.set(own, { uri, node: n });
             const methods = new Map<string, number[]>();
             for (const statement of n.d.suite.d.statements as ParseNode[]) {
               if (statement.nodeType !== NODE.Function) continue;
@@ -1611,6 +1614,63 @@ function answerCalls(
       });
     };
     /**
+     * A call's answer with the `__init__` a construction runs appended as a must edge (README.md,
+     * "Calls"): only for an answer of exactly one class C of the repo. Python's `C(...)` runs the
+     * `__init__` of the first class in C's method resolution order (orderOf) whose body binds it;
+     * the rule adds that def only when Python's lookup proves it runs (constructionRunsInit), and
+     * the class stays the call's target. Anything else leaves the answer as it was.
+     */
+    const constructionInit = (answer: ToolAnswer): ToolAnswer => {
+      if (!("nodes" in answer) || answer.nodes.length !== 1) return answer;
+      const init = constructionRunsInit(answer.nodes[0]!);
+      return init === null || init === answer.nodes[0] ? answer : { ...answer, nodes: [answer.nodes[0]!, init] };
+    };
+    /**
+     * The node of the one `__init__` def a construction of a class of the repo runs, proven from the
+     * class's method resolution order, or null. Walking the order, every class before the deciding
+     * one is a class of the repo whose body and methods bind no `__init__` in any way
+     * (classBindingsOfRepo); the deciding class, the first that binds it, binds it exactly once, as
+     * an undecorated `def` written directly in its body, not under `if` or `try`, and no method binds
+     * `self.__init__`. No class up to and including the deciding one has a class decorator, which may
+     * give the class another `__init__` than the source shows, binds `__new__`, or names a metaclass
+     * other than `type`; and the class gets `__new__` from `object` and its metaclass gets
+     * `__call__` from `type`, as calledConstruction requires. An order that cannot be built, or a
+     * class outside the repo before the deciding one, is null: `object.__init__` or a library's runs.
+     * The def is a node no function holds (functionNode), so a class written in a function adds none.
+     */
+    const constructionRunsInit = (cls: ClassNode): number | null => {
+      classesOfRepo();
+      const syntax = repoClassSyntax.get(cls);
+      const order = syntax === undefined ? null : orderOf(cls);
+      if (order === null || syntax === undefined) return null;
+      const evaluator = program.evaluator;
+      const type = evaluator?.getType(syntax.node.d.name);
+      if (type === undefined || !isInstantiableClass(type)) return null;
+      const made = lookUpClassMember(type, "__new__");
+      if (made === undefined || !isClass(made.classType) || !ClassType.isBuiltIn(made.classType, "object")) return null;
+      const meta = type.shared.effectiveMetaclass;
+      const metaCall = meta !== undefined && isClass(meta) ? lookUpClassMember(meta, "__call__") : undefined;
+      if (metaCall === undefined || !isClass(metaCall.classType) || !ClassType.isBuiltIn(metaCall.classType, "type")) return null;
+      for (const key of order) {
+        if (typeof key === "string") return null;
+        const at = repoClassSyntax.get(key);
+        const bound = classBindingsOfRepo().get(key);
+        if (at === undefined || bound === undefined || bound.has("__new__")) return null;
+        if (((at.node.d.decorators as ParseNode[] | undefined) ?? []).length > 0 || namesMetaclass(at.uri, at.node)) return null;
+        if (!bound.has("__init__")) continue;
+        const bindings = scopeBindingNames(at.node).filter((b) => b.name.d.value === "__init__");
+        const def = bindings.length === 1 ? bindings[0]!.node : null;
+        if (def?.nodeType !== NODE.Function || def.parent !== at.node.d.suite || ((def.d.decorators as ParseNode[] | undefined) ?? []).length > 0) return null;
+        if (selfBound(at.node).includes("__init__")) return null;
+        const fn = functionNode([declOf(at.uri, def.d.name as ParseNode)]);
+        return "nodes" in fn ? fn.nodes[0]! : null;
+      }
+      return null;
+    };
+    /** Whether a class statement names a metaclass, `metaclass=M`, other than the standard library's `type`. */
+    const namesMetaclass = (uri: Uri, cls: ParseNode): boolean =>
+      (cls.d.arguments as ParseNode[]).some((arg) => arg.d.name?.d.value === "metaclass" && !decoratorFacts.isStandard(rel(uri), arg.d.valueExpr as ParseNode, "builtins.type"));
+    /**
      * pyright's answer for one call. It names what is written at a position; it answers for the
      * call asked only when a name is written there and that name is what the call calls, alone or
      * after a dot. Another call there, one whose callee is no name such as `f()()` or `h[k]()`, is
@@ -1646,10 +1706,10 @@ function answerCalls(
         if (own.length > 0 && own.every((d) => nodesOf(d.uri, d.range).length === 0)) {
           // A called fixture parameter is answered before the called-value rule.
           const fixture = callee === name ? calledFixture(call.path, name) : null;
-          return fixture ?? calledValue(call.path, callee, decls);
+          return fixture ?? constructionInit(calledValue(call.path, callee, decls));
         }
       }
-      const valued = heldByVariable(call.path, callee, decls, answer);
+      const valued = constructionInit(heldByVariable(call.path, callee, decls, answer));
       if (!("nodes" in answer) || answer.nodes.length !== 1 || callee.nodeType !== NODE.MemberAccess) return valued;
       const may = overridesOf(call.path, callee.d.leftExpr as ParseNode, decls, answer.nodes[0]);
       return may.length === 0 ? valued : { ...valued, may: [...new Set([...may, ...("may" in valued ? (valued.may ?? []) : [])])] };
