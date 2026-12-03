@@ -779,3 +779,118 @@ describe("a name gains the __init__ only when its one binding in its scope bring
     db.close();
   });
 });
+
+describe("a name gains the __init__ when all its bindings lead to the same class", () => {
+  const CONSOLE = lines("class Console:", "    def __init__(self, width=80):", "        self.width = width");
+  const OTHER = lines("class Console:", "    def __init__(self):", "        self.width = 0");
+  const GUARDED = lines(
+    "from typing import TYPE_CHECKING", // 1
+    "",
+    "if TYPE_CHECKING:",
+    "    from .console import Console",
+    "", // 5
+    "",
+    "def show():",
+    "    return Console()",
+    "",
+    "", // 10
+    'if __name__ == "__main__":',
+    "    from .console import Console",
+    "",
+    "    Console()",
+  );
+  const TWICE = lines(
+    "import sys", // 1
+    "from pkg.console import Console",
+    "",
+    "if sys.version_info >= (3, 8):",
+    "    from pkg.console import Console", // 5
+    "",
+    "",
+    "def show():",
+    "    return Console()",
+  );
+  const SELF = lines(
+    "class Panel:", // 1
+    "    def __init__(self, title):",
+    "        self.title = title",
+    "",
+    "", // 5
+    "from .panel import Panel as Panel",
+    "",
+    "",
+    "def make():",
+    "    return Panel('x')", // 10
+  );
+  const USER = lines(
+    "from pkg.panel import Panel", // 1
+    "from pkg.guarded import Console",
+    "",
+    "",
+    "def build():", // 5
+    "    Console()",
+    "    return Panel('y')",
+  );
+  const EITHER = lines(
+    "try:", // 1
+    "    from pkg.console import Console",
+    "except ImportError:",
+    "    from pkg.other import Console",
+    "", // 5
+    "",
+    "def show():",
+    "    return Console()",
+  );
+  const files = {
+    "pkg/__init__.py": "",
+    "pkg/console.py": CONSOLE,
+    "pkg/other.py": OTHER,
+    "pkg/guarded.py": GUARDED,
+    "pkg/twice.py": TWICE,
+    "pkg/panel.py": SELF,
+    "pkg/user.py": USER,
+    "pkg/either.py": EITHER,
+  };
+  const consoleInit = withInit("pkg/console.py:Console", "pkg/console.py:Console.__init__");
+  const panelInit = withInit("pkg/panel.py:Panel", "pkg/panel.py:Panel.__init__");
+
+  test("an import under `if TYPE_CHECKING:` and the same import in a `__main__` block, or an import repeated in a block, keep the class and gain its __init__", async () => {
+    const { db, rows } = await typeBased(files);
+    expect(callAt(rows, "pkg/guarded.py", "Console", 8)).toEqual(consoleInit);
+    expect(callAt(rows, "pkg/twice.py", "Console", 9)).toEqual(consoleInit);
+    db.close();
+  });
+
+  test("a class statement beside `from .mod import C as C` in its own module keeps the class and gains its __init__, there and where another module imports it", async () => {
+    const { db, rows } = await typeBased(files);
+    expect(callAt(rows, "pkg/panel.py", "Panel", 10)).toEqual(panelInit);
+    expect(callAt(rows, "pkg/user.py", "Panel", 7)).toEqual(panelInit);
+    expect(callAt(rows, "pkg/user.py", "Console", 6)).toEqual(consoleInit);
+    db.close();
+  });
+
+  test("two imports of one name that lead to different classes stay unresolved", async () => {
+    const { db, rows } = await typeBased(files);
+    expect(callAt(rows, "pkg/either.py", "Console", 8)).toEqual({ state: "unresolved", target: null, more: [] });
+    db.close();
+  });
+});
+
+describe("a name called in a method is looked up past the class body around it", () => {
+  const SCHEMAS = lines(
+    "class OpenAPIResponse:", // 1
+    "    def __init__(self, body):",
+    "        self.body = body",
+    "",
+    "", // 5
+    "class Schemas:",
+    "    def OpenAPIResponse(self, body):",
+    "        return OpenAPIResponse(body)",
+  );
+
+  test("a method whose class body binds the called name reaches the module's class and its __init__", async () => {
+    const { db, rows } = await typeBased({ "pkg/__init__.py": "", "pkg/schemas.py": SCHEMAS });
+    expect(callAt(rows, "pkg/schemas.py", "OpenAPIResponse", 8)).toEqual(withInit("pkg/schemas.py:OpenAPIResponse", "pkg/schemas.py:OpenAPIResponse.__init__"));
+    db.close();
+  });
+});

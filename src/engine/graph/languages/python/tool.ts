@@ -1136,15 +1136,16 @@ function answerCalls(
      * Whether an expression names what it calls as only a class's own name can: an attribute of a
      * module, `m.C` (pyright's type of `m` is a module), or a name whose one binding in the scope
      * Python looks it up in, reachable or not (onlyBinding), is a class statement, an import, or an
-     * assignment at module level, a variable the called-value rule proves bound to the class. A name
-     * bound twice there, such as `cls = self.runner_class` beside `from .testing import Runner as cls`,
-     * a parameter or a local variable, and an attribute of anything else, an instance, a class, `self`
-     * or `cls`, is a place a subclass or a caller may bind another class.
+     * assignment at module level, a variable the called-value rule proves bound to the class; or a
+     * name whose several bindings there all lead to the same class (bindingsAgreeOnClass). A name
+     * bound there also another way, such as `cls = self.runner_class` beside `from .testing import
+     * Runner as cls`, a parameter or a local variable, and an attribute of anything else, an instance,
+     * a class, `self` or `cls`, is a place a subclass or a caller may bind another class.
      */
-    const writtenAsClass = (e: ParseNode): boolean => {
+    const writtenAsClass = (uri: Uri, e: ParseNode): boolean => {
       if (e.nodeType === NODE.Name) {
         const binding = onlyBinding(e);
-        if (binding === null) return false;
+        if (binding === null) return bindingsAgreeOnClass(uri, lookedUpBindings(e) ?? []);
         if (binding.nodeType === NODE.Class || binding.nodeType === FIXTURE_NODE.ImportAs || binding.nodeType === FIXTURE_NODE.ImportFromAs) return true;
         return binding.nodeType === FIXTURE_NODE.Assignment && scopeOf(binding)?.nodeType === NODE.Module;
       }
@@ -1157,13 +1158,44 @@ function answerCalls(
      * did not give: of every binding the syntax shows in the scopes its declarations live in and the
      * scope the name is looked up in, reachable or not (syntaxBindings), one that is none of
      * pyright's declarations, or one no declaration stands for. An import beside other bindings is
-     * always such a binding, since pyright gives the class the import brings in.
+     * always such a binding, since pyright gives the class the import brings in; it is no unseen one
+     * when every binding read is a class statement or an import and all lead to the same class
+     * (bindingsAgreeOnClass).
      */
     const boundUnseen = (file: string, name: ParseNode, decls: readonly { uri: Uri; range: Range }[]): boolean => {
       if (!decls.some((d) => inRepo(d.uri) && declaredAt(d.uri, d.range)?.nodeType === NODE.Class)) return false;
-      const read = syntaxBindings(decls, { uri: uriOf(file), node: name });
+      const use = { uri: uriOf(file), node: name };
+      const read = syntaxBindings(decls, use);
       const given = new Set(decls.map(declKey));
-      return !read.complete || read.decls.some((d) => !given.has(declKey(d)));
+      if (read.complete && read.decls.every((d) => given.has(declKey(d)))) return false;
+      if (!read.complete || !read.decls.every((d) => classOrImportBinding(d.uri, d.range))) return true;
+      const bound = boundFunction(decls, MAX_ALIAS_STEPS, use);
+      return bound?.kind !== "class";
+    };
+    /** Whether a declaration is the name a class statement or an import binds: `class C`, `from m import C`, `from m import X as C`, `import m as C`. */
+    const classOrImportBinding = (uri: Uri, range: Range): boolean => declaredAt(uri, range)?.nodeType === NODE.Class || importBinding(uri, range);
+    /** Whether a declaration is the name an import binds: `from m import C`, `from m import X as C`, `import m as C`. */
+    const importBinding = (uri: Uri, range: Range): boolean => {
+      const name = nameAt(uri, range);
+      const statement = name?.parent;
+      if (statement?.nodeType === FIXTURE_NODE.ImportFromAs) return (statement.d.alias ?? statement.d.name) === name;
+      return statement?.nodeType === FIXTURE_NODE.ImportAs && statement.d.alias === name;
+    };
+    /**
+     * Whether several bindings of a name in one scope (lookedUpBindings) all lead to the same class:
+     * each a class statement or an import (classOrImportBinding), and every one leading, by pyright's
+     * definition followed as the called-value rule follows aliases (boundFunction), to one class of
+     * the repo, through a binding a call may write as the class's own name (Bound's `written`), as
+     * `from .console import Console` under `if TYPE_CHECKING:` and again under `if __name__ ==
+     * "__main__":`. Two imports of different classes, as under `try:` and `except ImportError:`,
+     * do not.
+     */
+    const bindingsAgreeOnClass = (uri: Uri, entries: readonly { name: ParseNode }[]): boolean => {
+      if (entries.length < 2) return false;
+      const decls = entries.map((e) => declOf(uri, e.name));
+      if (!decls.every((d) => classOrImportBinding(d.uri, d.range))) return false;
+      const bound = boundFunction(decls, MAX_ALIAS_STEPS, null);
+      return bound?.kind === "class" && bound.written;
     };
     /**
      * Where every binding of a called value leads: each declaration pyright's definition provider
@@ -1177,10 +1209,11 @@ function answerCalls(
      * access `recv.m` as its receiver and that step's declarations, null for a plain name, and
      * "declared" for a declaration that is the function itself.
      */
-    const boundFunction = (given: readonly { uri: Uri; range: Range }[], steps: number, use: { uri: Uri; node: ParseNode } | null): Bound | null => {
+    const boundFunction = (given: readonly { uri: Uri; range: Range }[], steps: number, use: { uri: Uri; node: ParseNode } | null, following: ReadonlySet<string> = new Set()): Bound | null => {
       const read = syntaxBindings(given, use);
       if (!read.complete) return null;
-      const seen = new Set<string>();
+      // An import being followed, met again, gives only what the other bindings give: it adds nothing.
+      const seen = new Set<string>(following);
       const decls = [...given, ...read.decls].filter((d) => {
         const key = declKey(d);
         if (seen.has(key)) return false;
@@ -1189,7 +1222,7 @@ function answerCalls(
       });
       let found: Bound | null = null;
       for (const d of decls) {
-        const bound = boundBy(d, steps);
+        const bound = boundBy(d, steps, following);
         found = bound === null ? null : found === null ? bound : sameBound(found, bound);
         if (found === null) return null;
       }
@@ -1201,7 +1234,7 @@ function answerCalls(
       if (a.kind === "class") return b.kind === "class" && a.key === b.key ? { ...a, written: a.written && b.written } : null;
       return b.kind === "external" ? a : null;
     };
-    const boundBy = (d: { uri: Uri; range: Range }, steps: number): Bound | null => {
+    const boundBy = (d: { uri: Uri; range: Range }, steps: number, following: ReadonlySet<string>): Bound | null => {
       if (!inRepo(d.uri)) return { kind: "external" };
       const declared = declaredAt(d.uri, d.range);
       if (declared?.nodeType === NODE.Class) return { kind: "class", key: `${d.uri.getFilePath()}:${declared.start}`, decl: d, written: true };
@@ -1218,13 +1251,18 @@ function answerCalls(
         return node === null ? null : { kind: "function", node, reachedBy: ["declared"], byValue: true };
       }
       if (steps === 0) return null;
+      // An import leads where pyright's definition of the name it binds leads; only a class is taken so.
+      if (importBinding(d.uri, d.range)) {
+        const bound = boundFunction(definitionsAt(d.uri, d.range.start), steps - 1, null, new Set([...following, declKey(d)]));
+        return bound?.kind === "class" ? bound : null;
+      }
       const value = aliasedValue(d.uri, d.range);
       const at = value === null ? null : lastNameAt(value);
       if (at === null) return null;
       const position = convertOffsetToPosition(at, program.getParseResults(d.uri)!.tokenizerOutput.lines);
       const stepDecls = definitionsAt(d.uri, position);
       const bound = boundFunction(stepDecls, steps - 1, { uri: d.uri, node: value! });
-      if (bound?.kind === "class") return { ...bound, written: bound.written && moduleLevelName(d) && writtenAsClass(value!) };
+      if (bound?.kind === "class") return { ...bound, written: bound.written && moduleLevelName(d) && writtenAsClass(d.uri, value!) };
       if (bound?.kind !== "function") return bound;
       // The step that reached the function itself is this one: a member access is its receiver here.
       const here: AliasStep | null = value!.nodeType === NODE.MemberAccess ? { uri: d.uri, receiver: value!.d.leftExpr as ParseNode, decls: stepDecls } : null;
@@ -1449,7 +1487,7 @@ function answerCalls(
         if (bound?.kind !== "class") return UNRESOLVED;
         // What `C()` gets: the class, and the `__init__` it runs when the class is proven as one class.
         const cls = answerFrom([bound.decl]);
-        return bound.written && writtenAsClass(callee) ? constructionInit(cls) : cls;
+        return bound.written && writtenAsClass(use.uri, callee) ? constructionInit(cls) : cls;
       }
       return UNRESOLVED;
     };
@@ -1970,7 +2008,7 @@ function answerCalls(
       }
       const held = heldByVariable(call.path, callee, decls, answer);
       // A class reached through an attribute of an instance or a class may be another one at run time: it adds no `__init__`.
-      const constructed = writtenAsClass(callee) ? constructionInit(held) : held;
+      const constructed = writtenAsClass(uri, callee) ? constructionInit(held) : held;
       // A decorator line calls the decorator alone (CODE_GRAPH.md, "A decorator's calls"): its own call gains no wrapper.
       const valued = site.nodeType === NODE.Call && site.parent?.nodeType !== FIXTURE_NODE.Decorator ? wrapperRun(decls, constructed) : constructed;
       if (!("nodes" in answer) || answer.nodes.length !== 1 || callee.nodeType !== NODE.MemberAccess) return valued;
