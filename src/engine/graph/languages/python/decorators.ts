@@ -3,6 +3,8 @@
 // reads that from Python's own semantics, and only where they prove it:
 // - a decorator line `@f(...)` above a def calls `f(...)` and then calls what it returned with the
 //   def: when every return of F gives one def W nested in it, the line also reaches W (factory);
+//   when F also works as a plain decorator, its returns differing, the line reaches W only where the
+//   call leaves a parameter None whose `is None` test folds every return F can take to W (dual use);
 // - a call of a decorated def D calls what D's name holds after each decorator ran, innermost first:
 //   when every decorator is proven and the last value is a wrapper W, the call also reaches W.
 // It only appends nodes to an answer pyright's declaration gave; it never changes or removes one.
@@ -32,6 +34,16 @@ const WRAPS = "functools.wraps";
 const CAST = "typing.cast";
 /** pyright's `ParamCategory.Simple`: a parameter written as a name alone. */
 const SIMPLE_PARAMETER = 0;
+/** pyright's node types the dual-use fold reads: `if`, a binary operation, a constant, and the blocks whose returns it does not read (`while`, `for`, `try`, `with`, `match`). */
+const IF = 22;
+const BINARY_OPERATION = 7;
+const CONSTANT = 14;
+const BRANCHING_BLOCKS: ReadonlySet<number> = new Set([57, 29, 53, 58, 63]);
+/** pyright's `OperatorType.Is` and `OperatorType.IsNot`. */
+const IS = 39;
+const IS_NOT = 40;
+/** pyright's `KeywordType.None`, a constant's `constType` for `None`. */
+const NONE_KEYWORD = 27;
 
 /** What a decorator function does to the value it is given: returns it unchanged, or returns a wrapper def nested in it (forwards: every return of the wrapper calls the value). */
 type Shape = { kind: "argument" } | { kind: "wrapper"; wrapper: Def; forwards: boolean };
@@ -58,7 +70,10 @@ export function decoratorTargets(site: { file: string; call: ParseNode }, callee
   }
   // The factory rule: a decorator line written as a call above a def, not above a class.
   const decorator = site.call.parent;
-  if (site.call.nodeType === FIXTURE_NODE.Call && decorator?.nodeType === FIXTURE_NODE.Decorator && decorator.parent?.nodeType === FIXTURE_NODE.Function) add(factoryWrapper(callee, facts, new Set()));
+  if (site.call.nodeType === FIXTURE_NODE.Call && decorator?.nodeType === FIXTURE_NODE.Decorator && decorator.parent?.nodeType === FIXTURE_NODE.Function) {
+    // A factory that also works as a plain decorator: a must edge only where this line's arguments fold its returns to the one nested def.
+    add(factoryWrapper(callee, facts, new Set()) ?? dualUseWrapper(callee, site.call, facts));
+  }
   return out;
 }
 
@@ -118,13 +133,103 @@ function heldValue(d: Def, facts: DecoratorFacts, seen: Set<ParseNode>): Held | 
  * forwards, so calling the name still returns F's result.
  */
 function factoryWrapper(f: Def, facts: DecoratorFacts, seen: Set<ParseNode>): Def | null {
-  if (decoratorsOf(f).length > 0) {
-    const held = heldValue(f, facts, new Set(seen));
-    if (held === null || !held.forwards) return null;
-  }
+  if (!callsItself(f, facts, seen)) return null;
   const shape = decoratorShape(f, facts, true);
   return shape?.kind === "wrapper" ? shape.wrapper : null;
 }
+
+/** Whether calling a factory's name calls the factory's own body: it is undecorated, or what its name holds is proven and each wrapper on the way forwards. */
+function callsItself(f: Def, facts: DecoratorFacts, seen: Set<ParseNode>): boolean {
+  if (decoratorsOf(f).length === 0) return true;
+  const held = heldValue(f, facts, new Set(seen));
+  return held !== null && held.forwards;
+}
+
+/**
+ * The def a decorator line `@f(...)` reaches as a must edge when F also works as a plain decorator,
+ * so that its returns differ (README.md, "The decorator module"): F proven as factoryWrapper proves
+ * it, not async and no generator, no return of it in a loop, `try`, `with` or `match`, and F's body
+ * read with every guarded parameter None, as this call leaves it: each `if p is None` takes its body
+ * and each `if p is not None` its `else`, every other test both. When every return that read reaches
+ * gives the same def W nested in F (wrapperReturned), W runs at this line. A guarded parameter p
+ * (noneGuarded) defaults to None, is bound nowhere else in F, and is given no argument by the call.
+ */
+function dualUseWrapper(f: Def, call: ParseNode, facts: DecoratorFacts): Def | null {
+  const fn = f.def;
+  if (fn.d.isAsync || !callsItself(f, facts, new Set())) return null;
+  const returns = ownReturns(fn);
+  if (returns === null || returns.length === 0 || returns.some((r) => inBranchingBlock(r, fn))) return null;
+  const guarded = noneGuarded(fn, call, facts);
+  if (guarded.size === 0) return null;
+  // Whether `p is None` holds (true), fails (false), or the test is no such comparison (null).
+  const known = (test: ParseNode): boolean | null => {
+    if (test.nodeType !== BINARY_OPERATION || (test.d.operator !== IS && test.d.operator !== IS_NOT)) return null;
+    const left = test.d.leftExpr as ParseNode;
+    const right = test.d.rightExpr as ParseNode;
+    if (left.nodeType !== FIXTURE_NODE.Name || !guarded.has(left.d.value as string) || !isNone(right)) return null;
+    return test.d.operator === IS;
+  };
+  const reached: ParseNode[] = [];
+  // Each walk says whether every path through the statements it read ends in a return.
+  const walk = (statements: readonly ParseNode[]): boolean => statements.some((s) => step(s));
+  const step = (s: ParseNode): boolean => {
+    if (s.nodeType === FIXTURE_NODE.StatementList) {
+      const r = (s.d.statements as ParseNode[]).find((simple) => simple.nodeType === FIXTURE_NODE.Return);
+      if (r !== undefined) reached.push(r);
+      return r !== undefined;
+    }
+    if (s.nodeType !== IF) return false;
+    const test = known(s.d.testExpr as ParseNode);
+    const ifEnds = test === false || walk((s.d.ifSuite as ParseNode).d.statements as ParseNode[]);
+    const other = s.d.elseSuite as ParseNode | undefined;
+    const elseEnds = test === true || (other !== undefined && (other.nodeType === IF ? step(other) : walk(other.d.statements as ParseNode[])));
+    return ifEnds && elseEnds;
+  };
+  walk((fn.d.suite as ParseNode).d.statements as ParseNode[]);
+  let wrapper: ParseNode | null = null;
+  for (const r of reached) {
+    const w = wrapperReturned(f, r.d.expr as ParseNode | undefined, facts);
+    if (w === null || (wrapper !== null && w !== wrapper)) return null;
+    wrapper = w;
+  }
+  return wrapper === null ? null : { file: f.file, def: wrapper };
+}
+
+/**
+ * The parameters of F a call leaves None: each written as a name alone with the default `None`,
+ * bound nowhere else in F, with no `global` or `nonlocal` naming it under F, and given no argument
+ * by the call: no `p=`, no positional argument that reaches it (counting `self` or `cls` as bound in
+ * a method, the reading that reaches more), and none at all when the call unpacks `*` or `**`.
+ */
+function noneGuarded(fn: ParseNode, call: ParseNode, facts: DecoratorFacts): Set<string> {
+  const out = new Set<string>();
+  const args = call.d.args as ParseNode[];
+  if (args.some((a) => a.d.argCategory !== SIMPLE_ARGUMENT)) return out;
+  const positional = args.filter((a) => a.d.name === undefined).length + (isMethod(fn) ? 1 : 0);
+  const keywords = new Set(args.filter((a) => a.d.name !== undefined).map((a) => a.d.name.d.value as string));
+  let slot = 0;
+  let keywordOnly = false;
+  for (const p of fn.d.params as ParseNode[]) {
+    if (p.d.category !== SIMPLE_PARAMETER) keywordOnly = true;
+    // pyright writes the `/` marker as a simple parameter with no name.
+    if (p.d.category !== SIMPLE_PARAMETER || p.d.name === undefined) continue;
+    const name = p.d.name.d.value as string;
+    const reachedByPosition = !keywordOnly && slot < positional;
+    slot++;
+    if (!isNone(p.d.defaultValue as ParseNode | undefined) || reachedByPosition || keywords.has(name)) continue;
+    if (scopeBindingNames(fn).filter((b) => b.name.d.value === name).length !== 1 || facts.declaredOutside(fn, name)) continue;
+    out.add(name);
+  }
+  return out;
+}
+
+/** Whether a statement of a def's own body is inside a loop, `try`, `with` or `match` of that body, where whether it runs is not read. */
+function inBranchingBlock(statement: ParseNode, fn: ParseNode): boolean {
+  for (let n = statement.parent; n !== undefined && n !== fn; n = n.parent) if (BRANCHING_BLOCKS.has(n.nodeType)) return true;
+  return false;
+}
+
+const isNone = (e: ParseNode | undefined): boolean => e?.nodeType === CONSTANT && e.d.constType === NONE_KEYWORD;
 
 /**
  * What a decorator function G does to its argument, from every `return` of its own body: G is a def
