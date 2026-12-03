@@ -12,6 +12,7 @@ import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, endReadyLine, FEATURE_OPEN,
 import { HandlerError } from "../errors.ts";
 import { featureDir, featureTip } from "./feature-branches.ts";
 import { hasOrigin, pushFeature } from "./fold.ts";
+import { replacedTip } from "./feature-branch-push.ts";
 import { markRequiredOn, markReviewed, trySendPendingMarks, waivedLine } from "./marks.ts";
 import { featureBriefOf, reviewLine } from "./review-brief.ts";
 import { featureReviewFolder, requireTipTmbMade, requireUntouchedReview } from "./review-tree.ts";
@@ -160,7 +161,7 @@ export class FeatureReviewService {
       const localMerge = { dir, command: localMergeCommand(feature.baseBranch, feature.name), otherwise: endReadyLine("feature", feature.name) };
       return { feature: feature.name, url: null, localMerge, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: "skipped: the repository has no remote named origin", markRequired: null };
     }
-    const push = pushFeature(dir, feature.name, actor);
+    const push = pushFeature(dir, feature.name, actor, replacedTip(store, feature.name));
     if (push.result !== "pushed") throw new HandlerError("refused", `the pull request of ${feature.name} needs the branch on origin, and the push did not happen: ${push.detail}`);
     // The push puts the reviewed commit on GitHub, so a mark GitHub refused before can be sent now.
     trySendPendingMarks(store, actor, dir);
