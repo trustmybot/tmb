@@ -5,9 +5,9 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { HOST_ADAPTERS } from "../../adapters/index.ts";
 import { remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
-import { openProjectStore, projectRootOf, recordProgramMove, runningProgram, serveTools, type SubagentRole } from "../../engine/index.ts";
+import { openProjectStore, projectRootOf, recordProgramMove, runningProgram, SCHEMA_VERSION, serveTools, type SubagentRole } from "../../engine/index.ts";
 import { HIDDEN, HUMAN, ParsedCommand, type Runtime } from "../program/index.ts";
-import { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, runFront, type Updater } from "../updates/index.ts";
+import { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedSchemaOf, installedVersionOf, mayMoveNow, projectTasks, runFront, type Updater } from "../updates/index.ts";
 
 /** Set by a front for the engine it starts in place of an older build's: the version it moved from. */
 const MOVED_FROM_VARIABLE = "TMB_MOVED_FROM";
@@ -21,8 +21,10 @@ const RECONNECT_FALLBACK = "restart this session";
 
 /** The host that runs the server, the project it serves, and whether this is the engine behind a front. */
 type McpOptions = { readonly host: string; readonly projectDir: string; readonly engine: boolean };
+/** The hidden probe (SCHEMA_PROBE in updater-options.ts): print this build's record schema version, open nothing. */
+type SchemaProbe = { readonly schemaVersion: true };
 
-export class McpCommand extends ParsedCommand<McpOptions> {
+export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
   readonly name = "mcp";
   readonly summary = "Serve the record's tools to a host";
   readonly listing = HIDDEN;
@@ -44,21 +46,27 @@ export class McpCommand extends ParsedCommand<McpOptions> {
     return value ? path.resolve(value) : null;
   }
 
-  protected parse(args: readonly string[]): McpOptions {
+  protected parse(args: readonly string[]): McpOptions | SchemaProbe {
     const { values, positionals } = parseArgs({
       args: [...args],
-      options: { host: { type: "string" }, project: { type: "string" }, engine: { type: "boolean" } },
+      options: { host: { type: "string" }, project: { type: "string" }, engine: { type: "boolean" }, "schema-version": { type: "boolean" } },
       allowPositionals: true,
       strict: true,
     });
     if (positionals.length > 0) throw new Error(`mcp takes no arguments, got ${positionals.join(" ")}`);
+    if (values["schema-version"] === true) return { schemaVersion: true };
     if (values.host === undefined || values.host.trim() === "") throw new Error("mcp needs --host <id>, the host that runs it");
     // A host may start the server in a subfolder; the record is in the project that holds it.
     const projectDir = values.project === undefined ? projectRootOf(this.runtime.cwd()) : path.resolve(values.project);
     return { host: values.host, projectDir, engine: values.engine === true };
   }
 
-  protected async execute(options: McpOptions): Promise<number> {
+  protected async execute(options: McpOptions | SchemaProbe): Promise<number> {
+    // A front asks an installed build this before it starts its engine, which may upgrade the record.
+    if ("schemaVersion" in options) {
+      this.runtime.out(String(SCHEMA_VERSION));
+      return 0;
+    }
     if (options.engine) {
       // The engine behind a front: it serves the tools and nothing else.
       const from = this.runtime.env[MOVED_FROM_VARIABLE];
@@ -120,13 +128,16 @@ export class McpCommand extends ParsedCommand<McpOptions> {
     const engineArgs = [this.name, ENGINE_FLAG, "--host", host, PROJECT_FLAG, projectDir];
     const installed = updater.options.target!;
     const adapter = HOST_ADAPTERS.find((candidate) => candidate.id === host);
+    // The engine acts in the session the host names (serve above), so its tasks are this session's.
+    const hostSessionId = adapter?.toolServerSessionId?.(runtime.env) ?? null;
+    const hostSession = hostSessionId === null ? null : { host, hostSessionId };
     try {
       // The engines know they are behind a front, so none hands the call over again.
       return await runFront({
         ownEngine: [...runtime.ownCommand(), ...engineArgs],
         installedEngine: [installed, ...engineArgs],
         installedVersion: () => installedVersionOf(installed),
-        hasOpenTask: () => updater.hasOpenTask(projectDir),
+        mayMove: () => mayMoveNow(projectTasks(projectDir, hostSession), () => installedSchemaOf(installed)),
         env: { ...runtime.env, [HANDED_OVER_VARIABLE]: "1", [INSTALLED_FILE_VARIABLE]: installed },
         onVersion: (running) => updater.updateSession(pid, { build: running, moveError: null }),
         onMoveFailed: (_installed, reason) => updater.updateSession(pid, { moveError: reason }),

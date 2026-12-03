@@ -1,7 +1,8 @@
 // The tool server in two parts (trustmybot/tmb#159). The front holds the host's connection for
 // the whole session and passes every message through to the engine, a child tmb that serves the
-// tools. When a newer build is installed and the project is free (between two tool calls, with
-// no task open), the front starts the installed build's engine, repeats the opening exchange
+// tools. When a newer build is installed and the session is free (between two tool calls, with
+// none of its own tasks open, and other sessions' tasks open only when the new build keeps the
+// record's schema: move-rule.ts), the front starts the installed build's engine, repeats the opening exchange
 // with it, and retires the old one, so the host sees no break and the session moves to the new
 // build by itself. When the move fails, the old engine keeps serving and the session is told how
 // to restart the tool server in its host.
@@ -22,8 +23,8 @@ export type FrontOptions = {
   installedEngine: string[] | null;
   /** The version the installed file reports, or null when it cannot say. */
   installedVersion: () => string | null;
-  /** True while the project has an open task: the session stays on its build until it closes. */
-  hasOpenTask: () => boolean;
+  /** True when the session may move to the installed build now (move-rule.ts); asked before the installed engine starts, since starting it may upgrade the record. */
+  mayMove: () => boolean;
   /** Env for every engine. A moved-in engine also gets TMB_MOVED_FROM, the version it replaces. */
   env: NodeJS.ProcessEnv;
   /** Called when the engine the session runs changes version: at its first answer, and after a move. */
@@ -159,12 +160,12 @@ export async function runFront(options: FrontOptions): Promise<number> {
     finish = resolve;
   });
 
-  /** Moves the session to the installed build when one other than its own is there and the project is free. Returns the line to tell the session, or null. */
+  /** Moves the session to the installed build when one other than its own is there and the move rule lets it. Returns the line to tell the session, or null. */
   const maybeMove = async (): Promise<string | null> => {
     if (options.installedEngine === null || opening === null || engineVersion === null || inFlight.size > 0) return null;
     const installed = options.installedVersion();
     if (installed === null || installed === engineVersion || installed === failedFor) return null;
-    if (options.hasOpenTask()) return null;
+    if (!options.mayMove()) return null;
     const from = engineVersion;
     const next = start(options.installedEngine, { ...options.env, TMB_MOVED_FROM: from });
     try {
