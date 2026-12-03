@@ -1532,6 +1532,63 @@ function answerCalls(
     };
 
     /**
+     * A call's answer with the nodes a module-level variable's value runs, appended as must edges
+     * (README.md, "Calls"): only for an answer of exactly one node that every declaration pyright
+     * gives for it names as a global variable, not as a def or class. The called-value rule
+     * (calledValue) is asked for the same callee and declarations, with its proof over every binding
+     * of the name in the module unchanged; when it proves nodes of the repo, the variable's node stays
+     * the call's target and those nodes follow it, with the may edges the rule gives. An instance's
+     * `__call__` is taken only when every binding of the variable constructs it, `x = C(...)`, from
+     * the class pyright's type of the callee is, so a value a factory returns or a subclass's
+     * instance held under a base class's type adds nothing. A module-level def the rule proves gets
+     * the decorator rule's targets a direct call of it gets (decoratorTargets). Anything else, the
+     * value external or unresolved, leaves the answer as it was.
+     */
+    const heldByVariable = (file: string, site: ParseNode, callee: ParseNode, decls: readonly { uri: Uri; range: Range }[], answer: ToolAnswer): ToolAnswer => {
+      if (!("nodes" in answer) || answer.nodes.length !== 1) return answer;
+      const variable = answer.nodes[0];
+      const naming = decls.filter((d) => inRepo(d.uri) && nodesOf(d.uri, d.range).includes(variable));
+      if (naming.length === 0 || naming.some((d) => declaredAt(d.uri, d.range) !== null)) return answer;
+      const held = calledValue(file, callee, decls);
+      if (!("nodes" in held)) return answer;
+      const type = program.evaluator?.getType(callee);
+      const use = { uri: uriOf(file), node: callee };
+      if (type !== undefined && isClassInstance(type) && boundFunction(decls, MAX_ALIAS_STEPS, use)?.kind !== "function" && !constructedAsTyped(callee, decls, use)) return answer;
+      const def = moduleDefOf(held.nodes[0]);
+      const decorated = held.nodes.length === 1 && def !== null ? decoratorTargets({ file, call: site.nodeType === NODE.Call ? site : callee }, def, decoratorFacts) : [];
+      const added = [...new Set([...held.nodes, ...decorated])].filter((n) => n !== variable);
+      if (added.length === 0) return answer;
+      return { nodes: [variable, ...added], ...(held.may !== undefined && held.may.length > 0 ? { may: held.may } : {}) };
+    };
+    /** Whether every binding of a called value, each declaration and every binding the syntax shows (syntaxBindings), is `x = C(...)` with `C` pyright's definition names as one class of the repo, the class pyright's type of the callee is. */
+    const constructedAsTyped = (callee: ParseNode, decls: readonly { uri: Uri; range: Range }[], use: { uri: Uri; node: ParseNode }): boolean => {
+      const typed = valueClass(callee);
+      if (typed === null) return false;
+      const read = syntaxBindings(decls, use);
+      if (!read.complete) return false;
+      return [...decls, ...read.decls].every((d) => {
+        if (!inRepo(d.uri)) return false;
+        const value = assignedValue(d.uri, d.range);
+        if (value?.nodeType !== NODE.Call) return false;
+        const at = lastNameAt(value.d.leftExpr as ParseNode);
+        return at !== null && classDeclared(declarationsAt(rel(d.uri), at, "definition"))?.index === typed;
+      });
+    };
+    /** The def a function node is, when it is written directly at its file's top; null otherwise. */
+    const moduleDefOf = (index: number): Def | null => {
+      const node = input.nodes[index];
+      if (node === undefined) return null;
+      const uri = uriOf(node.path);
+      const parsed = program.getParseResults(uri);
+      if (parsed === undefined) return null;
+      const lines = parsed.tokenizerOutput.lines;
+      for (const statement of (parsed.parserOutput.parseTree as ParseNode).d.statements as ParseNode[]) {
+        if (statement.nodeType === NODE.Function && nodeNamed(uri, statement.d.name as ParseNode, lines) === index) return { file: node.path, def: statement };
+      }
+      return null;
+    };
+
+    /**
      * pyright's answer for one call. It names what is written at a position; it answers for the
      * call asked only when a name is written there and that name is what the call calls, alone or
      * after a dot. Another call there, one whose callee is no name such as `f()()` or `h[k]()`, is
@@ -1567,9 +1624,10 @@ function answerCalls(
         }
       }
       const reached = throughDecorators(call.path, site!, decls, answer);
-      if (!("nodes" in answer) || answer.nodes.length !== 1 || callee.nodeType !== NODE.MemberAccess) return reached;
+      const valued = heldByVariable(call.path, site!, callee, decls, reached);
+      if (!("nodes" in answer) || answer.nodes.length !== 1 || callee.nodeType !== NODE.MemberAccess) return valued;
       const may = overridesOf(call.path, callee.d.leftExpr as ParseNode, decls, answer.nodes[0]);
-      return may.length === 0 ? reached : { ...reached, may };
+      return may.length === 0 ? valued : { ...valued, may: [...new Set([...may, ...("may" in valued ? (valued.may ?? []) : [])])] };
     };
 
     return input.calls.map(answerOf);

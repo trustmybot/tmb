@@ -391,10 +391,11 @@ describe("Jedi as the second judge of Python's edges", () => {
     expect(isRatio(scores.edgePrecision) && scores.edgePrecision.note).toBe(JUDGED_BY);
     // Type-based resolution resolves each of the fixture's ground truth edges, `stir()` too: a function inside a function
     // is a node (CODE_GRAPH.md, Node labels). It resolves `Tint.parse` in dye.py too, which Jedi
-    // does not judge. Jedi answers for every other edge.
+    // does not judge. Jedi answers for every other edge. `brewer(2)` also reaches `steep`, the function
+    // the module-level variable holds, a further target the references cannot judge: a called value.
     const typeBasedEdges = FIXTURE_EDGES.length;
     if (isRatio(scores.edgePrecision)) expect(scores.edgePrecision).toMatchObject({ n: typeBasedEdges, of: typeBasedEdges });
-    expect(detail.some((d) => d.startsWith(`edge precision, by Jedi ${JEDI.version}: ${typeBasedEdges + 1} edges, ${typeBasedEdges} right, 0 wrong, 0 not judged (Jedi ${JEDI.version} gives no answer), 1 not judged (Jedi ${JEDI.version}'s answer is ${NOT_WRITTEN}), such as dye.py:11 \`parse\``))).toBe(true);
+    expect(detail.some((d) => d.startsWith(`edge precision, by Jedi ${JEDI.version}: ${typeBasedEdges + 2} edges, ${typeBasedEdges} right, 0 wrong, 0 not judged (Jedi ${JEDI.version} gives no answer), 1 not judged (Jedi ${JEDI.version}'s answer is ${NOT_WRITTEN}), such as dye.py:11 \`parse\``) && d.includes(`, 1 ${CALLED_VALUE}, such as brew.py:21 \`brewer\``))).toBe(true);
     // The edges right only by another binding of the same variable are shown apart: kiln.py's `heat`.
     expect(detail.some((d) => d.startsWith("edge precision, agreed by same variable: ") && d.includes("kiln.py:3 `heat`"))).toBe(true);
     expect(groundTruth).toContain("Jedi");
@@ -678,6 +679,39 @@ describe("a call's extra target rows", () => {
     expect(judgeEdge(added, new Map(), nodes, { resolution: "typeBased" })).toBe(DECORATOR_ADDED);
     // The same target not flagged as added is judged, and the references name `g`: wrong.
     expect(judgeEdge({ ...added, decoratorAdded: false }, answers, nodes, { resolution: "typeBased" })).toBe("wrong");
+  });
+
+  test("the edge-precision scorer counts a target the called-value rule added beside a module-level variable as a called value, never wrong", () => {
+    const text = ["def attrs(x=None):", "    return x", "", "s = attrs", "", "def main():", "    return s(1)", ""].join("\n");
+    const pos = offsetOf(text, 7, "s");
+    const nodes = new Map([["mark.py", [{ name: "attrs", start: 1, end: 2 }, { name: "s", start: 4, end: 4 }, { name: "main", start: 6, end: 7 }]]]);
+    const answers = new Map([[`mark.py:${pos}`, { answered: true, nodes: [{ file: "mark.py", name: "s", kind: "data", line: 4 }], nameMismatch: 0, outside: 0, inRepo: 1 } as CheckerAnswer]]);
+    const own = { file: "mark.py", pos, dst: "mark.py", dstName: "s", start: 4, end: 4 };
+    const added = { file: "mark.py", pos, dst: "mark.py", dstName: "attrs", start: 1, end: 2, calledValueAdded: true };
+    expect(judgeEdge(own, answers, nodes, { resolution: "typeBased" })).toBe("right");
+    expect(judgeEdge(added, answers, nodes, { resolution: "typeBased" })).toBe(CALLED_VALUE);
+    // The same target not flagged as added is judged, and the references name `s`: wrong.
+    expect(judgeEdge({ ...added, calledValueAdded: false }, answers, nodes, { resolution: "typeBased" })).toBe("wrong");
+  });
+
+  test("type-based resolution's edge to what a module-level variable holds is printed as a called value and left out of edge precision", async () => {
+    if (judgeMissing !== null) {
+      console.warn(`skipped: a called-value target measured: ${judgeMissing}`);
+      return;
+    }
+    const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-benchmark-pymodvalue-")));
+    try {
+      writeFileSync(path.join(repo, "mark.py"), ["def attrs(x=None):", "    return x", "", "s = attrs", "", "def main():", "    return s(1)", ""].join("\n"));
+      for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "first"]]) {
+        const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo, encoding: "utf8" });
+        if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+      }
+      const { detail } = await measurePython(repo, resolveCommit(repo, "HEAD")!, "typeBased");
+      expect(detail.some((d) => d.startsWith("edge precision, by ") && d.includes(`, 1 ${CALLED_VALUE}, such as mark.py:7 \`s\``))).toBe(true);
+      expect(detail.some((d) => d.startsWith("wrong edge: "))).toBe(false);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 
   test("type-based resolution's edge to the wrapper is printed in its own not-judged count and left out of edge precision", async () => {

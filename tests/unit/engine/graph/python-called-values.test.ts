@@ -158,7 +158,8 @@ describe("a value bound to one function of the repo", () => {
     db.close();
   });
 
-  test("a module-level alias, which is a global variable node, keeps the answer it gets today: that node", async () => {
+  // The function it holds follows as a further target row with no state (python-called-module-values.test.ts).
+  test("a module-level alias, which is a global variable node, keeps that node as the target of the call's own row", async () => {
     const { db, rows } = await typeBased({
       "pkg/__init__.py": "",
       "pkg/impl.py": lines("def run():", "    return 0"),
@@ -1415,6 +1416,6 @@ describe("calls that resolve today", () => {
 
 describe("versions", () => {
   test("the extractor version is one higher", () => {
-    expect(EXTRACTOR_VERSION).toBe(60);
+    expect(EXTRACTOR_VERSION).toBe(61);
   });
 });

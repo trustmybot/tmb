@@ -332,9 +332,11 @@ export function groundTruthEdges(
  * `decoratorAdded` marks a target the decorator rule added (CODE_GRAPH.md, "A decorator's calls"):
  * the stored rows name no rule, so it is told by the narrowest structural test, a further target
  * row of a resolved call (no call state, at the call's place) whose node is a def nested in a
- * function or method (`graphEdges`).
+ * function or method (`graphEdges`). `calledValueAdded` marks a target the called-value rule added
+ * beside a module-level variable's node: a further target row of a resolved call whose own row
+ * goes to a global variable (`graphEdges`).
  */
-export type PythonEdge = { file: string; pos: number; dst: string; dstName: string; start: number; end: number; decoratorAdded?: boolean };
+export type PythonEdge = { file: string; pos: number; dst: string; dstName: string; start: number; end: number; decoratorAdded?: boolean; calledValueAdded?: boolean };
 export type NamedNodes = ReadonlyMap<string, readonly { name: string; start: number; end: number }[]>;
 
 /**
@@ -370,7 +372,8 @@ const namesOnlyNoNode = (a: CheckerAnswer): boolean => a.answered && a.nodes.len
  * every one `by.other` gives there, another reference such as pyright beside the second judge, is in
  * the repo and no node. Name-based resolution has no rule that resolves a variable by what it holds,
  * so its edge on such a callee stays wrong. A target the decorator rule added is
- * {@link DECORATOR_ADDED}, unless the edge is a called value, never right or wrong.
+ * {@link DECORATOR_ADDED}, unless the edge is a called value, never right or wrong; a target the
+ * called-value rule added beside a module-level variable's node is {@link CALLED_VALUE}.
  */
 export function judgeEdge(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes, by: JudgedResolution = NAME_BASED): "right" | "wrong" | "not judged" | typeof CALLED_VALUE | typeof DECORATOR_ADDED {
   const v = verdictOf(edge, answers, nodes, by);
@@ -396,6 +399,8 @@ function verdictOf(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>
     const second = by.other?.get(key);
     if (second === undefined || !second.answered || namesOnlyNoNode(second)) return CALLED_VALUE;
   }
+  // The references name the variable at the call, never what it holds.
+  if (edge.calledValueAdded === true) return CALLED_VALUE;
   if (edge.decoratorAdded === true) return DECORATOR_ADDED;
   if (a === undefined || !a.answered) return "not judged";
   const holds = (n: { start: number; end: number }, line: number) => n.start <= line && n.end >= line;
@@ -421,11 +426,12 @@ const TARGET_OF_RESOLVED_CALL = `(e.call_state = 'resolved' OR (e.call_state IS 
 function graphEdges(db: Database, files: ReadonlySet<string>): (PythonEdge & GraphCall)[] {
   const rows = db
     .query(
-      `SELECT s.path AS file, e.line AS line, e.pos AS pos, e.dst_name AS name, e.call_state AS state, d.path AS dst, d.kind AS kind, d.qualified_name AS qualified, d.start_line AS start, d.end_line AS end, p.kind AS parentKind
+      `SELECT s.path AS file, e.line AS line, e.pos AS pos, e.dst_name AS name, e.call_state AS state, d.path AS dst, d.kind AS kind, d.qualified_name AS qualified, d.start_line AS start, d.end_line AS end, p.kind AS parentKind,
+              (SELECT k.kind FROM edges r JOIN symbols k ON k.id = r.dst_id WHERE r.layer = e.layer AND r.src_id = e.src_id AND r.kind = e.kind AND r.dst_name = e.dst_name AND r.line IS e.line AND r.pos IS e.pos AND r.call_state = 'resolved') AS callKind
          FROM edges e JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id LEFT JOIN symbols p ON p.id = d.parent_id
         WHERE e.layer = ? AND ${TARGET_OF_RESOLVED_CALL}`,
     )
-    .all(BASE_LAYER) as { file: string; line: number; pos: number | null; name: string; state: string | null; dst: string; kind: string; qualified: string; start: number | null; end: number | null; parentKind: string | null }[];
+    .all(BASE_LAYER) as { file: string; line: number; pos: number | null; name: string; state: string | null; dst: string; kind: string; qualified: string; start: number | null; end: number | null; parentKind: string | null; callKind: string | null }[];
   const nestedIn: ReadonlySet<string> = new Set([NODE_LABELS.function, NODE_LABELS.method]);
   return rows
     .filter((r) => files.has(r.file) && r.pos !== null)
@@ -439,6 +445,7 @@ function graphEdges(db: Database, files: ReadonlySet<string>): (PythonEdge & Gra
       start: r.start ?? 0,
       end: r.end ?? r.start ?? 0,
       ...(r.state === null && r.kind === NODE_LABELS.function && r.parentKind !== null && nestedIn.has(r.parentKind) ? { decoratorAdded: true } : {}),
+      ...(r.state === null && r.callKind === NODE_LABELS.globalVariable ? { calledValueAdded: true } : {}),
     }));
 }
 
