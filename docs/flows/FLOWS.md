@@ -60,7 +60,7 @@ The complete list. "Steps" links the page that holds every case of the flow.
 | # | Flow | What happens | State | Steps |
 |---|---|---|---|---|
 | 1.1 | [Install and session start](#11-install-and-session-start) | The Human installs tmb in one step and runs `tmb init` once per project. Every session start then briefs the planner from the record. | Built | [1_INSTALL.md](1_INSTALL.md) |
-| 1.2 | [Updates and channels](#12-updates-and-channels) | An install follows one channel and updates itself. A running session keeps its build while a task is open. | Built | [1_INSTALL.md](1_INSTALL.md#upgrade) |
+| 1.2 | [Updates and channels](#12-updates-and-channels) | An install follows one channel and updates itself. A running session keeps its build while one of its own tasks is open, or while other sessions' tasks are open and the new build would reshape the record. | Built | [1_INSTALL.md](1_INSTALL.md#upgrade) |
 | 2.1 | [First contact](#21-first-contact) | At the first session with the settings not set, the planner applies the base branch and the checks tmb suggests from the repo's files, and the branching strategy it recommends from a scan of the repo, and tells the Human which and why ([The planner recommends the branching strategy](2_ONBOARD.md#the-planner-recommends-the-branching-strategy)). | Built | [2_ONBOARD.md](2_ONBOARD.md) |
 | 2.2 | [Index and code-graph refresh](#22-index-and-code-graph-refresh) | `tmb init` or `tmb index` builds a code graph per repo from its base branch. A lookup that finds the graph behind brings it forward first. | Built | [2_CODE_GRAPH.md](2_CODE_GRAPH.md) |
 | 3.1 | [Task](#31-task) | The planner writes the spec, a worker implements, the engine runs the checks at close, the reviewer reviews, and the Human merges. A docs task is the same, written by the planner. | Built | [3_TASKS.md](3_TASKS.md) |
@@ -94,7 +94,7 @@ flowchart LR
     A["Session start, at most once an hour, or tmb update"] --> B["Look for a newer build on this channel"]
     B --> C["Download in the background, verify, keep"]
     C --> D["Install at the session's end, or on tmb update"]
-    D --> E["A running session moves at its next tool call, once no task is open"]
+    D --> E["A running session moves at its next tool call, once none of its own tasks is open; with other sessions' tasks open, only to a build that keeps the record's schema"]
     E --> F["Next session start with no task open: the project's wiring is refreshed and the refresh recorded"]
 ```
 

@@ -4,9 +4,10 @@
 export { buildsDir, formatBytes, isProcessRunning, keptBuilds, sessionEntries } from "./builds.ts";
 export { ancestorsOf } from "./process-tree.ts";
 export { refreshProject } from "./refresh.ts";
+export { type HostSession, mayMoveNow, projectTasks, type ProjectTasks } from "./move-rule.ts";
 export { runFront } from "./tool-front.ts";
 export { isCompiledEntry } from "./release-channel.ts";
 export { unusedBuildsLine } from "./unused-builds.ts";
 export { Updater } from "./updater.ts";
 export { type WiredProgram, wiredProgram, wiredProgramAt } from "./wired-program.ts";
-export { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, type UpdaterOptions, updaterOptions } from "./updater-options.ts";
+export { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedSchemaOf, installedVersionOf, type UpdaterOptions, updaterOptions } from "./updater-options.ts";

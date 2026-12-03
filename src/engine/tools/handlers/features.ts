@@ -138,7 +138,10 @@ export class FeatureService {
    * Reopens the recorded feature branch `feature` for a new round on the same branch, so a lane keeps
    * one branch across pull requests: one whose pull request merged or closed without a merge takes the
    * base branch's tip in, as feature_update would, and is open again with that tip as its base commit,
-   * the same row. A name in another repo, a dropped branch and one still open are refused. A conflict
+   * the same row. A merged one whose tip is still its merged pull request's head holds no unmerged
+   * work: it moves to the base tip instead (how moved_to_base), since after a squash merge the base
+   * holds that work as a new commit and a merge would conflict wherever later base commits touched it.
+   * A name in another repo, a dropped branch and one still open are refused. A conflict
    * refuses, names the files and changes nothing. The base commit moving is also what keeps the
    * previous round's end from counting again: see settleFeatureByPullRequest and refHolds. The event names
    * the old and new tips as `from` and `to`, as feature_update's does, so lastTipTmbMade counts the reopen's tip.
@@ -161,7 +164,9 @@ export class FeatureService {
     const base = fetchedBase(dir, feature.baseBranch, `the feature branch ${feature.name}`);
     const merge: BaseMerge = isAncestor(dir, base, from)
       ? { to: from, how: "none", undo: () => {} }
-      : this.mergeBase(dir, feature, from, base, "feature_start", `Merge ${base} into ${feature.name} by hand and start it again, or start the new work on another name.`);
+      : !isAncestor(dir, from, base) && feature.state === MERGED && this.mergedHead(feature) === from
+        ? { to: base, how: "moved_to_base", undo: moveFeature(dir, feature.name, from, base, `tmb: feature_start ${feature.name} moved to ${feature.baseBranch} at ${base}`, true) }
+        : this.mergeBase(dir, feature, from, base, "feature_start", `Merge ${base} into ${feature.name} by hand and start it again, or start the new work on another name.`);
     try {
       store.transaction(() => {
         const now = store.getFeature(feature.id);
@@ -178,6 +183,13 @@ export class FeatureService {
       throw error;
     }
     return summaryOf(store, store.getFeature(feature.id)!);
+  }
+
+  /** The head commit of the feature's linked pull request as the record holds it, or null when none is known. */
+  private mergedHead(feature: Feature): string | null {
+    if (feature.prUrl === null) return null;
+    const head = this.store.mirror.pullRequestAt(feature.prUrl)?.head_commit;
+    return typeof head === "string" && head !== "" ? head : null;
   }
 
   /**

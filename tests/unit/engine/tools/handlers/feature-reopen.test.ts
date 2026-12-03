@@ -262,3 +262,112 @@ describe("after a reopen, the previous round's end", () => {
     expect(settleFeatureByPullRequest(store, SYNCER, id, NEW_PR, "merged")).toBe("merged");
   });
 });
+
+/**
+ * A first round on FEATURE writing src/round1.ts, its pull request OLD_PR opened at that tip and
+ * squash-merged: the base gets one new commit with the branch's changes, then a later base commit
+ * changes the same file. Returns the feature's id, the merged head and the base tip.
+ */
+function squashedRound(): { id: string; head: string; base: string } {
+  const id = featureStart(store, PLANNER, { name: FEATURE }, context()).id;
+  commitOn(FEATURE, "src/round1.ts", "round one\n");
+  const head = tip();
+  store.updateFeature(PLANNER, id, { state: "pr_open", prUrl: OLD_PR, prHeadCommit: head });
+  git(project, "merge", "-q", "--squash", FEATURE);
+  git(project, "commit", "-q", "-m", "round one (#1)");
+  store.updateFeature(SYNCER, id, { state: "merged" });
+  const base = commitOn("main", "src/round1.ts", "round one, changed on the base\n");
+  return { id, head, base };
+}
+
+describe("feature_start reopens a squash-merged feature branch", () => {
+  test("a tip at the merged pull request's head moves to the base tip: no merge, no conflict", () => {
+    const { id, head, base } = squashedRound();
+    const events = store.history(id).length;
+
+    const reopened = featureStart(store, PLANNER, { name: FEATURE }, context());
+
+    expect(reopened).toMatchObject({ id, state: "open", baseCommit: base });
+    expect(tip()).toBe(base);
+    expect(store.history(id)).toHaveLength(events + 1);
+    expect(newestEvent(id)).toMatchObject({ type: "updated", data: { reopened: true, reopened_from: "merged", from: head, to: base, how: "moved_to_base", state: "open" } });
+  });
+
+  test("a checkout holding the branch moves with it", () => {
+    const { base } = squashedRound();
+    const holder = path.join(scratch, "holder");
+    git(project, "worktree", "add", "-q", holder, FEATURE);
+    featureStart(store, PLANNER, { name: FEATURE }, context());
+    expect(git(holder, "rev-parse", "HEAD")).toBe(base);
+    expect(git(holder, "status", "--porcelain")).toBe("");
+  });
+
+  test("a branch with commits after the merged head still merges the base and reports the conflict", () => {
+    const { id } = squashedRound();
+    commitOn(FEATURE, "src/round1.ts", "after the merge\n");
+    const oldTip = tip();
+    const before = store.getFeature(id);
+
+    const error = refusal(() => featureStart(store, PLANNER, { name: FEATURE }, context()));
+
+    expect(error.code).toBe("refused");
+    expect(error.message).toContain(`into the feature branch ${FEATURE} conflicts in:\nsrc/round1.ts\n`);
+    expect(tip()).toBe(oldTip);
+    expect(store.getFeature(id)).toEqual(before);
+  });
+
+  test("a closed one at its pull request's head still merges the base", () => {
+    const id = featureStart(store, PLANNER, { name: FEATURE }, context()).id;
+    commitOn(FEATURE, "src/round1.ts", "round one\n");
+    store.updateFeature(PLANNER, id, { state: "pr_open", prUrl: OLD_PR, prHeadCommit: tip() });
+    store.updateFeature(SYNCER, id, { state: "closed" });
+    commitOn("main", "src/round1.ts", "theirs\n");
+    const error = refusal(() => featureStart(store, PLANNER, { name: FEATURE }, context()));
+    expect(error.message).toContain("conflicts in:\nsrc/round1.ts\n");
+  });
+
+  test("review_feature records a verdict at the moved tip, and feature_pr pushes it over the old round on origin", () => {
+    const origin = path.join(scratch, "origin.git");
+    git(scratch, "init", "-q", "--bare", origin);
+    git(project, "remote", "add", "origin", origin);
+    git(project, "push", "-q", "origin", "main");
+    const calls: (readonly string[])[] = [];
+    const pullRequests: PullRequests = { open: (_dir, args) => (calls.push(args), { ok: true, url: NEW_PR }), existing: () => null };
+    const service = new FeatureReviewService(store, PLANNER, context(), pullRequests);
+
+    const { id, head, base } = squashedRound();
+    git(project, "push", "-q", "origin", "main", FEATURE);
+    expect(git(origin, "rev-parse", FEATURE)).toBe(head);
+
+    featureStart(store, PLANNER, { name: FEATURE }, context());
+    expect(tip()).toBe(base);
+    expect(passFeature(base).covered).toBe(true);
+    expect(store.listFeatureReviews(id).at(-1)!.commitSha).toBe(base);
+
+    const opened = service.pr({ feature: FEATURE, title: "Round two" });
+    expect(opened).toMatchObject({ url: NEW_PR, tip: base });
+    expect(git(origin, "rev-parse", FEATURE)).toBe(base);
+  });
+
+  test("feature_pr after the move does not overwrite a branch someone else moved on origin", () => {
+    const origin = path.join(scratch, "origin.git");
+    git(scratch, "init", "-q", "--bare", origin);
+    git(project, "remote", "add", "origin", origin);
+    git(project, "push", "-q", "origin", "main");
+    const pullRequests: PullRequests = { open: () => ({ ok: true, url: NEW_PR }), existing: () => null };
+    const service = new FeatureReviewService(store, PLANNER, context(), pullRequests);
+
+    const { base } = squashedRound();
+    // Someone else's commit on origin's copy of the branch, after the merged head.
+    const other = commitOn(FEATURE, "src/theirs.ts");
+    git(project, "push", "-q", "origin", FEATURE);
+    git(project, "update-ref", `refs/heads/${FEATURE}`, git(project, "rev-parse", `${other}^`));
+
+    featureStart(store, PLANNER, { name: FEATURE }, context());
+    expect(tip()).toBe(base);
+    passFeature(base);
+    const error = refusal(() => service.pr({ feature: FEATURE, title: "Round two" }));
+    expect(error.message).toContain("the push did not happen");
+    expect(git(origin, "rev-parse", FEATURE)).toBe(other);
+  });
+});

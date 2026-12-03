@@ -123,7 +123,7 @@ What else a session start does:
 
 ## Upgrade
 
-**An install follows one channel and updates itself. A running session keeps the build it started with, and a project with a task open stays on that build,** so a task never meets a new build half way.
+**An install follows one channel and updates itself. A running session keeps the build it started with while one of its own tasks is open, and while another session's task is open unless the new build keeps the record's shape,** so a task never meets a new build half way.
 
 ```mermaid
 flowchart TD
@@ -160,13 +160,15 @@ flowchart TD
 
 ### A running session keeps its build
 
-**A running session stays on its build, and so does its project while a task is open there.** Every tmb call there then runs that build: Claude Code's events, the tool server, git's push hook, a command the Human types. The record keeps its shape and the host files stay as they are until the session moves.
+**A running session stays on its build while one of its own tasks is open, and so does its project while a task is open there.** Every tmb call there then runs that build: Claude Code's events, the tool server, git's push hook, a command the Human types. The record keeps its shape and the host files stay as they are until the session moves.
+
+A task is the session's when it was made in that session or one of its runs was; a task that names no session, or any task when the record does not know the session, counts as the session's. A session with only other sessions' tasks open moves only when the new build keeps the record's schema version, which tmb reads from the installed build before starting its tool server, so the move upgrades nothing. A schema version tmb cannot read counts as a reshape: the session then waits until every open task has closed.
 
 - **Example 1.** The session has no task open. Every other tmb call in its project runs the new build at once, so `tmb --version` there shows the update. At its next tool call the session's tool server moves to the new build by itself, says so, and keeps its conversation.
 - **Example 2.** A task is open. The session and its project stay on its build. `tmb update` names each session still on an old build, with its folder, title and start time, and why it waits; several that wait alike in one folder are counted in one line.
 - **Edge case 1.** The move fails. The session keeps its build and says how to reconnect the tool server in Claude Code.
 - **Edge case 2.** tmb cannot read the project's record to see whether a task is open. The project stays on the session's build, as with a task open. A project with no record has no task, and runs the new build.
-- **Edge case 3.** Several sessions run in one project and one of them moves. The project runs the new build from then on, since the moved session may have upgraded the record; each other session moves at its own next tool call.
+- **Edge case 3.** Several sessions run in one project and one of them moves. The project runs the new build from then on, since the moved session may have upgraded the record; with another session's task open it moved only to a build with the record's schema, so it upgraded nothing. Each other session moves at its own next tool call, by the same rule.
 
 ### The record follows the program
 
