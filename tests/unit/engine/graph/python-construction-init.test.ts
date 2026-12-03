@@ -374,3 +374,239 @@ describe("a construction reaches the class alone when the __init__ that runs is 
     db.close();
   });
 });
+
+describe("a rebinding of __init__ after the class body leaves the construction the class alone", () => {
+  const MODELS = lines(
+    "class Base:", // 1
+    "    def __init__(self):",
+    "        self.n = 0",
+    "",
+    "", // 5
+    "class Child(Base):",
+    "    pass",
+    "",
+    "",
+    "class Unrelated:", // 10
+    "    def __init__(self):",
+    "        self.u = 0",
+    "",
+    "",
+    "def go():", // 15
+    "    Base()",
+    "    Child()",
+    "    Unrelated()",
+    "    return 0",
+  );
+  const WRAPPER = ["def wrapper(self):", "    return None", "", ""];
+  const run = (patch: Record<string, string>) => typeBased({ "pkg/__init__.py": "", "pkg/models.py": MODELS, ...patch });
+  const base = "pkg/models.py:Base";
+  const child = "pkg/models.py:Child";
+  const unrelated = "pkg/models.py:Unrelated";
+
+  test("an assignment to the deciding class's __init__ in another file: the class and every class it decides for keep the class alone", async () => {
+    const { db, rows } = await run({ "pkg/patch.py": lines("from pkg.models import Base", "", "", ...WRAPPER, "Base.__init__ = wrapper") });
+    expect(callAt(rows, "pkg/models.py", "Base", 16)).toEqual(alone(base));
+    expect(callAt(rows, "pkg/models.py", "Child", 17)).toEqual(alone(child));
+    // A rebinding on another class changes nothing for this one.
+    expect(callAt(rows, "pkg/models.py", "Unrelated", 18)).toEqual(withInit(unrelated, "pkg/models.py:Unrelated.__init__"));
+    db.close();
+  });
+
+  test("an assignment to a class before the deciding one: that class keeps the class alone, the deciding class above it does not change", async () => {
+    const { db, rows } = await run({ "pkg/patch.py": lines("import pkg.models as models", "", "", ...WRAPPER, "models.Child.__init__ = wrapper") });
+    expect(callAt(rows, "pkg/models.py", "Child", 17)).toEqual(alone(child));
+    expect(callAt(rows, "pkg/models.py", "Base", 16)).toEqual(withInit(base, "pkg/models.py:Base.__init__"));
+    db.close();
+  });
+
+  test("`setattr` with the literal name, in a test file", async () => {
+    const plain = await run({ "tests/test_patch.py": lines("from pkg.models import Base", "", "", ...WRAPPER, "def test_it():", '    setattr(Base, "__init__", wrapper)') });
+    expect(callAt(plain.rows, "pkg/models.py", "Base", 16)).toEqual(alone(base));
+    expect(callAt(plain.rows, "pkg/models.py", "Child", 17)).toEqual(alone(child));
+    expect(callAt(plain.rows, "pkg/models.py", "Unrelated", 18)).toEqual(withInit(unrelated, "pkg/models.py:Unrelated.__init__"));
+    plain.db.close();
+  });
+
+  test("`monkeypatch.setattr` with the literal name rebinds as `setattr` does", async () => {
+    const { db, rows } = await run({ "tests/test_patch.py": lines("from pkg.models import Child", "", "", ...WRAPPER, "def test_it(monkeypatch):", '    monkeypatch.setattr(Child, "__init__", wrapper)') });
+    expect(callAt(rows, "pkg/models.py", "Child", 17)).toEqual(alone(child));
+    expect(callAt(rows, "pkg/models.py", "Base", 16)).toEqual(withInit(base, "pkg/models.py:Base.__init__"));
+    db.close();
+  });
+
+  test("`del` of a class's __init__", async () => {
+    const { db, rows } = await run({ "pkg/patch.py": lines("from pkg.models import Base", "", "", "del Base.__init__") });
+    expect(callAt(rows, "pkg/models.py", "Base", 16)).toEqual(alone(base));
+    expect(callAt(rows, "pkg/models.py", "Unrelated", 18)).toEqual(withInit(unrelated, "pkg/models.py:Unrelated.__init__"));
+    db.close();
+  });
+
+  test("a rebinding whose receiver names no one class leaves every construction the class alone", async () => {
+    const { db, rows } = await run({ "pkg/patch.py": lines(...WRAPPER, "def patch(k):", "    k.__init__ = wrapper") });
+    expect(callAt(rows, "pkg/models.py", "Base", 16)).toEqual(alone(base));
+    expect(callAt(rows, "pkg/models.py", "Unrelated", 18)).toEqual(alone(unrelated));
+    db.close();
+  });
+
+  test("a rebinding on an unrelated class, and a setattr of another name, change nothing", async () => {
+    const { db, rows } = await run({
+      "pkg/patch.py": lines("from pkg.models import Unrelated, Base", "", "", ...WRAPPER, "Unrelated.__init__ = wrapper", 'setattr(Base, "build", wrapper)', "name = '__init__'", "setattr(Base, name, wrapper)"),
+    });
+    expect(callAt(rows, "pkg/models.py", "Base", 16)).toEqual(withInit(base, "pkg/models.py:Base.__init__"));
+    expect(callAt(rows, "pkg/models.py", "Child", 17)).toEqual(withInit(child, "pkg/models.py:Base.__init__"));
+    expect(callAt(rows, "pkg/models.py", "Unrelated", 18)).toEqual(alone(unrelated));
+    db.close();
+  });
+});
+
+describe("only a class proven as one class at the call gains the __init__ it runs", () => {
+  const BASE = lines("class Base:", "    def __init__(self, *args):", "        self.args = args");
+  const HELD = lines(
+    "from pkg import models", // 1
+    "from pkg.models import Base",
+    "",
+    "",
+    "Alias = Base", // 5
+    "",
+    "",
+    "class Holder:",
+    "    provider_class: type[Base] = Base",
+    "", // 10
+    "    def __init__(self):",
+    "        self.fixed = Base",
+    "",
+    "    def build(self):",
+    "        self.provider_class()", // 15
+    "        self.fixed()",
+    "        return Holder.provider_class()",
+    "",
+    "    @classmethod",
+    "    def make(cls):", // 20
+    "        return cls()",
+    "",
+    "",
+    "def through(param: type[Base]):",
+    "    return param()", // 25
+    "",
+    "",
+    "def local():",
+    "    k = Base",
+    "    return k()", // 30
+    "",
+    "",
+    "def direct():",
+    "    Base()",
+    "    models.Base()", // 35
+    "    Alias()",
+    "    return 0",
+  );
+  const files = {
+    "pkg/__init__.py": "",
+    "pkg/models.py": BASE,
+    "pkg/held.py": HELD,
+    "app/__init__.py": "",
+    "app/main.py": lines("import pkg.held as held", "from pkg.held import Alias", "", "", "def go():", "    Alias()", "    return held.Alias()"),
+  };
+  const base = "pkg/models.py:Base";
+  const init = "pkg/models.py:Base.__init__";
+
+  test("a class held by an instance or class attribute keeps its target and gains no __init__", async () => {
+    const { db, rows } = await typeBased(files);
+    expect(callAt(rows, "pkg/held.py", "provider_class", 15)).toEqual(alone(base));
+    expect(callAt(rows, "pkg/held.py", "fixed", 16)).toEqual(alone(base));
+    expect(callAt(rows, "pkg/held.py", "provider_class", 17).more).toEqual([]);
+    db.close();
+  });
+
+  test("a parameter, `cls`, and a local variable gain no __init__", async () => {
+    const { db, rows } = await typeBased(files);
+    expect(callAt(rows, "pkg/held.py", "cls", 21).more).toEqual([]);
+    expect(callAt(rows, "pkg/held.py", "param", 25).more).toEqual([]);
+    expect(callAt(rows, "pkg/held.py", "k", 30).more).toEqual([]);
+    db.close();
+  });
+
+  test("`type(self)(...)` gains no __init__", async () => {
+    const { db, rows } = await typeBased({ ...files, "pkg/again.py": lines("class Again:", "    def __init__(self):", "        self.a = 1", "", "    def copy(self):", "        return type(self)()") });
+    const here = rows.filter((r) => r.file === "pkg/again.py" && r.line === 6);
+    expect(here.some((r) => r.dst === "pkg/again.py:Again.__init__" || r.dst === "pkg/again.py:Again")).toBe(false);
+    db.close();
+  });
+
+  test("the class's name written directly, through a module's attribute, and a once-bound module-level alias, here and imported, gain it", async () => {
+    const { db, rows } = await typeBased(files);
+    expect(callAt(rows, "pkg/held.py", "Base", 34)).toEqual(withInit(base, init));
+    expect(callAt(rows, "pkg/held.py", "Base", 35)).toEqual(withInit(base, init));
+    // The variable stays the call's target; the class and its __init__ follow it.
+    const alias = { state: "resolved", target: "pkg/held.py:Alias", more: [base, init].sort() };
+    expect(callAt(rows, "pkg/held.py", "Alias", 36)).toEqual(alias);
+    expect(callAt(rows, "app/main.py", "Alias", 6)).toEqual(alias);
+    expect(callAt(rows, "app/main.py", "Alias", 7)).toEqual(alias);
+    db.close();
+  });
+});
+
+describe("an exception class runs its __init__ after BaseException.__new__", () => {
+  const ERRORS = lines(
+    "class AppError(Exception):", // 1
+    "    def __init__(self, code):",
+    "        super().__init__(code)",
+    "        self.code = code",
+    "", // 5
+    "",
+    "class NotFound(AppError):",
+    "    pass",
+    "",
+    "", // 10
+    "class Stop(BaseException):",
+    "    def __init__(self):",
+    "        super().__init__()",
+    "",
+    "", // 15
+    "class Bare(Exception):",
+    "    pass",
+    "",
+    "",
+    "class Pair(tuple):", // 20
+    "    def __init__(self, *a):",
+    "        self.a = a",
+    "",
+    "",
+    "class Text(str):", // 25
+    "    def __init__(self, v):",
+    "        self.v = v",
+    "",
+    "",
+    "class Table(dict):", // 30
+    "    def __init__(self):",
+    "        super().__init__()",
+    "",
+    "",
+    "def go():", // 35
+    "    AppError(1)",
+    "    NotFound(2)",
+    "    Stop()",
+    "    Bare()",
+    "    Pair()", // 40
+    "    Text('x')",
+    "    Table()",
+    "    return 0",
+  );
+
+  test("a repo exception class with its own or an inherited repo __init__ reaches it", async () => {
+    const { db, rows } = await typeBased({ "pkg/__init__.py": "", "pkg/errors.py": ERRORS });
+    expect(callAt(rows, "pkg/errors.py", "AppError", 36)).toEqual(withInit("pkg/errors.py:AppError", "pkg/errors.py:AppError.__init__"));
+    expect(callAt(rows, "pkg/errors.py", "NotFound", 37)).toEqual(withInit("pkg/errors.py:NotFound", "pkg/errors.py:AppError.__init__"));
+    expect(callAt(rows, "pkg/errors.py", "Stop", 38)).toEqual(withInit("pkg/errors.py:Stop", "pkg/errors.py:Stop.__init__"));
+    db.close();
+  });
+
+  test("an exception class with no repo __init__, and a class deriving from tuple, str or dict, keep the class alone", async () => {
+    const { db, rows } = await typeBased({ "pkg/__init__.py": "", "pkg/errors.py": ERRORS });
+    expect(callAt(rows, "pkg/errors.py", "Bare", 39)).toEqual(alone("pkg/errors.py:Bare"));
+    expect(callAt(rows, "pkg/errors.py", "Pair", 40)).toEqual(alone("pkg/errors.py:Pair"));
+    expect(callAt(rows, "pkg/errors.py", "Text", 41)).toEqual(alone("pkg/errors.py:Text"));
+    expect(callAt(rows, "pkg/errors.py", "Table", 42)).toEqual(alone("pkg/errors.py:Table"));
+    db.close();
+  });
+});

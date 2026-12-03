@@ -224,7 +224,7 @@ describe("what a stub does not change", () => {
 
 describe("versions", () => {
   test("the extractor version is one higher and the graph schema version is unchanged", () => {
-    expect(EXTRACTOR_VERSION).toBe(65);
+    expect(EXTRACTOR_VERSION).toBe(66);
     expect(GRAPH_SCHEMA_VERSION).toBe(19);
   });
 });

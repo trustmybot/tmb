@@ -103,10 +103,15 @@ type Range = { start: Position; end: Position };
 type Uri = { getFilePath(): string; isEmpty(): boolean };
 /** An alias step `f = recv.m` of a called value's bindings: where it is written, its receiver, and the declarations pyright's definition gives `m` there. */
 type AliasStep = { uri: Uri; receiver: ParseNode; decls: { uri: Uri; range: Range }[] };
-/** Where the bindings of a called value lead (boundFunction): one function node, one class declaration, or outside the repo. */
+/**
+ * Where the bindings of a called value lead (boundFunction): one function node, one class declaration, or outside the repo.
+ * A class is `written` when every alias step to it binds a module-level variable to the class's name as a call may write
+ * it (writtenAsClass), so no subclass or caller can bind another class there: only then may its construction add the
+ * `__init__` it runs (constructionInit).
+ */
 type Bound =
   | { kind: "function"; node: number; reachedBy: (AliasStep | null | "declared")[] }
-  | { kind: "class"; key: string; decl: { uri: Uri; range: Range } }
+  | { kind: "class"; key: string; decl: { uri: Uri; range: Range }; written: boolean }
   | { kind: "external" };
 
 /** The parts of pyright tool.ts uses, loaded on first use: type-based resolution alone needs them. */
@@ -431,7 +436,7 @@ function answerCalls(
   const { convertOffsetToPosition, convertPositionToOffset } = part("convertOffsetToPosition");
   const { CacheManager } = part("CacheManager");
   const { findNodeByOffset } = part("findNodeByOffset");
-  const { isClass, isFunction, isOverloaded, isClassInstance, isInstantiableClass, isAnyOrUnknown, OverloadedType, ClassType } = part("isClass");
+  const { isClass, isFunction, isOverloaded, isClassInstance, isInstantiableClass, isAnyOrUnknown, isModule, OverloadedType, ClassType } = part("isClass");
   const { lookUpObjectMember, lookUpClassMember } = part("lookUpObjectMember");
 
   const console = new NullConsole();
@@ -1068,6 +1073,23 @@ function answerCalls(
       return joined(each);
     };
 
+    /** Whether a declaration binds a plain name of its module's own scope, `K = ...` at the top of a file, not an attribute or a name of a def or class. */
+    const moduleLevelName = (d: { uri: Uri; range: Range }): boolean => {
+      const name = nameAt(d.uri, d.range);
+      if (name === null || (name.parent?.nodeType === NODE.MemberAccess && name.parent.d.member === name)) return false;
+      return scopeOf(name)?.nodeType === NODE.Module;
+    };
+    /**
+     * Whether an expression names what it calls as only a class's own name can: a name, or an
+     * attribute of a module, `m.C` (pyright's type of `m` is a module). An attribute of anything else,
+     * an instance, a class, `self` or `cls`, is a place a subclass or a caller may bind another class.
+     */
+    const writtenAsClass = (e: ParseNode): boolean => {
+      if (e.nodeType === NODE.Name) return true;
+      if (e.nodeType !== NODE.MemberAccess) return false;
+      const type = program.evaluator?.getType(e.d.leftExpr as ParseNode);
+      return type !== undefined && isModule(type);
+    };
     /**
      * Where every binding of a called value leads: each declaration pyright's definition provider
      * names, and every binding the syntax shows in the scopes they live in and the scope the use is
@@ -1101,13 +1123,13 @@ function answerCalls(
     /** Two bindings of one called value as one: the same function, with both its alias steps; the same class; or both external. Null when they differ. */
     const sameBound = (a: Bound, b: Bound): Bound | null => {
       if (a.kind === "function") return b.kind === "function" && a.node === b.node ? { kind: "function", node: a.node, reachedBy: [...a.reachedBy, ...b.reachedBy] } : null;
-      if (a.kind === "class") return b.kind === "class" && a.key === b.key ? a : null;
+      if (a.kind === "class") return b.kind === "class" && a.key === b.key ? { ...a, written: a.written && b.written } : null;
       return b.kind === "external" ? a : null;
     };
     const boundBy = (d: { uri: Uri; range: Range }, steps: number): Bound | null => {
       if (!inRepo(d.uri)) return { kind: "external" };
       const declared = declaredAt(d.uri, d.range);
-      if (declared?.nodeType === NODE.Class) return { kind: "class", key: `${d.uri.getFilePath()}:${declared.start}`, decl: d };
+      if (declared?.nodeType === NODE.Class) return { kind: "class", key: `${d.uri.getFilePath()}:${declared.start}`, decl: d, written: true };
       if (declared !== null) {
         const fn = functionNode([d]);
         return "nodes" in fn ? { kind: "function", node: fn.nodes[0]!, reachedBy: ["declared"] } : null;
@@ -1119,6 +1141,7 @@ function answerCalls(
       const position = convertOffsetToPosition(at, program.getParseResults(d.uri)!.tokenizerOutput.lines);
       const stepDecls = definitionsAt(d.uri, position);
       const bound = boundFunction(stepDecls, steps - 1, { uri: d.uri, node: value! });
+      if (bound?.kind === "class") return { ...bound, written: bound.written && moduleLevelName(d) && writtenAsClass(value!) };
       if (bound?.kind !== "function") return bound;
       // The step that reached the function itself is this one: a member access is its receiver here.
       const here: AliasStep | null = value!.nodeType === NODE.MemberAccess ? { uri: d.uri, receiver: value!.d.leftExpr as ParseNode, decls: stepDecls } : null;
@@ -1337,8 +1360,9 @@ function answerCalls(
         const bound = boundFunction(decls, MAX_ALIAS_STEPS, use);
         if (bound?.kind === "external") return EXTERNAL;
         if (bound?.kind !== "class") return UNRESOLVED;
-        // What `C()` gets: the class, and the `__init__` it runs.
-        return constructionInit(answerFrom([bound.decl]));
+        // What `C()` gets: the class, and the `__init__` it runs when the class is proven as one class.
+        const cls = answerFrom([bound.decl]);
+        return bound.written && writtenAsClass(callee) ? constructionInit(cls) : cls;
       }
       return UNRESOLVED;
     };
@@ -1619,7 +1643,9 @@ function answerCalls(
      * "Calls"): only for an answer of exactly one class C of the repo. Python's `C(...)` runs the
      * `__init__` of the first class in C's method resolution order (orderOf) whose body binds it;
      * the rule adds that def only when Python's lookup proves it runs (constructionRunsInit), and
-     * the class stays the call's target. Anything else leaves the answer as it was.
+     * the class stays the call's target. Anything else leaves the answer as it was. The caller asks
+     * only for a class proven as one class: its own name written at the call, by import or through a
+     * module's attribute, or a module-level variable bound to it so (writtenAsClass, Bound's `written`).
      */
     const constructionInit = (answer: ToolAnswer): ToolAnswer => {
       if (!("nodes" in answer) || answer.nodes.length !== 1) return answer;
@@ -1633,8 +1659,12 @@ function answerCalls(
      * (classBindingsOfRepo); the deciding class, the first that binds it, binds it exactly once, as
      * an undecorated `def` written directly in its body, not under `if` or `try`, and no method binds
      * `self.__init__`. No class up to and including the deciding one has a class decorator, which may
-     * give the class another `__init__` than the source shows, binds `__new__`, or names a metaclass
-     * other than `type`; and the class gets `__new__` from `object` and its metaclass gets
+     * give the class another `__init__` than the source shows, binds `__new__`, names a metaclass
+     * other than `type`, or has its `__init__` rebound after its body anywhere in the repo, and no
+     * rebinding of an `__init__` anywhere has a receiver that names no one class (initRebindings).
+     * The class gets `__new__` from `object`, or from the standard library's `BaseException`, which
+     * returns an instance of the class and leaves its `__init__` to run; no other builtin `__new__`,
+     * such as `tuple`'s or `str`'s, whose classes read their arguments there. Its metaclass gets
      * `__call__` from `type`, as calledConstruction requires. An order that cannot be built, or a
      * class outside the repo before the deciding one, is null: `object.__init__` or a library's runs.
      * The def is a node no function holds (functionNode), so a class written in a function adds none.
@@ -1648,15 +1678,21 @@ function answerCalls(
       const type = evaluator?.getType(syntax.node.d.name);
       if (type === undefined || !isInstantiableClass(type)) return null;
       const made = lookUpClassMember(type, "__new__");
-      if (made === undefined || !isClass(made.classType) || !ClassType.isBuiltIn(made.classType, "object")) return null;
+      if (made === undefined || !isClass(made.classType)) return null;
+      // BaseException is the builtins declaration pyright's own lookup gives, never a class matched by its name.
+      const exception = evaluator.getBuiltInType(syntax.node, "BaseException");
+      const fromException = exception !== undefined && isInstantiableClass(exception) && ClassType.isSameGenericClass(made.classType, exception);
+      if (!ClassType.isBuiltIn(made.classType, "object") && !fromException) return null;
       const meta = type.shared.effectiveMetaclass;
       const metaCall = meta !== undefined && isClass(meta) ? lookUpClassMember(meta, "__call__") : undefined;
       if (metaCall === undefined || !isClass(metaCall.classType) || !ClassType.isBuiltIn(metaCall.classType, "type")) return null;
+      const rebound = initRebindings();
+      if (rebound.unknown) return null;
       for (const key of order) {
         if (typeof key === "string") return null;
         const at = repoClassSyntax.get(key);
         const bound = classBindingsOfRepo().get(key);
-        if (at === undefined || bound === undefined || bound.has("__new__")) return null;
+        if (at === undefined || bound === undefined || bound.has("__new__") || rebound.classes.has(key)) return null;
         if (((at.node.d.decorators as ParseNode[] | undefined) ?? []).length > 0 || namesMetaclass(at.uri, at.node)) return null;
         if (!bound.has("__init__")) continue;
         const bindings = scopeBindingNames(at.node).filter((b) => b.name.d.value === "__init__");
@@ -1671,6 +1707,65 @@ function answerCalls(
     /** Whether a class statement names a metaclass, `metaclass=M`, other than the standard library's `type`. */
     const namesMetaclass = (uri: Uri, cls: ParseNode): boolean =>
       (cls.d.arguments as ParseNode[]).some((arg) => arg.d.name?.d.value === "metaclass" && !decoratorFacts.isStandard(rel(uri), arg.d.valueExpr as ParseNode, "builtins.type"));
+
+    /**
+     * The rebindings of `__init__` after a class body, which replace what a construction runs, read
+     * from every file the graph reads, tests and plugins included: an assignment, annotated or
+     * augmented, or a `del` of `<recv>.__init__`, and a call `setattr(<recv>, "__init__", ...)` or
+     * `delattr(<recv>, "__init__")`, under any receiver, `monkeypatch.setattr` too, with the name a
+     * plain string. Each receiver is the class of the repo pyright's definition at it names, or the
+     * class whose method has it as its first parameter (`self`, as selfBound reads it); a receiver
+     * every declaration of which is outside the repo is left out, since a library class in the order
+     * already stops the rule; any other receiver names no one class, and `unknown` is then true.
+     * Read once, with one walk of every file, on the first construction that needs it; pyright is
+     * asked only at each rebinding found.
+     */
+    let rebindings: { classes: Set<ClassNode>; unknown: boolean } | null = null;
+    const initRebindings = (): { classes: ReadonlySet<ClassNode>; unknown: boolean } => {
+      if (rebindings !== null) return rebindings;
+      const found = { classes: new Set<ClassNode>(), unknown: false };
+      const plainString = (e: ParseNode): string | null =>
+        e.nodeType === NODE.StringList && (e.d.strings as ParseNode[]).every((part) => part.nodeType === FIXTURE_NODE.String) ? (e.d.strings as ParseNode[]).map((part) => part.d.value as string).join("") : null;
+      for (const file of input.files.keys()) {
+        const uri = uriOf(file);
+        const parsed = program.getParseResults(uri);
+        if (parsed === undefined) continue;
+        const lines = parsed.tokenizerOutput.lines;
+        const receiverClass = (receiver: ParseNode): void => {
+          if (receiver.nodeType === NODE.Name) {
+            let method = scopeOf(receiver);
+            while (method !== undefined && method.nodeType === NODE.Lambda) method = scopeOf(method);
+            const cls = method?.nodeType === NODE.Function ? scopeOf(method) : undefined;
+            if (cls?.nodeType === NODE.Class && (method!.d.params as ParseNode[])[0]?.d.name?.d.value === receiver.d.value) {
+              const own = nodeNamed(uri, cls.d.name as ParseNode, lines);
+              if (own !== null) found.classes.add(own);
+              else found.unknown = true;
+              return;
+            }
+          }
+          const at = lastNameAt(receiver);
+          const decls = at === null ? [] : declarationsAt(file, at, "definition");
+          const cls = classDeclared(decls);
+          if (cls !== null) found.classes.add(cls.index);
+          else if (decls.length === 0 || decls.some((d) => inRepo(d.uri))) found.unknown = true;
+        };
+        const visit = (n: ParseNode): void => {
+          if (n.nodeType === NODE.MemberAccess && n.d.member.d.value === "__init__" && writtenTo(n)) receiverClass(n.d.leftExpr as ParseNode);
+          if (n.nodeType === NODE.Call) {
+            const callee = n.d.leftExpr as ParseNode;
+            const named = callee.nodeType === NODE.Name ? callee.d.value : callee.nodeType === NODE.MemberAccess ? callee.d.member.d.value : null;
+            const args = n.d.args as ParseNode[];
+            if ((named === "setattr" || named === "delattr") && args.length >= 2 && args.slice(0, 2).every((a) => a.d.argCategory === SIMPLE_ARGUMENT && a.d.name === undefined)) {
+              if (plainString(args[1]!.d.valueExpr as ParseNode) === "__init__") receiverClass(args[0]!.d.valueExpr as ParseNode);
+            }
+          }
+          for (const child of childrenOf(n)) visit(child);
+        };
+        visit(parsed.parserOutput.parseTree as ParseNode);
+      }
+      rebindings = found;
+      return found;
+    };
     /**
      * pyright's answer for one call. It names what is written at a position; it answers for the
      * call asked only when a name is written there and that name is what the call calls, alone or
@@ -1710,7 +1805,9 @@ function answerCalls(
           return fixture ?? calledValue(call.path, callee, decls);
         }
       }
-      const valued = constructionInit(heldByVariable(call.path, callee, decls, answer));
+      const held = heldByVariable(call.path, callee, decls, answer);
+      // A class reached through an attribute of an instance or a class may be another one at run time: it adds no `__init__`.
+      const valued = writtenAsClass(callee) ? constructionInit(held) : held;
       if (!("nodes" in answer) || answer.nodes.length !== 1 || callee.nodeType !== NODE.MemberAccess) return valued;
       const may = overridesOf(call.path, callee.d.leftExpr as ParseNode, decls, answer.nodes[0]);
       return may.length === 0 ? valued : { ...valued, may: [...new Set([...may, ...("may" in valued ? (valued.may ?? []) : [])])] };
