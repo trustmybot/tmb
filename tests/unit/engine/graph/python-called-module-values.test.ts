@@ -185,7 +185,8 @@ describe("a module-level variable whose every binding proves one function of the
         "    return run()",
       ),
     });
-    expect(callAt(rows, "pkg/wrapped.py", "work", 20)).toEqual({ state: "resolved", target: "pkg/wrapped.py:work", more: [] });
+    // `@logged` returns the `wrapper` nested in it, so a call of `work` also reaches `logged`, the named symbol around it.
+    expect(callAt(rows, "pkg/wrapped.py", "work", 20)).toEqual({ state: "resolved", target: "pkg/wrapped.py:work", more: ["pkg/wrapped.py:logged"] });
     expect(callAt(rows, "pkg/wrapped.py", "run", 21)).toEqual({ state: "resolved", target: "pkg/wrapped.py:run", more: ["pkg/wrapped.py:work"] });
     db.close();
   });

@@ -151,7 +151,8 @@ describe("a decorator's calls reach named symbols alone", () => {
 
   test("a call of a decorated def, a `@f(...)` line and a dual-use factory line reach the decorated def, the factory or the decorator, never a def nested in it", async () => {
     const { db, rows } = await typeBased(files);
-    expect(callAt(rows, files, "pkg/deco.py", "work", "return work()")).toEqual(resolvedTo("pkg/deco.py:work"));
+    // `@logged` returns the `wrapper` nested in it: the call also reaches `logged`, the named symbol around it.
+    expect(callAt(rows, files, "pkg/deco.py", "work", "return work()")).toEqual(resolvedTo("pkg/deco.py:work", ["pkg/deco.py:logged"]));
     expect(callAt(rows, files, "pkg/deco.py", "route", '@route("/")')).toEqual(resolvedTo("pkg/deco.py:route"));
     expect(callAt(rows, files, "pkg/deco.py", "task", '@task(name="x")')).toEqual(resolvedTo("pkg/deco.py:task"));
     // A bare decorator is a call of the decorator itself.

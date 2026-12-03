@@ -1,9 +1,9 @@
 // What a value written in a def's body holds, for a called pytest fixture parameter (README.md, "A
-// called fixture parameter") and a called variable (README.md, "Calls"), and the facts tool.ts asks
-// pyright for it. A decorator line reaches the decorator alone (CODE_GRAPH.md, "A decorator's
-// calls"): nothing here reads what a decorator does to a decorated def. A def nested in a function,
-// or a lambda, that a value is proven to hold is a use of the named symbol around it: tool.ts maps
-// it there (CODE_GRAPH.md, "Granularity").
+// called fixture parameter") and a called variable (README.md, "Calls"), what a decorated def's name
+// holds once its decorators ran (README.md, "A call of a decorated def"), and the facts tool.ts asks
+// pyright for them. A decorator line reaches the decorator alone (CODE_GRAPH.md, "A decorator's
+// calls"). A def nested in a function, or a lambda, that a value is proven to hold is a use of the
+// named symbol around it: tool.ts maps it there (CODE_GRAPH.md, "Granularity").
 import { childrenOf, FIXTURE_NODE, type ParseNode, scopeBindingNames, SIMPLE_ARGUMENT } from "./fixtures.ts";
 
 /** A def of the repo, or a lambda of it: its file and its syntax node. */
@@ -19,6 +19,10 @@ export interface DecoratorFacts {
   declaredOutside(scope: ParseNode, name: string): boolean;
 }
 
+/** The builtins a decorator may name that leave the function a call of the method runs as it was. */
+const PASS_THROUGH_BUILTINS = ["builtins.staticmethod", "builtins.classmethod"] as const;
+/** pyright's `ParamCategory.Simple`: a parameter written as a name alone. */
+const SIMPLE_PARAMETER = 0;
 const UPDATE_WRAPPER = "functools.update_wrapper";
 const WRAPS = "functools.wraps";
 /** `typing.cast(T, X)` returns X unchanged by its documented definition. */
@@ -50,6 +54,111 @@ export function valueDef(owner: Def, value: ParseNode, facts: DecoratorFacts): D
   const held = facts.defNamed(owner.file, value);
   return held !== null && decoratorsOf(held.def).length === 0 ? held : null;
 }
+
+/**
+ * The wrapper a call of the decorated def `f` runs first (README.md, "A call of a decorated def"):
+ * `@g` above `def f` rebinds `f` to `g(f)`, and `@g(args)` to `g(args)(f)`, so the name holds what
+ * its top decorator, applied last, returned. The decorators are read from the top one down: one
+ * proven to return its argument unchanged (decoratorShape's "argument", `@staticmethod`,
+ * `@classmethod` and `@functools.wraps(…)`) passes to the next one down; one proven to return a def
+ * nested in it is the answer; anything else, or none left, is null. A bare `@g` is one def of the
+ * repo read by decoratorShape; a factory `@g(args)` is one such def whose every return gives the same
+ * def D nested directly in it, and D is read by decoratorShape in turn. A wrapper is no node: the
+ * caller answers with the named symbol around it.
+ */
+export function decoratedWrapper(f: Def, facts: DecoratorFacts): Def | null {
+  for (const decorator of decoratorsOf(f.def)) {
+    const expr = decorator.d.expr as ParseNode;
+    let applier: Def | null = null;
+    if (expr.nodeType === FIXTURE_NODE.Call) {
+      if (facts.isStandard(f.file, expr.d.leftExpr as ParseNode, WRAPS)) continue;
+      const factory = undecorated(facts.defNamed(f.file, expr.d.leftExpr as ParseNode));
+      // The def D the factory returns was read by nestedReturned: undecorated or decorated by `functools.wraps(…)` alone.
+      const d = factory === null || !plainFunction(factory.def) ? null : sameNested(factory, facts);
+      applier = d === null ? null : { file: factory!.file, def: d };
+    } else {
+      if (PASS_THROUGH_BUILTINS.some((name) => facts.isStandard(f.file, expr, name))) continue;
+      applier = undecorated(facts.defNamed(f.file, expr));
+    }
+    const shape = applier === null ? null : decoratorShape(applier, facts);
+    if (shape === null) return null;
+    if (shape !== "argument") return shape;
+  }
+  return null;
+}
+
+/**
+ * What a decorator function G does to the value it is given, from every `return` of its own body: G
+ * is a def, not async and no generator. "argument" when every return gives its value parameter
+ * (valueParameter) read through `typing.cast`; the wrapper W when every return gives the same def
+ * nested directly in it (nestedReturned). Null otherwise: no return, a return of anything else, two
+ * different defs. The caller has checked G's own decorators.
+ */
+function decoratorShape(g: Def, facts: DecoratorFacts): "argument" | Def | null {
+  if (!plainFunction(g.def)) return null;
+  const returns = ownReturns(g.def);
+  if (returns === null || returns.length === 0) return null;
+  const parameter = valueParameter(g.def, facts);
+  if (parameter !== null && returns.every((r) => isName(throughCasts(g.file, r.d.expr as ParseNode | undefined, facts), parameter))) return "argument";
+  const w = sameNested(g, facts);
+  return w === null ? null : { file: g.file, def: w };
+}
+
+/** Whether a def is one whose call runs its body and returns what it returns: a def, not async. */
+function plainFunction(fn: ParseNode): boolean {
+  return fn.nodeType === FIXTURE_NODE.Function && fn.d.isAsync !== true;
+}
+
+/** The def itself when it has no decorator, which may make its name hold something else; null otherwise. */
+const undecorated = (d: Def | null): Def | null => (d !== null && decoratorsOf(d.def).length === 0 ? d : null);
+
+/** The def nested directly in G that every `return` of G's own body, one at least, gives (nestedReturned); null when G yields, a return gives anything else, or two give different defs. */
+function sameNested(g: Def, facts: DecoratorFacts): ParseNode | null {
+  const returns = ownReturns(g.def);
+  if (returns === null || returns.length === 0) return null;
+  let nested: ParseNode | null = null;
+  for (const r of returns) {
+    const w = nestedReturned(g, r.d.expr as ParseNode | undefined, facts);
+    if (w === null || (nested !== null && w !== nested)) return null;
+    nested = w;
+  }
+  return nested;
+}
+
+/**
+ * The parameter a decorator function is given its value in: its first, after `self` or `cls` when
+ * it is a method, written as a plain name and bound nowhere else in it, with no `global` or
+ * `nonlocal` naming it under it. Null for none.
+ */
+function valueParameter(fn: ParseNode, facts: DecoratorFacts): string | null {
+  const p = (fn.d.params as ParseNode[])[isMethod(fn) ? 1 : 0];
+  if (p === undefined || p.d.category !== SIMPLE_PARAMETER || p.d.name === undefined) return null;
+  const name = p.d.name.d.value as string;
+  if (scopeBindingNames(fn).filter((b) => b.name.d.value === name).length !== 1 || facts.declaredOutside(fn, name)) return null;
+  return name;
+}
+
+/** Whether a def is written directly in a class body, its nearest scope a class. */
+function isMethod(fn: ParseNode): boolean {
+  for (let n = fn.parent; n !== undefined; n = n.parent) {
+    if (n.nodeType === FIXTURE_NODE.Class) return true;
+    if (n.nodeType === FIXTURE_NODE.Function || n.nodeType === FIXTURE_NODE.Lambda) return false;
+  }
+  return false;
+}
+
+/** A value with every `typing.cast(T, X)` around it, proven the standard library's, read as its X; a cast written otherwise is left as it is. */
+function throughCasts(file: string, value: ParseNode | undefined, facts: DecoratorFacts): ParseNode | undefined {
+  let v = value;
+  while (v?.nodeType === FIXTURE_NODE.Call && facts.isStandard(file, v.d.leftExpr as ParseNode, CAST)) {
+    const inner = castValue(v);
+    if (inner === null) return v;
+    v = inner;
+  }
+  return v;
+}
+
+const isName = (e: ParseNode | undefined, name: string): boolean => e?.nodeType === FIXTURE_NODE.Name && e.d.value === name;
 
 /**
  * The def or lambda a call of a factory G gives back, by reading G's own body: G is undecorated, not

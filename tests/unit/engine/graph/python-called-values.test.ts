@@ -1407,8 +1407,16 @@ describe("calls that resolve today", () => {
     expect(call(rows, "pkg/plain.py:run", "Box")).toMatchObject(resolvedTo("pkg/plain.py:Box"));
     // pyright types `decorated` as the nested `wrapper`, which the value rule leaves unresolved; the
     // value rule is never asked, so the definition answer, the decorated def's node, is the call's own
-    // target, and no row leads into the `wrapper` nested in the decorator.
+    // target. `@wrap` returns the `wrapper` nested in it, so the call also runs `wrap`'s text: a
+    // further row to `wrap`, the named symbol around it, and no row leads into `wrapper` itself.
     expect(call(rows, "pkg/plain.py:run", "decorated")).toMatchObject(resolvedTo("pkg/plain.py:decorated"));
+    const further = db
+      .query(
+        `SELECT d.path || ':' || d.qualified_name AS dst FROM edges e JOIN symbols d ON d.id = e.dst_id
+         WHERE e.layer = 'b' AND e.kind = 'calls' AND e.dst_name = 'decorated' AND e.call_state IS NULL`,
+      )
+      .all() as { dst: string }[];
+    expect(further).toEqual([{ dst: "pkg/plain.py:wrap" }]);
     expect(call(rows, "pkg/plain.py:run", "open")).toMatchObject(resolvedTo("pkg/plain.py:Box.open"));
     db.close();
   });
@@ -1416,6 +1424,6 @@ describe("calls that resolve today", () => {
 
 describe("versions", () => {
   test("the extractor version is one higher", () => {
-    expect(EXTRACTOR_VERSION).toBe(68);
+    expect(EXTRACTOR_VERSION).toBe(69);
   });
 });

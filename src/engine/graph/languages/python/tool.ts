@@ -46,7 +46,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { calledFixtureKey, calledFixtureValues, childrenOf, FIXTURE_NODE, fixtureFacts, type FixtureType, linearization, PYTEST_CONFIG_FILES, scopeBindingNames, SIMPLE_ARGUMENT } from "./fixtures.ts";
 import { type ClassFacts, type ClassNode, classChildren, nameMangled, overridesBelow } from "./overrides.ts";
-import { type Def, type DecoratorFacts, valueDef } from "./decorators.ts";
+import { type Def, type DecoratorFacts, decoratedWrapper, valueDef } from "./decorators.ts";
 import { type Exporting, loadPyright, PYRIGHT_DIR, PYRIGHT_HOLDS, TYPESHED_ROOT } from "./load.ts";
 import type { BuiltWith, FoundCopy, LanguageTool, OpenedTool, ToolAnswer, ToolCall, ToolInput, ToolNode, ToolRelease } from "../contract.ts";
 import { oneLine } from "../kit.ts";
@@ -1717,6 +1717,21 @@ function answerCalls(
       return init === null || init === answer.nodes[0] ? answer : { ...answer, nodes: [answer.nodes[0]!, init] };
     };
     /**
+     * A call's answer with the named symbol around the wrapper a decorated def's name holds appended
+     * as a must edge (README.md, "A call of a decorated def"): only for an answer of exactly one
+     * node that is a def of the repo by its one declaration, so `@overload` stubs, which are several,
+     * stay as they are. The wrapper is decoratedWrapper's, by usedNode, so the call written in that
+     * same named symbol adds nothing; the def stays the call's target, and nothing is added twice.
+     */
+    const wrapperRun = (decls: readonly { uri: Uri; range: Range }[], answer: ToolAnswer): ToolAnswer => {
+      if (!("nodes" in answer) || answer.nodes.length !== 1 || decls.length !== 1 || !inRepo(decls[0]!.uri)) return answer;
+      const declared = declaredAt(decls[0]!.uri, decls[0]!.range);
+      if (declared?.nodeType !== NODE.Function || !nodesOf(decls[0]!.uri, decls[0]!.range).includes(answer.nodes[0]!)) return answer;
+      const wrapper = decoratedWrapper({ file: rel(decls[0]!.uri), def: declared }, decoratorFacts);
+      const node = wrapper === null ? null : usedNode(wrapper);
+      return node === null || answer.nodes.includes(node) ? answer : { ...answer, nodes: [...answer.nodes, node] };
+    };
+    /**
      * The node of the one `__init__` def a construction of a class of the repo runs, proven from the
      * class's method resolution order, or null. Walking the order, every class before the deciding
      * one is a class of the repo whose body and methods bind no `__init__` in any way
@@ -1926,7 +1941,9 @@ function answerCalls(
       }
       const held = heldByVariable(call.path, callee, decls, answer);
       // A class reached through an attribute of an instance or a class may be another one at run time: it adds no `__init__`.
-      const valued = writtenAsClass(callee) ? constructionInit(held) : held;
+      const constructed = writtenAsClass(callee) ? constructionInit(held) : held;
+      // A decorator line calls the decorator alone (CODE_GRAPH.md, "A decorator's calls"): its own call gains no wrapper.
+      const valued = site.nodeType === NODE.Call && site.parent?.nodeType !== FIXTURE_NODE.Decorator ? wrapperRun(decls, constructed) : constructed;
       if (!("nodes" in answer) || answer.nodes.length !== 1 || callee.nodeType !== NODE.MemberAccess) return valued;
       const may = overridesOf(call.path, callee.d.leftExpr as ParseNode, decls, answer.nodes[0]);
       return may.length === 0 ? valued : { ...valued, may: [...new Set([...may, ...("may" in valued ? (valued.may ?? []) : [])])] };
