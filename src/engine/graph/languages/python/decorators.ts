@@ -63,6 +63,27 @@ export function decoratorTargets(site: { file: string; call: ParseNode }, callee
 const decoratorsOf = (d: Def): ParseNode[] => (d.def.d.decorators as ParseNode[] | undefined) ?? [];
 
 /**
+ * The one def of the repo a value written in `owner`'s own body holds, so that calling the value
+ * calls that def, for a called pytest fixture parameter (README.md, "A called fixture parameter"):
+ * (a) a def nested directly in `owner`, read as a wrapper's return is (wrapperReturned), undecorated
+ * or decorated by `functools.wraps(…)` alone; (b) a call `g(…)` of one def of the repo whose every
+ * return gives the same def nested in it (factoryWrapper); (c) a name or attribute that holds one
+ * undecorated def of the repo (DecoratorFacts.defNamed). Null for anything else: a lambda,
+ * `functools.partial`, a class or an instance, a parameter, or a def decorated otherwise.
+ */
+export function valueDef(owner: Def, value: ParseNode, facts: DecoratorFacts): Def | null {
+  const nested = wrapperReturned(owner, value, facts);
+  if (nested !== null) return { file: owner.file, def: nested };
+  if (value.nodeType === FIXTURE_NODE.Call) {
+    const factory = facts.defNamed(owner.file, value.d.leftExpr as ParseNode);
+    return factory === null ? null : factoryWrapper(factory, facts, new Set());
+  }
+  if (value.nodeType !== FIXTURE_NODE.Name && value.nodeType !== FIXTURE_NODE.MemberAccess) return null;
+  const held = facts.defNamed(owner.file, value);
+  return held !== null && decoratorsOf(held).length === 0 ? held : null;
+}
+
+/**
  * What a def's name holds once its decorators ran, innermost first: a bare `@g` naming one def of the
  * repo that returns its argument or a wrapper; `@f(...)` whose F returns a wrapper that, as a
  * decorator, does the same; `@staticmethod` and `@classmethod`, the builtins. Null when any decorator

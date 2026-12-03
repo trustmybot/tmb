@@ -17,7 +17,8 @@
 // class, which is what pyright names. Before any call is asked, the fixture module (fixtures.ts)
 // gives pyright, in memory, a copy of each test file whose pytest fixture parameters it can type,
 // and the calls of that file are answered from the copy; a file that imports from or subclasses a
-// copied file is answered with the types pyright infers from the copy.
+// copied file is answered with the types pyright infers from the copy. A call of a fixture parameter
+// whose fixture's every value is one def of the repo resolves to that def (calledFixture).
 //
 // tmb uses its pinned pyright, installed on ask into its tools folder (load.ts), loaded only when
 // type-based resolution builds a Python graph, with the developer's own Python environment (CODE_GRAPH.md,
@@ -40,9 +41,9 @@ import { spawnSync } from "node:child_process";
 import { type Dirent, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, type Stats, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { childrenOf, FIXTURE_NODE, fixtureOverlays, type FixtureType, linearization, type Overlay, PYTEST_CONFIG_FILES, scopeBindingNames, SIMPLE_ARGUMENT } from "./fixtures.ts";
+import { calledFixtureKey, calledFixtureValues, childrenOf, FIXTURE_NODE, fixtureFacts, type FixtureType, linearization, PYTEST_CONFIG_FILES, scopeBindingNames, SIMPLE_ARGUMENT } from "./fixtures.ts";
 import { type ClassFacts, type ClassNode, classChildren, nameMangled, overridesBelow } from "./overrides.ts";
-import { type DecoratorFacts, decoratorTargets } from "./decorators.ts";
+import { type Def, type DecoratorFacts, decoratorTargets, valueDef } from "./decorators.ts";
 import { type Exporting, loadPyright, PYRIGHT_DIR, PYRIGHT_HOLDS, TYPESHED_ROOT } from "./load.ts";
 import type { BuiltWith, FoundCopy, LanguageTool, OpenedTool, ToolAnswer, ToolCall, ToolInput, ToolNode, ToolRelease } from "../contract.ts";
 import { npmRelease } from "../npm.ts";
@@ -603,6 +604,13 @@ function answerCalls(
       return { file: rel(found.uri), qualified };
     };
     const classAt = (file: string, offset: number, ask: "type" | "definition"): FixtureType | null => classOf(declarationsAt(file, offset, ask));
+    /** Whether pyright's type of the expression at an offset of a file as it reads it now is an instance of a class, for the fixture module: a class object, `type[C]`, is not. */
+    const instanceAt = (file: string, offset: number): boolean => {
+      const parsed = program.getParseResults(uriOf(file));
+      const node = parsed === undefined ? undefined : (findNodeByOffset(parsed.parserOutput.parseTree, offset) as ParseNode | undefined);
+      const type = node === undefined ? undefined : program.evaluator?.getType(node);
+      return type !== undefined && isClassInstance(type);
+    };
     /** What a class's base names, for the fixture module: a class as classAt names one, "external" when every declaration is outside the repo. */
     const baseAt = (file: string, offset: number): FixtureType | "external" | null => {
       const decls = declarationsAt(file, offset, "definition");
@@ -640,13 +648,15 @@ function answerCalls(
     };
 
     // The fixture module gives pyright each pytest fixture parameter's type before any call is asked,
-    // with pytest's discovery settings read from its config among the settings files.
-    const overlays: ReadonlyMap<string, Overlay> = fixtureOverlays(
+    // with pytest's discovery settings read from its config among the settings files, and the
+    // fixture each parameter is filled from, for a call of the parameter (calledFixture).
+    const { overlays, called: calledFixtures } = fixtureFacts(
       input.files,
       {
         tree: (file) => program.getParseResults(uriOf(file))?.parserOutput.parseTree as ParseNode | undefined,
         show,
         classAt,
+        instanceAt,
         baseAt,
         definitionAt,
       },
@@ -1414,6 +1424,52 @@ function answerCalls(
     };
 
     /**
+     * The called-fixture rule (README.md, "A called fixture parameter"): a call `p(…)` of a parameter
+     * `p` that the fixture module fills from a fixture F resolves, as a must edge, to the def W every
+     * value of F holds (calledFixtureValues, valueDef), by W's own node, which a def nested in
+     * another has too. Only for a call written in the def's own scope, not in a def, lambda, class or
+     * comprehension nested in it, and only when the parameter is the name's one binding there: no
+     * other binding, no `global` or `nonlocal` naming it anywhere under the def, and no
+     * comprehension of the def's own body that binds it. Null otherwise: the call is answered as before.
+     */
+    const calledFixture = (file: string, name: ParseNode): ToolAnswer | null => {
+      const fn = scopeOf(name);
+      if (fn?.nodeType !== NODE.Function) return null;
+      let up = name;
+      while (up.parent !== fn) up = up.parent!;
+      if (up !== fn.d.suite) return null;
+      const p = name.d.value as string;
+      const bindings = scopeBindingNames(fn).filter((b) => b.name.d.value === p);
+      const param = bindings.length === 1 && bindings[0]!.node?.nodeType === FIXTURE_NODE.Parameter ? bindings[0]!.name : null;
+      if (param === null || namesDeclaredOutside(fn).has(p) || comprehensionBinds(fn, p)) return null;
+      const fact = calledFixtures.get(calledFixtureKey(file, param.start));
+      if (fact === undefined) return null;
+      const parsed = program.getParseResults(uriOf(fact.file));
+      const at = parsed === undefined ? undefined : (findNodeByOffset(parsed.parserOutput.parseTree, fact.offset) as ParseNode | undefined);
+      const fixture = at?.parent;
+      if (fixture?.nodeType !== NODE.Function || fixture.d.name !== at) return null;
+      const values = calledFixtureValues(fixture);
+      if (values === null) return null;
+      let held: Def | null = null;
+      for (const value of values) {
+        const d = valueDef({ file: fact.file, def: fixture }, value, decoratorFacts);
+        if (d === null || (held !== null && (d.def !== held.def || d.file !== held.file))) return null;
+        held = d;
+      }
+      const node = decoratorFacts.nodeOf(held!);
+      return node === null ? null : { nodes: [node] };
+    };
+    /** Whether a comprehension written in a def's own body, not in a def, class or lambda nested in it, binds `name` as a target. */
+    const comprehensionBinds = (fn: ParseNode, name: string): boolean => {
+      const visit = (n: ParseNode): boolean => {
+        if (n !== fn && (n.nodeType === NODE.Function || n.nodeType === NODE.Class || n.nodeType === NODE.Lambda)) return false;
+        if (n.nodeType === NODE.Comprehension && bindsInline(n, name)) return true;
+        return childrenOf(n).some(visit);
+      };
+      return visit(fn.d.suite as ParseNode);
+    };
+
+    /**
      * A call's answer with the nodes the decorator rule adds (decorators.ts), appended: only for an
      * answer of exactly one node that pyright's declaration gives as that def itself, never one the
      * called-value rule gave, and only when the def is what the callee's name holds: every binding
@@ -1471,7 +1527,11 @@ function answerCalls(
       // an attribute, is a value: its type is asked, and only then, so a call that resolves asks nothing more.
       if (answer === UNRESOLVED) {
         const own = decls.filter((d) => inRepo(d.uri));
-        if (own.length > 0 && own.every((d) => nodesOf(d.uri, d.range).length === 0)) return calledValue(call.path, parent?.nodeType === NODE.MemberAccess ? parent : name, decls);
+        if (own.length > 0 && own.every((d) => nodesOf(d.uri, d.range).length === 0)) {
+          // A called fixture parameter is answered before the called-value rule, and not through the decorator rule.
+          const fixture = parent?.nodeType === NODE.Call ? calledFixture(call.path, name) : null;
+          return fixture ?? calledValue(call.path, parent?.nodeType === NODE.MemberAccess ? parent : name, decls);
+        }
       }
       const site = (parent?.nodeType === NODE.MemberAccess ? parent.parent : parent) as ParseNode;
       const reached = throughDecorators(call.path, site, decls, answer);

@@ -32,6 +32,11 @@
 //    parametrizes, gets nothing, unless pyright gives the fixture the same class with that parameter
 //    unannotated, annotated `object` and annotated with the override's class: pytest looks a
 //    fixture's own parameters up from the test's scope.
+//    A value pyright types as a class object, not an instance, types nothing: pytest passes the class.
+// 5. It hands tool.ts each consumer's parameter with the fixture its lookup gives (fixtureFacts), so
+//    a call of the parameter whose fixture's every value is one def resolves to it (README.md, "A
+//    called fixture parameter"). A name a `pytest_generate_tests` hook on the lookup path may
+//    parametrize gets neither that nor a type (generates).
 // Each rule is pytest's (docs.pytest.org, "How to use fixtures"), never one repo's. The module only
 // changes what pyright reads, in memory; pyright's answer stands, and nothing on disk changes.
 import path from "node:path";
@@ -275,6 +280,8 @@ export interface FixtureTool {
    * the answer is exactly one class that is a node of the graph and no function holds it; else null.
    */
   classAt(file: string, offset: number, ask: "type" | "definition"): FixtureType | null;
+  /** Whether pyright's type of the expression at an offset is an instance of a class, not a class object such as `type[C]`. */
+  instanceAt(file: string, offset: number): boolean;
   /**
    * What a class's base names, by pyright's definition at an offset of the file as the commit holds
    * it: a class as `classAt` names one; "external" when every declaration is outside the repo; else null.
@@ -681,6 +688,16 @@ function dunderAll(module: ParseNode): string[] | null | undefined {
   return names.every((name) => name !== null) ? (names as string[]) : null;
 }
 
+/** The modules pytest's lookup reads a module's names from, after its classes: the module itself, then `conftest.py` in its folder and in each folder above. */
+function lookupModules(file: string): string[] {
+  const out = [file];
+  for (let dir = path.posix.dirname(file); ; dir = path.posix.dirname(dir)) {
+    const conftest = dir === "." ? CONFTEST : `${dir}/${CONFTEST}`;
+    if (conftest !== file) out.push(conftest);
+    if (dir === ".") return out;
+  }
+}
+
 /** A def in a module or class body of a test file, before it is known to be a consumer. */
 type Def = { file: string; classes: readonly string[]; fn: ParseNode; fixture: Fixture | null };
 
@@ -705,6 +722,8 @@ class FixtureIndex {
   private readonly imported: Fixture[] = [];
   /** The fixture names of a module's scope, by `scopeKey` and name, that two of its attributes give and one is imported: pytest's choice between them is not read. */
   private readonly ambiguous = new Set<string>();
+  /** The names each module's `pytest_generate_tests` hooks parametrize, by file, read once (hookNames). */
+  private readonly hooks = new Map<string, ReadonlySet<string> | "all">();
 
   constructor(
     files: ReadonlyMap<string, string>,
@@ -1042,6 +1061,44 @@ class FixtureIndex {
    * itself, a fixture asking for its own name, skips the step, as pytest overrides a fixture. Then
    * the same module, then `conftest.py` in the same folder and in each folder above.
    */
+  /**
+   * Whether a `pytest_generate_tests` hook may parametrize a consumer's parameter of this name, so
+   * pytest may pass it a value no fixture gives: a hook in its module or in a `conftest.py` of its
+   * folder or of a folder above, the path `resolve` walks (hookNames).
+   */
+  generates(consumer: Consumer, name: string): boolean {
+    for (const file of lookupModules(consumer.file)) {
+      const names = this.hookNames(file);
+      if (names === "all" || names.has(name)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * The names a module's `pytest_generate_tests` hooks parametrize: each def of that name outside
+   * any class or def, and each `.parametrize(...)` call anywhere in its body, by its first argument
+   * or `argnames=`, a string literal of names split by commas. "all" when such a call names them
+   * any other way, a list or a variable among them, since the names are then not read.
+   */
+  private hookNames(file: string): ReadonlySet<string> | "all" {
+    const known = this.hooks.get(file);
+    if (known !== undefined) return known;
+    const names = new Set<string>();
+    let out: ReadonlySet<string> | "all" = names;
+    const module = this.tool.tree(file);
+    for (const fn of module === undefined ? [] : nodesIn(module)) {
+      if (fn.nodeType !== FIXTURE_NODE.Function || fn.d.name.d.value !== "pytest_generate_tests" || inScopeBelow(fn, module!)) continue;
+      for (const node of nodesIn(fn.d.suite as ParseNode)) {
+        if (node.nodeType !== FIXTURE_NODE.Call || lastName(node) !== "parametrize" || (node.d.leftExpr as ParseNode).nodeType !== FIXTURE_NODE.MemberAccess) continue;
+        const written = stringValue(argument(node, "argnames", true));
+        if (written === null) out = "all";
+        else for (const name of written.split(",")) if (name.trim() !== "") names.add(name.trim());
+      }
+    }
+    this.hooks.set(file, out);
+    return out;
+  }
+
   resolve(consumer: Consumer, name: string): Fixture | null {
     const found = (key: string): Fixture | null => {
       const fixture = this.scopes.get(key)?.get(name);
@@ -1051,16 +1108,11 @@ class FixtureIndex {
       const first = order.map((key) => this.classBinding(key, name)).find((binding) => binding !== null);
       if (first !== undefined && first !== "plain" && first !== consumer.fixture) return first;
     }
-    const inModule = found(scopeKey(consumer.file, []));
-    if (inModule !== null) return inModule;
-    let dir = path.posix.dirname(consumer.file);
-    for (;;) {
-      const conftest = dir === "." ? CONFTEST : `${dir}/${CONFTEST}`;
-      const fixture = conftest === consumer.file ? null : found(scopeKey(conftest, []));
+    for (const file of lookupModules(consumer.file)) {
+      const fixture = found(scopeKey(file, []));
       if (fixture !== null) return fixture;
-      if (dir === ".") return null;
-      dir = path.posix.dirname(dir);
     }
+    return null;
   }
 }
 
@@ -1224,7 +1276,7 @@ function plan(index: FixtureIndex, files: ReadonlyMap<string, string>, types: Re
         }
         type = variant.type ?? undefined;
       } else {
-        const fixture = index.resolve(consumer, name.d.value as string);
+        const fixture = index.generates(consumer, name.d.value as string) ? null : index.resolve(consumer, name.d.value as string);
         type = fixture === null ? undefined : types.get(fixture.index);
         if (type !== undefined && index.overridden(consumer, fixture!, types, asks.independent)) type = undefined;
       }
@@ -1291,12 +1343,18 @@ const rendered = (overlays: ReadonlyMap<string, Overlay>): Map<string, string> =
 function typeOfValues(tool: FixtureTool, asks: readonly Ask[]): FixtureType | null {
   let common: FixtureType | null = null;
   for (const at of asks) {
-    const type = tool.classAt(at.file, at.offset, "type");
+    const type = instanceClassAt(tool, at);
     if (type === null || (common !== null && !sameType(common, type))) return null;
     common = type;
   }
   return common;
 }
+
+/**
+ * The class pyright's type definition names at a place, only when pyright's type there is an
+ * instance: a class object, `return App`, is no `App` pytest passes, and is left untyped.
+ */
+const instanceClassAt = (tool: FixtureTool, at: Ask): FixtureType | null => (tool.instanceAt(at.file, at.offset) ? tool.classAt(at.file, at.offset, "type") : null);
 
 /** No override is taken to leave a fixture's type as it is: the rule while fixtures are still being typed. */
 const NEVER_INDEPENDENT: Independence = () => false;
@@ -1339,7 +1397,7 @@ function typeFixtures(index: FixtureIndex, files: ReadonlyMap<string, string>, t
         types.set(i, type);
         typed++;
       }
-      for (const [i, at] of asked.declared) declaredAnswers.set(i, tool.classAt(at.file, at.offset, "type"));
+      for (const [i, at] of asked.declared) declaredAnswers.set(i, instanceClassAt(tool, at));
     }
     if (typed === 0 && applyDeclared() === 0) break;
   }
@@ -1403,13 +1461,77 @@ function independence(index: FixtureIndex, files: ReadonlyMap<string, string>, t
 }
 
 /**
+ * The def a consumer's fixture parameter is filled from, for the called-fixture rule (README.md, "A
+ * called fixture parameter"): by the parameter's name's offset in the copy of its file pyright
+ * reads, `${file}\0${offset}`, the fixture def's file and its name's offset in that file's copy.
+ */
+export type CalledFixtures = ReadonlyMap<string, { file: string; offset: number }>;
+
+/** The key of a parameter's name in CalledFixtures. */
+export const calledFixtureKey = (file: string, offset: number): string => `${file}\0${offset}`;
+
+/**
+ * The values a fixture gives when its parameter is called, for the called-fixture rule: a plain
+ * `def`, not `async def`; for a generator every `yield` value, at least one, with no `yield from`;
+ * otherwise every `return` value, at least one, with no bare `return`. Null when it is none of these.
+ */
+export function calledFixtureValues(fn: ParseNode): ParseNode[] | null {
+  if (fn.d.isAsync === true) return null;
+  const { values, generator } = fixtureValues(fn);
+  if (values.length === 0 || values.some((v) => v.yieldFrom)) return null;
+  if (!generator && hasBareReturn(fn)) return null;
+  return values.map((v) => v.node);
+}
+
+/** Whether a def's own body, not a def, class or lambda nested in it, holds a `return` with no value. */
+function hasBareReturn(fn: ParseNode): boolean {
+  const visit = (node: ParseNode): boolean =>
+    childrenOf(node).some((child) => {
+      if (child.nodeType === FIXTURE_NODE.Function || child.nodeType === FIXTURE_NODE.Class || child.nodeType === FIXTURE_NODE.Lambda) return false;
+      return (child.nodeType === FIXTURE_NODE.Return && child.d.expr === undefined) || visit(child);
+    });
+  return visit(fn.d.suite as ParseNode);
+}
+
+/**
+ * Each consumer's parameter the called-fixture rule may answer a call of, with the fixture pytest's
+ * lookup fills it from, in the copies' offsets: none for a name a `pytest_generate_tests` hook may
+ * parametrize, and none for a def two modules register whose lookups give different fixtures.
+ */
+function calledFixtures(index: FixtureIndex, overlays: ReadonlyMap<string, Overlay>): CalledFixtures {
+  const inCopy = (file: string, offset: number): number => overlays.get(file)?.toOverlay(offset) ?? offset;
+  const found = new Map<string, { file: string; offset: number; fn: ParseNode } | null>();
+  for (const consumer of index.consumers) {
+    for (const param of consumer.params) {
+      const name = param.d.name as ParseNode;
+      const fixture = index.generates(consumer, name.d.value as string) ? null : index.resolve(consumer, name.d.value as string);
+      const key = calledFixtureKey(consumer.source, inCopy(consumer.source, name.start));
+      const known = found.get(key);
+      if (known === null || (known !== undefined && known.fn !== fixture?.fn)) found.set(key, null);
+      else if (known === undefined) found.set(key, fixture === null ? null : { file: fixture.file, offset: inCopy(fixture.file, (fixture.fn.d.name as ParseNode).start), fn: fixture.fn });
+    }
+  }
+  const out = new Map<string, { file: string; offset: number }>();
+  for (const [key, fact] of found) if (fact !== null) out.set(key, { file: fact.file, offset: fact.offset });
+  return out;
+}
+
+/**
  * The copies of the repo's test files that give pyright each fixture parameter's type, by file;
  * pyright is left reading them. `configs` are the repo's settings files, pytest's config among
  * them. A file with no fixture parameter pyright could type has none and is read as the commit holds it.
  */
 export function fixtureOverlays(files: ReadonlyMap<string, string>, tool: FixtureTool, configs: ReadonlyMap<string, string> = new Map()): ReadonlyMap<string, Overlay> {
+  return fixtureFacts(files, tool, configs).overlays;
+}
+
+/**
+ * The copies fixtureOverlays gives, and each consumer's parameter with the fixture it is filled
+ * from (CalledFixtures), in those copies' offsets; pyright is left reading the copies.
+ */
+export function fixtureFacts(files: ReadonlyMap<string, string>, tool: FixtureTool, configs: ReadonlyMap<string, string> = new Map()): { overlays: ReadonlyMap<string, Overlay>; called: CalledFixtures } {
   const index = new FixtureIndex(files, tool, pytestDiscovery(configs));
-  if (index.fixtures.length === 0) return new Map();
+  if (index.fixtures.length === 0) return { overlays: new Map(), called: new Map() };
   const { types, byDeclaration } = typeFixtures(index, files, tool);
   const independent = independence(index, files, tool, types, byDeclaration);
   // The copies with every typed parameter; an import pyright does not resolve to its class types nothing.
@@ -1421,7 +1543,7 @@ export function fixtureOverlays(files: ReadonlyMap<string, string>, tool: Fixtur
       const named = tool.classAt(imported.file, overlays.get(imported.file)!.tailStart(imported.line) + imported.nameAt, "definition");
       return named === null || named.file !== imported.type.file || named.qualified.join(".") !== imported.type.qualified.join(".");
     });
-    if (failed.length === 0) return overlays;
+    if (failed.length === 0) return { overlays, called: calledFixtures(index, overlays) };
     for (const imported of failed) dropped.add(imported.key);
   }
 }
