@@ -1337,7 +1337,8 @@ function answerCalls(
         const bound = boundFunction(decls, MAX_ALIAS_STEPS, use);
         if (bound?.kind === "external") return EXTERNAL;
         if (bound?.kind !== "class") return UNRESOLVED;
-        return answerFrom([bound.decl]);
+        // What `C()` gets: the class, and the `__init__` it runs.
+        return constructionInit(answerFrom([bound.decl]));
       }
       return UNRESOLVED;
     };
@@ -1706,7 +1707,7 @@ function answerCalls(
         if (own.length > 0 && own.every((d) => nodesOf(d.uri, d.range).length === 0)) {
           // A called fixture parameter is answered before the called-value rule.
           const fixture = callee === name ? calledFixture(call.path, name) : null;
-          return fixture ?? constructionInit(calledValue(call.path, callee, decls));
+          return fixture ?? calledValue(call.path, callee, decls);
         }
       }
       const valued = constructionInit(heldByVariable(call.path, callee, decls, answer));

@@ -216,8 +216,11 @@ describe("a bare decorator is a call of its expression on its line", () => {
     const rows = allRows(db, "pkg/app.py");
     for (const line of [5, 10, 15, 17, 21, 26, 27, 32, 38, 42]) {
       const here = rows.filter((r) => r.line === line);
-      expect(here.length).toBe(1);
-      expect(here[0]!.call_state).not.toBeNull();
+      const call = here.filter((r) => r.call_state !== null);
+      expect(call.length).toBe(1);
+      // Beside the call row, only the __init__ a construction runs, a further target of the same call: `@Registry` constructs Registry.
+      const more = here.filter((r) => r.call_state === null);
+      expect(more.map((r) => ({ pos: r.pos, kind: r.kind, dst: r.dst }))).toEqual(line === 32 ? [{ pos: call[0]!.pos, kind: call[0]!.kind, dst: "pkg/lib.py:Registry.__init__" }] : []);
     }
     db.close();
   });

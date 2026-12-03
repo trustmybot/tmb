@@ -284,8 +284,8 @@ describe("a call of a construction", () => {
     const { db, rows } = await typeBased({ "pkg/__init__.py": "", "pkg/built.py": MODULE });
     expect(callAt(rows, "pkg/built.py", "Mark(1)", 47)).toEqual(resolvedTo("pkg/built.py:Mark.__call__"));
     expect(callAt(rows, "pkg/built.py", "Over(1)", 48)).toEqual(resolvedTo("pkg/built.py:Over.__call__"));
-    // The inner construction keeps its own answer.
-    expect(callAt(rows, "pkg/built.py", "Mark", 47)).toEqual(resolvedTo("pkg/built.py:Mark"));
+    // The inner construction keeps its own answer, the class, and gains the `__init__` it runs.
+    expect(callAt(rows, "pkg/built.py", "Mark", 47)).toEqual({ state: "resolved", target: "pkg/built.py:Mark", more: ["pkg/built.py:Mark.__init__"] });
     db.close();
   });
 
