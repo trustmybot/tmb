@@ -154,6 +154,11 @@ A bare decorator, `@g` or `@x.m` with no call written, is a call of its expressi
 - A standard decorator, `@property`, `@staticmethod` or `@functools.cache`, is an external call, as `property(f)` is.
 - A decorator of another shape, `@handlers[0]`, records no call; `@g(...)` is its written call alone, as before.
 
+A factory that also works as a plain decorator returns its nested def W on one path and something else on another, so the factory half, which needs every return to give W, adds nothing. The line `@f(...)` still reaches W as a must edge where the source proves the path this call takes returns W: F is proven as for the factory half, not async and no generator, with no `return` in a loop, `try`, `with` or `match`; a parameter `p` defaulting to `None`, bound nowhere else in F and given no argument by the line (no `p=`, no positional argument that can reach it, no `*` or `**` argument) is None; and F's body, read with each such `p` None, `if p is None` taking its body and `if p is not None` its `else`, every other test both, reaches only returns that give W.
+
+- For example, `def task(maybe=None, **kw): def wrap(c): ...; if maybe is None: return wrap; return wrap(maybe)`: `@task()` and `@task(x=1)` resolve to `task` and `wrap`.
+- Edge case: `@task(some)`, `@task(maybe=some)`, `@task(*a)`, `@task(**k)`, `maybe` reassigned in `task`, a `callable(maybe)` or `not maybe` test, or a reached return of another call, an attribute or a lambda add nothing. A may edge for those shapes is Planned: the may edges table records one rule today, dispatch to an override.
+
 A name whose other bindings in its scope are all `@typing.overload` or `typing_extensions.overload` stubs, every one written before exactly one definition that comes last, holds that definition: Python binds the name to each in turn and the last stays. The rule reads the name as that definition, both where it checks the bindings of a called def and where it reads a decorator's name, so both halves of the rule apply. The `overload` must be proven the standard library's, as `functools.wraps` is.
 
 - For example, two `@t.overload` stubs of `route`, then `@setup def route(self, rule=None):` returning its nested `decorator`: `app.route("/x")` resolves to `App.route` and `w`, and `@app.route("/")` to `decorator` as well.
