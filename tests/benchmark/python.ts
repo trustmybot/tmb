@@ -331,9 +331,12 @@ export function groundTruthEdges(
  * One edge of the graph: where it is, and the node it resolves to, by its own name and lines.
  * `calledValueAdded` marks a target the called-value rule added
  * beside a module-level variable's node: a further target row of a resolved call whose own row
- * goes to a global variable (`graphEdges`).
+ * goes to a global variable (`graphEdges`). `constructionRuns` marks a target that is what a
+ * construction runs, not the class the references name: a further target row of a resolved call
+ * whose own row goes to a class (the `__init__` the construction runs), and the `__call__` a call
+ * of a construction's result reaches, `C()(x)`, a resolved call whose name is the inner call's text.
  */
-export type PythonEdge = { file: string; pos: number; dst: string; dstName: string; start: number; end: number; calledValueAdded?: boolean };
+export type PythonEdge = { file: string; pos: number; dst: string; dstName: string; start: number; end: number; calledValueAdded?: boolean; constructionRuns?: boolean };
 export type NamedNodes = ReadonlyMap<string, readonly { name: string; start: number; end: number }[]>;
 
 /**
@@ -342,6 +345,13 @@ export type NamedNodes = ReadonlyMap<string, readonly { name: string; start: num
  * variable, not what it holds, so they cannot judge the edge; the runtime calls do.
  */
 export const CALLED_VALUE = "not judged: a called value (the references name the variable, not what it holds)";
+
+/**
+ * The verdict on an edge to what a construction runs, the `__init__` beside the class or the
+ * `__call__` of `C()(x)`: the references name the class at the call, never what it runs, so they
+ * cannot judge the edge; the runtime calls do.
+ */
+export const CONSTRUCTION_RUNS = "not judged: what a construction runs (the references name the class, not the __init__ or __call__ that runs)";
 
 /**
  * The resolution that made the edge being judged. Only type-based resolution resolves a call of a
@@ -363,9 +373,10 @@ const namesOnlyNoNode = (a: CheckerAnswer): boolean => a.answered && a.nodes.len
  * every one `by.other` gives there, another reference such as pyright beside the second judge, is in
  * the repo and no node. Name-based resolution has no rule that resolves a variable by what it holds,
  * so its edge on such a callee stays wrong. A target the
- * called-value rule added beside a module-level variable's node is {@link CALLED_VALUE}.
+ * called-value rule added beside a module-level variable's node is {@link CALLED_VALUE}; an edge to
+ * what a construction runs is {@link CONSTRUCTION_RUNS}.
  */
-export function judgeEdge(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes, by: JudgedResolution = NAME_BASED): "right" | "wrong" | "not judged" | typeof CALLED_VALUE {
+export function judgeEdge(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes, by: JudgedResolution = NAME_BASED): "right" | "wrong" | "not judged" | typeof CALLED_VALUE | typeof CONSTRUCTION_RUNS {
   const v = verdictOf(edge, answers, nodes, by);
   return v === SAME_VARIABLE ? "right" : v;
 }
@@ -381,7 +392,9 @@ export function agreedBySameVariable(edge: PythonEdge, answers: ReadonlyMap<stri
   return verdictOf(edge, answers, nodes) === SAME_VARIABLE;
 }
 
-function verdictOf(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes, by: JudgedResolution = NAME_BASED): "right" | "wrong" | "not judged" | typeof SAME_VARIABLE | typeof CALLED_VALUE {
+function verdictOf(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes, by: JudgedResolution = NAME_BASED): "right" | "wrong" | "not judged" | typeof SAME_VARIABLE | typeof CALLED_VALUE | typeof CONSTRUCTION_RUNS {
+  // The references name the class at a construction, never the __init__ or __call__ it runs.
+  if (edge.constructionRuns === true) return CONSTRUCTION_RUNS;
   const key = placeKey(edge.file, edge.pos);
   const a = answers.get(key);
   if (by.resolution === "typeBased" && a !== undefined && namesOnlyNoNode(a)) {
@@ -433,6 +446,7 @@ function graphEdges(db: Database, files: ReadonlySet<string>): (PythonEdge & Gra
       start: r.start ?? 0,
       end: r.end ?? r.start ?? 0,
       ...(r.state === null && r.callKind === NODE_LABELS.globalVariable ? { calledValueAdded: true } : {}),
+      ...((r.state === null && r.callKind === NODE_LABELS.type) || (r.state === "resolved" && r.qualified.endsWith(".__call__") && r.name.endsWith(")")) ? { constructionRuns: true } : {}),
     }));
 }
 
@@ -771,12 +785,13 @@ export async function measurePython(repoDir: string, sha: string, strategy: Stra
     const judging = strategy === "typeBased" ? await checkerAnswers(repoDir, sha, texts, ref, edges, { tool: judgeDeclarations, sites: false }) : answers;
     const judge = strategy === "typeBased" ? JUDGE : `pyright ${CHECKER_VERSION}`;
     const nodes = namedNodes(db);
-    const verdicts = { right: 0, sameVariable: [] as string[], wrong: [] as string[], notJudged: [] as string[], notWritten: [] as string[], calledValue: [] as string[] };
+    const verdicts = { right: 0, sameVariable: [] as string[], wrong: [] as string[], notJudged: [] as string[], notWritten: [] as string[], calledValue: [] as string[], constructionRuns: [] as string[] };
     for (const edge of edges) {
       const v = verdictOf(edge, judging, nodes, strategy === "typeBased" ? { resolution: "typeBased", other: answers } : NAME_BASED);
       const at = `${edge.file}:${edge.line} \`${edge.name}\``;
       if (v === "right") verdicts.right++;
       else if (v === CALLED_VALUE) verdicts.calledValue.push(at);
+      else if (v === CONSTRUCTION_RUNS) verdicts.constructionRuns.push(at);
       else if (v === SAME_VARIABLE) {
         verdicts.right++;
         verdicts.sameVariable.push(at);
@@ -809,7 +824,7 @@ export async function measurePython(repoDir: string, sha: string, strategy: Stra
     };
     const c = groundTruth.counts;
     const detail = [
-      `edge precision, by ${judge}: ${edges.length} edges, ${verdicts.right} right, ${verdicts.wrong.length} wrong, ${verdicts.notJudged.length} not judged (${judge} gives no answer)${verdicts.notJudged.length > 0 ? `, such as ${verdicts.notJudged.slice(0, EXAMPLES).join(", ")}` : ""}, ${verdicts.notWritten.length} not judged (${judge}'s answer is ${NOT_WRITTEN})${verdicts.notWritten.length > 0 ? `, such as ${verdicts.notWritten.slice(0, EXAMPLES).join(", ")}` : ""}, ${verdicts.calledValue.length} ${CALLED_VALUE}${verdicts.calledValue.length > 0 ? `, such as ${verdicts.calledValue.slice(0, EXAMPLES).join(", ")}` : ""}`,
+      `edge precision, by ${judge}: ${edges.length} edges, ${verdicts.right} right, ${verdicts.wrong.length} wrong, ${verdicts.notJudged.length} not judged (${judge} gives no answer)${verdicts.notJudged.length > 0 ? `, such as ${verdicts.notJudged.slice(0, EXAMPLES).join(", ")}` : ""}, ${verdicts.notWritten.length} not judged (${judge}'s answer is ${NOT_WRITTEN})${verdicts.notWritten.length > 0 ? `, such as ${verdicts.notWritten.slice(0, EXAMPLES).join(", ")}` : ""}, ${verdicts.calledValue.length} ${CALLED_VALUE}${verdicts.calledValue.length > 0 ? `, such as ${verdicts.calledValue.slice(0, EXAMPLES).join(", ")}` : ""}, ${verdicts.constructionRuns.length} ${CONSTRUCTION_RUNS}${verdicts.constructionRuns.length > 0 ? `, such as ${verdicts.constructionRuns.slice(0, EXAMPLES).join(", ")}` : ""}`,
       ...(strategy === "typeBased" ? [`edge precision, agreed by same variable: ${verdicts.sameVariable.length} of the ${verdicts.right} right, by another binding of the name in the same scope as the one ${judge} names${verdicts.sameVariable.length > 0 ? `, such as ${verdicts.sameVariable.slice(0, EXAMPLES).join(", ")}` : ""}`] : []),
       `ground truth edges: ${c.sites} calls whose callee is a name, ${groundTruth.calls.length} declared as a node, ${c.misplaced} not where Python's parser places them (not judged), ${c.noAnswer} no answer (not judged), ${c.outside} outside the repo, ${c.noNode} declared in the repo as no node, ${groundTruth.nameMismatch} declared only as a node of another name than the one called`,
       `calls: ${graph.resolved + graph.external + graph.unresolved} with a state, ${graph.resolved} resolved, ${graph.external} external, ${graph.unresolved} unresolved`,

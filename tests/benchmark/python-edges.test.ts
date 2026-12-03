@@ -12,8 +12,9 @@ import path from "node:path";
 import { BASE_LAYER, openGraphDb } from "../../src/engine/graph/database/db.ts";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
 import { installPinnedTools, JEDI } from "../lib/pinned-tools.ts";
-import { agreedBySameVariable, CALLED_VALUE, type CheckerAnswer, checkerAnswers, graphLinks, JUDGED_BY, judgeEdge, type JudgedResolution, EDGE_CAUSES, measurePython, pythonGroundTruth, groundTruthEdges, type RuntimeNode } from "./python.ts";
+import { agreedBySameVariable, CALLED_VALUE, type CheckerAnswer, CONSTRUCTION_RUNS, checkerAnswers, graphLinks, JUDGED_BY, judgeEdge, type JudgedResolution, EDGE_CAUSES, measurePython, pythonGroundTruth, groundTruthEdges, type RuntimeNode } from "./python.ts";
 import { judgeCannotRun, judgeDeclarations, NOT_WRITTEN } from "./python_judge.ts";
+import type { RuntimeFile } from "./python_runtime.ts";
 import { isRatio, runtimeEdgeRecall } from "./score.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -717,6 +718,81 @@ describe("a call's extra target rows", () => {
       expect(scores.edgePrecision).toMatchObject({ n: 2, of: 2 });
       expect(detail.some((d) => d.startsWith("edge precision, by ") && d.includes(": 2 edges, 2 right, 0 wrong"))).toBe(true);
       expect(detail.some((d) => d.startsWith("wrong edge: "))).toBe(false);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
+// A construction's added targets: `C()` keeps the class and gains the `__init__` that runs, and
+// `C()(x)` reaches the `__call__` of the new instance. The references name the class at the call,
+// never what it runs, so neither edge is judged by them; the runtime calls count both.
+const BUILT = [
+  "class Base:", // 1
+  "    def __init__(self):", // 2
+  "        self.n = 0", // 3
+  "", // 4
+  "", // 5
+  "class Child(Base):", // 6
+  "    pass", // 7
+  "", // 8
+  "", // 9
+  "class Mark:", // 10
+  "    def __call__(self, x):", // 11
+  "        return x", // 12
+  "", // 13
+  "", // 14
+  "def main():", // 15
+  "    Child()", // 16: the class Child and, as a further target, Base.__init__
+  "    return Mark()(2)", // 17: `Mark()` to the class alone (object's __init__ runs), the outer call to Mark.__call__
+  "",
+].join("\n");
+
+describe("what a construction runs", () => {
+  test("the edge-precision scorer counts an edge to what a construction runs as not judged, never wrong", () => {
+    const pos = offsetOf(BUILT, 16, "Child");
+    const nodes = new Map([["run.py", [{ name: "Base", start: 1, end: 3 }, { name: "__init__", start: 2, end: 3 }, { name: "Child", start: 6, end: 7 }, { name: "main", start: 15, end: 17 }]]]);
+    const answers = new Map([[`run.py:${pos}`, { answered: true, nodes: [{ file: "run.py", name: "Child", kind: "class", line: 6 }], nameMismatch: 0, outside: 0, inRepo: 1 } as CheckerAnswer]]);
+    const own = { file: "run.py", pos, dst: "run.py", dstName: "Child", start: 6, end: 7 };
+    const init = { file: "run.py", pos, dst: "run.py", dstName: "__init__", start: 2, end: 3, constructionRuns: true };
+    expect(judgeEdge(own, answers, nodes, { resolution: "typeBased" })).toBe("right");
+    expect(judgeEdge(init, answers, nodes, { resolution: "typeBased" })).toBe(CONSTRUCTION_RUNS);
+    // The same target not flagged is judged, and the references name the class: wrong.
+    expect(judgeEdge({ ...init, constructionRuns: false }, answers, nodes, { resolution: "typeBased" })).toBe("wrong");
+  });
+
+  test("type-based resolution's __init__ beside the class and `C()(x)`'s __call__ are printed as not judged, left out of edge precision, and counted by runtime edge recall", async () => {
+    if (judgeMissing !== null) {
+      console.warn(`skipped: what a construction runs measured: ${judgeMissing}`);
+      return;
+    }
+    const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-benchmark-pyconstruct-")));
+    try {
+      writeFileSync(path.join(repo, "run.py"), BUILT);
+      for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "first"]]) {
+        const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo, encoding: "utf8" });
+        if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+      }
+      const main: RuntimeFile["edges"][number]["caller"] = ["run.py", 15, "main"];
+      // Each runtime edge names only what ran, with no class constructed, so only the added target can find it.
+      const runtime: RuntimeFile = {
+        version: 2,
+        python: "3.12.0",
+        command: [],
+        tests: { passed: 1, failed: 0, errored: 0, skipped: 0 },
+        faults: 0,
+        errors: [],
+        edges: [
+          { caller: main, callee: ["run.py", 2, "Base.__init__"], line: 16, kind: "explicit", via: "construct", count: 1 },
+          { caller: main, callee: ["run.py", 11, "Mark.__call__"], line: 17, kind: "explicit", via: "call", count: 1 },
+        ],
+      };
+      const { scores, detail } = await measurePython(repo, resolveCommit(repo, "HEAD")!, "typeBased", runtime);
+      // Edges: `Child()` to Child (right) and Base.__init__, `Mark()` to Mark (right), `Mark()(2)` to Mark.__call__.
+      expect(scores.edgePrecision).toMatchObject({ n: 2, of: 2 });
+      expect(detail.some((d) => d.startsWith("edge precision, by ") && d.includes(": 4 edges, 2 right, 0 wrong") && d.includes(`, 2 ${CONSTRUCTION_RUNS}, such as run.py:16 \`Child\`, run.py:17 \`Mark()\``))).toBe(true);
+      expect(detail.some((d) => d.startsWith("wrong edge: "))).toBe(false);
+      expect(scores.runtimeEdgeRecall).toMatchObject({ n: 2, of: 2 });
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
