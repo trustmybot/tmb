@@ -117,7 +117,8 @@ describe("a module reaches the tool through the contract", () => {
 
     const found = findCopy(tool.copy, machinePlaces());
     if ("missing" in found) throw new Error(found.missing);
-    const opened = await tool.open(project, found);
+    // pyright loads no tree-sitter parser.
+    const opened = await tool.open(project, found, () => Promise.reject(new Error("pyright asks for no parser")));
     if ("unavailable" in opened) throw new Error(opened.unavailable);
     const configs = new Map([["second.ini", "[second]\n"]]);
     const input: ToolInput = {
