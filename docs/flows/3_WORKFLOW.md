@@ -116,7 +116,7 @@ flowchart TD
 
 - **No approval.** The planner names the branch and starts it without asking.
 - **Pushed only as a backup.** No pull request opens before the review, so no CI runs on the branch.
-- **One pull request, when the topic is done.** The branch does not open one per issue or per stage. The reviewer judges it when the topic is done and the base is brought in, and again at each new tip after a fail or a base merge; never mid-way. It opens early only when another branch needs its code: the planner names that branch in `feature_pr`'s `needed_by`, and that early pull request is the one review before the topic is done, since `feature_pr` still needs a pass at the tip. The engine refuses `feature_pr` while a task on the branch is open and `needed_by` is not given.
+- **One pull request, when the topic is done.** The branch does not open one per issue or per stage. The reviewer judges it when the topic is done and the base is brought in, and again at each new tip after a fail or a base merge; never mid-way. It opens early only when another branch needs its code: the planner names that branch in `feature_pr`'s `needed_by`, and `feature_pr` still needs a pass or a Human waiver at the tip. The engine refuses `feature_pr` while a task on the branch is open and `needed_by` is not given, and refuses `feature_review` while one is open even then, so an early pull request with a task still open is covered by the Human's waiver.
 - **One open feature branch per planner session, in each repo.** A session carries one topic to its end. `feature_start` is refused while the same session has an open feature branch in that repo; the refusal names it. Parallel sessions each carry their own.
 - **One open feature branch per code graph area.** Each feature branch belongs to one area of its repo's code graph, by the area's name. In a Feature branch repo with areas, `feature_start` takes `area`: a new branch without one, or with an area the graph does not list, is refused, and the refusal lists the areas. It is refused while another branch of that area is open, its pull request open or approved; the refusal names that branch. A new name for an area whose newest branch merged or closed is refused too, pointing to reopening that branch with `feature_start <its name>`. A reopened branch keeps its area, and one with none must be given one. A repo with no code graph, or no areas yet, starts a branch with no area and a warning, so a project before onboarding is not blocked. A branch open with no area keeps working.
 - **`task_start` warns about another branch's area.** When the main area of a file in the task's `files` is held by another feature branch of the repo, open, its pull request open or approved, the answer's `areaWarnings` names the area and that branch: the work belongs on that branch, or should be split. The task still starts. The `tests` area never warns, and no code graph, or one that cannot be read, adds nothing.
@@ -171,11 +171,12 @@ flowchart TD
 - **A group per task.** The branch's brief lists each done task's commits in the order they landed. The reviewer reads each group against its spec before it reads what the tasks break together.
 - **Whole diff.** The review reads what the feature branch adds to the base branch.
 - **Docs tasks are in the same review** ([3_TASKS.md](3_TASKS.md#docs-task)).
+- **What refuses a verdict.** `feature_review` records a verdict only on the branch's current tip, and refuses it while a task on the branch is not done or abandoned, when the tip does not hold the base branch's tip (the fetched one on origin, else the local one), when a commit reached the branch outside a task's fold or `feature_update`, and when the reviewer acts in a session that ran one of the branch's tasks. A reviewer whose session is unknown, or one in its planner's session, where subagents share the session and the record cannot tell them apart, is not refused on that last rule.
 - **The planner judges the design fit once,** on the whole branch after the reviewer, not at each close. Each task is judged against the design doc its spec names, which `feature_brief` shows on that task's group; a task that names none is judged against the issue's decisions.
 
 - **Example 1.** A later task undid an earlier task's change. That change is never reviewed.
 - **Example 2.** A conflict was settled on the branch. The reviewer reads it in its settled form.
-- **Example 3.** The branch does not hold the base. Nothing refuses the review; the brief says whether the branch holds the base, and that is how the planner and the reviewer know.
+- **Example 3.** The branch does not hold the base. The engine refuses the verdict and says to run `feature_update`; the brief says whether the branch holds the base, so the planner brings it in before it starts the reviewer.
 - **Edge case.** The branch moves while the reviewer reads. tmb takes a verdict only on the branch's current tip, so the reviewer reads again.
 
 ### Review state
@@ -204,11 +205,13 @@ flowchart LR
 
 ### Merge gate
 
-**The feature branch reaches the base branch only through one gated pull request.** The engine opens it only when a pass or a Human waiver covers the tip. A push straight to the base branch meets the push gate ([3_GIT.md](3_GIT.md#the-push-gate-at-gits-own-hook)).
+**The feature branch reaches the base branch only through one gated pull request.** The engine opens it only when the tip is one tmb made, holds the base branch's tip, and a pass or a Human waiver covers it; an early pull request (`needed_by`) holds the base too. A push straight to the base branch meets the push gate ([3_GIT.md](3_GIT.md#the-push-gate-at-gits-own-hook)).
 
 ```mermaid
 flowchart TD
-    A["Planner asks for the pull request"] --> B{"A pass or a Human waiver covers the tip?"}
+    A["Planner asks for the pull request"] --> T{"The tip is one tmb made and holds the base?"}
+    T -- no --> XT["Refused: settle the outside commit, or run feature_update"]
+    T -- yes --> B{"A pass or a Human waiver covers the tip?"}
     B -- no --> X["Refused: review the branch first"]
     B -- yes --> R{"The repo has a remote?"}
     R -- yes --> O{"A pull request is already open from the branch?"}
@@ -220,7 +223,7 @@ flowchart TD
     RD --> M
 ```
 
-- **Waivers.** A waiver is the Human's call ([PERMISSIONS.md](../architecture/PERMISSIONS.md)). A waiver names one feature branch at its tip, so it covers one repo and nothing merged in later. The record keeps it as a waiver, and the commit's mark on GitHub says the review was waived.
+- **Waivers.** A waiver is the Human's call ([PERMISSIONS.md](../architecture/PERMISSIONS.md)). A waiver names one feature branch at its tip, so it covers one repo and nothing merged in later. It is refused on a tip tmb did not make, as the review is. The record keeps it as a waiver, and the commit's mark on GitHub says the review was waived.
 - **What tmb does not gate.** A pull request the Human opens by hand, and the merge button. The commit's mark on GitHub stops a merge only when the Human makes it a required check ([3_GIT.md](3_GIT.md#beyond-the-local-hook)).
 - **Merged is final.** No task or pull request goes on a merged branch; only `feature_start` reopens it for a new round ([Feature branch](#feature-branch)). The sync with the remote (trustmybot/tmb#70) reads the pull request's state and records its end. The session start, `feature_list`, `feature_abandon` and the dashboard report it from the record without calling GitHub. With issue sync off nothing reads GitHub: a merge counts once the fetched base branch holds the commit, and a fetch that fails changes nothing. The session start names each pull request that ended since the previous planner session, and the local merges it records itself.
 - **Abandoned is final.** The planner or the Human abandons a branch nobody will merge, with a reason. The branch is kept in git.

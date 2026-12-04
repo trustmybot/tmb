@@ -29,6 +29,8 @@ function passFeature(commit: string, reviewer: Actor = REVIEWER) {
   return reviewRecord(store, reviewer, { feature: FEATURE, commit, verdict: "pass" }, context());
 }
 
+type AgentActor = Extract<Actor, { kind: "agent" }>;
+
 const waive = () => featureWaive(store, HUMAN, { feature: FEATURE, reason: "the Human waived it" }, context());
 const openPr = (fields: Record<string, unknown> = {}) => featurePr(store, PLANNER, { feature: FEATURE, title: "The goal", ...fields }, context());
 
@@ -160,7 +162,7 @@ describe("the tip must be one tmb made, at review, waiver and pull request", () 
 
 describe("the reviewer wrote none of the branch's tasks", () => {
   /** A session of its own on `host`, whose main agent takes `role`; returns the actor of that agent in `as` role. */
-  function sessionActor(host: string, sessionRole: string, as: string): Actor {
+  function sessionActor(host: string, sessionRole: string, as: string): AgentActor {
     const session = store.openSession({ host, hostSessionId: `${host}-session`, role: sessionRole });
     return { kind: "agent", role: as, host, session };
   }
@@ -172,7 +174,7 @@ describe("the reviewer wrote none of the branch's tasks", () => {
     store.appendRun(worker, { role: "worker", taskId: started.id });
     commitFile(started.worktree, "a.txt");
     await taskClose(store, worker, { id: started.id }, context());
-    const sameSession: Actor = { ...worker, role: "reviewer" };
+    const sameSession: AgentActor = { ...worker, role: "reviewer" };
     const error = refusal(() => passFeature(tip(), sameSession));
     expect(error.message).toContain(started.id);
     expect(error.message).toContain("wrote");
@@ -203,7 +205,7 @@ describe("the reviewer wrote none of the branch's tasks", () => {
     featureStart(store, HUMAN, { name: FEATURE }, context());
     const planner = sessionActor("host-p", "planner", "planner");
     const started = taskStart(store, planner, { issue_id: issueId, kind: "code", intent: "Change a.txt", files: ["a.txt"], criteria: ["SC1"], feature: FEATURE }, context());
-    const worker: Actor = { ...planner, role: "worker" };
+    const worker: AgentActor = { ...planner, role: "worker" };
     store.appendRun(worker, { role: "worker", taskId: started.id });
     commitFile(started.worktree, "a.txt");
     await taskClose(store, worker, { id: started.id }, context());

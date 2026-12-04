@@ -3,6 +3,7 @@
 import { runGit } from "../../platform/index.ts";
 import type { Feature, Store } from "../../record/index.ts";
 import { docOf } from "./common.ts";
+import { HandlerError } from "../errors.ts";
 import { featureDir, featureTip, knownBase } from "./feature-branches.ts";
 import { isAncestor } from "./fold.ts";
 import { type FeatureBrief, type ReviewGroup, summaryOf } from "./review-inputs.ts";
@@ -79,6 +80,20 @@ function mergeBaseOf(projectDir: string, feature: Feature, tip: string): string 
   const onOrigin = runGit(projectDir, ["rev-parse", "--verify", "--quiet", remoteBase]).ok;
   const merged = runGit(projectDir, ["merge-base", onOrigin ? remoteBase : feature.baseBranch, tip]);
   return merged.ok ? merged.stdout : feature.baseCommit;
+}
+
+/**
+ * Refuses when `tip` does not hold the tip of the feature's base branch: its fetched copy on origin,
+ * or the local base branch when there is no origin copy or the local one is ahead, as the brief's
+ * holdsBase reads it. `doing` names what was refused. A base branch git cannot read refuses with git's reason.
+ */
+export function requireTipHoldsBase(dir: string, feature: Feature, tip: string, doing: string): void {
+  const base = knownBase(dir, feature.baseBranch, `the feature branch ${feature.name}`);
+  if (isAncestor(dir, base, tip)) return;
+  throw new HandlerError(
+    "refused",
+    `the feature branch ${feature.name} at ${tip} does not hold the tip of its base branch ${feature.baseBranch} (${base}), so ${doing}. The planner runs feature_update for ${feature.name} to take the base in, then the branch is reviewed again at its new tip`,
+  );
 }
 
 /** The brief of a feature branch; `projectDir` is the project's folder, and git runs in the feature's repo. */
