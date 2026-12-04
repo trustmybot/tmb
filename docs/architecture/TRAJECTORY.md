@@ -426,7 +426,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 36` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 37` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -548,8 +548,7 @@ Table constraint: a `human` actor has no role and no host; an `agent` actor has 
 | `body` | TEXT | NOT NULL | Default `''` |  |
 | `state` | TEXT | NOT NULL | Default `'open'`. `open` or `closed` |  |
 | `state_reason` | TEXT | nullable | Why it closed, in the remote's words, such as completed, not planned or duplicate |  |
-| `milestone` | TEXT | nullable | The milestone's name, for an issue made in the record. A read shows the `milestones` row's title first | Goes, for `milestone_id` (trustmybot/tmb#70) |
-| `milestone_id` | TEXT | nullable | FK → `milestones.id`. Set by the syncer, and by a milestone change to a mirrored issue that the remote took. Planned (trustmybot/tmb#70): set in the record |  |
+| `milestone_id` | TEXT | nullable | FK → `milestones.id`. On a local issue the record sets it: issue_create and issue_update name the milestone by title, take the `milestones` row of the issue's repo with that title, made with no remote when there is none (the project folder's repo when the issue names none), and `""` clears it. On a mirrored issue the syncer sets it, as does a milestone change the remote took. The upgrade to version 37 moved each older issue's milestone text into it, by the same rules |  |
 | `priority` | TEXT | nullable | `urgent`, `high`, `medium` or `low`, checked by the engine on tmb's own writes. A remote's value outside the list, written by the syncer, is kept as it is and ordered after `low`; no priority comes last. NULL on an issue from before version 26 |  |
 | `type` | TEXT | nullable | The kind of work, such as bug or feature. Set in the record or mirrored from the remote |  |
 | `labels` | TEXT | NOT NULL | A JSON list of free labels. Default `'[]'`. Set in the record or mirrored from the remote |  |
@@ -583,7 +582,7 @@ One row per link between two issues (trustmybot/tmb#402). Record kind `issue_lin
 
 #### `milestones`
 
-One row per milestone, made by the syncer. Record kind `milestone`.
+One row per milestone, made by the syncer, or by issue_create or issue_update naming a title a local issue's repo has no milestone for, with no remote. Record kind `milestone`.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
