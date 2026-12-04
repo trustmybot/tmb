@@ -4,7 +4,8 @@
  * call has its must edges, since F's callers are known only then; the call stays unresolved.
  *
  * Example: `def apply(fn): fn()` with callers `apply(save)` and `apply(load)`: `fn()` has may
- * edges to `save` and `load`.
+ * edges to `save` and `load`. `p` bound again only after the call, `def f(value): value =
+ * value()`, keeps them; bound before it, or in a loop that holds the call too, it gives none.
  *
  * Rule: CODE_GRAPH.md, "Edges on proof".
  */
@@ -236,13 +237,16 @@ const callersOf = (ctx: RuleContext, answered: readonly Answered[]): Map<number,
  * of a def F (parameterOf) that no proof resolves gets a may edge to each function, method or
  * class the repo's callers pass for `p`. The callers are the calls with a must edge to F, or a
  * may edge to it by dispatch to an override; each binds its argument by Python's rule
- * (boundArgument). An argument, and `p`'s default, is a candidate when it is a name or an
- * attribute that answerAt reads, as if it were called there, to a def or a class of the repo:
- * the first such node of its answer, so a variable bound to a function gives the function and a
- * class gives itself, not its `__init__`. An argument that is a parameter of its own def by the
- * same test is followed to that def's callers, at most MAX_PARAMETER_STEPS steps; a parameter
- * reached twice ends the walk. Anything else gives nothing: a lambda, a call, a literal, a
- * subscript. The call stays unresolved; its may edges are labelled with the number of candidates.
+ * (boundArgument), a call of an instance whose must edge goes to `__call__` after the receiver.
+ * An argument, and `p`'s default, is a candidate when it is a name or an attribute that answerAt
+ * reads, as if it were called there, to a def or a class of the repo: the first such node of its
+ * answer, so a variable bound to a function gives the function and a class gives itself, not its
+ * `__init__`. A lambda, or the name of a def nested in a function, gives the named symbol around
+ * it (namedSymbolOf), the def the call is written in included, since it may recurse; at a
+ * module's top it gives nothing. An argument that is a parameter of its own def by the same test
+ * is followed to that def's callers, at most MAX_PARAMETER_STEPS steps; a parameter reached twice
+ * ends the walk. Anything else gives nothing: a call, a literal, a subscript. The call stays
+ * unresolved; its may edges are labelled with the number of candidates.
  */
 const parameterMayEdges = (ctx: RuleContext, p: Parameter, answered: readonly Answered[]): Set<number> => {
   const callers = callersOf(ctx, answered);
