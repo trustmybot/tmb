@@ -426,7 +426,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 34` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 35` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -897,7 +897,7 @@ Each of the seven tables also has `id` (PK), `created_by` and `created_at`. Each
 | | `repo_id` | TEXT | nullable | FK → `repos.id`. The repo the import names; NULL when it names none (trustmybot/tmb#466) |
 | | `detail` | TEXT | NOT NULL | JSON: what was carried and what was left behind |
 | `role_changes` | `role` | TEXT | NOT NULL | The role whose permission changed: one tmb ships or one a project added |
-| | `permission` | TEXT | NOT NULL | The permission, as `task.drop` ([PERMISSIONS.md](PERMISSIONS.md)). Named `action` before version 33; an older event's `action` reads as `permission` |
+| | `permission` | TEXT | NOT NULL | The permission, as `task.abandon` ([PERMISSIONS.md](PERMISSIONS.md)). Named `action` before version 33; an older event's `action` reads as `permission`. `task.drop` and `feature.drop` before version 35, and an older event's `task.drop` reads as `task.abandon` and its `feature.drop` as `feature.abandon` |
 | | `change` | TEXT | NOT NULL | `grant` or `revoke`. The newest row for a role and a permission is in force |
 
 tmb no longer writes `imports` rows since `tmb migrate` was removed (trustmybot/tmb#454); the rows already there keep marking migrated tasks as history. Local issue 01M8TK6A4N173DMHBWH33467C9 tracks dropping the table.

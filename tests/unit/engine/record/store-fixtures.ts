@@ -75,11 +75,26 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
 }
 
 /**
- * Turns a current database back into what version 33 stored: a run's stop cause `max_turns` is
+ * Turns a current database back into what version 34 stored: a role change's permission `task.abandon`
+ * is `task.drop` and `feature.abandon` is `feature.drop`, in its row and in the events that wrote it.
+ * The caller sets the user_version.
+ */
+export function downgradeAbandonPermissionsToV34(db: Database): void {
+  db.run("UPDATE role_changes SET permission = 'task.drop' WHERE permission = 'task.abandon'");
+  db.run("UPDATE role_changes SET permission = 'feature.drop' WHERE permission = 'feature.abandon'");
+  rewritingEvents(db, () => {
+    db.run("UPDATE events SET data = json_set(data, '$.permission', 'task.drop') WHERE record_kind = 'role_change' AND json_extract(data, '$.permission') = 'task.abandon'");
+    db.run("UPDATE events SET data = json_set(data, '$.permission', 'feature.drop') WHERE record_kind = 'role_change' AND json_extract(data, '$.permission') = 'feature.abandon'");
+  });
+}
+
+/**
+ * Turns a current database back into what version 33 stored, after what version 34 stored: a run's stop cause `max_turns` is
  * `out_of_turns` and `canceled` is `killed`, in its row and in the events that wrote it. The caller
  * sets the user_version.
  */
 export function downgradeStopCausesToV33(db: Database): void {
+  downgradeAbandonPermissionsToV34(db);
   db.run("UPDATE runs SET stop_cause = 'out_of_turns' WHERE stop_cause = 'max_turns'");
   db.run("UPDATE runs SET stop_cause = 'killed' WHERE stop_cause = 'canceled'");
   rewritingEvents(db, () => {

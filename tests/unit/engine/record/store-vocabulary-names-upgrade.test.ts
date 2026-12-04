@@ -25,8 +25,8 @@ function writeRecord(s: Store): Written {
   const denied = s.askGateDecision(WORKER, '{"type":"before-tool"}');
   s.answerGateDecision(WORKER, denied, "deny", "no task named");
   const allowed = s.appendGateDecision(PLANNER, { event: "{}", decision: "allow", reason: "at once" });
-  const granted = s.recordRoleChange(PLANNER, { role: "worker", permission: "task.drop", change: "grant" });
-  const revoked = s.recordRoleChange(PLANNER, { role: "worker", permission: "task.drop", change: "revoke" });
+  const granted = s.recordRoleChange(PLANNER, { role: "worker", permission: "task.abandon", change: "grant" });
+  const revoked = s.recordRoleChange(PLANNER, { role: "worker", permission: "task.abandon", change: "revoke" });
   return { pending, denied, allowed, granted, revoked };
 }
 
@@ -72,7 +72,7 @@ describe("an upgrade from v32 to the adopted gate decision and permission names"
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 34 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 35 });
       expect(snapshot(db)).toEqual(expected);
       expect(db.query("SELECT * FROM events ORDER BY id").all()).toEqual(v32.events);
     });
@@ -81,7 +81,7 @@ describe("an upgrade from v32 to the adopted gate decision and permission names"
     expect(s.listGateDecisions().map((gate) => gate.decision)).toEqual(["pending", "deny", "allow"]);
     expect(s.unansweredGateDecisions("9999-01-01T00:00:00.000Z").map((gate) => gate.id)).toEqual([written.pending]);
 
-    expect(s.listRoleChanges().map((change) => [change.permission, change.change])).toEqual([["task.drop", "grant"], ["task.drop", "revoke"]]);
+    expect(s.listRoleChanges().map((change) => [change.permission, change.change])).toEqual([["task.abandon", "grant"], ["task.abandon", "revoke"]]);
 
     s.rebuildProjections();
     expect(peek(snapshot)).toEqual(expected);
@@ -97,7 +97,7 @@ describe("an event an older tmb wrote is read by the new names", () => {
     expect(currentEventData("gate_decision", { decision: "allow" })).toEqual({ decision: "allow" });
     expect(currentEventData("gate_decision", { decision: "deny", reason: "r" })).toEqual({ decision: "deny", reason: "r" });
     expect(currentEventData("comment", { kind: "decision", decision: "asked" })).toEqual({ kind: "decision", decision: "asked" });
-    expect(currentEventData("role_change", { role: "worker", action: "task.drop", change: "grant" })).toEqual({ role: "worker", permission: "task.drop", change: "grant" });
+    expect(currentEventData("role_change", { role: "worker", action: "task.start", change: "grant" })).toEqual({ role: "worker", permission: "task.start", change: "grant" });
     expect(currentEventData("gate_decision", { action: "x" })).toEqual({ action: "x" });
     const data = { decision: "pending" };
     expect(currentEventData("gate_decision", data)).toBe(data);

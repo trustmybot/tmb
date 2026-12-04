@@ -453,7 +453,7 @@ Open, for the Human (trustmybot/tmb#566): whether `feature_pr` and `task_pr` kee
 
 ## Roles and their permissions
 
-Each role holds the permissions in tmb's [permission table](../architecture/PERMISSIONS.md), changed by your grants and revokes. `tmb role grant worker task.drop` lets the worker abandon its own task; `tmb role revoke planner task.waive` takes waiving away from the planner. Each change is recorded with who made it.
+Each role holds the permissions in tmb's [permission table](../architecture/PERMISSIONS.md), changed by your grants and revokes. `tmb role grant worker task.abandon` lets the worker abandon its own task; `tmb role revoke planner task.waive` takes waiving away from the planner. Each change is recorded with who made it.
 
 - The planner creates and deletes the project's own roles. A role with no permissions granted holds only reading the record and the code graph, and a grant to a role that does not exist is refused.
 - Refused: granting `tmb.uninstall`, `project.remove`, `project.purge`, `project.freeze`, `issue.publish`, `extension.install` or `extension.remove`, which stay yours; revoking reading; changing your own permissions; a permission tmb does not have.

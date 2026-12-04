@@ -264,21 +264,24 @@ export function storedRecordKinds(kinds: readonly string[]): string[] {
 /**
  * An event's data as it reads today: an event written before a schema step that renamed a value or a
  * column (a task's or a feature branch's state and `drop_reason` before version 31, a gate decision's
- * `asked` and a role change's `action` before version 33) reads with the new names. The stored event stays as it was written.
+ * `asked` and a role change's `action` before version 33, a run's stop cause before version 34, a role
+ * change's `task.drop` or `feature.drop` before version 35) reads with the new names. Columns are renamed
+ * first, so a value maps under its column's current name: a pre-v33 `action: "task.drop"` reads as
+ * `permission: "task.abandon"`. The stored event stays as it was written.
  */
 export function currentEventData(recordKind: string, data: Record<string, unknown>): Record<string, unknown> {
   const values = RENAMED_VALUES[recordKind] ?? {};
   const columns = RENAMED_COLUMNS[recordKind] ?? {};
-  const renamedValues = Object.entries(values).filter(([column, map]) => typeof data[column] === "string" && Object.hasOwn(map, data[column] as string));
   const oldColumns = Object.keys(columns).filter((column) => column in data);
-  if (renamedValues.length === 0 && oldColumns.length === 0) return data;
-  const current = { ...data };
-  for (const [column, map] of renamedValues) current[column] = map[data[column] as string];
+  const renamed = { ...data };
   for (const column of oldColumns) {
-    current[columns[column]!] = current[column];
-    delete current[column];
+    renamed[columns[column]!] = renamed[column];
+    delete renamed[column];
   }
-  return current;
+  const renamedValues = Object.entries(values).filter(([column, map]) => typeof renamed[column] === "string" && Object.hasOwn(map, renamed[column] as string));
+  if (renamedValues.length === 0 && oldColumns.length === 0) return data;
+  for (const [column, map] of renamedValues) renamed[column] = map[renamed[column] as string];
+  return renamed;
 }
 
 /** The record kind `audit` had before version 13: its old events stay, and the fold skips them (trustmybot/tmb#408). */

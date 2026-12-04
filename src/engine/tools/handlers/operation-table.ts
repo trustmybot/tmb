@@ -134,7 +134,7 @@ const DEFINITIONS = {
     annotations: { readOnlyHint: false, openWorldHint: true },
   },
   feature_abandon: {
-    permission: "feature.drop",
+    permission: "feature.abandon",
     description:
       "End an unmerged feature branch, with the reason; the git branch is kept. Refused while its pull request is open or a task on it is in progress or in review.",
     inputSchema: featureInputs.featureDropSchema,
@@ -232,7 +232,7 @@ const DEFINITIONS = {
     annotations: { readOnlyHint: false, openWorldHint: true },
   },
   task_abandon: {
-    permission: "task.drop",
+    permission: "task.abandon",
     description:
       "Abandon an in-progress, in-review or failed task that is wrong or nobody will finish. tmb removes its worktree unless it has uncommitted work, and keeps a branch with commits. For the planner.",
     inputSchema: taskInputs.taskDropSchema,

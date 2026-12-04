@@ -49,7 +49,7 @@ const steps = (name: string): { args: string[]; command: string }[] => [
   { args: ["remove", name], command: "tmb remove" },
   { args: ["remove", name, "--host", "claude-code"], command: "tmb remove" },
   { args: ["purge", name], command: "tmb purge" },
-  { args: ["role", "grant", "worker", "task.drop"], command: "tmb role grant" },
+  { args: ["role", "grant", "worker", "task.abandon"], command: "tmb role grant" },
   { args: ["role", "revoke", "planner", "task.waive"], command: "tmb role revoke" },
   { args: ["issue", "publish", "01KA0000000000000000000000"], command: "tmb issue publish" },
   { args: ["issue", "publish", "--note", "01KA0000000000000000000000"], command: "tmb issue publish" },
@@ -77,21 +77,21 @@ describe("a step only the Human may take", () => {
   test("on a terminal, anything but yes refuses it and changes nothing; yes runs it", () => {
     const project = setUpProject("true");
     const before = snapshot(project);
-    const refused = asHuman(process.execPath, [CLI, "role", "grant", "worker", "task.drop"], { cwd: project, env, answers: ["y"] });
+    const refused = asHuman(process.execPath, [CLI, "role", "grant", "worker", "task.abandon"], { cwd: project, env, answers: ["y"] });
     expect(refused.status).toBe(1);
-    expect(refused.output).toContain("Type yes to run tmb role grant worker task.drop: ");
+    expect(refused.output).toContain("Type yes to run tmb role grant worker task.abandon: ");
     expect(refused.output).toContain("tmb role grant needs yes typed on the terminal; nothing was done.");
     expect(snapshot(project)).toEqual(before);
 
-    expect(human(["role", "grant", "worker", "task.drop"], project)).toContain("Granted task.drop to worker.");
+    expect(human(["role", "grant", "worker", "task.abandon"], project)).toContain("Granted task.abandon to worker.");
   }, 90_000);
 
   test("tmb role grant, on a terminal with yes, lets the worker drop a task; tmb role list marks it; a fixed step is refused", () => {
     const project = setUpProject("true");
-    expect(human(["role", "grant", "worker", "task.drop"], project)).toContain("Granted task.drop to worker.");
+    expect(human(["role", "grant", "worker", "task.abandon"], project)).toContain("Granted task.abandon to worker.");
     const listed = tmb(["role", "list"], project);
     expect(listed).toContain("worker  (changed)");
-    expect(listed).toContain("+task.drop");
+    expect(listed).toContain("+task.abandon");
     expect(() => human(["role", "grant", "planner", "project.purge"], project)).toThrow("is the Human's alone");
   }, 90_000);
 

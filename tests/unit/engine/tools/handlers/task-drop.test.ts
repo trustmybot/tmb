@@ -115,7 +115,7 @@ describe("task_abandon", () => {
 
   test("the Human may drop a task; a worker and the reviewer are refused", () => {
     const started = taskStart(store, PLANNER, spec(), context());
-    expect(refusal(() => OPERATIONS.task_abandon.run(store, WORKER, { id: started.id, reason: "x" }, context())).message).toContain("the worker may not drop a task (task.drop)");
+    expect(refusal(() => OPERATIONS.task_abandon.run(store, WORKER, { id: started.id, reason: "x" }, context())).message).toContain("the worker may not abandon a task (task.abandon)");
     expect(refusal(() => OPERATIONS.task_abandon.run(store, REVIEWER, { id: started.id, reason: "x" }, context())).code).toBe("refused");
     expect(store.getTask(started.id)!.state).toBe("in_progress");
     expect(taskDrop(store, HUMAN, { id: started.id, reason: "nobody will finish it" }, context()).brief.state).toBe("abandoned");
