@@ -60,10 +60,19 @@ export function mustEdgeRules(moduleRules: readonly MustEdgeRule[]): readonly Mu
  * answered, after its must edges, which name the method overridden; then a call of a parameter,
  * once every call has its answer, since its candidates are what the callers of the parameter's def
  * pass, and a caller is a call with a must edge, or an override's may edge, to that def. The
- * modules' may edge rules come after these, each run on its own pass.
+ * modules' may edge rules come after these, each run on its own pass. Each rule's name is the label
+ * its may edges carry, so it must say which rule made them: a name that is empty, or that two rules
+ * share, is refused before any call is asked.
  */
 export function mayEdgeRules(moduleRules: readonly MayEdgeRule[]): readonly MayEdgeRule[] {
-  return [overrideRule, parameterRule, ...moduleRules];
+  const rules = [overrideRule, parameterRule, ...moduleRules];
+  const seen = new Set<string>();
+  for (const { name } of rules) {
+    if (name.trim() === "") throw new Error("a may edge rule's name is empty: give each may edge rule the name its may edges carry");
+    if (seen.has(name)) throw new Error(`two may edge rules are named ${JSON.stringify(name)}: give each may edge rule a name of its own`);
+    seen.add(name);
+  }
+  return rules;
 }
 
 /** The rule context: what the tool gives, and the answers one rule asks of another, each from the rule that gives it. */

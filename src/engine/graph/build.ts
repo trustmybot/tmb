@@ -9,7 +9,7 @@ import { HEURISTICS_CONSIDER, linguist } from "../linguist/index.ts";
 import { type ExtractedExport, type ExtractedSymbol, type Extraction, extractFile, fileLanguages, languageOf, leftOutRule, moduleOfLanguages, NODE_LABELS, NODE_MODULES_RULE, type SourceLanguage, splitWords, symbolTerms } from "./extract.ts";
 import { BASE_LAYER, dropLayer, layerRow, NAME_BASED, type ResolutionStrategy, TYPE_BASED } from "./database/index.ts";
 import { commitReader, listTree, readBlobs, type TreeEntry } from "./git-source.ts";
-import { LANGUAGES, type LanguageTool, languageNamed, type ToolAnswer, type ToolCall, type ToolNode, machinePlaces, unreadLanguage, type Whose } from "./languages/index.ts";
+import { LANGUAGES, type LanguageTool, languageNamed, mayCandidates, type ToolAnswer, type ToolCall, type ToolNode, machinePlaces, unreadLanguage, type Whose } from "./languages/index.ts";
 import { loadParsers, type Parsers } from "./loader.ts";
 import { ImportConfig, isImportConfigPath } from "./import-config.ts";
 import { type Candidate, callState, NAME_ONLY_EDGES, type ResolvedTarget, Resolver, shortName } from "./resolve.ts";
@@ -417,7 +417,10 @@ async function toolEdges(repoDir: string, commit: string, plans: readonly FilePl
       continue;
     }
     answered.forEach((answer, i) => {
-      const may = "may" in answer && answer.may !== undefined && answer.may.length > 0 ? { may: answer.may.map((n) => nodeRows[n]!), rule: answer.rule } : {};
+      const may =
+        "may" in answer && answer.may !== undefined && answer.may.length > 0
+          ? { may: answer.may.map(({ rule, nodes: [first, ...more] }) => ({ rule, nodes: [nodeRows[first]!, ...more.map((n) => nodeRows[n]!)] as const })) }
+          : {};
       if ("nodes" in answer) {
         const [first, ...more] = answer.nodes;
         answers.set(callRows[i]!, { nodes: [nodeRows[first]!, ...more.map((n) => nodeRows[n]!)], ...may });
@@ -619,9 +622,10 @@ function applyLayer(
       insertEdge.run(layer, ids[symbolIndex]!, ids[dst]!, edge.dst_name, edge.kind, "exact", edge.line, edge.pos ?? null, edge.hint, null, provenance);
     }
     // The call's may edges, in their own table so no count of must edges counts one (CODE_GRAPH.md,
-    // "Edges on proof"): one row per candidate, at the call's place, each with the call's number of candidates.
+    // "Edges on proof"): one row per candidate of each rule, at the call's place, each with the call's number of candidates.
     if (answer !== undefined && "may" in answer && answer.may !== undefined) {
-      for (const dst of answer.may) insertMayEdge.run(layer, ids[symbolIndex]!, ids[dst]!, edge.kind, edge.line, edge.pos ?? null, answer.may.length, answer.rule);
+      const candidates = mayCandidates(answer.may);
+      for (const group of answer.may) for (const dst of group.nodes) insertMayEdge.run(layer, ids[symbolIndex]!, ids[dst]!, edge.kind, edge.line, edge.pos ?? null, candidates, group.rule);
     }
   });
   const unresolvedImports = resolver.unresolvedImports;

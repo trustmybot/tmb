@@ -56,9 +56,18 @@ export { CALLEE_TEXT_MAX };
 
 const UNRESOLVED: ToolAnswer = { state: "unresolved" };
 
-/** An answer with a may edge rule's candidates added to its may edges, labelled with the rule's name; none leaves it as it was. */
-const withMayEdges = (answer: ToolAnswer, rule: MayEdgeRule, candidates: readonly number[]): ToolAnswer =>
-  candidates.length === 0 ? answer : ({ ...answer, may: [...new Set([...candidates, ...("may" in answer ? (answer.may ?? []) : [])])], rule: rule.name } as ToolAnswer);
+/**
+ * An answer with a may edge rule's candidates added to its may edges, in the group labelled with the
+ * rule's name, beside every other rule's group; none leaves it as it was.
+ */
+const withMayEdges = (answer: ToolAnswer, rule: MayEdgeRule, candidates: readonly number[]): ToolAnswer => {
+  if (candidates.length === 0 || "call" in answer) return answer;
+  const groups = answer.may ?? [];
+  const own = groups.find((g) => g.rule === rule.name);
+  const [first, ...more] = [...new Set([...(own?.nodes ?? []), ...candidates])] as [number, ...number[]];
+  const group = { rule: rule.name, nodes: [first, ...more] as const };
+  return { ...answer, may: own === undefined ? [...groups, group] : groups.map((g) => (g === own ? group : g)) };
+};
 
 /**
  * A Python virtual environment is a folder that holds this file (PEP 405), which every tool that

@@ -1,10 +1,12 @@
 // What two or more rules of the Python code graph share (README.md, "Layout"): the tool's own
 // definition turned into nodes, the node a call proven to run a def is a use of, where every binding
-// of a called value leads, and the `__call__` a called instance runs. Each takes the rule context
-// first. It imports no rule file and never the tool.
+// of a called value leads, the `__call__` a called instance runs, the parameter a called name is and
+// the candidates a value written as an argument gives, which the parameter rule and a module's may
+// edge rule both read. Each takes the rule context first. It imports no rule file, no module and
+// never the tool.
 import { valueDef } from "../decorators.ts";
 import type { Declaration, Def, PyType, Range, Uri } from "../facts.ts";
-import { CALLEE_TEXT_MAX, enclosingNamedDef, FIXTURE_NODE, lastNameAt, nestedInFunction, NODE, type ParseNode, scopeOf } from "../syntax.ts";
+import { CALLEE_TEXT_MAX, childrenOf, enclosingNamedDef, FIXTURE_NODE, lastNameAt, nestedInFunction, NODE, type ParseNode, scopeBindingNames, scopeOf } from "../syntax.ts";
 import type { ToolAnswer } from "../../contract.ts";
 import { oneLine } from "../../kit.ts";
 import type { RuleContext } from "./contract.ts";
@@ -243,7 +245,8 @@ export const boundAnswer = (ctx: RuleContext, bound: Extract<Bound, { kind: "fun
     if (step === null || step === "declared") continue;
     for (const node of ctx.overridesOf(ctx.facts.fileOf(step.uri), step.receiver, step.decls, bound.node)) may.add(node);
   }
-  return may.size === 0 ? { nodes: [bound.node] } : { nodes: [bound.node], may: [...may], rule: OVERRIDE_RULE };
+  const [first, ...more] = [...may];
+  return first === undefined ? { nodes: [bound.node] } : { nodes: [bound.node], may: [{ rule: OVERRIDE_RULE, nodes: [first, ...more] }] };
 };
 
 /**
@@ -291,3 +294,153 @@ export const innerCallOf = (text: string, name: ParseNode, row: string): { calle
   const written = oneLine(text.slice(inner.start, inner.start + inner.length));
   return written.length > CALLEE_TEXT_MAX || written !== row ? null : { callee, inner };
 };
+
+/** pyright's category of a plain parameter (`ParamCategory.Simple`), as pyright 1.1.414 numbers it. */
+export const SIMPLE_PARAMETER = 0;
+/** A parameter a call of a bare name reads (parameterOf): its def and the def's node, its syntax and place, and its name. */
+export type Parameter = { file: string; uri: Uri; fn: ParseNode; node: number; param: ParseNode; index: number; name: string };
+
+/** Each node of the repo that is a def or a class, by "Node labels", not a variable: what a parameter's may edge may go to. Read once per context, on the first call of a parameter. */
+const defNodesRead = new WeakMap<RuleContext, Set<number>>();
+export const isDefNode = (ctx: RuleContext, index: number): boolean => {
+  let defNodes = defNodesRead.get(ctx);
+  if (defNodes === undefined) {
+    const { facts } = ctx;
+    const found = new Set<number>();
+    defNodes = found;
+    for (const file of ctx.input.files.keys()) {
+      const uri = facts.uriOf(file);
+      const tree = facts.tree(file);
+      if (tree === undefined) continue;
+      const visit = (n: ParseNode): void => {
+        if (n.nodeType === NODE.Function || n.nodeType === NODE.Class) {
+          const node = facts.nodeNamed(uri, n.d.name as ParseNode);
+          if (node !== null) found.add(node);
+        }
+        for (const child of childrenOf(n)) visit(child);
+      };
+      visit(tree);
+    }
+    defNodesRead.set(ctx, defNodes);
+  }
+  return defNodes.has(index);
+};
+
+/** Whether a def is a method that takes its receiver: a def in a class body, not a `staticmethod`. */
+export const takesReceiver = (ctx: RuleContext, file: string, fn: ParseNode): boolean =>
+  scopeOf(fn)?.nodeType === NODE.Class &&
+  !((fn.d.decorators as ParseNode[] | undefined) ?? []).some((d) => ctx.facts.isStandard(file, d.d.expr as ParseNode, "builtins.staticmethod"));
+
+/**
+ * The parameter a called name is, for the parameter rule (CODE_GRAPH.md, "Edges on proof"): the
+ * one declaration pyright gives for the name is a plain parameter `p` of a def F of the repo that
+ * is a node, never `*args` or `**kwargs`, never the receiver of a method; no `global` or
+ * `nonlocal` in F or a def inside it names `p`; and `use`, the call or the call site the name is
+ * read at, still reads the value F was given (givenAtUse). Null for anything else.
+ */
+export const parameterOf = (ctx: RuleContext, uri: Uri, name: ParseNode, use: ParseNode): Parameter | null => {
+  const { facts } = ctx;
+  // pyright's definition gives every binding of the name in its scope; one is the parameter.
+  const decls = facts.definitionsAt(uri, facts.positionAt(uri, name.start));
+  if (decls.length === 0 || !decls.every((d) => facts.inRepo(d.uri) && d.uri.getFilePath() === decls[0]!.uri.getFilePath())) return null;
+  const declUri = decls[0]!.uri;
+  const names = decls.map((d) => facts.nameAt(declUri, d.range));
+  const declared = names.find((n) => n?.parent?.nodeType === FIXTURE_NODE.Parameter) ?? null;
+  const param = declared?.parent;
+  const fn = param?.parent;
+  if (param?.nodeType !== FIXTURE_NODE.Parameter || param.d.name !== declared || param.d.category !== SIMPLE_PARAMETER || fn?.nodeType !== NODE.Function) return null;
+  const params = fn.d.params as ParseNode[];
+  const index = params.indexOf(param);
+  const file = facts.fileOf(declUri);
+  if (index === 0 && takesReceiver(ctx, file, fn)) return null;
+  const written = declared!.d.value as string;
+  const others = scopeBindingNames(fn).filter((b) => b.name.d.value === written && b.node !== param);
+  if (!names.every((n) => n === declared || others.some((b) => b.name === n))) return null;
+  if (facts.declaredOutside(fn, written) || !givenAtUse(fn, others, use)) return null;
+  const node = facts.nodeNamed(declUri, fn.d.name as ParseNode);
+  return node === null ? null : { file, uri: declUri, fn, node, param, index, name: written };
+};
+
+/**
+ * Whether a use of a parameter `p` of F reads the value F was given, by F's other bindings of `p`
+ * in its own scope (`others`): none; or each a binding, never `del p`, made after the use ends
+ * (boundAfter), while the use runs where F's body reaches it, not in a def, lambda, class or
+ * generator expression that may run later, and no loop around the use in F's body, a `for`, a
+ * `while` or a list, set or dict comprehension, holds one of them. `def f(value): value =
+ * value()` reads the value given; `cb = wrap(cb); cb()` and `while True: p(); p = other` do not.
+ */
+const givenAtUse = (fn: ParseNode, others: readonly { name: ParseNode; node: ParseNode | null }[], use: ParseNode): boolean => {
+  if (others.length === 0) return true;
+  if (!others.every((b) => boundAfter(b, use))) return false;
+  const loops: ParseNode[] = [];
+  for (let n = use.parent; n !== fn; n = n.parent) {
+    if (n === undefined || n.nodeType === NODE.Function || n.nodeType === NODE.Lambda || n.nodeType === NODE.Class) return false;
+    if (n.nodeType === NODE.Comprehension) {
+      // Only a comprehension written in brackets runs at once; a generator expression runs when it is read.
+      const eager = n.parent?.nodeType === FIXTURE_NODE.List || n.parent?.nodeType === FIXTURE_NODE.Set || n.parent?.nodeType === FIXTURE_NODE.Dictionary;
+      if (!eager) return false;
+      loops.push(n);
+    }
+    if (n.nodeType === FIXTURE_NODE.For || n.nodeType === FIXTURE_NODE.While) loops.push(n);
+  }
+  return !loops.some((loop) => others.some((b) => b.name.start >= loop.start && b.name.start < loop.start + loop.length));
+};
+
+/** Whether `a` holds `b`, by their places in one file. */
+const holds = (a: ParseNode, b: ParseNode): boolean => b.start >= a.start && b.start + b.length <= a.start + a.length;
+/**
+ * Whether a binding of a name is made after a use ends: written after it, or the binding of an
+ * assignment, a walrus or a `with ... as` whose value holds the use, since Python binds the
+ * target once the value is computed (`value = value()`). `del` is no binding made after.
+ */
+const boundAfter = (b: { name: ParseNode; node: ParseNode | null }, use: ParseNode): boolean => {
+  if (b.node === null) return false;
+  if (b.name.start >= use.start + use.length) return true;
+  const value = b.node.nodeType === FIXTURE_NODE.WithItem ? b.node.d.expr : b.node.d.rightExpr;
+  const valueFirst = b.node.nodeType === FIXTURE_NODE.Assignment || b.node.nodeType === FIXTURE_NODE.AugmentedAssignment || b.node.nodeType === FIXTURE_NODE.AssignmentExpression || b.node.nodeType === FIXTURE_NODE.WithItem;
+  return valueFirst && value !== undefined && holds(value as ParseNode, use);
+};
+
+/** A def nested in a function that a name is, by the one declaration pyright's definition gives it there; null for anything else. */
+const nestedDefNamed = (ctx: RuleContext, uri: Uri, name: ParseNode): Def | null => {
+  const { facts } = ctx;
+  const decls = facts.definitionsAt(uri, facts.positionAt(uri, name.start));
+  if (decls.length !== 1 || !facts.inRepo(decls[0]!.uri)) return null;
+  const declared = facts.declaredAt(decls[0]!.uri, decls[0]!.range);
+  return declared?.nodeType === NODE.Function && nestedInFunction(declared) ? { file: facts.fileOf(decls[0]!.uri), def: declared } : null;
+};
+
+
+/**
+ * The may edge candidates a value written in the code gives, as the parameter rule reads an
+ * argument (CODE_GRAPH.md, "Edges on proof"): a def or class written by its name below a bare
+ * decorator gives itself; a lambda, or the name of a def nested in a function, gives the named
+ * symbol around it (namedSymbolOf), none at a module's top; a name or an attribute gives the first
+ * def or class of the repo that answerAt reads it to, as if it were called where it is written, so a
+ * variable bound to a function gives the function and a class gives itself, not its `__init__`.
+ * Anything else gives nothing: a call, `functools.partial(...)`, a literal, a subscript. A name
+ * `parameterValue` takes, a parameter the caller follows its own way, gives what it returns; it
+ * returns null for a name it does not take.
+ */
+export const valueCandidates = (ctx: RuleContext, file: string, uri: Uri, value: ParseNode, parameterValue: (name: ParseNode) => readonly number[] | null): readonly number[] => {
+  const declared = value.parent;
+  if (value.nodeType === NODE.Name && (declared?.nodeType === NODE.Function || declared?.nodeType === NODE.Class) && declared.d.name === value) {
+    const node = ctx.facts.nodeNamed(uri, value);
+    return node === null ? [] : [node];
+  }
+  // A lambda is the named symbol around it, the graph's node for what it runs.
+  if (value.nodeType === NODE.Lambda) return nodeOrNone(namedSymbolOf(ctx, { file, def: value }));
+  if (value.nodeType !== NODE.Name && value.nodeType !== NODE.MemberAccess) return [];
+  if (value.nodeType === NODE.Name) {
+    const followed = parameterValue(value);
+    if (followed !== null) return followed;
+    const nested = nestedDefNamed(ctx, uri, value);
+    if (nested !== null) return nodeOrNone(namedSymbolOf(ctx, nested));
+  }
+  // answerAt reads it by the named symbol it is written in, the one around `value`.
+  const name = value.nodeType === NODE.MemberAccess ? (value.d.member as ParseNode) : value;
+  const answer = ctx.answerAt(file, uri, name, value);
+  const node = "nodes" in answer ? answer.nodes.find((n) => isDefNode(ctx, n)) : undefined;
+  return node === undefined ? [] : [node];
+};
+const nodeOrNone = (node: number | null): number[] => (node === null ? [] : [node]);

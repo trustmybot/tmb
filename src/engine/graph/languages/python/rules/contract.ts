@@ -55,7 +55,9 @@ export type MustEdgeRule = {
 };
 
 /**
- * A may edge rule, by the name its may edges carry (MayEdgeRule in languages/contract.ts).
+ * A may edge rule, by the name its may edges carry (MayEdgeRule in languages/contract.ts): a core
+ * rule's name is a constant of its file, a module's rule declares its own, and the registry refuses
+ * a name that is empty or that another rule has (registry.ts, mayEdgeRules).
  * `candidates` reads a call and the answer so far and names the nodes it may call; none leaves the
  * answer as it was. Its pass says when it runs: on "each call", as the call is answered, after its
  * must edges; or on "every call", once every call of the graph has its answer, which `answered`

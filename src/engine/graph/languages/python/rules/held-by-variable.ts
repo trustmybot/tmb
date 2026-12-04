@@ -40,7 +40,7 @@ const heldByVariable = (ctx: RuleContext, file: string, callee: ParseNode, decls
   if (type !== undefined && facts.isInstanceType(type) && boundFunction(ctx, decls, MAX_ALIAS_STEPS, use)?.kind !== "function" && !constructedAsTyped(ctx, callee, decls, use)) return answer;
   const added = held.nodes.filter((n) => n !== variable);
   if (added.length === 0) return answer;
-  return held.may !== undefined && held.may.length > 0 ? { nodes: [variable, ...added], may: held.may, rule: held.rule } : { nodes: [variable, ...added] };
+  return held.may !== undefined && held.may.length > 0 ? { nodes: [variable, ...added], may: held.may } : { nodes: [variable, ...added] };
 };
 /** Whether every binding of a called value, each declaration and every binding the syntax shows (syntaxBindings), is `x = C(...)` with `C` pyright's definition names as one class of the repo, the class pyright's type of the callee is. */
 const constructedAsTyped = (ctx: RuleContext, callee: ParseNode, decls: readonly Declaration[], use: { uri: Uri; node: ParseNode }): boolean => {

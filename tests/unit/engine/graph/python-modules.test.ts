@@ -1,7 +1,8 @@
 // The Python code graph's modules (src/engine/graph/languages/python/README.md, "The module
 // contract"): a module the registry does not list reaches the tool through the contract alone, its
 // settings file, its copy of a file and its rule; and of two modules that give a copy of one file,
-// the first registered module's copy is kept and the later one's is dropped.
+// the first registered module's copy is kept and the later one's is dropped. A module's may edge rule
+// carries the name the module declares for it, and the names are checked before any call is asked.
 import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +10,7 @@ import path from "node:path";
 import type { ToolAnswer, ToolInput } from "../../../../src/engine/graph/languages/contract.ts";
 import type { PythonFacts } from "../../../../src/engine/graph/languages/python/facts.ts";
 import { type FileOverlay, moduleConfigFiles, moduleContributions, PYTHON_MODULES, type PythonModule } from "../../../../src/engine/graph/languages/python/modules/registry.ts";
-import { NOT_MINE, type MustEdgeRule } from "../../../../src/engine/graph/languages/python/rules/registry.ts";
+import { type MayEdgeRule, mayEdgeRules, NOT_MINE, type MustEdgeRule } from "../../../../src/engine/graph/languages/python/rules/registry.ts";
 import { pyright, pyrightWith } from "../../../../src/engine/graph/languages/python/tool.ts";
 import { findCopy, machinePlaces } from "../../../../src/engine/graph/tooling/tool-copy.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
@@ -136,5 +137,27 @@ describe("a module reaches the tool through the contract", () => {
     expect(answers).toEqual([{ nodes: [0] }]);
     expect(second.configsSeen.map((c) => c.get("second.ini"))).toEqual(["[second]\n"]);
     expect(seen).toEqual([{ text: `# first\n${SOURCE}`, at: SOURCE.indexOf("zap") + "# first\n".length }]);
+  });
+});
+
+describe("a may edge rule's name is the module's own", () => {
+  const named = (name: string): MayEdgeRule => ({ name, pass: "every call", candidates: () => [] });
+
+  test("a module's rule with a name of its own joins the core rules after them", () => {
+    expect(mayEdgeRules([named("framework-x")]).map((r) => r.name)).toEqual(["override", "parameter", "framework-x"]);
+  });
+
+  test("an empty name, a name two module rules share and a core rule's name are refused", () => {
+    expect(() => mayEdgeRules([named(" ")])).toThrow("a may edge rule's name is empty");
+    expect(() => mayEdgeRules([named("x"), named("x")])).toThrow('two may edge rules are named "x"');
+    expect(() => mayEdgeRules([named("parameter")])).toThrow('two may edge rules are named "parameter"');
+  });
+
+  test("the pytest module declares its parametrize rule, and the registry's modules' names pass the check", () => {
+    const pytest = PYTHON_MODULES.find((m) => m.name === "pytest")!;
+    const facts = { show: () => {}, tree: () => undefined } as unknown as PythonFacts;
+    const { mayEdgeRules: rules } = pytest.contribute({ files: new Map(), facts, configs: new Map() });
+    expect(rules.map((r) => [r.name, r.pass])).toEqual([["parametrize", "every call"]]);
+    expect(mayEdgeRules(rules).map((r) => r.name)).toEqual(["override", "parameter", "parametrize"]);
   });
 });
