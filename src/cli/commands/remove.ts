@@ -84,7 +84,7 @@ export class PurgeCommand extends ParsedCommand<string> {
   usage(): string {
     return `  tmb purge <project-name>  Do what remove does for every host in the project you are in,
                             named by its home folder's name, then delete its record (.tmb/)
-                            for good: its trajectory cannot be recovered`;
+                            for good: it cannot be recovered`;
   }
 
   protected parse(args: readonly string[]): string {
@@ -104,7 +104,7 @@ export class PurgeCommand extends ParsedCommand<string> {
     }
     const record = path.join(home.dir, PROJECT_DIR_NAME);
     rmSync(record, { recursive: true, force: true });
-    this.runtime.out(`Deleted the record ${record}; its trajectory cannot be recovered.`);
+    this.runtime.out(`Deleted the record ${record}; it cannot be recovered.`);
     return 0;
   }
 }

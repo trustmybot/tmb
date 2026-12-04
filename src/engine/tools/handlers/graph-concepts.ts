@@ -52,7 +52,7 @@ export async function graphConceptUpsert(store: Store, actor: Actor, input: unkn
   }, true);
 }
 
-// --- code_graph_concepts -----------------------------------------------------------------------
+// --- code_graph_concept_list -----------------------------------------------------------------------
 
 export const graphConceptsSchema: InputSchema = {
   type: "object",
@@ -66,7 +66,7 @@ export const graphConceptsSchema: InputSchema = {
 };
 
 export async function graphConcepts(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<GraphAnswer<{ concepts: Concept[] }>> {
-  const { name, query, repo } = validateInput<{ name?: string; query?: string; repo?: string }>("code_graph_concepts", graphConceptsSchema, input);
+  const { name, query, repo } = validateInput<{ name?: string; query?: string; repo?: string }>("code_graph_concept_list", graphConceptsSchema, input);
   return withView(store, actor, context, { repo }, (view) => {
     if (name === undefined) return { concepts: listConcepts(view.db, query) };
     const concept = getConcept(view.db, name);

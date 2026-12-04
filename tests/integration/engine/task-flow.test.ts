@@ -51,7 +51,7 @@ describe("feature branches", () => {
 
     const again = call(project, "feature_start", { name: FEATURE });
     expect(again.isError).toBe(true);
-    expect(again.text).toContain(`already holds a feature branch ${FEATURE}`);
+    expect(again.text).toContain(`the feature branch ${FEATURE} is still open; start its next task on it`);
     const bad = call(project, "feature_start", { name: "bad..name" });
     expect(bad.isError).toBe(true);
     expect(bad.text).toContain("is not a feature branch name");
@@ -109,18 +109,18 @@ describe("task commands", () => {
     const refused = call(project, "task_close", { id: started.id, role: "worker" });
     expect(refused.isError).toBe(true);
     expect(refused.text).toContain(`\`test -f ${WORK_FILE}\` exited 1`);
-    expect(refused.text).toContain("stays open");
+    expect(refused.text).toContain("stays in progress");
 
     const head = commitWork(started.worktree);
     const closed = tool(project, "task_close", { id: started.id, role: "worker" });
-    expect(closed.brief).toMatchObject({ state: "closed", commitSha: head });
+    expect(closed.brief).toMatchObject({ state: "done", commitSha: head });
     expect(git(project, "rev-parse", FEATURE)).toBe(head);
     expect(tmbJson<any[]>(["task", "list"], project).map((task) => task.title)).toEqual(["Other"]);
-    expect(tmbJson(["task", "brief", started.id], project)).toMatchObject({ state: "closed", commitSha: head });
-    expect(tmbJson<any[]>(["task", "list", "--state", "closed"], project)).toMatchObject([{ id: started.id, state: "closed", commitSha: head }]);
-    expect(tmb(["task", "list", "--state", "all"], project)).toContain(`${started.id}  closed  ${started.branch}  Add the work file`);
-    expect(tmb(["task", "list", "--state", "all"], project)).toContain(`closed at: ${head}`);
-    const badState = run(["task", "list", "--state", "done"], project);
+    expect(tmbJson(["task", "brief", started.id], project)).toMatchObject({ state: "done", commitSha: head });
+    expect(tmbJson<any[]>(["task", "list", "--state", "done"], project)).toMatchObject([{ id: started.id, state: "done", commitSha: head }]);
+    expect(tmb(["task", "list", "--state", "all"], project)).toContain(`${started.id}  done    ${started.branch}  Add the work file`);
+    expect(tmb(["task", "list", "--state", "all"], project)).toContain(`done at: ${head}`);
+    const badState = run(["task", "list", "--state", "closed"], project);
     expect(badState.status).toBe(1);
     expect(badState.stderr).toContain("state");
     withStore(project, (store) => {
@@ -136,11 +136,11 @@ describe("task commands", () => {
     tool(project, "feature_start", { name: FEATURE });
     const old = tool(project, "task_start", { issue_id: issue.id, kind: "code", intent: "First try", files: ["src"], criteria: ["SC1"] });
 
-    expect(call(project, "task_drop", { id: old.id }).isError).toBe(true);
-    tool(project, "task_drop", { id: old.id, reason: "the approach is wrong" });
+    expect(call(project, "task_abandon", { id: old.id }).isError).toBe(true);
+    tool(project, "task_abandon", { id: old.id, reason: "the approach is wrong" });
     expect(existsSync(old.worktree)).toBe(false);
-    expect(tmb(["task", "list"], project)).toContain("No open tasks.");
-    expect(tmb(["task", "list", "--state", "dropped"], project)).toContain("dropped: the approach is wrong");
+    expect(tmb(["task", "list"], project)).toContain("No in-progress tasks.");
+    expect(tmb(["task", "list", "--state", "abandoned"], project)).toContain("abandoned: the approach is wrong");
 
     const next = tool(project, "task_start", { issue_id: issue.id, kind: "code", intent: "Second try", files: ["src"], criteria: ["SC1"], replaces: old.id });
     expect(next.brief.replaces).toBe(old.id);
@@ -181,13 +181,13 @@ describe("task tools", () => {
 
       const head = commitWork(started.worktree);
       const closed = await callJson(client, "task_close", { id: started.id, role: "worker" });
-      expect(closed.brief).toMatchObject({ state: "closed", commitSha: head });
+      expect(closed.brief).toMatchObject({ state: "done", commitSha: head });
       expect(closed.checks[0]).toMatchObject({ command: `test -f ${WORK_FILE}`, status: "passed", exitCode: 0 });
       expect(await callJson<any[]>(client, "task_list", {})).toEqual([]);
     } finally {
       await client.close();
     }
-    withStore(project, (store) => expect(store.getTask(store.listTasks("closed")[0]!.id)!.createdBy).toEqual({ kind: "agent", role: "planner", host: "test" }));
+    withStore(project, (store) => expect(store.getTask(store.listTasks("done")[0]!.id)!.createdBy).toEqual({ kind: "agent", role: "planner", host: "test" }));
   });
 });
 

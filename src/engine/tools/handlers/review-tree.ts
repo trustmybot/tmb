@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { gitFailure, PROJECT_DIR_NAME, runGit } from "../../platform/index.ts";
 import type { Feature, Store } from "../../record/index.ts";
-import { CLOSED } from "./common.ts";
+import { DONE } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { branchRef, checkoutOf } from "./fold.ts";
 
@@ -146,8 +146,8 @@ export function featureReviewFolder(dir: string, feature: Feature, tip: string):
 
 /**
  * The newest tip tmb moved the feature branch to: a task's fold (the close that recorded it closed at
- * its commit) or a feature_update (the event that names the commit it moved to). Null when the record
- * holds neither, as for a branch only feature_start made.
+ * its commit), or a feature_update or a feature_start reopen (the event that names the commit it moved
+ * to as `to`). Null when the record holds none, as for a branch only feature_start made.
  */
 export function lastTipTmbMade(store: Store, feature: Feature): string | null {
   let newest: { eventId: string; commit: string } | null = null;
@@ -159,7 +159,7 @@ export function lastTipTmbMade(store: Store, feature: Feature): string | null {
   }
   for (const task of store.listFeatureTasks(feature.id)) {
     for (const event of store.history(task.id)) {
-      if (event.type === "updated" && event.data.state === CLOSED) consider(event.id, event.data.commit_sha);
+      if (event.type === "updated" && event.data.state === DONE) consider(event.id, event.data.commit_sha);
     }
   }
   return (newest as { commit: string } | null)?.commit ?? null;

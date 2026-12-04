@@ -59,7 +59,7 @@ describe("an upgrade from v25 (trustmybot/tmb#472)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 30 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 35 });
       expect(db.query("SELECT * FROM issues ORDER BY id").all()).toEqual(oldIssues.map((row) => ({ ...row, priority: null, repo_id: null })));
       expect(db.query("SELECT * FROM issue_links").all()).toEqual([]);
       // No row changed, so no event was written.
@@ -249,7 +249,7 @@ describe("the issue tools only gain fields (trustmybot/tmb#402)", () => {
     const link = s.linkIssues(b, "blocked_by", a, PLANNER);
     const detail = issueGet(s, HUMAN, { id: b });
     expect(detail.issue).toMatchObject({ id: b, priority: null, type: null, labels: [], assignees: [], blocked: true, links: [{ id: link, issueId: b, kind: "blocked_by", targetId: a }] });
-    expect(Object.keys(detail).sort()).toEqual(["discussions", "issue", "newestDecision"]);
+    expect(Object.keys(detail).sort()).toEqual(["comments", "issue", "newestDecision"]);
     const list = issueList(s, HUMAN, {});
     expect(list.issues.map((issue) => issue.id)).toEqual([b, a]);
     expect(list.issues[1]).toEqual({ id: a, ref: null, title: "A", state: "open", milestone: null, snippet: "", priority: "urgent", type: "bug", labels: ["ui"], assignees: ["octocat"], links: [expect.objectContaining({ id: link })], blocked: false });

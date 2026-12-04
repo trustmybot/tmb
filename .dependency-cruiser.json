@@ -62,8 +62,8 @@
       }
     },
     {
-      "name": "cli-folder-through-its-door",
-      "comment": "One door: a file in one cli folder imports another cli folder only through that folder's index.ts.",
+      "name": "cli-folder-through-its-entry-point",
+      "comment": "One entry point: a file in one cli folder imports another cli folder only through that folder's index.ts.",
       "severity": "error",
       "from": {
         "path": "^src/cli/([^/]+)/"
@@ -77,8 +77,8 @@
       }
     },
     {
-      "name": "cli-entry-through-the-doors",
-      "comment": "One door: the cli's entry, src/cli/index.ts, imports a cli folder only through that folder's index.ts.",
+      "name": "cli-entry-through-the-entry-points",
+      "comment": "One entry point: the cli's entry, src/cli/index.ts, imports a cli folder only through that folder's index.ts.",
       "severity": "error",
       "from": {
         "path": "^src/cli/index\\.ts$"
@@ -89,8 +89,8 @@
       }
     },
     {
-      "name": "cli-commands-subfolder-through-its-door",
-      "comment": "One door: a file outside a commands subfolder, such as commands/doctor/ or commands/setup/, imports it only through its index.ts.",
+      "name": "cli-commands-subfolder-through-its-entry-point",
+      "comment": "One entry point: a file outside a commands subfolder, such as commands/doctor/ or commands/setup/, imports it only through its index.ts.",
       "severity": "error",
       "from": {
         "path": "^src/cli/",
@@ -102,8 +102,8 @@
       }
     },
     {
-      "name": "cli-commands-subfolders-through-their-doors",
-      "comment": "One door: a file in one commands subfolder imports another commands subfolder only through that subfolder's index.ts.",
+      "name": "cli-commands-subfolders-through-their-entry-points",
+      "comment": "One entry point: a file in one commands subfolder imports another commands subfolder only through that subfolder's index.ts.",
       "severity": "error",
       "from": {
         "path": "^src/cli/commands/([^/]+)/"
@@ -161,8 +161,8 @@
       }
     },
     {
-      "name": "adapters-folder-through-its-door",
-      "comment": "One door: a file in one adapters folder, at any depth such as claude-code/ or claude-code/migrate-plugin/, imports another adapters folder only through that folder's index.ts. Files in one folder import each other directly, and a subfolder may import its top folder's plain files, such as migrate-plugin/ -> claude-code/host.ts.",
+      "name": "adapters-folder-through-its-entry-point",
+      "comment": "One entry point: a file in one adapters folder, at any depth such as <adapter>/ or <adapter>/<subfolder>/, imports another adapters folder only through that folder's index.ts. Files in one folder import each other directly, and a subfolder may import its top folder's plain files, such as <adapter>/<subfolder>/ -> <adapter>/host.ts.",
       "severity": "error",
       "from": {
         "path": "^src/adapters/(([^/]+)/?.*)/[^/]+\\.ts$"
@@ -177,8 +177,8 @@
       }
     },
     {
-      "name": "adapters-entry-through-the-doors",
-      "comment": "One door: the adapters' entry, src/adapters/index.ts, imports an adapters folder only through that folder's index.ts.",
+      "name": "adapters-entry-through-the-entry-points",
+      "comment": "One entry point: the adapters' entry, src/adapters/index.ts, imports an adapters folder only through that folder's index.ts.",
       "severity": "error",
       "from": {
         "path": "^src/adapters/index\\.ts$"
@@ -267,8 +267,8 @@
       }
     },
     {
-      "name": "dashboard-folder-through-its-door",
-      "comment": "One door: a file in one dashboard server folder imports another server folder only through that folder's index.ts.",
+      "name": "dashboard-folder-through-its-entry-point",
+      "comment": "One entry point: a file in one dashboard server folder imports another server folder only through that folder's index.ts.",
       "severity": "error",
       "from": {
         "path": "^src/dashboard/([^/]+)/",
@@ -283,8 +283,8 @@
       }
     },
     {
-      "name": "dashboard-entry-through-the-doors",
-      "comment": "One door: the dashboard's entry, src/dashboard/index.ts, imports a dashboard folder only through that folder's index.ts, and the web only through web/index.html.",
+      "name": "dashboard-entry-through-the-entry-points",
+      "comment": "One entry point: the dashboard's entry, src/dashboard/index.ts, imports a dashboard folder only through that folder's index.ts, and the web only through web/index.html.",
       "severity": "error",
       "from": {
         "path": "^src/dashboard/index\\.ts$"
@@ -320,8 +320,8 @@
       }
     },
     {
-      "name": "dashboard-web-folder-through-its-door",
-      "comment": "One door: a file in one web folder imports another web folder only through that folder's index.ts.",
+      "name": "dashboard-web-folder-through-its-entry-point",
+      "comment": "One entry point: a file in one web folder imports another web folder only through that folder's index.ts.",
       "severity": "error",
       "from": {
         "path": "^src/dashboard/web/([^/]+)/"
@@ -335,8 +335,8 @@
       }
     },
     {
-      "name": "dashboard-web-entry-through-the-doors",
-      "comment": "One door: the web's main.tsx and App.tsx import a web folder only through that folder's index.ts.",
+      "name": "dashboard-web-entry-through-the-entry-points",
+      "comment": "One entry point: the web's main.tsx and App.tsx import a web folder only through that folder's index.ts.",
       "severity": "error",
       "from": {
         "path": "^src/dashboard/web/(main|App)\\.tsx$"
@@ -347,8 +347,8 @@
       }
     },
     {
-      "name": "dashboard-web-views-subfolder-through-its-door",
-      "comment": "One door: a file outside a page folder, such as views/issues/ or views/tasks/, imports it only through its index.ts.",
+      "name": "dashboard-web-views-subfolder-through-its-entry-point",
+      "comment": "One entry point: a file outside a page folder, such as views/issues/ or views/tasks/, imports it only through its index.ts.",
       "severity": "error",
       "from": {
         "path": "^src/dashboard/web/",
@@ -360,8 +360,8 @@
       }
     },
     {
-      "name": "dashboard-web-views-subfolders-through-their-doors",
-      "comment": "One door: a file in one page folder imports another page folder only through that folder's index.ts.",
+      "name": "dashboard-web-views-subfolders-through-their-entry-points",
+      "comment": "One entry point: a file in one page folder imports another page folder only through that folder's index.ts.",
       "severity": "error",
       "from": {
         "path": "^src/dashboard/web/views/([^/]+)/"
@@ -375,8 +375,8 @@
       }
     },
     {
-      "name": "dashboard-web-shared-list-through-its-door",
-      "comment": "One door: a file outside shared/list/ imports it only through shared/list/index.ts.",
+      "name": "dashboard-web-shared-list-through-its-entry-point",
+      "comment": "One entry point: a file outside shared/list/ imports it only through shared/list/index.ts.",
       "severity": "error",
       "from": {
         "path": "^src/dashboard/web/",
@@ -444,8 +444,8 @@
       }
     },
     {
-      "name": "engine-folder-through-its-door",
-      "comment": "One door: a file in one engine folder, hooks/ included, imports another engine folder only through that folder's index.ts, and tools/handlers/ only through handlers/index.ts.",
+      "name": "engine-folder-through-its-entry-point",
+      "comment": "One entry point: a file in one engine folder, hooks/ included, imports another engine folder only through that folder's index.ts, and tools/handlers/ only through handlers/index.ts.",
       "severity": "error",
       "from": {
         "path": "^src/engine/([^/]+)/"
@@ -460,8 +460,8 @@
       }
     },
     {
-      "name": "tools-handlers-through-its-door",
-      "comment": "One door: a file outside tools/handlers/ imports it only through handlers/index.ts. Files inside handlers/ import their siblings directly.",
+      "name": "tools-handlers-through-its-entry-point",
+      "comment": "One entry point: a file outside tools/handlers/ imports it only through handlers/index.ts. Files inside handlers/ import their siblings directly.",
       "severity": "error",
       "from": {
         "path": "^src/",
@@ -473,8 +473,8 @@
       }
     },
     {
-      "name": "engine-entry-through-the-doors",
-      "comment": "One door: the engine's entry, src/engine/index.ts, imports an engine folder, hooks/ included, only through that folder's index.ts, and tools/handlers/ only through handlers/index.ts.",
+      "name": "engine-entry-through-the-entry-points",
+      "comment": "One entry point: the engine's entry, src/engine/index.ts, imports an engine folder, hooks/ included, only through that folder's index.ts, and tools/handlers/ only through handlers/index.ts.",
       "severity": "error",
       "from": {
         "path": "^src/engine/index\\.ts$"
@@ -488,8 +488,8 @@
       }
     },
     {
-      "name": "graph-languages-through-its-door",
-      "comment": "One door: a file directly in graph/ imports graph/languages/ only through languages/index.ts. Files inside languages/ import their siblings directly.",
+      "name": "graph-languages-through-its-entry-point",
+      "comment": "One entry point: a file directly in graph/ imports graph/languages/ only through languages/index.ts. Files inside languages/ import their siblings directly.",
       "severity": "error",
       "from": {
         "path": "^src/engine/graph/[^/]+\\.ts$"
@@ -500,8 +500,8 @@
       }
     },
     {
-      "name": "graph-tooling-through-its-door",
-      "comment": "One door: a file directly in graph/ imports graph/tooling/ only through tooling/index.ts. Files inside tooling/ import their siblings directly.",
+      "name": "graph-tooling-through-its-entry-point",
+      "comment": "One entry point: a file directly in graph/ imports graph/tooling/ only through tooling/index.ts. Files inside tooling/ import their siblings directly.",
       "severity": "error",
       "from": {
         "path": "^src/engine/graph/[^/]+\\.ts$"
@@ -512,8 +512,8 @@
       }
     },
     {
-      "name": "graph-database-through-its-door",
-      "comment": "One door: a file anywhere in graph/ outside database/ imports graph/database/ only through database/index.ts. Files inside database/ import their siblings directly.",
+      "name": "graph-database-through-its-entry-point",
+      "comment": "One entry point: a file anywhere in graph/ outside database/ imports graph/database/ only through database/index.ts. Files inside database/ import their siblings directly.",
       "severity": "error",
       "from": {
         "path": "^src/engine/graph/",
@@ -525,8 +525,8 @@
       }
     },
     {
-      "name": "graph-knowledge-through-its-door",
-      "comment": "One door: a file anywhere in graph/ outside knowledge/ imports graph/knowledge/ only through knowledge/index.ts. Files inside knowledge/ import their siblings directly.",
+      "name": "graph-knowledge-through-its-entry-point",
+      "comment": "One entry point: a file anywhere in graph/ outside knowledge/ imports graph/knowledge/ only through knowledge/index.ts. Files inside knowledge/ import their siblings directly.",
       "severity": "error",
       "from": {
         "path": "^src/engine/graph/",

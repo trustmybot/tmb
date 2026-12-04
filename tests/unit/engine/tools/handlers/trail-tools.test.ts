@@ -1,4 +1,4 @@
-// The record-read tools and the checks' dry run: trajectory_runs, task_history and check_dry_run. Each
+// The record-read tools and the checks' dry run: run_list, task_history and check_dry_run. Each
 // reads the record through its repositories, and the dry run leaves no worktree and no record
 // behind. Runs against a real git repository.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -89,7 +89,7 @@ function dryRunFolders(): string[] {
   return existsSync(dir) ? readdirSync(dir).filter((name) => name.startsWith("dry-run-")) : [];
 }
 
-describe("trajectory_runs", () => {
+describe("run_list", () => {
   test("an empty record lists no runs", () => {
     expect(runList(store, PLANNER, {})).toEqual({ runs: [], total: 0 });
     expect(runList(store, PLANNER, { state: "stale" })).toEqual({ runs: [], total: 0 });
@@ -168,7 +168,7 @@ describe("trajectory_runs", () => {
   });
 
   test("every role reads it", () => {
-    for (const actor of [PLANNER, WORKER, REVIEWER]) expect(OPERATIONS.trajectory_runs.run(store, actor, {})).toEqual({ runs: [], total: 0 });
+    for (const actor of [PLANNER, WORKER, REVIEWER]) expect(OPERATIONS.run_list.run(store, actor, {})).toEqual({ runs: [], total: 0 });
   });
 });
 
@@ -181,7 +181,7 @@ describe("task_history", () => {
   test("a task with nothing done holds its start alone", () => {
     const started = taskStart(store, PLANNER, spec(), context());
     const history = taskHistory(store, PLANNER, { id: started.id });
-    expect(history).toMatchObject({ id: started.id, state: "open" });
+    expect(history).toMatchObject({ id: started.id, state: "in_progress" });
     expect(history.trail.map((entry) => entry.what)).toEqual(["start", "change"]);
     expect((history.trail[0] as { detail: Record<string, unknown> }).detail.spec).toBeUndefined();
   });
@@ -189,13 +189,13 @@ describe("task_history", () => {
   test("holds the start, failed and passed close attempts with their output, the close, push, runs, reviews, denials and replacement, oldest first", async () => {
     const started = taskStart(store, PLANNER, spec(), context());
     const run = store.appendRun(WORKER, { taskId: started.id, role: "worker" });
-    store.appendGuardDecision(WORKER, {
+    store.appendGateDecision(WORKER, {
       event: JSON.stringify({ type: "before-agent-start", role: "worker", action: `task_id=${started.id.toLowerCase()}` }),
       decision: "deny",
       reason: "the worktree is missing",
     });
-    store.appendGuardDecision(WORKER, { event: JSON.stringify({ type: "before-agent-start", role: "worker", action: `task_id=${started.id}` }), decision: "allow", reason: "ok" });
-    store.appendGuardDecision(WORKER, { event: JSON.stringify({ type: "before-agent-start", role: "worker", action: `task_id=${UNKNOWN_ID}` }), decision: "deny", reason: "other" });
+    store.appendGateDecision(WORKER, { event: JSON.stringify({ type: "before-agent-start", role: "worker", action: `task_id=${started.id}` }), decision: "allow", reason: "ok" });
+    store.appendGateDecision(WORKER, { event: JSON.stringify({ type: "before-agent-start", role: "worker", action: `task_id=${UNKNOWN_ID}` }), decision: "deny", reason: "other" });
     commitWork(started.worktree);
 
     writeSetting(store, HUMAN, "checks", ["echo it broke here && exit 3"]);
@@ -230,8 +230,8 @@ describe("task_history", () => {
     const replacement = taskStart(store, PLANNER, spec({ replaces: started.id }), context());
 
     const trail = taskHistory(store, REVIEWER, { id: started.id }).trail;
-    const drop = trail.find((entry) => entry.what === "drop") as { detail: Record<string, unknown> };
-    expect(drop.detail).toEqual({ state: "dropped", cause: "dropped", cause_ref: null, note: "the approach is wrong", drop_reason: "the approach is wrong" });
+    const drop = trail.find((entry) => entry.what === "abandon") as { detail: Record<string, unknown> };
+    expect(drop.detail).toEqual({ state: "abandoned", cause: "abandoned", cause_ref: null, note: "the approach is wrong", abandon_reason: "the approach is wrong" });
     expect(trail.at(-1)).toMatchObject({ what: "replaced_by", task: replacement.id });
   });
 });

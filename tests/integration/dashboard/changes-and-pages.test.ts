@@ -31,7 +31,7 @@ describe("the Human's changes", () => {
       body: JSON.stringify({ body: "plain" }),
     });
     expect(plain.status).toBe(415);
-    expect((await api(`issues/${ids.issueId}`)).discussions).toHaveLength(before.discussions.length);
+    expect((await api(`issues/${ids.issueId}`)).comments).toHaveLength(before.comments.length);
   });
 
   test("records a note and a decision as the Human", async () => {
@@ -39,7 +39,7 @@ describe("the Human's changes", () => {
     expect((await post(`issues/${ids.issueId}/comment`, { body: "A note from the page." }, { "x-tmb-token": t })).status).toBe(200);
     expect((await post(`issues/${ids.issueId}/comment`, { body: "Ship it behind a flag.", kind: "decision" }, { "x-tmb-token": t })).status).toBe(200);
     const detail = await api(`issues/${ids.issueId}`);
-    const [note, decision] = detail.discussions.slice(-2);
+    const [note, decision] = detail.comments.slice(-2);
     expect(note).toMatchObject({ kind: "note", body: "A note from the page.", author: "human" });
     expect(decision).toMatchObject({ kind: "decision", author: "human" });
     expect(detail.decision_in_force).toBe(decision.id);
@@ -77,7 +77,7 @@ describe("the Human's changes", () => {
   test("offers no change to a task: tasks run between the planner and its agents", async () => {
     const t = await token();
     const before = (await api(`tasks/${ids.taskId}`)).task;
-    for (const change of ["close", "drop", "start", "pr", "edit"]) {
+    for (const change of ["close", "drop", "abandon", "start", "pr", "edit"]) {
       expect((await post(`tasks/${ids.taskId}/${change}`, { reason: "from the page" }, { "x-tmb-token": t })).status).not.toBe(200);
     }
     expect((await api(`tasks/${ids.taskId}`)).task).toMatchObject({ state: before.state, title: before.title });
@@ -180,7 +180,7 @@ describe("every page shows its data", () => {
   });
 
   test("runs, checks and gate decisions", async () => {
-    await show("#/runs", "Agent Runs", "Per Session", "Per Day", "Check Runs", "Gate Decisions", SEED.taskTitle, SEED.guardReason, SEED.workerRunner, "out_of_turns");
+    await show("#/runs", "Agent Runs", "Per Session", "Per Day", "Check Runs", "Gate Decisions", SEED.taskTitle, SEED.guardReason, SEED.workerRunner, "max_turns");
   });
 
   test("audit", async () => {

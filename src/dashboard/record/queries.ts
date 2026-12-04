@@ -51,14 +51,14 @@ const ISSUE_LIST_SQL = `
 SELECT i.id, i.title, i.state, i.milestone, i.created_by, i.created_at, i.updated_at, r.url AS remote, i.remote_url, i.remote_created_at,
   COALESCE(i.remote_created_at, i.created_at) AS opened_at,
   (SELECT count(*) FROM tasks t WHERE t.issue_id = i.id) AS task_count,
-  (SELECT count(*) FROM tasks t WHERE t.issue_id = i.id AND t.state = 'closed') AS tasks_done,
-  (SELECT count(*) FROM discussions d WHERE d.issue_id = i.id) AS discussion_count
+  (SELECT count(*) FROM tasks t WHERE t.issue_id = i.id AND t.state = 'done') AS tasks_done,
+  (SELECT count(*) FROM comments d WHERE d.issue_id = i.id) AS comment_count
 FROM issues i LEFT JOIN remotes r ON r.id = i.remote ORDER BY i.id`;
 
 // A mirrored row's `remote` holds its remotes id (trustmybot/tmb#467); readers show the remote's
 // host/owner/name instead. The joined `remote` comes after `*`, so it replaces the stored id.
 const ISSUE_SQL = "SELECT i.*, r.url AS remote FROM issues i LEFT JOIN remotes r ON r.id = i.remote";
-const DISCUSSION_SQL = "SELECT d.*, r.url AS remote FROM discussions d LEFT JOIN remotes r ON r.id = d.remote";
+const COMMENT_SQL = "SELECT d.*, r.url AS remote FROM comments d LEFT JOIN remotes r ON r.id = d.remote";
 
 const TASK_SQL = `
 SELECT t.id, t.issue_id, i.title AS issue_title, t.title, t.spec, t.state, t.kind, t.branch, t.worktree,
@@ -167,11 +167,11 @@ export class RecordQueries {
   issueDetail(id: string): Row | null {
     const issue = this.db.query(`${ISSUE_SQL} WHERE i.id = ?`).get(id) as Row | null;
     if (!issue) return null;
-    const discussions = this.all(`${DISCUSSION_SQL} WHERE d.issue_id = ? ORDER BY d.id`, id).map((r) => shape(r));
-    const decision = [...discussions].reverse().find((d) => d.kind === "decision") ?? null;
+    const comments = this.all(`${COMMENT_SQL} WHERE d.issue_id = ? ORDER BY d.id`, id).map((r) => shape(r));
+    const decision = [...comments].reverse().find((d) => d.kind === "decision") ?? null;
     return {
       issue: shape(issue),
-      discussions,
+      comments,
       decision_in_force: decision?.id ?? null,
       tasks: this.all(`${TASK_SQL} WHERE t.issue_id = ? ORDER BY t.id`, id).map((r) => shape(r)),
       milestones: this.all("SELECT DISTINCT milestone FROM issues WHERE milestone IS NOT NULL ORDER BY milestone").map((r) => r.milestone),
@@ -196,7 +196,7 @@ export class RecordQueries {
     return this.all(`SELECT f.*,
          (SELECT p.url FROM pull_requests p WHERE p.feature_id = f.id ORDER BY p.id DESC LIMIT 1) AS pr_url,
          (SELECT count(*) FROM tasks t WHERE t.feature_id = f.id) AS task_count,
-         (SELECT count(*) FROM tasks t WHERE t.feature_id = f.id AND t.state <> 'closed') AS open_task_count
+         (SELECT count(*) FROM tasks t WHERE t.feature_id = f.id AND t.state <> 'done') AS open_task_count
        FROM features f ORDER BY f.id`,
     ).map((r) => shape(r));
   }
@@ -258,8 +258,8 @@ export class RecordQueries {
     return this.all(`${CHECK_RUN_SQL} ORDER BY c.id DESC LIMIT ?`, limit).map(checkRow);
   }
 
-  guardDecisions(limit: number): Row[] {
-    return this.all("SELECT * FROM guard_decisions ORDER BY id DESC LIMIT ?", limit).map((r) => shape(r));
+  gateDecisions(limit: number): Row[] {
+    return this.all("SELECT * FROM gate_decisions ORDER BY id DESC LIMIT ?", limit).map((r) => shape(r));
   }
 
   /**

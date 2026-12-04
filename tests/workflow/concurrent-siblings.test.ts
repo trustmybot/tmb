@@ -36,7 +36,7 @@ describe("concurrent sibling tasks: each folds into the feature branch as it sta
       expect(a.worktree).not.toBe(b.worktree);
       for (const task of [a, b]) {
         expect(existsSync(task.worktree)).toBe(true);
-        expect(task.brief).toMatchObject({ state: "open", feature: FEATURE, baseCommit: base });
+        expect(task.brief).toMatchObject({ state: "in_progress", feature: FEATURE, baseCommit: base });
       }
 
       expect(b.sharedFiles).toEqual([]);
@@ -51,7 +51,7 @@ describe("concurrent sibling tasks: each folds into the feature branch as it sta
       expect(aClosed.fold).toEqual({ feature: FEATURE, from: base, to: aHead, rebased: false });
       expect(git(project, "rev-parse", FEATURE)).toBe(aHead);
       expect(existsSync(a.worktree)).toBe(false);
-      expect(await callJson(client, "task_brief", { id: b.id })).toMatchObject({ state: "open", commitSha: null });
+      expect(await callJson(client, "task_brief", { id: b.id })).toMatchObject({ state: "in_progress", commitSha: null });
       expect(existsSync(b.worktree)).toBe(true);
       expect(git(b.worktree, "rev-parse", "HEAD")).toBe(bHead);
       expect(git(project, "worktree", "list", "--porcelain")).toContain(`branch refs/heads/${b.branch}`);
@@ -66,7 +66,7 @@ describe("concurrent sibling tasks: each folds into the feature branch as it sta
       expect(bClosed.checkRunIds).toHaveLength(2);
       expect(bClosed.checkRunId).toBe(bClosed.checkRunIds[1]);
       expect(readFileSync(checkedLog, "utf8").trim().split("\n")).toEqual([bHead, folded]);
-      expect(bClosed.brief).toMatchObject({ state: "closed", commitSha: folded });
+      expect(bClosed.brief).toMatchObject({ state: "done", commitSha: folded });
 
       expect(git(project, "rev-list", `${base}..${FEATURE}`).split("\n")).toEqual([folded, aHead]);
       expect(await callJson(client, "task_list", {})).toEqual([]);

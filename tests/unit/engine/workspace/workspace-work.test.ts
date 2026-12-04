@@ -56,7 +56,7 @@ describe("features and tasks in a workspace", () => {
 
     const dropped = taskDrop(store, PLANNER, { id: started.id, reason: "the repo is exempt now" }, context());
     expect(dropped).toMatchObject({ leftAlone: "the repo a is exempt, so tmb does no work in it", cleanupProblems: [], cleanedUp: [], keptBranch: null });
-    expect(dropped.brief).toMatchObject({ state: "dropped", branch: started.brief.branch, worktree: started.worktree });
+    expect(dropped.brief).toMatchObject({ state: "abandoned", branch: started.brief.branch, worktree: started.worktree });
 
     sessionStartContext(workspace, false);
     expect(existsSync(started.worktree)).toBe(true);

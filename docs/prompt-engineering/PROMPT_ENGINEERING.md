@@ -88,7 +88,7 @@ then a negative trigger when a neighbour skill could fit the same situation.
 
 About 2-4 sentences, under 1,024 characters, with no angle brackets. Example:
 
-> Recovers when a tmb step fails or stalls - a refused close, a merge conflict, a failed review, a run that never ended. Use when the user says "the close failed", "the review failed", "it's stuck" or "drop this task". Covers who fixes each failure, fix tasks after a failed review, and dropping a task nobody will finish. Do NOT use for planning new work (use tmb-planning instead).
+> Recovers when a tmb step fails or stalls - a refused close, a merge conflict, a failed review, a run that never ended. Use when the user says "the close failed", "the review failed", "it's stuck" or "drop this task". Covers who fixes each failure, fix tasks after a failed review, and abandoning a task nobody will finish. Do NOT use for planning new work (use tmb-planning instead).
 
 **The body**, in this order:
 
@@ -108,7 +108,7 @@ A step that reads or changes tmb's state goes through one of tmb's tools: step 5
 
 ### 5. Pair the skill with tmb's tools
 
-tmb's tools reach every role over MCP, from tmb's tool server. A tool gives access and holds on every call: it checks its input and its caller's role, refuses a wrong step, and records what it did. A skill gives the order and the judgment, and holds only when the model follows it. A skill reaches tmb through its tools only: tmb's command line (`tmb`, and its release channels `tmb-rc` and `tmb-dev`) is the Human's door, and tmb's database is never read directly. A step that runs the project's own commands, such as a test, goes through the shell; that is the project, not tmb. Write the skill's tool side in this order.
+tmb's tools reach every role over MCP, from tmb's tool server. A tool gives access and holds on every call: it checks its input and its caller's role, refuses a wrong step, and records what it did. A skill gives the order and the judgment, and holds only when the model follows it. A skill reaches tmb through its tools only: tmb's command line (`tmb`, and its release channels `tmb-rc` and `tmb-dev`) is the Human's entry point, and tmb's database is never read directly. A step that runs the project's own commands, such as a test, goes through the shell; that is the project, not tmb. Write the skill's tool side in this order.
 
 1. **Name the pattern.** It tells you what the skill must hold:
 
@@ -142,7 +142,7 @@ The tmb-planning skill, worked through:
 | Read the goal | A read of the record | `issue_get` | Planner: `record.read` |
 | Reuse or build | Judgment, then a write | `code_graph_find`, `code_graph_symbol`; the call recorded with `issue_note` | Planner |
 | Reproduce a defect | Judgment, then a write | `issue_note` with what was seen | Planner |
-| Scope the files | Judgment over reads | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`; a miss recorded with `code_graph_miss` | Planner: `code_graph.read` |
+| Scope the files | Judgment over reads | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`; a miss recorded with `code_graph_feedback` | Planner: `code_graph.read` |
 | Check the checks run | A fixed check | `check_dry_run` on the tip the task is cut from | Planner only: `checks.dry-run` |
 | Start the task | A fixed step | `task_start`; each refusal names its cause, such as a missing field or an unknown branch | Planner only: `task.start` |
 

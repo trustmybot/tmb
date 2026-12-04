@@ -220,8 +220,8 @@ describe("the skill.eval permission", () => {
   });
 
   test("both tools take skill.eval and refuse the worker and the reviewer", async () => {
-    expect(OPERATIONS.skill_eval.action).toBe("skill.eval");
-    expect(OPERATIONS.skill_eval_report.action).toBe("skill.eval");
+    expect(OPERATIONS.skill_eval.permission).toBe("skill.eval");
+    expect(OPERATIONS.skill_eval_report.permission).toBe("skill.eval");
     writeSkill();
     for (const actor of [WORKER, REVIEWER]) {
       const evaluator = fakeEvaluator();

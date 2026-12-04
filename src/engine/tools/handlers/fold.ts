@@ -6,6 +6,7 @@ import { pushActorEnv } from "../../gates/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { PR_OPEN } from "./common.ts";
 import { HandlerError } from "../errors.ts";
+import { replacedTip } from "./feature-branch-push.ts";
 
 export const PUSH_RESULTS = ["pushed", "failed", "skipped"] as const;
 export type PushResult = (typeof PUSH_RESULTS)[number];
@@ -36,7 +37,7 @@ export function rebaseOnto(worktree: string, featureName: string, tip: string, t
   if (!rebased.ok) {
     const conflicted = runGit(worktree, ["diff", "--name-only", "--diff-filter=U"]).stdout;
     runGit(worktree, ["rebase", "--abort"]);
-    const undone = `The rebase was undone, so the worktree is as it was, and task ${taskId} stays open.`;
+    const undone = `The rebase was undone, so the worktree is as it was, and task ${taskId} stays in progress.`;
     if (conflicted !== "") {
       throw new HandlerError(
         "refused",
@@ -78,9 +79,10 @@ export function checkoutOf(projectDir: string, ref: string): string | null {
 /**
  * Moves the feature branch from `from` to `to`, refusing when it is no longer at `from`, so a
  * concurrent fold is never lost. A checkout of the branch is fast-forwarded in place when clean
- * and refused when dirty, so no checkout is left out of sync. Returns the step that undoes it.
+ * and refused when dirty, so no checkout is left out of sync; with `replace`, `to` need not descend
+ * from `from`, and the clean checkout is reset to it instead. Returns the step that undoes it.
  */
-export function moveFeature(projectDir: string, featureName: string, from: string, to: string, why: string): () => void {
+export function moveFeature(projectDir: string, featureName: string, from: string, to: string, why: string, replace = false): () => void {
   const ref = branchRef(featureName);
   const moved = `the feature branch ${featureName} moved from ${from} while the task closed; close again to fold onto its new tip`;
   const holder = checkoutOf(projectDir, ref);
@@ -100,8 +102,8 @@ export function moveFeature(projectDir: string, featureName: string, from: strin
   }
   const at = runGit(holder, ["rev-parse", "HEAD"]);
   if (!at.ok || at.stdout !== from) throw new HandlerError("refused", moved);
-  const merged = runGit(holder, ["merge", "--ff-only", "--quiet", to]);
-  if (!merged.ok) throw new HandlerError("refused", `git could not fast-forward the checkout of ${featureName} at ${holder}: ${gitFailure(merged)}`);
+  const merged = runGit(holder, replace ? ["reset", "--quiet", "--keep", to] : ["merge", "--ff-only", "--quiet", to]);
+  if (!merged.ok) throw new HandlerError("refused", `git could not ${replace ? "move" : "fast-forward"} the checkout of ${featureName} at ${holder}: ${gitFailure(merged)}`);
   return () => void runGit(holder, ["reset", "--quiet", "--keep", from]);
 }
 
@@ -114,17 +116,26 @@ export function backupPush(store: Store, projectDir: string, featureName: string
   if (store.findFeature(featureName)?.state === PR_OPEN) {
     return { result: "skipped", detail: `the pull request of ${featureName} is open, so its new tip is pushed by feature_pr once it is reviewed or waived` };
   }
-  return pushFeature(projectDir, featureName, actor);
+  return pushFeature(projectDir, featureName, actor, replacedTip(store, featureName));
 }
 
 /**
- * Pushes a branch (a feature branch as a backup, or a truest task's branch) to origin, never forced; with no origin, skips.
+ * Pushes a branch (a feature branch as a backup, or a truest task's branch) to origin; with no origin, skips.
+ * Never forced, but for one case: when a plain push fails and `replaced` names the tip a reopen moved the
+ * branch away from (replacedTip), it is pushed again with a lease on that tip, so it replaces origin's copy
+ * only while origin still holds the old round, never a commit pushed since.
  * The push names `actor` to git's pre-push hook, so the push gate records it as theirs.
  */
-export function pushFeature(projectDir: string, featureName: string, actor: Actor): PushOutcome {
+export function pushFeature(projectDir: string, featureName: string, actor: Actor, replaced?: string): PushOutcome {
   if (!hasOrigin(projectDir)) return { result: "skipped", detail: `the repository has no remote named ${ORIGIN}` };
   const ref = branchRef(featureName);
   // No terminal prompt: a push that needs credentials fails and says so instead of waiting.
-  const pushed = runGit(projectDir, ["push", "--quiet", ORIGIN, `${ref}:${ref}`], { GIT_TERMINAL_PROMPT: "0", ...pushActorEnv(actor) });
-  return pushed.ok ? { result: "pushed", detail: `pushed ${featureName} to ${ORIGIN}` } : { result: "failed", detail: gitFailure(pushed) };
+  const env = { GIT_TERMINAL_PROMPT: "0", ...pushActorEnv(actor) };
+  const pushed = runGit(projectDir, ["push", "--quiet", ORIGIN, `${ref}:${ref}`], env);
+  if (pushed.ok) return { result: "pushed", detail: `pushed ${featureName} to ${ORIGIN}` };
+  if (replaced === undefined) return { result: "failed", detail: gitFailure(pushed) };
+  const leased = runGit(projectDir, ["push", "--quiet", `--force-with-lease=${ref}:${replaced}`, ORIGIN, `${ref}:${ref}`], env);
+  return leased.ok
+    ? { result: "pushed", detail: `pushed ${featureName} to ${ORIGIN}, replacing the previous round at ${replaced}` }
+    : { result: "failed", detail: gitFailure(leased) };
 }

@@ -179,7 +179,7 @@ describe("issue_list", () => {
 });
 
 describe("issue_get", () => {
-  test("carries the discussions and the newest decision", () => {
+  test("carries the comments and the newest decision", () => {
     const issue = issueCreate(store, HUMAN, { title: "Pick a store" });
     discussionAppend(store, HUMAN, { issue_id: issue.id, kind: "decision", body: "Use SQLite" });
     discussionAppend(store, WORKER, { issue_id: issue.id, kind: "note", body: "Checked FTS5" });
@@ -187,7 +187,7 @@ describe("issue_get", () => {
 
     const detail = issueGet(store, HUMAN, { id: issue.id });
     expect(detail.issue.id).toBe(issue.id);
-    expect(detail.discussions.map((discussion) => discussion.body)).toEqual(["Use SQLite", "Checked FTS5", "Use SQLite with WAL"]);
+    expect(detail.comments.map((comment) => comment.body)).toEqual(["Use SQLite", "Checked FTS5", "Use SQLite with WAL"]);
     expect(detail.newestDecision).toEqual(newest);
   });
 
@@ -245,12 +245,12 @@ describe("issue_note", () => {
 });
 
 describe("search", () => {
-  test("finds issues and discussions by their words", () => {
+  test("finds issues and comments by their words", () => {
     const issue = issueCreate(store, HUMAN, { title: "Ranking snippets" });
     const decision = discussionAppend(store, HUMAN, { issue_id: issue.id, kind: "decision", body: "Rank with bm25 weights" });
     const hits = search(store, HUMAN, { query: "bm25" });
     expect(hits).toHaveLength(1);
-    expect(hits[0]).toMatchObject({ kind: "discussion", id: decision.id, issueId: issue.id, title: "Ranking snippets" });
+    expect(hits[0]).toMatchObject({ kind: "comment", id: decision.id, issueId: issue.id, title: "Ranking snippets" });
     expect(search(store, HUMAN, { query: "snippets", limit: 1 })[0]?.id).toBe(issue.id);
   });
 });

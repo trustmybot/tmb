@@ -15,9 +15,9 @@ let project: string;
 let store: Store;
 let planner: ToolSession;
 
-const ANALYST = { name: "analyst", purpose: "Weighs options.", prompt: "You weigh options and advise.", actions: ["issue.note"], consultant: true };
+const ANALYST = { name: "analyst", purpose: "Weighs options.", prompt: "You weigh options and advise.", permissions: ["issue.note"], consultant: true };
 /** A role without the mark whose prompt calls itself a consultant. */
-const PRETENDER = { name: "pretender", purpose: "Starts tasks.", prompt: "You are a consultant: you only advise.", actions: ["task.start", "issue.note", "issue.update"] };
+const PRETENDER = { name: "pretender", purpose: "Starts tasks.", prompt: "You are a consultant: you only advise.", permissions: ["task.start", "issue.note", "issue.update"] };
 
 /** Calls a tool as the agent of `role`, which comes with each call. */
 function callAs(role: string, tool: string, input: Record<string, unknown>) {
@@ -78,7 +78,7 @@ describe("team_role_create marks a consultant", () => {
 
 describe("a consultant's actions", () => {
   test.each([["task.start"], ["task.close"], ["issue.update"], ["review.record"], ["code_graph.write"]])("team_role_create refuses consultant true with %s", async (action) => {
-    const refused = await planner.call("team_role_create", { ...ANALYST, actions: ["issue.note", action] });
+    const refused = await planner.call("team_role_create", { ...ANALYST, permissions: ["issue.note", action] });
     expect(refused.isError).toBe(true);
     expect(text(refused)).toContain("consultant");
     expect(store.listRoles()).toEqual([]);
@@ -86,26 +86,26 @@ describe("a consultant's actions", () => {
   });
 
   test("team_role_change refuses granting a consultant any action but issue.note", async () => {
-    await planner.call("team_role_create", { ...ANALYST, actions: [] });
-    const refused = await planner.call("team_role_change", { for_role: "analyst", action: "task.start", change: "grant" });
+    await planner.call("team_role_create", { ...ANALYST, permissions: [] });
+    const refused = await planner.call("team_role_change", { for_role: "analyst", permission: "task.start", change: "grant" });
     expect(refused.isError).toBe(true);
     expect(text(refused)).toContain("consultant");
-    const granted = await planner.call("team_role_change", { for_role: "analyst", action: "issue.note", change: "grant" });
+    const granted = await planner.call("team_role_change", { for_role: "analyst", permission: "issue.note", change: "grant" });
     expect(granted.isError).toBeFalsy();
   });
 
   test("a grant recorded under the role's name does not let a consultant write", async () => {
     await planner.call("team_role_create", ANALYST);
     // A grant that reached the record by another way, such as one made before the role was a consultant.
-    store.recordRoleChange({ kind: "human" }, { role: "analyst", action: "issue.update", change: "grant" });
-    store.recordRoleChange({ kind: "human" }, { role: "analyst", action: "feature.start", change: "grant" });
-    store.recordRoleChange({ kind: "human" }, { role: "analyst", action: "task.start", change: "grant" });
+    store.recordRoleChange({ kind: "human" }, { role: "analyst", permission: "issue.update", change: "grant" });
+    store.recordRoleChange({ kind: "human" }, { role: "analyst", permission: "feature.start", change: "grant" });
+    store.recordRoleChange({ kind: "human" }, { role: "analyst", permission: "task.start", change: "grant" });
     const issue = store.createIssue({ kind: "human" }, { title: "Pick a database", body: "" });
     for (const [tool, input] of [
       ["issue_update", { id: issue, state: "closed" }],
       ["feature_start", { name: "db" }],
       ["task_start", { issue_id: issue, title: "x" }],
-      ["review_feature", { feature: "db", verdict: "pass", summary: "ok" }],
+      ["feature_review", { feature: "db", verdict: "pass", summary: "ok" }],
       ["issue_note", { issue_id: issue, body: "Pick SQLite.", kind: "decision" }],
     ] as const) {
       const refused = await callAs("analyst", tool, input);
@@ -115,14 +115,14 @@ describe("a consultant's actions", () => {
     expect(store.getIssue(issue)!.state).toBe("open");
     const noted = await callAs("analyst", "issue_note", { issue_id: issue, body: "SQLite fits: one file, no server.", kind: "note" });
     expect(noted.isError).toBeFalsy();
-    expect(store.listDiscussions(issue).map((entry) => entry.kind)).toEqual(["note"]);
+    expect(store.listComments(issue).map((entry) => entry.kind)).toEqual(["note"]);
     const read = await callAs("analyst", "issue_get", { id: issue });
     expect(read.isError).toBeFalsy();
   });
 });
 
 describe("a prompt is no mark", () => {
-  test("a role without the mark whose prompt calls itself a consultant keeps its granted actions", async () => {
+  test("a role without the mark whose prompt calls itself a consultant keeps its granted permissions", async () => {
     const created = await planner.call("team_role_create", PRETENDER);
     expect(created.isError).toBeFalsy();
     expect(isConsultant(store, "pretender")).toBe(false);

@@ -19,7 +19,7 @@ function movedTasks(count: number): void {
     const tip = git(project, "rev-parse", FEATURE);
     const feature = store.createFeature(HUMAN, { name: FEATURE, baseBranch: "main", baseCommit: tip });
     for (let index = 0; index < count; index++) {
-      const id = store.appendTask(HUMAN, { issueId: issue, title: `Task ${index}`, state: "open", baseCommit: tip, featureId: feature });
+      const id = store.appendTask(HUMAN, { issueId: issue, title: `Task ${index}`, state: "in_progress", baseCommit: tip, featureId: feature });
       store.updateTask(HUMAN, id, { reviewMode: "agile" });
     }
   });

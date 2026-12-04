@@ -249,7 +249,7 @@ describe("a local issue", () => {
       session.close();
     }
     expect(remote.sent).toEqual([]);
-    expect(store.listDiscussions(id).map((one) => one.kind)).toEqual(["decision"]);
+    expect(store.listComments(id).map((one) => one.kind)).toEqual(["decision"]);
   });
 });
 

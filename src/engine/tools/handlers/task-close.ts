@@ -130,7 +130,7 @@ function refuseNonDocsFiles(task: Task, base: string, head: string): void {
   const more = refused.length > DIRTY_LINES_SHOWN ? `\n…and ${refused.length - DIRTY_LINES_SHOWN} more` : "";
   throw new HandlerError(
     "refused",
-    `task ${task.id} is a docs task, but its change touches files that are not prose, data or images, so it stays open. A docs task may change ${DOCS_EXTENSIONS.join(" ")} files and files named ${DOCS_FILENAMES.join(", ")}; move the rest to a code task:\n${shown}${more}`,
+    `task ${task.id} is a docs task, but its change touches files that are not prose, data or images, so it stays in progress. A docs task may change ${DOCS_EXTENSIONS.join(" ")} files and files named ${DOCS_FILENAMES.join(", ")}; move the rest to a code task:\n${shown}${more}`,
   );
 }
 
@@ -210,10 +210,10 @@ export function recordFindings(task: Task, projectDir: string): void {
 /** `onWhat` names the commit the checks ran on when it is not the worktree's own. */
 function failureMessage(task: Task, results: readonly CheckCommandResult[], onWhat: string): string {
   const failed = results.find((result) => result.status !== "passed");
-  if (!failed) return `the checks did not pass${onWhat}, so task ${task.id} stays open`;
+  if (!failed) return `the checks did not pass${onWhat}, so task ${task.id} stays in progress`;
   const how = failed.exitCode !== null ? `exited ${failed.exitCode}` : (failed.reason ?? "did not pass");
   const tail = failed.outputTail.trimEnd();
-  return `\`${failed.command}\` ${how}${onWhat}, so task ${task.id} stays open.${tail === "" ? " It printed nothing." : `\nThe end of its output:\n${tail}`}`;
+  return `\`${failed.command}\` ${how}${onWhat}, so task ${task.id} stays in progress.${tail === "" ? " It printed nothing." : `\nThe end of its output:\n${tail}`}`;
 }
 
 export type CheckRunOutcome = { id: string; results: CheckCommandResult[] };

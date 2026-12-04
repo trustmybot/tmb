@@ -45,9 +45,9 @@ function newIssue(title: string): string {
 }
 
 /** A task of the issue that names the commit and ends in `state`, closed by default. */
-function taskOn(issueId: string, commitSha: string, state = "closed"): string {
-  const id = store.appendTask(PLANNER, { issueId, title: "work", state: "open", commitSha: null });
-  const move: TaskMove = state === "closed" ? { cause: "folded", causeRef: null } : { cause: "reopened", causeRef: id, note: "the test keeps the task open" };
+function taskOn(issueId: string, commitSha: string, state = "done"): string {
+  const id = store.appendTask(PLANNER, { issueId, title: "work", state: "in_progress", commitSha: null });
+  const move: TaskMove = state === "done" ? { cause: "folded", causeRef: null } : { cause: "reopened", causeRef: id, note: "the test keeps the task in progress" };
   store.updateTask(PLANNER, id, { state, move, commitSha });
   return id;
 }
@@ -138,7 +138,7 @@ describe("code_graph_symbol names the issues that changed the symbol's file", ()
 
   test("only closed tasks count", async () => {
     const open = newIssue("Still open");
-    taskOn(open, changeFile(CHARGE), "open");
+    taskOn(open, changeFile(CHARGE), "in_progress");
     expect(await issuesOfCharge()).toEqual([]);
   });
 

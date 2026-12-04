@@ -88,7 +88,7 @@ describe("an upgrade from v29 names the repo of each issue that names none (trus
 
     const s = upgrade();
     peek((d) => {
-      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: 30 });
+      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: 35 });
       expect(d.query("PRAGMA foreign_key_check").all()).toEqual([]);
       // Every issue keeps its last change's time.
       expect(d.query("SELECT id, updated_at FROM issues ORDER BY id").all()).toEqual(updatedAtBefore);

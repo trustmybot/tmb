@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { call, callJson, connect, env, newGitProject, openScratch, removeScratch, tmb, TOOLS, writeBaseBranch } from "./doors-harness.ts";
+import { call, callJson, connect, env, newGitProject, openScratch, removeScratch, tmb, TOOLS, writeBaseBranch } from "./entry-points-harness.ts";
 import { runningName } from "../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -46,7 +46,7 @@ describe("tool server", () => {
       expect((await callJson<any[]>(client, "issue_search", { query: "stdio" }))[0].id).toBe(decision.id);
       expect((await callJson<any[]>(client, "issue_history", { id: issue.id })).map((event) => event.type)).toEqual(["created", "updated"]);
 
-      expect(await callJson(client, "trajectory_runs", { state: "ended" })).toEqual({ runs: [], total: 0 });
+      expect(await callJson(client, "run_list", { state: "ended" })).toEqual({ runs: [], total: 0 });
       expect(await callJson(client, "doc", { action: "list" })).toEqual([]);
       const noTask = await call(client, "task_history", { id: issue.id });
       expect(noTask.isError).toBe(true);

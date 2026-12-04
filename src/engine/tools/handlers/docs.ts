@@ -1,7 +1,7 @@
 // The design docs (trustmybot/tmb#302): one `doc` tool adds, updates, retires and lists the record's
 // rows saying where each design lives and what it is for. Writes are the planner's and the Human's;
 // every role may list. The record holds the rules; this file checks the input and names each refusal.
-import type { Action } from "../../gates/index.ts";
+import type { Permission } from "../../gates/index.ts";
 import { type Actor, type Doc, type DocChanges, type Store, ValueError } from "../../record/index.ts";
 import { resolveRepo, workingRepos, workspaceRepos } from "../../workspace/index.ts";
 import type { OperationContext } from "./common.ts";
@@ -14,10 +14,10 @@ type DocAction = (typeof DOC_ACTIONS)[number];
 export const DOC_LIST_STATES = ["current", "retired", "all"] as const;
 type DocListState = (typeof DOC_LIST_STATES)[number];
 
-/** The action a write of a doc takes; listing is reading the record. */
-const MANAGE: Action = "doc.manage";
-const READ: Action = "record.read";
-export const DOC_POSSIBLE_ACTIONS: readonly Action[] = [MANAGE, READ];
+/** The permission a write of a doc needs; listing is reading the record. */
+const MANAGE: Permission = "doc.manage";
+const READ: Permission = "record.read";
+export const DOC_POSSIBLE_PERMISSIONS: readonly Permission[] = [MANAGE, READ];
 
 export const docSchema: InputSchema = {
   type: "object",
@@ -45,8 +45,8 @@ const FIELDS: Readonly<Record<DocAction, readonly (keyof DocInput)[]>> = {
   list: ["repo", "state"],
 };
 
-/** The actions a call takes, read from its input: list reads the record, every other action writes a doc. */
-export function docActions(input: unknown): readonly Action[] {
+/** The permissions a call needs, read from its input: list reads the record, every other action writes a doc. */
+export function docPermissions(input: unknown): readonly Permission[] {
   const action = typeof input === "object" && input !== null ? (input as Record<string, unknown>).action : undefined;
   return [action === "list" ? READ : MANAGE];
 }

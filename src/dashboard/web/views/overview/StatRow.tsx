@@ -5,7 +5,7 @@ type Stat = { label: string; value: number; href: string; icon: Icon; iconClass:
 
 export const stats = (s: Summary): Stat[] => [
   { label: 'Open Issues', value: s.issues.open, href: '#/issues', icon: IssueOpenedIcon, iconClass: 'text-(--fgColor-open)' },
-  { label: 'Open Tasks', value: s.tasks_by_state.find((t) => t.state === 'open')?.count ?? 0, href: '#/tasks', icon: TasklistIcon, iconClass: 'text-fg-muted' },
+  { label: 'Tasks in Progress', value: s.tasks_by_state.find((t) => t.state === 'in_progress')?.count ?? 0, href: '#/tasks', icon: TasklistIcon, iconClass: 'text-fg-muted' },
   { label: 'Open Feature Branches', value: s.open_features, href: '#/tasks', icon: GitBranchIcon, iconClass: 'text-(--fgColor-done)' },
   { label: 'Agents Running', value: s.open_runs, href: '#/runs', icon: PlayIcon, iconClass: 'text-(--fgColor-attention)' },
 ];

@@ -102,11 +102,11 @@ describe("actors", () => {
     const s = open();
     const issueId = s.createIssue(HUMAN, { title: "by the Human" });
     s.updateIssue(PLANNER, issueId, { state: "closed" });
-    const noteId = s.appendDiscussion(WORKER, { issueId, kind: "note", body: "by a worker" });
+    const noteId = s.appendComment(WORKER, { issueId, kind: "note", body: "by a worker" });
 
     expect(s.history(issueId).map((event) => event.actor)).toEqual([HUMAN, PLANNER]);
     expect(s.getIssue(issueId)?.createdBy).toEqual(HUMAN);
-    expect(s.listDiscussions(issueId)[0]?.createdBy).toEqual(WORKER);
+    expect(s.listComments(issueId)[0]?.createdBy).toEqual(WORKER);
     peek((db) => {
       const rows = db.query("SELECT record_id, actor_kind, actor_role, actor_host FROM events ORDER BY id").all();
       expect(rows).toEqual([

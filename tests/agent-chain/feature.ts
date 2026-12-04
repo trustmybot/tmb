@@ -1,7 +1,7 @@
 // Agent chain (Level 4): a feature branch collects tasks across sessions. In a fresh copy of a
 // small bun project whose origin is a local bare repository, one Claude Code session asks for a
 // subtract function and a new session asks for multiply too. Passes when the record holds exactly
-// one feature branch with at least two closed tasks, that branch's tree exports both functions
+// one feature branch with at least two done tasks, that branch's tree exports both functions
 // from the math module and passes `bun test`, origin holds the same tip, and no task branch is
 // left. Every check reads the record and git, never the agents' answers.
 //   bun tests/agent-chain/feature.ts
@@ -79,8 +79,8 @@ if (features.data.length !== 1) fail(`the record holds ${features.data.length} f
 const feature = features.data[0]!.name;
 
 const tasks = tmb.json<{ state: string; feature: string | null }[]>(["task", "list", "--state", "all"]);
-const closed = tasks.data.filter((task) => task.state === "closed" && task.feature === feature).length;
-if (closed < 2) fail(`the feature branch ${feature} has ${closed} closed tasks, not at least two: ${tasks.text}`);
+const closed = tasks.data.filter((task) => task.state === "done" && task.feature === feature).length;
+if (closed < 2) fail(`the feature branch ${feature} has ${closed} done tasks, not at least two: ${tasks.text}`);
 
 const tip = revParse(project, `refs/heads/${feature}`);
 if (!tip) fail(`git has no branch ${feature}`);
@@ -130,4 +130,4 @@ if (branchList.status !== 0) fail(`git branch --list failed: ${branchList.output
 const taskBranches = branchList.stdout.trim();
 if (taskBranches) fail(`task branches remain: ${taskBranches}`);
 
-console.log(`PASS one feature branch ${feature} at ${tip} collected ${closed} closed tasks across two sessions, exports subtract and multiply, passes bun test and is backed up on origin`);
+console.log(`PASS one feature branch ${feature} at ${tip} collected ${closed} done tasks across two sessions, exports subtract and multiply, passes bun test and is backed up on origin`);

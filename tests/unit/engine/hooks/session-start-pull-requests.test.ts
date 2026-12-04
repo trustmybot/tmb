@@ -105,7 +105,7 @@ describe("pull request ends since the previous planner session", () => {
     git(project, "merge", "-q", "--no-ff", "-m", "merge", "feat/local");
     withStore((store) => {
       const id = store.createFeature(HUMAN, { name: "feat/local", baseBranch: "main", baseCommit: base });
-      store.updateFeature(HUMAN, id, { state: "ready" });
+      store.updateFeature(HUMAN, id, { state: "approved" });
     });
     const first = linesUnder(start("s1"), PULL_REQUESTS_ENDED_HEADING);
     expect(first).toHaveLength(1);
@@ -146,7 +146,7 @@ describe("a truest task whose pull request closed without a merge", () => {
       expect(lines[0]).toContain("https://github.com/o/r/pull/8");
       expect(lines[0]).toContain("task_pr");
       expect(lines[0]).toContain("task_start and `reopen`");
-      expect(lines[0]).toContain("abandon it with task_drop");
+      expect(lines[0]).toContain("abandon it with task_abandon");
       expect(lines.join("\n")).not.toContain(open);
       // A close without a merge is not an end the ended section lists.
       expect(linesUnder(told, PULL_REQUESTS_ENDED_HEADING).join("\n")).not.toContain(closed);
@@ -176,17 +176,17 @@ describe("a truest task whose pull request merged during rework", () => {
     let closed = "";
     let agile = "";
     withStore((store) => {
-      for (const [n, state] of [[1, "open"], [2, "in_review"], [3, "failed"]] as const) {
+      for (const [n, state] of [[1, "in_progress"], [2, "in_review"], [3, "failed"]] as const) {
         const id = truestTask(store, `${state} one`, `https://github.com/o/r/pull/${n}`);
         foldEnd(store, `https://github.com/o/r/pull/${n}`, "merged");
-        if (state !== "in_review") store.updateTask(PLANNER, id, { state, move: state === "open" ? { cause: "pull_request_fix", causeRef: null, note: "a fix" } : { cause: "spec_contradictory", causeRef: null, note: "SC1 and SC2 disagree" } });
+        if (state !== "in_review") store.updateTask(PLANNER, id, { state, move: state === "in_progress" ? { cause: "pull_request_fix", causeRef: null, note: "a fix" } : { cause: "spec_contradictory", causeRef: null, note: "SC1 and SC2 disagree" } });
         named.push(id);
       }
       open = truestTask(store, "still open", "https://github.com/o/r/pull/4");
       closed = truestTask(store, "closed unmerged", "https://github.com/o/r/pull/5");
       foldEnd(store, "https://github.com/o/r/pull/5", "closed");
       const issueId = store.createIssue(PLANNER, { title: "agile" });
-      agile = store.appendTask(PLANNER, { issueId, title: "agile one", state: "open" });
+      agile = store.appendTask(PLANNER, { issueId, title: "agile one", state: "in_progress" });
       store.updateTask(PLANNER, agile, { prUrl: "https://github.com/o/r/pull/6" });
       foldEnd(store, "https://github.com/o/r/pull/6", "merged");
     });
@@ -196,7 +196,7 @@ describe("a truest task whose pull request merged during rework", () => {
       for (const [i, id] of named.entries()) {
         expect(lines[i]).toContain(`task ${id}`);
         expect(lines[i]).toContain(`https://github.com/o/r/pull/${i + 1} merged`);
-        expect(lines[i]).toContain("Carry its work into a new task, or abandon it with task_drop.");
+        expect(lines[i]).toContain("Carry its work into a new task, or abandon it with task_abandon.");
       }
       for (const other of [open, closed, agile]) expect(lines.join("\n")).not.toContain(other);
     }
@@ -206,7 +206,7 @@ describe("a truest task whose pull request merged during rework", () => {
     withStore((store) => {
       const id = truestTask(store, "merged one", "https://github.com/o/r/pull/8");
       settleTaskByPullRequest(store, SYNCER, id, "https://github.com/o/r/pull/8", "merged");
-      expect(store.getTask(id)!.state).toBe("closed");
+      expect(store.getTask(id)!.state).toBe("done");
     });
     expect(start("s1")).not.toContain(MERGED_DURING_REWORK_HEADING);
   });

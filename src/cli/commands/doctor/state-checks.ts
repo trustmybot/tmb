@@ -1,5 +1,5 @@
-// The checks of the work the record holds: the settings, unfinished work, closed tasks'
-// checkouts, the code graph and the remote's sync (trustmybot/tmb#160). Each reads only; a fix
+// The checks of the work the record holds: the settings, unfinished work, done and
+// abandoned tasks' checkouts, the code graph and the remote's sync (trustmybot/tmb#160). Each reads only; a fix
 // runs only after the Human's yes.
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
@@ -45,11 +45,11 @@ export function settingsCheck(env: DoctorEnv, projectDir: string, settings: Sett
   return findings;
 }
 
-/** How long a guard decision may stay `asked` before doctor names it: longer than a host gives a hook (trustmybot/tmb#445). */
-export const UNANSWERED_GUARD_AFTER_MS = 10 * 60 * 1000;
+/** How long a gate decision may stay `pending` before doctor names it: longer than a host gives a hook (trustmybot/tmb#445). */
+export const UNANSWERED_GATE_AFTER_MS = 10 * 60 * 1000;
 
-/** The type of the event a guard decision was asked for, or its text when it is not an event object. */
-function guardEventType(event: string): string {
+/** The type of the event a gate decision was asked for, or its text when it is not an event object. */
+function gateEventType(event: string): string {
   try {
     const parsed = JSON.parse(event) as unknown;
     if (parsed !== null && typeof parsed === "object" && typeof (parsed as { type?: unknown }).type === "string") return (parsed as { type: string }).type;
@@ -60,7 +60,7 @@ function guardEventType(event: string): string {
 }
 
 /**
- * Runs, host sessions and check runs with a start and no end, open code tasks no run is on, and guard decisions
+ * Runs, host sessions and check runs with a start and no end, open code tasks no run is on, and gate decisions
  * asked more than ten minutes before `now` and never answered: what may be stuck. A docs task has
  * no run, as the planner writes it itself (trustmybot/tmb#460). `startingSession`, the record's id
  * of a session whose start is asking, is left out: it has just started, so it is not stuck.
@@ -75,12 +75,12 @@ export function unfinishedWork(store: Store, now: Date = new Date(), startingSes
       .map((session) => `session ${session.hostSessionId} (${session.role}, ${session.host}) started ${session.startedAt} and has no end`),
     ...store.unendedCheckRuns().map((check) => `check run ${check.id} (task ${check.taskId}) started ${check.startedAt} and has no end`),
     ...store
-      .listTasks("open")
+      .listTasks("in_progress")
       .filter((task) => task.kind !== "docs" && !withRuns.has(task.id))
-      .map((task) => `task ${task.id} "${task.title}" is open and no agent run is on it`),
+      .map((task) => `task ${task.id} "${task.title}" is in progress and no agent run is on it`),
     ...store
-      .unansweredGuardDecisions(new Date(now.getTime() - UNANSWERED_GUARD_AFTER_MS).toISOString())
-      .map((guard) => `guard decision ${guard.id} for ${guardEventType(guard.event)} was asked at ${guard.createdAt} and never answered`),
+      .unansweredGateDecisions(new Date(now.getTime() - UNANSWERED_GATE_AFTER_MS).toISOString())
+      .map((guard) => `gate decision ${guard.id} for ${gateEventType(guard.event)} has been pending since ${guard.createdAt} and was never answered`),
   ];
   return lines;
 }
@@ -97,7 +97,7 @@ export function unfinishedCheck(store: Store, startingSession: string | null = n
 }
 
 /**
- * What changed under each task open, in review, ready or failed since its newest run, the same
+ * What changed under each task in progress, in review, approved or failed since its newest run, the same
  * lines the session start gives, all of them (trustmybot/tmb#69). Reads only: it changes no task.
  */
 export function openTasksCheck(projectDir: string, store: Store): Finding {
@@ -108,20 +108,20 @@ export function openTasksCheck(projectDir: string, store: Store): Finding {
     status: act ? "warn" : "ok",
     summary: `${found.length} unfinished task${found.length === 1 ? "" : "s"} changed since ${found.length === 1 ? "its" : "their"} newest run`,
     details: taskDriftLines(found, found.length).map((line) => line.replace(/^- /, "")),
-    fix: { say: "shown only: the planner decides whether to continue each, reopen it or abandon it with task_drop" },
+    fix: { say: "shown only: the planner decides whether to continue each, reopen it or abandon it with task_abandon" },
   });
 }
 
 export function checkoutChecks(env: DoctorEnv, projectDir: string, store: Store): Finding[] {
   const byRepo = new Map<string | null, Task[]>();
   // A migrated task's branch and worktree, and those in a repo tmb does no work in, are not tmb's to remove.
-  for (const task of tasksToCleanUp(store, [...store.listTasks("closed"), ...store.listTasks("dropped")])) byRepo.set(task.repo, [...(byRepo.get(task.repo) ?? []), task]);
+  for (const task of tasksToCleanUp(store, [...store.listTasks("done"), ...store.listTasks("abandoned")])) byRepo.set(task.repo, [...(byRepo.get(task.repo) ?? []), task]);
   const findings: Finding[] = [];
   for (const [repo, tasks] of byRepo) {
     const repoDir = repoDirOf(projectDir, repo);
     for (const kept of keptCheckouts(repoDir, tasks)) {
       const what = [kept.listed ? `the worktree ${kept.worktree}` : null, kept.branch === null ? null : `the branch ${kept.branch}`].filter((part) => part !== null).join(" and ");
-      findings.push(finding("closed tasks", {
+      findings.push(finding("done tasks", {
         status: "warn",
         summary: `task ${kept.task.id} is ${kept.task.state} and ${what} ${kept.listed && kept.branch !== null ? "are" : "is"} still on disk`,
         fix: {
@@ -136,7 +136,7 @@ export function checkoutChecks(env: DoctorEnv, projectDir: string, store: Store)
       }));
     }
   }
-  if (findings.length === 0) findings.push(finding("closed tasks", { status: "ok", summary: "no closed or dropped task left a worktree or a branch on disk" }));
+  if (findings.length === 0) findings.push(finding("done tasks", { status: "ok", summary: "no done or abandoned task left a worktree or a branch on disk" }));
   return findings;
 }
 

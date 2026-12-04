@@ -40,7 +40,7 @@ describe("task_close", () => {
     rmSync(path.join(started.worktree, "stray.txt"));
     const noCommit = await asyncRefusal(() => taskClose(store, WORKER, { id: started.id }, context()));
     expect(noCommit.message).toContain("no commit past the base commit");
-    expect(store.getTask(started.id)!.state).toBe("open");
+    expect(store.getTask(started.id)!.state).toBe("in_progress");
     expect(store.listCheckRuns(started.id)).toEqual([]);
   });
 
@@ -52,7 +52,7 @@ describe("task_close", () => {
     expect(error.message).toContain("no checks are set");
     expect(error.message).toContain("the planner sets the project's with settings_set, or the Human sets checks in .tmb/config.toml");
     expect(error.message).not.toContain("onboard");
-    expect(store.getTask(started.id)!.state).toBe("open");
+    expect(store.getTask(started.id)!.state).toBe("in_progress");
     expect(store.listCheckRuns(started.id)).toEqual([]);
   });
 
@@ -68,8 +68,8 @@ describe("task_close", () => {
     ]);
     // The project folder is a real path, so pwd in the worktree prints the worktree's path as recorded.
     expect(closed.checks[0]!.outputTail.trim()).toBe(started.worktree);
-    expect(store.getTask(started.id)).toMatchObject({ state: "closed", commitSha: head });
-    expect(closed.brief).toMatchObject({ state: "closed", commitSha: head });
+    expect(store.getTask(started.id)).toMatchObject({ state: "done", commitSha: head });
+    expect(closed.brief).toMatchObject({ state: "done", commitSha: head });
     expect(taskList(store, HUMAN, {})).toEqual([]);
 
     const [checkRun] = store.listCheckRuns(started.id);
@@ -83,7 +83,7 @@ describe("task_close", () => {
     }
 
     const again = await asyncRefusal(() => taskClose(store, WORKER, { id: started.id }, context()));
-    expect(again.message).toContain("is closed");
+    expect(again.message).toContain("is done");
   });
 
   test("a failing check refuses with the command and its output tail, keeps the task open and records the run", async () => {
@@ -95,8 +95,8 @@ describe("task_close", () => {
     expect(error.code).toBe("refused");
     expect(error.message).toContain("`echo first; echo boom-output >&2; exit 3` exited 3");
     expect(error.message).toContain("boom-output");
-    expect(error.message).toContain("stays open");
-    expect(store.getTask(started.id)).toMatchObject({ state: "open", commitSha: null });
+    expect(error.message).toContain("stays in progress");
+    expect(store.getTask(started.id)).toMatchObject({ state: "in_progress", commitSha: null });
 
     const [checkRun] = store.listCheckRuns(started.id);
     expect(checkRun).toMatchObject({ commitSha: head, result: "failed" });
@@ -108,7 +108,7 @@ describe("task_close", () => {
 
     writeSetting(store, HUMAN, "checks", ["true"]);
     await taskClose(store, PLANNER, { id: started.id, reason: "the worker ended without closing" }, context());
-    expect(store.getTask(started.id)!.state).toBe("closed");
+    expect(store.getTask(started.id)!.state).toBe("done");
     expect(store.listCheckRuns(started.id).map((run) => run.result)).toEqual(["failed", "passed"]);
   });
 
@@ -119,11 +119,11 @@ describe("task_close", () => {
       const error = await asyncRefusal(() => taskClose(store, PLANNER, { id: started.id, ...(reason === undefined ? {} : { reason }) }, context()));
       expect(error.message).toContain(`the planner closes a worker's task only with a reason: pass reason, saying why you close task ${started.id}`);
     }
-    expect(store.getTask(started.id)!.state).toBe("open");
+    expect(store.getTask(started.id)!.state).toBe("in_progress");
 
     await taskClose(store, PLANNER, { id: started.id, reason: "its worker ended without closing it" }, context());
-    expect(store.history(started.id).find((event) => event.data.state === "closed")).toMatchObject({ actor: PLANNER });
-    expect(store.listDiscussions(started.brief.issueId).at(-1)).toMatchObject({
+    expect(store.history(started.id).find((event) => event.data.state === "done")).toMatchObject({ actor: PLANNER });
+    expect(store.listComments(started.brief.issueId).at(-1)).toMatchObject({
       kind: "note",
       body: `The planner closed task ${started.id}: its worker ended without closing it`,
       createdBy: PLANNER,
@@ -133,7 +133,7 @@ describe("task_close", () => {
     const other = taskStart(store, PLANNER, spec(), context());
     commitWork(other.worktree, "src/a/more.ts");
     await taskClose(store, WORKER, { id: other.id }, context());
-    expect(store.history(other.id).find((event) => event.data.state === "closed")).toMatchObject({ actor: WORKER });
+    expect(store.history(other.id).find((event) => event.data.state === "done")).toMatchObject({ actor: WORKER });
   });
 
   test("a check past its time limit fails the close", async () => {
@@ -164,13 +164,13 @@ describe("task_close", () => {
     expect(error.message).toContain("task_close is refused and nothing was done");
     expect(error.message).toContain(`the Human froze it at ${at} (${freezeId}), because: the release is out`);
     expect(error.message).toContain("`tmb unfreeze`");
-    expect(store.getTask(started.id)!.state).toBe("open");
+    expect(store.getTask(started.id)!.state).toBe("in_progress");
     expect(store.listCheckRuns(started.id)).toEqual([]);
     expect(git(project, "rev-parse", "feat/goal")).toBe(tip);
 
     store.liftFreeze(HUMAN, freezeId, new Date().toISOString());
     await taskClose(store, WORKER, { id: started.id }, context());
-    expect(store.getTask(started.id)).toMatchObject({ state: "closed", commitSha: head });
+    expect(store.getTask(started.id)).toMatchObject({ state: "done", commitSha: head });
   });
 });
 
@@ -221,7 +221,7 @@ async function closeWith(change: Record<string, string | null>, fields: Record<s
   const started = taskStart(store, PLANNER, spec(fields), context());
   commitChange(started.worktree, change);
   const closed = await taskClose(store, WORKER, { id: started.id }, context());
-  expect(store.getTask(started.id)!.state).toBe("closed");
+  expect(store.getTask(started.id)!.state).toBe("done");
   return closed;
 }
 

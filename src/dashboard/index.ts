@@ -1,4 +1,4 @@
-// The dashboard door: a local web server over the project's record. The pages are read from a
+// The dashboard entry point: a local web server over the project's record. The pages are read from a
 // read-only connection; the Human's changes to an issue go through the engine's own operations,
 // acting as the Human, so every rule holds here as it does for an agent or the command line.
 // It listens on the loopback address only and answers the API only to its own host name.
@@ -18,7 +18,7 @@ export type Dashboard = { url: string; port: number; stop(): Promise<void> };
 
 /**
  * Serves the dashboard for the project at `projectDir` until stop() is called. Refuses a
- * project with no record, or one this build cannot read, the same way the other doors do.
+ * project with no record, or one this build cannot read, the same way the other entry points do.
  * `remoteIssues` writes the Human's change to a mirrored issue on its remote; without it, such a change is refused.
  * `onRecordRead` is told before a page's data is read, so a poll of the remote may refresh the record first.
  */

@@ -1,4 +1,4 @@
-// The tests every host adapter must pass, run once per host through the real doors: tmb init and
+// The tests every host adapter must pass, run once per host through the real entry points: tmb init and
 // tmb remove as processes with the settings written in .tmb/config.toml, the hooks init wired run
 // by a shell as the host runs them, and the tool server init registered. A new adapter adds a harness to HARNESSES and passes all of it.
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -210,8 +210,8 @@ for (const harness of HARNESSES) {
       // A worker whose start names no open task is denied in the host's own terms; a reviewer goes through.
       expect(raise(project, { type: "before-agent-start", role: "worker", prompt: "fix the bug" }).deny).toContain("task_id=<id>");
       expect(raise(project, { type: "before-agent-start", role: "reviewer", prompt: "Review the branch." }).deny).toBeNull();
-      expect(withStore(project, (store) => store.listGuardDecisions().map((row) => row.decision))).toEqual(["deny", "allow"]);
-      const decisions = withStore(project, (store) => store.listGuardDecisions());
+      expect(withStore(project, (store) => store.listGateDecisions().map((row) => row.decision))).toEqual(["deny", "allow"]);
+      const decisions = withStore(project, (store) => store.listGateDecisions());
       expect(decisions.length).toBeGreaterThan(0);
       for (const decision of decisions) expect(decision.createdBy).toMatchObject({ kind: "agent", host: adapter.id });
     });

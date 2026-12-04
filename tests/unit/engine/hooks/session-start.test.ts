@@ -97,8 +97,8 @@ describe("session start", () => {
   test("lists the open issues newest first with their newest decision, and leaves closed ones out", () => {
     withStore((store) => {
       const older = store.createIssue({ kind: "human" }, { title: "Older issue" });
-      store.appendDiscussion({ kind: "human" }, { issueId: older, kind: "decision", body: "First call" });
-      store.appendDiscussion({ kind: "human" }, { issueId: older, kind: "decision", body: "Second call" });
+      store.appendComment({ kind: "human" }, { issueId: older, kind: "decision", body: "First call" });
+      store.appendComment({ kind: "human" }, { issueId: older, kind: "decision", body: "Second call" });
       const closed = store.createIssue({ kind: "human" }, { title: "Closed issue" });
       store.updateIssue({ kind: "human" }, closed, { state: "closed" });
       store.createIssue({ kind: "agent", role: "planner", host: "h" }, { title: "Newer issue" });
@@ -120,9 +120,9 @@ describe("session start", () => {
       const human = { kind: "human" } as const;
       issue = store.createIssue(human, { title: "Has tasks" });
       const feature = store.createFeature(human, { name: "feat/goal", baseBranch: "main", baseCommit: "0".repeat(40) });
-      older = store.appendTask(human, { issueId: issue, title: "Older task", state: "open", worktree: "/w/older", featureId: feature });
-      store.appendTask(human, { issueId: issue, title: "Closed task", state: "closed", featureId: feature });
-      newer = store.appendTask(human, { issueId: issue, title: "Newer task", state: "open", worktree: "/w/newer" });
+      older = store.appendTask(human, { issueId: issue, title: "Older task", state: "in_progress", worktree: "/w/older", featureId: feature });
+      store.appendTask(human, { issueId: issue, title: "Closed task", state: "done", featureId: feature });
+      newer = store.appendTask(human, { issueId: issue, title: "Newer task", state: "in_progress", worktree: "/w/newer" });
     });
     const work = context().split(OPEN_WORK_HEADING)[1]!;
     expect(work).toContain(`- ${older} Older task (issue ${issue}, feature branch feat/goal, worktree /w/older)`);
@@ -263,7 +263,7 @@ describe("the session start's area line", () => {
     const line = flagLineOf(text);
     expect(line).toContain("Concepts broken for review: invoice rule.");
     expect(line).toContain("code_graph_concept_set");
-    expect(line).toContain("code_graph_concepts");
+    expect(line).toContain("code_graph_concept_list");
     expect(line).not.toContain("Areas: ");
     expect(text.split("\n").filter((l) => l.includes("broken for review"))).toHaveLength(1);
   });
@@ -274,8 +274,8 @@ describe("the session start's area line", () => {
       .split("\n")
       .filter((l) => l.includes("in no area") || l.includes("Concepts broken for review"));
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toStartWith("Areas: 4 files are in no area. Redraw them with code_graph_area_set or code_graph_area_remove; code_graph_areas lists them. ");
-    expect(lines[0]).toEndWith("Concepts broken for review: invoice rule. Rewrite their anchors with code_graph_concept_set; code_graph_concepts shows why each broke.");
+    expect(lines[0]).toStartWith("Areas: 4 files are in no area. Redraw them with code_graph_area_set or code_graph_area_remove; code_graph_area_list lists them. ");
+    expect(lines[0]).toEndWith("Concepts broken for review: invoice rule. Rewrite their anchors with code_graph_concept_set; code_graph_concept_list shows why each broke.");
   });
 
   test("has no line when no area is flagged and every concept is verified", async () => {
@@ -315,7 +315,7 @@ describe("the session start in a repo with no commit (trustmybot/tmb#464)", () =
   });
 });
 
-describe("the session start's tidy of closed tasks' kept worktrees", () => {
+describe("the session start's tidy of done tasks' kept worktrees", () => {
   /** A repo with a closed agile task whose worktree and branch tmb kept; returns that worktree. */
   function keptWorktree(): string {
     gitRepo(project, { ".gitignore": RECORD_IGNORE, "a.txt": "a\n" });
@@ -323,14 +323,14 @@ describe("the session start's tidy of closed tasks' kept worktrees", () => {
     git(project, "worktree", "add", "-q", "-b", "tmb/old", worktree);
     withStore((store) => {
       const issueId = store.createIssue({ kind: "human" }, { title: "done" });
-      const id = store.appendTask({ kind: "human" }, { issueId, title: "old", state: "open", worktree, branch: "tmb/old" });
-      store.updateTask({ kind: "human" }, id, { state: "closed", move: { cause: "folded", causeRef: null } });
+      const id = store.appendTask({ kind: "human" }, { issueId, title: "old", state: "in_progress", worktree, branch: "tmb/old" });
+      store.updateTask({ kind: "human" }, id, { state: "done", move: { cause: "folded", causeRef: null } });
     });
     return worktree;
   }
 
   /** Another task on its own issue, in `state`, truest with its pull request open when `prUrl` is given. */
-  function otherTask(state: "open" | "in_review", prUrl: string | null): void {
+  function otherTask(state: "in_progress" | "in_review", prUrl: string | null): void {
     withStore((store) => {
       const issueId = store.createIssue({ kind: "human" }, { title: "other" });
       const id = store.appendTask({ kind: "human" }, { issueId, title: "other", state });
@@ -348,7 +348,7 @@ describe("the session start's tidy of closed tasks' kept worktrees", () => {
   });
 
   for (const [what, state, prUrl] of [
-    ["a task open", "open", null],
+    ["a task in progress", "in_progress", null],
     ["a task in review with no pull request yet", "in_review", null],
   ] as const) {
     test(`with ${what}, the tidy still waits`, () => {

@@ -1,11 +1,11 @@
 // The setup the decide*.test.ts files share: a fresh project folder per test, a gate event in it, and its record's
-// guard decisions.
+// gate decisions.
 import { afterEach, beforeEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore, type TmbEvent } from "../../../../src/engine/index.ts";
-import type { GuardDecision } from "../../../../src/engine/record/index.ts";
+import type { GateDecision } from "../../../../src/engine/record/index.ts";
 
 export let project: string;
 
@@ -30,11 +30,11 @@ export function createRecord(): void {
   opened.store.close();
 }
 
-export function guardDecisions(): GuardDecision[] {
+export function gateDecisions(): GateDecision[] {
   const opened = openProjectStore(project, { create: false });
   if (!opened.ok) throw opened.error;
   try {
-    return opened.store.listGuardDecisions();
+    return opened.store.listGateDecisions();
   } finally {
     opened.store.close();
   }

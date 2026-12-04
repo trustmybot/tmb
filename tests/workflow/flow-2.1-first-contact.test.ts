@@ -54,7 +54,7 @@ describe("no task starts until the branching strategy is set (trustmybot/tmb#114
       await callJson(client, "settings_set", { branching_strategy: "feature-branch" });
       expect(config(project).branching_strategy).toBe("feature-branch");
       expect(await callRefused(client, "settings_set", { branching_strategy: "github-flow" })).toContain("only the Human changes it");
-      expect((await callJson(client, "task_start", spec)).brief).toMatchObject({ state: "open", feature: "feat/goal" });
+      expect((await callJson(client, "task_start", spec)).brief).toMatchObject({ state: "in_progress", feature: "feat/goal" });
 
       // The Human changes the branching strategy by editing the config file.
       writeSettings(project, { branching_strategy: "github-flow" });

@@ -5,7 +5,7 @@ import path from "node:path";
 import { PROJECT_DIR_NAME } from "../../platform/index.ts";
 import { repoChecks, repoDirOf, repoOfRow } from "../../workspace/index.ts";
 import type { Store, Task } from "../../record/index.ts";
-import { docOf, OPEN, type TaskDoc, TRUEST } from "./common.ts";
+import { docOf, IN_PROGRESS, type TaskDoc, TRUEST } from "./common.ts";
 
 export type { TaskDoc };
 import { HandlerError } from "../errors.ts";
@@ -51,9 +51,9 @@ export type TaskBrief = {
   startLine: string;
   /** A truest task's review: its reviews, waivers and whether its commit is covered; absent in agile mode. */
   review?: TruestReview;
-  /** Why the task was dropped; null unless it is. */
-  dropReason: string | null;
-  /** The dropped task this one replaces; null when it replaces none. */
+  /** Why the task was abandoned; null unless it is. */
+  abandonReason: string | null;
+  /** The abandoned task this one replaces; null when it replaces none. */
   replaces: string | null;
   /** The tasks started to replace this one, oldest first. */
   replacedBy: string[];
@@ -99,7 +99,7 @@ function isDirectory(dir: string): boolean {
 
 /** Whether the task is open and its worktree is on disk, so a worker can start on it. */
 export function worktreeReady(task: Task): boolean {
-  return task.state === OPEN && task.worktree !== null && isDirectory(task.worktree);
+  return task.state === IN_PROGRESS && task.worktree !== null && isDirectory(task.worktree);
 }
 
 export function requireTask(store: Store, id: string): Task {
@@ -186,7 +186,7 @@ export function briefOf(store: Store, task: Task, projectDir: string | null): Ta
     checks: [...repoChecks(store, task.repo), ...spec.checks],
     startLine: taskStartLine(task.id),
     ...(task.reviewMode === TRUEST ? { review: truestReviewOf(store, task) } : {}),
-    dropReason: task.dropReason,
+    abandonReason: task.abandonReason,
     replaces: task.replaces,
     replacedBy: store.listTasks().filter((other) => other.replaces === task.id).map((other) => other.id),
     ...docOf(store, task),

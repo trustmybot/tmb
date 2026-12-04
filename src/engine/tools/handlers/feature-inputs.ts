@@ -12,8 +12,8 @@ export type FeatureSummary = {
   repo: string | null;
   /** The ids of the tasks started on it, oldest first. */
   tasks: string[];
-  /** Why it was dropped; null unless it is. */
-  dropReason: string | null;
+  /** Why it was abandoned; null unless it is. */
+  abandonReason: string | null;
 };
 
 // --- schemas --------------------------------------------------------------------------------
@@ -70,8 +70,8 @@ export type FeatureUpdateResult = {
   from: string;
   /** Its tip after: a merge commit, the base itself when the branch had no commit of its own, or `from` when it held the base already. */
   to: string;
-  /** `merged`, `fast_forward`, or `none` when the branch held the base already. */
-  how: "merged" | "fast_forward" | "none";
+  /** `merged`, `fast_forward`, `moved_to_base` when a reopen moved a merged branch with no unmerged work to the base tip, or `none` when the branch held the base already. */
+  how: "merged" | "fast_forward" | "moved_to_base" | "none";
   /** The backup push of the moved branch; null when nothing moved. */
   push: PushOutcome | null;
 };

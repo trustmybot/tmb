@@ -74,7 +74,7 @@ flowchart LR
 
 | The content | Use | Example |
 |---|---|---|
-| Steps in time, or parts and how they connect | A chart | The checkpoints: close, review, push |
+| Steps in time, or parts and how they connect | A chart | The gates: close, review, push |
 | The same questions asked of several things | A table | Each role: what it owns, with an example |
 | One rule and how it plays out | A sentence and examples | "Gates fail closed." plus an edge case |
 | Every member of a fixed list | A reference table, with no examples | Schema columns, settings keys, enum values |

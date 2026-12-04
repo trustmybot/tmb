@@ -1,3 +1,3 @@
-// The door to the dashboard's code graph reads: the graph routes and the view they read. Other dashboard folders import this folder only through this file.
+// The entry point to the dashboard's code graph reads: the graph routes and the view they read. Other dashboard folders import this folder only through this file.
 export { childOf, CodeGraphView } from "./code-graph.ts";
 export { GraphReads } from "./graph-reads.ts";

@@ -10,7 +10,7 @@ import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { hostRole } from "../workspace/index.ts";
 import { FINISHED, type RunStart, STOPPED, startTaskRun } from "../team/index.ts";
-import { type Actor, MAIN_AGENT, OPEN, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type RoleName, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource } from "../record/index.ts";
+import { type Actor, IN_PROGRESS, MAIN_AGENT, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type RoleName, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource } from "../record/index.ts";
 
 export { MAIN_AGENT, UNNAMED_AGENT };
 
@@ -146,7 +146,7 @@ function howToStart(): string {
 /** The rules for one event, read against the record it is recorded in. */
 class EventRules {
   private readonly actor: Actor;
-  /** The run the event started or is about, once a rule knows it; its guard decision names it (trustmybot/tmb#406). */
+  /** The run the event started or is about, once a rule knows it; its gate decision names it (trustmybot/tmb#406). */
   run: string | null = null;
 
   constructor(
@@ -197,11 +197,11 @@ class EventRules {
   private createdRunTask(prompt: string): string | undefined {
     const taskId = taskIdInPrompt(prompt);
     const task = taskId === null ? null : this.store.getTask(taskId);
-    return task !== null && task.state === OPEN ? task.id : undefined;
+    return task !== null && task.state === IN_PROGRESS ? task.id : undefined;
   }
 
   /**
-   * A worker starts only when its start prompt names an open task whose worktree is ready; the start is recorded as a run.
+   * A worker starts only when its start prompt names a task in progress whose worktree is ready; the start is recorded as a run.
    * In truest mode rework is bounded (trustmybot/tmb#400): see reworkBound.
    */
   private workerStart(): Decision {
@@ -209,13 +209,13 @@ class EventRules {
     if (frozen !== null) return frozen;
     const deny = (why: string): Decision => ({
       decision: "deny",
-      reason: `A worker starts only on an open task whose worktree is ready, named in its start prompt as ${taskStartLine("<id>")}. ${why} ${howToStart()}`,
+      reason: `A worker starts only on a task in progress whose worktree is ready, named in its start prompt as ${taskStartLine("<id>")}. ${why} ${howToStart()}`,
     });
     const taskId = taskIdInPrompt(this.event.action);
     if (taskId === null) return deny("This start prompt names no task.");
     const task = this.store.getTask(taskId);
     if (!task) return deny(`No task ${taskId} is in the record.`);
-    if (task.state !== "open") return deny(`Task ${taskId} is ${task.state}.`);
+    if (task.state !== IN_PROGRESS) return deny(`Task ${taskId} is ${task.state}.`);
     if (!worktreeReady(task)) return deny(`Task ${taskId}'s worktree ${task.worktree ?? "(none)"} is missing.`);
     if (task.reviewMode === TRUEST) {
       const bound = this.reworkBound(task.id, task.issueId);
@@ -236,7 +236,7 @@ class EventRules {
    * Why no worker may start on a truest task, or null when one may (trustmybot/tmb#400): with two or
    * more fail reviews since its newest pass, a worker starts only once a decision on the task's issue
    * is newer than the latest fail. Records sort by id in the order they were made, so ids compare
-   * across reviews and discussions; a waiver is not a review and counts for nothing.
+   * across reviews and comments; a waiver is not a review and counts for nothing.
    */
   private reworkBound(taskId: string, issueId: string): string | null {
     const reviews = this.store.listTaskReviews(taskId);
@@ -301,7 +301,7 @@ class EventRules {
   /**
    * What a reviewer's start prompt names for its run: a feature branch or a task in the record, each
    * by id. A group review, two or more review_task= lines, names its first task, as one line does
-   * (trustmybot/tmb#442), so the run ends when that task ends; review_task finds it for the group's
+   * (trustmybot/tmb#442), so the run ends when that task ends; task_review finds it for the group's
    * other tasks through their review group.
    */
   private reviewTarget(prompt: string = this.event.action): { featureId?: string; taskId?: string } {
@@ -358,7 +358,7 @@ class EventRules {
     if (!named) {
       const endedWithTask = this.store
         .runsEndedSince(role, run.startedAt)
-        .find((other) => ownHost(other) && other.taskId !== null && this.store.getTask(other.taskId)?.state !== OPEN);
+        .find((other) => ownHost(other) && other.taskId !== null && this.store.getTask(other.taskId)?.state !== IN_PROGRESS);
       if (endedWithTask !== undefined) {
         return {
           decision: "allow",
@@ -395,7 +395,7 @@ class EventRules {
       .filter((run) => run.createdBy.kind === "agent" && run.createdBy.host === event.host)
       .filter((run) => target.taskId === undefined || run.taskId === target.taskId)
       .filter((run) => target.featureId === undefined || run.featureId === target.featureId)
-      .filter((run) => run.cost === null && run.taskId !== null && this.store.getTask(run.taskId)?.state !== OPEN);
+      .filter((run) => run.cost === null && run.taskId !== null && this.store.getTask(run.taskId)?.state !== IN_PROGRESS);
     if (candidates.length === 0) return { decision: "allow", reason: none };
     if (candidates.length > 1) {
       const ids = candidates.map((run) => run.id).join(", ");
@@ -427,12 +427,12 @@ class EventRules {
   private outcomeOf(run: Run): string {
     if (run.role === WORKER) {
       const task = run.taskId === null ? null : this.store.getTask(run.taskId);
-      return task !== null && task.state !== OPEN ? FINISHED : STOPPED;
+      return task !== null && task.state !== IN_PROGRESS ? FINISHED : STOPPED;
     }
     if (run.role === REVIEWER) return this.store.listRunReviews(run.id).length > 0 ? FINISHED : STOPPED;
     // A created role's agent with no task ends its work when it stops; with a task, when the task left open.
     if (run.taskId === null) return FINISHED;
-    return this.store.getTask(run.taskId)?.state === OPEN ? STOPPED : FINISHED;
+    return this.store.getTask(run.taskId)?.state === IN_PROGRESS ? STOPPED : FINISHED;
   }
 
   /** A worker named its task from a folder: tmb adopts the folder as the task's worktree when its host made it for the worker. Never denies. */
@@ -446,11 +446,11 @@ class EventRules {
 /**
  * Allows or denies a host event. With no record in the project it allows and records
  * nothing; a record it cannot read, or one a newer tmb made, denies with the cause. With a
- * readable record the event is first written as a guard decision `asked`, under the session the
+ * readable record the event is first written as a gate decision `pending`, under the session the
  * event came from, committed before the
  * rules run, so a hook that hangs or crashes leaves a record (trustmybot/tmb#445); the rules then
  * answer it once, together with the run they start or end, which the decision names. Rules that throw answer `deny` with the
- * error, in a write of its own; when that write fails too the decision stays `asked`.
+ * error, in a write of its own; when that write fails too the decision stays `pending`.
  */
 export function decide(event: TmbEvent, openRecord: OpenRecord = openProjectStore): Decision {
   const opened = openRecord(event.projectDir, { create: false });
@@ -463,7 +463,7 @@ export function decide(event: TmbEvent, openRecord: OpenRecord = openProjectStor
       asked = store.transaction(() => {
         if (event.role === MAIN_AGENT) event = { ...event, role: hostRole(store, event.host) };
         session = eventSession(store, event.host, event.hostSessionId);
-        return store.askGuardDecision(actorOf(event, session), recordedEvent(event));
+        return store.askGateDecision(actorOf(event, session), recordedEvent(event));
       });
     } catch (error) {
       return { decision: "deny", reason: `tmb could not record its decision in the project's record, so it allows nothing: ${message(error)}.` };
@@ -473,15 +473,15 @@ export function decide(event: TmbEvent, openRecord: OpenRecord = openProjectStor
       return store.transaction(() => {
         const rules = new EventRules(store, event, session);
         const decision = rules.decide();
-        store.answerGuardDecision(actor, asked, decision.decision, decision.reason ?? NO_RULE_DENIES, rules.run);
+        store.answerGateDecision(actor, asked, decision.decision, decision.reason ?? NO_RULE_DENIES, rules.run);
         return decision;
       });
     } catch (error) {
       const reason = `tmb could not decide or record its decision in the project's record, so it allows nothing: ${message(error)}.`;
       try {
-        store.answerGuardDecision(actor, asked, "deny", reason);
+        store.answerGateDecision(actor, asked, "deny", reason);
       } catch {
-        // The decision stays `asked`; tmb doctor names it once its hook is long over.
+        // The decision stays `pending`; tmb doctor names it once its hook is long over.
       }
       return { decision: "deny", reason };
     }

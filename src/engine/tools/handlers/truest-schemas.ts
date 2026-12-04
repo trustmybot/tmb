@@ -1,4 +1,4 @@
-// Truest mode's tool inputs and answers: the input schemas and result types of review_task,
+// Truest mode's tool inputs and answers: the input schemas and result types of task_review,
 // task_waive and task_pr.
 import type { LocalMerge } from "./common.ts";
 import { type InputSchema, NOT_BLANK, RECORD_ID } from "../input.ts";
@@ -6,7 +6,7 @@ import type { MarkResult } from "./marks.ts";
 import type { ReviewSummary, Verdict } from "./review-inputs.ts";
 import type { TaskWaiver } from "./truest-coverage.ts";
 
-// --- review_task --------------------------------------------------------------------------
+// --- task_review --------------------------------------------------------------------------
 
 const FINDING_ITEM = { type: "string", pattern: NOT_BLANK } as const;
 

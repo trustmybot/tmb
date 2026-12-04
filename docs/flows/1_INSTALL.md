@@ -116,14 +116,14 @@ What else a session start does:
 | Which record | The nearest record in the session's folder or a folder above it. |
 | The remote first | Before the state is read, tmb reads what changed on the remote, so the open work is fresh ([TRAJECTORY.md](../architecture/TRAJECTORY.md#when-the-syncer-runs)). It waits a few seconds at most: a slow or unreachable remote leaves the record as it is, and the start goes on. The role's text never waits for it. |
 | One line per finding | The engine states, in one line each: a host-file refresh, what `tmb doctor` would find ("N things need a look"), each pull request that ended since the last session, and a repo whose push gate is off. It runs only doctor's quick checks, asks git and not GitHub, and says nothing when there is nothing to say. Each line is a fact; the planner's role says to tell the Human in one line, or to name it in its answer in an unattended run. |
-| Open tasks | For each task open, in review, ready or failed, one line when something changed since its newest run: the base moved, its worktree or branch is gone, or tmb's version or the branching strategy changed. Each line says what the planner may do. At most 5 lines, then "and N more: tmb doctor", which gives them all. It reads only ([3_TASKS.md](3_TASKS.md#debugging-a-stuck-task)). |
-| It tidies | With no task open, and no task in review without a pull request yet (a task on its own branch waiting on its open pull request does not hold it back), tmb tries again to remove the worktrees that closed and dropped tasks kept. |
+| Open tasks | For each task in progress, in review, approved or failed, one line when something changed since its newest run: the base moved, its worktree or branch is gone, or tmb's version or the branching strategy changed. Each line says what the planner may do. At most 5 lines, then "and N more: tmb doctor", which gives them all. It reads only ([3_TASKS.md](3_TASKS.md#debugging-a-stuck-task)). |
+| It tidies | With no task in progress, and no task in review without a pull request yet (a task on its own branch waiting on its open pull request does not hold it back), tmb tries again to remove the worktrees that done and abandoned tasks kept. |
 | Unattended runs | A run with no one to answer is told so first; what the planner does then is in its role ([ENGINE.md](../architecture/ENGINE.md#unattended-mode)). |
 | Claude Code's own instruction file | tmb never writes it. |
 
 ## Upgrade
 
-**An install follows one channel and updates itself. A running session keeps the build it started with, and a project with a task open stays on that build,** so a task never meets a new build half way.
+**An install follows one channel and updates itself. A running session keeps the build it started with while one of its own tasks is open, and while another session's task is open unless the new build keeps the record's shape,** so a task never meets a new build half way.
 
 ```mermaid
 flowchart TD
@@ -160,13 +160,15 @@ flowchart TD
 
 ### A running session keeps its build
 
-**A running session stays on its build, and so does its project while a task is open there.** Every tmb call there then runs that build: Claude Code's events, the tool server, git's push hook, a command the Human types. The record keeps its shape and the host files stay as they are until the session moves.
+**A running session stays on its build while one of its own tasks is open, and so does its project while a task is open there.** Every tmb call there then runs that build: Claude Code's events, the tool server, git's push hook, a command the Human types. The record keeps its shape and the host files stay as they are until the session moves.
+
+A task is the session's when it was made in that session or one of its runs was; a task that names no session, or any task when the record does not know the session, counts as the session's. A session with only other sessions' tasks open moves only when the new build keeps the record's schema version, which tmb reads from the installed build before starting its tool server, so the move upgrades nothing. A schema version tmb cannot read counts as a reshape: the session then waits until every open task has closed.
 
 - **Example 1.** The session has no task open. Every other tmb call in its project runs the new build at once, so `tmb --version` there shows the update. At its next tool call the session's tool server moves to the new build by itself, says so, and keeps its conversation.
 - **Example 2.** A task is open. The session and its project stay on its build. `tmb update` names each session still on an old build, with its folder, title and start time, and why it waits; several that wait alike in one folder are counted in one line.
 - **Edge case 1.** The move fails. The session keeps its build and says how to reconnect the tool server in Claude Code.
 - **Edge case 2.** tmb cannot read the project's record to see whether a task is open. The project stays on the session's build, as with a task open. A project with no record has no task, and runs the new build.
-- **Edge case 3.** Several sessions run in one project and one of them moves. The project runs the new build from then on, since the moved session may have upgraded the record; each other session moves at its own next tool call.
+- **Edge case 3.** Several sessions run in one project and one of them moves. The project runs the new build from then on, since the moved session may have upgraded the record; with another session's task open it moved only to a build with the record's schema, so it upgraded nothing. Each other session moves at its own next tool call, by the same rule.
 
 ### The record follows the program
 
@@ -249,7 +251,7 @@ flowchart TD
 **`tmb doctor` checks the machine and the project and names the fix for each finding.** It only reads; `--fix` asks before each change.
 
 - **Example 1.** The record is broken. Every check that does not need the record still runs, and the others say why they were skipped.
-- **Example 2.** Leftovers. Doctor lists what tmb left on disk: old builds no session uses, entries of ended sessions, and worktrees and branches of closed and dropped tasks. `--fix` removes each on the Human's yes.
+- **Example 2.** Leftovers. Doctor lists what tmb left on disk: old builds no session uses, entries of ended sessions, and worktrees and branches of closed and abandoned tasks. `--fix` removes each on the Human's yes.
 - **Edge case 1.** Doctor never touches a file tmb did not write, and deletes nothing without the Human's yes. A worktree holding work nobody committed stays. A tracked repo file is deleted through a task, like any other change.
 - **Edge case 2.** A check that fails by itself looks like tmb's own bug. Its line says so and names the bug report command.
 
@@ -262,7 +264,7 @@ flowchart TD
 | `has schema version N, made by a newer tmb` | Another program, or a newer build, reshaped the record | Run the program the message names, or `tmb update` |
 | `task_start` is refused: no branching strategy | None is set yet | Ask the planner to set the one it recommends, or set `branching_strategy` in `.tmb/config.toml` |
 | Session start says the push gate is off in a repo | The repo's pre-push hook is another tool's, or the record names none of the folder's repos | `tmb init --add-push-gate`; or `tmb init` again in the project folder |
-| Host files are still an older version's | A task is open, so the refresh waits | Close or drop the task; the next session start refreshes |
+| Host files are still an older version's | A task is open, so the refresh waits | Close or abandon the task; the next session start refreshes |
 | A session stays on an old build | A task is open in its project, or the move failed | `tmb update` says which and why; reconnect the tool server as the session says (`/mcp`, then Reconnect on tmb) |
 | A Homebrew install on macOS does not run | The build is not notarized | Use the installer script |
 | A tmb check fails by itself | It looks like tmb's own bug | `tmb feedback` drafts a report |

@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { ACTIONS, DEFAULT_ROLES, effectiveActions, FIXED_HUMAN_ACTIONS, HandlerError, isHumanStep, mayTake, OPERATIONS, openProjectStore, requirePermission, roleChangeRefusal } from "../../../../src/engine/index.ts";
-import { settingsSetActions } from "../../../../src/engine/tools/handlers/settings.ts";
+import { PERMISSIONS, DEFAULT_ROLES, effectivePermissions, FIXED_HUMAN_PERMISSIONS, HandlerError, isHumanStep, mayTake, OPERATIONS, openProjectStore, requirePermission, roleChangeRefusal } from "../../../../src/engine/index.ts";
+import { settingsSetPermissions } from "../../../../src/engine/tools/handlers/settings.ts";
 import { type Actor, isShippedRole, SHIPPED_ROLES, type Store } from "../../../../src/engine/record/index.ts";
 import { isShippedRole as gatesIsShippedRole } from "../../../../src/engine/gates/index.ts";
 
@@ -43,7 +43,7 @@ describe("the permission table", () => {
   });
 
   test("the fixed steps are the Human's alone; tmb itself and an unknown action are denied", () => {
-    for (const action of FIXED_HUMAN_ACTIONS) {
+    for (const action of FIXED_HUMAN_PERMISSIONS) {
       expect(mayTake(HUMAN, action)).toBe(true);
       for (const role of Object.keys(DEFAULT_ROLES).filter((role) => role !== "human")) expect(mayTake(agent(role), action)).toBe(false);
     }
@@ -52,8 +52,8 @@ describe("the permission table", () => {
   });
 
   test("freezing the project and lifting the freeze is one fixed step, the Human's alone, asked for with a typed yes (trustmybot/tmb#64)", () => {
-    expect(FIXED_HUMAN_ACTIONS).toContain("project.freeze");
-    expect(ACTIONS["project.freeze"]).toBe("freeze all work in the project, and lift the freeze");
+    expect(FIXED_HUMAN_PERMISSIONS).toContain("project.freeze");
+    expect(PERMISSIONS["project.freeze"]).toBe("freeze all work in the project, and lift the freeze");
     expect(mayTake(HUMAN, "project.freeze")).toBe(true);
     for (const role of ["planner", "worker", "reviewer", "designer"]) expect(mayTake(agent(role), "project.freeze")).toBe(false);
     expect(isHumanStep("project.freeze")).toBe(true);
@@ -61,7 +61,7 @@ describe("the permission table", () => {
   });
 
   test("the Human and the planner share what they decide together: issues, feature branches, settings, roles, feedback and the waivers", () => {
-    const shared = ["issue.create", "issue.update", "issue.note", "feature.start", "feature.update", "feature.drop", "feature.pr", "feature.waive", "task.waive", "settings.set", "settings.branching-strategy", "team.role_create", "team.role_delete", "permissions.manage", "feedback.send"] as const;
+    const shared = ["issue.create", "issue.update", "issue.note", "feature.start", "feature.update", "feature.abandon", "feature.pr", "feature.waive", "task.waive", "settings.set", "settings.branching-strategy", "team.role_create", "team.role_delete", "permissions.manage", "feedback.send"] as const;
     for (const action of shared) {
       expect(mayTake(HUMAN, action)).toBe(true);
       expect(mayTake(agent("planner"), action)).toBe(true);
@@ -69,11 +69,11 @@ describe("the permission table", () => {
   });
 
   test("the Human holds nothing between the planner and its agents, and is granted none of it", () => {
-    for (const action of ["task.start", "task.close", "task.drop", "task.pr", "review.record", "code_graph.write"] as const) {
+    for (const action of ["task.start", "task.close", "task.abandon", "task.pr", "review.record", "code_graph.write"] as const) {
       expect(mayTake(HUMAN, action)).toBe(false);
-      expect(roleChangeRefusal("human", action, "grant")).toContain("the Human's own actions");
+      expect(roleChangeRefusal("human", action, "grant")).toContain("the Human's own permissions");
     }
-    for (const action of ["task.start", "task.close", "task.drop", "task.pr", "code_graph.write"] as const) expect(mayTake(agent("planner"), action)).toBe(true);
+    for (const action of ["task.start", "task.close", "task.abandon", "task.pr", "code_graph.write"] as const) expect(mayTake(agent("planner"), action)).toBe(true);
   });
 
   test("a grant or revoke under a former action name is refused with the name the action has now", () => {
@@ -81,37 +81,46 @@ describe("the permission table", () => {
     for (const [old, now] of Object.entries(renamed)) {
       for (const change of ["grant", "revoke"] as const) expect(roleChangeRefusal("worker", old, change)).toContain(`${old} is now ${now}`);
     }
-    expect(roleChangeRefusal("worker", "graph.nothing", "grant")).toContain("is no action");
+    expect(roleChangeRefusal("worker", "graph.nothing", "grant")).toContain("is no permission");
   });
 
   test("a grant or revoke stored under settings.review-mode still applies as settings.branching-strategy", () => {
-    expect(ACTIONS).not.toHaveProperty("settings.review-mode");
-    const granted = [{ role: "worker", action: "settings.review-mode", change: "grant" }] as const;
+    expect(PERMISSIONS).not.toHaveProperty("settings.review-mode");
+    const granted = [{ role: "worker", permission: "settings.review-mode", change: "grant" }] as const;
     expect(mayTake(agent("worker"), "settings.branching-strategy")).toBe(false);
     expect(mayTake(agent("worker"), "settings.branching-strategy", granted)).toBe(true);
-    expect(effectiveActions("worker", granted).has("settings.branching-strategy")).toBe(true);
-    const revoked = [{ role: "planner", action: "settings.review-mode", change: "revoke" }] as const;
+    expect(effectivePermissions("worker", granted).has("settings.branching-strategy")).toBe(true);
+    const revoked = [{ role: "planner", permission: "settings.review-mode", change: "revoke" }] as const;
     expect(mayTake(agent("planner"), "settings.branching-strategy", revoked)).toBe(false);
     expect(mayTake(agent("planner"), "settings.review-mode")).toBe(false);
   });
 
   test("installing and removing a project skill are fixed Human steps: no role holds them, none is granted them, and no tool takes them", () => {
     for (const action of ["extension.install", "extension.remove"] as const) {
-      expect(ACTIONS[action]).toBeString();
-      expect(FIXED_HUMAN_ACTIONS).toContain(action);
+      expect(PERMISSIONS[action]).toBeString();
+      expect(FIXED_HUMAN_PERMISSIONS).toContain(action);
       expect(isHumanStep(action)).toBe(true);
       expect(mayTake(HUMAN, action)).toBe(true);
       for (const role of ["planner", "worker", "reviewer", "designer"]) {
         expect(mayTake(agent(role), action)).toBe(false);
         expect(roleChangeRefusal(role, action, "grant")).toContain("is the Human's alone");
       }
-      expect(Object.values(OPERATIONS).filter((operation) => (operation as { action?: string }).action === action)).toEqual([]);
+      expect(Object.values(OPERATIONS).filter((operation) => (operation as { permission?: string }).permission === action)).toEqual([]);
     }
   });
 
   test("only the Human's own steps ask for a typed yes on the command line", () => {
-    for (const action of [...FIXED_HUMAN_ACTIONS, "permissions.manage", "settings.branching-strategy", "feature.waive", "task.waive"] as const) expect(isHumanStep(action)).toBe(true);
+    for (const action of [...FIXED_HUMAN_PERMISSIONS, "permissions.manage", "settings.branching-strategy", "feature.waive", "task.waive"] as const) expect(isHumanStep(action)).toBe(true);
     for (const action of ["issue.update", "issue.note", "feature.start", "settings.set", "team.role_create"] as const) expect(isHumanStep(action)).toBe(false);
+  });
+
+  test("abandoning is task.abandon and feature.abandon, which gate task_abandon and feature_abandon; the old drop names are gone", () => {
+    expect(PERMISSIONS["task.abandon"]).toBe("abandon a task");
+    expect(PERMISSIONS["feature.abandon"]).toBe("abandon a feature branch");
+    expect(Object.keys(PERMISSIONS)).not.toContain("task.drop");
+    expect(Object.keys(PERMISSIONS)).not.toContain("feature.drop");
+    expect(OPERATIONS.task_abandon.permission).toBe("task.abandon");
+    expect(OPERATIONS.feature_abandon.permission).toBe("feature.abandon");
   });
 
   test("publishing a local issue is the Human's alone, a step on a terminal, and granted to no role (trustmybot/tmb#409)", () => {
@@ -119,7 +128,7 @@ describe("the permission table", () => {
     expect(isHumanStep("issue.publish")).toBe(true);
     for (const role of ["planner", "worker", "reviewer", "designer"]) expect(mayTake(agent(role), "issue.publish")).toBe(false);
     expect(roleChangeRefusal("planner", "issue.publish", "grant")).toContain("is the Human's alone");
-    expect(Object.keys(OPERATIONS).some((name) => (OPERATIONS as Record<string, { action: unknown }>)[name]!.action === "issue.publish")).toBe(false);
+    expect(Object.keys(OPERATIONS).some((name) => (OPERATIONS as Record<string, { permission: unknown }>)[name]!.permission === "issue.publish")).toBe(false);
   });
 
   test("the planner creates, changes and deletes roles, and closes any task, by default", () => {
@@ -133,14 +142,14 @@ describe("the permission table", () => {
       throw new Error("expected a refusal");
     } catch (error) {
       expect(error).toBeInstanceOf(HandlerError);
-      expect((error as HandlerError).message).toBe(`the worker may not ${ACTIONS["task.waive"]} (task.waive)`);
+      expect((error as HandlerError).message).toBe(`the worker may not ${PERMISSIONS["task.waive"]} (task.waive)`);
     }
   });
 
   test("settings_set asks for the review mode only when it sets one, in the project or a repo", () => {
-    expect(settingsSetActions({ base_branch: "main" })).toEqual(["settings.set"]);
-    expect(settingsSetActions({ branching_strategy: "feature-branch" })).toEqual(["settings.branching-strategy"]);
-    expect(new Set(settingsSetActions({ repos: { a: { base_branch: "dev", branching_strategy: "github-flow" } } }))).toEqual(new Set(["settings.set", "settings.branching-strategy"]));
+    expect(settingsSetPermissions({ base_branch: "main" })).toEqual(["settings.set"]);
+    expect(settingsSetPermissions({ branching_strategy: "feature-branch" })).toEqual(["settings.branching-strategy"]);
+    expect(new Set(settingsSetPermissions({ repos: { a: { base_branch: "dev", branching_strategy: "github-flow" } } }))).toEqual(new Set(["settings.set", "settings.branching-strategy"]));
   });
 });
 
@@ -168,62 +177,68 @@ describe("a project's grants and revokes", () => {
     throw new Error("expected a refusal");
   };
 
-  test("the Human grants the worker task.drop: the worker may drop, the record names the Human, and the list marks it", () => {
-    const result = OPERATIONS.team_role_change.run(store, HUMAN, { for_role: "worker", action: "task.drop", change: "grant" }, context());
-    expect(result).toMatchObject({ changed: true, role: { role: "worker", granted: ["task.drop"], revoked: [] } });
-    expect(store.listRoleChanges()).toMatchObject([{ role: "worker", action: "task.drop", change: "grant", createdBy: HUMAN }]);
-    expect(mayTake(agent("worker"), "task.drop", store.listRoleChanges())).toBe(true);
+  test("the Human grants the worker task.abandon: the worker may drop, the record names the Human, and the list marks it", () => {
+    const result = OPERATIONS.team_role_change.run(store, HUMAN, { for_role: "worker", permission: "task.abandon", change: "grant" }, context());
+    expect(result).toMatchObject({ changed: true, role: { role: "worker", granted: ["task.abandon"], revoked: [] } });
+    expect(store.listRoleChanges()).toMatchObject([{ role: "worker", permission: "task.abandon", change: "grant", createdBy: HUMAN }]);
+    expect(mayTake(agent("worker"), "task.abandon", store.listRoleChanges())).toBe(true);
     // A grant that changes nothing records nothing.
-    expect(OPERATIONS.team_role_change.run(store, HUMAN, { for_role: "worker", action: "task.drop", change: "grant" }, context()).changed).toBe(false);
+    expect(OPERATIONS.team_role_change.run(store, HUMAN, { for_role: "worker", permission: "task.abandon", change: "grant" }, context()).changed).toBe(false);
     expect(store.listRoleChanges()).toHaveLength(1);
   });
 
   test("revoking the planner's waive refuses its waive through the tool; granting it back restores the default", () => {
-    OPERATIONS.team_role_change.run(store, HUMAN, { for_role: "planner", action: "task.waive", change: "revoke" }, context());
+    OPERATIONS.team_role_change.run(store, HUMAN, { for_role: "planner", permission: "task.waive", change: "revoke" }, context());
     const refused = refusal(() => OPERATIONS.task_waive.run(store, agent("planner"), { id: "01KA0000000000000000000000", reason: "x" }, context()));
-    expect(refused.message).toBe(`the planner may not ${ACTIONS["task.waive"]} (task.waive)`);
-    expect(OPERATIONS.team_roles.run(store, HUMAN, {}, context()).find((view) => view.role === "planner")?.revoked).toEqual(["task.waive"]);
-    OPERATIONS.team_role_change.run(store, HUMAN, { for_role: "planner", action: "task.waive", change: "grant" }, context());
-    expect(OPERATIONS.team_roles.run(store, HUMAN, {}, context()).find((view) => view.role === "planner")).toMatchObject({ granted: [], revoked: [] });
+    expect(refused.message).toBe(`the planner may not ${PERMISSIONS["task.waive"]} (task.waive)`);
+    expect(OPERATIONS.team_role_list.run(store, HUMAN, {}, context()).find((view) => view.role === "planner")?.revoked).toEqual(["task.waive"]);
+    OPERATIONS.team_role_change.run(store, HUMAN, { for_role: "planner", permission: "task.waive", change: "grant" }, context());
+    expect(OPERATIONS.team_role_list.run(store, HUMAN, {}, context()).find((view) => view.role === "planner")).toMatchObject({ granted: [], revoked: [] });
   });
 
-  test("a role is granted actions only once it is created", () => {
-    expect(refusal(() => OPERATIONS.team_role_change.run(store, HUMAN, { for_role: "designer", action: "task.close", change: "grant" }, context())).message).toContain(
+  test("a role is granted permissions only once it is created", () => {
+    expect(refusal(() => OPERATIONS.team_role_change.run(store, HUMAN, { for_role: "designer", permission: "task.close", change: "grant" }, context())).message).toContain(
       "there is no role designer; create it first with team_role_create",
     );
     expect(store.listRoleChanges()).toEqual([]);
   });
 
-  test("the fixed steps, what every role may do, the Human's own actions and an unknown action are refused, writing nothing", () => {
-    const change = (for_role: string, action: string, kind = "grant") => refusal(() => OPERATIONS.team_role_change.run(store, HUMAN, { for_role, action, change: kind }, context())).message;
+  test("the fixed steps, what every role may do, the Human's own permissions and an unknown permission are refused, writing nothing", () => {
+    const change = (for_role: string, action: string, kind = "grant") => refusal(() => OPERATIONS.team_role_change.run(store, HUMAN, { for_role, permission: action, change: kind }, context())).message;
     expect(change("planner", "project.purge")).toContain("is the Human's alone");
     expect(change("planner", "tmb.uninstall")).toContain("is the Human's alone");
     expect(change("planner", "project.freeze")).toContain("is the Human's alone");
     expect(change("worker", "project.freeze")).toContain("is the Human's alone");
     expect(change("worker", "record.read", "revoke")).toContain("every role may do");
-    expect(change("human", "task.waive", "revoke")).toContain("the Human's own actions");
-    expect(change("worker", "task.anything")).toContain("is no action");
-    expect(change("Worker", "task.drop")).toContain("lowercase");
+    expect(change("human", "task.waive", "revoke")).toContain("the Human's own permissions");
+    expect(change("worker", "task.anything")).toContain("is no permission");
+    for (const old of ["task.drop", "feature.drop"]) {
+      const refused = change("worker", old);
+      expect(refused).toContain(`"${old}" is no permission; the permissions are `);
+      expect(refused).toContain("task.abandon");
+      expect(refused).toContain("feature.abandon");
+    }
+    expect(change("Worker", "task.abandon")).toContain("lowercase");
     expect(store.listRoleChanges()).toEqual([]);
   });
 
   test("only a role holding permissions.manage changes one; the Human may take it from the planner", () => {
     const planner = agent("planner");
-    OPERATIONS.team_role_change.run(store, planner, { for_role: "worker", action: "task.drop", change: "grant" }, context());
+    OPERATIONS.team_role_change.run(store, planner, { for_role: "worker", permission: "task.abandon", change: "grant" }, context());
     expect(store.listRoleChanges().at(-1)).toMatchObject({ role: "worker", createdBy: planner });
-    expect(refusal(() => OPERATIONS.team_role_change.run(store, agent("worker"), { for_role: "worker", action: "task.pr", change: "grant" }, context())).message).toContain("(permissions.manage)");
-    OPERATIONS.team_role_change.run(store, HUMAN, { for_role: "planner", action: "permissions.manage", change: "revoke" }, context());
-    expect(refusal(() => OPERATIONS.team_role_change.run(store, planner, { for_role: "worker", action: "task.pr", change: "grant" }, context())).message).toContain("(permissions.manage)");
+    expect(refusal(() => OPERATIONS.team_role_change.run(store, agent("worker"), { for_role: "worker", permission: "task.pr", change: "grant" }, context())).message).toContain("(permissions.manage)");
+    OPERATIONS.team_role_change.run(store, HUMAN, { for_role: "planner", permission: "permissions.manage", change: "revoke" }, context());
+    expect(refusal(() => OPERATIONS.team_role_change.run(store, planner, { for_role: "worker", permission: "task.pr", change: "grant" }, context())).message).toContain("(permissions.manage)");
   });
 
-  test("the planner does not grant to its own role, nor an action it does not hold; the Human grants either", () => {
+  test("the planner does not grant to its own role, nor a permission it does not hold; the Human grants either", () => {
     const planner = agent("planner");
-    expect(refusal(() => OPERATIONS.team_role_change.run(store, planner, { for_role: "planner", action: "review.record", change: "grant" }, context())).message).toContain(
-      "an agent does not grant actions to its own role",
+    expect(refusal(() => OPERATIONS.team_role_change.run(store, planner, { for_role: "planner", permission: "review.record", change: "grant" }, context())).message).toContain(
+      "an agent does not grant permissions to its own role",
     );
-    expect(refusal(() => OPERATIONS.team_role_change.run(store, planner, { for_role: "worker", action: "review.record", change: "grant" }, context())).message).toContain("review.record");
+    expect(refusal(() => OPERATIONS.team_role_change.run(store, planner, { for_role: "worker", permission: "review.record", change: "grant" }, context())).message).toContain("review.record");
     expect(store.listRoleChanges()).toEqual([]);
-    OPERATIONS.team_role_change.run(store, HUMAN, { for_role: "planner", action: "review.record", change: "grant" }, context());
+    OPERATIONS.team_role_change.run(store, HUMAN, { for_role: "planner", permission: "review.record", change: "grant" }, context());
     expect(mayTake(planner, "review.record", store.listRoleChanges())).toBe(true);
   });
 });
@@ -243,7 +258,7 @@ describe("roles a project creates", () => {
   });
   const context = () => ({ projectDir: scratch });
   const planner = agent("planner");
-  const designer = { name: "designer", purpose: "Draws the screens a task needs", prompt: "You are the designer.", actions: ["task.close"] };
+  const designer = { name: "designer", purpose: "Draws the screens a task needs", prompt: "You are the designer.", permissions: ["task.close"] };
   const refused = (name: "team_role_create" | "team_role_delete" | "team_role_change", input: unknown, actor: Actor = planner): string => {
     try {
       OPERATIONS[name].run(store, actor, input, context());
@@ -256,10 +271,10 @@ describe("roles a project creates", () => {
 
   test("the planner creates a role with its prompt and actions; its agent's calls are judged by them; the record names the planner", () => {
     const created = OPERATIONS.team_role_create.run(store, planner, designer, context());
-    expect(created.role).toMatchObject({ role: "designer", purpose: designer.purpose, actions: ["task.close", "record.read", "code_graph.read"], granted: ["task.close"] });
+    expect(created.role).toMatchObject({ role: "designer", purpose: designer.purpose, permissions: ["task.close", "record.read", "code_graph.read"], granted: ["task.close"] });
     expect(store.listRoles()).toMatchObject([{ name: "designer", prompt: "You are the designer.", createdBy: planner }]);
-    expect(store.listRoleChanges()).toMatchObject([{ role: "designer", action: "task.close", change: "grant", createdBy: planner }]);
-    expect(OPERATIONS.team_roles.run(store, HUMAN, {}, context()).map((view) => view.role)).toEqual(["human", "planner", "worker", "reviewer", "designer"]);
+    expect(store.listRoleChanges()).toMatchObject([{ role: "designer", permission: "task.close", change: "grant", createdBy: planner }]);
+    expect(OPERATIONS.team_role_list.run(store, HUMAN, {}, context()).map((view) => view.role)).toEqual(["human", "planner", "worker", "reviewer", "designer"]);
     // The one check: granted task.close is taken, task.start is refused.
     expect(() => requirePermission(agent("designer"), "task.close", store.listRoleChanges())).not.toThrow();
     expect(() => requirePermission(agent("designer"), "task.start", store.listRoleChanges())).toThrow("the designer may not");
@@ -270,12 +285,12 @@ describe("roles a project creates", () => {
     expect(mayTake(agent("stranger"), "task.close", store.listRoleChanges())).toBe(false);
   });
 
-  test("a bad name, a name tmb keeps, a name in use, a fixed step or an action the planner lacks is refused, writing nothing", () => {
+  test("a bad name, a name tmb keeps, a name in use, a fixed step or a permission the planner lacks is refused, writing nothing", () => {
     expect(refused("team_role_create", { ...designer, name: "Designer" })).toContain("lowercase");
     for (const name of ["planner", "worker", "reviewer", "human", "bro", "main-agent", "unnamed-agent"]) expect(refused("team_role_create", { ...designer, name })).toContain("is a name tmb keeps");
     expect(refused("team_role_create", { ...designer, purpose: " " })).toContain("purpose");
-    expect(refused("team_role_create", { ...designer, actions: ["project.purge"] })).toContain("is the Human's alone");
-    expect(refused("team_role_create", { ...designer, actions: ["review.record"] })).toContain("review.record");
+    expect(refused("team_role_create", { ...designer, permissions: ["project.purge"] })).toContain("is the Human's alone");
+    expect(refused("team_role_create", { ...designer, permissions: ["review.record"] })).toContain("review.record");
     expect(refused("team_role_create", designer, agent("worker"))).toContain("(team.role_create)");
     expect(store.listRoles()).toEqual([]);
     expect(store.listRoleChanges()).toEqual([]);
@@ -283,39 +298,39 @@ describe("roles a project creates", () => {
     expect(refused("team_role_create", designer)).toContain("already exists");
   });
 
-  test("the planner changes a created role's actions later, and deletes it; a role made again under its name starts with none", () => {
+  test("the planner changes a created role's permissions later, and deletes it; a role made again under its name starts with none", () => {
     OPERATIONS.team_role_create.run(store, planner, designer, context());
-    OPERATIONS.team_role_change.run(store, planner, { for_role: "designer", action: "issue.note", change: "grant" }, context());
+    OPERATIONS.team_role_change.run(store, planner, { for_role: "designer", permission: "issue.note", change: "grant" }, context());
     expect(OPERATIONS.team_role_delete.run(store, planner, { name: "designer" }, context())).toMatchObject({ name: "designer", revoked: ["task.close", "issue.note"] });
     expect(store.listRoles()).toEqual([]);
     expect(mayTake(agent("designer"), "task.close", store.listRoleChanges())).toBe(false);
     expect(refused("team_role_delete", { name: "designer" })).toContain("there is no role designer");
-    const again = OPERATIONS.team_role_create.run(store, planner, { ...designer, actions: [] }, context());
-    expect(again.role).toMatchObject({ actions: ["record.read", "code_graph.read"], granted: [] });
+    const again = OPERATIONS.team_role_create.run(store, planner, { ...designer, permissions: [] }, context());
+    expect(again.role).toMatchObject({ permissions: ["record.read", "code_graph.read"], granted: [] });
   });
 
-  test("a grant or revoke stored under an action's old name applies under its new name", () => {
-    OPERATIONS.team_role_create.run(store, planner, { ...designer, actions: [] }, context());
+  test("a grant or revoke stored under a permission's old name applies under its new name", () => {
+    OPERATIONS.team_role_create.run(store, planner, { ...designer, permissions: [] }, context());
     // Rows as a project recorded them before the actions were renamed.
-    store.recordRoleChange(HUMAN, { role: "worker", action: "graph.write", change: "grant" });
-    store.recordRoleChange(HUMAN, { role: "designer", action: "role.create", change: "grant" });
-    store.recordRoleChange(HUMAN, { role: "designer", action: "role.delete", change: "grant" });
-    store.recordRoleChange(HUMAN, { role: "planner", action: "role.delete", change: "revoke" });
-    store.recordRoleChange(HUMAN, { role: "planner", action: "graph.write", change: "revoke" });
+    store.recordRoleChange(HUMAN, { role: "worker", permission: "graph.write", change: "grant" });
+    store.recordRoleChange(HUMAN, { role: "designer", permission: "role.create", change: "grant" });
+    store.recordRoleChange(HUMAN, { role: "designer", permission: "role.delete", change: "grant" });
+    store.recordRoleChange(HUMAN, { role: "planner", permission: "role.delete", change: "revoke" });
+    store.recordRoleChange(HUMAN, { role: "planner", permission: "graph.write", change: "revoke" });
     const changes = store.listRoleChanges();
     expect(mayTake(agent("worker"), "code_graph.write", changes)).toBe(true);
     expect(mayTake(agent("designer"), "team.role_create", changes)).toBe(true);
     expect(mayTake(agent("designer"), "team.role_delete", changes)).toBe(true);
     expect(mayTake(agent("planner"), "team.role_delete", changes)).toBe(false);
     expect(mayTake(agent("planner"), "code_graph.write", changes)).toBe(false);
-    const views = OPERATIONS.team_roles.run(store, HUMAN, {}, context());
+    const views = OPERATIONS.team_role_list.run(store, HUMAN, {}, context());
     expect(views.find((view) => view.role === "worker")?.granted).toEqual(["code_graph.write"]);
     expect(views.find((view) => view.role === "designer")?.granted).toEqual(["team.role_create", "team.role_delete"]);
     expect(views.find((view) => view.role === "planner")?.revoked).toEqual(["team.role_delete", "code_graph.write"]);
     // The tools are gated under the new names, so the stored revoke refuses the planner's delete.
     expect(refused("team_role_delete", { name: "designer" })).toContain("(team.role_delete)");
     // A later change under the new name wins over the stored one.
-    store.recordRoleChange(HUMAN, { role: "worker", action: "code_graph.write", change: "revoke" });
+    store.recordRoleChange(HUMAN, { role: "worker", permission: "code_graph.write", change: "revoke" });
     expect(mayTake(agent("worker"), "code_graph.write", store.listRoleChanges())).toBe(false);
   });
 

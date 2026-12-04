@@ -1,4 +1,4 @@
-// The records the store writes and reads: issues, discussions, tasks, runs, check runs and the rest.
+// The records the store writes and reads: issues, comments, tasks, runs, check runs and the rest.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { isId, newId } from "../../../../src/engine/platform/ids.ts";
 import { SNIPPET_MAX, type Store } from "../../../../src/engine/record/index.ts";
@@ -18,7 +18,7 @@ function open(): Store {
   return store;
 }
 
-describe("issues and discussions", () => {
+describe("issues and comments", () => {
   test("updateIssue changes state, title, body and milestone; an unknown issue is refused", () => {
     const s = open();
     const id = s.createIssue(HUMAN, { title: "t", body: "b" });
@@ -35,11 +35,11 @@ describe("issues and discussions", () => {
     const s = open();
     const issueId = s.createIssue(HUMAN, { title: "decide" });
     expect(s.newestDecision(issueId)).toBeNull();
-    s.appendDiscussion(HUMAN, { issueId, kind: "decision", body: "use events" });
-    const latest = s.appendDiscussion(PLANNER, { issueId, kind: "decision", body: "use ULIDs too" });
-    s.appendDiscussion(WORKER, { issueId, kind: "note", body: "a later note" });
+    s.appendComment(HUMAN, { issueId, kind: "decision", body: "use events" });
+    const latest = s.appendComment(PLANNER, { issueId, kind: "decision", body: "use ULIDs too" });
+    s.appendComment(WORKER, { issueId, kind: "note", body: "a later note" });
     expect(s.newestDecision(issueId)).toMatchObject({ id: latest, body: "use ULIDs too", createdBy: PLANNER });
-    expect(s.listDiscussions(issueId).map((d) => d.kind)).toEqual(["decision", "decision", "note"]);
+    expect(s.listComments(issueId).map((d) => d.kind)).toEqual(["decision", "decision", "note"]);
   });
 });
 
@@ -56,11 +56,11 @@ describe("small reads", () => {
     expect(Object.keys(hits[0]!)).not.toContain("body");
   });
 
-  test("search covers discussion bodies, follows issue edits and treats query syntax as words", () => {
+  test("search covers comment bodies, follows issue edits and treats query syntax as words", () => {
     const s = open();
     const issueId = s.createIssue(HUMAN, { title: "Plan" });
-    const noteId = s.appendDiscussion(PLANNER, { issueId, kind: "note", body: "the gateway refuses pushes" });
-    expect(s.search("gateway")).toMatchObject([{ kind: "discussion", id: noteId, issueId, title: "Plan" }]);
+    const noteId = s.appendComment(PLANNER, { issueId, kind: "note", body: "the gateway refuses pushes" });
+    expect(s.search("gateway")).toMatchObject([{ kind: "comment", id: noteId, issueId, title: "Plan" }]);
     s.updateIssue(HUMAN, issueId, { body: "now about kumquats" });
     expect(s.search("kumquats").map((hit) => hit.id)).toEqual([issueId]);
     expect(s.search('kumquats" OR NOT (')).toEqual([]);
@@ -85,10 +85,10 @@ describe("task, run and check run updates", () => {
     const s = open();
     const issueId = s.createIssue(HUMAN, { title: "parent" });
     const presetId = newId();
-    const taskId = s.appendTask(PLANNER, { id: presetId, issueId, title: "a task", state: "open", branch: "tmb/x", worktree: "/w", baseCommit: "b0" });
+    const taskId = s.appendTask(PLANNER, { id: presetId, issueId, title: "a task", state: "in_progress", branch: "tmb/x", worktree: "/w", baseCommit: "b0" });
     expect(taskId).toBe(presetId);
     expect(() => s.appendTask(PLANNER, { id: "not-an-id", issueId, title: "x" })).toThrow(/record id/);
-    expect(s.listTasks("open").map((task) => task.id)).toEqual([taskId]);
+    expect(s.listTasks("in_progress").map((task) => task.id)).toEqual([taskId]);
 
     const first = s.appendRun(WORKER, { taskId, role: "worker" });
     const other = s.appendRun(WORKER, { role: "worker" });
@@ -100,10 +100,10 @@ describe("task, run and check run updates", () => {
     const checkId = s.appendCheckRun(WORKER, { taskId, commitSha: "c1" });
     expect(s.listCheckRuns(taskId)[0]).toMatchObject({ endedAt: null, result: null, commands: [] });
     s.endCheckRun(WORKER, checkId, { result: "passed", commands: [{ command: "true", status: "passed", exitCode: 0 }] });
-    s.updateTask(WORKER, taskId, { state: "closed", move: { cause: "folded", causeRef: null }, commitSha: "c1" });
+    s.updateTask(WORKER, taskId, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: "c1" });
 
-    expect(s.getTask(taskId)).toMatchObject({ state: "closed", commitSha: "c1", worktree: "/w", baseCommit: "b0" });
-    expect(s.listTasks("open")).toEqual([]);
+    expect(s.getTask(taskId)).toMatchObject({ state: "done", commitSha: "c1", worktree: "/w", baseCommit: "b0" });
+    expect(s.listTasks("in_progress")).toEqual([]);
     expect(s.listCheckRuns(taskId)[0]).toMatchObject({ result: "passed", commands: [{ command: "true", status: "passed", exitCode: 0 }] });
     expect(s.history(taskId).map((event) => event.type)).toEqual(["created", "updated"]);
     expect(s.history(checkId).map((event) => event.type)).toEqual(["created", "updated"]);
@@ -126,7 +126,7 @@ describe("task, run and check run updates", () => {
 });
 
 describe("the other records", () => {
-  test("tasks, runs, check runs, reviews and guard decisions each append an event and a row", () => {
+  test("tasks, runs, check runs, reviews and gate decisions each append an event and a row", () => {
     const s = open();
     const issueId = s.createIssue(HUMAN, { title: "parent" });
     const taskId = s.appendTask(PLANNER, { issueId, title: "a task" });
@@ -134,7 +134,7 @@ describe("the other records", () => {
     const plannerRun = s.appendRun(PLANNER, { role: "planner" });
     const checkId = s.appendCheckRun(WORKER, { taskId, commitSha: "deadbeef" });
     const reviewId = s.appendReview(PLANNER, { taskId, commitSha: "deadbeef", verdict: "fail", findings: [] });
-    const guardId = s.appendGuardDecision(PLANNER, { event: "edit", decision: "allow", reason: "in scope" });
+    const guardId = s.appendGateDecision(PLANNER, { event: "edit", decision: "allow", reason: "in scope" });
     const waiverId = s.recordWaiver(HUMAN, { taskId, commitSha: "deadbeef", reason: "a typo" });
 
     for (const id of [taskId, runId, plannerRun, checkId, reviewId, guardId, waiverId]) {
@@ -157,7 +157,7 @@ describe("the other records", () => {
         verdict: "fail",
         findings: "[]",
       });
-      expect(db.query("SELECT decision, reason FROM guard_decisions").get()).toEqual({ decision: "allow", reason: "in scope" });
+      expect(db.query("SELECT decision, reason FROM gate_decisions").get()).toEqual({ decision: "allow", reason: "in scope" });
       expect(db.query("SELECT task_id, feature_id, commit_sha, reason FROM waivers").get()).toEqual({ task_id: taskId, feature_id: null, commit_sha: "deadbeef", reason: "a typo" });
     });
   });

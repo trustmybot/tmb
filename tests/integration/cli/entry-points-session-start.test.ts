@@ -1,7 +1,7 @@
 // Session start, the hooks init wires: the role's text, then the project's state with the open
 // issue and its decision an agent recorded through the tool server.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { callJson, connect, newGitProject, openScratch, removeScratch, run, scratch, tmb, writeBaseBranch } from "./doors-harness.ts";
+import { callJson, connect, newGitProject, openScratch, removeScratch, run, scratch, tmb, writeBaseBranch } from "./entry-points-harness.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -18,7 +18,7 @@ describe("session start", () => {
     let created: any;
     try {
       created = await callJson(client, "issue_create", { title: "Resume this next session" });
-      await callJson(client, "issue_note", { issue_id: created.id, kind: "decision", body: "Start with the doors" });
+      await callJson(client, "issue_note", { issue_id: created.id, kind: "decision", body: "Start with the entry points" });
     } finally {
       await client.close();
     }
@@ -35,6 +35,6 @@ describe("session start", () => {
     expect(sections[0]).toStartWith("## On this host\n\n");
     expect(sections[1]).toStartWith("## Open work in the record");
     expect(work).toContain(`${created.id} Resume this next session`);
-    expect(work).toContain("Start with the doors");
+    expect(work).toContain("Start with the entry points");
   });
 });

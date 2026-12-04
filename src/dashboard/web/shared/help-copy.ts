@@ -30,7 +30,7 @@ export const HELP: Record<HelpKey, HelpEntry> = {
     uses: ['Check that the work matches the spec.', 'Read why a check failed.', 'Find the branch, worktree or commit for this task.'],
   },
   runs: {
-    intro: 'Each agent run, each check run, and each decision the guard made on a tool call. Rows are recorded as runs start and end and as the guard decides.',
+    intro: 'Each agent run, each check run, and each decision the gate made on a tool call. Rows are recorded as runs start and end and as the gate decides.',
     uses: ['Find check runs that failed and see why.', 'Find when and why a tool call was denied.', 'See which agents are still running.'],
   },
   audit: {

@@ -4,18 +4,18 @@ import type { FeedbackEnv } from "../../feedback/index.ts";
 import { hasNoCommit } from "../../graph/index.ts";
 import type { QuestionUi } from "../../session/index.ts";
 import type { ModelAdvice } from "../../team/index.ts";
-import { type Actor, CLOSED, MERGED, OPEN, type Role, type Store, type Task } from "../../record/index.ts";
+import { ABANDONED, type Actor, APPROVED, CLOSED, DONE, IN_PROGRESS, MERGED, OPEN, type Role, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 
 /** Where an operation runs: the project's folder, and how long each check may take. */
 /** `unattended` is true when no one can answer in the run the call comes from. */
-/** `feedback` is the feedback program's environment, given by the door that runs the planner's tools. */
-/** `remoteIssues` writes a change to a mirrored issue on its remote; given by the door, which wires the syncer. */
-/** `questionUi` is the host's own way to ask the Human, given by the door from the host's adapter; without it a questionnaire goes out as tmb words it. */
-/** `modelAdvice` is the host's advice on the models its subagents run on, given by the door from the host's adapter; without it no role's model is asked. */
-/** `skillEvaluator` runs a skill's evaluation, given by the door from the host's adapter; without it the skill_eval tools refuse. */
-/** `hostOwnFiles` names the files tmb's wiring wrote for the host, from the project folder, given by the door from the host's adapter; without it only tmb's folder and its .gitignore lines are tmb's own at a verdict. */
-/** `hostCheckVariables` names the host's environment variables a check must not inherit, given by the door from the host's adapter; without it a check loses only tmb's own. */
+/** `feedback` is the feedback program's environment, given by the entry point that runs the planner's tools. */
+/** `remoteIssues` writes a change to a mirrored issue on its remote; given by the entry point, which wires the syncer. */
+/** `questionUi` is the host's own way to ask the Human, given by the entry point from the host's adapter; without it a questionnaire goes out as tmb words it. */
+/** `modelAdvice` is the host's advice on the models its subagents run on, given by the entry point from the host's adapter; without it no role's model is asked. */
+/** `skillEvaluator` runs a skill's evaluation, given by the entry point from the host's adapter; without it the skill_eval tools refuse. */
+/** `hostOwnFiles` names the files tmb's wiring wrote for the host, from the project folder, given by the entry point from the host's adapter; without it only tmb's folder and its .gitignore lines are tmb's own at a verdict. */
+/** `hostCheckVariables` names the host's environment variables a check must not inherit, given by the entry point from the host's adapter; without it a check loses only tmb's own. */
 export type OperationContext = {
   projectDir: string;
   checkTimeoutMs?: number;
@@ -75,15 +75,23 @@ export type RemoteIssueAnswer = { ok: true; issue: RemoteIssueState } | { ok: fa
  */
 export type RemoteIssueWriter = (target: RemoteIssueTarget, edit: RemoteIssueEdit) => Promise<RemoteIssueAnswer>;
 
-// OPEN, CLOSED and MERGED (a feature branch whose pull request merged: final, trustmybot/tmb#131) are the record's.
-export { CLOSED, MERGED, OPEN };
+// The task states and the feature branch states are the record's (values.ts); a task is in_progress
+// where a feature branch is open, and a task is done where a feature branch is merged or closed.
+/** A task being worked on: its worktree is cut and a worker may run on it. */
+export { IN_PROGRESS };
+/** A task whose work is done: folded into its feature branch, or merged. */
+export { DONE };
+/** A feature branch that takes tasks. */
+export const FEATURE_OPEN = OPEN;
+/** A feature branch whose pull request merged: final (trustmybot/tmb#131). */
+export { MERGED };
 /** A truest task whose checks passed at its commit and that waits for the reviewer, or for its pull request once passed. */
 export const IN_REVIEW = "in_review";
-/** A task the planner or the Human ended without its work, with the reason (trustmybot/tmb#170). */
-export const DROPPED = "dropped";
+/** A task or a feature branch the planner or the Human ended without its work, with the reason (trustmybot/tmb#170). */
+export { ABANDONED };
 /**
  * A task whose worker stopped on a broken environment or a contradictory spec, through task_close
- * (trustmybot/tmb#438). Not final: the planner reopens it or drops it.
+ * (trustmybot/tmb#438). Not final: the planner reopens it or abandons it.
  */
 export const FAILED = "failed";
 /** The causes task_close's `failed` takes: what stopped the worker. */
@@ -96,21 +104,21 @@ export const CLOSED_UNMERGED = CLOSED;
 /**
  * A feature branch, or a truest task, in a repo with no remote whose review passed or was waived:
  * nothing was pushed and no pull request opened; the Human merges it locally (trustmybot/tmb#183).
- * It moves on once the local base branch holds its tip: a feature to merged, a task to closed.
+ * It moves on once the local base branch holds its tip: a feature to merged, a task to done.
  */
-export const READY = "ready";
+export { APPROVED };
 /** The commands the Human runs, in `dir`, to merge `branch` into `base` locally. */
 export function localMergeCommand(base: string, branch: string): string {
   return `git switch ${base} && git merge --no-ff ${branch}`;
 }
-/** A ready branch the Human will merge locally (trustmybot/tmb#183), with how to end it when tmb cannot see that merge (trustmybot/tmb#214). */
+/** An approved branch the Human will merge locally (trustmybot/tmb#183), with how to end it when tmb cannot see that merge (trustmybot/tmb#214). */
 export type LocalMerge = { dir: string; command: string; otherwise: string };
 /**
- * What to do with a ready branch tmb does not record merged: tmb sees a merge, a squash or a
+ * What to do with an approved branch tmb does not record merged: tmb sees a merge, a squash or a
  * rebase by hand, but not one after which the base changed the same lines again.
  */
 export function endReadyLine(kind: "feature" | "task", name: string): string {
-  return `If its work reached the base branch another way and tmb still shows it ready, the planner ends ${name} with ${kind}_drop, its reason saying where the work went`;
+  return `If its work reached the base branch another way and tmb still shows it approved, the planner abandons ${name} with ${kind}_abandon, its reason saying where the work went`;
 }
 export const TRUEST = "truest";
 /** Task branches live under this prefix, so no feature branch may take it. */

@@ -8,10 +8,11 @@ import { runGit } from "../../platform/index.ts";
 import { requireNotFrozen } from "../../gates/index.ts";
 import { endHostReviewerRun, ensureHostReviewerRun, FINISHED, isReviewerHost, openRunsOf, verdictRunOf } from "../../team/index.ts";
 import type { Actor, Feature, Store } from "../../record/index.ts";
-import { CLOSED, CLOSED_UNMERGED, DROPPED, endReadyLine, localMergeCommand, OPEN, type OperationContext, PR_OPEN, READY } from "./common.ts";
+import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, endReadyLine, FEATURE_OPEN, localMergeCommand, type OperationContext, PR_OPEN } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { featureDir, featureTip } from "./feature-branches.ts";
 import { hasOrigin, pushFeature } from "./fold.ts";
+import { replacedTip } from "./feature-branch-push.ts";
 import { markRequiredOn, markReviewed, trySendPendingMarks, waivedLine } from "./marks.ts";
 import { featureBriefOf, reviewLine } from "./review-brief.ts";
 import { featureReviewFolder, requireTipTmbMade, requireUntouchedReview } from "./review-tree.ts";
@@ -52,7 +53,7 @@ export class FeatureReviewService {
 
   record(input: unknown): ReviewRecordResult {
     const { store, actor } = this;
-    const given = validateInput<ReviewRecordInput>("review_feature", reviewRecordSchema, input);
+    const given = validateInput<ReviewRecordInput>("feature_review", reviewRecordSchema, input);
     // The permission table lets only the reviewer, an agent, record a review.
     if (actor.kind !== "agent") {
       throw new HandlerError("refused", `only the reviewer records a review; the Human waives one instead, with \`${runningName()} feature waive <name> --reason <text>\``);
@@ -106,7 +107,7 @@ export class FeatureReviewService {
     const next = covered
       ? hasOrigin(dir)
         ? `the pull request may open: the planner calls feature_pr for ${feature.name}`
-        : `the repository has no remote, so no pull request opens: the planner calls feature_pr for ${feature.name}, which records it ready for the Human to merge locally`
+        : `the repository has no remote, so no pull request opens: the planner calls feature_pr for ${feature.name}, which records it approved for the Human to merge locally`
       : `the planner reworks each blocking finding as a task on ${feature.name}, then starts the reviewer again`;
     return { review, feature: feature.name, covered, next, mark };
   }
@@ -131,7 +132,7 @@ export class FeatureReviewService {
     // A branch whose pull request closed without a merge takes a new one (trustmybot/tmb#152); a merged one is final.
     const feature = this.requireFeature(given.feature);
     // A ready branch (no remote) may ask again: for the merge command, or for a pull request once a remote was added.
-    if (feature.state !== OPEN && feature.state !== CLOSED_UNMERGED && feature.state !== PR_OPEN && feature.state !== READY) {
+    if (feature.state !== FEATURE_OPEN && feature.state !== CLOSED_UNMERGED && feature.state !== PR_OPEN && feature.state !== APPROVED) {
       throw new HandlerError("refused", `the feature branch ${feature.name} is ${feature.state}, so its pull request does not open again`);
     }
     const neededBy = given.needed_by?.trim();
@@ -156,11 +157,11 @@ export class FeatureReviewService {
     const dir = featureDir(store, this.context.projectDir, feature);
     if (!hasOrigin(dir)) {
       // No remote (trustmybot/tmb#183): nothing is pushed and no pull request opens; the Human merges locally.
-      store.updateFeature(actor, feature.id, { state: READY }, early);
+      store.updateFeature(actor, feature.id, { state: APPROVED }, early);
       const localMerge = { dir, command: localMergeCommand(feature.baseBranch, feature.name), otherwise: endReadyLine("feature", feature.name) };
       return { feature: feature.name, url: null, localMerge, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: "skipped: the repository has no remote named origin", markRequired: null };
     }
-    const push = pushFeature(dir, feature.name, actor);
+    const push = pushFeature(dir, feature.name, actor, replacedTip(store, feature.name));
     if (push.result !== "pushed") throw new HandlerError("refused", `the pull request of ${feature.name} needs the branch on origin, and the push did not happen: ${push.detail}`);
     // The push puts the reviewed commit on GitHub, so a mark GitHub refused before can be sent now.
     trySendPendingMarks(store, actor, dir);
@@ -198,21 +199,21 @@ export class FeatureReviewService {
   /** A feature branch that takes work: open, or with its pull request open, where fix tasks land (trustmybot/tmb#168). */
   private requireOpenFeature(name: string, doing: string): Feature {
     const feature = this.requireFeature(name);
-    if (feature.state !== OPEN && feature.state !== PR_OPEN && feature.state !== READY) throw new HandlerError("refused", `the feature branch ${name} is ${feature.state}, so ${doing}`);
+    if (feature.state !== FEATURE_OPEN && feature.state !== PR_OPEN && feature.state !== APPROVED) throw new HandlerError("refused", `the feature branch ${name} is ${feature.state}, so ${doing}`);
     return feature;
   }
 }
 
 /**
- * Refuses the pull request of `feature` while a task on it is not closed or dropped: the pull request
+ * Refuses the pull request of `feature` while a task on it is not done or abandoned: the pull request
  * opens when the topic is done, unless another branch needs the code now (needed_by).
  */
 function refuseOpenTasks(store: Store, feature: Feature): void {
-  const open = store.listFeatureTasks(feature.id).filter((task) => task.state !== CLOSED && task.state !== DROPPED);
+  const open = store.listFeatureTasks(feature.id).filter((task) => task.state !== DONE && task.state !== ABANDONED);
   if (open.length === 0) return;
   throw new HandlerError(
     "refused",
-    `${open.length} task(s) on ${feature.name} are still open (${open.map((task) => task.id).join(", ")}); a pull request opens when the topic is done. If another branch needs this code now, pass needed_by with its name`,
+    `${open.length} task(s) on ${feature.name} are not done yet (${open.map((task) => task.id).join(", ")}); a pull request opens when the topic is done. If another branch needs this code now, pass needed_by with its name`,
   );
 }
 

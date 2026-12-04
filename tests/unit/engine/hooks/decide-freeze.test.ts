@@ -1,11 +1,11 @@
 // The freeze at the gate (trustmybot/tmb#64): while the Human has frozen the project, no worker or
-// reviewer starts; the denial is a recorded guard decision, and after the freeze is lifted they start again.
+// reviewer starts; the denial is a recorded gate decision, and after the freeze is lifted they start again.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import path from "node:path";
 import { type Decision, decide, openProjectStore } from "../../../../src/engine/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
-import { project, useDecideProject, event, createRecord, guardDecisions } from "./decide-fixtures.ts";
+import { project, useDecideProject, event, createRecord, gateDecisions } from "./decide-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -29,7 +29,7 @@ function openTask(): string {
   const worktree = mkdtempSync(path.join(project, "wt-"));
   return withStore((store) => {
     const issueId = store.createIssue(PLANNER, { title: "goal" });
-    return store.appendTask(PLANNER, { issueId, title: "task", spec: "{}", state: "open", worktree });
+    return store.appendTask(PLANNER, { issueId, title: "task", spec: "{}", state: "in_progress", worktree });
   });
 }
 
@@ -57,7 +57,7 @@ describe("the gate while the project is frozen", () => {
       expect(store.openRuns("worker")).toEqual([]);
       expect(store.openRuns("reviewer")).toEqual([]);
     });
-    const denied = guardDecisions();
+    const denied = gateDecisions();
     expect(denied.map((decision) => decision.decision)).toEqual(["deny", "deny"]);
     expect(denied.map((decision) => decision.reason)).toEqual([worker.reason!, reviewer.reason!]);
 

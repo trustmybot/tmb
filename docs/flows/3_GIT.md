@@ -27,7 +27,7 @@ flowchart LR
 - **Example 2.** tmb reads no shell command to find a commit, a merge, a checkout or a push. A list of every way to write a git command has no end.
 - **Edge case.** A push to the base branch typed in an unusual shell form still meets the gate, because git itself runs the hook.
 
-The other checkpoints are in [ENGINE.md](../architecture/ENGINE.md#containment).
+The other gates are in [ENGINE.md](../architecture/ENGINE.md#containment).
 
 ## Where the work sits at each stage
 
@@ -87,20 +87,20 @@ The code graph follows the branches ([2_CODE_GRAPH.md](2_CODE_GRAPH.md)).
 
 ## Closing a task
 
-**There is no planner-side merge. A fold moves the feature branch to the task's commit, and the close then removes the task's worktree and branch.**
+**There is no planner-side merge. A fast-forward merge moves the feature branch to the task's commit, and the close then removes the task's worktree and branch.**
 
-- **Example 1.** Another task folded first. The engine rebases the later task onto the new tip and runs every check again ([3_WORKFLOW.md](3_WORKFLOW.md#safe-close)).
-- **Example 2.** The worktree holds uncommitted changes. The close keeps the worktree and its branch and names what holds them. The engine tries again at the planner's session start, with no task open, and no task in review without a pull request yet (a task on its own branch waiting on its open pull request does not hold it back).
+- **Example 1.** Another task was merged first. The engine rebases the later task onto the new tip and runs every check again ([3_WORKFLOW.md](3_WORKFLOW.md#safe-close)).
+- **Example 2.** The worktree holds uncommitted changes. The close keeps the worktree and its branch and names what holds them. The engine tries again at the planner's session start, with no task in progress, and no task in review without a pull request yet (a task on its own branch waiting on its open pull request does not hold it back).
 - **Edge case.** The worktree holds only files git ignores. They go with the worktree.
 
-What stays after a close or a drop:
+What stays after a task is done or abandoned:
 
 | Thing | Stays when |
 |---|---|
 | A task's worktree and its branch | The worktree holds uncommitted changes, untracked files git does not ignore, or a lock Claude Code set |
 | A task branch's branch | Always, for its pull request |
-| A dropped task's worktree | It holds uncommitted work |
-| A dropped task's branch | It holds commits |
+| An abandoned task's worktree | It holds uncommitted work |
+| An abandoned task's branch | It holds commits |
 | A feature branch | Always: tmb deletes no feature branch |
 
 ## Rebasing a reviewed task
@@ -125,7 +125,7 @@ flowchart TD
 - **Example 1.** The base moved, and the rebased commit is the same change. It keeps its pass, the way Gerrit carries a vote across a trivial rebase.
 - **Example 2.** The rebased commit is a different change. Like any other new commit, it needs a fresh review.
 - **Example 3.** The rebase fails. The engine leaves the worktree as it was.
-- **Edge case.** The project has no remote. The engine rebases the task onto the local base branch the same way, then records it ready: its worktree goes, its branch stays, and the Human merges it locally ([3_WORKFLOW.md](3_WORKFLOW.md#a-project-with-no-remote)).
+- **Edge case.** The project has no remote. The engine rebases the task onto the local base branch the same way, then records it approved: its worktree goes, its branch stays, and the Human merges it locally ([3_WORKFLOW.md](3_WORKFLOW.md#a-project-with-no-remote)).
 
 ## The push gate at git's own hook
 
@@ -261,7 +261,7 @@ flowchart TD
 
 - **Example 1.** The workspace has one managed repo. A start may leave the repo out.
 - **Example 2.** The workspace has several managed repos. The engine refuses a start that names none, and lists them.
-- **Example 3.** A feature-branch task works in its feature branch's repo. Every later step runs there: the cut, the worktree, the checks, the fold, the backup push and the pull request.
+- **Example 3.** A feature-branch task works in its feature branch's repo. Every later step runs there: the cut, the worktree, the checks, the fast-forward merge, the backup push and the pull request.
 - **Edge case.** There is no default repo. A default would force one repo to be "the" repo, and it breaks as soon as a second joins. Recording the repo on the work lets sibling repos sit side by side.
 
 ### What is per repo, and what is shared

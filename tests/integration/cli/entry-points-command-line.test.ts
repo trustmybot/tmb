@@ -1,9 +1,9 @@
 // The command line reads the record an agent writes through the tool server, and keeps no
-// command that writes an issue: one record, two doors. Run as separate processes.
+// command that writes an issue: one record, two entry points. Run as separate processes.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { callJson, connect, human, newGitProject, openScratch, removeScratch, run, tmb, tmbJson, writeBaseBranch } from "./doors-harness.ts";
+import { callJson, connect, human, newGitProject, openScratch, removeScratch, run, tmb, tmbJson, writeBaseBranch } from "./entry-points-harness.ts";
 import { CHECKSUM_LINE_PREFIX } from "../../../src/adapters/claude-code/host.ts";
 import { withTmbChecksum } from "../../../src/adapters/claude-code/role-files.ts";
 import { runningName } from "../../../src/engine/index.ts";
@@ -66,34 +66,34 @@ describe("command line", () => {
 });
 
 describe("tmb role grant and revoke", () => {
-  test("rewrite the agent files at once, leave them as they are when nothing changed, and name a former action's new name", () => {
+  test("rewrite the agent files at once, leave them as they are when nothing changed, and name a former permission's new name", () => {
     const project = newGitProject();
     tmb(["init"], project);
     writeBaseBranch(project);
     const workerFile = path.join(project, ".claude", "agents", "worker.md");
     const denied = () => readFileSync(workerFile, "utf8").split("\n").find((line) => line.startsWith("disallowedTools:")) ?? "";
-    expect(denied()).toContain("mcp__tmb__task_drop");
+    expect(denied()).toContain("mcp__tmb__task_abandon");
 
-    expect(human(["role", "grant", "worker", "task.drop"], project)).toContain("Granted task.drop to worker.");
-    expect(denied()).not.toContain("mcp__tmb__task_drop");
+    expect(human(["role", "grant", "worker", "task.abandon"], project)).toContain("Granted task.abandon to worker.");
+    expect(denied()).not.toContain("mcp__tmb__task_abandon");
 
     // tmb keeps an agent file the Human edited, so the file is made stale instead: text tmb no longer
     // writes, under a checksum that matches it, which any rewrite would replace.
     const unchecked = readFileSync(workerFile, "utf8").split("\n").filter((line) => !line.startsWith(CHECKSUM_LINE_PREFIX)).join("\n");
     const stale = withTmbChecksum(`${unchecked}\nText tmb no longer writes.\n`);
     writeFileSync(workerFile, stale);
-    expect(human(["role", "grant", "worker", "task.drop"], project)).toContain("worker already holds task.drop; nothing was recorded.");
+    expect(human(["role", "grant", "worker", "task.abandon"], project)).toContain("worker already holds task.abandon; nothing was recorded.");
     expect(readFileSync(workerFile, "utf8")).toBe(stale);
 
-    expect(human(["role", "revoke", "worker", "task.drop"], project)).toContain("Revoked task.drop from worker.");
-    expect(denied()).toContain("mcp__tmb__task_drop");
+    expect(human(["role", "revoke", "worker", "task.abandon"], project)).toContain("Revoked task.abandon from worker.");
+    expect(denied()).toContain("mcp__tmb__task_abandon");
 
     expect(() => human(["role", "grant", "worker", "graph.write"], project)).toThrow("graph.write is now code_graph.write");
   }, 90_000);
 });
 
-describe("one record, two doors", () => {
-  test("a record written through one door reads back through the other", async () => {
+describe("one record, two entry points", () => {
+  test("a record written through one entry point reads back through the other", async () => {
     const project = newGitProject();
     tmb(["init"], project);
     writeBaseBranch(project);
@@ -110,7 +110,7 @@ describe("one record, two doors", () => {
     }
 
     const shown = tmbJson(["issue", "show", created.id], project);
-    expect(shown.discussions).toEqual([agentNote]);
-    expect(shown.discussions[0].createdBy).toEqual({ kind: "agent", role: "planner", host: "test" });
+    expect(shown.comments).toEqual([agentNote]);
+    expect(shown.comments[0].createdBy).toEqual({ kind: "agent", role: "planner", host: "test" });
   });
 });

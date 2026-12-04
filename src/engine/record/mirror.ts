@@ -9,13 +9,13 @@
 // reads its text back through a join.
 import type { Actor } from "./actor.ts";
 import type { EventLog } from "./event-log.ts";
-import { assertDiscussionParent } from "./issues.ts";
+import { assertCommentParent } from "./issues.ts";
 import { tableOf } from "./projections.ts";
 import { PROJECT_FOLDER_PATH, repoIdOfPath } from "./repos.ts";
 import { ValueError } from "./values.ts";
 
 /** The record kinds that mirror an item on the remote. */
-export type MirrorKind = "issue" | "discussion" | "milestone" | "pull_request";
+export type MirrorKind = "issue" | "comment" | "milestone" | "pull_request";
 
 /** A mirrored row as stored: its columns by name. */
 export type MirroredRow = Record<string, string | number | null> & { id: string };
@@ -135,7 +135,11 @@ export class MirrorRepository {
     return row?.id ?? null;
   }
 
-  /** Every issue the record holds at an address numbered N on any remote, with that address, oldest first. */
+  /**
+   * Every issue the record holds at an address numbered N on any remote, with that address, oldest first.
+   * It scans the table: the unique index on remote_url cannot serve a suffix match, an exact lookup per
+   * remote would miss an issue transferred to another repo, and the record holds a few hundred issues.
+   */
   issuesNumbered(number: number): { id: string; remoteUrl: string }[] {
     return this.log.db.query("SELECT id, remote_url AS remoteUrl FROM issues WHERE remote_url LIKE ? ORDER BY id").all(`%/issues/${number}`) as { id: string; remoteUrl: string }[];
   }
@@ -152,7 +156,7 @@ export class MirrorRepository {
   }
 
   /** The rows of a kind mirrored from one remote that are not marked gone, with their address. */
-  presentMirrored(kind: Exclude<MirrorKind, "discussion">, remote: string): { id: string; remoteId: string; url: string | null; state: string }[] {
+  presentMirrored(kind: Exclude<MirrorKind, "comment">, remote: string): { id: string; remoteId: string; url: string | null; state: string }[] {
     const table = tableOf(kind);
     const url = kind === "issue" ? `${table}.remote_url` : kind === "pull_request" ? `${table}.url` : "NULL";
     return this.log.db
@@ -168,7 +172,7 @@ export class MirrorRepository {
    * comment is on an issue or on a pull request, exactly one of the two (trustmybot/tmb#411).
    */
   createMirrored(actor: Actor, kind: MirrorKind, data: Record<string, unknown>): string {
-    if (kind === "discussion") assertDiscussionParent(this.log, data);
+    if (kind === "comment") assertCommentParent(this.log, data);
     return this.log.transaction(() => this.log.create(actor, kind, this.withRemoteId(actor, data)));
   }
 
@@ -182,7 +186,7 @@ export class MirrorRepository {
     if (row === null) throw new Error(`no ${kind} ${id}`);
     const adopted = kind === "pull_request" && typeof data.remote_id === "string";
     if (row.remote_id === null && !adopted) throw new Error(`the ${kind} ${id} is local: the syncer never changes it`);
-    if (kind === "discussion" && row.kind !== "comment") throw new Error(`the ${row.kind} ${id} is local: only a comment follows the remote`);
+    if (kind === "comment" && row.kind !== "comment") throw new Error(`the ${row.kind} ${id} is local: only a comment follows the remote`);
     this.log.transaction(() => this.log.update(actor, kind, id, this.withRemoteId(actor, data)));
   }
 
@@ -211,33 +215,33 @@ export class MirrorRepository {
    * Records that the Human published a note or a decision as a comment on its issue
    * (trustmybot/tmb#409): fills its remote and remote id once, by one updated event that also keeps
    * the comment's address. Its kind stays, so the syncer finds the comment by its id and leaves the
-   * record's text as it is. Refused for a discussion that has a remote id already, and for an id or
-   * address another discussion holds.
+   * record's text as it is. Refused for a comment that has a remote id already, and for an id or
+   * address another comment holds.
    */
-  publishDiscussion(actor: Actor, id: string, published: PublishedIssue): void {
+  publishComment(actor: Actor, id: string, published: PublishedIssue): void {
     for (const [what, value] of Object.entries(published)) {
-      if (typeof value !== "string" || value.trim() === "") throw new ValueError(`a published discussion's ${what} must be a non-blank text, got ${JSON.stringify(value)}`);
+      if (typeof value !== "string" || value.trim() === "") throw new ValueError(`a published comment's ${what} must be a non-blank text, got ${JSON.stringify(value)}`);
     }
     this.log.transaction(() => {
-      const row = this.rowOf("discussion", id);
-      if (row === null) throw new ValueError(`no discussion ${id} in the record`);
-      if (row.remote_id !== null) throw new ValueError(`the ${row.kind} ${id} is published already, as ${this.discussionUrl(id) ?? row.remote_id}: it is published once`);
+      const row = this.rowOf("comment", id);
+      if (row === null) throw new ValueError(`no comment ${id} in the record`);
+      if (row.remote_id !== null) throw new ValueError(`the ${row.kind} ${id} is published already, as ${this.commentUrl(id) ?? row.remote_id}: it is published once`);
       const holder = this.log.db
         .query(
-          `SELECT discussions.id FROM discussions LEFT JOIN remotes ON remotes.id = discussions.remote WHERE remotes.url = ? AND discussions.remote_id = ?
-           UNION SELECT record_id AS id FROM events WHERE record_kind = 'discussion' AND json_extract(data, '$.remote_url') = ? LIMIT 1`,
+          `SELECT comments.id FROM comments LEFT JOIN remotes ON remotes.id = comments.remote WHERE remotes.url = ? AND comments.remote_id = ?
+           UNION SELECT record_id AS id FROM events WHERE record_kind IN ('comment', 'discussion') AND json_extract(data, '$.remote_url') = ? LIMIT 1`,
         )
         .get(published.remote, published.remoteId, published.remoteUrl) as { id: string } | null;
-      if (holder !== null) throw new ValueError(`discussion ${holder.id} holds ${published.remoteUrl} already, so ${row.kind} ${id} cannot be published as it`);
+      if (holder !== null) throw new ValueError(`comment ${holder.id} holds ${published.remoteUrl} already, so ${row.kind} ${id} cannot be published as it`);
       // The table has no column for a comment's address: it stays in this event's data.
-      this.log.update(actor, "discussion", id, { remote: this.remoteOf(actor, published.remote), remote_id: published.remoteId, remote_url: published.remoteUrl });
+      this.log.update(actor, "comment", id, { remote: this.remoteOf(actor, published.remote), remote_id: published.remoteId, remote_url: published.remoteUrl });
     });
   }
 
   /** The address of a note or a decision the Human published, kept in its publish event; null when it was never published. */
-  discussionUrl(id: string): string | null {
+  commentUrl(id: string): string | null {
     const row = this.log.db
-      .query("SELECT json_extract(data, '$.remote_url') AS url FROM events WHERE record_kind = 'discussion' AND record_id = ? AND json_extract(data, '$.remote_url') IS NOT NULL ORDER BY id DESC LIMIT 1")
+      .query("SELECT json_extract(data, '$.remote_url') AS url FROM events WHERE record_kind IN ('comment', 'discussion') AND record_id = ? AND json_extract(data, '$.remote_url') IS NOT NULL ORDER BY id DESC LIMIT 1")
       .get(id) as { url: string } | null;
     return row?.url ?? null;
   }
