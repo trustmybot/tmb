@@ -327,8 +327,8 @@ describe("may edges to what callers pass for a called parameter, Python, type-ba
     const { db, rows } = await typeBased();
     // Points 1 and 2: alpha by position, beta by keyword, the class Job and the method Runner.go.
     expect(at(rows, "calls.py", "run")).toEqual(["Job (4)", "Runner.go (4)", "alpha (4)", "beta (4)"]);
-    // Point 4: a lambda, a call's result, functools.partial(...), a literal and a subscript.
-    expect(at(rows, "calls.py", "nothing")).toEqual([]);
+    // Point 4: the lambda gives the named symbol around it, callers; a call's result, functools.partial(...), a literal and a subscript give nothing.
+    expect(at(rows, "calls.py", "nothing")).toEqual(["callers (1)"]);
     // A variable that holds a function gives the function, as a call of it would.
     expect(at(rows, "calls.py", "via")).toEqual(["alpha (1)"]);
     // The default value counts as an argument.
