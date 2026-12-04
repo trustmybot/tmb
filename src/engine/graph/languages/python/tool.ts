@@ -58,6 +58,23 @@ export const CALLEE_TEXT_MAX = 80;
 
 const UNRESOLVED: ToolAnswer = { state: "unresolved" };
 const EXTERNAL: ToolAnswer = { state: "external" };
+/** The rule of the may edges of dispatch to an override (CODE_GRAPH.md, "Edges on proof"). */
+const OVERRIDE_RULE = "override";
+/** The rule of the may edges of a call of a parameter (CODE_GRAPH.md, "Edges on proof"). */
+const PARAMETER_RULE = "parameter";
+/** How many times the parameter rule follows an argument that is itself a parameter to its own def's callers. */
+const MAX_PARAMETER_STEPS = 4;
+/** pyright's categories of a parameter and of an argument (`ParamCategory`, `ArgCategory`), as pyright 1.1.414 numbers them. */
+const SIMPLE_PARAMETER = 0;
+const ARGS_PARAMETER = 1;
+const UNPACKED_LIST = 1;
+const UNPACKED_DICTIONARY = 2;
+/** The methods a construction `C(...)` runs with what it builds first: the new instance, or the class. */
+const CONSTRUCTORS: ReadonlySet<string> = new Set(["__init__", "__new__"]);
+/** The methods Python makes classmethods without a decorator (Data model, "Customizing class creation"). */
+const IMPLICIT_CLASSMETHODS: ReadonlySet<string> = new Set(["__init_subclass__", "__class_getitem__"]);
+/** A parameter the parameter rule follows (parameterOf): its def and the def's node, its syntax and place, and its name. */
+type Parameter = { file: string; uri: Uri; fn: ParseNode; node: number; param: ParseNode; index: number; name: string };
 
 /**
  * A Python virtual environment is a folder that holds this file (PEP 405), which every tool that
@@ -1406,7 +1423,7 @@ function answerCalls(
         if (step === null || step === "declared") continue;
         for (const node of overridesOf(rel(step.uri), step.receiver, step.decls, bound.node)) may.add(node);
       }
-      return may.size === 0 ? { nodes: [bound.node] } : { nodes: [bound.node], may: [...may] };
+      return may.size === 0 ? { nodes: [bound.node] } : { nodes: [bound.node], may: [...may], rule: OVERRIDE_RULE };
     };
 
     /**
@@ -1873,7 +1890,7 @@ function answerCalls(
       if (type !== undefined && isClassInstance(type) && boundFunction(decls, MAX_ALIAS_STEPS, use)?.kind !== "function" && !constructedAsTyped(callee, decls, use)) return answer;
       const added = held.nodes.filter((n) => n !== variable);
       if (added.length === 0) return answer;
-      return { nodes: [variable, ...added], ...(held.may !== undefined && held.may.length > 0 ? { may: held.may } : {}) };
+      return held.may !== undefined && held.may.length > 0 ? { nodes: [variable, ...added], may: held.may, rule: held.rule } : { nodes: [variable, ...added] };
     };
     /** Whether every binding of a called value, each declaration and every binding the syntax shows (syntaxBindings), is `x = C(...)` with `C` pyright's definition names as one class of the repo, the class pyright's type of the callee is. */
     const constructedAsTyped = (callee: ParseNode, decls: readonly { uri: Uri; range: Range }[], use: { uri: Uri; node: ParseNode }): boolean => {
@@ -2143,7 +2160,9 @@ function answerCalls(
      * (calledConstruction) and a call of what a function proven to return a nested def returned,
      * `f(…)(x)` (calledReturned).
      */
-    const answerOf = (call: ToolCall): ToolAnswer => {
+    /** Each call answerOf found written as a call of a name or an attribute, with its callee and its site: the call, or a bare decorator. */
+    const calledSites = new Map<number, { file: string; uri: Uri; name: ParseNode; callee: ParseNode; site: ParseNode }>();
+    const answerOf = (call: ToolCall, index: number): ToolAnswer => {
       const uri = uriOf(call.path);
       const parsed = program.getParseResults(uri);
       if (parsed === undefined) return UNRESOLVED;
@@ -2168,36 +2187,233 @@ function answerCalls(
       const site = callee.parent;
       const called = (site?.nodeType === NODE.Call && site.d.leftExpr === callee) || (site?.nodeType === FIXTURE_NODE.Decorator && site.d.expr === callee);
       if (!called) return UNRESOLVED;
-      const decls = definitionsAt(uri, convertOffsetToPosition(pos, parsed.tokenizerOutput.lines));
+      calledSites.set(index, { file: call.path, uri, name, callee, site: site! });
+      return answerAt(call.path, uri, name, callee);
+    };
+    /**
+     * What a call of `callee`, the name `name` or an attribute ending in it, written where it is in
+     * a file, resolves to: answerOf's reading of a call, and the reading the parameter rule gives an
+     * argument as if it were called there (parameterMayEdges).
+     */
+    const answerAt = (file: string, uri: Uri, name: ParseNode, callee: ParseNode): ToolAnswer => {
+      const parsed = program.getParseResults(uri)!;
+      const decls = definitionsAt(uri, convertOffsetToPosition(name.start, parsed.tokenizerOutput.lines));
       const answer = answerFrom(decls);
       // A class before the def's class in the receiver class's order that binds the attribute another way is what Python's lookup finds.
       const nearer = callee.nodeType === NODE.MemberAccess ? nearerBindings(callee, decls, answer) : null;
-      if (nearer !== null) return lookedUp(call.path, callee, nearer);
+      if (nearer !== null) return lookedUp(file, callee, nearer);
       // A class named by a name the syntax binds more than pyright says is unresolved, as the called-value rule leaves it.
-      if (callee === name && "nodes" in answer && boundUnseen(call.path, name, decls)) return UNRESOLVED;
+      if (callee === name && "nodes" in answer && boundUnseen(file, name, decls)) return UNRESOLVED;
       // A callee whose declarations are the repo's and name no node, such as a variable, a parameter or
       // an attribute, is a value: its type is asked, and only then, so a call that resolves asks nothing more.
       if (answer === UNRESOLVED) {
         const own = decls.filter((d) => inRepo(d.uri));
         if (own.length > 0 && own.every((d) => nodesOf(d.uri, d.range).length === 0)) {
           // A called fixture parameter is answered before the called-value rule.
-          const fixture = callee === name ? calledFixture(call.path, name) : null;
-          return fixture ?? calledValue(call.path, callee, decls);
+          const fixture = callee === name ? calledFixture(file, name) : null;
+          return fixture ?? calledValue(file, callee, decls);
         }
       }
-      const held = heldByVariable(call.path, callee, decls, answer);
+      const held = heldByVariable(file, callee, decls, answer);
       // A class reached through an attribute of an instance or a class may be another one at run time: it adds no `__init__`.
       const constructed = writtenAsClass(uri, callee) ? constructionInit(held) : held;
       // Every call site runs the wrapper a decorated def's name holds, a decorator line's too: the written
       // call of `@f(args)` and the bare `@g` are calls like any other (CODE_GRAPH.md, "A decorator's calls").
       // A decorator line `@g(args)` also runs, with the decorated def, what `g(args)` is proven to return.
-      const valued = decoratorCallRun(call.path, callee, wrapperRun(decls, constructed));
+      const valued = decoratorCallRun(file, callee, wrapperRun(decls, constructed));
       if (!("nodes" in answer) || answer.nodes.length !== 1 || callee.nodeType !== NODE.MemberAccess) return valued;
-      const may = overridesOf(call.path, callee.d.leftExpr as ParseNode, decls, answer.nodes[0]);
-      return may.length === 0 ? valued : { ...valued, may: [...new Set([...may, ...("may" in valued ? (valued.may ?? []) : [])])] };
+      const may = overridesOf(file, callee.d.leftExpr as ParseNode, decls, answer.nodes[0]);
+      return may.length === 0 ? valued : { ...valued, may: [...new Set([...may, ...("may" in valued ? (valued.may ?? []) : [])])], rule: OVERRIDE_RULE };
     };
 
-    return input.calls.map(answerOf);
+    /** Each node of the repo that is a def or a class, by "Node labels", not a variable: what a parameter's may edge may go to. Read once, on the first call of a parameter. */
+    let defNodes: Set<number> | null = null;
+    const isDefNode = (index: number): boolean => {
+      if (defNodes === null) {
+        defNodes = new Set();
+        for (const file of input.files.keys()) {
+          const uri = uriOf(file);
+          const parsed = program.getParseResults(uri);
+          if (parsed === undefined) continue;
+          const visit = (n: ParseNode): void => {
+            if (n.nodeType === NODE.Function || n.nodeType === NODE.Class) {
+              const node = nodeNamed(uri, n.d.name as ParseNode, parsed.tokenizerOutput.lines);
+              if (node !== null) defNodes!.add(node);
+            }
+            for (const child of childrenOf(n)) visit(child);
+          };
+          visit(parsed.parserOutput.parseTree as ParseNode);
+        }
+      }
+      return defNodes.has(index);
+    };
+
+    /** Whether a def is a method that takes its receiver: a def in a class body, not a `staticmethod`. */
+    const takesReceiver = (file: string, fn: ParseNode): boolean =>
+      scopeOf(fn)?.nodeType === NODE.Class &&
+      !((fn.d.decorators as ParseNode[] | undefined) ?? []).some((d) => decoratorFacts.isStandard(file, d.d.expr as ParseNode, "builtins.staticmethod"));
+    /** Whether a method takes its class as its receiver however it is called: a `classmethod`, or one Python makes so. */
+    const takesClass = (file: string, fn: ParseNode): boolean =>
+      IMPLICIT_CLASSMETHODS.has(fn.d.name.d.value as string) ||
+      ((fn.d.decorators as ParseNode[] | undefined) ?? []).some((d) => decoratorFacts.isStandard(file, d.d.expr as ParseNode, "builtins.classmethod"));
+
+    /**
+     * The parameter a called name is, for the parameter rule (CODE_GRAPH.md, "Edges on proof"): the
+     * one declaration pyright gives for the name is a plain parameter `p` of a def F of the repo that
+     * is a node, never `*args` or `**kwargs`, never the receiver of a method, and nothing in F, or in
+     * a def inside it by `nonlocal`, binds `p` again. Null for anything else.
+     */
+    const parameterOf = (uri: Uri, name: ParseNode): Parameter | null => {
+      const parsed = program.getParseResults(uri)!;
+      const decls = definitionsAt(uri, convertOffsetToPosition(name.start, parsed.tokenizerOutput.lines));
+      if (decls.length !== 1 || !inRepo(decls[0]!.uri)) return null;
+      const declUri = decls[0]!.uri;
+      const declared = nameAt(declUri, decls[0]!.range);
+      const param = declared?.parent;
+      const fn = param?.parent;
+      if (param?.nodeType !== FIXTURE_NODE.Parameter || param.d.name !== declared || param.d.category !== SIMPLE_PARAMETER || fn?.nodeType !== NODE.Function) return null;
+      const params = fn.d.params as ParseNode[];
+      const index = params.indexOf(param);
+      const file = rel(declUri);
+      if (index === 0 && takesReceiver(file, fn)) return null;
+      const written = declared!.d.value as string;
+      if (scopeBindingNames(fn).filter((b) => b.name.d.value === written).length !== 1 || namesDeclaredOutside(fn).has(written)) return null;
+      const node = nodeNamed(declUri, fn.d.name as ParseNode, program.getParseResults(declUri)!.tokenizerOutput.lines);
+      return node === null ? null : { file, uri: declUri, fn, node, param, index, name: written };
+    };
+
+    /**
+     * Where a call site binds a parameter, by Python's rule (Language Reference, "Calls"): the
+     * argument written for it by keyword, or by position after the receiver the call binds; the def
+     * or class below a bare decorator `@f`, which Python passes first. Null when no argument is
+     * written for it, when a `*` or `**` argument could fill it, or when its place cannot be told.
+     * `construction` is true when the call constructs F's class, so F, its `__init__` or `__new__`,
+     * gets the new instance or the class first.
+     */
+    const boundArgument = (site: { file: string; callee: ParseNode; site: ParseNode }, p: Parameter, construction: boolean): ParseNode | null => {
+      const params = p.fn.d.params as ParseNode[];
+      // A bare `/` ends the positional-only parameters; `*` or `*args` starts the keyword-only ones.
+      const slash = params.findIndex((q) => q.d.category === SIMPLE_PARAMETER && q.d.name === undefined);
+      const star = params.findIndex((q) => q.d.category === ARGS_PARAMETER);
+      const positional = star === -1 || p.index < star;
+      const byKeyword = p.index > slash;
+      const offset = receiverOffset(site.file, site.callee, p.fn, construction);
+      if (site.site.nodeType === FIXTURE_NODE.Decorator) {
+        const decorated = site.site.parent;
+        return positional && offset !== null && p.index - offset === 0 && decorated !== undefined ? (decorated.d.name as ParseNode) : null;
+      }
+      const args = site.site.d.args as ParseNode[];
+      if (positional && args.some((a) => a.d.argCategory === UNPACKED_LIST)) return null;
+      if (byKeyword && args.some((a) => a.d.argCategory === UNPACKED_DICTIONARY)) return null;
+      const keyword = byKeyword ? args.find((a) => a.d.name?.d.value === p.name) : undefined;
+      if (keyword !== undefined) return keyword.d.valueExpr as ParseNode;
+      if (!positional || offset === null) return null;
+      const written = args.filter((a) => a.d.argCategory === SIMPLE_ARGUMENT && a.d.name === undefined);
+      const at = p.index - (slash !== -1 && slash < p.index ? 1 : 0) - offset;
+      return at >= 0 && at < written.length ? (written[at]!.d.valueExpr as ParseNode) : null;
+    };
+    /**
+     * How many of F's first parameters a call fills before its written arguments: none for a plain
+     * function or a `staticmethod`; one for a construction, a `classmethod`, or a method called
+     * through an instance, `super()` included; none for a method called through its class, as
+     * `C.m(obj, x)`, or `__new__` called by its name. Null when it cannot be told: a method called
+     * by a bare name, or through a receiver of no known type.
+     */
+    const receiverOffset = (file: string, callee: ParseNode, fn: ParseNode, construction: boolean): number | null => {
+      if (!takesReceiver(file, fn)) return 0;
+      if (construction) return 1;
+      if (fn.d.name.d.value === "__new__") return 0;
+      if (takesClass(file, fn)) return 1;
+      if (callee.nodeType !== NODE.MemberAccess) return null;
+      const receiver = callee.d.leftExpr as ParseNode;
+      if (receiver.nodeType === NODE.Call && receiver.d.leftExpr.nodeType === NODE.Name && receiver.d.leftExpr.d.value === "super") return 1;
+      const type = program.evaluator?.getType(receiver);
+      if (type === undefined || isAnyOrUnknown(type)) return null;
+      return isInstantiableClass(type) ? 0 : 1;
+    };
+
+    /**
+     * The parameter rule's may edges (CODE_GRAPH.md, "Edges on proof"): a call of a parameter `p`
+     * of a def F (parameterOf) that no proof resolves gets a may edge to each function, method or
+     * class the repo's callers pass for `p`. The callers are the calls with a must edge to F, or a
+     * may edge to it by dispatch to an override; each binds its argument by Python's rule
+     * (boundArgument). An argument, and `p`'s default, is a candidate when it is a name or an
+     * attribute that answerAt reads, as if it were called there, to a def or a class of the repo:
+     * the first such node of its answer, so a variable bound to a function gives the function and a
+     * class gives itself, not its `__init__`. An argument that is a parameter of its own def by the
+     * same test is followed to that def's callers, at most MAX_PARAMETER_STEPS steps; a parameter
+     * reached twice ends the walk. Anything else gives nothing: a lambda, a call, a literal, a
+     * subscript. The call stays unresolved; its may edges are labelled with the number of candidates.
+     */
+    const parameterMayEdges = (answers: ToolAnswer[]): ToolAnswer[] => {
+      // The calls that run each def as their callee, with whether each constructs the def's class.
+      const callersOf = new Map<number, { call: number; construction: boolean }[]>();
+      const runs = (node: number, call: number, construction: boolean): void => {
+        const known = callersOf.get(node) ?? [];
+        known.push({ call, construction });
+        callersOf.set(node, known);
+      };
+      answers.forEach((answer, call) => {
+        if (!calledSites.has(call)) return;
+        if ("nodes" in answer) {
+          // The def or class the callee names, first after a variable that holds it; a class's `__init__` follows it.
+          const target = answer.nodes.find(isDefNode);
+          if (target !== undefined) {
+            runs(target, call, false);
+            const init = answer.nodes[answer.nodes.indexOf(target) + 1];
+            if (init !== undefined && CONSTRUCTORS.has(input.nodes[init]!.name) && isDefNode(init)) runs(init, call, true);
+          }
+        }
+        if ("may" in answer && answer.rule === OVERRIDE_RULE) for (const node of answer.may) runs(node, call, false);
+      });
+
+      const candidatesOf = (p: Parameter, steps: number, seen: Set<string>): Set<number> => {
+        const found = new Set<number>();
+        const key = `${p.node}:${p.name}`;
+        if (seen.has(key)) return found;
+        seen.add(key);
+        const take = (file: string, uri: Uri, value: ParseNode): void => {
+          for (const node of argumentCandidates(file, uri, value, steps, seen)) found.add(node);
+        };
+        if (p.param.d.defaultValue !== undefined) take(p.file, p.uri, p.param.d.defaultValue as ParseNode);
+        for (const { call, construction } of callersOf.get(p.node) ?? []) {
+          const site = calledSites.get(call)!;
+          const value = boundArgument(site, p, construction);
+          if (value !== null) take(site.file, site.uri, value);
+        }
+        return found;
+      };
+      const argumentCandidates = (file: string, uri: Uri, value: ParseNode, steps: number, seen: Set<string>): number[] => {
+        // A def or class below a bare decorator is written by its name.
+        const declared = value.parent;
+        if (value.nodeType === NODE.Name && (declared?.nodeType === NODE.Function || declared?.nodeType === NODE.Class) && declared.d.name === value) {
+          const node = nodeNamed(uri, value, program.getParseResults(uri)!.tokenizerOutput.lines);
+          return node === null ? [] : [node];
+        }
+        if (value.nodeType !== NODE.Name && value.nodeType !== NODE.MemberAccess) return [];
+        if (value.nodeType === NODE.Name) {
+          const passedOn = parameterOf(uri, value);
+          if (passedOn !== null) return steps < MAX_PARAMETER_STEPS ? [...candidatesOf(passedOn, steps + 1, seen)] : [];
+        }
+        const owner = enclosingNamedDef(value);
+        callOwner = owner === null ? null : nodeNamed(uri, owner.d.name as ParseNode, program.getParseResults(uri)!.tokenizerOutput.lines);
+        const name = value.nodeType === NODE.MemberAccess ? (value.d.member as ParseNode) : value;
+        const answer = answerAt(file, uri, name, value);
+        const node = "nodes" in answer ? answer.nodes.find(isDefNode) : undefined;
+        return node === undefined ? [] : [node];
+      };
+
+      return answers.map((answer, call) => {
+        const site = calledSites.get(call);
+        if (site === undefined || site.callee !== site.name || !("state" in answer) || answer.state !== "unresolved" || answer.may !== undefined) return answer;
+        const p = parameterOf(site.uri, site.name);
+        if (p === null) return answer;
+        const may = candidatesOf(p, 0, new Set());
+        return may.size === 0 ? answer : { state: "unresolved", may: [...may], rule: PARAMETER_RULE };
+      });
+    };
+
+    return parameterMayEdges(input.calls.map(answerOf));
   } finally {
     service.dispose();
   }

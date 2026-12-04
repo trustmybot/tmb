@@ -14,6 +14,7 @@ export {
   type FunctionParams,
   type LanguageModule,
   type LanguageTool,
+  type MayEdgeRule,
   NODE_LABELS,
   type NodeLabel,
   type ParamInfo,

@@ -731,5 +731,8 @@ describe("runtime edge recall by must edges alone and by must and may edges toge
     expect(got.after.may).toEqual({ confirmed: 1, unconfirmed: 1, notJudged: 2 });
     expect(got.after.detail).toContain("runtime edge recall, must and may edges: 1 of 1 explicit edges that map to nodes, 0 of them by the named symbol around a nested callee (1 without that roll-up)");
     expect(got.after.detail).toContain("may edges: 4; on lines the tests ran, 1 confirmed and 1 unconfirmed, 50.0% (1/2) confirmed; 2 on lines no test ran, not judged");
+    // The same verdicts per rule: every may edge of this fixture is an override's.
+    expect(got.after.detail).toContain("may edges, rule override: 4; on lines the tests ran, 1 confirmed and 1 unconfirmed, 50.0% (1/2) confirmed; 2 on lines no test ran, not judged");
+    expect(got.after.detail.filter((line) => line.startsWith("may edges, rule "))).toHaveLength(1);
   });
 });
