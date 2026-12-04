@@ -863,7 +863,7 @@ Named `guard_decisions` before version 32, its indexes too; an older event names
 | How a branching strategy was chosen | The `how` of its `setting_changes` row |
 | Which tmb program the project is tied to, tmb moved, and tmb's wiring redone after an update | A `setting_changes` row with the key `program`. History only: the tie in force is the project's wiring |
 | A base branch brought into a feature branch | An `updated` event on the feature branch, which sets `base_merged_commit` |
-| A freeze of every session's work, and its lifting | A `freezes` row. The table is built; freezing is Planned (trustmybot/tmb#64) |
+| A freeze of every session's work, and its lifting | A `freezes` row, written by `tmb freeze` and closed by `tmb unfreeze`. A freeze does not pause the syncer ([3_TASKS.md](../flows/3_TASKS.md)) |
 | A feedback report filed or its form opened | A `feedback_reports` row |
 | A migration from the plugin | An `imports` row |
 | A grant or a revoke of a role's permission | A `role_changes` row |
