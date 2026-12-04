@@ -20,6 +20,12 @@ export const SERVER_NAME = "tmb";
 // one on each tool would cost the listing about 2,000 characters.
 const ROLE_FIELD = { type: "string" } as const;
 
+/** The server's instructions, sent in its initialize result; none today. tool-budget.test.ts caps them. */
+export const SERVER_INSTRUCTIONS: string | undefined = undefined;
+
+/** The `_meta` key that has a host which defers tools load this one's full definition at session start. */
+export const ALWAYS_LOAD_KEY = "anthropic/alwaysLoad";
+
 export function listTools(): Tool[] {
   return Object.entries(OPERATIONS).map(([name, operation]) => ({
     name,
@@ -30,6 +36,7 @@ export function listTools(): Tool[] {
       properties: { ...operation.inputSchema.properties, role: ROLE_FIELD },
       required: [...operation.inputSchema.required],
     },
+    ...("alwaysLoad" in operation && operation.alwaysLoad ? { _meta: { [ALWAYS_LOAD_KEY]: true } } : {}),
   }));
 }
 
@@ -264,7 +271,10 @@ export async function serveTools(options: {
     options.hostOwnFiles,
     options.hostCheckVariables,
   );
-  const server = new Server({ name: SERVER_NAME, version: options.version }, { capabilities: { tools: {} } });
+  const server = new Server({ name: SERVER_NAME, version: options.version }, {
+    capabilities: { tools: {} },
+    ...(SERVER_INSTRUCTIONS === undefined ? {} : { instructions: SERVER_INSTRUCTIONS }),
+  });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listTools() }));
   server.setRequestHandler(CallToolRequestSchema, async (request) => session.call(request.params.name, request.params.arguments));
 

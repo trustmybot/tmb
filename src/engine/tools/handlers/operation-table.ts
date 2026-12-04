@@ -39,6 +39,12 @@ type OperationBody = {
   description: string;
   inputSchema: InputSchema;
   annotations: ToolAnnotations;
+  /**
+   * Load this tool's full definition at session start on a host that defers tools, which sends only
+   * the others' names until a tool search (docs/architecture/MEMORY.md §4). Kept for the planner's
+   * most-called tools; at most five, as tests/lint/tool-budget.test.ts holds.
+   */
+  alwaysLoad?: true;
   /** Returns the result, or a promise of it for an operation that waits, such as running checks. */
   run(store: Store, actor: Actor, input: unknown, context: task.OperationContext): unknown;
 };
@@ -85,6 +91,7 @@ const DEFINITIONS = {
     inputSchema: op.issueGetSchema,
     run: op.issueGet,
     annotations: { readOnlyHint: true, openWorldHint: true },
+    alwaysLoad: true,
   },
   issue_update: {
     permission: "issue.update",
@@ -101,6 +108,7 @@ const DEFINITIONS = {
     inputSchema: op.discussionAppendSchema,
     run: op.discussionAppend,
     annotations: { readOnlyHint: false, openWorldHint: false },
+    alwaysLoad: true,
   },
   issue_search: {
     permission: "record.read",
@@ -142,6 +150,7 @@ const DEFINITIONS = {
     inputSchema: featureInputs.featureUpdateSchema,
     run: feature.featureUpdate,
     annotations: { readOnlyHint: false, openWorldHint: true },
+    alwaysLoad: true,
   },
   feature_abandon: {
     permission: "feature.abandon",
@@ -191,6 +200,7 @@ const DEFINITIONS = {
     inputSchema: reviewInputs.featurePrSchema,
     run: review.featurePr,
     annotations: { readOnlyHint: false, openWorldHint: true },
+    alwaysLoad: true,
   },
   task_start: {
     permission: "task.start",
@@ -199,6 +209,7 @@ const DEFINITIONS = {
     inputSchema: taskInputs.taskStartSchema,
     run: task.taskStart,
     annotations: { readOnlyHint: false, openWorldHint: true },
+    alwaysLoad: true,
   },
   task_brief: {
     permission: "record.read",
