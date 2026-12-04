@@ -153,7 +153,7 @@ A tool names an issue by the reference a person reads, not by the record's id. A
 
 A person and the planner both file issues, and both produce the same issue. One field list serves the web form and the planner's draft, so the two read the same and are triaged by the same rules.
 
-On tmb's own board, a bug report tmb drafts and the web form share one field list. On a project's own board the planner reads the field list with `issue_form_list` (Built): each form in `.github/ISSUE_TEMPLATE/` on the base branch, with its title prefix, labels and fields. `issue_create` filling in a form by its fields is Planned (trustmybot/tmb#417).
+On tmb's own board, a bug report tmb drafts and the web form share one field list. On a project's own board the planner reads the field list with `issue_form_list` (Built): each form in `.github/ISSUE_TEMPLATE/` on the base branch, with its title prefix, labels and fields. `issue_create` fills in a form by its fields (Built): given `form`, a file `issue_form_list` names, and `fields`, answers by field id, it writes the body as GitHub's web form does and adds the form's labels the list in force accepts, dropping the rest. It refuses `form` with `body`, `fields` without `form`, a form not on the base branch or one that does not parse, and an unknown field id, option or box. A required field left empty files the issue and marks it `status/triage`.
 
 | Author | Knows | Fills in |
 |---|---|---|
