@@ -30,7 +30,7 @@ export const RENAMED_STATES: Readonly<Record<"task" | "feature", Readonly<Record
 /**
  * The values an event written before a schema step sets, by record kind and column, and the one each
  * now reads as: a task's or a feature branch's state before version 31, and a gate decision's
- * `asked` before version 33, a run's stop cause `out_of_turns` or `killed` before version 34, and a
+ * `asked` before version 33, a run's stop cause `out_of_turns` or `killed` before version 34, a
  * task move's cause `dropped`, written by task_abandon before the cause took the name `abandoned` (no
  * column stores that cause, so it took no schema step), and a role change's permission `task.drop` or
  * `feature.drop` before version 35. A column is named as it is now: the value maps after RENAMED_COLUMNS
