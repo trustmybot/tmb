@@ -416,3 +416,263 @@ describe("may edges to what callers pass for a called parameter, Python, type-ba
     db.close();
   });
 });
+
+/** The parameter rule's may edges of the call a marker names in a fixture of its own, as `target (candidates)`. */
+function atIn(rows: MayRow[], files: Record<string, string>, file: string, marker: string): string[] {
+  const line = siteLine(files[file]!, marker);
+  return rows.filter((r) => r.path === file && r.line === line && r.rule === "parameter").map((r) => `${r.dst} (${r.candidates})`);
+}
+
+/** A classmethod, a staticmethod and a classmethod used as a bare decorator, each called from its own file and from another. */
+const RECEIVERS: Record<string, string> = {
+  "recv.py": lines(
+    "class R:",
+    "    @classmethod",
+    "    def from_call(cls, fn):",
+    "        return fn()  # site:R.from_call",
+    "",
+    "    @staticmethod",
+    "    def stat(fn):",
+    "        return fn()  # site:R.stat",
+    "",
+    "    @classmethod",
+    "    def deco(cls, fn):",
+    "        fn()  # site:R.deco",
+    "        return fn",
+    "",
+    "",
+    "def local_top():",
+    "    return 1",
+    "",
+    "",
+    "def local_callers():",
+    "    R.from_call(local_top)",
+    "    R().stat(local_top)",
+    "",
+    "",
+    "@R.deco",
+    "def local_decorated():",
+    "    return 2",
+  ),
+  "use.py": lines(
+    "from recv import R",
+    "",
+    "",
+    "def top():",
+    "    return 1",
+    "",
+    "",
+    "def callers():",
+    "    R.from_call(top)",
+    "    R().stat(top)",
+    "",
+    "",
+    "@R.deco",
+    "def decorated():",
+    "    return 2",
+  ),
+};
+
+/** A called instance whose must edge goes to `__call__`, a called construction, an instance as a bare decorator, and a value of no known class. */
+const CALLED_INSTANCES: Record<string, string> = {
+  "called.py": lines(
+    "class Call:",
+    "    def __call__(self, fn):",
+    "        return fn()  # site:Call.__call__",
+    "",
+    "",
+    "def one():",
+    "    return 1",
+    "",
+    "",
+    "def two():",
+    "    return 2",
+    "",
+    "",
+    "def four():",
+    "    return 4",
+    "",
+    "",
+    "def callers(unknown):",
+    "    obj = Call()",
+    "    obj(one)",
+    "    Call()(two)",
+    "    unknown(four)",
+    "",
+    "",
+    "inst = Call()",
+    "",
+    "",
+    "@inst",
+    "def three():",
+    "    return 3",
+  ),
+};
+
+/** A parameter bound again after its call, before it, in a loop holding both, by a nested `nonlocal`, by `del`, and inside a lazy scope. */
+const REBOUND_AFTER: Record<string, string> = {
+  "rebound.py": lines(
+    "def alpha():",
+    "    return 1",
+    "",
+    "",
+    "def beta():",
+    "    return 2",
+    "",
+    "",
+    "def wrap(f):",
+    "    return f",
+    "",
+    "",
+    "def after(value):",
+    "    value = value()  # site:after",
+    "    return value",
+    "",
+    "",
+    "def before(cb):",
+    "    cb = wrap(cb)",
+    "    return cb()  # site:before",
+    "",
+    "",
+    "def looping(p):",
+    "    while True:",
+    "        p()  # site:looping",
+    "        p = beta",
+    "",
+    "",
+    "def for_loop(p):",
+    "    for _ in range(3):",
+    "        p()  # site:for_loop",
+    "        p = beta",
+    "",
+    "",
+    "def for_after(p):",
+    "    p()  # site:for_after",
+    "    for p in (beta,):",
+    "        pass",
+    "",
+    "",
+    "def closed_after(p):",
+    "    p()  # site:closed_after",
+    "    def inner():",
+    "        nonlocal p",
+    "        p = beta",
+    "    return inner",
+    "",
+    "",
+    "def deleted(p):",
+    "    p()  # site:deleted",
+    "    del p",
+    "",
+    "",
+    "def lazy(p):",
+    "    later = lambda: p()  # site:lazy",
+    "    p = beta",
+    "    return later",
+    "",
+    "",
+    "def eager(p):",
+    "    out = [p() for _ in range(2)]  # site:eager",
+    "    p = beta",
+    "    return out",
+    "",
+    "",
+    "def generator(p):",
+    "    out = (p() for _ in range(2))  # site:generator",
+    "    p = beta",
+    "    return out",
+    "",
+    "",
+    "def walrus(p):",
+    "    return p(p := beta)  # site:walrus",
+    "",
+    "",
+    "def target(g):",
+    "    return g()  # site:target",
+    "",
+    "",
+    "def relay(f):",
+    "    target(f)",
+    "    f = beta",
+    "",
+    "",
+    "def callers():",
+    "    after(alpha)",
+    "    before(alpha)",
+    "    looping(alpha)",
+    "    for_loop(alpha)",
+    "    for_after(alpha)",
+    "    closed_after(alpha)",
+    "    deleted(alpha)",
+    "    lazy(alpha)",
+    "    eager(alpha)",
+    "    generator(alpha)",
+    "    walrus(alpha)",
+    "    relay(alpha)",
+  ),
+};
+
+/** Arguments that are a lambda or a def nested in a function, in a function, a method, the def itself, and at a module's top. */
+const NESTED_ARGUMENTS: Record<string, string> = {
+  "nested.py": lines(
+    "def apply(fn):",
+    "    return fn()  # site:apply",
+    "",
+    "",
+    "def outer():",
+    "    def helper():",
+    "        return 1",
+    "    apply(helper)",
+    "    apply(lambda: 2)",
+    "",
+    "",
+    "class K:",
+    "    def method(self):",
+    "        apply(lambda: 3)",
+    "",
+    "",
+    "def recursive(fn):",
+    "    fn()  # site:recursive",
+    "    recursive(lambda: 0)",
+    "",
+    "",
+    "def top_only(fn):",
+    "    return fn()  # site:top_only",
+    "",
+    "",
+    "top_only(lambda: 4)",
+  ),
+};
+
+describe("the parameter rule's receivers, called instances, later bindings and nested arguments, Python, type-based resolution", () => {
+  test("a classmethod, a staticmethod and a classmethod as a bare decorator bind the same arguments from another file as from their own", async () => {
+    const { db, rows } = await typeBased(RECEIVERS);
+    expect(atIn(rows, RECEIVERS, "recv.py", "R.from_call")).toEqual(["local_top (2)", "top (2)"]);
+    expect(atIn(rows, RECEIVERS, "recv.py", "R.stat")).toEqual(["local_top (2)", "top (2)"]);
+    expect(atIn(rows, RECEIVERS, "recv.py", "R.deco")).toEqual(["decorated (2)", "local_decorated (2)"]);
+    db.close();
+  });
+
+  test("a call of an instance whose must edge goes to __call__ binds its arguments after the receiver; a value of no known class gives nothing", async () => {
+    const { db, rows } = await typeBased(CALLED_INSTANCES);
+    // obj(one), Call()(two) and @inst over three; unknown(four) has no must edge to __call__.
+    expect(atIn(rows, CALLED_INSTANCES, "called.py", "Call.__call__")).toEqual(["one (3)", "three (3)", "two (3)"]);
+    db.close();
+  });
+
+  test("a parameter bound again only after its call, outside any loop holding both, keeps its candidates; bound before, in a shared loop, by nonlocal, by del or after a lazy call, it gives none", async () => {
+    const { db, rows } = await typeBased(REBOUND_AFTER);
+    const site = (marker: string) => [marker, atIn(rows, REBOUND_AFTER, "rebound.py", marker)];
+    for (const marker of ["after", "for_after", "eager", "target"]) expect(site(marker)).toEqual([marker, ["alpha (1)"]]);
+    for (const marker of ["before", "looping", "for_loop", "closed_after", "deleted", "lazy", "generator", "walrus"]) expect(site(marker)).toEqual([marker, []]);
+    db.close();
+  });
+
+  test("an argument that is a lambda or a def nested in a function gives the named symbol around it, the call's own symbol included; one at a module's top gives nothing", async () => {
+    const { db, rows } = await typeBased(NESTED_ARGUMENTS);
+    expect(atIn(rows, NESTED_ARGUMENTS, "nested.py", "apply")).toEqual(["K.method (2)", "outer (2)"]);
+    expect(atIn(rows, NESTED_ARGUMENTS, "nested.py", "recursive")).toEqual(["recursive (1)"]);
+    expect(atIn(rows, NESTED_ARGUMENTS, "nested.py", "top_only")).toEqual([]);
+    db.close();
+  });
+});

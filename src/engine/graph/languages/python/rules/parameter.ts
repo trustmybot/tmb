@@ -106,7 +106,7 @@ const boundArgument = (ctx: RuleContext, site: { file: string; callee: ParseNode
   const star = params.findIndex((q) => q.d.category === ARGS_PARAMETER);
   const positional = star === -1 || p.index < star;
   const byKeyword = p.index > slash;
-  const offset = receiverOffset(ctx, site.file, site.callee, p.fn, construction);
+  const offset = receiverOffset(ctx, p.file, site.callee, p.fn, construction);
   if (site.site.nodeType === FIXTURE_NODE.Decorator) {
     const decorated = site.site.parent;
     return positional && offset !== null && p.index - offset === 0 && decorated !== undefined ? (decorated.d.name as ParseNode) : null;
@@ -126,7 +126,8 @@ const boundArgument = (ctx: RuleContext, site: { file: string; callee: ParseNode
  * function or a `staticmethod`; one for a construction, a `classmethod`, or a method called
  * through an instance, `super()` included; none for a method called through its class, as
  * `C.m(obj, x)`, or `__new__` called by its name. Null when it cannot be told: a method called
- * by a bare name, or through a receiver of no known type.
+ * by a bare name, or through a receiver of no known type. `file` is F's own file, where its
+ * decorators are written.
  */
 const receiverOffset = (ctx: RuleContext, file: string, callee: ParseNode, fn: ParseNode, construction: boolean): number | null => {
   if (!takesReceiver(ctx, file, fn)) return 0;
