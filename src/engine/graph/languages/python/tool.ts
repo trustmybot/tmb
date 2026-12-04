@@ -44,7 +44,8 @@ import { spawnSync } from "node:child_process";
 import { type Dirent, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, type Stats, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { calledFixtureKey, calledFixtureValues, childrenOf, FIXTURE_NODE, fixtureFacts, type FixtureType, linearization, PYTEST_CONFIG_FILES, scopeBindingNames, SIMPLE_ARGUMENT } from "./fixtures.ts";
+import { calledFixtureKey, calledFixtureValues, fixtureFacts, type FixtureType, PYTEST_CONFIG_FILES } from "./fixtures.ts";
+import { bindsInline, childrenOf, enclosingNamedDef, FIXTURE_NODE, lastNameAt, linearization, nestedInFunction, NODE, type ParseNode, scopeBindingNames, scopeOf, SIMPLE_ARGUMENT, writtenTo } from "./syntax.ts";
 import { type ClassFacts, type ClassNode, classChildren, nameMangled, overridesBelow } from "./overrides.ts";
 import { type Def, type DecoratorFacts, decoratedWrapper, factoryReturned, valueDef } from "./decorators.ts";
 import { type Exporting, loadPyright, PYRIGHT_DIR, PYRIGHT_HOLDS, TYPESHED_ROOT } from "./load.ts";
@@ -95,42 +96,6 @@ const SITE_PACKAGES = "site-packages";
  */
 export const PYRIGHT_PIN: ToolRelease = npmRelease("pyright", "1.1.414", "FPZZb51jepDX4eP7TEYDeNFtmE3WgwkkEcJpvH3/QmUSsj0EAy3LXu+xB4T/FWDejtsXlCfFr/rbWFjwuwuXww==");
 
-/**
- * The kinds of pyright's syntax tree that place a declaration and a call, as pyright 1.1.414, the
- * version tmb pins, numbers them (`ParseNodeType`, which its bundle does not export by name).
- * A test reads them back off a tree pyright parses.
- */
-export const NODE = { Call: 9, Class: 10, Comprehension: 11, ComprehensionFor: 12, Constant: 14, ImportFromAs: 26, Function: 31, Global: 32, Lambda: 33, MemberAccess: 35, Module: 36, Name: 38, Nonlocal: 39, Number: 40, StringList: 48 } as const;
-
-/** A node of pyright's syntax tree, as far as tool.ts reads it. */
-type ParseNode = { nodeType: number; start: number; length: number; parent?: ParseNode; d: Record<string, any> };
-
-/**
- * Whether a function is no target the graph builds on (CODE_GRAPH.md, "Granularity"): a lambda, or a
- * def whose nearest enclosing scope, classes skipped, is a function or a lambda, such as a closure a
- * decorator or a fixture returns, or a method of a class written in a function. A rule that proves a
- * call's target from source answers with no such function and adds none as a further target.
- */
-export function nestedInFunction(fn: ParseNode): boolean {
-  if (fn.nodeType === NODE.Lambda) return true;
-  for (let n = fn.parent; n !== undefined && n.nodeType !== NODE.Module; n = n.parent) {
-    if (n.nodeType === NODE.Function || n.nodeType === NODE.Lambda) return true;
-  }
-  return false;
-}
-
-/**
- * The named symbol a node is written in (CODE_GRAPH.md, "Granularity"): the nearest def around it,
- * the node itself when it is one, that is a target the graph builds on (no nestedInFunction), walking
- * outward past every def, lambda, class written in a function and comprehension. Null when there is
- * none, as for a lambda written at a module's top level or a node of a class body at the top.
- */
-export function enclosingNamedDef(node: ParseNode): ParseNode | null {
-  for (let n: ParseNode | undefined = node; n !== undefined && n.nodeType !== NODE.Module; n = n.parent) {
-    if (n.nodeType === NODE.Function && !nestedInFunction(n)) return n;
-  }
-  return null;
-}
 type Position = { line: number; character: number };
 type Range = { start: Position; end: Position };
 type Uri = { getFilePath(): string; isEmpty(): boolean };
@@ -748,12 +713,6 @@ function answerCalls(
       const indexes = nodesOf(uri, rangeOf(name, lines));
       return indexes.length === 1 ? indexes[0]! : null;
     };
-    /** Where the name an expression ends in is written: `x`, the `x` of `a.x`; null for any other expression. */
-    const lastNameAt = (e: ParseNode): number | null => {
-      if (e.nodeType === NODE.Name) return e.start;
-      if (e.nodeType === NODE.MemberAccess) return (e.d.member as ParseNode).start;
-      return null;
-    };
 
     /**
      * Each class of the repo that is a node, with what the override rule reads of it (overrides.ts):
@@ -972,12 +931,6 @@ function answerCalls(
     const INCOMPLETE: Bindings = { decls: [], complete: false };
     const joined = (each: readonly Bindings[]): Bindings => ({ decls: each.flatMap((b) => b.decls), complete: each.every((b) => b.complete) });
     const declOf = (uri: Uri, name: ParseNode): { uri: Uri; range: Range } => ({ uri, range: rangeOf(name, program.getParseResults(uri)!.tokenizerOutput.lines) });
-    /** The scope a node is written in: the nearest def, class, lambda, comprehension or module that holds it. */
-    const scopeOf = (n: ParseNode): ParseNode | undefined => {
-      let up = n.parent;
-      while (up !== undefined && up.nodeType !== NODE.Function && up.nodeType !== NODE.Class && up.nodeType !== NODE.Lambda && up.nodeType !== NODE.Comprehension && up.nodeType !== NODE.Module) up = up.parent;
-      return up;
-    };
     /** The names `global` and `nonlocal` statements anywhere under a scope name, nested defs included; read once per scope. */
     const declaredOutside = new Map<ParseNode, Set<string>>();
     const namesDeclaredOutside = (scope: ParseNode): ReadonlySet<string> => {
@@ -1000,12 +953,6 @@ function answerCalls(
         return childrenOf(n).some(visit);
       };
       return visit(scope);
-    };
-    /** Whether a lambda's parameters or a comprehension's targets bind `name`. */
-    const bindsInline = (scope: ParseNode, name: string): boolean => {
-      if (scope.nodeType === NODE.Lambda) return (scope.d.params as ParseNode[]).some((p) => p.d.name?.d.value === name);
-      const targets = (n: ParseNode): boolean => (n.nodeType === NODE.Name ? n.d.value === name : childrenOf(n).some(targets));
-      return (scope.d.forIfNodes as ParseNode[]).some((f) => f.nodeType === NODE.ComprehensionFor && targets(f.d.targetExpr as ParseNode));
     };
 
     /**
@@ -1061,27 +1008,6 @@ function answerCalls(
     };
     /** The attribute names a class's methods bind on `self` (selfWrites). */
     const selfBound = (cls: ParseNode): string[] => selfWrites(cls).map((member) => member.d.value as string);
-    /** Whether an expression is written to as a binding target: of an assignment, annotated or augmented, a for or with target, a `del`, at any depth of an unpacking. A bare annotation binds nothing. */
-    const writtenTo = (e: ParseNode): boolean => {
-      let t = e;
-      while (t.parent !== undefined && (t.parent.nodeType === FIXTURE_NODE.Tuple || t.parent.nodeType === FIXTURE_NODE.List || t.parent.nodeType === FIXTURE_NODE.Unpack)) t = t.parent;
-      if (t.parent?.nodeType === FIXTURE_NODE.TypeAnnotation && t.parent.d.valueExpr === t) t = t.parent;
-      const p = t.parent;
-      if (p === undefined) return false;
-      switch (p.nodeType) {
-        case FIXTURE_NODE.Assignment:
-        case FIXTURE_NODE.AugmentedAssignment:
-          return p.d.leftExpr === t;
-        case FIXTURE_NODE.For:
-        case NODE.ComprehensionFor:
-          return p.d.targetExpr === t;
-        case FIXTURE_NODE.WithItem:
-          return p.d.target === t;
-        case FIXTURE_NODE.Del:
-          return (p.d.targets as ParseNode[]).includes(t);
-      }
-      return false;
-    };
 
     /**
      * The bindings of the scope a declaration pyright gave lives in: a def's or class's own name in the

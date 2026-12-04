@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
 import { openGraphDb } from "../../../../src/engine/graph/database/db.ts";
-import { FIXTURE_NODE } from "../../../../src/engine/graph/languages/python/fixtures.ts";
+import { FIXTURE_NODE } from "../../../../src/engine/graph/languages/python/syntax.ts";
 import { loadPyright } from "../../../../src/engine/graph/languages/python/load.ts";
 import { machinePlaces, toolFolder } from "../../../../src/engine/graph/tooling/tool-copy.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";

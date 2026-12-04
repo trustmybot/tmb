@@ -17,7 +17,7 @@ import path from "node:path";
 import { buildLayer, EXTRACTOR_VERSION } from "../../../../src/engine/graph/build.ts";
 import { openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import { loadPyright } from "../../../../src/engine/graph/languages/python/load.ts";
-import { NODE } from "../../../../src/engine/graph/languages/python/tool.ts";
+import { NODE } from "../../../../src/engine/graph/languages/python/syntax.ts";
 import { machinePlaces, toolFolder } from "../../../../src/engine/graph/tooling/tool-copy.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
 import { git } from "../../../lib/git.ts";

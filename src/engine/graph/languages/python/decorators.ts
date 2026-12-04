@@ -4,7 +4,7 @@
 // pyright for them. A call on a decorator line is a call like any other, so it too gains the
 // wrapper a decorated def's name holds (README.md, "A call of a decorated def"). A def nested in a function, or a lambda, that a value is proven to hold is a use of the
 // named symbol around it: tool.ts maps it there (CODE_GRAPH.md, "Granularity").
-import { childrenOf, FIXTURE_NODE, type ParseNode, scopeBindingNames, SIMPLE_ARGUMENT } from "./fixtures.ts";
+import { childrenOf, FIXTURE_NODE, type ParseNode, scopeBindingNames, SIMPLE_ARGUMENT } from "./syntax.ts";
 import type { ClassNode } from "./overrides.ts";
 
 /** A def of the repo, or a lambda of it: its file and its syntax node. */

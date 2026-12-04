@@ -40,56 +40,10 @@
 // Each rule is pytest's (docs.pytest.org, "How to use fixtures"), never one repo's. The module only
 // changes what pyright reads, in memory; pyright's answer stands, and nothing on disk changes.
 import path from "node:path";
-
-/**
- * The kinds of pyright's syntax tree the module reads, as pyright 1.1.414, the version tmb pins,
- * numbers them (`ParseNodeType`). A test reads them back off a tree pyright parses.
- */
-export const FIXTURE_NODE = {
-  Argument: 1,
-  Assignment: 3,
-  AssignmentExpression: 4,
-  AugmentedAssignment: 5,
-  Call: 9,
-  Class: 10,
-  Comprehension: 11,
-  Decorator: 16,
-  Del: 17,
-  ImportAs: 24,
-  ImportFrom: 25,
-  ImportFromAs: 26,
-  Except: 28,
-  For: 29,
-  Index: 27,
-  Function: 31,
-  Lambda: 33,
-  List: 34,
-  MemberAccess: 35,
-  Name: 38,
-  Parameter: 41,
-  Return: 44,
-  StatementList: 47,
-  StringList: 48,
-  String: 49,
-  Tuple: 52,
-  TypeAnnotation: 54,
-  Unpack: 56,
-  WithItem: 59,
-  Yield: 60,
-  YieldFrom: 61,
-  PatternAs: 66,
-  PatternCapture: 69,
-  PatternMappingExpandEntry: 72,
-  TypeAlias: 77,
-} as const;
-
-/** A node of pyright's syntax tree, as far as the module reads it. */
-export type ParseNode = { nodeType: number; start: number; length: number; parent?: ParseNode; d: Record<string, any> };
+import { childrenOf, classBindings, FIXTURE_NODE, linearization, type ParseNode, scopeBindings, scopeBindingNames, SIMPLE_ARGUMENT } from "./syntax.ts";
 
 /** A parameter written as a name alone, neither `*args` nor `**kwargs` (pyright's `ParamCategory.Simple`). */
 const SIMPLE_PARAMETER = 0;
-/** An argument written as a value alone, not unpacked (pyright's `ArgCategory.Simple`). */
-export const SIMPLE_ARGUMENT = 0;
 
 /** How many rounds of typing: a fixture that takes fixtures is typed in the round after them. */
 export const ROUNDS = 4;
@@ -337,15 +291,6 @@ type Fixture = {
  */
 type Consumer = { file: string; source: string; steps: readonly (readonly string[])[]; params: readonly ParseNode[]; given: ReadonlySet<string>; fixture: Fixture | null };
 
-/** A node's children, in pyright's tree. */
-export function childrenOf(node: ParseNode): ParseNode[] {
-  const out: ParseNode[] = [];
-  for (const value of Object.values(node.d ?? {})) {
-    for (const child of Array.isArray(value) ? value : [value]) if (child !== null && typeof child === "object" && typeof child.nodeType === "number" && child.parent === node) out.push(child);
-  }
-  return out;
-}
-
 /** The last dotted name of a decorator, called or not: `fixture` of `@pytest.fixture(...)`. */
 function lastName(expr: ParseNode): string | null {
   const callee = expr.nodeType === FIXTURE_NODE.Call ? (expr.d.leftExpr as ParseNode) : expr;
@@ -443,156 +388,9 @@ function pytestmarks(statements: readonly ParseNode[]): ParseNode[] {
   return marks;
 }
 
-/** The names a binding target binds: a name, each name of a tuple or list, starred or annotated. */
-function targetNames(target: ParseNode): ParseNode[] {
-  if (target.nodeType === FIXTURE_NODE.Name) return [target];
-  if (target.nodeType === FIXTURE_NODE.TypeAnnotation) return targetNames(target.d.valueExpr as ParseNode);
-  if (target.nodeType === FIXTURE_NODE.Unpack) return targetNames(target.d.expr as ParseNode);
-  if (target.nodeType === FIXTURE_NODE.Tuple || target.nodeType === FIXTURE_NODE.List) return (target.d.items as ParseNode[]).flatMap(targetNames);
-  return [];
-}
-
-/**
- * Every binding of each name a scope's body makes, a def's, a class's or a module's, in place order, as Python's "Naming and binding"
- * lists the binding operations: a def or class, an assignment's targets, `+=` and the like, a
- * walrus, a `for` target, `with ... as`, `except ... as`, an import, a `match` capture, as-pattern
- * or `**rest` target, and a `type` alias, each by its node, a def by its own node; `del` by null.
- * A nested def, class, lambda or comprehension is a scope of its own, except that a walrus inside a
- * comprehension binds in the scope around it (PEP 572). A def's parameters are bindings of its
- * scope too, each by its `Parameter` node.
- */
-export function scopeBindings(scope: ParseNode): Map<string, (ParseNode | null)[]> {
-  const out = new Map<string, (ParseNode | null)[]>();
-  for (const { name, node } of scopeBindingNames(scope)) out.set(name.d.value as string, [...(out.get(name.d.value as string) ?? []), node]);
-  return out;
-}
-
-/** Every binding `scopeBindings` reads, in place order, with the name node each binds: a def's or class's name, an assignment's target name, a parameter's name. */
-export function scopeBindingNames(scope: ParseNode): { name: ParseNode; node: ParseNode | null }[] {
-  const found: { name: ParseNode; node: ParseNode | null }[] = [];
-  const bind = (name: ParseNode, node: ParseNode | null): void => {
-    found.push({ name, node });
-  };
-  const visit = (node: ParseNode): void => {
-    switch (node.nodeType) {
-      case FIXTURE_NODE.Function:
-      case FIXTURE_NODE.Class:
-        bind(node.d.name as ParseNode, node);
-        return;
-      case FIXTURE_NODE.Lambda:
-        return;
-      case FIXTURE_NODE.Comprehension:
-        comprehensionWalruses(node);
-        return;
-      case FIXTURE_NODE.Assignment:
-        for (const name of targetNames(node.d.leftExpr as ParseNode)) bind(name, node);
-        break;
-      case FIXTURE_NODE.AugmentedAssignment:
-        for (const name of targetNames(node.d.leftExpr as ParseNode)) bind(name, node);
-        break;
-      case FIXTURE_NODE.AssignmentExpression:
-        bind(node.d.name as ParseNode, node);
-        break;
-      case FIXTURE_NODE.For:
-        for (const name of targetNames(node.d.targetExpr as ParseNode)) bind(name, node);
-        break;
-      case FIXTURE_NODE.WithItem:
-        if (node.d.target !== undefined) for (const name of targetNames(node.d.target as ParseNode)) bind(name, node);
-        break;
-      case FIXTURE_NODE.Except:
-        if (node.d.name !== undefined) bind(node.d.name as ParseNode, node);
-        break;
-      case FIXTURE_NODE.ImportAs: {
-        // `import a.b` binds `a`; `import a.b as q` binds `q`.
-        const name = (node.d.alias as ParseNode | undefined) ?? (node.d.module.d.nameParts as ParseNode[])[0];
-        if (name !== undefined) bind(name, node);
-        return;
-      }
-      case FIXTURE_NODE.ImportFromAs:
-        bind((node.d.alias as ParseNode | undefined) ?? (node.d.name as ParseNode), node);
-        return;
-      case FIXTURE_NODE.Del:
-        for (const target of node.d.targets as ParseNode[]) for (const name of targetNames(target)) bind(name, null);
-        return;
-      case FIXTURE_NODE.PatternAs:
-      case FIXTURE_NODE.PatternMappingExpandEntry:
-        if (node.d.target !== undefined) bind(node.d.target as ParseNode, node);
-        break;
-      case FIXTURE_NODE.PatternCapture:
-        // `case _:` binds nothing.
-        if (!node.d.isWildcard) bind(node.d.target as ParseNode, node);
-        break;
-      case FIXTURE_NODE.TypeAlias:
-        bind(node.d.name as ParseNode, node);
-        return;
-    }
-    for (const child of childrenOf(node)) visit(child);
-  };
-  // A comprehension's own targets are its scope's, but a walrus in it, or in a comprehension nested in it, binds in the scope around it.
-  const comprehensionWalruses = (node: ParseNode): void => {
-    if (node.nodeType === FIXTURE_NODE.Function || node.nodeType === FIXTURE_NODE.Class || node.nodeType === FIXTURE_NODE.Lambda) return;
-    if (node.nodeType === FIXTURE_NODE.AssignmentExpression) bind(node.d.name as ParseNode, node);
-    for (const child of childrenOf(node)) comprehensionWalruses(child);
-  };
-  if (scope.nodeType === FIXTURE_NODE.Function) for (const param of scope.d.params as ParseNode[]) if (param.d.name !== undefined) bind(param.d.name as ParseNode, param);
-  for (const statement of (scope.d.suite?.d.statements ?? scope.d.statements) as ParseNode[]) visit(statement);
-  return found.sort((a, b) => a.name.start - b.name.start);
-}
-
-/** The names a class's body binds, each mapped to the node of its last binding by place, as `scopeBindings` reads them; a name `del` unbinds last is left out. */
-export function classBindings(cls: ParseNode): Map<string, ParseNode> {
-  const out = new Map<string, ParseNode>();
-  for (const [name, nodes] of scopeBindings(cls)) {
-    const last = nodes[nodes.length - 1];
-    if (last !== null && last !== undefined) out.set(name, last);
-  }
-  return out;
-}
-
 /** Whether a class's own body defines `__init__` or `__new__`, either of which keeps pytest from collecting it. */
 const definesConstructor = (cls: ParseNode): boolean =>
   (cls.d.suite.d.statements as ParseNode[]).some((s) => s.nodeType === FIXTURE_NODE.Function && (s.d.name.d.value === "__init__" || s.d.name.d.value === "__new__"));
-
-/**
- * Python's method resolution order (C3 linearization): the merge of the bases' own orders and the
- * list of the bases, each class by its key; null when no order exists, where Python raises.
- */
-export function c3Merge<K>(lists: readonly (readonly K[])[]): K[] | null {
-  const pending = lists.map((list) => [...list]).filter((list) => list.length > 0);
-  const out: K[] = [];
-  while (pending.length > 0) {
-    const head = pending.map((list) => list[0]!).find((candidate) => pending.every((list) => !list.slice(1).includes(candidate)));
-    if (head === undefined) return null;
-    out.push(head);
-    for (const list of pending) if (list[0] === head) list.shift();
-    for (let k = pending.length - 1; k >= 0; k--) if (pending[k]!.length === 0) pending.splice(k, 1);
-  }
-  return out;
-}
-
-/**
- * A class's method resolution order: the class, then c3Merge of its bases' own orders and the list
- * of its bases. `basesOf` gives a class's bases as written, null when they cannot all be named; the
- * order is null then, when a base has no order, or when no order exists, where Python raises. A
- * class that is its own base, through a cycle, has none. `orders` keeps each order read, for the
- * next call.
- */
-export function linearization<K>(key: K, basesOf: (key: K) => readonly K[] | null, orders: Map<K, K[] | null>): K[] | null {
-  if (orders.has(key)) return orders.get(key)!;
-  orders.set(key, null);
-  const bases = basesOf(key);
-  if (bases === null) return null;
-  const baseOrders: K[][] = [];
-  for (const base of bases) {
-    const known = linearization(base, basesOf, orders);
-    if (known === null) return null;
-    baseOrders.push(known);
-  }
-  const merged = c3Merge([...baseOrders, bases]);
-  const out = merged === null ? null : [key, ...merged];
-  orders.set(key, out);
-  return out;
-}
 
 /**
  * The values a fixture's `return`s, `yield`s and `yield from`s give, in place order, and whether the
