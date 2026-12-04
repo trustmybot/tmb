@@ -241,7 +241,7 @@ flowchart TD
 - **Example 3.** The task is fast-forward merged, or the base is merged in. The new commits are not pushed, and the answer says so. They stay in the local branch until the new tip is passed or waived.
 - **Edge case.** The new tip is covered. The pull request step pushes it to the same pull request and opens no second one.
 
-**Planned (trustmybot/tmb#70).** Comments on an open pull request are brought into the record and sorted into tasks.
+**Comments on an open pull request are brought into the record and sorted into tasks** ([3.5](3_TASKS.md#35-pull-request-comment-triage)). The session start names each new one with its feature branch; the planner sorts it.
 
 ### A project with no remote
 

@@ -201,7 +201,7 @@ Every failure and its path, in the order a task meets them:
 | Checks fail after a task branch's rebase | The rebase is undone and the task is in progress again; the worker fixes and closes again |
 | Rebased task commit whose change differs | The task stays in review: one new review of the rebased commit |
 | A push to the base branch carries a commit no pass or waiver covers | git refuses the push; the gate decision is recorded |
-| A check or a comment fails an open pull request | Feature branch: the planner starts fix tasks on the branch. One branch per task: the planner reopens the same task on its branch ([Reopening a task](#reopening-a-task)), a move with cause `pull_request_fix`, and `task_pr` updates the same pull request once the new commit is reviewed or waived. The syncer brings the comments in onto the pull request; **Planned (trustmybot/tmb#70):** sorting them into tasks ([3.5](#35-pull-request-comment-triage)) |
+| A check or a comment fails an open pull request | Feature branch: the planner starts fix tasks on the branch. One branch per task: the planner reopens the same task on its branch ([Reopening a task](#reopening-a-task)), a move with cause `pull_request_fix`, and `task_pr` updates the same pull request once the new commit is reviewed or waived. The syncer brings the comments in onto the pull request, and the session start names each new one with its feature branch for the planner to sort ([3.5](#35-pull-request-comment-triage)) |
 | Pull request closed without a merge | The branch is recorded as closed and named at session start; a new pull request or a rework task reopens it. One branch per task: the task stays in review and is named at every session start; a new pull request, a reopen or abandoning it takes it up |
 | Task branch's pull request merged during rework | The task was reopened, or its new commit never reached the pull request, when the pull request merged, so the merge does not make it done. A task on its own branch in progress, in review or failed whose current pull request the record shows merged stays so and is named at every session start: carry its work into a new task, or abandon it with `task_abandon` |
 | Work merged outside the flow | The push gate refuses an uncovered push to the base branch. A merge the Human makes by hand on GitHub is the Human's own. When the syncer records the merge, or with issue sync off the fetched base branch holds the feature's tip, each task on the merged branch that is still in progress or in review and whose commit the merge holds goes done: with cause `merged_unreviewed`, the bypass, when no gate's pass or waiver covered that commit, and `merged` when one did. A task on its own branch whose pull request merged with no pass or waiver on its commit goes done `merged_unreviewed` too. A task the merge left in progress, in review, approved or failed stays so and is named at every session start under its merged feature branch: carry its work into a task on a new feature branch, or abandon it with `task_abandon` |
@@ -212,14 +212,13 @@ Every failure and its path, in the order a task meets them:
 
 ## 3.5 Pull request comment triage
 
-Storing the comments is done; the triage, the planner sorting comments into tasks, is Planned (trustmybot/tmb#70).
-
 **Each comment on a pull request is stored once, on the pull request: a comment on the conversation and a review comment on a line of the change alike. The planner turns it into a fix task, unless it would change the issue's intent or scope: then the planner asks the Human.**
 
 ```mermaid
 flowchart TD
     A["Trigger: sync with the remote, or the Human points at the pull request"] --> B["Each comment stored once on the pull request"]
-    B --> C{"Would it change the issue's intent or scope?"}
+    B --> N["Session start names each new comment with its pull request and feature branch"]
+    N --> C{"Would it change the issue's intent or scope?"}
     C -- yes --> D["Recorded on the issue: the planner asks the Human"]
     C -- no --> E["Grouped into fix tasks through 3.1, on the same branch"]
     E --> F["New tip reviewed or waived, then the same pull request is updated"]
