@@ -92,6 +92,7 @@ export { plannerTurnContext } from "./session/index.ts";
 export { NO_VERDICT } from "./team/index.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./session/index.ts";
 export { TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDriftLines } from "./session/index.ts";
+export { repoBaseBranch, type SkippedGate, skippedGateLine, skippedGates } from "./session/index.ts";
 export { type FeedbackEnv, feedbackEnv } from "./feedback/index.ts";
 export { FEEDBACK_HEADING, firstRunAtInit } from "./feedback/index.ts";
 export { openProjectStore, projectDbPath, projectHasOpenTask, projectRootOf } from "./workspace/index.ts";

@@ -2,7 +2,7 @@
 // planner session from the record, never from GitHub, and names at every start a truest task in
 // review whose pull request closed without a merge.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { handleEvent, PULL_REQUESTS_ENDED_HEADING, settleFeatureByPullRequest, settleTaskByPullRequest } from "../../../../src/engine/index.ts";
+import { handleEvent, PULL_REQUESTS_ENDED_HEADING, settleFeatureByPullRequest, settleTaskByPullRequest, writeSetting } from "../../../../src/engine/index.ts";
 import { CLOSED_UNMERGED_TASKS_HEADING, MERGED_DURING_REWORK_HEADING } from "../../../../src/engine/hooks/session-start.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
@@ -209,5 +209,50 @@ describe("a truest task whose pull request merged during rework", () => {
       expect(store.getTask(id)!.state).toBe("done");
     });
     expect(start("s1")).not.toContain(MERGED_DURING_REWORK_HEADING);
+  });
+});
+
+/** A teammate's pull request the syncer brought in, into `base` at `head`, in `state`. */
+function teammatePull(store: Store, number: number, state: "open" | "merged", head: string, base = "main"): string {
+  const repoId = store.mirror.repoId(SYNCER, ".");
+  return store.mirror.createMirrored(SYNCER, "pull_request", {
+    url: `https://github.com/o/r/pull/${number}`,
+    repo_id: repoId,
+    author: "teammate",
+    state,
+    head_commit: head,
+    base_branch: base,
+    remote: "github.com/o/r",
+    remote_id: `PR${number}`,
+  });
+}
+
+describe("a pull request merged with no review or waiver on its head (trustmybot/tmb#70)", () => {
+  test("is named as a skipped review gate once, at the start after its merge; one waived or merged elsewhere is not", () => {
+    let later = "";
+    withStore((store) => {
+      writeSetting(store, HUMAN, "base_branch", "main");
+      teammatePull(store, 20, "merged", "a".repeat(40));
+      teammatePull(store, 21, "merged", "b".repeat(40), "release");
+      const issueId = store.createIssue(PLANNER, { title: "waived" });
+      const taskId = store.appendTask(PLANNER, { issueId, title: "waived one" });
+      teammatePull(store, 22, "merged", "c".repeat(40));
+      store.recordWaiver(HUMAN, { taskId, commitSha: "c".repeat(40), reason: "hotfix" });
+      later = teammatePull(store, 23, "open", "d".repeat(40));
+    });
+    tick();
+    const first = linesUnder(start("s1"), PULL_REQUESTS_ENDED_HEADING);
+    expect(first).toHaveLength(1);
+    expect(first[0]).toContain("https://github.com/o/r/pull/20");
+    expect(first[0]).toContain("a".repeat(40));
+    expect(first[0]).toContain("a skipped review gate");
+    tick();
+    withStore((store) => store.mirror.updateMirrored(SYNCER, "pull_request", later, { state: "merged" }));
+    tick();
+    const second = linesUnder(start("s2"), PULL_REQUESTS_ENDED_HEADING);
+    expect(second).toHaveLength(1);
+    expect(second[0]).toContain("https://github.com/o/r/pull/23");
+    tick();
+    expect(start("s3")).not.toContain(PULL_REQUESTS_ENDED_HEADING);
   });
 });

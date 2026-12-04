@@ -88,3 +88,4 @@ export {
 export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./program-tie.ts";
 export { isConsultant } from "./extensions.ts";
 export { runCostOf } from "./runs.ts";
+export type { UngatedPullRequest } from "./pull-requests.ts";
