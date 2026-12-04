@@ -69,15 +69,18 @@ const takesClass = (ctx: RuleContext, file: string, fn: ParseNode): boolean =>
 /**
  * The parameter a called name is, for the parameter rule (CODE_GRAPH.md, "Edges on proof"): the
  * one declaration pyright gives for the name is a plain parameter `p` of a def F of the repo that
- * is a node, never `*args` or `**kwargs`, never the receiver of a method, and nothing in F, or in
- * a def inside it by `nonlocal`, binds `p` again. Null for anything else.
+ * is a node, never `*args` or `**kwargs`, never the receiver of a method; no `global` or
+ * `nonlocal` in F or a def inside it names `p`; and `use`, the call or the call site the name is
+ * read at, still reads the value F was given (givenAtUse). Null for anything else.
  */
-const parameterOf = (ctx: RuleContext, uri: Uri, name: ParseNode): Parameter | null => {
+const parameterOf = (ctx: RuleContext, uri: Uri, name: ParseNode, use: ParseNode): Parameter | null => {
   const { facts } = ctx;
+  // pyright's definition gives every binding of the name in its scope; one is the parameter.
   const decls = facts.definitionsAt(uri, facts.positionAt(uri, name.start));
-  if (decls.length !== 1 || !facts.inRepo(decls[0]!.uri)) return null;
+  if (decls.length === 0 || !decls.every((d) => facts.inRepo(d.uri) && d.uri.getFilePath() === decls[0]!.uri.getFilePath())) return null;
   const declUri = decls[0]!.uri;
-  const declared = facts.nameAt(declUri, decls[0]!.range);
+  const names = decls.map((d) => facts.nameAt(declUri, d.range));
+  const declared = names.find((n) => n?.parent?.nodeType === FIXTURE_NODE.Parameter) ?? null;
   const param = declared?.parent;
   const fn = param?.parent;
   if (param?.nodeType !== FIXTURE_NODE.Parameter || param.d.name !== declared || param.d.category !== SIMPLE_PARAMETER || fn?.nodeType !== NODE.Function) return null;
@@ -86,9 +89,51 @@ const parameterOf = (ctx: RuleContext, uri: Uri, name: ParseNode): Parameter | n
   const file = facts.fileOf(declUri);
   if (index === 0 && takesReceiver(ctx, file, fn)) return null;
   const written = declared!.d.value as string;
-  if (scopeBindingNames(fn).filter((b) => b.name.d.value === written).length !== 1 || facts.declaredOutside(fn, written)) return null;
+  const others = scopeBindingNames(fn).filter((b) => b.name.d.value === written && b.node !== param);
+  if (!names.every((n) => n === declared || others.some((b) => b.name === n))) return null;
+  if (facts.declaredOutside(fn, written) || !givenAtUse(fn, others, use)) return null;
   const node = facts.nodeNamed(declUri, fn.d.name as ParseNode);
   return node === null ? null : { file, uri: declUri, fn, node, param, index, name: written };
+};
+
+/**
+ * Whether a use of a parameter `p` of F reads the value F was given, by F's other bindings of `p`
+ * in its own scope (`others`): none; or each a binding, never `del p`, made after the use ends
+ * (boundAfter), while the use runs where F's body reaches it, not in a def, lambda, class or
+ * generator expression that may run later, and no loop around the use in F's body, a `for`, a
+ * `while` or a list, set or dict comprehension, holds one of them. `def f(value): value =
+ * value()` reads the value given; `cb = wrap(cb); cb()` and `while True: p(); p = other` do not.
+ */
+const givenAtUse = (fn: ParseNode, others: readonly { name: ParseNode; node: ParseNode | null }[], use: ParseNode): boolean => {
+  if (others.length === 0) return true;
+  if (!others.every((b) => boundAfter(b, use))) return false;
+  const loops: ParseNode[] = [];
+  for (let n = use.parent; n !== fn; n = n.parent) {
+    if (n === undefined || n.nodeType === NODE.Function || n.nodeType === NODE.Lambda || n.nodeType === NODE.Class) return false;
+    if (n.nodeType === NODE.Comprehension) {
+      // Only a comprehension written in brackets runs at once; a generator expression runs when it is read.
+      const eager = n.parent?.nodeType === FIXTURE_NODE.List || n.parent?.nodeType === FIXTURE_NODE.Set || n.parent?.nodeType === FIXTURE_NODE.Dictionary;
+      if (!eager) return false;
+      loops.push(n);
+    }
+    if (n.nodeType === FIXTURE_NODE.For || n.nodeType === FIXTURE_NODE.While) loops.push(n);
+  }
+  return !loops.some((loop) => others.some((b) => b.name.start >= loop.start && b.name.start < loop.start + loop.length));
+};
+
+/** Whether `a` holds `b`, by their places in one file. */
+const holds = (a: ParseNode, b: ParseNode): boolean => b.start >= a.start && b.start + b.length <= a.start + a.length;
+/**
+ * Whether a binding of a name is made after a use ends: written after it, or the binding of an
+ * assignment, a walrus or a `with ... as` whose value holds the use, since Python binds the
+ * target once the value is computed (`value = value()`). `del` is no binding made after.
+ */
+const boundAfter = (b: { name: ParseNode; node: ParseNode | null }, use: ParseNode): boolean => {
+  if (b.node === null) return false;
+  if (b.name.start >= use.start + use.length) return true;
+  const value = b.node.nodeType === FIXTURE_NODE.WithItem ? b.node.d.expr : b.node.d.rightExpr;
+  const valueFirst = b.node.nodeType === FIXTURE_NODE.Assignment || b.node.nodeType === FIXTURE_NODE.AugmentedAssignment || b.node.nodeType === FIXTURE_NODE.AssignmentExpression || b.node.nodeType === FIXTURE_NODE.WithItem;
+  return valueFirst && value !== undefined && holds(value as ParseNode, use);
 };
 
 /**
@@ -196,17 +241,18 @@ const parameterMayEdges = (ctx: RuleContext, p: Parameter, answered: readonly An
     const key = `${p.node}:${p.name}`;
     if (seen.has(key)) return found;
     seen.add(key);
-    const take = (file: string, uri: Uri, value: ParseNode): void => {
-      for (const node of argumentCandidates(file, uri, value, steps, seen)) found.add(node);
+    const take = (file: string, uri: Uri, value: ParseNode, use: ParseNode): void => {
+      for (const node of argumentCandidates(file, uri, value, use, steps, seen)) found.add(node);
     };
-    if (p.param.d.defaultValue !== undefined) take(p.file, p.uri, p.param.d.defaultValue as ParseNode);
+    const defaultValue = p.param.d.defaultValue as ParseNode | undefined;
+    if (defaultValue !== undefined) take(p.file, p.uri, defaultValue, defaultValue);
     for (const { call: site, construction } of callers.get(p.node) ?? []) {
       const value = boundArgument(ctx, site, p, construction);
-      if (value !== null) take(site.file, site.uri, value);
+      if (value !== null) take(site.file, site.uri, value, site.site);
     }
     return found;
   };
-  const argumentCandidates = (file: string, uri: Uri, value: ParseNode, steps: number, seen: Set<string>): number[] => {
+  const argumentCandidates = (file: string, uri: Uri, value: ParseNode, use: ParseNode, steps: number, seen: Set<string>): number[] => {
     // A def or class below a bare decorator is written by its name.
     const declared = value.parent;
     if (value.nodeType === NODE.Name && (declared?.nodeType === NODE.Function || declared?.nodeType === NODE.Class) && declared.d.name === value) {
@@ -215,7 +261,7 @@ const parameterMayEdges = (ctx: RuleContext, p: Parameter, answered: readonly An
     }
     if (value.nodeType !== NODE.Name && value.nodeType !== NODE.MemberAccess) return [];
     if (value.nodeType === NODE.Name) {
-      const passedOn = parameterOf(ctx, uri, value);
+      const passedOn = parameterOf(ctx, uri, value, use);
       if (passedOn !== null) return steps < MAX_PARAMETER_STEPS ? [...candidatesOf(passedOn, steps + 1, seen)] : [];
     }
     // answerAt reads it by the named symbol it is written in, the one around `value`.
@@ -232,7 +278,7 @@ export const parameterRule: MayEdgeRule = {
   pass: "every call",
   candidates: (call, soFar, ctx, answered) => {
     if (call.kind !== "named" || call.site === null || call.callee !== call.name || !("state" in soFar) || soFar.state !== "unresolved" || soFar.may !== undefined) return [];
-    const p = parameterOf(ctx, call.uri, call.name);
+    const p = parameterOf(ctx, call.uri, call.name, call.site);
     return p === null ? [] : [...parameterMayEdges(ctx, p, answered)];
   },
 };
