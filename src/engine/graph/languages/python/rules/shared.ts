@@ -576,34 +576,41 @@ const receiverOffset = (ctx: RuleContext, file: string, callee: ParseNode, calle
   if (takesClass(ctx, file, fn)) return 1;
   if (callee.nodeType !== NODE.MemberAccess) return fn.d.name.d.value === "__call__" && calledInstance(ctx, callee) ? 1 : null;
   const receiver = callee.d.leftExpr as ParseNode;
-  if (receiver.nodeType === NODE.Call && receiver.d.leftExpr.nodeType === NODE.Name && receiver.d.leftExpr.d.value === "super") return 1;
+  if (isSuperCall(receiver)) return 1;
   const type = ctx.facts.typeOf(receiver);
   if (type === undefined || ctx.facts.isUnknownType(type)) return null;
   return ctx.facts.isClassType(type) ? 0 : 1;
 };
 
+/** Whether a receiver is a call of `super`, `super()` or `super(C, self)`: the instance the method runs on, looked up from the class after C. */
+const isSuperCall = (receiver: ParseNode): boolean => receiver.nodeType === NODE.Call && receiver.d.leftExpr.nodeType === NODE.Name && receiver.d.leftExpr.d.value === "super";
+
 /**
  * How many of a plain function's or a `staticmethod`'s first parameters a call fills before its
- * written arguments, by Python's descriptor rule (Data model, "Implementing Descriptors"): a plain
- * function found on a class and read through an instance is bound to it, so the instance takes the
- * first parameter; a `staticmethod` and an instance attribute are not bound. None for a function
- * called by a bare name, or read on anything that is no instance: a class itself, as `K.h(x)`, or a
- * module. Read through an instance of a class K of the repo (valueClass), the stores to the
- * attribute in K's class tree (attributeStores) decide: one when every store is on the class and
- * none wraps its value in `staticmethod(...)`, none when no store is, and none when the def Python's
- * lookup finds on K is F itself, a `staticmethod` of K's tree. Null when it cannot be told: a
- * receiver of no known type or of no one class of the repo, an attribute both stores reach, or one
- * no store or def of the tree binds.
+ * written arguments, by Python's descriptor rule (Data model, "Implementing Descriptors"), only on
+ * proof; null, so only keyword arguments bind, for any callee no proof below reads.
+ * None, the function unbound: a bare name every binding of which is F itself or an import of it
+ * (defNamed); an attribute read on a module or on a class object, `K.h(x)` or `cls.h(x)` in a
+ * classmethod; or, read through an instance, an attribute every store of which in the class tree
+ * is on the instance or wraps its value in `staticmethod(...)`, or whose def Python's lookup finds
+ * is F itself, a `staticmethod`.
+ * One, the function bound to the instance: read through an instance of one class K of the repo
+ * (receiverClass), or through `super()` of a class whose base pyright names as K (valueClass),
+ * every store to the attribute in K's class tree (attributeStores) is on the class and unwrapped.
+ * Null for the rest: a bare name that is a variable or a parameter, a call result, a subscript, a
+ * receiver of unknown or union type, an attribute both kinds of store reach, or one no store binds.
  */
 const storedFunctionOffset = (ctx: RuleContext, callee: ParseNode, calleeFile: string, fn: ParseNode): number | null => {
   const { facts } = ctx;
-  if (callee.nodeType !== NODE.MemberAccess) return 0;
+  if (callee.nodeType === NODE.Name) return facts.defNamed(calleeFile, callee)?.def === fn ? 0 : null;
+  if (callee.nodeType !== NODE.MemberAccess) return null;
   const receiver = callee.d.leftExpr as ParseNode;
   const type = facts.typeOf(receiver);
   if (type === undefined || facts.isUnknownType(type)) return null;
-  // receiverClass reads `self` typed as Self as the class it stands for, and is null for a class itself or `super()`.
-  const cls = facts.receiverClass(calleeFile, callee);
-  if (cls === null) return facts.isModuleType(type) || facts.isClassType(type) || facts.valueClass(receiver) !== null ? 0 : null;
+  if (facts.isModuleType(type) || facts.isClassObject(receiver)) return 0;
+  // receiverClass reads `self` typed as Self as the class it stands for, and is null for `super()`.
+  const cls = isSuperCall(receiver) ? facts.valueClass(receiver) : facts.receiverClass(calleeFile, callee);
+  if (cls === null) return null;
   const name = callee.d.member.d.value as string;
   if (facts.attributeDef(cls, name)?.def === fn) return 0;
   let bound = false;

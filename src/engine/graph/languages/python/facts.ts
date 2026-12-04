@@ -150,6 +150,8 @@ export interface Types {
   isClassType(type: PyType): boolean;
   /** Whether a type is a module. */
   isModuleType(type: PyType): boolean;
+  /** Whether pyright's type of an expression is a class object, a type variable read as the class it stands for, so `cls` in a classmethod is one; an instance is none. */
+  isClassObject(expression: ParseNode): boolean;
   /** The declaration of a function type, undefined for one pyright writes with no def, such as a lambda's. */
   functionDeclaration(type: PyType): Declaration | undefined;
   /** The declaration of each overload of an overloaded type, and of its implementation when it is a function. */
@@ -1158,6 +1160,11 @@ export function pythonFacts({ part, program, root, services, commitFiles, envRel
     isInstanceType: (type) => isClassInstance(type),
     isClassType: (type) => isInstantiableClass(type),
     isModuleType: (type) => isModule(type),
+    isClassObject: (expression) => {
+      const evaluator = program.evaluator;
+      const type = evaluator?.getType(expression);
+      return type !== undefined && isInstantiableClass(evaluator.makeTopLevelTypeVarsConcrete(type));
+    },
     functionDeclaration: (type) => (type as any).shared.declaration,
     overloadDeclarations: (type) =>
       [...OverloadedType.getOverloads(type), ...[OverloadedType.getImplementation(type)].filter((f) => f !== undefined && isFunction(f))].map((f: any) => f.shared.declaration),

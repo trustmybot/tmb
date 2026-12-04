@@ -390,6 +390,135 @@ const BOUND: Record<string, string> = {
   ),
 };
 
+/**
+ * Call shapes of a plain function each def gets one of, read off Python's descriptor rule: a positional
+ * argument binds to the def's first parameter only when the callee is proven to give the function
+ * unbound, to its second only when proven bound; any other callee binds keyword arguments alone.
+ */
+const SHAPES: Record<string, string> = {
+  "helpers.py": lines(
+    "def ig(a, b=None):",
+    "    a()  # site:ig_a",
+  ),
+  "shapes.py": lines(
+    "from helpers import ig",
+    "",
+    "",
+    "def save():",
+    "    return 1",
+    "",
+    "",
+    "def load():",
+    "    return 2",
+    "",
+    "",
+    "def sg(a, b=None):",
+    "    a()  # site:sg_a",
+    "    return b()  # site:sg_b",
+    "",
+    "",
+    "class SB:",
+    "    h = sg",
+    "",
+    "",
+    "class SC(SB):",
+    "    def run(self):",
+    "        return super().h(save)",
+    "",
+    "",
+    "def tg(a, b=None):",
+    "    a()  # site:tg_a",
+    "    return b()  # site:tg_b",
+    "",
+    "",
+    "class TB:",
+    "    h = tg",
+    "",
+    "",
+    "class TC(TB):",
+    "    def run(self):",
+    "        return super(TC, self).h(save)",
+    "",
+    "",
+    "def mg(a, b=None):",
+    "    a()  # site:mg_a",
+    "    return b()  # site:mg_b",
+    "",
+    "",
+    "class MK:",
+    "    h = mg",
+    "",
+    "",
+    "m = MK().h",
+    "m(save)",
+    "m(b=load)",
+    "",
+    "",
+    "def fg(a, b=None):",
+    "    a()  # site:fg_a",
+    "    return b()  # site:fg_b",
+    "",
+    "",
+    "class FK:",
+    "    h = fg",
+    "",
+    "    def go(self):",
+    "        f = self.h",
+    "        f(save)",
+    "        return f(b=load)",
+    "",
+    "",
+    "def pg(a, b=None):",
+    "    a()  # site:pg_a",
+    "",
+    "",
+    "pg(save)",
+    "ig(save)",
+    "",
+    "",
+    "def cg(a, b=None):",
+    "    a()  # site:cg_a",
+    "",
+    "",
+    "class CK:",
+    "    h = cg",
+    "",
+    "    @classmethod",
+    "    def make(cls):",
+    "        return cls.h(save)",
+    "",
+    "",
+    "def rg(a, b=None):",
+    "    a()  # site:rg_a",
+    "",
+    "",
+    "class RK:",
+    "    h = rg",
+    "",
+    "",
+    "def made():",
+    "    return RK().h",
+    "",
+    "",
+    "made()(save)",
+    "[RK().h][0](save)",
+    "(RK().h if m else RK().h)(save)",
+    "",
+    "",
+    "def lg(a, b=None):",
+    "    a()  # site:lg_a",
+    "",
+    "",
+    "class LK:",
+    "    h = lg",
+    "",
+    "",
+    "for _ in range(2):",
+    "    lg(save)",
+    "    lg = LK().h",
+  ),
+};
+
 /** Branches of `or` and of a conditional expression passed as arguments: the shared value reading gives the parameter rule both. */
 const BRANCHES: Record<string, string> = {
   "branches.py": lines(
@@ -495,6 +624,39 @@ describe("may edges of a call of an attribute that holds a callable, Python, typ
     expect(at(rows, BOUND, "bound.py", "u_a", "parameter")).toEqual(["save (1)"]);
     expect(at(rows, BOUND, "bound.py", "m_a", "parameter")).toEqual(["save (1)"]);
     expect(at(rows, BOUND, "bound.py", "m_b", "parameter")).toEqual(["load (1)"]);
+    db.close();
+  });
+
+  test("`super().h(x)` of a plain function stored on a base class binds the written arguments after the instance", async () => {
+    const { db, rows } = await typeBased(SHAPES);
+    expect(at(rows, SHAPES, "shapes.py", "sg_a", "parameter")).toEqual([]);
+    expect(at(rows, SHAPES, "shapes.py", "sg_b", "parameter")).toEqual(["save (1)"]);
+    expect(at(rows, SHAPES, "shapes.py", "tg_a", "parameter")).toEqual([]);
+    expect(at(rows, SHAPES, "shapes.py", "tg_b", "parameter")).toEqual(["save (1)"]);
+    db.close();
+  });
+
+  test("a bare name that holds a bound method binds no positional argument, and a keyword argument by its name", async () => {
+    const { db, rows } = await typeBased(SHAPES);
+    expect(at(rows, SHAPES, "shapes.py", "mg_a", "parameter")).toEqual([]);
+    expect(at(rows, SHAPES, "shapes.py", "mg_b", "parameter")).toEqual(["load (1)"]);
+    expect(at(rows, SHAPES, "shapes.py", "fg_a", "parameter")).toEqual([]);
+    expect(at(rows, SHAPES, "shapes.py", "fg_b", "parameter")).toEqual(["load (1)"]);
+    db.close();
+  });
+
+  test("the def's own name, an imported def and `cls.h(x)` in a classmethod bind the written arguments from the first parameter", async () => {
+    const { db, rows } = await typeBased(SHAPES);
+    expect(at(rows, SHAPES, "shapes.py", "pg_a", "parameter")).toEqual(["save (1)"]);
+    expect(at(rows, SHAPES, "helpers.py", "ig_a", "parameter")).toEqual(["save (1)"]);
+    expect(at(rows, SHAPES, "shapes.py", "cg_a", "parameter")).toEqual(["save (1)"]);
+    db.close();
+  });
+
+  test("a call result, a subscript, a conditional expression and a def's name rebound in a loop bind no positional argument to the first parameter", async () => {
+    const { db, rows } = await typeBased(SHAPES);
+    expect(at(rows, SHAPES, "shapes.py", "rg_a", "parameter")).toEqual([]);
+    expect(at(rows, SHAPES, "shapes.py", "lg_a", "parameter")).toEqual([]);
     db.close();
   });
 });

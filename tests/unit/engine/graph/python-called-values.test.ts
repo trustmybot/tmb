@@ -1424,6 +1424,6 @@ describe("calls that resolve today", () => {
 
 describe("versions", () => {
   test("the extractor version is one higher", () => {
-    expect(EXTRACTOR_VERSION).toBe(87);
+    expect(EXTRACTOR_VERSION).toBe(88);
   });
 });
