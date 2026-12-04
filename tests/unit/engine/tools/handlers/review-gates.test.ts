@@ -1,0 +1,217 @@
+// The gates on a feature branch's review, waiver and pull request (the Feature branch workflow audit,
+// rules 5, 6b, 7 and 9): no review while a task on the branch is open; no review or pull request
+// unless the tip holds the base; the tip must be one tmb made at review, waiver and pull request,
+// a branch with no fold yet included; and the reviewer wrote none of the branch's tasks.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import path from "node:path";
+import { featurePr, featureStart, featureUpdate, featureWaive, reviewRecord, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import type { Actor } from "../../../../../src/engine/record/index.ts";
+import { git } from "../../../../lib/git.ts";
+import { commitFile, context, FEATURE, HUMAN, issueId, PLANNER, project, refusal, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+useFeatureProject();
+
+/** A feature branch with one task folded into it; returns its id and tip. */
+async function featureWithWork(): Promise<{ featureId: string; tip: string }> {
+  featureStart(store, HUMAN, { name: FEATURE }, context());
+  const started = startTask(["a.txt"], { feature: FEATURE });
+  commitFile(started.worktree, "a.txt");
+  await taskClose(store, WORKER, { id: started.id }, context());
+  return { featureId: store.findFeature(FEATURE)!.id, tip: tip() };
+}
+
+/** A pass at `commit` by `reviewer`, from a reviewer run that reviewer's host started. */
+function passFeature(commit: string, reviewer: Actor = REVIEWER) {
+  store.appendRun(reviewer, { role: "reviewer" });
+  return reviewRecord(store, reviewer, { feature: FEATURE, commit, verdict: "pass" }, context());
+}
+
+const waive = () => featureWaive(store, HUMAN, { feature: FEATURE, reason: "the Human waived it" }, context());
+const openPr = (fields: Record<string, unknown> = {}) => featurePr(store, PLANNER, { feature: FEATURE, title: "The goal", ...fields }, context());
+
+/** Puts a commit on the feature branch outside any task, through a checkout of its own; returns it. */
+function outsideCommit(file = "outside.txt"): string {
+  const holder = path.join(scratch, `holder-${file}`);
+  git(project, "worktree", "add", "-q", holder, FEATURE);
+  const commit = commitFile(holder, file);
+  git(project, "worktree", "remove", "--force", holder);
+  return commit;
+}
+
+describe("no review while a task on the branch is open", () => {
+  test("a task in progress refuses the verdict, names the task, and records nothing", async () => {
+    const goal = await featureWithWork();
+    const open = startTask(["b.txt"], { feature: FEATURE });
+    const error = refusal(() => passFeature(goal.tip));
+    expect(error.message).toContain(open.id);
+    expect(error.message).toContain("not done or abandoned");
+    expect(store.listFeatureReviews(goal.featureId)).toEqual([]);
+  });
+
+  test("once the open task is closed, the verdict is recorded", async () => {
+    await featureWithWork();
+    const open = startTask(["b.txt"], { feature: FEATURE });
+    commitFile(open.worktree, "b.txt");
+    await taskClose(store, WORKER, { id: open.id }, context());
+    expect(passFeature(tip()).covered).toBe(true);
+  });
+});
+
+describe("no review or pull request unless the tip holds the base", () => {
+  test("feature_review refuses a tip that does not hold the local base, and says to run feature_update", async () => {
+    const goal = await featureWithWork();
+    const base = commitFile(project, "base.txt");
+    const error = refusal(() => passFeature(goal.tip));
+    expect(error.message).toContain(base);
+    expect(error.message).toContain("feature_update");
+    expect(store.listFeatureReviews(goal.featureId)).toEqual([]);
+  });
+
+  test("after feature_update the review is recorded", async () => {
+    await featureWithWork();
+    commitFile(project, "base.txt");
+    const updated = featureUpdate(store, PLANNER, { feature: FEATURE }, context());
+    expect(passFeature(updated.to).covered).toBe(true);
+  });
+
+  test("feature_pr refuses a tip that does not hold the base, even with a waiver at the tip", async () => {
+    await featureWithWork();
+    waive();
+    commitFile(project, "base.txt");
+    const error = refusal(() => openPr());
+    expect(error.message).toContain("feature_update");
+    expect(store.findFeature(FEATURE)!.state).toBe("open");
+  });
+
+  test("feature_pr with needed_by refuses a tip that does not hold the base too", async () => {
+    await featureWithWork();
+    waive();
+    commitFile(project, "base.txt");
+    const error = refusal(() => openPr({ needed_by: "feat/other" }));
+    expect(error.message).toContain("feature_update");
+  });
+
+  test("the fetched base on origin counts: a base commit only origin has refuses the review", async () => {
+    const goal = await featureWithWork();
+    const origin = path.join(scratch, "origin.git");
+    git(scratch, "init", "-q", "--bare", origin);
+    git(project, "remote", "add", "origin", origin);
+    git(project, "push", "-q", "origin", "refs/heads/main:refs/heads/main");
+    const other = path.join(scratch, "other");
+    git(scratch, "clone", "-q", "-b", "main", origin, other);
+    git(other, "config", "user.name", "t");
+    git(other, "config", "user.email", "t@example.com");
+    const theirs = commitFile(other, "theirs.txt");
+    git(other, "push", "-q", "origin", "main");
+    git(project, "fetch", "-q", "origin");
+    const error = refusal(() => passFeature(goal.tip));
+    expect(error.message).toContain(theirs);
+    expect(error.message).toContain("feature_update");
+  });
+});
+
+describe("the tip must be one tmb made, at review, waiver and pull request", () => {
+  test("feature_waive refuses an outside commit after the last fold, and records no waiver", async () => {
+    const goal = await featureWithWork();
+    const theirs = outsideCommit();
+    const error = refusal(waive);
+    expect(error.message).toContain(`is at ${theirs}`);
+    expect(error.message).toContain(`last tip tmb made is ${goal.tip}`);
+    expect(store.listWaivers()).toEqual([]);
+  });
+
+  test("feature_pr refuses an outside commit after the last fold, even with a waiver at the tip", async () => {
+    await featureWithWork();
+    const theirs = outsideCommit();
+    // A waiver recorded on the outside commit before this gate existed still opens nothing.
+    store.recordWaiver(HUMAN, { featureId: store.findFeature(FEATURE)!.id, commitSha: theirs, reason: "old", detail: {} });
+    const error = refusal(() => openPr());
+    expect(error.message).toContain(`is at ${theirs}`);
+    expect(store.findFeature(FEATURE)!.state).toBe("open");
+  });
+
+  test("a branch with no fold yet: an outside commit is refused at review, waiver and pull request", () => {
+    featureStart(store, HUMAN, { name: FEATURE }, context());
+    const theirs = outsideCommit();
+    for (const call of [() => passFeature(theirs), waive, () => openPr()]) {
+      const error = refusal(call);
+      expect(error.message).toContain(`is at ${theirs}`);
+      expect(error.message).toContain("tmb made no tip on it yet");
+    }
+    expect(store.listWaivers()).toEqual([]);
+    expect(store.listFeatureReviews(store.findFeature(FEATURE)!.id)).toEqual([]);
+  });
+
+  test("a branch with no fold yet, still at the commit it was cut at, is waived", () => {
+    featureStart(store, HUMAN, { name: FEATURE }, context());
+    expect(waive().commit).toBe(tip());
+  });
+
+  test("the tip a feature_update made counts as tmb's at the waiver", async () => {
+    await featureWithWork();
+    commitFile(project, "base.txt");
+    const updated = featureUpdate(store, PLANNER, { feature: FEATURE }, context());
+    expect(waive().commit).toBe(updated.to);
+  });
+});
+
+describe("the reviewer wrote none of the branch's tasks", () => {
+  /** A session of its own on `host`, whose main agent takes `role`; returns the actor of that agent in `as` role. */
+  function sessionActor(host: string, sessionRole: string, as: string): Actor {
+    const session = store.openSession({ host, hostSessionId: `${host}-session`, role: sessionRole });
+    return { kind: "agent", role: as, host, session };
+  }
+
+  test("a reviewer acting in the session a worker ran one of the branch's tasks in is refused", async () => {
+    featureStart(store, HUMAN, { name: FEATURE }, context());
+    const worker = sessionActor("host-w", "worker", "worker");
+    const started = startTask(["a.txt"], { feature: FEATURE });
+    store.appendRun(worker, { role: "worker", taskId: started.id });
+    commitFile(started.worktree, "a.txt");
+    await taskClose(store, worker, { id: started.id }, context());
+    const sameSession: Actor = { ...worker, role: "reviewer" };
+    const error = refusal(() => passFeature(tip(), sameSession));
+    expect(error.message).toContain(started.id);
+    expect(error.message).toContain("wrote");
+    expect(store.listFeatureReviews(store.findFeature(FEATURE)!.id)).toEqual([]);
+  });
+
+  test("a reviewer acting in the session a task was made in is refused", async () => {
+    featureStart(store, HUMAN, { name: FEATURE }, context());
+    const maker = sessionActor("host-m", "reviewer", "planner");
+    const started = taskStart(store, maker, { issue_id: issueId, kind: "code", intent: "Change a.txt", files: ["a.txt"], criteria: ["SC1"], feature: FEATURE }, context());
+    commitFile(started.worktree, "a.txt");
+    await taskClose(store, WORKER, { id: started.id }, context());
+    const error = refusal(() => passFeature(tip(), { ...maker, role: "reviewer" }));
+    expect(error.message).toContain(started.id);
+  });
+
+  test("a reviewer in a session of its own is recorded", async () => {
+    featureStart(store, HUMAN, { name: FEATURE }, context());
+    const worker = sessionActor("host-w", "worker", "worker");
+    const started = startTask(["a.txt"], { feature: FEATURE });
+    store.appendRun(worker, { role: "worker", taskId: started.id });
+    commitFile(started.worktree, "a.txt");
+    await taskClose(store, worker, { id: started.id }, context());
+    expect(passFeature(tip(), sessionActor("host-r", "reviewer", "reviewer")).covered).toBe(true);
+  });
+
+  test("subagents of one planner session cannot be told apart, so a reviewer subagent there is recorded", async () => {
+    featureStart(store, HUMAN, { name: FEATURE }, context());
+    const planner = sessionActor("host-p", "planner", "planner");
+    const started = taskStart(store, planner, { issue_id: issueId, kind: "code", intent: "Change a.txt", files: ["a.txt"], criteria: ["SC1"], feature: FEATURE }, context());
+    const worker: Actor = { ...planner, role: "worker" };
+    store.appendRun(worker, { role: "worker", taskId: started.id });
+    commitFile(started.worktree, "a.txt");
+    await taskClose(store, worker, { id: started.id }, context());
+    expect(passFeature(tip(), { ...planner, role: "reviewer" }).covered).toBe(true);
+  });
+
+  test("a reviewer whose session is unknown is not refused on this rule", async () => {
+    const goal = await featureWithWork();
+    expect(passFeature(goal.tip).covered).toBe(true);
+  });
+});
