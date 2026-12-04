@@ -429,7 +429,7 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 
 | Prefix | Tools |
 |---|---|
-| `issue_` | `issue_create`, `issue_get`, `issue_list`, `issue_update`, `issue_note`, `issue_search`, `issue_history` |
+| `issue_` | `issue_create`, `issue_form_list`, `issue_get`, `issue_list`, `issue_update`, `issue_note`, `issue_search`, `issue_history` |
 | `feature_` | `feature_start`, `feature_list`, `feature_brief`, `feature_update`, `feature_abandon`, `feature_waive`, `feature_pr` |
 | `task_` | `task_start`, `task_brief`, `task_list`, `task_close`, `task_abandon`, `task_waive`, `task_pr`, `task_history` |
 | `review_` | `feature_review`, `task_review` |
@@ -447,7 +447,7 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 - A retired doc keeps its row and its location, so a new doc cannot take that location; update the retired one instead.
 - `task_start` refuses a doc that is retired or not in the record.
 
-**The issue tools carry an issue's fields.** `issue_create` and `issue_update` set its priority, type, labels and assignees, checked against the project's labels; `issue_update` also adds and removes links between issues; `issue_list` lists newest first or by priority. The rules are in [ISSUES.md](../architecture/ISSUES.md#how-fields-and-labels-are-applied).
+**The issue tools carry an issue's fields.** `issue_create` and `issue_update` set its priority, type, labels and assignees, checked against the project's labels; `issue_update` also adds and removes links between issues; `issue_list` lists newest first or by priority. The rules are in [ISSUES.md](../architecture/ISSUES.md#how-fields-and-labels-are-applied). `issue_form_list` lists the project's GitHub issue forms with their fields, read from the base branch with git, so the planner drafts an issue by the same fields a person's web form asks ([One board, two authors](../architecture/ISSUES.md#one-board-two-authors)).
 
 **Former names**, for reading older transcripts: `discussion_append` is `issue_note`; `search` and `history` are `issue_search` and `issue_history`; `review_record` and `task_review` are `feature_review` and `task_review`; `run_list` is `run_list`; `onboard_questions` and `onboard_answer` are `settings_questions` and `settings_answer`; `role_list` is `team_role_list`, and `role_create`, `role_change` and `role_delete` take the `team_` prefix; each `graph_` tool takes the `code_graph_` prefix, with `graph_area_upsert` and `graph_concept_upsert` now `code_graph_area_set` and `code_graph_concept_set`. The actions `graph.read` and `graph.write` are `code_graph.read` and `code_graph.write`, and `role.create` and `role.delete` are `team.role_create` and `team.role_delete`. A grant or revoke recorded under a former action name still applies.
 

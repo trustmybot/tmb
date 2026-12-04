@@ -2,6 +2,8 @@
 // default branch, read when a report is drafted, with the copy built into tmb when it cannot be
 // read. tmb fills the fields it knows by their `id`; the labels and the other questions are the
 // form's own (docs/contributing/README.md#issues).
+// The parser itself reads any issue form: issue_form_list lists a project's forms with it
+// (docs/architecture/ISSUES.md "One board, two authors").
 import builtInBugForm from "../../../.github/ISSUE_TEMPLATE/bug.yml" with { type: "text" };
 
 export { builtInBugForm };
@@ -38,37 +40,86 @@ export type BugForm = {
   fallbackReason: string | null;
 };
 
-type RawItem = { type?: unknown; id?: unknown; attributes?: { label?: unknown; render?: unknown; options?: unknown }; validations?: { required?: unknown } };
+/** One field of an issue form: an item of its body with an `id`, as GitHub's web form asks it. */
+export type IssueFormField = {
+  id: string;
+  type: string;
+  label: string;
+  description: string | null;
+  required: boolean;
+  /** A dropdown's options as text; a checkboxes field's boxes with whether each must be ticked. */
+  options: (string | { label: string; required: boolean })[];
+  /** A textarea's `render`, which GitHub shows as a fenced block. */
+  render: string | null;
+};
 
-/** Parses an issue form; throws when the text is not one. */
-export function parseForm(text: string, source: BugForm["source"], fallbackReason: string | null = null): BugForm {
-  const raw = Bun.YAML.parse(text) as { title?: unknown; labels?: unknown; body?: unknown } | null;
+/** Any GitHub issue form (`.github/ISSUE_TEMPLATE/*.yml`): what the chooser shows, the title prefix, the labels and the fields. */
+export type IssueForm = {
+  name: string | null;
+  description: string | null;
+  title: string | null;
+  labels: string[];
+  fields: IssueFormField[];
+};
+
+type RawItem = { type?: unknown; id?: unknown; attributes?: { label?: unknown; description?: unknown; render?: unknown; options?: unknown }; validations?: { required?: unknown } };
+
+function textOrNull(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+function optionsOf(type: string, options: unknown[]): IssueFormField["options"] {
+  if (type === "checkboxes") {
+    return options
+      .filter((option): option is { label: string; required?: unknown } => option !== null && typeof option === "object" && typeof (option as { label?: unknown }).label === "string")
+      .map((option) => ({ label: option.label, required: option.required === true }));
+  }
+  if (type === "dropdown") return options.filter((option) => typeof option === "string" || typeof option === "number" || typeof option === "boolean").map(String);
+  return [];
+}
+
+/**
+ * Parses any issue form; throws, saying why, when the text is not one. Markdown blocks and items
+ * with no `id` are left out: they ask nothing.
+ */
+export function parseIssueForm(text: string): IssueForm {
+  const raw = Bun.YAML.parse(text) as { name?: unknown; description?: unknown; title?: unknown; labels?: unknown; body?: unknown } | null;
   if (raw === null || typeof raw !== "object" || !Array.isArray(raw.body)) throw new Error("not an issue form: it has no body");
   const labels = Array.isArray(raw.labels)
     ? raw.labels.filter((label): label is string => typeof label === "string")
     : typeof raw.labels === "string"
       ? raw.labels.split(",").map((label) => label.trim()).filter((label) => label !== "")
       : [];
-  const fields: FormField[] = [];
+  const fields: IssueFormField[] = [];
   for (const item of raw.body as RawItem[]) {
     if (item === null || typeof item !== "object" || item.type === "markdown" || typeof item.id !== "string") continue;
+    const type = String(item.type);
     const attributes = item.attributes ?? {};
-    const options = Array.isArray(attributes.options) ? attributes.options : [];
     fields.push({
       id: item.id,
-      type: String(item.type),
+      type,
       label: typeof attributes.label === "string" ? attributes.label : item.id,
+      description: textOrNull(attributes.description),
       required: item.validations?.required === true,
-      render: typeof attributes.render === "string" ? attributes.render : null,
-      boxes:
-        item.type === "checkboxes"
-          ? options
-              .filter((option): option is { label: string; required?: unknown } => option !== null && typeof option === "object" && typeof option.label === "string")
-              .map((option) => ({ label: option.label, required: option.required === true }))
-          : [],
+      options: optionsOf(type, Array.isArray(attributes.options) ? attributes.options : []),
+      render: textOrNull(attributes.render),
     });
   }
-  return { file: BUG_FORM_FILE, title: typeof raw.title === "string" ? raw.title : null, labels, fields, source, fallbackReason };
+  return { name: textOrNull(raw.name), description: textOrNull(raw.description), title: textOrNull(raw.title), labels, fields };
+}
+
+/** Parses the bug form; throws when the text is not an issue form. */
+export function parseForm(text: string, source: BugForm["source"], fallbackReason: string | null = null): BugForm {
+  const form = parseIssueForm(text);
+  const fields: FormField[] = form.fields.map((field) => ({
+    id: field.id,
+    type: field.type,
+    label: field.label,
+    required: field.required,
+    render: field.render,
+    boxes: field.type === "checkboxes" ? field.options.filter((option): option is { label: string; required: boolean } => typeof option === "object") : [],
+  }));
+  return { file: BUG_FORM_FILE, title: form.title, labels: form.labels, fields, source, fallbackReason };
 }
 
 /** The form's address on the default branch: one small download that needs no login. */

@@ -26,6 +26,7 @@ import * as dryRun from "./dry-run.ts";
 import * as truest from "./truest.ts";
 import * as truestSchemas from "./truest-schemas.ts";
 import * as branchingStrategyScan from "./branching-strategy-scan.ts";
+import * as issueForms from "./issue-forms.ts";
 
 /**
  * MCP's hints about a tool (modelcontextprotocol.io, Tools), sent in tools/list: readOnlyHint, the
@@ -59,6 +60,15 @@ const DEFINITIONS = {
     inputSchema: op.issueCreateSchema,
     run: op.issueCreate,
     annotations: { readOnlyHint: false, openWorldHint: false },
+  },
+  issue_form_list: {
+    permission: "record.read",
+    description:
+      "List the GitHub issue forms on the base branch: name, title prefix, labels and fields. " +
+      "Use it before drafting an issue with issue_create, to fill in the project's form.",
+    inputSchema: issueForms.issueFormListSchema,
+    run: issueForms.issueFormList,
+    annotations: { readOnlyHint: true, openWorldHint: false },
   },
   issue_list: {
     permission: "record.read",
