@@ -247,6 +247,22 @@ export function enclosingNamedDef(node: ParseNode): ParseNode | null {
   return null;
 }
 
+/**
+ * The named symbol whose body evaluates a node (CODE_GRAPH.md, "Granularity"): the nearest def
+ * around it, a target the graph builds on (no nestedInFunction), that holds it in its body. A def's
+ * decorators, parameter defaults and annotations, and a class's decorators and base list, are
+ * evaluated in the scope around the def or class (The Python Language Reference, "Function
+ * definitions" and "Class definitions"), so a node written there belongs to that scope. Null when
+ * there is none, as at a module's top or in a class body at the top. Unlike enclosingNamedDef, which
+ * places the calls a def owns, it reads only where a value written in the code runs.
+ */
+export function bodyNamedDef(node: ParseNode): ParseNode | null {
+  for (let child = node, n = node.parent; n !== undefined && n.nodeType !== NODE.Module; child = n, n = n.parent) {
+    if (n.nodeType === NODE.Function && n.d.suite === child && !nestedInFunction(n)) return n;
+  }
+  return null;
+}
+
 /** Where the name an expression ends in is written: `x`, the `x` of `a.x`; null for any other expression. */
 export const lastNameAt = (e: ParseNode): number | null => {
   if (e.nodeType === NODE.Name) return e.start;

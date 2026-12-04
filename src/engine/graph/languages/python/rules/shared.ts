@@ -6,7 +6,7 @@
 // never the tool.
 import { valueDef } from "../decorators.ts";
 import type { Declaration, Def, PyType, Range, Uri } from "../facts.ts";
-import { CALLEE_TEXT_MAX, childrenOf, enclosingNamedDef, FIXTURE_NODE, lastNameAt, nestedInFunction, NODE, type ParseNode, scopeBindingNames, scopeOf } from "../syntax.ts";
+import { bodyNamedDef, CALLEE_TEXT_MAX, childrenOf, enclosingNamedDef, FIXTURE_NODE, lastNameAt, nestedInFunction, NODE, type ParseNode, scopeBindingNames, scopeOf } from "../syntax.ts";
 import type { ToolAnswer } from "../../contract.ts";
 import { oneLine } from "../../kit.ts";
 import type { RuleContext } from "./contract.ts";
@@ -415,7 +415,7 @@ const nestedDefNamed = (ctx: RuleContext, uri: Uri, name: ParseNode): Def | null
  * The may edge candidates a value written in the code gives, as the parameter rule reads an
  * argument (CODE_GRAPH.md, "Edges on proof"): a def or class written by its name below a bare
  * decorator gives itself; a lambda, or the name of a def nested in a function, gives the named
- * symbol around it (namedSymbolOf), none at a module's top; a name or an attribute gives the first
+ * symbol whose body evaluates it (valueSymbolOf), none at a module's top; a name or an attribute gives the first
  * def or class of the repo that answerAt reads it to, as if it were called where it is written, so a
  * variable bound to a function gives the function and a class gives itself, not its `__init__`.
  * Anything else gives nothing: a call, `functools.partial(...)`, a literal, a subscript. A name
@@ -429,13 +429,13 @@ export const valueCandidates = (ctx: RuleContext, file: string, uri: Uri, value:
     return node === null ? [] : [node];
   }
   // A lambda is the named symbol around it, the graph's node for what it runs.
-  if (value.nodeType === NODE.Lambda) return nodeOrNone(namedSymbolOf(ctx, { file, def: value }));
+  if (value.nodeType === NODE.Lambda) return nodeOrNone(valueSymbolOf(ctx, { file, def: value }));
   if (value.nodeType !== NODE.Name && value.nodeType !== NODE.MemberAccess) return [];
   if (value.nodeType === NODE.Name) {
     const followed = parameterValue(value);
     if (followed !== null) return followed;
     const nested = nestedDefNamed(ctx, uri, value);
-    if (nested !== null) return nodeOrNone(namedSymbolOf(ctx, nested));
+    if (nested !== null) return nodeOrNone(valueSymbolOf(ctx, nested));
   }
   // answerAt reads it by the named symbol it is written in, the one around `value`.
   const name = value.nodeType === NODE.MemberAccess ? (value.d.member as ParseNode) : value;
@@ -444,3 +444,13 @@ export const valueCandidates = (ctx: RuleContext, file: string, uri: Uri, value:
   return node === undefined ? [] : [node];
 };
 const nodeOrNone = (node: number | null): number[] => (node === null ? [] : [node]);
+/**
+ * The named symbol a lambda or nested def written as a value stands for as a may edge candidate:
+ * the one whose body evaluates it (bodyNamedDef), so one written in a def's decorator, default or
+ * annotation, or a class's decorator or bases, is the scope around that def or class's. Null when
+ * there is none. Only the value reading takes it; who owns a call stays namedSymbolOf's and callOwner's.
+ */
+const valueSymbolOf = (ctx: RuleContext, d: Def): number | null => {
+  const named = bodyNamedDef(d.def);
+  return named === null ? null : ctx.facts.nodeNamed(ctx.facts.uriOf(d.file), named.d.name as ParseNode);
+};
