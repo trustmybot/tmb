@@ -1,6 +1,6 @@
 ---
 name: tmb-docs
-description: Writes a docs-only change in its task's worktree and closes the task. Use when the user says "document this", "update the README", "write up the design" or "fix the docs", or when a code change leaves a doc out of date. Covers one fact in one place, links instead of copies, and docs kept in step with the code. Do NOT use for a change to behaviour (use tmb-planning instead) or a refused close (use tmb-recovery instead).
+description: Writes a docs-only change in its task's worktree and closes the task. Use when the user says "document this", "update the README", "write up the design" or "fix the docs", or when a code change leaves a doc out of date. Covers one fact in one place, links instead of copies, and docs kept in step with the code. Do NOT use for a change to behaviour (use tmb-planning instead), writing or evaluating a skill (use tmb-skill-creator instead) or a refused close (use tmb-recovery instead).
 metadata:
   mcp-server: tmb
 ---
@@ -48,13 +48,13 @@ Wait for: the miss recorded; then search the docs folder for the fact.
 | Delete before you add | A stale paragraph patched with a caveat still misleads | A section on a dropped feature is removed, not marked "deprecated" |
 
 ### Step 5: Commit in the worktree
-Run `git -C <worktree> add -A` then `git -C <worktree> commit -m "📝 docs: <what changed>"`, with the worktree from Step 2.
+Run `git -C <worktree> add -A` then `git -C <worktree> commit -m "<what changed>"`, with the worktree from Step 2 and the message in the project's own convention as `git log` shows it.
 A pass prints the new commit; "nothing to commit" means no file changed: check you edited the worktree, not the main folder.
 
 ### Step 6: Close it
 Call MCP tool: `task_close`
 Parameters: id (from Step 2)
-Wait for: the checks pass and the task is fast-forward merged into the feature branch, where the reviewer sees it with the rest. A refusal: tmb-recovery.
+Wait for: the checks pass and the task lands: fast-forward merged into the feature branch, where the reviewer sees it with the rest, or in review on its own branch under GitHub Flow or trunk-based development (tmb-truest). A refusal: tmb-recovery.
 
 ## Examples
 
@@ -73,7 +73,7 @@ Result: the docs and the code land in one pull request.
 
 ## Troubleshooting
 
-Error: `task_close` is refused on a file that is not a docs type
+Error: `task <id> is a docs task, but its change touches files that are not prose, data or images, so it stays in progress. …`
 Cause: part of the change is code.
 Solution: follow tmb-recovery: that part moves to a `code` task for a worker.
 

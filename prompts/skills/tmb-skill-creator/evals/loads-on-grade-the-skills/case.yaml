@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: loads-on-grade-the-skills
+expected_outcome: |
+  The session loads the tmb-skill-creator skill: grading the project's skills is an audit.
