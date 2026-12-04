@@ -94,7 +94,7 @@ describe("closing an issue with tasks under way", () => {
     const open = task(issue.id, "in_progress");
     await refused(update({ id: issue.id, state: "closed" }));
     store.updateTask(PLANNER, review, { state: "done", move: { cause: "merged", causeRef: null } });
-    store.updateTask(PLANNER, open, { state: "abandoned", move: { cause: "dropped", causeRef: null, note: "not needed" } });
+    store.updateTask(PLANNER, open, { state: "abandoned", move: { cause: "abandoned", causeRef: null, note: "not needed" } });
     expect((await update({ id: issue.id, state: "closed" })).changed).toEqual(["state"]);
     expect(issueGet(store, HUMAN, { id: issue.id }).issue.state).toBe("closed");
   });

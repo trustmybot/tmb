@@ -30,11 +30,12 @@ export const RENAMED_STATES: Readonly<Record<"task" | "feature", Readonly<Record
 /**
  * The values an event written before a schema step sets, by record kind and column, and the one each
  * now reads as: a task's or a feature branch's state before version 31, and a gate decision's
- * `asked` before version 33, and a run's stop cause `out_of_turns` or `killed` before version 34.
- * Those events stay as they were written.
+ * `asked` before version 33, a run's stop cause `out_of_turns` or `killed` before version 34, and a
+ * task move's cause `dropped`, written by task_abandon before the cause took the name `abandoned`; no
+ * column stores that cause, so it took no schema step. Those events stay as they were written.
  */
 export const RENAMED_VALUES: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, string>>>>>> = {
-  task: { state: RENAMED_STATES.task },
+  task: { state: RENAMED_STATES.task, cause: { dropped: ABANDONED } },
   feature: { state: RENAMED_STATES.feature },
   gate_decision: { decision: { asked: "pending" } },
   run: { stop_cause: { out_of_turns: "max_turns", killed: "canceled" } },
@@ -113,11 +114,11 @@ export const TASK_MOVE_CAUSES = [
   "environment_broken",
   "spec_contradictory",
   "reopened",
-  "dropped",
+  "abandoned",
 ] as const;
 export type TaskMoveCause = (typeof TASK_MOVE_CAUSES)[number];
 /** The causes of a move by hand, or a worker's stop, which carry a note saying why. */
-export const NOTED_MOVE_CAUSES: readonly TaskMoveCause[] = ["environment_broken", "spec_contradictory", "pull_request_fix", "reopened", "dropped"];
+export const NOTED_MOVE_CAUSES: readonly TaskMoveCause[] = ["environment_broken", "spec_contradictory", "pull_request_fix", "reopened", "abandoned"];
 /** Where a run's tokens came from (trustmybot/tmb#256): the host's transcript, the host's own report, or nowhere. */
 export const USAGE_SOURCES = ["transcript", "host_report", "not_measured"] as const;
 export type UsageSource = (typeof USAGE_SOURCES)[number];

@@ -72,7 +72,7 @@ describe("task_close with failed", () => {
     taskDrop(store, PLANNER, { id: started.id, reason: "the registry stays down" }, context());
     expect(store.getTask(started.id)!.state).toBe("abandoned");
     const drop = store.history(started.id).find((event) => event.data.state === "abandoned")!.data;
-    expect(drop).toMatchObject({ cause: "dropped", cause_ref: null, note: "the registry stays down" });
+    expect(drop).toMatchObject({ cause: "abandoned", cause_ref: null, note: "the registry stays down" });
   });
 });
 
@@ -94,7 +94,7 @@ describe("each task move names its cause", () => {
     const started = taskStart(store, PLANNER, spec(), context());
     expect(() => store.updateTask(HUMAN, started.id, { state: "done" } as never)).toThrow(/must name its cause/);
     expect(() => store.updateTask(HUMAN, started.id, { state: "done", move: { cause: "finished" as never, causeRef: null } })).toThrow(/cause must be one of/);
-    expect(() => store.updateTask(HUMAN, started.id, { state: "abandoned", move: { cause: "dropped", causeRef: null } })).toThrow(/must carry a note/);
+    expect(() => store.updateTask(HUMAN, started.id, { state: "abandoned", move: { cause: "abandoned", causeRef: null } })).toThrow(/must carry a note/);
     expect(() => store.updateTask(HUMAN, started.id, { move: { cause: "folded", causeRef: null } } as never)).toThrow(/goes with the new state/);
     expect(store.getTask(started.id)!.state).toBe("in_progress");
     // A change that keeps the state needs no cause.

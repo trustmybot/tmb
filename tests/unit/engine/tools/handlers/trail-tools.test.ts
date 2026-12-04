@@ -231,7 +231,7 @@ describe("task_history", () => {
 
     const trail = taskHistory(store, REVIEWER, { id: started.id }).trail;
     const drop = trail.find((entry) => entry.what === "abandon") as { detail: Record<string, unknown> };
-    expect(drop.detail).toEqual({ state: "abandoned", cause: "dropped", cause_ref: null, note: "the approach is wrong", abandon_reason: "the approach is wrong" });
+    expect(drop.detail).toEqual({ state: "abandoned", cause: "abandoned", cause_ref: null, note: "the approach is wrong", abandon_reason: "the approach is wrong" });
     expect(trail.at(-1)).toMatchObject({ what: "replaced_by", task: replacement.id });
   });
 });

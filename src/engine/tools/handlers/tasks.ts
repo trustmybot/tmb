@@ -427,7 +427,7 @@ export class TaskService {
       if (task.state !== IN_PROGRESS && task.state !== IN_REVIEW && task.state !== APPROVED && task.state !== FAILED) {
         throw new HandlerError("refused", `task ${id} is ${task.state}; only a task in progress, in review, approved or failed is abandoned`);
       }
-      store.updateTask(actor, id, { state: ABANDONED, move: { cause: "dropped", causeRef: null, note: reason.trim() }, abandonReason: reason.trim() });
+      store.updateTask(actor, id, { state: ABANDONED, move: { cause: "abandoned", causeRef: null, note: reason.trim() }, abandonReason: reason.trim() });
       // The drop kills the task's runs, and its reason says why (trustmybot/tmb#256).
       endTaskRuns(store, actor, id, STOPPED, { cause: "canceled", detail: reason.trim() });
     });

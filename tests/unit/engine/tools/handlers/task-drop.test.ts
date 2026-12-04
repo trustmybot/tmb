@@ -109,7 +109,7 @@ describe("task_abandon", () => {
 
     const last = store.history(started.id).at(-1)!;
     expect(last.type).toBe("updated");
-    expect(last.data).toEqual({ state: "abandoned", cause: "dropped", cause_ref: null, note: "the approach is wrong", abandon_reason: "the approach is wrong" });
+    expect(last.data).toEqual({ state: "abandoned", cause: "abandoned", cause_ref: null, note: "the approach is wrong", abandon_reason: "the approach is wrong" });
     expect(last.actor).toEqual(PLANNER);
   });
 

@@ -234,7 +234,7 @@ describe("refreshing a project's host files after an update", () => {
     withStore(dir, (store) => {
       const issueId = store.createIssue(HUMAN, { title: "work" });
       const taskId = store.appendTask(PLANNER, { issueId, title: "a task", state: "in_progress" });
-      store.updateTask(PLANNER, taskId, { state: "abandoned", move: { cause: "dropped", causeRef: null, note: "the approach is wrong" }, abandonReason: "the approach is wrong" });
+      store.updateTask(PLANNER, taskId, { state: "abandoned", move: { cause: "abandoned", causeRef: null, note: "the approach is wrong" }, abandonReason: "the approach is wrong" });
     });
     expect(refresh(dir)).toContain("tmb refreshed");
     expect(refreshes(dir)).toHaveLength(1);

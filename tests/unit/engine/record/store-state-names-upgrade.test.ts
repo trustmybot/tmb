@@ -37,7 +37,7 @@ function writeRecord(s: Store): void {
   s.updateTask(PLANNER, approvedTask, { state: "in_review", move: { cause: "checks_passed", causeRef: null } });
   s.updateTask(PLANNER, approvedTask, { state: "approved", move: { cause: "passed_no_remote", causeRef: null } });
   const abandonedTask = task("abandoned");
-  s.updateTask(PLANNER, abandonedTask, { state: "abandoned", move: { cause: "dropped", causeRef: null, note: "not needed" }, abandonReason: "not needed" });
+  s.updateTask(PLANNER, abandonedTask, { state: "abandoned", move: { cause: "abandoned", causeRef: null, note: "not needed" }, abandonReason: "not needed" });
   const failed = task("failed");
   s.updateTask(PLANNER, failed, { state: "failed", move: { cause: "environment_broken", causeRef: null, note: "no network" } });
 }
