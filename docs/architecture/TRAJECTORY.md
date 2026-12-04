@@ -148,7 +148,7 @@ flowchart LR
 | The project is | What the record does | |
 |---|---|---|
 | A repo with no remote | Everything is local. The backup push is recorded as not run | |
-| A repo with the user's own remote, worked on alone | Mirrors the remote's issues, comments, milestones and pull requests. A comment can be on a pull request in the record (trustmybot/tmb#411). Planned (trustmybot/tmb#70): mirroring the comments on pull requests from the remote | |
+| A repo with the user's own remote, worked on alone | Mirrors the remote's issues, comments, milestones and pull requests. A comment can be on a pull request in the record (trustmybot/tmb#411), and the comments on pull requests, review comments on a line of the change included, are mirrored onto their pull request (trustmybot/tmb#70) | |
 | A repo shared with teammates | The same, and each mirrored row names the account that wrote it. Which account is the user's is a setting. Work assigned only to someone else is marked, not hidden | trustmybot/tmb#411 |
 | A fork | Two remotes. Issues come from the upstream, the branch is pushed to the fork, and the pull request opens on the upstream. Its row names the upstream in `remote` and the fork in `head_remote`. Which remote is the upstream is a setting | trustmybot/tmb#411 |
 | A repo that takes pull requests from other people's forks | Each is a pull request row whose branch is in another remote, with its author and no task (trustmybot/tmb#405) | |
@@ -426,7 +426,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 36` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 37` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -548,8 +548,7 @@ Table constraint: a `human` actor has no role and no host; an `agent` actor has 
 | `body` | TEXT | NOT NULL | Default `''` |  |
 | `state` | TEXT | NOT NULL | Default `'open'`. `open` or `closed` |  |
 | `state_reason` | TEXT | nullable | Why it closed, in the remote's words, such as completed, not planned or duplicate |  |
-| `milestone` | TEXT | nullable | The milestone's name, for an issue made in the record. A read shows the `milestones` row's title first | Goes, for `milestone_id` (trustmybot/tmb#70) |
-| `milestone_id` | TEXT | nullable | FK → `milestones.id`. Set by the syncer, and by a milestone change to a mirrored issue that the remote took. Planned (trustmybot/tmb#70): set in the record |  |
+| `milestone_id` | TEXT | nullable | FK → `milestones.id`. On a local issue the record sets it: issue_create and issue_update name the milestone by title, take the `milestones` row of the issue's repo with that title, made with no remote when there is none (the project folder's repo when the issue names none), and `""` clears it. On a mirrored issue the syncer sets it, as does a milestone change the remote took. The upgrade to version 37 moved each older issue's milestone text into it, by the same rules |  |
 | `priority` | TEXT | nullable | `urgent`, `high`, `medium` or `low`, checked by the engine on tmb's own writes. A remote's value outside the list, written by the syncer, is kept as it is and ordered after `low`; no priority comes last. NULL on an issue from before version 26 |  |
 | `type` | TEXT | nullable | The kind of work, such as bug or feature. Set in the record or mirrored from the remote |  |
 | `labels` | TEXT | NOT NULL | A JSON list of free labels. Default `'[]'`. Set in the record or mirrored from the remote |  |
@@ -583,7 +582,7 @@ One row per link between two issues (trustmybot/tmb#402). Record kind `issue_lin
 
 #### `milestones`
 
-One row per milestone, made by the syncer. Record kind `milestone`.
+One row per milestone, made by the syncer, or by issue_create or issue_update naming a title a local issue's repo has no milestone for, with no remote. Record kind `milestone`.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -598,6 +597,7 @@ One row per milestone, made by the syncer. Record kind `milestone`.
 - **One repo.** A goal that spans two repos is one milestone in each.
 - **No due date.** The record holds no schedule.
 - **Edge case.** An upgrade finds issues that name a milestone by text. It makes one row per name and repo and points each issue at it.
+- **Edge case.** The remote has a milestone with the exact title of a row with no remote in the same repo. The syncer adopts that row, filling its remote columns, so its id and its issues stay.
 
 #### `repos`
 
@@ -671,7 +671,7 @@ Named `discussions` before version 32, its indexes too; an older event names its
 
 #### `pull_requests`
 
-One row per pull request, made when tmb opens the pull request, linked to the feature branch or task it opened it for, or made by the syncer for one tmb did not open (trustmybot/tmb#405). A feature branch or task keeps no address of its own: its pull request is the newest row linked to it. The syncer finds tmb's row by `url`, which is unique, and fills in its remote columns; it never makes a second row for it. An upgrade to version 21 made a row, or linked the syncer's, for each address a feature or task kept in its former `pr_url` column. Record kind `pull_request`. `closes`, `review_decision` and `checks` come from the syncer's batched ask, for a pull request a list showed as new or changed; a value that did not change writes nothing. Its comment is the `comments` rows that name it, oldest first, which search finds with no issue (trustmybot/tmb#411). Planned (trustmybot/tmb#70): the comments on it are mirrored from the remote.
+One row per pull request, made when tmb opens the pull request, linked to the feature branch or task it opened it for, or made by the syncer for one tmb did not open (trustmybot/tmb#405). A feature branch or task keeps no address of its own: its pull request is the newest row linked to it. The syncer finds tmb's row by `url`, which is unique, and fills in its remote columns; it never makes a second row for it. Once the row has a remote id, the pull request whose end settles a feature branch is matched to the feature's current row by that id, so a url changed by a rename or a transfer still settles it; the url is the fallback for a row with no remote id yet. An upgrade to version 21 made a row, or linked the syncer's, for each address a feature or task kept in its former `pr_url` column. Record kind `pull_request`. `closes`, `review_decision` and `checks` come from the syncer's batched ask, for a pull request a list showed as new or changed; a value that did not change writes nothing. Its comment is the `comments` rows that name it, oldest first, which search finds with no issue (trustmybot/tmb#411). The syncer mirrors the remote's comments on it, review comments on a line of the change included, onto it by `pull_request_id`; one whose pull request the record does not hold yet waits for a later poll and is never put under an issue (trustmybot/tmb#70).
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -863,7 +863,7 @@ Named `guard_decisions` before version 32, its indexes too; an older event names
 | How a branching strategy was chosen | The `how` of its `setting_changes` row |
 | Which tmb program the project is tied to, tmb moved, and tmb's wiring redone after an update | A `setting_changes` row with the key `program`. History only: the tie in force is the project's wiring |
 | A base branch brought into a feature branch | An `updated` event on the feature branch, which sets `base_merged_commit` |
-| A freeze of every session's work, and its lifting | A `freezes` row. The table is built; freezing is Planned (trustmybot/tmb#64) |
+| A freeze of every session's work, and its lifting | A `freezes` row, written by `tmb freeze` and closed by `tmb unfreeze`. A freeze does not pause the syncer ([3_TASKS.md](../flows/3_TASKS.md)) |
 | A feedback report filed or its form opened | A `feedback_reports` row |
 | A migration from the plugin | An `imports` row |
 | A grant or a revoke of a role's permission | A `role_changes` row |
@@ -981,8 +981,8 @@ One row per remote repository and list. It is not folded from events: a poll tha
 - **Example 1.** An issue is closed in the browser. The syncer finds its row by `remote_id` and writes one `updated` event, made by tmb's syncer, whose `actor_remote` names the account that closed it.
 - **Example 2.** Nothing changed since the last poll. The syncer sends back the tag it kept in `sync_state`, the remote answers "not modified", and no event is written.
 - **Example 3.** A comment names its issue or pull request by number, not by id. The syncer finds the parent row by its remote and number.
-- **Example 4.** A list answer leaves out who closed or merged an item, what a pull request closes, and its review decision and checks. The syncer asks for these in a batched ask, only for the items a list showed as changed, by the remote's id, at most 100 items an ask, one ask after another; a poll that changed nothing asks nothing. An item the record already holds, an issue it closes or a pull request that changed, is asked for before the fold, so the `updated` event that writes a close or a merge names the account. A new pull request is asked for after the fold and its keeping, with the items an earlier ask missed, and its closes, review decision and checks are filled in by one more `updated` event. So a first import folds every list before it asks anything. An ask that fails, or that the remote asks to wait, never holds the fold back: the `details` row of `sync_state` keeps the error, the wait and the items it missed, and the next poll asks for them again. Planned (trustmybot/tmb#70): the priority and the links between issues, asked the same way.
-- **Edge case 1.** An issue is transferred to another repo. Where the remote keeps its id, the row is kept and its `remote` and address updated. Planned (trustmybot/tmb#70): where it does not, the old row is marked gone and the new one links to it as a duplicate.
+- **Example 4.** A list answer leaves out who closed or merged an item, what a pull request closes, its review decision and checks, and an issue's parent and the issues it is blocked by. The syncer asks for these in a batched ask, only for the items a list showed as new or changed, by the remote's id, at most 100 items an ask, one ask after another; a poll that changed nothing asks nothing. An item the record already holds and the list showed as changed is asked for before the fold, so the `updated` event that writes a close or a merge names the account. A new issue or pull request is asked for after the fold and its keeping, with the items an earlier ask missed, and a pull request's closes, review decision and checks are filled in by one more `updated` event. So a first import folds every list before it asks anything. The links between issues are asked the same way: the syncer writes an issue's parent and blocked_by links as tmb's syncer, to the linked issues the record holds, and removes only the links of those two kinds it wrote that the remote no longer reports; a link anyone else wrote stays ([ISSUES.md](ISSUES.md#how-fields-and-labels-are-applied)). A linked issue the record does not hold, and a link the engine refuses, such as one closing a cycle of blocked_by links, is skipped and fails nothing. GitHub has no built-in issue priority, only a Projects field, which tmb leaves out, so where the priority comes from is the Human's call and is deferred. An ask that fails, or that the remote asks to wait, never holds the fold back: the `details` row of `sync_state` keeps the error, the wait and the items it missed, and the next poll asks for them again.
+- **Edge case 1.** An issue is transferred to another repo. The full pass asks for each held item its lists no longer show. Where the answer keeps the remote's id, the row is kept and its `remote` and address updated. Where it comes back under a new id, the old row is marked gone, the answer is held as its own row, new or found by its remote id, and the new row links to the old as `duplicate_of`, written by tmb's syncer. A pull request that comes back under a new id is handled the same way, with no link: `duplicate_of` links issues only.
 - **Edge case 2.** An issue is deleted on the remote. The full pass sets `remote_gone_at`; the row and its history stay.
 - **Edge case 3.** GitHub rejects a batched ask whole, with no nodes in its answer, because of one item in it. The syncer splits the batch in halves and asks each again, one after another, until that item is alone, which costs at most 2·log2(100) asks more. The others are answered; that item, rejected even alone, is not asked again, and the `details` row's `last_error` names it. GitHub also rejects a query whole for a timeout or its size: then no item is ever alone and rejected, the split stops within the same number of asks, and every item not answered is kept as missed for the next poll. A wait the remote asks for during the split ends the asking, and the items not answered are kept as missed.
 

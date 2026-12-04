@@ -127,6 +127,17 @@ export class MirrorRepository {
       .get(remote, title) as MirroredRow | null;
   }
 
+  /**
+   * The milestone of this repo titled exactly `title` that has no remote yet, as issue_create and
+   * issue_update make one; null when there is none. The syncer adopts it for the remote's milestone
+   * of that title, as the one-title-per-repo rule allows no second row.
+   */
+  localMilestoneTitled(repoId: string, title: string): MirroredRow | null {
+    return this.log.db
+      .query(`${withRemoteText("milestones")} WHERE milestones.repo_id = ? AND milestones.title = ? AND milestones.remote_id IS NULL ORDER BY milestones.id LIMIT 1`)
+      .get(repoId, title) as MirroredRow | null;
+  }
+
   /** The issue the record holds with this number on this remote; null when it holds none. */
   issueIdOn(remote: string, number: number): string | null {
     const row = this.log.db
@@ -155,6 +166,23 @@ export class MirrorRepository {
     return this.log.db.query(`${withRemoteText("pull_requests")} WHERE pull_requests.url = ?`).get(url) as MirroredRow | null;
   }
 
+  /** The feature branch's current pull request row, the newest linked to it; null when it has none. */
+  currentPullRequestOf(featureId: string): MirroredRow | null {
+    return this.log.db.query(`${withRemoteText("pull_requests")} WHERE pull_requests.feature_id = ? ORDER BY pull_requests.id DESC LIMIT 1`).get(featureId) as MirroredRow | null;
+  }
+
+  /**
+   * The pull request the record holds with this number on this remote, the one tmb made when it
+   * opened it included; null when it holds none. Found by its address, which the remote's text and
+   * the number make, as a pull request never moves to another repository.
+   */
+  pullRequestIdOn(remote: string, number: number): string | null {
+    const row = this.log.db
+      .query("SELECT id FROM pull_requests WHERE url IN (?, ?) ORDER BY id LIMIT 1")
+      .get(`https://${remote}/pull/${number}`, `http://${remote}/pull/${number}`) as { id: string } | null;
+    return row?.id ?? null;
+  }
+
   /** The rows of a kind mirrored from one remote that are not marked gone, with their address. */
   presentMirrored(kind: Exclude<MirrorKind, "comment">, remote: string): { id: string; remoteId: string; url: string | null; state: string }[] {
     const table = tableOf(kind);
@@ -179,12 +207,13 @@ export class MirrorRepository {
   /**
    * Records a change the remote holds on a mirrored row: one the syncer read, or one tmb wrote to
    * the remote first. A local row, or a note or a decision, never changes this way, except the
-   * pull request row tmb made when it opened one: the syncer's first read of it gives its remote id.
+   * pull request row tmb made when it opened one, and a milestone issue_create or issue_update made
+   * with the remote's title: the syncer's first read of it gives its remote id.
    */
   updateMirrored(actor: Actor, kind: MirrorKind, id: string, data: Record<string, unknown>): void {
     const row = this.rowOf(kind, id);
     if (row === null) throw new Error(`no ${kind} ${id}`);
-    const adopted = kind === "pull_request" && typeof data.remote_id === "string";
+    const adopted = (kind === "pull_request" || kind === "milestone") && typeof data.remote_id === "string";
     if (row.remote_id === null && !adopted) throw new Error(`the ${kind} ${id} is local: the syncer never changes it`);
     if (kind === "comment" && row.kind !== "comment") throw new Error(`the ${row.kind} ${id} is local: only a comment follows the remote`);
     this.log.transaction(() => this.log.update(actor, kind, id, this.withRemoteId(actor, data)));

@@ -44,7 +44,7 @@ The three gates are in [ENGINE.md](../architecture/ENGINE.md), and who owns each
 **A flow that is designed but not built has "Planned" and its GitHub issue in the State column. A built flow says "Built" and names no issue.**
 
 - **Example 1.** Flow 3.1, the task, is Built.
-- **Example 2.** Flow 3.5, Pull request comment triage, is Planned (trustmybot/tmb#70).
+- **Example 2.** Flow 4.1, Published extension lifecycle, is Planned (trustmybot/tmb#112).
 - **Edge case.** A whole group can be Planned: every flow of group 4 is.
 
 ## 5. One test per flow
@@ -64,7 +64,7 @@ The complete list. "Steps" links the page that holds every case of the flow.
 | 2.1 | [First contact](#21-first-contact) | At the first session with the settings not set, the planner applies the base branch and the checks tmb suggests from the repo's files, and the branching strategy it recommends from a scan of the repo, and tells the Human which and why ([The planner recommends the branching strategy](2_ONBOARD.md#the-planner-recommends-the-branching-strategy)). | Built | [2_ONBOARD.md](2_ONBOARD.md) |
 | 2.2 | [Index and code-graph refresh](#22-index-and-code-graph-refresh) | `tmb init` or `tmb index` builds a code graph per repo from its base branch. A lookup that finds the graph behind brings it forward first. | Built | [2_CODE_GRAPH.md](2_CODE_GRAPH.md) |
 | 3.1 | [Task](#31-task) | The planner writes the spec, a worker implements, the engine runs the checks at close, the reviewer reviews, and the Human merges. A docs task is the same, written by the planner. | Built | [3_TASKS.md](3_TASKS.md) |
-| 3.5 | [Pull request comment triage](#35-pull-request-comment-triage) | A sync with the remote brings review comments into the record, and the planner sorts them into tasks on the pull request's branch. | Planned (trustmybot/tmb#70) | [3_TASKS.md](3_TASKS.md) |
+| 3.5 | [Pull request comment triage](#35-pull-request-comment-triage) | A sync with the remote brings review comments into the record, and the planner sorts them into tasks on the pull request's branch. | Built | [3_TASKS.md](3_TASKS.md) |
 | 3.9 | [Feature branch](#39-feature-branch) | Tasks close on their checks and are fast-forward merged into one feature branch per topic. The branch is reviewed once and merges as one pull request when the topic is done. | Built | [3_WORKFLOW.md](3_WORKFLOW.md) |
 | 3.10 | [One branch per task](#310-one-branch-per-task) | Each task is cut from the base branch, is reviewed after its checks pass, and gets its own pull request. | Built | [3_WORKFLOW.md](3_WORKFLOW.md) |
 | 4.1 | [Published extension lifecycle](#41-published-extension-lifecycle) | The planner finds and vets a published skill, tool server or host plugin for a capability gap, and the Human approves each install. | Planned (trustmybot/tmb#112) | [4_EXTENDING.md](4_EXTENDING.md) |

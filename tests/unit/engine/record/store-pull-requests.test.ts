@@ -84,7 +84,7 @@ describe("a pull request is a pull_requests row linked to its feature branch or 
     const s = (store = result.store);
 
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 36 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 37 });
       expect(columnsOf(db, "features")).not.toContain("pr_url");
       expect(columnsOf(db, "tasks")).not.toContain("pr_url");
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
@@ -194,11 +194,13 @@ describe("a pull request is a pull_requests row linked to its feature branch or 
     s.updateFeature(PLANNER, feature, { state: "pr_open", prUrl: pr(2), prHeadCommit: "abc1234" });
     const [made] = peek((db) => db.query("SELECT id FROM pull_requests").all() as { id: string }[]);
 
-    expect(new Folder(s, ".").fold(changes()).created).toBe(3);
+    // The milestone, the issue and both comments: the one on pull request #2 sits on tmb's row.
+    expect(new Folder(s, ".").fold(changes()).created).toBe(4);
     const rows = peek((db) => db.query("SELECT id, feature_id, author, remote_id FROM pull_requests").all());
     expect(rows).toEqual([{ id: made!.id, feature_id: feature, author: null, remote_id: "P2" }]);
     expect(s.mirror.findMirrored("pull_request", "P2")).toMatchObject({ id: made!.id, remote: TMB, url: pr(2) });
     expect(s.getFeature(feature)?.prUrl).toBe(pr(2));
+    expect(s.listPullRequestComments(made!.id).map((comment) => comment.body)).toEqual(["on a pull request"]);
 
     // A second fold finds it by its remote id and writes nothing.
     const events = peek(pullRequestEvents);

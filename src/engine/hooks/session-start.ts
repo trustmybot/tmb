@@ -6,7 +6,7 @@ import { firstRunSection } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, tasksToCleanUp, TRUEST } from "../tools/handlers/index.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { fitted, frozenLine, joined, type ListSizes, listSizes, oneLineText, openWork, projectMapSection, repoStrategyText, reviewsHere, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
+import { fitted, frozenLine, joined, type ListSizes, listSizes, oneLineText, openWork, projectMapSection, repoStrategyText, reviewsHere, skippedGatesEnded, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { BRANCHING_STRATEGIES, BRANCHING_STRATEGY_COSTS, DEFAULT_ISSUE_SYNC, hostRole, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, presetLabel, readSettings } from "../workspace/index.ts";
@@ -208,7 +208,9 @@ const PLANNER_ROLE = "planner";
 /**
  * What ended since the previous planner session, from the record and never from GitHub
  * (trustmybot/tmb#458): each feature that moved to merged or closed, and each truest task that
- * closed with cause `merged`, then the local merges this start makes. Then each truest task in
+ * closed with cause `merged`, then the local merges this start makes, then each pull request merged
+ * into a base branch with no passing review or waiver on its head, a skipped review gate
+ * (trustmybot/tmb#70). Then each truest task in
  * review whose pull request closed without a merge, and each truest task whose pull request merged
  * during rework, at every start while it stays so. Empty when
  * there is nothing to say. Never throws.
@@ -224,7 +226,8 @@ function endedPullRequests(store: Store, projectDir: string, host: string | unde
     // Ends written by this start come back from refreshPullRequestStates as lines, so the record is read up to the newest event before it.
     const through = store.newestEventId();
     const moved = refreshPullRequestStates(store, actor, projectDir);
-    const ended = [...recordedPullRequestEnds(store, { since: previous?.startedAt ?? null, through, exceptSession: previous?.id ?? null }), ...moved];
+    const window = { since: previous?.startedAt ?? null, through, exceptSession: previous?.id ?? null };
+    const ended = [...recordedPullRequestEnds(store, window), ...moved, ...skippedGatesEnded(store, projectDir, readSettings(store), window)];
     const closed = closedUnmergedTasks(store);
     const mergedInRework = mergedDuringReworkTasks(store);
     const section = (heading: string, lines: string[]) => (lines.length === 0 ? "" : `\n\n${heading}\n\n${lines.map((line) => `- ${line}`).join("\n")}`);

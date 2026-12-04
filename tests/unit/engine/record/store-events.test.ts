@@ -40,13 +40,13 @@ describe("events", () => {
     s.updateIssue(PLANNER, id, { milestone: "Level 1" });
     const events = s.history(id);
     expect(events.map((event) => event.type)).toEqual(["created", "updated", "updated"]);
-    expect(events.map((event) => event.data)).toEqual([{ title: "first", body: "b", milestone: null }, { title: "second" }, { milestone: "Level 1" }]);
+    expect(events.map((event) => event.data)).toEqual([{ title: "first", body: "b" }, { title: "second" }, { milestone_id: expect.any(String) }]);
     expect(events.every((event) => event.recordKind === "issue" && event.recordId === id)).toBe(true);
   });
 
   test("rebuildProjections reproduces every projection and the search index exactly", () => {
     const s = open();
-    const issueId = s.createIssue(HUMAN, { title: "Store", body: "event sourced records", milestone: "Level 1" });
+    const issueId = s.createIssue(HUMAN, { title: "Store", body: "event sourced records", milestone: "Level 0" });
     const other = s.createIssue(PLANNER, { title: "Other" });
     s.updateIssue(PLANNER, issueId, { body: "events and projections" });
     s.updateIssue(HUMAN, other, { state: "closed", milestone: null });

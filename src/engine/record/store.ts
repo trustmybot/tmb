@@ -42,6 +42,7 @@ import {
   type SearchHit,
 } from "./issues.ts";
 import { MirrorRepository, type PublishedIssue } from "./mirror.ts";
+import { type UngatedPullRequest, ungatedMergedPullRequests } from "./pull-requests.ts";
 import { repoIdOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
@@ -142,6 +143,11 @@ export class Store {
   pullRequestUrls(): string[] {
     const rows = this.db.query("SELECT url FROM pull_requests WHERE feature_id IS NOT NULL OR task_id IS NOT NULL ORDER BY url").all() as { url: string }[];
     return rows.map((row) => row.url);
+  }
+
+  /** Merged pull requests whose head commit holds no passing review and no waiver: a skipped review gate. */
+  ungatedMergedPullRequests(): UngatedPullRequest[] {
+    return ungatedMergedPullRequests(this.log);
   }
 
   // --- the event log --------------------------------------------------------------------

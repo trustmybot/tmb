@@ -48,16 +48,16 @@ export function clampLimit(raw: string | null): number {
 }
 
 const ISSUE_LIST_SQL = `
-SELECT i.id, i.title, i.state, i.milestone, i.created_by, i.created_at, i.updated_at, r.url AS remote, i.remote_url, i.remote_created_at,
+SELECT i.id, i.title, i.state, m.title AS milestone, i.created_by, i.created_at, i.updated_at, r.url AS remote, i.remote_url, i.remote_created_at,
   COALESCE(i.remote_created_at, i.created_at) AS opened_at,
   (SELECT count(*) FROM tasks t WHERE t.issue_id = i.id) AS task_count,
   (SELECT count(*) FROM tasks t WHERE t.issue_id = i.id AND t.state = 'done') AS tasks_done,
   (SELECT count(*) FROM comments d WHERE d.issue_id = i.id) AS comment_count
-FROM issues i LEFT JOIN remotes r ON r.id = i.remote ORDER BY i.id`;
+FROM issues i LEFT JOIN remotes r ON r.id = i.remote LEFT JOIN milestones m ON m.id = i.milestone_id ORDER BY i.id`;
 
 // A mirrored row's `remote` holds its remotes id (trustmybot/tmb#467); readers show the remote's
 // host/owner/name instead. The joined `remote` comes after `*`, so it replaces the stored id.
-const ISSUE_SQL = "SELECT i.*, r.url AS remote FROM issues i LEFT JOIN remotes r ON r.id = i.remote";
+const ISSUE_SQL = "SELECT i.*, r.url AS remote, m.title AS milestone FROM issues i LEFT JOIN remotes r ON r.id = i.remote LEFT JOIN milestones m ON m.id = i.milestone_id";
 const COMMENT_SQL = "SELECT d.*, r.url AS remote FROM comments d LEFT JOIN remotes r ON r.id = d.remote";
 
 const TASK_SQL = `
@@ -174,7 +174,7 @@ export class RecordQueries {
       comments,
       decision_in_force: decision?.id ?? null,
       tasks: this.all(`${TASK_SQL} WHERE t.issue_id = ? ORDER BY t.id`, id).map((r) => shape(r)),
-      milestones: this.all("SELECT DISTINCT milestone FROM issues WHERE milestone IS NOT NULL ORDER BY milestone").map((r) => r.milestone),
+      milestones: this.all("SELECT DISTINCT m.title AS milestone FROM issues i JOIN milestones m ON m.id = i.milestone_id ORDER BY m.title").map((r) => r.milestone),
     };
   }
 
