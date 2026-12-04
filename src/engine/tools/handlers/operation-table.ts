@@ -62,7 +62,8 @@ const DEFINITIONS = {
   issue_create: {
     permission: "issue.create",
     description:
-      "Record an issue when the Human asks to note, file or track work, or you find work not to lose.",
+      "Record an issue when the Human asks to note, file or track work, or you find work not to lose. " +
+      "To fill in the project's issue form, pass form and fields from issue_form_list.",
     inputSchema: op.issueCreateSchema,
     run: op.issueCreate,
     annotations: { readOnlyHint: false, openWorldHint: false },

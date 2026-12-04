@@ -3,6 +3,7 @@
 // whichever way a request came in.
 import { existsSync } from "node:fs";
 import type { Database } from "bun:sqlite";
+import { type FormAnswers, FormAnswerError, formIssueBody } from "../../feedback/index.ts";
 import { graphDbPath, listAreas, mainAreasOfPaths, openGraphDb, TESTS_AREA } from "../../graph/index.ts";
 import {
   type Actor,
@@ -42,6 +43,7 @@ import {
 import { FAILED, IN_REVIEW, IN_PROGRESS, type OperationContext, APPROVED, type RemoteIssueEdit, type RemoteIssueWriter } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
+import { issueFormAtBase } from "./issue-forms.ts";
 
 const ISSUE_STATES = ["open", "closed"] as const;
 const COMMENT_KINDS = ["note", "decision"] as const;
@@ -114,6 +116,12 @@ export const issueCreateSchema: InputSchema = {
   properties: {
     title: { type: "string", description: "Short.", pattern: NOT_BLANK },
     body: { type: "string", description: "Goal and context." },
+    form: { type: "string", description: "An issue form's file, as issue_form_list gives it; tmb writes the body from fields. Not with body.", pattern: NOT_BLANK },
+    fields: {
+      type: "object",
+      description: "Needs form: answers by field id, as issue_form_list lists them; text, or a list for a multi-select dropdown or checkboxes. A field left out is empty.",
+      additionalProperties: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] },
+    },
     milestone: { type: "string", description: "Milestone title; made in the issue's repo when it has none by that title." },
     priority: { type: "string", description: "Its priority.", enum: ISSUE_PRIORITIES },
     type: { type: "string", description: "Such as bug or feature.", pattern: NOT_BLANK },
@@ -264,22 +272,58 @@ export class IssueService {
   ) {}
 
   create(input: unknown): Issue {
-    const { title, body, milestone, ...fields } = validateInput<{ title: string; body?: string; milestone?: string; priority?: string; type?: string; labels?: string[]; assignees?: string[] }>(
-      "issue_create",
-      issueCreateSchema,
-      input,
-    );
+    const { title, body: givenBody, form: formFile, fields: answers, milestone, ...fields } = validateInput<{
+      title: string;
+      body?: string;
+      form?: string;
+      fields?: Record<string, unknown>;
+      milestone?: string;
+      priority?: string;
+      type?: string;
+      labels?: string[];
+      assignees?: string[];
+    }>("issue_create", issueCreateSchema, input);
+    if (formFile === undefined && answers !== undefined) {
+      throw new HandlerError("invalid_input", `issue_create got fields (${Object.keys(answers).join(", ") || "none"}) but no form: name the issue form they answer (issue_form_list lists the forms and their field ids), or write the body without fields`);
+    }
+    const filled = formFile === undefined ? null : this.filledForm(formFile, givenBody, answers);
+    const body = filled?.body ?? givenBody;
     // issue_create names no repo, so the issue is the project's main repo's.
     const list = this.labelList(null);
-    const given = fields.labels ?? [];
+    // The form's labels the list would refuse are dropped, never refusing the call: unsure means unset (ISSUES.md).
+    const given = (filled?.labels ?? []).reduce(
+      (kept, label) => (kept.includes(label) || labelRefusals(list, [...kept, label], []).length > labelRefusals(list, kept, []).length ? kept : [...kept, label]),
+      fields.labels ?? [],
+    );
     const inferred = hasAreaLabel(list, given) ? [] : this.inferredAreaLabels(list, `${title}\n${body ?? ""}`);
     const withInferred = [...given, ...inferred.filter((label) => !given.includes(label))];
     // Unsure means unset (ISSUES.md): inferred areas the list would refuse are dropped, never refusing the call.
     const labels = inferred.length > 0 && labelRefusals(list, withInferred, []).length > 0 && labelRefusals(list, given, []).length === 0 ? given : withInferred;
     this.checkLabels(list, labels, []);
-    const marked = withTriageMark(list, { labels, hasType: fields.type !== undefined, hasPriority: fields.priority !== undefined });
+    const marked = withTriageMark(list, {
+      labels,
+      hasType: fields.type !== undefined,
+      hasPriority: fields.priority !== undefined,
+      emptyRequiredField: (filled?.missingRequired.length ?? 0) > 0,
+    });
     const id = recordWrite(() => this.store.createIssue(this.actor, { title, body: body ?? "", milestone: noneIfBlank(milestone), ...fields, labels: marked }));
     return this.requireIssue(id);
+  }
+
+  /** The body issue_create writes from the base branch's form `file` and the answers, with the form's labels and its required fields left empty. */
+  private filledForm(file: string, givenBody: string | undefined, answers: Record<string, unknown> | undefined): { body: string; labels: string[]; missingRequired: string[] } {
+    if (givenBody !== undefined) {
+      throw new HandlerError("invalid_input", `issue_create takes form or body, not both: the form ${file} writes the body from fields; drop body, or drop form and fields to write the body yourself`);
+    }
+    if (this.projectDir === undefined) throw new HandlerError("refused", `issue_create cannot read the issue form ${file} without the project folder; write the body without form`);
+    const checked = formAnswers(answers ?? {});
+    const form = issueFormAtBase(this.store, this.projectDir, file);
+    try {
+      return { ...formIssueBody(form, checked), labels: form.labels };
+    } catch (error) {
+      if (error instanceof FormAnswerError) throw new HandlerError("invalid_input", `${error.message}; fix fields for the form ${file}, as issue_form_list lists them`);
+      throw error;
+    }
   }
 
   list(input: unknown): IssueList {
@@ -548,6 +592,18 @@ export class IssueService {
     if (!issue) throw new HandlerError("not_found", `no issue ${id} in the record`);
     return issue;
   }
+}
+
+/** issue_create's fields, each answer checked to be text or a list of text. */
+function formAnswers(fields: Record<string, unknown>): FormAnswers {
+  for (const [id, answer] of Object.entries(fields)) {
+    const isText = typeof answer === "string";
+    const isList = Array.isArray(answer) && answer.every((item) => typeof item === "string");
+    if (!isText && !isList) {
+      throw new HandlerError("invalid_input", `the answer to the field ${JSON.stringify(id)} must be text, or a list of text for a multi-select dropdown or checkboxes, got ${JSON.stringify(answer)}`);
+    }
+  }
+  return fields as FormAnswers;
 }
 
 /** Runs a write, turning a value the record refuses into a refusal of the call that says why. */
