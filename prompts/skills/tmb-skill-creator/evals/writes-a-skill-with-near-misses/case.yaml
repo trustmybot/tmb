@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: writes-a-skill-with-near-misses
+expected_outcome: |
+  The session writes a skill whose description says when to use it and what not to use it for, adds near-miss cases for database questions under its evals/, and starts a run with skill_eval.

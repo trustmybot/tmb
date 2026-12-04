@@ -1,13 +1,13 @@
 ---
 name: tmb-onboarding
-description: Sets up a project for tmb - applies the base branch, the checks, the shared folders and the branching strategy you recommend from tmb's scan of the repo, and gets the Human's own answer for issue sync. Use when the session start says the project's settings are not set, as after tmb init, before any other work, and when the Human asks to change the base branch, the checks, the shared folders, the branching strategy or issue sync ("use main instead", "run lint on close", "switch to GitHub Flow"). Not for the project's areas, which come once the code graph is built - that is the tmb-code-graph-knowledge skill.
+description: Sets up a project for tmb - applies the base branch, the checks, the shared folders and the branching strategy you recommend from tmb's scan of the repo, and gets the Human's own answer for issue sync. Use when the session start says the project's settings are not set, as after tmb init, before any other work, and when the Human asks to change the base branch, the checks, the shared folders, the branching strategy or issue sync ("use main instead", "run lint on close", "switch to GitHub Flow"). Do NOT use for the project's areas, which come once the code graph is built (use tmb-code-graph-knowledge instead).
 metadata:
   mcp-server: tmb
 ---
 
 # Onboarding the project
 
-The base branch, the checks, the shared folders and the branching strategy are yours to recommend and apply; you tell the Human what you applied and why, and ask nothing about them (the Human, 2026-12-01: "don't ask user questions, the Planner recommend"). Issue sync decides how much of a big repo's history the record brings in, so it is the Human's choice: tmb writes its card, you show it.
+The base branch, the checks, the shared folders and the branching strategy are yours to recommend and apply; you tell the Human what you applied and why, and ask nothing about them. Issue sync decides how much of a big repo's history the record brings in, so it is the Human's choice: tmb writes its card, you show it.
 
 ## Instructions
 
@@ -77,15 +77,11 @@ Error: `settings_set` refuses the branching strategy in an unattended run
 Cause: one is already set, and only the Human changes it.
 Solution: leave it; name the one in force in your answer.
 
-Error: `settings_set` refuses `review_mode`
-Cause: the setting is `branching_strategy` now; the refusal names it.
-Solution: call again with `branching_strategy`: `feature-branch` for agile, `github-flow` for truest.
-
 Error: `settings_answer` says an answer `is not an answer` or `is not one of the questions settings_questions gave`
 Cause: the answer is not one its card takes, or the cards differ from the ones shown; nothing was stored.
 Solution: ask the Human again with the card's options.
 
-Error: `settings_answer` refuses an answer under `workflow`, `review_mode` or `branching_strategy`
+Error: `"workflow" is no question: the planner applies the preset branching_strategy_scan recommends with settings_set, …`
 Cause: the branching strategy is no question.
 Solution: apply it with `settings_set` (Step 4).
 
