@@ -173,6 +173,14 @@ export interface Types {
   /** The class of the repo an expression's value is, as pyright's type evaluator infers its type; null for anything else. */
   valueClass(expression: ParseNode): ClassNode | null;
   /**
+   * Each class of the repo an expression's value may be an instance of whose instance a call runs
+   * through `__call__`, by pyright's type of it: one per member of a union, a type variable read as
+   * the class it stands for, each a class instance whose class is one class node of the repo and
+   * gets `__call__` from a class no callable satisfies by itself (callDeclarations). A member of
+   * unknown type, `Any`, a class object, a class outside the repo or with no `__call__` adds none.
+   */
+  calledInstanceClasses(expression: ParseNode): ClassNode[];
+  /**
    * The class of the repo an instance of which a called attribute `recv.attr` written in `file` is
    * called on, by pyright's type of `recv`: exactly one class of the repo. Null for anything else: a
    * callee that is no attribute, `super()`, a class itself, a union, a class outside the repo or an
@@ -252,6 +260,7 @@ export function pythonFacts({ part, program, root, services, commitFiles, envRel
   const { findNodeByOffset } = part("findNodeByOffset");
   const { isClass, isFunction, isOverloaded, isClassInstance, isInstantiableClass, isAnyOrUnknown, isModule, OverloadedType, ClassType } = part("isClass");
   const { lookUpObjectMember, lookUpClassMember } = part("lookUpObjectMember");
+  const { doForEachSubtype } = part("doForEachSubtype");
   const { getImportInfo, getInfoReader } = part("getImportInfo");
 
   const uriOf = (file: string): Uri => Uri.file(path.join(root, file), services);
@@ -526,7 +535,10 @@ export function pythonFacts({ part, program, root, services, commitFiles, envRel
     const type = evaluator?.getType(expression);
     if (type === undefined) return null;
     const concrete = evaluator.makeTopLevelTypeVarsConcrete(type);
-    if (!isClass(concrete)) return null;
+    return isClass(concrete) ? classOfType(concrete) : null;
+  };
+  /** The class of the repo a class type, or an instance of it, is declared as: one class node of the repo; null for anything else. */
+  const classOfType = (concrete: any): ClassNode | null => {
     const declaration = concrete.shared.declaration as { uri: Uri; range: Range } | undefined;
     if (declaration === undefined) return null;
     // A class declared in a stub pyright has read is the class of its source, when it has one.
@@ -534,6 +546,20 @@ export function pythonFacts({ part, program, root, services, commitFiles, envRel
       return classDeclared(definitionsAt(declaration.uri, declaration.range.start))?.index ?? null;
     }
     return classDeclared([declaration])?.index ?? null;
+  };
+  /** Each class of the repo an expression's value may be an instance of that a call runs through `__call__` (Types.calledInstanceClasses). */
+  const calledInstanceClasses = (expression: ParseNode): ClassNode[] => {
+    const evaluator = program.evaluator;
+    const type = evaluator?.getType(expression);
+    if (type === undefined) return [];
+    const found: ClassNode[] = [];
+    doForEachSubtype(evaluator.makeTopLevelTypeVarsConcrete(type), (member: any) => {
+      const concrete = evaluator.makeTopLevelTypeVarsConcrete(member);
+      if (isAnyOrUnknown(concrete) || !isClassInstance(concrete) || callDeclarations(concrete) === null) return;
+      const cls = classOfType(concrete);
+      if (cls !== null && !found.includes(cls)) found.push(cls);
+    });
+    return found;
   };
 
   /** A declaration as "go to definition" gives it: one in a stub pyright has read gives way to its source, when it has one. */
@@ -1148,6 +1174,7 @@ export function pythonFacts({ part, program, root, services, commitFiles, envRel
     },
     derivesFromType: (type) => isInstantiableClass(type) && ((type as any).shared.mro as unknown[]).some((m) => isClass(m) && ClassType.isBuiltIn(m, "type")),
     valueClass,
+    calledInstanceClasses,
     declKey,
     declOf,
     syntaxBindings,

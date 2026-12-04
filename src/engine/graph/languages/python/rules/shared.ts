@@ -462,7 +462,7 @@ export const valueCandidates = (ctx: RuleContext, file: string, uri: Uri, value:
   }
   // A lambda is the named symbol around it, the graph's node for what it runs.
   if (value.nodeType === NODE.Lambda) return rolledUp(valueSymbolOf(ctx, { file, def: value }));
-  if (value.nodeType !== NODE.Name && value.nodeType !== NODE.MemberAccess) return [];
+  if (value.nodeType !== NODE.Name && value.nodeType !== NODE.MemberAccess) return instanceCalls(ctx, file, uri, value);
   if (value.nodeType === NODE.Name) {
     const followed = parameterValue(value);
     if (followed !== null) return followed;
@@ -473,7 +473,25 @@ export const valueCandidates = (ctx: RuleContext, file: string, uri: Uri, value:
   const name = value.nodeType === NODE.MemberAccess ? (value.d.member as ParseNode) : value;
   const answer = ctx.answerAt(file, uri, name, value);
   const ran = "nodes" in answer ? calledDef(ctx, answer.nodes) : null;
-  return ran === null ? [] : [{ node: ran.node, called: { file, uri, value, init: ran.init } }];
+  return ran === null ? instanceCalls(ctx, file, uri, value) : [{ node: ran.node, called: { file, uri, value, init: ran.init } }];
+};
+/**
+ * The `__call__` a value runs when it is called as an instance (Python's Data model, "Emulating
+ * callable objects"), for a value the reading above names no def or class by: for each class of
+ * the repo pyright types the value as an instance of (calledInstanceClasses), each member of a
+ * union, the def Python's attribute lookup finds for `__call__` on its instance (attributeDef),
+ * one def of a class body that is a named symbol. The value comes with it: a call of the value
+ * runs it with the instance first (receiverOffset). A construction `C(...)`, a name or an attribute
+ * typed as an instance and a call whose return type pyright knows all read so.
+ */
+const instanceCalls = (ctx: RuleContext, file: string, uri: Uri, value: ParseNode): MayCandidate[] => {
+  const found: MayCandidate[] = [];
+  for (const cls of ctx.facts.calledInstanceClasses(value)) {
+    const call = ctx.facts.attributeDef(cls, "__call__");
+    const node = call === null || nestedInFunction(call.def) ? null : namedSymbolOf(ctx, call);
+    if (node !== null && !found.some((c) => c.node === node)) found.push({ node, called: { file, uri, value, init: null } });
+  }
+  return found;
 };
 /** The named symbol around a lambda or a nested def as a candidate: a call of the value runs the lambda or the def, not it. */
 const rolledUp = (node: number | null): MayCandidate[] => (node === null ? [] : [{ node, called: null }]);
@@ -561,10 +579,15 @@ const receiverOffset = (ctx: RuleContext, file: string, callee: ParseNode, fn: P
   return ctx.facts.isClassType(type) ? 0 : 1;
 };
 
-/** Whether pyright types a callee as an instance of a class, which Python calls through its class's `__call__`; a function or bound method is none, as `f = obj.__call__`. */
+/**
+ * Whether pyright types a callee as an instance of a class, which Python calls through its class's
+ * `__call__`, or as a union with a member that is an instance of a class of the repo with
+ * `__call__` (calledInstanceClasses); a function or bound method is none, as `f = obj.__call__`.
+ */
 const calledInstance = (ctx: RuleContext, callee: ParseNode): boolean => {
   const type = ctx.facts.typeOf(callee);
-  return type !== undefined && !ctx.facts.isUnknownType(type) && ctx.facts.isInstanceType(type);
+  if (type === undefined || ctx.facts.isUnknownType(type)) return false;
+  return ctx.facts.isInstanceType(type) || ctx.facts.calledInstanceClasses(callee).length > 0;
 };
 
 /**
