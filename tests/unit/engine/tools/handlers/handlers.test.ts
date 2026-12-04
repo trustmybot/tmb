@@ -15,6 +15,7 @@ import {
 } from "../../../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, projectDbPath } from "../../../../../src/engine/index.ts";
 import { type Actor, ISSUE_PAGE_DEFAULT, ISSUE_PAGE_MAX, SEARCH_LIMIT_MAX, type Store } from "../../../../../src/engine/record/index.ts";
+import { writeSetting } from "../../../../../src/engine/workspace/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -175,6 +176,23 @@ describe("issue_list", () => {
     expect(two.issues).toHaveLength(2);
     expect(two.more).toStartWith(`${ISSUE_PAGE_DEFAULT + 3} more issues are not shown`);
     expect(refusal(() => issueList(store, HUMAN, { limit: ISSUE_PAGE_MAX + 1 })).code).toBe("invalid_input");
+  });
+
+  test("with the account set, only an issue assigned only to others carries assignedTo (trustmybot/tmb#411)", () => {
+    writeSetting(store, HUMAN, "account", "carol");
+    const theirs = issueCreate(store, HUMAN, { title: "Theirs", assignees: ["alice", "bob"] });
+    const mine = issueCreate(store, HUMAN, { title: "Mine", assignees: ["alice", "CAROL"] });
+    const nobody = issueCreate(store, HUMAN, { title: "Nobody's" });
+
+    const byId = new Map(issueList(store, HUMAN, {}).issues.map((issue) => [issue.id, issue]));
+    expect(byId.get(theirs.id)?.assignedTo).toEqual(["alice", "bob"]);
+    expect(byId.get(mine.id)).not.toHaveProperty("assignedTo");
+    expect(byId.get(nobody.id)).not.toHaveProperty("assignedTo");
+  });
+
+  test("with the account unset, no issue carries assignedTo", () => {
+    issueCreate(store, HUMAN, { title: "Theirs", assignees: ["alice"] });
+    expect(issueList(store, HUMAN, {}).issues[0]).not.toHaveProperty("assignedTo");
   });
 });
 
