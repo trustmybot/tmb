@@ -624,17 +624,52 @@ export function runtimeCalls(edges: readonly RuntimeEdge[], nodes: ReadonlyMap<s
     });
 }
 
+/** The separator Python writes in a qualified name between a function and what its body defines. */
+const LOCALS = ".<locals>.";
+
+/** The function and method nodes, the scopes whose body a runtime name marks with `<locals>`. */
+const LOCAL_SCOPES: ReadonlySet<string> = new Set([NODE_LABELS.function, NODE_LABELS.method]);
+
+/** The innermost function or method node of a file whose lines hold the node `n`, none when it is defined in no function. */
+function scopeAround(n: RuntimeNode, inFile: readonly RuntimeNode[]): RuntimeNode | undefined {
+  return inFile.filter((s) => s !== n && LOCAL_SCOPES.has(s.kind) && s.start <= n.start && s.end >= n.end).sort((a, b) => a.end - a.start - (b.end - b.start))[0];
+}
+
+/**
+ * The one node of a file, of one of `kinds`, that a runtime qualified name holding `<locals>` names,
+ * none when no node or several do. The graph restarts a qualified name at a function's body: a class
+ * `Foo` defined in `outer` is the type `Foo` whose innermost function around it is `outer`. So
+ * `outer.<locals>.Foo` is the node of qualified name `Foo` (the part after the last `<locals>`) whose
+ * innermost function or method around it is the node the part before names, read the same way, a
+ * name with no `<locals>` naming a node in no function: `TestAsDict.test_retain.<locals>.Coordinates`
+ * is `Coordinates` in the method `TestAsDict.test_retain`, and `deep.<locals>.mid.<locals>.Inner` is
+ * `Inner` in the function `mid` nested in `deep`.
+ */
+function localNode(qualname: string, kinds: ReadonlySet<string>, inFile: readonly RuntimeNode[]): RuntimeNode | undefined {
+  const cut = qualname.lastIndexOf(LOCALS);
+  const own = cut < 0 ? qualname : qualname.slice(cut + LOCALS.length);
+  const scope = cut < 0 ? undefined : localNode(qualname.slice(0, cut), LOCAL_SCOPES, inFile);
+  if (cut >= 0 && scope === undefined) return undefined;
+  const named = inFile.filter((n) => kinds.has(n.kind) && !n.unnamed && n.qualified === own && scopeAround(n, inFile) === scope);
+  return named.length === 1 ? named[0] : undefined;
+}
+
 /**
  * What a runtime edge started, mapped on its own, whatever its caller maps to: the function started
  * and, for a construction, the class constructed when it maps to a node, found by its file and its
  * qualified name, else, when that file holds no type of the name, by the one type of that qualified
- * name in the repo; several are no match. `runtimeCalls` maps an edge's callee this way.
+ * name in the repo; several are no match. A class defined in a function, whose runtime name holds
+ * `<locals>`, is found in its file as `localNode` reads the name. `runtimeCalls` maps an edge's
+ * callee this way.
  */
 export function runtimeCallee(nodes: ReadonlyMap<string, readonly RuntimeNode[]>): (e: RuntimeEdge) => { started: RuntimeNode; constructed?: RuntimeNode } | { unmapped: string } {
   const types = new Map<string, RuntimeNode[]>();
   for (const list of nodes.values()) for (const n of list) if (n.kind === NODE_LABELS.type) types.set(n.qualified, [...(types.get(n.qualified) ?? []), n]);
+  const typeKinds: ReadonlySet<string> = new Set([NODE_LABELS.type]);
   const constructedClass = ([file, qualname]: [string | null, string]): RuntimeNode | undefined => {
-    const inFile = file === null ? undefined : nodes.get(file)?.find((n) => n.kind === NODE_LABELS.type && n.qualified === qualname);
+    const fileNodes = file === null ? undefined : nodes.get(file);
+    if (fileNodes !== undefined && qualname.includes(LOCALS)) return localNode(qualname, typeKinds, fileNodes);
+    const inFile = fileNodes?.find((n) => n.kind === NODE_LABELS.type && n.qualified === qualname);
     if (inFile !== undefined) return inFile;
     const named = types.get(qualname) ?? [];
     return named.length === 1 ? named[0] : undefined;

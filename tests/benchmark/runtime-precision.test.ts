@@ -746,7 +746,7 @@ describe("scoreRuntime counts must edges right by the class's own constructor an
     // Applying `@logged` to fill and to drain resolves each decorator to logged.
     explicit(MODULE, LOGGED, 10),
     explicit(MODULE, LOGGED, 15),
-    // `Part()` started Part's own __init__; `Shard()` started its base Frame's. Neither class can be named by the runtime.
+    // `Part()` started Part's own __init__; `Shard()` started its base Frame's. The runtime names each class with `<locals>`, which maps to its type node in `build`.
     explicit(BUILD, ["works.py", 36, "build.<locals>.Part.__init__"], 42, ["works.py", "build.<locals>.Part"]),
     explicit(BUILD, ["works.py", 30, "Frame.__init__"], 43, ["works.py", "build.<locals>.Shard"]),
     // `fill(1)` reached logged's wrapper, which the runtime records calling fill.
@@ -765,28 +765,28 @@ describe("scoreRuntime counts must edges right by the class's own constructor an
 
   const score = (edges: RuntimeEdge[]) => withGraph(fixture.dir, fixture.commit, {}, (db) => scoreRuntime(db, answer(edges), languageTexts(fixture.dir, fixture.commit, PYTHON_FILES)));
 
-  test("Part by its own __init__ and fill through logged's wrapper are right; Shard, by its base's __init__, is not judged; drain, with no record of the wrapper calling it, and peak, under a decorator from outside the repo, stay contradicted", async () => {
+  test("Part and Shard, classes defined inside a function, are right by the class constructed, and fill through logged's wrapper is right; drain, with no record of the wrapper calling it, and peak, under a decorator from outside the repo, stay contradicted", async () => {
     const got = await score(EDGES);
-    // logged twice and probe are right; Part, Shard, fill, drain and peak are contradicted.
-    expect(got.must.asJudged).toEqual({ right: 3, contradicted: 5, unseen: 0 });
-    expect(got.must.withMay).toEqual({ right: 3, rightByMay: 0, rightByConstructor: 1, rightThroughWrapper: 1, throughWrapperUnsure: 0, notJudged: { variable: 0, protocol: 0, abstract: 0, unnamedClass: 1 }, contradicted: 2, implicitConfirms: 0, unseen: 0 });
-    expect(got.detail).toContain("runtime must-edge precision, as judged: 3 right, 5 contradicted, 37.5% (3/8) right; 0 unseen, on lines where no call from their node was seen, not judged");
+    // logged twice, probe, Part and Shard are right; fill, drain and peak are contradicted.
+    expect(got.must.asJudged).toEqual({ right: 5, contradicted: 3, unseen: 0 });
+    expect(got.must.withMay).toEqual({ right: 5, rightByMay: 0, rightByConstructor: 0, rightThroughWrapper: 1, throughWrapperUnsure: 0, notJudged: { variable: 0, protocol: 0, abstract: 0, unnamedClass: 0 }, contradicted: 2, implicitConfirms: 0, unseen: 0 });
+    expect(got.detail).toContain("runtime must-edge precision, as judged: 5 right, 3 contradicted, 62.5% (5/8) right; 0 unseen, on lines where no call from their node was seen, not judged");
     expect(got.detail).toContain(
-      "runtime must-edge precision, judged with may edges and without targets that cannot run: 3 right, 0 right by a may edge, 1 right by the class's own constructor, 1 right through its decorator's wrapper (0 of them where the runtime cannot tell the target from a same-named decorated def), 2 still contradicted (0 of them confirmed by an implicit call), 71.4% (5/7) right; 1 not judged, a target that is never what runs; 0 unseen, not judged",
+      "runtime must-edge precision, judged with may edges and without targets that cannot run: 5 right, 0 right by a may edge, 0 right by the class's own constructor, 1 right through its decorator's wrapper (0 of them where the runtime cannot tell the target from a same-named decorated def), 2 still contradicted (0 of them confirmed by an implicit call), 75.0% (6/8) right; 0 not judged, a target that is never what runs; 0 unseen, not judged",
     );
   });
 
-  test("Part, a class defined inside a function with its own __init__, stays contradicted when a call stood on its line and that __init__ never started; Shard, with none of its own, stays not judged", async () => {
+  test("Part, a class defined inside a function with its own __init__, stays contradicted when a call stood on its line and Part was never constructed; Shard stays right", async () => {
     const PART_LINE = 42;
     const got = await score([...EDGES.filter((e) => !(e.caller === BUILD && e.line === PART_LINE)), explicit(BUILD, ["works.py", 25, "probe"], PART_LINE)]);
-    expect(got.must.asJudged).toEqual({ right: 3, contradicted: 5, unseen: 0 });
-    expect(got.must.withMay).toMatchObject({ rightByConstructor: 0, rightThroughWrapper: 1, notJudged: { unnamedClass: 1 }, contradicted: 3 });
+    expect(got.must.asJudged).toEqual({ right: 4, contradicted: 4, unseen: 0 });
+    expect(got.must.withMay).toMatchObject({ rightByConstructor: 0, rightThroughWrapper: 1, notJudged: { unnamedClass: 0 }, contradicted: 3 });
   });
 
   test("without the record of the wrapper calling fill, fill stays contradicted", async () => {
     const got = await score(EDGES.filter((e) => e.caller !== WRAPPER));
-    expect(got.must.asJudged).toEqual({ right: 3, contradicted: 5, unseen: 0 });
-    expect(got.must.withMay).toMatchObject({ rightByConstructor: 1, rightThroughWrapper: 0, contradicted: 3 });
+    expect(got.must.asJudged).toEqual({ right: 5, contradicted: 3, unseen: 0 });
+    expect(got.must.withMay).toMatchObject({ rightByConstructor: 0, rightThroughWrapper: 0, contradicted: 3 });
   });
 
   test("without the run call applying the decorator, logged is not known as fill's decorator, and fill stays contradicted", async () => {
