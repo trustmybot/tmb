@@ -14,7 +14,7 @@ import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
 import { openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import { ADD_EQUAL, isTestFile, moduleOf, Overlay } from "../../../../src/engine/graph/languages/python/modules/pytest/fixtures.ts";
-import { c3Merge, classBindings, FIXTURE_NODE } from "../../../../src/engine/graph/languages/python/syntax.ts";
+import { c3Merge, classBindings, FIXTURE_NODE, NODE } from "../../../../src/engine/graph/languages/python/syntax.ts";
 import { loadPyright } from "../../../../src/engine/graph/languages/python/load.ts";
 import { machinePlaces, toolFolder } from "../../../../src/engine/graph/tooling/tool-copy.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
@@ -1051,6 +1051,12 @@ describe("the fixture module's parts", () => {
     expect(of("PatternAs").filter((n) => n.d.target !== undefined).map((n) => n.d.target.d.value)).toEqual(["p"]);
     expect(of("PatternMappingExpandEntry").map((n) => n.d.target.d.value)).toEqual(["rest"]);
     expect(of("PatternCapture").map((n) => n.d.isWildcard)).toEqual([true]);
+    // The loops and the bracketed comprehensions the parameter rule reads around a call.
+    found.clear();
+    walk(parse(lines("while c: pass", "{s for s in x}", "{k: 1 for k in x}")));
+    expect(of("While").map((n) => n.d.testExpr.d.value)).toEqual(["c"]);
+    expect(of("Set").map((n) => n.d.items[0].nodeType)).toEqual([NODE.Comprehension]);
+    expect(of("Dictionary").map((n) => n.d.items[0].nodeType)).toEqual([NODE.Comprehension]);
     // Every number the module holds names a kind one of these trees has.
     expect((Object.keys(FIXTURE_NODE) as (keyof typeof FIXTURE_NODE)[]).filter((kind) => !seen.has(FIXTURE_NODE[kind]))).toEqual([]);
   });
