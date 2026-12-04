@@ -130,6 +130,43 @@ describe("a created role's stop and failed start end its run", () => {
     for (const run of runsOf(ROLE)) expect(run.endedAt).not.toBeNull();
   });
 
+  test("a run started while its task was not in progress is ended by a stop naming that task, once the task is back in progress", () => {
+    const { closedTask } = seed();
+    const prompt = `Advise.\ntask_id=${closedTask}`;
+    start(prompt);
+    withStore((store) => store.updateTask(PLANNER, closedTask, { state: "in_progress", move: { cause: "reopened", causeRef: null, note: "rework" } }));
+    const [run] = runsOf(ROLE);
+    expect(run!.taskId).toBeNull();
+    const answer = decide(event({ type: "after-agent-stop", role: ROLE, action: ROLE, prompt }));
+    expect(answer.reason).toBe(`${ROLE} run ${run!.id} ended, finished`);
+    expect(runsOf(ROLE)[0]!.endedAt).not.toBeNull();
+  });
+
+  test("a run started on an open task that closed before the stop is ended by a stop naming that task", () => {
+    const { openTask } = seed();
+    const prompt = `Advise.\ntask_id=${openTask}`;
+    start(prompt);
+    withStore((store) => store.updateTask(PLANNER, openTask, { state: "done", move: { cause: "folded", causeRef: null } }));
+    const [run] = runsOf(ROLE);
+    const answer = decide(event({ type: "after-agent-stop", role: ROLE, action: ROLE, prompt }));
+    expect(answer.reason).toBe(`${ROLE} run ${run!.id} ended, finished`);
+  });
+
+  test("a stop naming a task ends its run on that task, leaving a run that names none, and ends none of several that name none", () => {
+    const { openTask, closedTask } = seed();
+    start("Advise.");
+    start(`Advise.\ntask_id=${openTask}`);
+    const [untargeted, onTask] = runsOf(ROLE);
+    decide(event({ type: "after-agent-stop", role: ROLE, action: ROLE, prompt: `task_id=${openTask}` }));
+    expect(runsOf(ROLE).find((run) => run.id === onTask!.id)!.endedAt).not.toBeNull();
+    expect(runsOf(ROLE).find((run) => run.id === untargeted!.id)!.endedAt).toBeNull();
+
+    start("Advise again.");
+    const answer = decide(event({ type: "after-agent-stop", role: ROLE, action: ROLE, prompt: `task_id=${closedTask}` }));
+    expect(answer.reason).toContain("2 consultant runs are open");
+    expect(runsOf(ROLE).filter((run) => run.endedAt === null)).toHaveLength(2);
+  });
+
   test("a failed start ends its run as stopped, not started", () => {
     seed();
     start("Advise.");
