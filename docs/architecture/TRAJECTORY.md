@@ -597,6 +597,7 @@ One row per milestone, made by the syncer, or by issue_create or issue_update na
 - **One repo.** A goal that spans two repos is one milestone in each.
 - **No due date.** The record holds no schedule.
 - **Edge case.** An upgrade finds issues that name a milestone by text. It makes one row per name and repo and points each issue at it.
+- **Edge case.** The remote has a milestone with the exact title of a row with no remote in the same repo. The syncer adopts that row, filling its remote columns, so its id and its issues stay.
 
 #### `repos`
 

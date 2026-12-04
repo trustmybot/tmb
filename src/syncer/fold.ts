@@ -256,7 +256,9 @@ export class Folder {
 
   private milestone(milestone: RemoteMilestone): void {
     const title = milestone.title.trim() === "" ? UNTITLED : milestone.title;
-    this.put("milestone", milestone, { title, description: milestone.description, state: milestone.state, ...remoteColumns(milestone) }, { repo_id: this.repo() });
+    // A milestone a local issue named before the remote had it is adopted, keeping its id and its issues.
+    const held = this.store.mirror.findMirrored("milestone", milestone.remoteId) ?? this.store.mirror.localMilestoneTitled(this.repo(), title);
+    this.put("milestone", milestone, { title, description: milestone.description, state: milestone.state, ...remoteColumns(milestone) }, { repo_id: this.repo() }, null, held);
   }
 
   private issue(issue: RemoteIssue): void {
