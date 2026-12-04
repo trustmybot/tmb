@@ -187,3 +187,13 @@ A name whose other bindings in its scope are all `@typing.overload` or `typing_e
 - Edge case: a stub after the definition, any other binding of the name, such as `route = None`, or an `overload` the repo defines proves no one definition where a rule needs one.
 
 The rule, its examples and its edge cases are in CODE_GRAPH.md, [A decorator's calls](../../../../../docs/architecture/CODE_GRAPH.md#type-based-resolution-per-language).
+
+## Layout
+
+Type-based resolution is three layers, each importing only the ones below it:
+
+- [tool.ts](tool.ts), the tool: it chooses the Python environment, serves pyright the commit's files, opens pyright's program over them, and, for now, holds the rules that answer each call. A rule reads the code only through the facts. It may import every file here.
+- [facts.ts](facts.ts), the facts: `PythonFacts`, every question a rule asks about the code, such as what pyright's definition names, the type its evaluator gives, every binding of a name the syntax shows, or a class's method resolution order, and `pythonFacts`, which builds them from the opened program and the graph's nodes. No member names a repo, a framework or a rule. Its caches live as long as one opened program. It imports the syntax helpers, [overrides.ts](overrides.ts) and the contract's types, never the tool or a rule module.
+- [syntax.ts](syntax.ts), the syntax helpers: pyright's node kinds and what a syntax tree alone shows, such as a scope's bindings or a method resolution order built from bases. It imports nothing of this folder.
+
+The rule modules, [decorators.ts](decorators.ts), [fixtures.ts](fixtures.ts) and [overrides.ts](overrides.ts), import at most the syntax helpers, each other's types and the facts' types, and take the facts they need as an argument (`DecoratorFacts` and `FixtureTool` are picks of `PythonFacts`); none imports the tool. [index.ts](index.ts), the tree-sitter reading, imports the tool alone.
