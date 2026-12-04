@@ -30,7 +30,7 @@ For a bug fix, write the unit test that shows the bug, then Run `<the project's 
 ### Phase 2: While you code
 
 #### Step 4: Write the change by these rules
-Before you commit, check the change against each row; a row it breaks is a change to make now.
+Before each commit, check the change against each row; a row it breaks is a change to make now.
 
 | Rule | Example |
 |---|---|
@@ -49,10 +49,10 @@ When an existing test fails, decide which side is wrong before you touch either:
 
 #### Step 6: Run the checks
 Run `<each check command from the brief>` in the worktree, one by one, then Run `<the project's test command> <each test file you touched>`.
-A pass exits 0. Fix every failure before you commit. A failure from the environment, not the code (a sandbox refusal), goes in your report as such; never weaken a test to get past it.
+A pass exits 0. Fix every failure before you close. A failure from the environment, not the code (a dependency that does not resolve, a sandbox refusal), is not yours to work around: call `task_close` with `failed` `environment_broken` and a `detail` naming what failed, then report. Never weaken a test to get past it.
 
 #### Step 7: Commit and check the callers
-Run `git -C <worktree> add -A` then `git -C <worktree> commit -m "<type emoji> <type>: <what changed>"`.
+Run `git -C <worktree> add -A` then `git -C <worktree> commit -m "<what changed>"`, the message in the project's own convention as `git log` shows it.
 Then for each symbol or file you changed:
 Call MCP tool: `code_graph_symbol`
 Parameters: name (the symbol or file), task_id (from Step 1)
@@ -62,7 +62,7 @@ Each caller must still work and be covered by a test. The graph links a referenc
 #### Step 8: Close the task
 Call MCP tool: `task_close`
 Parameters: id (from Step 1)
-Wait for: the checks to pass and the task to be fast-forward merged into the feature branch
+Wait for: the checks to pass and the task to land: fast-forward merged into the feature branch, or in review on its own branch under GitHub Flow or trunk-based development
 A refusal is yours: read it (see Troubleshooting), fix, commit and close again. Then report what changed, each criterion with the test that proves it, any file the close names outside the spec and why, and what you did not verify.
 
 ## Examples
@@ -83,9 +83,9 @@ Result: the failing-first test is the proof of the fix; no new export framework.
 
 ## Troubleshooting
 
-Error: `task_close` is refused on a failing check
+Error: `` `<command>` exited <code>, so task <id> stays in progress. `` followed by the end of its output
 Cause: a test, the typecheck or the lint fails on the committed work.
-Solution: the refusal gives each check's command, exit code and output tail; `task_history` with your task id shows every close attempt. Fix the code or the stale test (Step 5), commit, close again. A second failure for the same cause that the spec makes unavoidable: stop and report it.
+Solution: the refusal gives each check's command, exit code and output tail; `task_history` with your task id shows every close attempt. Fix the code or the stale test (Step 5), commit, close again. When the same approach has failed three times, stop and report what you tried.
 
 Error: `git could not rebase the task onto <branch> at <tip>: …`
 Cause: the feature branch changed the same lines since your task started; the rebase is undone.

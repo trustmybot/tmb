@@ -1,6 +1,6 @@
 ---
 name: tmb-code-graph-knowledge
-description: Writes the code graph's areas, the named parts of the project such as login or billing, and records concepts, the flows and rules that span files. Use when onboarding has built the code graph, when code_graph_area_list shows files in no area or an area marked broken or for review, when the Human asks to change the project's parts ("split billing out", "add an area for the admin pages"), and whenever you learn a flow or a rule that spans files. Not for scoping one task from the graph - that is the tmb-planning skill.
+description: Writes the code graph's areas, the named parts of the project such as login or billing, and records concepts, the flows and rules that span files. Use when onboarding has built the code graph, when code_graph_area_list shows files in no area or an area marked broken or for review, when the Human asks to change the project's parts ("split billing out", "add an area for the admin pages"), and whenever you learn a flow or a rule that spans files. Do NOT use for scoping one task from the graph (use tmb-planning instead).
 metadata:
   mcp-server: tmb
 ---
@@ -61,8 +61,8 @@ Result: a later session finds the refund flow without reading the files.
 
 ## Troubleshooting
 
-Error: `code_graph_area_set` refuses a pattern
-Cause: it matches no file.
+Error: `these patterns match no file of the base branch: <patterns>`
+Cause: `code_graph_area_set` got a pattern that matches no file.
 Solution: correct it from `code_graph_map` and write it again.
 
 Error: a new folder shows in no area

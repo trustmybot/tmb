@@ -107,10 +107,10 @@ The row names the tool at both ends and says what its refusal leaves behind; it 
 
 The repo's current prompts are near-clean, so each pair below is `constructed`.
 
-**1. Emphasis on an ordinary rule** — `constructed`, fails G9
+**1. Emphasis with no check behind it** — `constructed`, fails G9
 
 - Before: `CRITICAL: You MUST ALWAYS run the linter before committing!!!`
-- After: `Run the linter before you commit.`
+- After: ``CRITICAL: Run `npm run lint` before you commit.`` The named command is the check the emphasis rests on; with none to name, drop the emphasis: `Run the linter before you commit.`
 
 **2. Bare prohibition** — `constructed`, fails G7
 
