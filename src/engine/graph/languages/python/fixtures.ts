@@ -3,7 +3,15 @@
 // gets no answer. This module tells pyright each such parameter's type and lets pyright answer:
 // 1. It finds the fixtures: a def decorated by any decorator whose last dotted name is `fixture`,
 //    named by its `name=` argument, else by the def's name, in the files pytest's `python_files`
-//    discovers (the repo's pytest config, else pytest's defaults) and every `conftest.py`.
+//    discovers (the repo's pytest config, else pytest's defaults) and every `conftest.py`. pytest
+//    registers every attribute of such a module that is a fixture function, so a fixture is also a
+//    name its top finally binds, by place, with `from m import f` or `from m import f as g` to the
+//    one def at the top of a `.py` file of the repo, any file, that pyright's definition names and
+//    a `fixture` decorator marks, or with `from m import *` to such a def `m` exports: the names of
+//    its literal `__all__`, else its names that do not start with `_`; any other `__all__` exports
+//    none. It is named by the def's `name=`, else by the bound name, and is looked up, its own
+//    parameters too, from the importing module as if written there; when it and another attribute
+//    give one fixture name, neither is. An import inside an `if`, `try`, def or class registers nothing.
 // 2. It finds the consumers, the test functions (a def `python_functions` matches, a method only in
 //    a class `python_classes` matches with no `__init__` or `__new__` in it or a base) and the
 //    fixtures, and resolves each of their parameters as pytest looks a fixture up: each class around
@@ -24,6 +32,11 @@
 //    parametrizes, gets nothing, unless pyright gives the fixture the same class with that parameter
 //    unannotated, annotated `object` and annotated with the override's class: pytest looks a
 //    fixture's own parameters up from the test's scope.
+//    A value pyright types as a class object, not an instance, types nothing: pytest passes the class.
+// 5. It hands tool.ts each consumer's parameter with the fixture its lookup gives (fixtureFacts), so
+//    a call of the parameter whose fixture's every value is one def resolves to it (README.md, "A
+//    called fixture parameter"). A name a `pytest_generate_tests` hook on the lookup path may
+//    parametrize gets neither that nor a type (generates).
 // Each rule is pytest's (docs.pytest.org, "How to use fixtures"), never one repo's. The module only
 // changes what pyright reads, in memory; pyright's answer stands, and nothing on disk changes.
 import path from "node:path";
@@ -43,6 +56,7 @@ export const FIXTURE_NODE = {
   Decorator: 16,
   Del: 17,
   ImportAs: 24,
+  ImportFrom: 25,
   ImportFromAs: 26,
   Except: 28,
   For: 29,
@@ -266,11 +280,19 @@ export interface FixtureTool {
    * the answer is exactly one class that is a node of the graph and no function holds it; else null.
    */
   classAt(file: string, offset: number, ask: "type" | "definition"): FixtureType | null;
+  /** Whether pyright's type of the expression at an offset is an instance of a class, not a class object such as `type[C]`. */
+  instanceAt(file: string, offset: number): boolean;
   /**
    * What a class's base names, by pyright's definition at an offset of the file as the commit holds
    * it: a class as `classAt` names one; "external" when every declaration is outside the repo; else null.
    */
   baseAt(file: string, offset: number): FixtureType | "external" | null;
+  /**
+   * Where pyright's definition at an offset of the file as the commit holds it leads: exactly one
+   * declaration, in a file of the repo, as that file and the offset its range starts at, which is
+   * a def's name, or 0 for a module itself; else null.
+   */
+  definitionAt(file: string, offset: number): { file: string; offset: number } | null;
 }
 
 /** Whether two types are known and the same class. */
@@ -288,13 +310,17 @@ type Independence = (fixture: Fixture, param: string, override: FixtureType | nu
 type FixtureValue = { node: ParseNode; yieldFrom: boolean };
 
 /**
- * A fixture: its def, where it is, the name pytest knows it by, each value its `return`s and
- * `yield`s give, in place order, whether it yields at all, and its return annotation.
+ * A fixture: its def, the file its def is in, the file whose scope registers it (`home`: the def's
+ * own, or a module that imports it) and the attribute of that scope it is, the name pytest knows it
+ * by, each value its `return`s and `yield`s give, in place order, whether it yields at all, and its
+ * return annotation.
  */
 type Fixture = {
   index: number;
   fn: ParseNode;
   file: string;
+  home: string;
+  attribute: string;
   classes: readonly string[];
   name: string;
   values: readonly FixtureValue[];
@@ -303,11 +329,13 @@ type Fixture = {
 };
 
 /**
- * A function whose parameters pytest fills: a test function, or a fixture itself; `steps` holds its
- * lookup's class steps, innermost first, each the method resolution order of a class around it, by
- * key; `given` the names `parametrize` gives it, which no fixture fills.
+ * A function whose parameters pytest fills: a test function, or a fixture itself; `file` is where its
+ * parameters are looked up from, `source` the file they are written in, another one only for a
+ * fixture a module imports; `steps` holds its lookup's class steps, innermost first, each the method
+ * resolution order of a class around it, by key; `given` the names `parametrize` gives it, which no
+ * fixture fills.
  */
-type Consumer = { file: string; steps: readonly (readonly string[])[]; params: readonly ParseNode[]; given: ReadonlySet<string>; fixture: Fixture | null };
+type Consumer = { file: string; source: string; steps: readonly (readonly string[])[]; params: readonly ParseNode[]; given: ReadonlySet<string>; fixture: Fixture | null };
 
 /** A node's children, in pyright's tree. */
 export function childrenOf(node: ParseNode): ParseNode[] {
@@ -342,15 +370,20 @@ function argument(call: ParseNode, keyword: string, positional: boolean): ParseN
   return positional && first !== undefined && first.d.name === undefined && first.d.argCategory === SIMPLE_ARGUMENT ? (first.d.valueExpr as ParseNode) : undefined;
 }
 
-/** The name pytest knows a def by when a `fixture` decorator marks it: its `name=`, else its own; null when none does. */
-function fixtureName(fn: ParseNode): string | null {
+/** The `name=` of the `fixture` decorator that marks a def: that name, null when it gives none, undefined when no such decorator marks the def. */
+function fixtureNameArgument(fn: ParseNode): string | null | undefined {
   for (const decorator of fn.d.decorators as ParseNode[]) {
     const expr = decorator.d.expr as ParseNode;
     if (lastName(expr) !== "fixture") continue;
-    const named = expr.nodeType === FIXTURE_NODE.Call ? stringValue(argument(expr, "name", false)) : null;
-    return named ?? (fn.d.name.d.value as string);
+    return expr.nodeType === FIXTURE_NODE.Call ? stringValue(argument(expr, "name", false)) : null;
   }
-  return null;
+  return undefined;
+}
+
+/** The name pytest knows a def by when a `fixture` decorator marks it: its `name=`, else its own; null when none does. */
+function fixtureName(fn: ParseNode): string | null {
+  const named = fixtureNameArgument(fn);
+  return named === undefined ? null : (named ?? (fn.d.name.d.value as string));
 }
 
 /**
@@ -420,7 +453,7 @@ function targetNames(target: ParseNode): ParseNode[] {
 }
 
 /**
- * Every binding of each name a scope's body makes, in place order, as Python's "Naming and binding"
+ * Every binding of each name a scope's body makes, a def's, a class's or a module's, in place order, as Python's "Naming and binding"
  * lists the binding operations: a def or class, an assignment's targets, `+=` and the like, a
  * walrus, a `for` target, `with ... as`, `except ... as`, an import, a `match` capture, as-pattern
  * or `**rest` target, and a `type` alias, each by its node, a def by its own node; `del` by null.
@@ -429,9 +462,16 @@ function targetNames(target: ParseNode): ParseNode[] {
  * scope too, each by its `Parameter` node.
  */
 export function scopeBindings(scope: ParseNode): Map<string, (ParseNode | null)[]> {
-  const found: { at: number; name: string; node: ParseNode | null }[] = [];
+  const out = new Map<string, (ParseNode | null)[]>();
+  for (const { name, node } of scopeBindingNames(scope)) out.set(name.d.value as string, [...(out.get(name.d.value as string) ?? []), node]);
+  return out;
+}
+
+/** Every binding `scopeBindings` reads, in place order, with the name node each binds: a def's or class's name, an assignment's target name, a parameter's name. */
+export function scopeBindingNames(scope: ParseNode): { name: ParseNode; node: ParseNode | null }[] {
+  const found: { name: ParseNode; node: ParseNode | null }[] = [];
   const bind = (name: ParseNode, node: ParseNode | null): void => {
-    found.push({ at: name.start, name: name.d.value as string, node });
+    found.push({ name, node });
   };
   const visit = (node: ParseNode): void => {
     switch (node.nodeType) {
@@ -495,10 +535,8 @@ export function scopeBindings(scope: ParseNode): Map<string, (ParseNode | null)[
     for (const child of childrenOf(node)) comprehensionWalruses(child);
   };
   if (scope.nodeType === FIXTURE_NODE.Function) for (const param of scope.d.params as ParseNode[]) if (param.d.name !== undefined) bind(param.d.name as ParseNode, param);
-  for (const statement of scope.d.suite.d.statements as ParseNode[]) visit(statement);
-  const out = new Map<string, (ParseNode | null)[]>();
-  for (const { name, node } of found.sort((a, b) => a.at - b.at)) out.set(name, [...(out.get(name) ?? []), node]);
-  return out;
+  for (const statement of (scope.d.suite?.d.statements ?? scope.d.statements) as ParseNode[]) visit(statement);
+  return found.sort((a, b) => a.name.start - b.name.start);
 }
 
 /** The names a class's body binds, each mapped to the node of its last binding by place, as `scopeBindings` reads them; a name `del` unbinds last is left out. */
@@ -519,9 +557,9 @@ const definesConstructor = (cls: ParseNode): boolean =>
  * Python's method resolution order (C3 linearization): the merge of the bases' own orders and the
  * list of the bases, each class by its key; null when no order exists, where Python raises.
  */
-export function c3Merge(lists: readonly (readonly string[])[]): string[] | null {
+export function c3Merge<K>(lists: readonly (readonly K[])[]): K[] | null {
   const pending = lists.map((list) => [...list]).filter((list) => list.length > 0);
-  const out: string[] = [];
+  const out: K[] = [];
   while (pending.length > 0) {
     const head = pending.map((list) => list[0]!).find((candidate) => pending.every((list) => !list.slice(1).includes(candidate)));
     if (head === undefined) return null;
@@ -529,6 +567,30 @@ export function c3Merge(lists: readonly (readonly string[])[]): string[] | null 
     for (const list of pending) if (list[0] === head) list.shift();
     for (let k = pending.length - 1; k >= 0; k--) if (pending[k]!.length === 0) pending.splice(k, 1);
   }
+  return out;
+}
+
+/**
+ * A class's method resolution order: the class, then c3Merge of its bases' own orders and the list
+ * of its bases. `basesOf` gives a class's bases as written, null when they cannot all be named; the
+ * order is null then, when a base has no order, or when no order exists, where Python raises. A
+ * class that is its own base, through a cycle, has none. `orders` keeps each order read, for the
+ * next call.
+ */
+export function linearization<K>(key: K, basesOf: (key: K) => readonly K[] | null, orders: Map<K, K[] | null>): K[] | null {
+  if (orders.has(key)) return orders.get(key)!;
+  orders.set(key, null);
+  const bases = basesOf(key);
+  if (bases === null) return null;
+  const baseOrders: K[][] = [];
+  for (const base of bases) {
+    const known = linearization(base, basesOf, orders);
+    if (known === null) return null;
+    baseOrders.push(known);
+  }
+  const merged = c3Merge([...baseOrders, bases]);
+  const out = merged === null ? null : [key, ...merged];
+  orders.set(key, out);
   return out;
 }
 
@@ -576,6 +638,66 @@ const scopeKey = (file: string, classes: readonly string[]): string => `${file}\
 /** A class of the repo the module reads: its file, its name inside the file, outermost first, and its node. */
 type ClassInfo = { file: string; classes: readonly string[]; node: ParseNode };
 
+/**
+ * What a module's top finally binds a name to, as Python runs its statements in order: the node of
+ * the last binding in `file`, and for a star import, its node with the binding it brings in from the
+ * module it names (`from`); null when that is not known.
+ */
+type Binding = { file: string; node: ParseNode; from: Binding } | null;
+
+/**
+ * A module's attributes, each name by what its top finally binds it to; `open` when a star import
+ * whose names are not known may bind more.
+ */
+type Attributes = { names: ReadonlyMap<string, Binding>; open: boolean };
+
+/** Whether a binding's node is a statement of a module's top, run each time the module is, and not one inside an `if`, `try` or loop. */
+function atModuleTop(node: ParseNode, module: ParseNode): boolean {
+  let up = node.parent;
+  if (up?.nodeType === FIXTURE_NODE.ImportFrom) up = up.parent;
+  if (up?.nodeType === FIXTURE_NODE.StatementList) up = up.parent;
+  return up === module;
+}
+
+/** Whether a def or a class between a node and a module's top makes a scope of its own around it. */
+function inScopeBelow(node: ParseNode, module: ParseNode): boolean {
+  for (let up = node.parent; up !== undefined && up !== module; up = up.parent) if (up.nodeType === FIXTURE_NODE.Function || up.nodeType === FIXTURE_NODE.Class) return true;
+  return false;
+}
+
+/** Every node of a tree. */
+function* nodesIn(node: ParseNode): Generator<ParseNode> {
+  yield node;
+  for (const child of childrenOf(node)) yield* nodesIn(child);
+}
+
+/**
+ * The names a module's `__all__` lists, as `from m import *` reads them: undefined when the module
+ * names no `__all__`; null when it is anything but one literal list or tuple of strings assigned once
+ * at the module's top and named nowhere else, so a list built, extended or appended to gives null.
+ */
+function dunderAll(module: ParseNode): string[] | null | undefined {
+  const named = [...nodesIn(module)].filter((n) => n.nodeType === FIXTURE_NODE.Name && n.d.value === "__all__");
+  if (named.length === 0) return undefined;
+  const bindings = scopeBindings(module).get("__all__") ?? [];
+  const only = bindings[0];
+  if (named.length !== 1 || bindings.length !== 1 || only === null || only === undefined || only.nodeType !== FIXTURE_NODE.Assignment || !atModuleTop(only, module)) return null;
+  const value = only.d.rightExpr as ParseNode;
+  if (value.nodeType !== FIXTURE_NODE.List && value.nodeType !== FIXTURE_NODE.Tuple) return null;
+  const names = (value.d.items as ParseNode[]).map(stringValue);
+  return names.every((name) => name !== null) ? (names as string[]) : null;
+}
+
+/** The modules pytest's lookup reads a module's names from, after its classes: the module itself, then `conftest.py` in its folder and in each folder above. */
+function lookupModules(file: string): string[] {
+  const out = [file];
+  for (let dir = path.posix.dirname(file); ; dir = path.posix.dirname(dir)) {
+    const conftest = dir === "." ? CONFTEST : `${dir}/${CONFTEST}`;
+    if (conftest !== file) out.push(conftest);
+    if (dir === ".") return out;
+  }
+}
+
 /** A def in a module or class body of a test file, before it is known to be a consumer. */
 type Def = { file: string; classes: readonly string[]; fn: ParseNode; fixture: Fixture | null };
 
@@ -594,6 +716,14 @@ class FixtureIndex {
   private readonly bindings = new Map<string, Map<string, ParseNode>>();
   /** Each fixture's own scope as a consumer, by its index: where its def's parameters are looked up; null when unknown. */
   private readonly defScopes = new Map<number, Consumer | null>();
+  /** Each module's attributes by file, read once. */
+  private readonly attributeCache = new Map<string, Attributes>();
+  /** The fixtures a test file or conftest.py imports. */
+  private readonly imported: Fixture[] = [];
+  /** The fixture names of a module's scope, by `scopeKey` and name, that two of its attributes give and one is imported: pytest's choice between them is not read. */
+  private readonly ambiguous = new Set<string>();
+  /** The names each module's `pytest_generate_tests` hooks parametrize, by file, read once (hookNames). */
+  private readonly hooks = new Map<string, ReadonlySet<string> | "all">();
 
   constructor(
     files: ReadonlyMap<string, string>,
@@ -602,6 +732,13 @@ class FixtureIndex {
   ) {
     for (const file of [...files.keys()].sort()) if (discovers(file, discovery)) this.scanFile(file);
     for (const def of this.defs) this.addConsumer(def);
+    // An imported fixture's own parameters are looked up from the module that imports it, and are written in its def's file.
+    for (const fixture of this.imported) {
+      if (this.scopes.get(scopeKey(fixture.home, []))?.get(fixture.name) !== fixture) continue;
+      const consumer = { file: fixture.home, source: fixture.file, steps: [], params: fixtureParameters(fixture.fn, false, new Set()), given: new Set<string>(), fixture };
+      this.consumers.push(consumer);
+      this.defScopes.set(fixture.index, consumer);
+    }
   }
 
   /** Reads a file's classes and fixtures once; a file pytest does not discover gives only its classes' fixture methods, as a base. */
@@ -609,7 +746,135 @@ class FixtureIndex {
     if (this.scanned.has(file)) return;
     this.scanned.add(file);
     const module = this.tool.tree(file);
-    if (module !== undefined) this.scan(file, module.d.statements as ParseNode[], [], discovers(file, this.discovery));
+    if (module === undefined) return;
+    const testFile = discovers(file, this.discovery);
+    this.scan(file, module.d.statements as ParseNode[], [], testFile);
+    if (testFile) this.scanImports(file);
+  }
+
+  /**
+   * Registers a fixture in its scope by its name: a later one of the name replaces it, as Python
+   * rebinds an attribute; but when two different attributes of a module give one fixture name and
+   * either is imported, neither is registered.
+   */
+  private register(fixture: Fixture): void {
+    const key = scopeKey(fixture.home, fixture.classes);
+    const at = `${key}\0${fixture.name}`;
+    if (this.ambiguous.has(at)) return;
+    const scope = this.scopes.get(key) ?? new Map<string, Fixture>();
+    this.scopes.set(key, scope);
+    const known = scope.get(fixture.name);
+    if (known !== undefined && known.attribute !== fixture.attribute && (known.home !== known.file || fixture.home !== fixture.file)) {
+      scope.delete(fixture.name);
+      this.ambiguous.add(at);
+      return;
+    }
+    scope.set(fixture.name, fixture);
+  }
+
+  /**
+   * The fixtures a test file or conftest.py binds by import, as pytest registers every attribute of
+   * a module that is a fixture function: each name the module's top finally binds by a
+   * `from m import f`, `from m import f as g` or `from m import *` to a fixture def of another file,
+   * named by the def's `name=`, else by the attribute.
+   */
+  private scanImports(file: string): void {
+    for (const [attribute, binding] of this.attributes(file).names) {
+      if (binding === null || binding.file !== file || (binding.node.nodeType !== FIXTURE_NODE.ImportFrom && binding.node.nodeType !== FIXTURE_NODE.ImportFromAs)) continue;
+      const def = this.fixtureOf(binding);
+      if (def === null || def.file === file) continue;
+      const name = fixtureNameArgument(def.fn) ?? attribute;
+      const annotation = (def.fn.d.returnAnnotation as ParseNode | undefined) ?? null;
+      const fixture: Fixture = { index: this.fixtures.length, fn: def.fn, file: def.file, home: file, attribute, classes: [], name, ...fixtureValues(def.fn), annotation };
+      this.fixtures.push(fixture);
+      this.imported.push(fixture);
+      this.register(fixture);
+    }
+  }
+
+  /**
+   * A module's attributes, as Python runs its top: each name by its last binding by place. A
+   * binding inside an `if`, `try` or loop, or a name `del` unbinds, is not known; a star import
+   * binds the names the module it names exports, and one whose names are not known leaves every
+   * name bound before it not known. A module in a cycle of star imports has none known.
+   */
+  private attributes(file: string): Attributes {
+    const cached = this.attributeCache.get(file);
+    if (cached !== undefined) return cached;
+    const unknown: Attributes = { names: new Map(), open: true };
+    this.attributeCache.set(file, unknown);
+    const module = this.tool.tree(file);
+    if (module === undefined) return unknown;
+    // Each binding by where it is; a star import whose names are not known by null.
+    const events: { at: number; name: string; binding: Binding }[] = [];
+    const openAt: number[] = [];
+    for (const [name, nodes] of scopeBindings(module)) {
+      const last = nodes[nodes.length - 1];
+      if (nodes.includes(null) || last === null || last === undefined) events.push({ at: Infinity, name, binding: null });
+      else events.push({ at: last.start, name, binding: atModuleTop(last, module) ? { file, node: last, from: null } : null });
+    }
+    for (const node of nodesIn(module)) {
+      if (node.nodeType !== FIXTURE_NODE.ImportFrom || node.d.isWildcardImport !== true || inScopeBelow(node, module)) continue;
+      const exported = atModuleTop(node, module) ? this.starExports(file, node) : null;
+      if (exported === null) openAt.push(node.start);
+      else for (const [name, from] of exported) events.push({ at: node.start, name, binding: from === null ? null : { file, node, from } });
+    }
+    const names = new Map<string, Binding>();
+    for (const { name, binding } of events.sort((a, b) => a.at - b.at)) names.set(name, binding);
+    const atOf = new Map(events.map(({ name, at }) => [name, at]));
+    for (const open of openAt) for (const name of names.keys()) if (atOf.get(name)! < open) names.set(name, null);
+    const out: Attributes = { names, open: openAt.length > 0 };
+    this.attributeCache.set(file, out);
+    return out;
+  }
+
+  /**
+   * The names `from m import *` binds in a file, by pyright's definition of the module `m`, each with
+   * what `m` binds it to: the names of `m`'s literal `__all__`, else every name `m` binds that does
+   * not start with `_`. null when they are not known: `m` is not one module file of the repo, its
+   * `__all__` is no literal, or, with no `__all__`, a star import of its own may bind more.
+   */
+  private starExports(file: string, node: ParseNode): Map<string, Binding> | null {
+    const parts = node.d.module.d.nameParts as ParseNode[];
+    const last = parts[parts.length - 1];
+    const target = last === undefined ? null : this.tool.definitionAt(file, last.start);
+    if (target === null || target.offset !== 0 || target.file === file || !target.file.endsWith(".py")) return null;
+    const tree = this.tool.tree(target.file);
+    if (tree === undefined) return null;
+    const all = dunderAll(tree);
+    if (all === null) return null;
+    const exported = this.attributes(target.file);
+    const out = new Map<string, Binding>();
+    if (all !== undefined) {
+      for (const name of all) {
+        const binding = exported.names.get(name);
+        if (binding !== undefined) out.set(name, binding);
+        else if (exported.open) out.set(name, null);
+      }
+      return out;
+    }
+    if (exported.open) return null;
+    for (const [name, binding] of exported.names) if (!name.startsWith("_")) out.set(name, binding);
+    return out;
+  }
+
+  /** The fixture def a module's binding finally names: a def at its top a `fixture` decorator marks, or the one an import names; null for anything else. */
+  private fixtureOf(binding: Binding): { file: string; fn: ParseNode } | null {
+    if (binding === null) return null;
+    const { file, node } = binding;
+    if (node.nodeType === FIXTURE_NODE.ImportFrom) return this.fixtureOf(binding.from);
+    if (node.nodeType === FIXTURE_NODE.ImportFromAs) return this.fixtureDefAt(file, (node.d.name as ParseNode).start);
+    return node.nodeType === FIXTURE_NODE.Function && fixtureName(node) !== null ? { file, fn: node } : null;
+  }
+
+  /** The def pyright's definition at an imported name leads to, when it is exactly one def at the top of a `.py` file of the repo that a `fixture` decorator marks. */
+  private fixtureDefAt(file: string, offset: number): { file: string; fn: ParseNode } | null {
+    const target = this.tool.definitionAt(file, offset);
+    if (target === null || !target.file.endsWith(".py")) return null;
+    const fn = (this.tool.tree(target.file)?.d.statements as ParseNode[] | undefined)?.find(
+      (s) => s.nodeType === FIXTURE_NODE.Function && (s.d.name as ParseNode).start === target.offset,
+    );
+    return fn !== undefined && fixtureName(fn) !== null ? { file: target.file, fn } : null;
   }
 
   private scan(file: string, statements: readonly ParseNode[], classes: readonly string[], testFile: boolean): void {
@@ -625,13 +890,11 @@ class FixtureIndex {
       const name = fixtureName(statement);
       let fixture: Fixture | null = null;
       if (name !== null) {
-        fixture = { index: this.fixtures.length, fn: statement, file, classes, name, ...fixtureValues(statement), annotation: (statement.d.returnAnnotation as ParseNode | undefined) ?? null };
+        const attribute = statement.d.name.d.value as string;
+        fixture = { index: this.fixtures.length, fn: statement, file, home: file, attribute, classes, name, ...fixtureValues(statement), annotation: (statement.d.returnAnnotation as ParseNode | undefined) ?? null };
         this.fixtures.push(fixture);
         // A later def of the name binds it, as Python binds a name in a module or class body.
-        const key = scopeKey(file, classes);
-        const scope = this.scopes.get(key) ?? new Map<string, Fixture>();
-        scope.set(name, fixture);
-        this.scopes.set(key, scope);
+        this.register(fixture);
       }
       if (testFile) this.defs.push({ file, classes, fn: statement, fixture });
     }
@@ -643,9 +906,11 @@ class FixtureIndex {
    * pyright names, is unpacked, or has no order itself, or when no order exists.
    */
   private order(key: string): string[] | null {
-    if (this.orders.has(key)) return this.orders.get(key)!;
-    // A class that is its own base, through a cycle, has no order.
-    this.orders.set(key, null);
+    return linearization(key, (k) => this.bases(k), this.orders);
+  }
+
+  /** A class's bases of the repo, each by its key, a base outside the repo left out; null when a base is no class pyright names or is unpacked. */
+  private bases(key: string): string[] | null {
     const info = this.classInfo.get(key)!;
     const bases: string[] = [];
     for (const arg of info.node.d.arguments as ParseNode[]) {
@@ -663,16 +928,7 @@ class FixtureIndex {
       if (!this.classInfo.has(baseKey)) return null;
       bases.push(baseKey);
     }
-    const baseOrders: string[][] = [];
-    for (const base of bases) {
-      const known = this.order(base);
-      if (known === null) return null;
-      baseOrders.push(known);
-    }
-    const merged = c3Merge([...baseOrders, bases]);
-    const out = merged === null ? null : [key, ...merged];
-    this.orders.set(key, out);
-    return out;
+    return bases;
   }
 
   /**
@@ -709,7 +965,7 @@ class FixtureIndex {
       if (fixture === null) for (const key of order) for (const name of this.classMarks(key)) given.add(name);
     }
     if (fixture === null) for (const name of parametrized(pytestmarks(this.tool.tree(file)!.d.statements as ParseNode[]))) given.add(name);
-    const consumer = { file, steps, params: fixtureParameters(fn, inClass, given), given, fixture };
+    const consumer = { file, source: file, steps, params: fixtureParameters(fn, inClass, given), given, fixture };
     this.consumers.push(consumer);
     if (fixture !== null) this.defScopes.set(fixture.index, consumer);
   }
@@ -731,7 +987,7 @@ class FixtureIndex {
       steps.push(order);
     }
     const given = new Set<string>();
-    const scope = { file: fixture.file, steps, params: fixtureParameters(fixture.fn, fixture.classes.length > 0, given), given, fixture };
+    const scope = { file: fixture.home, source: fixture.file, steps, params: fixtureParameters(fixture.fn, fixture.classes.length > 0, given), given, fixture };
     this.defScopes.set(fixture.index, scope);
     return scope;
   }
@@ -755,7 +1011,7 @@ class FixtureIndex {
       const own = this.defScope(current);
       if (own === null) return fixtureParameters(current.fn, current.classes.length > 0, new Set()).length > 0;
       // The parameter is asked for by `current`, so a fixture of its own name skips `current`, as pytest overrides one.
-      const asked: Consumer = { file: consumer.file, steps: consumer.steps, params: [], given: consumer.given, fixture: current };
+      const asked: Consumer = { file: consumer.file, source: consumer.source, steps: consumer.steps, params: [], given: consumer.given, fixture: current };
       for (const param of own.params) {
         const name = param.d.name.d.value as string;
         if (consumer.given.has(name)) {
@@ -805,6 +1061,44 @@ class FixtureIndex {
    * itself, a fixture asking for its own name, skips the step, as pytest overrides a fixture. Then
    * the same module, then `conftest.py` in the same folder and in each folder above.
    */
+  /**
+   * Whether a `pytest_generate_tests` hook may parametrize a consumer's parameter of this name, so
+   * pytest may pass it a value no fixture gives: a hook in its module or in a `conftest.py` of its
+   * folder or of a folder above, the path `resolve` walks (hookNames).
+   */
+  generates(consumer: Consumer, name: string): boolean {
+    for (const file of lookupModules(consumer.file)) {
+      const names = this.hookNames(file);
+      if (names === "all" || names.has(name)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * The names a module's `pytest_generate_tests` hooks parametrize: each def of that name outside
+   * any class or def, and each `.parametrize(...)` call anywhere in its body, by its first argument
+   * or `argnames=`, a string literal of names split by commas. "all" when such a call names them
+   * any other way, a list or a variable among them, since the names are then not read.
+   */
+  private hookNames(file: string): ReadonlySet<string> | "all" {
+    const known = this.hooks.get(file);
+    if (known !== undefined) return known;
+    const names = new Set<string>();
+    let out: ReadonlySet<string> | "all" = names;
+    const module = this.tool.tree(file);
+    for (const fn of module === undefined ? [] : nodesIn(module)) {
+      if (fn.nodeType !== FIXTURE_NODE.Function || fn.d.name.d.value !== "pytest_generate_tests" || inScopeBelow(fn, module!)) continue;
+      for (const node of nodesIn(fn.d.suite as ParseNode)) {
+        if (node.nodeType !== FIXTURE_NODE.Call || lastName(node) !== "parametrize" || (node.d.leftExpr as ParseNode).nodeType !== FIXTURE_NODE.MemberAccess) continue;
+        const written = stringValue(argument(node, "argnames", true));
+        if (written === null) out = "all";
+        else for (const name of written.split(",")) if (name.trim() !== "") names.add(name.trim());
+      }
+    }
+    this.hooks.set(file, out);
+    return out;
+  }
+
   resolve(consumer: Consumer, name: string): Fixture | null {
     const found = (key: string): Fixture | null => {
       const fixture = this.scopes.get(key)?.get(name);
@@ -814,16 +1108,11 @@ class FixtureIndex {
       const first = order.map((key) => this.classBinding(key, name)).find((binding) => binding !== null);
       if (first !== undefined && first !== "plain" && first !== consumer.fixture) return first;
     }
-    const inModule = found(scopeKey(consumer.file, []));
-    if (inModule !== null) return inModule;
-    let dir = path.posix.dirname(consumer.file);
-    for (;;) {
-      const conftest = dir === "." ? CONFTEST : `${dir}/${CONFTEST}`;
-      const fixture = conftest === consumer.file ? null : found(scopeKey(conftest, []));
+    for (const file of lookupModules(consumer.file)) {
+      const fixture = found(scopeKey(file, []));
       if (fixture !== null) return fixture;
-      if (dir === ".") return null;
-      dir = path.posix.dirname(dir);
     }
+    return null;
   }
 }
 
@@ -965,27 +1254,48 @@ function plan(index: FixtureIndex, files: ReadonlyMap<string, string>, types: Re
     }
     return [alias, ...rest].join(".");
   };
+  // Each parameter's annotation by its place; a def that two modules register, its own and one that
+  // imports it, or two that import it, has its parameters annotated only where every one of them agrees.
+  const annotations = new Map<string, { file: string; at: number; text: string | null }>();
+  const annotate = (file: string, at: number, text: string): void => {
+    const key = `${file}\0${at}`;
+    const known = annotations.get(key);
+    if (known === undefined) annotations.set(key, { file, at, text });
+    else if (known.text !== text) known.text = null;
+  };
   for (const consumer of index.consumers) {
     const variant = consumer.fixture === null ? undefined : asks.variants?.get(consumer.fixture.index);
     for (const param of consumer.params) {
       const name = param.d.name as ParseNode;
+      const at = name.start + name.length;
       let type: FixtureType | undefined;
       if (variant !== undefined && variant.param === name.d.value) {
-        if (variant.type === ANY_VALUE) overlayOf(consumer.file).insert(name.start + name.length, `: "${ANY_VALUE}"`);
-        type = variant.type === ANY_VALUE ? undefined : (variant.type ?? undefined);
+        if (variant.type === ANY_VALUE) {
+          annotate(consumer.source, at, `: "${ANY_VALUE}"`);
+          continue;
+        }
+        type = variant.type ?? undefined;
       } else {
-        const fixture = index.resolve(consumer, name.d.value as string);
+        const fixture = index.generates(consumer, name.d.value as string) ? null : index.resolve(consumer, name.d.value as string);
         type = fixture === null ? undefined : types.get(fixture.index);
-        if (type !== undefined && index.overridden(consumer, fixture!, types, asks.independent)) continue;
+        if (type !== undefined && index.overridden(consumer, fixture!, types, asks.independent)) type = undefined;
       }
-      const annotation = type === undefined ? null : nameIn(consumer.file, type);
-      if (annotation !== null) overlayOf(consumer.file).insert(name.start + name.length, `: "${annotation}"`);
+      const annotation = type === undefined ? null : nameIn(consumer.source, type);
+      annotate(consumer.source, at, annotation === null ? "" : `: "${annotation}"`);
     }
   }
+  for (const { file, at, text } of annotations.values()) if (text !== null && text !== "") overlayOf(file).insert(at, text);
   const valueAsks = new Map<number, { file: string; offset: number; prefix: string | null }[]>();
+  // A def two modules register is wrapped once, and each of its fixtures asks the same places.
+  const wrapped = new Map<ParseNode, { file: string; offset: number; prefix: string | null }[]>();
   for (const i of asks.values ?? []) {
     const fixture = index.fixtures[i]!;
     if (!askable(fixture)) continue;
+    const known = wrapped.get(fixture.fn);
+    if (known !== undefined) {
+      valueAsks.set(i, known);
+      continue;
+    }
     const places = fixture.values.map(({ node: value, yieldFrom }, k) => {
       if (value.nodeType === FIXTURE_NODE.Name && !yieldFrom) return { file: fixture.file, offset: value.start, prefix: null };
       const name = `_tmb_fx_${i}_${k}`;
@@ -995,6 +1305,7 @@ function plan(index: FixtureIndex, files: ReadonlyMap<string, string>, types: Re
       overlay.insert(value.start + value.length, suffix);
       return { file: fixture.file, offset: value.start, prefix };
     });
+    wrapped.set(fixture.fn, places);
     valueAsks.set(i, places);
   }
   const declaredAsks = new Map<number, { file: string; line: number; nameAt: number }>();
@@ -1032,12 +1343,18 @@ const rendered = (overlays: ReadonlyMap<string, Overlay>): Map<string, string> =
 function typeOfValues(tool: FixtureTool, asks: readonly Ask[]): FixtureType | null {
   let common: FixtureType | null = null;
   for (const at of asks) {
-    const type = tool.classAt(at.file, at.offset, "type");
+    const type = instanceClassAt(tool, at);
     if (type === null || (common !== null && !sameType(common, type))) return null;
     common = type;
   }
   return common;
 }
+
+/**
+ * The class pyright's type definition names at a place, only when pyright's type there is an
+ * instance: a class object, `return App`, is no `App` pytest passes, and is left untyped.
+ */
+const instanceClassAt = (tool: FixtureTool, at: Ask): FixtureType | null => (tool.instanceAt(at.file, at.offset) ? tool.classAt(at.file, at.offset, "type") : null);
 
 /** No override is taken to leave a fixture's type as it is: the rule while fixtures are still being typed. */
 const NEVER_INDEPENDENT: Independence = () => false;
@@ -1080,7 +1397,7 @@ function typeFixtures(index: FixtureIndex, files: ReadonlyMap<string, string>, t
         types.set(i, type);
         typed++;
       }
-      for (const [i, at] of asked.declared) declaredAnswers.set(i, tool.classAt(at.file, at.offset, "type"));
+      for (const [i, at] of asked.declared) declaredAnswers.set(i, instanceClassAt(tool, at));
     }
     if (typed === 0 && applyDeclared() === 0) break;
   }
@@ -1144,13 +1461,77 @@ function independence(index: FixtureIndex, files: ReadonlyMap<string, string>, t
 }
 
 /**
+ * The def a consumer's fixture parameter is filled from, for the called-fixture rule (README.md, "A
+ * called fixture parameter"): by the parameter's name's offset in the copy of its file pyright
+ * reads, `${file}\0${offset}`, the fixture def's file and its name's offset in that file's copy.
+ */
+export type CalledFixtures = ReadonlyMap<string, { file: string; offset: number }>;
+
+/** The key of a parameter's name in CalledFixtures. */
+export const calledFixtureKey = (file: string, offset: number): string => `${file}\0${offset}`;
+
+/**
+ * The values a fixture gives when its parameter is called, for the called-fixture rule: a plain
+ * `def`, not `async def`; for a generator every `yield` value, at least one, with no `yield from`;
+ * otherwise every `return` value, at least one, with no bare `return`. Null when it is none of these.
+ */
+export function calledFixtureValues(fn: ParseNode): ParseNode[] | null {
+  if (fn.d.isAsync === true) return null;
+  const { values, generator } = fixtureValues(fn);
+  if (values.length === 0 || values.some((v) => v.yieldFrom)) return null;
+  if (!generator && hasBareReturn(fn)) return null;
+  return values.map((v) => v.node);
+}
+
+/** Whether a def's own body, not a def, class or lambda nested in it, holds a `return` with no value. */
+function hasBareReturn(fn: ParseNode): boolean {
+  const visit = (node: ParseNode): boolean =>
+    childrenOf(node).some((child) => {
+      if (child.nodeType === FIXTURE_NODE.Function || child.nodeType === FIXTURE_NODE.Class || child.nodeType === FIXTURE_NODE.Lambda) return false;
+      return (child.nodeType === FIXTURE_NODE.Return && child.d.expr === undefined) || visit(child);
+    });
+  return visit(fn.d.suite as ParseNode);
+}
+
+/**
+ * Each consumer's parameter the called-fixture rule may answer a call of, with the fixture pytest's
+ * lookup fills it from, in the copies' offsets: none for a name a `pytest_generate_tests` hook may
+ * parametrize, and none for a def two modules register whose lookups give different fixtures.
+ */
+function calledFixtures(index: FixtureIndex, overlays: ReadonlyMap<string, Overlay>): CalledFixtures {
+  const inCopy = (file: string, offset: number): number => overlays.get(file)?.toOverlay(offset) ?? offset;
+  const found = new Map<string, { file: string; offset: number; fn: ParseNode } | null>();
+  for (const consumer of index.consumers) {
+    for (const param of consumer.params) {
+      const name = param.d.name as ParseNode;
+      const fixture = index.generates(consumer, name.d.value as string) ? null : index.resolve(consumer, name.d.value as string);
+      const key = calledFixtureKey(consumer.source, inCopy(consumer.source, name.start));
+      const known = found.get(key);
+      if (known === null || (known !== undefined && known.fn !== fixture?.fn)) found.set(key, null);
+      else if (known === undefined) found.set(key, fixture === null ? null : { file: fixture.file, offset: inCopy(fixture.file, (fixture.fn.d.name as ParseNode).start), fn: fixture.fn });
+    }
+  }
+  const out = new Map<string, { file: string; offset: number }>();
+  for (const [key, fact] of found) if (fact !== null) out.set(key, { file: fact.file, offset: fact.offset });
+  return out;
+}
+
+/**
  * The copies of the repo's test files that give pyright each fixture parameter's type, by file;
  * pyright is left reading them. `configs` are the repo's settings files, pytest's config among
  * them. A file with no fixture parameter pyright could type has none and is read as the commit holds it.
  */
 export function fixtureOverlays(files: ReadonlyMap<string, string>, tool: FixtureTool, configs: ReadonlyMap<string, string> = new Map()): ReadonlyMap<string, Overlay> {
+  return fixtureFacts(files, tool, configs).overlays;
+}
+
+/**
+ * The copies fixtureOverlays gives, and each consumer's parameter with the fixture it is filled
+ * from (CalledFixtures), in those copies' offsets; pyright is left reading the copies.
+ */
+export function fixtureFacts(files: ReadonlyMap<string, string>, tool: FixtureTool, configs: ReadonlyMap<string, string> = new Map()): { overlays: ReadonlyMap<string, Overlay>; called: CalledFixtures } {
   const index = new FixtureIndex(files, tool, pytestDiscovery(configs));
-  if (index.fixtures.length === 0) return new Map();
+  if (index.fixtures.length === 0) return { overlays: new Map(), called: new Map() };
   const { types, byDeclaration } = typeFixtures(index, files, tool);
   const independent = independence(index, files, tool, types, byDeclaration);
   // The copies with every typed parameter; an import pyright does not resolve to its class types nothing.
@@ -1162,7 +1543,7 @@ export function fixtureOverlays(files: ReadonlyMap<string, string>, tool: Fixtur
       const named = tool.classAt(imported.file, overlays.get(imported.file)!.tailStart(imported.line) + imported.nameAt, "definition");
       return named === null || named.file !== imported.type.file || named.qualified.join(".") !== imported.type.qualified.join(".");
     });
-    if (failed.length === 0) return overlays;
+    if (failed.length === 0) return { overlays, called: calledFixtures(index, overlays) };
     for (const imported of failed) dropped.add(imported.key);
   }
 }

@@ -207,8 +207,13 @@ export type GraphLink = { src: number; line: number; dst: number };
  * Every call seen at runtime is real, so a miss is a call the graph lacks. The calls that map to no
  * node are not scored, and are counted by cause; `otherLine` counts the misses whose two nodes the
  * graph links at another line.
+ *
+ * With `around`, which maps a callee nested in a function to the nearest named symbol around it, an
+ * edge to that named symbol recalls the call too, as {@link runtimeRelationRecall} rolls a nested
+ * callee up (CODE_GRAPH.md, "Granularity"); the calls counted stay the same, and `rolledUp` counts
+ * those recalled only so, so the score without the roll-up is `n - rolledUp`.
  */
-export function runtimeEdgeRecall(calls: readonly RuntimeCall[], graph: readonly GraphLink[]): Ratio & { unmapped: Causes; otherLine: number } {
+export function runtimeEdgeRecall(calls: readonly RuntimeCall[], graph: readonly GraphLink[], around?: ReadonlyMap<number, number>): Ratio & { unmapped: Causes; otherLine: number; rolledUp?: number } {
   const at = new Set(graph.map((g) => `${g.src}:${g.line}:${g.dst}`));
   const pairs = new Map<string, number[]>();
   for (const g of graph) pairs.set(`${g.src}:${g.dst}`, [...(pairs.get(`${g.src}:${g.dst}`) ?? []), g.line]);
@@ -216,6 +221,7 @@ export function runtimeEdgeRecall(calls: readonly RuntimeCall[], graph: readonly
   const seen = new Set<string>();
   let n = 0;
   let otherLine = 0;
+  let rolledUp = 0;
   for (const c of calls) {
     if ("unmapped" in c) {
       unmapped[c.unmapped] = (unmapped[c.unmapped] ?? 0) + 1;
@@ -225,10 +231,15 @@ export function runtimeEdgeRecall(calls: readonly RuntimeCall[], graph: readonly
     if (seen.has(key)) continue;
     seen.add(key);
     const [first, last] = c.lines ?? [c.line, c.line];
-    if (c.callees.some((dst) => at.has(`${c.caller}:${c.line}:${dst}`) || (pairs.get(`${c.caller}:${dst}`) ?? []).some((line) => line >= first && line <= last))) n++;
-    else if (c.callees.some((dst) => pairs.has(`${c.caller}:${dst}`))) otherLine++;
+    const linked = (dst: number) => at.has(`${c.caller}:${c.line}:${dst}`) || (pairs.get(`${c.caller}:${dst}`) ?? []).some((line) => line >= first && line <= last);
+    const rolled = c.callees.flatMap((dst) => (around?.has(dst) === true ? [around.get(dst)!] : []));
+    if (c.callees.some(linked)) n++;
+    else if (rolled.some(linked)) {
+      n++;
+      rolledUp++;
+    } else if ([...c.callees, ...rolled].some((dst) => pairs.has(`${c.caller}:${dst}`))) otherLine++;
   }
-  return { n, of: seen.size, unmapped: sortCauses(unmapped), otherLine };
+  return { n, of: seen.size, unmapped: sortCauses(unmapped), otherLine, ...(around === undefined ? {} : { rolledUp }) };
 }
 
 /** Where a node counts for relations: the named symbol that holds it, after roll-up, and its file. */

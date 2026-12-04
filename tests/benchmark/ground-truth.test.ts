@@ -102,8 +102,8 @@ describe("Python's own parser as the ground truth", () => {
     expect(Object.fromEntries(calls)).toEqual({
       // `wraps(f)` and the call of its result.
       "cart.py:3-4": 2,
-      // `lru_cache()` and `list()` run where `total` is defined; `round` in the class body.
-      "cart.py:": 3,
+      // The bare `@deco`, `lru_cache()` and `list()` run where `total` is defined; `round` in the class body.
+      "cart.py:": 4,
       "cart.py:6-10": 2,
       "cart.py:15-16": 1,
       "cart.py:14-17": 1,
@@ -122,7 +122,20 @@ describe("Python's own parser as the ground truth", () => {
   test("an @overload stub is no function, and its body's calls belong to the code around it; stubs no definition follows are one function", () => {
     const { functions, calls } = groundTruthCounts(pythonGroundTruth(new Map([["wheel.py", STUBS]])));
     expect(functions.get("wheel.py")).toEqual(["10-11", "16-17", "19-20", "22-26"]);
-    expect(Object.fromEntries(calls)).toEqual({ "wheel.py:": 1, "wheel.py:22-26": 1 });
+    // `check(n)` and the six bare decorators, each a call of the code around its `def`, a class body's counted for the file.
+    expect(Object.fromEntries(calls)).toEqual({ "wheel.py:": 7, "wheel.py:22-26": 1 });
+  });
+
+  test("a bare decorator, a name or a dotted name, is a call and a site of the code around; one of another shape is neither", () => {
+    const text = ["@cache", "@app.hooks.before", "@handlers[0]", "def run():", "    return 1", "", "class Job:", "    @property", "    def size(self):", "        return 0", ""].join("\n");
+    const ref = pythonGroundTruth(new Map([["deco.py", text]]));
+    expect(Object.fromEntries(groundTruthCounts(ref).calls)).toEqual({ "deco.py:": 3 });
+    const file = ref.files["deco.py"] as { sites: [number, number, number, string[], string][] };
+    expect(file.sites.map(([, line, character, names, shape]) => [line, character, names, shape])).toEqual([
+      [1, 1, ["cache"], "name"],
+      [2, 11, ["before"], "chain"],
+      [8, 5, ["property"], "name"],
+    ]);
   });
 
   test("a file Python cannot parse is named, not scored", () => {

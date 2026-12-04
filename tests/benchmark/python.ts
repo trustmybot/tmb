@@ -141,8 +141,11 @@ type NodeDeclaration = { file: string; name: string; kind: DeclaredKind; line: n
  * A tool's answer at one place: none, or the declarations it gives, those that are nodes apart.
  * `nameMismatch` counts the declarations in the repo that are nodes of another name than the one
  * called, which are no declaration for that name and so not among `nodes`; `inRepo` counts them too.
+ * `places` gives the file and the line, from 1, of each declaration in the repo, a node or not.
  */
-export type CheckerAnswer = { answered: false; notWritten?: boolean } | { answered: true; nodes: NodeDeclaration[]; nameMismatch: number; outside: number; inRepo: number };
+export type CheckerAnswer = { answered: false; notWritten?: boolean } | { answered: true; nodes: NodeDeclaration[]; nameMismatch: number; outside: number; inRepo: number; places?: DeclarationPlace[] };
+/** Where a declaration a tool gives is written: its file and the line, from 1, its name starts on. */
+export type DeclarationPlace = { file: string; line: number };
 
 const placeKey = (file: string, pos: number) => `${file}:${pos}`;
 
@@ -272,7 +275,8 @@ export async function checkerAnswers(
       if (p.names === undefined || declaresName(answer, n, p.names)) nodes.push(n);
       else nameMismatch++;
     }
-    out.set(placeKey(p.file, p.pos), { answered: true, nodes, nameMismatch, outside: decls.length - own.length, inRepo: own.length });
+    const places = own.map((d) => ({ file: path.relative(root, d.file).split(path.sep).join("/"), line: d.start.line + 1 }));
+    out.set(placeKey(p.file, p.pos), { answered: true, nodes, nameMismatch, outside: decls.length - own.length, inRepo: own.length, places });
   });
   return out;
 }
@@ -327,18 +331,88 @@ export function groundTruthEdges(
   return { calls, counts, nameMismatch };
 }
 
-/** One edge of the graph: where it is, and the node it resolves to, by its own name and lines. */
-export type PythonEdge = { file: string; pos: number; dst: string; dstName: string; start: number; end: number };
-export type NamedNodes = ReadonlyMap<string, readonly { name: string; start: number; end: number }[]>;
+/**
+ * One edge of the graph: where it is, and the node it resolves to, by its own name and lines.
+ * `calledValueAdded` marks a target the called-value rule added
+ * beside a module-level variable's node: a further target row of a resolved call whose own row
+ * goes to a global variable (`graphEdges`). `constructionRuns` marks a target that is what a
+ * construction runs, not the class the references name: a further target row of a resolved call
+ * whose own row goes to a class (the `__init__` the construction runs), and the `__call__` a call
+ * of a construction's result reaches, `C()(x)`, a resolved call whose name is the inner call's text.
+ */
+/**
+ * An edge of the graph to judge. `namedFunction` is set when its target is a named symbol of the
+ * function kinds: a function or a method no function holds, so every def, lambda or name written in
+ * its lines has it as the nearest named def around it.
+ */
+export type PythonEdge = { file: string; pos: number; dst: string; dstName: string; start: number; end: number; calledValueAdded?: boolean; constructionRuns?: boolean; namedFunction?: boolean; besideFunction?: boolean };
+/**
+ * The graph's named nodes, by file: each one's own name and lines, and, for a def written with
+ * decorators, the last name of each decorator's callee, `g` for `@g`, `@a.g` or `@g(…)`, top one first.
+ */
+export type NamedNodes = ReadonlyMap<string, readonly { name: string; start: number; end: number; decorators?: readonly string[] }[]>;
+
+/**
+ * The verdict on an edge whose callee is a value: every reference answer for it is a declaration in
+ * the repo that is no node, a variable, a parameter or an attribute. The references name the
+ * variable, not what it holds, so they cannot judge the edge; the runtime calls do.
+ */
+export const CALLED_VALUE = "not judged: a called value (the references name the variable, not what it holds)";
+
+/**
+ * The verdict on an edge to what a construction runs, the `__init__` beside the class or the
+ * `__call__` of `C()(x)`: the references name the class at the call, never what it runs, so they
+ * cannot judge the edge; the runtime calls do.
+ */
+export const CONSTRUCTION_RUNS = "not judged: what a construction runs (the references name the class, not the __init__ or __call__ that runs)";
+
+/**
+ * The verdict on an edge of type-based resolution to the named def around what the references
+ * name: a call proven to run a def nested in a function, or a lambda, ends at the named symbol
+ * around it (CODE_GRAPH.md, "Granularity"), while the references name that nested def, or the
+ * variable or parameter that holds it, all written inside the target's lines. Decided from the
+ * syntax alone: the target is a function or a method no function holds (PythonEdge's
+ * `namedFunction`) and every declaration a reference gives there is in the repo, inside its lines.
+ */
+export const ENCLOSING_DEF = "not judged: a use of the named def around a nested one (the references name the nested def, or the variable or parameter that holds it, not the named def around it)";
+
+/**
+ * The verdict on a further target of type-based resolution beside a call's own target, a def, that
+ * is the decorator whose wrapper the def's name holds: a call of a decorated def runs the wrapper,
+ * a def nested in the decorator, and gains the named symbol around it (CODE_GRAPH.md, "A decorator's
+ * calls"), while the references name the decorated def. Decided from the syntax alone: the edge is a
+ * further target beside a call whose own target is a function or a method (PythonEdge's
+ * `besideFunction`), the target is a function or a method no function holds (`namedFunction`) that
+ * holds a node nested in its lines, and a decorator written above a def the references name calls
+ * the target's name.
+ */
+export const DECORATOR_WRAPPER = "not judged: the decorator whose wrapper a decorated def's name holds (the references name the decorated def, not the decorator around the wrapper that runs)";
+
+/**
+ * The resolution that made the edge being judged. Only type-based resolution resolves a call of a
+ * variable by what the variable holds, so only its edges can be called values; `other` is the
+ * reference asked beside the judging one, such as pyright beside the second judge.
+ */
+export type JudgedResolution = { resolution: "nameBased" } | { resolution: "typeBased"; other?: ReadonlyMap<string, CheckerAnswer> };
+const NAME_BASED: JudgedResolution = { resolution: "nameBased" };
+
+/** Whether an answer gives only declarations in the repo that are no node: the callee is a value. */
+const namesOnlyNoNode = (a: CheckerAnswer): boolean => a.answered && a.nodes.length === 0 && a.nameMismatch === 0 && a.outside === 0 && a.inRepo > 0;
 
 /**
  * The verdict on one edge (CODE_GRAPH.md, Benchmark): right when the judging tool, at the edge's
  * position, gives a declaration that is the target node: in its file, of its name, on a line it
  * holds, and no smaller node of that name holds that line. Wrong when the tool gives declarations
- * and none is, those outside the repo included. Not judged when the tool gives none.
+ * and none is, those outside the repo included. Not judged when the tool gives none. For an edge of
+ * type-based resolution, a called value ({@link CALLED_VALUE}) when every declaration it gives, and
+ * every one `by.other` gives there, another reference such as pyright beside the second judge, is in
+ * the repo and no node. Name-based resolution has no rule that resolves a variable by what it holds,
+ * so its edge on such a callee stays wrong. A target the
+ * called-value rule added beside a module-level variable's node is {@link CALLED_VALUE}; an edge to
+ * what a construction runs is {@link CONSTRUCTION_RUNS}.
  */
-export function judgeEdge(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes): "right" | "wrong" | "not judged" {
-  const v = verdictOf(edge, answers, nodes);
+export function judgeEdge(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes, by: JudgedResolution = NAME_BASED): "right" | "wrong" | "not judged" | typeof CALLED_VALUE | typeof CONSTRUCTION_RUNS | typeof ENCLOSING_DEF | typeof DECORATOR_WRAPPER {
+  const v = verdictOf(edge, answers, nodes, by);
   return v === SAME_VARIABLE ? "right" : v;
 }
 
@@ -353,8 +427,18 @@ export function agreedBySameVariable(edge: PythonEdge, answers: ReadonlyMap<stri
   return verdictOf(edge, answers, nodes) === SAME_VARIABLE;
 }
 
-function verdictOf(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes): "right" | "wrong" | "not judged" | typeof SAME_VARIABLE {
-  const a = answers.get(placeKey(edge.file, edge.pos));
+function verdictOf(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>, nodes: NamedNodes, by: JudgedResolution = NAME_BASED): "right" | "wrong" | "not judged" | typeof SAME_VARIABLE | typeof CALLED_VALUE | typeof CONSTRUCTION_RUNS | typeof ENCLOSING_DEF | typeof DECORATOR_WRAPPER {
+  // The references name the class at a construction, never the __init__ or __call__ it runs.
+  if (edge.constructionRuns === true) return CONSTRUCTION_RUNS;
+  const key = placeKey(edge.file, edge.pos);
+  const a = answers.get(key);
+  if (by.resolution === "typeBased" && a !== undefined && namesOnlyNoNode(a)) {
+    // A reference that gives no answer says nothing against the value; one that names a node or a place outside the repo does.
+    const second = by.other?.get(key);
+    if (second === undefined || !second.answered || namesOnlyNoNode(second)) return CALLED_VALUE;
+  }
+  // The references name the variable at the call, never what it holds.
+  if (edge.calledValueAdded === true) return CALLED_VALUE;
   if (a === undefined || !a.answered) return "not judged";
   const holds = (n: { start: number; end: number }, line: number) => n.start <= line && n.end >= line;
   const agreeing = a.nodes.filter(
@@ -364,32 +448,102 @@ function verdictOf(edge: PythonEdge, answers: ReadonlyMap<string, CheckerAnswer>
       holds(edge, d.line) &&
       !(nodes.get(edge.dst) ?? []).some((n) => n.name === d.name && holds(n, d.line) && n.end - n.start < edge.end - edge.start),
   );
-  if (agreeing.length === 0) return "wrong";
+  if (agreeing.length === 0) {
+    // As for a called value: a second reference that gives no answer says nothing against it; one that names another place does.
+    const second = by.resolution === "typeBased" ? by.other?.get(key) : undefined;
+    const inside = by.resolution === "typeBased" && namesInside(edge, a) && (second === undefined || !second.answered || namesInside(edge, second));
+    if (inside) return ENCLOSING_DEF;
+    return by.resolution === "typeBased" && decoratorOfNamed(edge, a, nodes) ? DECORATOR_WRAPPER : "wrong";
+  }
   return agreeing.some((d) => d.sameVariable !== true) ? "right" : SAME_VARIABLE;
 }
 
-/** Every call edge of the graph from the given files: where it is, and the node it resolves to. */
+/** Whether an edge is {@link DECORATOR_WRAPPER}'s: a further target beside a def, a named function holding a nested node, that a decorator written above a def the reference names calls. */
+function decoratorOfNamed(edge: PythonEdge, a: CheckerAnswer, nodes: NamedNodes): boolean {
+  if (edge.besideFunction !== true || edge.namedFunction !== true || !a.answered) return false;
+  const inFile = nodes.get(edge.dst) ?? [];
+  if (!inFile.some((n) => n.start > edge.start && n.end <= edge.end)) return false;
+  return a.nodes.some((d) => (nodes.get(d.file) ?? []).some((n) => n.name === d.name && n.start <= d.line && n.end >= d.line && (n.decorators ?? []).includes(edge.dstName)));
+}
+
+/** Whether an edge's target is the named def around every declaration a reference gives: the target is `namedFunction` and each declaration is in the repo, in its file, on a line it holds below its own first line, so nested in it. */
+function namesInside(edge: PythonEdge, a: CheckerAnswer | undefined): boolean {
+  if (edge.namedFunction !== true || a === undefined || !a.answered || a.outside > 0 || a.places === undefined || a.places.length === 0) return false;
+  return a.places.every((p) => p.file === edge.dst && p.line > edge.start && p.line <= edge.end);
+}
+
+/**
+ * The rows of `edges e` that are a target of a resolved call: the call's own row, in the state
+ * 'resolved', and each further target row of it, stored with no state at the call's place (build.ts).
+ */
+const TARGET_OF_RESOLVED_CALL = `(e.call_state = 'resolved' OR (e.call_state IS NULL AND EXISTS (
+  SELECT 1 FROM edges r WHERE r.layer = e.layer AND r.src_id = e.src_id AND r.kind = e.kind AND r.dst_name = e.dst_name AND r.line IS e.line AND r.pos IS e.pos AND r.call_state = 'resolved')))`;
+
+/** Every call edge of the graph from the given files: where it is, and the node it resolves to, each target of a resolved call (`TARGET_OF_RESOLVED_CALL`). */
 function graphEdges(db: Database, files: ReadonlySet<string>): (PythonEdge & GraphCall)[] {
   const rows = db
     .query(
-      `SELECT s.path AS file, e.line AS line, e.pos AS pos, e.dst_name AS name, d.path AS dst, d.qualified_name AS qualified, d.start_line AS start, d.end_line AS end
+      `SELECT s.path AS file, e.line AS line, e.pos AS pos, e.dst_name AS name, e.call_state AS state, d.path AS dst, d.qualified_name AS qualified, d.start_line AS start, d.end_line AS end,
+              (SELECT k.kind FROM edges r JOIN symbols k ON k.id = r.dst_id WHERE r.layer = e.layer AND r.src_id = e.src_id AND r.kind = e.kind AND r.dst_name = e.dst_name AND r.line IS e.line AND r.pos IS e.pos AND r.call_state = 'resolved') AS callKind,
+              d.kind AS dstKind, (SELECT p.kind FROM symbols p WHERE p.id = d.parent_id) AS parentKind
          FROM edges e JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id
-        WHERE e.layer = ? AND e.call_state = 'resolved'`,
+        WHERE e.layer = ? AND ${TARGET_OF_RESOLVED_CALL}`,
     )
-    .all(BASE_LAYER) as { file: string; line: number; pos: number | null; name: string; dst: string; qualified: string; start: number | null; end: number | null }[];
+    .all(BASE_LAYER) as { file: string; line: number; pos: number | null; name: string; state: string | null; dst: string; qualified: string; start: number | null; end: number | null; callKind: string | null; dstKind: string; parentKind: string | null }[];
   return rows
     .filter((r) => files.has(r.file) && r.pos !== null)
-    .map((r) => ({ file: r.file, line: r.line, pos: r.pos!, name: r.name, dst: r.dst, dstName: r.qualified.slice(r.qualified.lastIndexOf(".") + 1), start: r.start ?? 0, end: r.end ?? r.start ?? 0 }));
+    .map((r) => ({
+      file: r.file,
+      line: r.line,
+      pos: r.pos!,
+      name: r.name,
+      dst: r.dst,
+      dstName: r.qualified.slice(r.qualified.lastIndexOf(".") + 1),
+      start: r.start ?? 0,
+      end: r.end ?? r.start ?? 0,
+      ...(r.state === null && r.callKind === NODE_LABELS.globalVariable ? { calledValueAdded: true } : {}),
+      ...((r.state === null && r.callKind === NODE_LABELS.type) || (r.state === "resolved" && r.qualified.endsWith(".__call__") && r.name.endsWith(")")) ? { constructionRuns: true } : {}),
+      ...(ROLLED_FUNCTIONS.has(r.dstKind) && (r.parentKind === null || !ROLLED_FUNCTIONS.has(r.parentKind)) ? { namedFunction: true } : {}),
+      ...(r.state === null && r.callKind !== null && ROLLED_FUNCTIONS.has(r.callKind) ? { besideFunction: true } : {}),
+    }));
 }
 
-/** The graph's named nodes, by file: each one's own name and lines. */
-function namedNodes(db: Database): Map<string, { name: string; start: number; end: number }[]> {
+/** The graph's named nodes, by file: each one's own name and lines, and a def's decorators read from its text (decoratorNames). */
+function namedNodes(db: Database, texts: ReadonlyMap<string, string>): Map<string, { name: string; start: number; end: number; decorators?: string[] }[]> {
   const rows = db
-    .query("SELECT path, qualified_name AS qualified, start_line AS start, end_line AS end FROM symbols WHERE layer = ? AND kind != 'file' AND unnamed = 0")
-    .all(BASE_LAYER) as { path: string; qualified: string; start: number; end: number }[];
-  const out = new Map<string, { name: string; start: number; end: number }[]>();
-  for (const r of rows) out.set(r.path, [...(out.get(r.path) ?? []), { name: r.qualified.slice(r.qualified.lastIndexOf(".") + 1), start: r.start, end: r.end }]);
+    .query("SELECT path, kind, qualified_name AS qualified, start_line AS start, end_line AS end FROM symbols WHERE layer = ? AND kind != 'file' AND unnamed = 0")
+    .all(BASE_LAYER) as { path: string; kind: string; qualified: string; start: number; end: number }[];
+  const out = new Map<string, { name: string; start: number; end: number; decorators?: string[] }[]>();
+  const linesOf = new Map<string, string[]>();
+  for (const r of rows) {
+    const name = r.qualified.slice(r.qualified.lastIndexOf(".") + 1);
+    let decorators: string[] = [];
+    if (ROLLED_FUNCTIONS.has(r.kind) && texts.has(r.path)) {
+      if (!linesOf.has(r.path)) linesOf.set(r.path, texts.get(r.path)!.split("\n"));
+      decorators = decoratorNames(linesOf.get(r.path)!, r.start, name);
+    }
+    out.set(r.path, [...(out.get(r.path) ?? []), { name, start: r.start, end: r.end, ...(decorators.length > 0 ? { decorators } : {}) }]);
+  }
   return out;
+}
+
+/**
+ * The last name of each decorator's callee written above the def `name` whose node starts at the
+ * 1-based line `start`, its first decorator's (python_ground_truth.py), top one first: `g` for a line
+ * `@g`, `@a.g` or `@g(…)`. Read from the text alone: the lines from `start` up to the line that
+ * writes `def name` or `async def name`, each that starts with `@` once indented. None for a def
+ * written with no decorator, or a line of another shape.
+ */
+function decoratorNames(lines: readonly string[], start: number, name: string): string[] {
+  const out: string[] = [];
+  const def = new RegExp(`^\\s*(async\\s+)?def\\s+${name.replace(/[^\w]/g, "\\$&")}\\b`);
+  for (let i = start - 1; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (def.test(line)) return out;
+    const decorator = /^\s*@\s*([A-Za-z_][\w.]*)/.exec(line);
+    if (decorator !== null) out.push(decorator[1]!.slice(decorator[1]!.lastIndexOf(".") + 1));
+  }
+  return [];
 }
 
 /** A node of the graph a runtime edge's end may map to: a file, a type, a function or a method. */
@@ -493,7 +647,8 @@ export function runtimeCallee(nodes: ReadonlyMap<string, readonly RuntimeNode[]>
 }
 
 /**
- * Every resolved call of the graph: the node that owns it, its line, and its target. A call owned
+ * Every resolved call of the graph: the node that owns it, its line, and each of its targets, the
+ * call's own row and every further target row (`TARGET_OF_RESOLVED_CALL`). A call owned
  * by a node that is no file, type, function or method, such as the variable of a module-level or
  * class-level assignment (`BIG = Box(3)`), counts as owned by the innermost such node around it, as
  * a runtime caller is a module's top level or a class body. Must edges only: a may edge is never
@@ -502,7 +657,7 @@ export function runtimeCallee(nodes: ReadonlyMap<string, readonly RuntimeNode[]>
 export function graphLinks(db: Database, nodes: ReadonlyMap<string, readonly RuntimeNode[]> = runtimeNodes(db)): GraphLink[] {
   const rows = db
     .query(
-      "SELECT e.src_id AS src, e.line, e.dst_id AS dst, s.kind, s.path, s.start_line AS start, s.end_line AS end FROM edges e JOIN symbols s ON s.id = e.src_id WHERE e.layer = ? AND e.call_state = 'resolved' AND e.dst_id IS NOT NULL",
+      `SELECT e.src_id AS src, e.line, e.dst_id AS dst, s.kind, s.path, s.start_line AS start, s.end_line AS end FROM edges e JOIN symbols s ON s.id = e.src_id WHERE e.layer = ? AND ${TARGET_OF_RESOLVED_CALL} AND e.dst_id IS NOT NULL`,
     )
     .all(BASE_LAYER) as OwnedRow[];
   return ownedLinks(rows, nodes).map(({ src, line, dst }) => ({ src, line, dst }));
@@ -629,6 +784,27 @@ export function relationNodes(db: Database): Map<number, RelationNode> {
   return out;
 }
 
+/**
+ * Each function of the graph nested in another, or unnamed, by the nearest function or method around
+ * it that is neither: the named symbol a call proven to run it ends at (CODE_GRAPH.md, "Granularity"),
+ * as {@link relationNodes} rolls it up. A nested function with no such named symbol around it, as a
+ * lambda written at a module's top level, is left out.
+ */
+export function namedAround(db: Database): Map<number, number> {
+  const rows = db.query("SELECT id, kind, parent_id AS parent, unnamed FROM symbols WHERE layer = ?").all(BASE_LAYER) as { id: number; kind: string; parent: number | null; unnamed: number }[];
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const parentOf = (r: (typeof rows)[number]) => (r.parent === null ? undefined : byId.get(r.parent));
+  const nested = (r: (typeof rows)[number]): boolean => r.unnamed === 1 || (ROLLED_FUNCTIONS.has(r.kind) && ROLLED_FUNCTIONS.has(parentOf(r)?.kind ?? ""));
+  const out = new Map<number, number>();
+  for (const r of rows) {
+    if (!ROLLED_FUNCTIONS.has(r.kind) || !nested(r)) continue;
+    let at: (typeof rows)[number] | undefined = r;
+    while (at !== undefined && (nested(at) || !ROLLED_FUNCTIONS.has(at.kind))) at = parentOf(at);
+    if (at !== undefined) out.set(r.id, at.id);
+  }
+  return out;
+}
+
 /** Runtime edge recall of a graph against a runtime answer, per call site and per relation, with the lines that explain it. */
 export function scoreRuntime(
   db: Database,
@@ -637,10 +813,11 @@ export function scoreRuntime(
   const nodes = runtimeNodes(db);
   const calls = runtimeCalls(runtime.edges, nodes);
   const links = graphLinks(db, nodes);
-  const recall = runtimeEdgeRecall(calls, links);
+  const around = namedAround(db);
+  const recall = runtimeEdgeRecall(calls, links, around);
   // Recall is given twice: by must edges alone, the score of record, and by must and may edges together.
   const mayLinks = graphMayLinks(db, nodes);
-  const withMay = runtimeEdgeRecall(calls, [...links, ...mayLinks.map(({ src, line, dst }) => ({ src, line, dst }))]);
+  const withMay = runtimeEdgeRecall(calls, [...links, ...mayLinks.map(({ src, line, dst }) => ({ src, line, dst }))], around);
   const may = mayEdgeVerdicts(mayLinks, ranCalls(runtime.edges, nodes));
   const relations = runtimeRelationRecall(calls, links, relationNodes(db));
   const explicit = runtime.edges.filter((e) => e.kind === "explicit");
@@ -649,8 +826,8 @@ export function scoreRuntime(
   const t = runtime.tests;
   const detail = [
     `runtime: Python ${runtime.python}, tests ${t.passed} passed, ${t.failed} failed, ${t.errored} errored, ${t.skipped} skipped; ${explicit.length} explicit edges, ${runtime.edges.length - explicit.length} implicit (not scored); ${runtime.faults} collector faults`,
-    `runtime edge recall: ${recall.n} of ${recall.of} explicit edges that map to nodes, ${recall.otherLine} missed whose two nodes the graph links at another line`,
-    `runtime edge recall, must and may edges: ${withMay.n} of ${withMay.of} explicit edges that map to nodes`,
+    `runtime edge recall: ${recall.n} of ${recall.of} explicit edges that map to nodes, ${recall.rolledUp ?? 0} of them by the named symbol around a nested callee (${recall.n - (recall.rolledUp ?? 0)} without that roll-up), ${recall.otherLine} missed whose two nodes the graph links at another line`,
+    `runtime edge recall, must and may edges: ${withMay.n} of ${withMay.of} explicit edges that map to nodes, ${withMay.rolledUp ?? 0} of them by the named symbol around a nested callee (${withMay.n - (withMay.rolledUp ?? 0)} without that roll-up)`,
     `may edges: ${mayLinks.length}; on lines the tests ran, ${may.confirmed} confirmed and ${may.unconfirmed} unconfirmed, ${format({ n: may.confirmed, of: may.confirmed + may.unconfirmed })} confirmed; ${may.notJudged} on lines no test ran, not judged`,
     `runtime relation recall: ${relations.symbols.n} of ${relations.symbols.of} relations between named symbols, ${relations.filePairs.n} of ${relations.filePairs.of} file pairs`,
     ...Object.entries(sortCauses(implicit)).map(([via, n]) => `runtime implicit edges, by ${via}: ${n}`),
@@ -715,12 +892,16 @@ export async function measurePython(repoDir: string, sha: string, strategy: Stra
     // Type-based resolution's edges are pyright's, so the second judge judges them, asked at each edge alone.
     const judging = strategy === "typeBased" ? await checkerAnswers(repoDir, sha, texts, ref, edges, { tool: judgeDeclarations, sites: false }) : answers;
     const judge = strategy === "typeBased" ? JUDGE : `pyright ${CHECKER_VERSION}`;
-    const nodes = namedNodes(db);
-    const verdicts = { right: 0, sameVariable: [] as string[], wrong: [] as string[], notJudged: [] as string[], notWritten: [] as string[] };
+    const nodes = namedNodes(db, texts);
+    const verdicts = { right: 0, sameVariable: [] as string[], wrong: [] as string[], notJudged: [] as string[], notWritten: [] as string[], calledValue: [] as string[], constructionRuns: [] as string[], enclosingDef: [] as string[], decoratorWrapper: [] as string[] };
     for (const edge of edges) {
-      const v = verdictOf(edge, judging, nodes);
+      const v = verdictOf(edge, judging, nodes, strategy === "typeBased" ? { resolution: "typeBased", other: answers } : NAME_BASED);
       const at = `${edge.file}:${edge.line} \`${edge.name}\``;
       if (v === "right") verdicts.right++;
+      else if (v === CALLED_VALUE) verdicts.calledValue.push(at);
+      else if (v === CONSTRUCTION_RUNS) verdicts.constructionRuns.push(at);
+      else if (v === ENCLOSING_DEF) verdicts.enclosingDef.push(at);
+      else if (v === DECORATOR_WRAPPER) verdicts.decoratorWrapper.push(at);
       else if (v === SAME_VARIABLE) {
         verdicts.right++;
         verdicts.sameVariable.push(at);
@@ -753,7 +934,7 @@ export async function measurePython(repoDir: string, sha: string, strategy: Stra
     };
     const c = groundTruth.counts;
     const detail = [
-      `edge precision, by ${judge}: ${edges.length} edges, ${verdicts.right} right, ${verdicts.wrong.length} wrong, ${verdicts.notJudged.length} not judged (${judge} gives no answer)${verdicts.notJudged.length > 0 ? `, such as ${verdicts.notJudged.slice(0, EXAMPLES).join(", ")}` : ""}, ${verdicts.notWritten.length} not judged (${judge}'s answer is ${NOT_WRITTEN})${verdicts.notWritten.length > 0 ? `, such as ${verdicts.notWritten.slice(0, EXAMPLES).join(", ")}` : ""}`,
+      `edge precision, by ${judge}: ${edges.length} edges, ${verdicts.right} right, ${verdicts.wrong.length} wrong, ${verdicts.notJudged.length} not judged (${judge} gives no answer)${verdicts.notJudged.length > 0 ? `, such as ${verdicts.notJudged.slice(0, EXAMPLES).join(", ")}` : ""}, ${verdicts.notWritten.length} not judged (${judge}'s answer is ${NOT_WRITTEN})${verdicts.notWritten.length > 0 ? `, such as ${verdicts.notWritten.slice(0, EXAMPLES).join(", ")}` : ""}, ${verdicts.calledValue.length} ${CALLED_VALUE}${verdicts.calledValue.length > 0 ? `, such as ${verdicts.calledValue.slice(0, EXAMPLES).join(", ")}` : ""}, ${verdicts.constructionRuns.length} ${CONSTRUCTION_RUNS}${verdicts.constructionRuns.length > 0 ? `, such as ${verdicts.constructionRuns.slice(0, EXAMPLES).join(", ")}` : ""}, ${verdicts.enclosingDef.length} ${ENCLOSING_DEF}${verdicts.enclosingDef.length > 0 ? `, such as ${verdicts.enclosingDef.slice(0, EXAMPLES).join(", ")}` : ""}, ${verdicts.decoratorWrapper.length} ${DECORATOR_WRAPPER}${verdicts.decoratorWrapper.length > 0 ? `, such as ${verdicts.decoratorWrapper.slice(0, EXAMPLES).join(", ")}` : ""}`,
       ...(strategy === "typeBased" ? [`edge precision, agreed by same variable: ${verdicts.sameVariable.length} of the ${verdicts.right} right, by another binding of the name in the same scope as the one ${judge} names${verdicts.sameVariable.length > 0 ? `, such as ${verdicts.sameVariable.slice(0, EXAMPLES).join(", ")}` : ""}`] : []),
       `ground truth edges: ${c.sites} calls whose callee is a name, ${groundTruth.calls.length} declared as a node, ${c.misplaced} not where Python's parser places them (not judged), ${c.noAnswer} no answer (not judged), ${c.outside} outside the repo, ${c.noNode} declared in the repo as no node, ${groundTruth.nameMismatch} declared only as a node of another name than the one called`,
       `calls: ${graph.resolved + graph.external + graph.unresolved} with a state, ${graph.resolved} resolved, ${graph.external} external, ${graph.unresolved} unresolved`,
