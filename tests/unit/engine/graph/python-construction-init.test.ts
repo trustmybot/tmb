@@ -459,6 +459,154 @@ describe("a rebinding of __init__ after the class body leaves the construction t
   });
 });
 
+describe("a rebinding through a receiver that may be any class below its own leaves that class and every class below it alone", () => {
+  // Lines 8 to 10 hold the method that rebinds; line 24 a statement of make before the constructions.
+  const models = (method: [string, string, string], first = "    pass") =>
+    lines(
+      "class Base:", // 1
+      "    def __init__(self):",
+      "        self.n = 0",
+      "",
+      "    def quiet(self):", // 5
+      "        return None",
+      "",
+      ...method, // 8, 9, 10
+      "",
+      "", // 12
+      "class Sub(Base):",
+      "    def __init__(self):",
+      "        self.s = 0", // 15
+      "",
+      "",
+      "class Unrelated:",
+      "    def __init__(self):",
+      "        self.u = 0", // 20
+      "",
+      "",
+      "def make():",
+      first,
+      "    Base()", // 25
+      "    Sub()",
+      "    Unrelated()",
+      "    return 0",
+    );
+  const run = (text: string, more: Record<string, string> = {}) => typeBased({ "pkg/__init__.py": "", "pkg/models.py": text, ...more });
+  const base = "pkg/models.py:Base";
+  const sub = "pkg/models.py:Sub";
+  const unrelated = "pkg/models.py:Unrelated";
+  const belowAlone = (rows: Row[]): void => {
+    expect(callAt(rows, "pkg/models.py", "Base", 25)).toEqual(alone(base));
+    expect(callAt(rows, "pkg/models.py", "Sub", 26)).toEqual(alone(sub));
+    expect(callAt(rows, "pkg/models.py", "Unrelated", 27)).toEqual(withInit(unrelated, "pkg/models.py:Unrelated.__init__"));
+  };
+
+  test("`cls.__init__ = …` in `__init_subclass__`: a subclass with its own __init__ gains no __init__, the class edge stays", async () => {
+    const { db, rows } = await run(models(["    def __init_subclass__(cls, **kw):", "        super().__init_subclass__(**kw)", "        cls.__init__ = Base.quiet"]));
+    belowAlone(rows);
+    db.close();
+  });
+
+  test("`cls.__init__ = …` in a classmethod", async () => {
+    const { db, rows } = await run(models(["    @classmethod", "    def patch(cls):", "        cls.__init__ = Base.quiet"], "    Sub.patch()"));
+    belowAlone(rows);
+    db.close();
+  });
+
+  test("`self.__class__.__init__ = …` in an instance method", async () => {
+    const { db, rows } = await run(models(["    def reset(self):", "        self.n = 1", "        self.__class__.__init__ = Base.quiet"]));
+    belowAlone(rows);
+    db.close();
+  });
+
+  test("`setattr(cls, \"__init__\", …)` in `__class_getitem__`", async () => {
+    const { db, rows } = await run(models(["    def __class_getitem__(cls, item):", '        setattr(cls, "__init__", Base.quiet)', "        return cls"]));
+    belowAlone(rows);
+    db.close();
+  });
+
+  test("`self.__init__ = …` in an instance method keeps what the rule did: its own class alone", async () => {
+    const { db, rows } = await run(models(["    def reset(self):", "        self.n = 1", "        self.__init__ = self.quiet"]));
+    expect(callAt(rows, "pkg/models.py", "Base", 25)).toEqual(alone(base));
+    expect(callAt(rows, "pkg/models.py", "Sub", 26)).toEqual(withInit(sub, "pkg/models.py:Sub.__init__"));
+    expect(callAt(rows, "pkg/models.py", "Unrelated", 27)).toEqual(withInit(unrelated, "pkg/models.py:Unrelated.__init__"));
+    db.close();
+  });
+
+  test("a method that rebinds nothing keeps every __init__ edge", async () => {
+    const { db, rows } = await run(models(["    @classmethod", "    def build(cls):", "        return cls()"]));
+    expect(callAt(rows, "pkg/models.py", "Base", 25)).toEqual(withInit(base, "pkg/models.py:Base.__init__"));
+    expect(callAt(rows, "pkg/models.py", "Sub", 26)).toEqual(withInit(sub, "pkg/models.py:Sub.__init__"));
+    expect(callAt(rows, "pkg/models.py", "Unrelated", 27)).toEqual(withInit(unrelated, "pkg/models.py:Unrelated.__init__"));
+    db.close();
+  });
+
+  test("`cls.__init__ = …` in a method of a metaclass: a class it makes, and one below that, gain no __init__; a class of plain `type` keeps it", async () => {
+    const { db, rows } = await typeBased({
+      "pkg/__init__.py": "",
+      "pkg/meta.py": lines(
+        "def quiet(self):", // 1
+        "    return None",
+        "",
+        "",
+        "class Meta(type):", // 5
+        "    def stamp(cls):",
+        "        cls.__init__ = quiet",
+        "",
+        "",
+        "class Made(metaclass=Meta):", // 10
+        "    def __init__(self):",
+        "        self.m = 0",
+        "",
+        "",
+        "class Later(Made):", // 15
+        "    def __init__(self):",
+        "        self.l = 0",
+        "",
+        "",
+        "class Plain:", // 20
+        "    def __init__(self):",
+        "        self.p = 0",
+        "",
+        "",
+        "def make():", // 25
+        "    Later.stamp()",
+        "    Later()",
+        "    Plain()",
+        "    return 0",
+      ),
+    });
+    expect(callAt(rows, "pkg/meta.py", "Later", 27)).toEqual(alone("pkg/meta.py:Later"));
+    expect(callAt(rows, "pkg/meta.py", "Plain", 28)).toEqual(withInit("pkg/meta.py:Plain", "pkg/meta.py:Plain.__init__"));
+    db.close();
+  });
+
+  const everyAlone = (rows: Row[]): void => {
+    expect(callAt(rows, "pkg/models.py", "Base", 25)).toEqual(alone(base));
+    expect(callAt(rows, "pkg/models.py", "Sub", 26)).toEqual(alone(sub));
+    expect(callAt(rows, "pkg/models.py", "Unrelated", 27)).toEqual(alone(unrelated));
+  };
+  const plain = models(["    def plain(self):", "        return 0", ""]);
+  const WRAPPER = ["def wrapper(self):", "    return None", "", ""];
+
+  test("`type(self).__init__ = …` still names no one class: every construction keeps the class alone", async () => {
+    const { db, rows } = await run(models(["    def reset(self):", "        self.n = 1", "        type(self).__init__ = Base.quiet"]));
+    everyAlone(rows);
+    db.close();
+  });
+
+  test("a loop variable as the receiver still names no one class", async () => {
+    const { db, rows } = await run(plain, { "pkg/patch.py": lines("from pkg.models import Base, Sub", "", "", ...WRAPPER, "for k in (Base, Sub):", "    k.__init__ = wrapper") });
+    everyAlone(rows);
+    db.close();
+  });
+
+  test("`setattr` on a parameter still names no one class", async () => {
+    const { db, rows } = await run(plain, { "pkg/patch.py": lines(...WRAPPER, "def patch(k):", '    setattr(k, "__init__", wrapper)') });
+    everyAlone(rows);
+    db.close();
+  });
+});
+
 describe("a rebinding of a library class's __init__ changes no construction of the repo, installed or not", () => {
   const MODELS = lines(
     "class Base:", // 1

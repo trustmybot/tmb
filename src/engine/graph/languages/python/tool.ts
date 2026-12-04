@@ -1799,7 +1799,9 @@ function answerCalls(
      * an undecorated `def` written directly in its body, not under `if` or `try`, and no method binds
      * `self.__init__`. No class up to and including the deciding one has a class decorator, which may
      * give the class another `__init__` than the source shows, binds `__new__`, names a metaclass
-     * other than `type`, or has its `__init__` rebound after its body anywhere in the repo, and no
+     * other than `type`, or has its `__init__` rebound after its body anywhere in the repo, no class
+     * anywhere in the order has a rebinding that may land on it or any class below it, a metaclass's
+     * rebinding leaves only classes of plain `type`, and no
      * rebinding of an `__init__` anywhere has a receiver that names no one class (initRebindings).
      * The class gets `__new__` from `object`, or from the standard library's `BaseException`, which
      * returns an instance of the class and leaves its `__init__` to run; no other builtin `__new__`,
@@ -1827,6 +1829,10 @@ function answerCalls(
       if (metaCall === undefined || !isClass(metaCall.classType) || !ClassType.isBuiltIn(metaCall.classType, "type")) return null;
       const rebound = initRebindings();
       if (rebound.unknown) return null;
+      // A rebinding through a metaclass's method may land on any class whose metaclass is not plain `type`.
+      if (rebound.metaclass && !(meta !== undefined && isClass(meta) && ClassType.isBuiltIn(meta, "type"))) return null;
+      // A rebinding that may land on a class or any class below it reaches every class whose order holds that class.
+      if (order.some((key) => typeof key !== "string" && rebound.below.has(key))) return null;
       for (const key of order) {
         if (typeof key === "string") return null;
         const at = repoClassSyntax.get(key);
@@ -1910,17 +1916,22 @@ function answerCalls(
      * augmented, or a `del` of `<recv>.__init__`, and a call `setattr(<recv>, "__init__", ...)` or
      * `delattr(<recv>, "__init__")`, under any receiver, `monkeypatch.setattr` too, with the name a
      * plain string. Each receiver is the class of the repo pyright's definition at it names, or the
-     * class whose method has it as its first parameter (`self`, as selfBound reads it); a receiver
+     * class whose instance method has it as its first parameter (`self`, as selfBound reads it); a receiver
      * every declaration of which is outside the repo is left out, since a library class in the order
      * already stops the rule, and so is one an import of a library brings in (importedFromLibrary),
      * which the library being installed or not must not change; any other receiver names no one
-     * class, and `unknown` is then true. Read once, with one walk of every file, on the first construction that needs it; pyright is
+     * class, and `unknown` is then true. A receiver that may be the class it is written in or any
+     * class below it, the first parameter of a classmethod, of `__init_subclass__` or of
+     * `__class_getitem__`, or `self.__class__` in an instance method, puts that class in `below`, which
+     * stands for it and every class of the repo below it; the first parameter of a method of a
+     * metaclass, a class deriving from `type`, may be any class that metaclass makes, and sets
+     * `metaclass`. Read once, with one walk of every file, on the first construction that needs it; pyright is
      * asked only at each rebinding found.
      */
-    let rebindings: { classes: Set<ClassNode>; unknown: boolean } | null = null;
-    const initRebindings = (): { classes: ReadonlySet<ClassNode>; unknown: boolean } => {
+    let rebindings: { classes: Set<ClassNode>; below: Set<ClassNode>; metaclass: boolean; unknown: boolean } | null = null;
+    const initRebindings = (): { classes: ReadonlySet<ClassNode>; below: ReadonlySet<ClassNode>; metaclass: boolean; unknown: boolean } => {
       if (rebindings !== null) return rebindings;
-      const found = { classes: new Set<ClassNode>(), unknown: false };
+      const found = { classes: new Set<ClassNode>(), below: new Set<ClassNode>(), metaclass: false, unknown: false };
       const plainString = (e: ParseNode): string | null =>
         e.nodeType === NODE.StringList && (e.d.strings as ParseNode[]).every((part) => part.nodeType === FIXTURE_NODE.String) ? (e.d.strings as ParseNode[]).map((part) => part.d.value as string).join("") : null;
       for (const file of input.files.keys()) {
@@ -1928,15 +1939,49 @@ function answerCalls(
         const parsed = program.getParseResults(uri);
         if (parsed === undefined) continue;
         const lines = parsed.tokenizerOutput.lines;
+        /** The method and its class when a name is the first parameter of a method it is written in, a lambda in it included. */
+        const firstParameterOf = (name: ParseNode): { method: ParseNode; cls: ParseNode } | null => {
+          let method = scopeOf(name);
+          while (method !== undefined && method.nodeType === NODE.Lambda) method = scopeOf(method);
+          const cls = method?.nodeType === NODE.Function ? scopeOf(method) : undefined;
+          if (cls?.nodeType !== NODE.Class || (method!.d.params as ParseNode[])[0]?.d.name?.d.value !== name.d.value) return null;
+          return { method: method!, cls };
+        };
+        /**
+         * What a method's first parameter holds: any class a metaclass makes, in a method of a class
+         * deriving from `type`; the class or any class below it, in a classmethod, `__init_subclass__`
+         * or `__class_getitem__`, which Python makes classmethods; an instance otherwise.
+         */
+        const firstParameterHolds = (method: ParseNode, cls: ParseNode): "made class" | "class or below" | "instance" => {
+          const type = program.evaluator?.getType(cls.d.name as ParseNode);
+          if (type !== undefined && isInstantiableClass(type) && (type.shared.mro as unknown[]).some((m) => isClass(m) && ClassType.isBuiltIn(m, "type"))) return "made class";
+          const named = method.d.name.d.value as string;
+          if (named === "__init_subclass__" || named === "__class_getitem__") return "class or below";
+          const decorators = (method.d.decorators as ParseNode[] | undefined) ?? [];
+          return decorators.some((d) => decoratorFacts.isStandard(rel(uri), d.d.expr as ParseNode, "builtins.classmethod")) ? "class or below" : "instance";
+        };
+        const markBelow = (cls: ParseNode): void => {
+          const own = nodeNamed(uri, cls.d.name as ParseNode, lines);
+          if (own !== null) found.below.add(own);
+          else found.unknown = true;
+        };
         const receiverClass = (receiver: ParseNode): void => {
+          // `self.__class__` names the instance's own class, which may be any class below the method's.
+          if (receiver.nodeType === NODE.MemberAccess && receiver.d.member.d.value === "__class__" && (receiver.d.leftExpr as ParseNode).nodeType === NODE.Name) {
+            const at = firstParameterOf(receiver.d.leftExpr as ParseNode);
+            if (at !== null && firstParameterHolds(at.method, at.cls) === "instance") return markBelow(at.cls);
+          }
           if (receiver.nodeType === NODE.Name) {
-            let method = scopeOf(receiver);
-            while (method !== undefined && method.nodeType === NODE.Lambda) method = scopeOf(method);
-            const cls = method?.nodeType === NODE.Function ? scopeOf(method) : undefined;
-            if (cls?.nodeType === NODE.Class && (method!.d.params as ParseNode[])[0]?.d.name?.d.value === receiver.d.value) {
-              const own = nodeNamed(uri, cls.d.name as ParseNode, lines);
-              if (own !== null) found.classes.add(own);
-              else found.unknown = true;
+            const at = firstParameterOf(receiver);
+            if (at !== null) {
+              const holds = firstParameterHolds(at.method, at.cls);
+              if (holds === "made class") found.metaclass = true;
+              else if (holds === "class or below") markBelow(at.cls);
+              else {
+                const own = nodeNamed(uri, at.cls.d.name as ParseNode, lines);
+                if (own !== null) found.classes.add(own);
+                else found.unknown = true;
+              }
               return;
             }
           }
