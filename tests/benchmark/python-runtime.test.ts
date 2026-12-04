@@ -13,14 +13,18 @@ import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { BASE_LAYER } from "../../src/engine/graph/database/db.ts";
+import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
-import { withGraph } from "./graph.ts";
+import { languageTexts, withGraph } from "./graph.ts";
 import { graphLinks, graphMayLinks, mayEdgeVerdicts, ranCalls, RUNTIME_UNMAPPED, relationNodes, type RuntimeNode, runtimeCalls, runtimeEndNode, runtimeNodes, scoreRuntime } from "./python.ts";
 import { COLLECTOR, RUNTIME_VERSION, readRuntime, type RuntimeEdge, type RuntimeFile } from "./python_runtime.ts";
 import { runtimeEdgeRecall, runtimeRelationRecall } from "./score.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
+
+/** The language whose committed files scoreRuntime reads for import aliases and decorators. */
+const PYTHON_FILES: ReadonlySet<SourceLanguage> = new Set(["python"]);
 
 const FIXTURE = path.join(import.meta.dir, "..", "fixtures", "benchmark-runtime");
 const CART = "shop/cart.py";
@@ -249,7 +253,7 @@ describe("runtime edges mapped to the graph", () => {
   });
 
   test("every explicit edge of the fixture maps, and the graph's recall against them is counted", async () => {
-    const got = await withGraph(repo, sha, {}, (db) => ({ calls: runtimeCalls(runtime.edges, runtimeNodes(db)), score: scoreRuntime(db, runtime) }));
+    const got = await withGraph(repo, sha, {}, (db) => ({ calls: runtimeCalls(runtime.edges, runtimeNodes(db)), score: scoreRuntime(db, runtime, languageTexts(repo, sha, PYTHON_FILES)) }));
     const explicit = runtime.edges.filter((e) => e.kind === "explicit");
     expect(got.calls).toHaveLength(explicit.length);
     expect(got.calls.filter((c) => "unmapped" in c)).toEqual([]);
@@ -287,7 +291,7 @@ describe("runtime edges mapped to the graph", () => {
   });
 
   test("of the second script's calls, a module-level assignment, a construction of a class whose `__module__` was rewritten and a method call that spans lines are recalled", async () => {
-    const got = await withGraph(repo, sha, {}, (db) => scoreRuntime(db, extras));
+    const got = await withGraph(repo, sha, {}, (db) => scoreRuntime(db, extras, languageTexts(repo, sha, PYTHON_FILES)));
     // Of the 13, name-based resolution misses three, calls on a value whose type is not written:
     // `(query(...)).first()`, `Rows([top]).top()` and `guard.__exit__(...)`.
     expect(got.recall).toEqual({ n: 10, of: 13, unmapped: {}, otherLine: 0, rolledUp: 0 });
@@ -381,7 +385,7 @@ describe("runtime recall per relation, rolled up to named symbols", () => {
   });
 
   test("the calls roll up to three relations between named symbols and two file pairs, each found by any one of its call sites", async () => {
-    const got = await withGraph(dir, commit, {}, (db) => scoreRuntime(db, answer));
+    const got = await withGraph(dir, commit, {}, (db) => scoreRuntime(db, answer, languageTexts(dir, commit, PYTHON_FILES)));
     // Per call site, each of the seven calls is scored on its own.
     expect(got.recall.of).toBe(7);
     // run.py to outer, run.py to make (with the call of `made`), outer to helper; run.py to app.py, app.py to lib.py.
@@ -471,7 +475,7 @@ describe("runtime recall per relation, a construction rolled up to its class", (
   });
 
   test("a runtime call to a class and its __init__ from one caller is one relation, found by the graph's link to the class", async () => {
-    const got = await withGraph(dir, commit, {}, (db) => scoreRuntime(db, answer));
+    const got = await withGraph(dir, commit, {}, (db) => scoreRuntime(db, answer, languageTexts(dir, commit, PYTHON_FILES)));
     // Per call site, each of the three calls is scored on its own, as before.
     expect(got.recall.of).toBe(3);
     // run.py to Cart and run.py to Coin; the graph links `Cart()` and `Coin()` to their classes.
@@ -600,13 +604,13 @@ describe("runtime edge recall by must edges alone and by must and may edges toge
 
   test("may edges raise the recall of must and may edges, leave the must-only recall as it was, and are judged confirmed, unconfirmed or not judged", async () => {
     const got = await withGraph(dir, commit, {}, (db) => {
-      const before = scoreRuntime(db, answer);
+      const before = scoreRuntime(db, answer, languageTexts(dir, commit, PYTHON_FILES));
       const nodes = runtimeNodes(db);
       const id = (qualified: string) => nodes.get("shapes.py")!.find((n) => n.qualified === qualified)!.id;
       // `s.area()` in paint and in unrun: a may edge to each override, 1 of 2.
       const insert = db.prepare("INSERT INTO may_edges (layer, src_id, dst_id, kind, line, pos, candidates, rule) VALUES (?, ?, ?, 'calls', ?, ?, 2, 'override')");
       for (const [caller, line] of [["paint", 14], ["unrun", 17]] as const) for (const dst of ["Circle.area", "Square.area"]) insert.run(BASE_LAYER, id(caller), id(dst), line, 11);
-      return { before, after: scoreRuntime(db, answer), mayLinks: graphMayLinks(db, nodes) };
+      return { before, after: scoreRuntime(db, answer, languageTexts(dir, commit, PYTHON_FILES)), mayLinks: graphMayLinks(db, nodes) };
     });
     // With no may edges, both recalls are the must-only one, and nothing is judged.
     expect(got.before.withMay).toEqual(got.before.recall);
