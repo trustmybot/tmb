@@ -124,13 +124,13 @@ describe("the labels setting", () => {
     expect(inForce.default).toBe(true);
     expect(inForce.problem).toContain('"theme/Bad Name" in the group theme breaks the naming rule');
     expect(labelListOf(settings)).toEqual(DEFAULT_LABEL_LIST);
-    expect(settingLines(settings).at(-1)).toEndWith("(tmb's default: the list set fails the rules)");
+    expect(settingLines(settings).find((line) => line.startsWith("labels: "))).toEndWith("(tmb's default: the list set fails the rules)");
   });
 
   test("the command line shows a set list, and the default marked as such", () => {
-    const none: Settings = { host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null };
-    expect(settingLines({ ...none, labels: OWN }).at(-1)).toBe("labels: area: area/billing, area/login; severity (at most 1): severity/minor, severity/major; mapping Billing Bug as area/billing");
-    expect(settingLines(none).at(-1)).toEndWith("area: (none) (tmb's default, not set)");
+    const none: Settings = { account: null, issue_remote: null, host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null };
+    expect(settingLines({ ...none, labels: OWN }).find((line) => line.startsWith("labels: "))).toBe("labels: area: area/billing, area/login; severity (at most 1): severity/minor, severity/major; mapping Billing Bug as area/billing");
+    expect(settingLines(none).find((line) => line.startsWith("labels: "))).toEndWith("area: (none) (tmb's default, not set)");
   });
 });
 

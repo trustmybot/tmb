@@ -10,7 +10,7 @@ export { AREA_GROUP, checkIssueLabels, type IssueLabelFacts, type LabelCheck, TR
 export { type AreaOfGraph, DEFAULT_LABEL_LIST, labelListInForce, type LabelListInForce, labelListOf, withGraphAreas } from "./label-list.ts";
 export { labelListText, repoPolicyLine, roleModelText, settingLines } from "./setting-lines.ts";
 export { renamedHint } from "./setting-renames.ts";
-export { BRANCHING_STRATEGIES, type BranchingStrategy, DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, HOST_ROLES, type HostRole, type HostRoles, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, type IssueSync, type LabelGroup, type LabelList, type RepoPolicies, type RepoPolicy, REVIEW_MODES, type ReviewMode, type BranchingStrategyChooser, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./setting-types.ts";
+export { ACCOUNT_PATTERN, BRANCHING_STRATEGIES, type BranchingStrategy, DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, type IssueSync, type LabelGroup, type LabelList, type RepoPolicies, type RepoPolicy, REVIEW_MODES, type ReviewMode, type BranchingStrategyChooser, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./setting-types.ts";
 export { SettingError, validateHostRole, validateRepoName, validateSetting } from "./setting-validation.ts";
 export { hostRole, issueSyncOf, issueSyncOn, presetOf, readSettings, reviewModeOf, sharedFoldersOf, writeSetting } from "./settings.ts";
 export { SharedFolders } from "./shared-folders.ts";

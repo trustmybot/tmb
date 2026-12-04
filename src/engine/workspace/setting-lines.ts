@@ -15,6 +15,8 @@ const LABELS: Record<SettingName, string> = {
   issue_sync: "issue sync",
   role_models: "role models",
   labels: "labels",
+  account: "account",
+  issue_remote: "issue remote",
 };
 
 /** A role's model as one text: the model, then a colon and the effort when one is named. */
@@ -42,8 +44,9 @@ export function repoPolicyLine(name: string, policy: RepoPolicy, workspaceStrate
         ? `, branching strategy ${strategyText(workspaceStrategy)}, the workspace's`
         : "";
   const strategy = policy.graph_resolution === undefined ? "" : `, graph resolution ${policy.graph_resolution}`;
+  const issues = policy.issue_remote === undefined ? "" : `, issues from ${policy.issue_remote}`;
   const shared = (policy.shared_folders ?? []).length === 0 ? "" : `, shared folders ${policy.shared_folders!.join(", ")}`;
-  return `${name} on ${policy.base_branch}${checks.length === 0 ? "" : `, checks ${checks.map((check) => JSON.stringify(check)).join(", ")}`}${shared}${mode}${strategy}`;
+  return `${name} on ${policy.base_branch}${checks.length === 0 ? "" : `, checks ${checks.map((check) => JSON.stringify(check)).join(", ")}`}${shared}${mode}${strategy}${issues}`;
 }
 
 /** A label list in a line: each group with its limit and labels, then the mapping when there is one. */
@@ -72,6 +75,8 @@ export function settingLines(settings: Settings): string[] {
     }
     if (name === "branching_strategy" && value !== null) return `${LABELS[name]}: ${strategyText(value as BranchingStrategy)}`;
     if (name === "issue_sync" && value === null) return `${LABELS[name]}: ${DEFAULT_ISSUE_SYNC} (not set)`;
+    if (name === "account" && value === null) return `${LABELS[name]}: (not set; every issue is the user's)`;
+    if (name === "issue_remote" && value === null) return `${LABELS[name]}: origin (not set)`;
     if (name === "labels") {
       const inForce = labelListInForce(settings);
       const why = inForce.problem !== null ? " (tmb's default: the list set fails the rules)" : inForce.default ? " (tmb's default, not set)" : "";
