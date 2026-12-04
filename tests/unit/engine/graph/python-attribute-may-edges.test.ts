@@ -12,6 +12,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
 import { openGraphDb } from "../../../../src/engine/graph/database/db.ts";
+import { loadPyright } from "../../../../src/engine/graph/languages/python/load.ts";
+import { BINARY_OPERATION_NODE, OR_OPERATOR, TERNARY_NODE } from "../../../../src/engine/graph/languages/python/rules/shared.ts";
+import { machinePlaces, toolFolder } from "../../../../src/engine/graph/tooling/tool-copy.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
 import { git } from "../../../lib/git.ts";
 import { restoreEnv, setEnv } from "../../../lib/env.ts";
@@ -239,11 +242,23 @@ const TREE: Record<string, string> = {
   ),
 };
 
-/** A class body store of a function, called through `self`. */
+/** Class body stores of a function, called through `self`: one a proof resolves, one a subclass stores again; a `classmethod`'s store on `cls`; a conditional expression. */
 const BODY: Record<string, string> = {
   "body.py": lines(
     "def some_function(self):",
     "    return 1",
+    "",
+    "",
+    "def other_function(self):",
+    "    return 2",
+    "",
+    "",
+    "def on_yes():",
+    "    return 3",
+    "",
+    "",
+    "def on_no():",
+    "    return 4",
     "",
     "",
     "class Holder:",
@@ -251,6 +266,26 @@ const BODY: Record<string, string> = {
     "",
     "    def go(self):",
     "        self.x()  # site:body",
+    "",
+    "",
+    "class Open:",
+    "    y = some_function",
+    "",
+    "    def go(self):",
+    "        self.y()  # site:body_rebound",
+    "",
+    "",
+    "class Again(Open):",
+    "    y = other_function",
+    "",
+    "",
+    "class Configured:",
+    "    @classmethod",
+    "    def configure(cls, flag):",
+    "        cls.z = on_yes if flag else on_no",
+    "",
+    "    def go(self):",
+    "        self.z()  # site:on_class",
   ),
 };
 
@@ -274,6 +309,27 @@ const CHAIN: Record<string, string> = {
     "",
     "",
     "Loop(each).go(save)",
+  ),
+};
+
+/** Branches of `or` and of a conditional expression passed as arguments: the shared value reading gives the parameter rule both. */
+const BRANCHES: Record<string, string> = {
+  "branches.py": lines(
+    "def save():",
+    "    return 1",
+    "",
+    "",
+    "def load():",
+    "    return 2",
+    "",
+    "",
+    "def apply(fn):",
+    "    fn()  # site:apply_fn",
+    "",
+    "",
+    "def main(flag, cb=None):",
+    "    apply(cb or save)",
+    "    apply(save if flag else load)",
   ),
 };
 
@@ -318,10 +374,17 @@ describe("may edges of a call of an attribute that holds a callable, Python, typ
 
   test("a class body store of a function called through `self` gets a may edge only when no proof resolves the call", async () => {
     const { db, rows } = await typeBased(BODY);
-    const call = callAt(db, BODY, "body.py", "body");
-    const may = at(rows, BODY, "body.py", "body");
-    if (call.some((c) => c.call_state === "resolved")) expect(may).toEqual([]);
-    else expect(may).toEqual(["some_function (1)"]);
+    expect(callAt(db, BODY, "body.py", "body")).toEqual([{ dst: "some_function", call_state: "resolved" }]);
+    expect(at(rows, BODY, "body.py", "body")).toEqual([]);
+    // A subclass's own store makes the base's call unproven: both stores of the tree are candidates.
+    expect(callAt(db, BODY, "body.py", "body_rebound")).toEqual([{ dst: null, call_state: "unresolved" }]);
+    expect(at(rows, BODY, "body.py", "body_rebound")).toEqual(["other_function (2)", "some_function (2)"]);
+    db.close();
+  });
+
+  test("a store on `cls` in a classmethod is read, and `a if c else b` gives both branches", async () => {
+    const { db, rows } = await typeBased(BODY);
+    expect(at(rows, BODY, "body.py", "on_class")).toEqual(["on_no (2)", "on_yes (2)"]);
     db.close();
   });
 
@@ -330,5 +393,24 @@ describe("may edges of a call of an attribute that holds a callable, Python, typ
     expect(at(rows, CHAIN, "chain.py", "go_step")).toEqual(["each (1)"]);
     expect(at(rows, CHAIN, "chain.py", "each_fn", "parameter")).toEqual(["save (1)"]);
     db.close();
+  });
+});
+
+describe("the value reading the rules share", () => {
+  test("`a or b` and `a if c else b` passed as arguments give the parameter rule both branches", async () => {
+    const { db, rows } = await typeBased(BRANCHES);
+    expect(at(rows, BRANCHES, "branches.py", "apply_fn", "parameter")).toEqual(["load (2)", "save (2)"]);
+    db.close();
+  });
+
+  test("pyright's tree numbers `or` and a conditional expression as the value reading reads them", () => {
+    const { exporting } = loadPyright(toolFolder(machinePlaces().stateDir, "pyright"));
+    const { Parser, ParseOptions } = exporting("Parser");
+    const { DiagnosticSink } = exporting("DiagnosticSink");
+    const tree = new Parser().parseSourceFile(lines("a or b", "a if c else b", "a and b"), new ParseOptions(), new DiagnosticSink()).parserOutput.parseTree;
+    const [or, ternary, and] = (tree.d.statements as { d: { statements: { nodeType: number; d: Record<string, any> }[] } }[]).map((s) => s.d.statements[0]!);
+    expect([or!.nodeType, or!.d.operator, or!.d.leftExpr.d.value, or!.d.rightExpr.d.value]).toEqual([BINARY_OPERATION_NODE, OR_OPERATOR, "a", "b"]);
+    expect([ternary!.nodeType, ternary!.d.ifExpr.d.value, ternary!.d.elseExpr.d.value]).toEqual([TERNARY_NODE, "a", "b"]);
+    expect([and!.nodeType, and!.d.operator === OR_OPERATOR]).toEqual([BINARY_OPERATION_NODE, false]);
   });
 });

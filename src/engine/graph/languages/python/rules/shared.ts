@@ -426,6 +426,11 @@ const nestedDefNamed = (ctx: RuleContext, uri: Uri, name: ParseNode): Def | null
 };
 
 
+/** pyright's kinds of a binary operation and of a conditional expression (`ParseNodeType`), and its number of the operator `or` (`OperatorType`), as pyright 1.1.414 numbers them. */
+export const BINARY_OPERATION_NODE = 7;
+export const TERNARY_NODE = 51;
+export const OR_OPERATOR = 37;
+
 /**
  * The may edge candidates a value written in the code gives, as the parameter rule reads an
  * argument (CODE_GRAPH.md, "Edges on proof"): a def or class written by its name below a bare
@@ -433,6 +438,7 @@ const nestedDefNamed = (ctx: RuleContext, uri: Uri, name: ParseNode): Def | null
  * symbol whose body evaluates it (valueSymbolOf), none at a module's top; a name or an attribute gives the first
  * def or class of the repo that answerAt reads it to, as if it were called where it is written, so a
  * variable bound to a function gives the function and a class gives itself, not its `__init__`.
+ * `a or b` and `a if c else b` give the candidates of both branches, since either is the value.
  * Anything else gives nothing: a call, `functools.partial(...)`, a literal, a subscript. A name
  * `parameterValue` takes, a parameter the caller follows its own way, gives what it returns; it
  * returns null for a name it does not take.
@@ -447,6 +453,12 @@ export const valueCandidates = (ctx: RuleContext, file: string, uri: Uri, value:
     const answer = node === null ? null : ctx.constructionInit({ nodes: [node] });
     const ran = answer !== null && "nodes" in answer ? calledDef(ctx, answer.nodes) : null;
     return ran === null ? [] : [{ node: ran.node, called: { file, uri, value, init: ran.init } }];
+  }
+  if (value.nodeType === BINARY_OPERATION_NODE && value.d.operator === OR_OPERATOR) {
+    return [...valueCandidates(ctx, file, uri, value.d.leftExpr as ParseNode, parameterValue), ...valueCandidates(ctx, file, uri, value.d.rightExpr as ParseNode, parameterValue)];
+  }
+  if (value.nodeType === TERNARY_NODE) {
+    return [...valueCandidates(ctx, file, uri, value.d.ifExpr as ParseNode, parameterValue), ...valueCandidates(ctx, file, uri, value.d.elseExpr as ParseNode, parameterValue)];
   }
   // A lambda is the named symbol around it, the graph's node for what it runs.
   if (value.nodeType === NODE.Lambda) return rolledUp(valueSymbolOf(ctx, { file, def: value }));

@@ -224,7 +224,21 @@ export interface Classes {
    * import, when no class binds it, or when the order cannot be built.
    */
   attributeDef(cls: ClassNode, name: string): Def | null;
+  /** A class of the repo's class tree: the class, each class of the repo above it by its parents and each below it by its children, at any depth. */
+  classTree(cls: ClassNode): ClassNode[];
+  /** Each store to the attribute `name` a class of the repo's own body and methods make (AttributeStore), in place order. */
+  attributeStores(cls: ClassNode, name: string): readonly AttributeStore[];
 }
+
+/**
+ * A store to an attribute a class of the repo makes: `x = V` or `x: T = V` in its body, or
+ * `self.x = V` in one of its methods through that method's receiver parameter. `value` is V, the
+ * value of the last `=` of a chain, written in `uri`; `statement` is the assignment that holds it.
+ * `onClass` is true for a store on the class itself, in its body or through the class a
+ * `classmethod`, `__new__` or a method Python makes a classmethod takes first, so a function stored
+ * there is bound to an instance it is read through; false for a store on an instance.
+ */
+export type AttributeStore = { uri: Uri; value: ParseNode; statement: ParseNode; onClass: boolean };
 
 /** Every question the rules ask about the code of one opened repo. */
 export interface PythonFacts extends Places, Syntax, Definitions, Types, NameBindings, Classes {}
@@ -627,6 +641,88 @@ export function pythonFacts({ part, program, root, services, commitFiles, envRel
     selfWritesOf.set(cls, members);
     return members;
   };
+  /** The methods Python calls with the class first without a decorator, `__new__` among them (Data model, "Basic customization" and "Customizing class creation"). */
+  const CLASS_RECEIVER_METHODS: ReadonlySet<string> = new Set(["__new__", "__init_subclass__", "__class_getitem__"]);
+  /** The stores each class of the repo makes, by attribute name (attributeStores); read once per class. */
+  const storesOf = new Map<ClassNode, Map<string, AttributeStore[]>>();
+  const attributeStores = (cls: ClassNode, name: string): readonly AttributeStore[] => {
+    let byName = storesOf.get(cls);
+    if (byName === undefined) {
+      byName = readStores(cls);
+      storesOf.set(cls, byName);
+    }
+    return byName.get(name) ?? [];
+  };
+  /** The target an assignment writes, through an annotation: `x`, `self.x`, a tuple. */
+  const assignedTarget = (assignment: ParseNode): ParseNode => {
+    const target = assignment.d.leftExpr as ParseNode;
+    return target.nodeType === FIXTURE_NODE.TypeAnnotation ? (target.d.valueExpr as ParseNode) : target;
+  };
+  const readStores = (cls: ClassNode): Map<string, AttributeStore[]> => {
+    classesOfRepo();
+    const out = new Map<string, AttributeStore[]>();
+    const syntax = repoClassSyntax.get(cls);
+    if (syntax === undefined) return out;
+    const { uri, node } = syntax;
+    const file = rel(uri);
+    const found: { name: string; store: AttributeStore }[] = [];
+    const add = (name: ParseNode, statement: ParseNode, onClass: boolean): void => {
+      // `a = b = f` is an assignment whose value is the assignment `b = f`: each target holds `f`.
+      let value = statement.d.rightExpr as ParseNode;
+      while (value.nodeType === FIXTURE_NODE.Assignment) value = value.d.rightExpr as ParseNode;
+      found.push({ name: name.d.value as string, store: { uri, value, statement, onClass } });
+    };
+    for (const { name, node: binding } of scopeBindingNames(node)) {
+      if (binding?.nodeType === FIXTURE_NODE.Assignment && assignedTarget(binding) === name) add(name, binding, true);
+    }
+    const methods: ParseNode[] = [];
+    const collect = (n: ParseNode): void => {
+      if (n.nodeType === NODE.Function) methods.push(n);
+      else if (n.nodeType !== NODE.Class && n.nodeType !== NODE.Lambda) for (const child of childrenOf(n)) collect(child);
+    };
+    for (const statement of node.d.suite.d.statements as ParseNode[]) collect(statement);
+    for (const method of methods) {
+      const decorators = ((method.d.decorators as ParseNode[] | undefined) ?? []).map((d) => d.d.expr as ParseNode);
+      if (decorators.some((d) => decoratorFacts.isStandard(file, d, "builtins.staticmethod"))) continue;
+      const receiver = (method.d.params as ParseNode[])[0]?.d.name?.d.value as string | undefined;
+      if (receiver === undefined) continue;
+      const onClass = CLASS_RECEIVER_METHODS.has(method.d.name.d.value as string) || decorators.some((d) => decoratorFacts.isStandard(file, d, "builtins.classmethod"));
+      const visit = (n: ParseNode): void => {
+        // A def or lambda nested in the method whose own parameter has the receiver's name reads another value by it.
+        if ((n.nodeType === NODE.Function || n.nodeType === NODE.Lambda) && (n.d.params as ParseNode[]).some((p) => p.d.name?.d.value === receiver)) return;
+        if (n.nodeType === FIXTURE_NODE.Assignment) {
+          const target = assignedTarget(n);
+          if (target.nodeType === NODE.MemberAccess && target.d.leftExpr.nodeType === NODE.Name && target.d.leftExpr.d.value === receiver) add(target.d.member as ParseNode, n, onClass);
+        }
+        for (const child of childrenOf(n)) visit(child);
+      };
+      visit(method.d.suite as ParseNode);
+    }
+    found.sort((a, b) => a.store.statement.start - b.store.statement.start);
+    for (const { name, store } of found) out.set(name, [...(out.get(name) ?? []), store]);
+    return out;
+  };
+
+  /** A class of the repo's class tree (Classes.classTree): the class, then the classes above it, then those below it, each once. */
+  const classTree = (cls: ClassNode): ClassNode[] => {
+    const classes = classesOfRepo();
+    const children = classChildrenOfRepo();
+    const tree = new Set<ClassNode>([cls]);
+    const reach = (next: (c: ClassNode) => readonly ClassNode[]): void => {
+      const queue = [...next(cls)];
+      while (queue.length > 0) {
+        const c = queue.shift()!;
+        // A class reached twice, through two parents or a cycle of parents, is read once.
+        if (tree.has(c)) continue;
+        tree.add(c);
+        queue.push(...next(c));
+      }
+    };
+    reach((c) => classes.get(c)?.parents ?? []);
+    reach((c) => children.get(c) ?? []);
+    return [...tree];
+  };
+
   /** The attribute names a class's methods bind on `self` (selfWrites). */
   const selfBound = (cls: ParseNode): string[] => selfWrites(cls).map((member) => member.d.value as string);
 
@@ -1069,5 +1165,7 @@ export function pythonFacts({ part, program, root, services, commitFiles, envRel
     outsideBinds,
     methodClass,
     reboundBelow,
+    classTree,
+    attributeStores,
   };
 }

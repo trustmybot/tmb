@@ -2,6 +2,7 @@
 // the context's answers one rule asks of another. Adding a rule is one file in this folder and one
 // line here. The tool imports this file alone of the folder. The modules' rules (modules/contract.ts)
 // are given to the lists as an argument, so this folder imports nothing of the modules.
+import { attributeRule } from "./attribute.ts";
 import { calledConstructionRule } from "./called-construction.ts";
 import { calledReturnedRule } from "./called-returned.ts";
 import { calledValueRule } from "./called-value.ts";
@@ -59,13 +60,14 @@ export function mustEdgeRules(moduleRules: readonly MustEdgeRule[]): readonly Mu
  * The may edge rules, in the order the tool asks them: dispatch to an override as each call is
  * answered, after its must edges, which name the method overridden; then a call of a parameter,
  * once every call has its answer, since its candidates are what the callers of the parameter's def
- * pass, and a caller is a call with a must edge, or an override's may edge, to that def. The
- * modules' may edge rules come after these, each run on its own pass. Each rule's name is the label
+ * pass, and a caller is a call with a must edge, or an override's may edge, to that def; then a
+ * call of an attribute, on the same pass, since a stored parameter's candidates are read the same
+ * way. The modules' may edge rules come after these, each run on its own pass. Each rule's name is the label
  * its may edges carry, so it must say which rule made them: a name that is empty, or that two rules
  * share, is refused before any call is asked.
  */
 export function mayEdgeRules(moduleRules: readonly MayEdgeRule[]): readonly MayEdgeRule[] {
-  const rules = [overrideRule, parameterRule, ...moduleRules];
+  const rules = [overrideRule, parameterRule, attributeRule, ...moduleRules];
   const seen = new Set<string>();
   for (const { name } of rules) {
     if (name.trim() === "") throw new Error("a may edge rule's name is empty: give each may edge rule the name its may edges carry");
