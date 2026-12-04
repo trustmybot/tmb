@@ -527,13 +527,12 @@ const NAME_CHAR = /[\p{L}\p{N}_]/u;
 
 /**
  * The 1-based lines of a Python text that are a bare decorator: a line that starts a statement
- * with `@` and writes no call on that line, as `@cache`, `@obj.x` or `@items[0].x`, a comment after
- * it allowed (CODE_GRAPH.md, "What a call site is": `@cache` is a use, `@cache()` a written call).
- * Read from the tokens, so a line inside a string, such as a docstring's `@app.x` example, or text
- * in a comment, is never one. A call is a `(` right after a name, a closing bracket or a string;
- * a `(` after an operator only groups, as `@(lambda f: f)`. A decorator whose brackets run past
- * its line, or a line ended by a backslash, is no bare decorator: it stays a line with a call. The
- * nested quotes Python 3.12 allows inside an f-string's braces are not read.
+ * with `@` and a name or a dotted name, and nothing else, as `@cache` or `@obj.x`, a comment after
+ * it allowed (CODE_GRAPH.md, "What a call site is": `@cache` is a call of `cache` on its line, as
+ * `cache(f)` would be). Read from the tokens, so a line inside a string, such as a docstring's
+ * `@app.x` example, or text in a comment, is never one. A decorator of any other shape, `@d(...)`,
+ * `@items[0].x` or `@(lambda f: f)`, is none, nor is a line ended by a backslash. The nested quotes
+ * Python 3.12 allows inside an f-string's braces are not read.
  */
 export function bareDecoratorLines(text: string): Set<number> {
   const out = new Set<number>();
@@ -543,7 +542,7 @@ export function bareDecoratorLines(text: string): Set<number> {
   let continued = false;
   let lineStart = true;
   let prev: "atom" | "op" = "op";
-  let deco: { line: number; call: boolean; named: boolean } | undefined;
+  let deco: { line: number; plain: boolean; named: boolean } | undefined;
   for (let i = 0; i < text.length; ) {
     const ch = text[i]!;
     if (quote !== null) {
@@ -565,7 +564,7 @@ export function bareDecoratorLines(text: string): Set<number> {
       continue;
     }
     if (ch === "\n") {
-      if (deco !== undefined && deco.line === line && depth === 0 && !deco.call && deco.named) out.add(line);
+      if (deco !== undefined && deco.line === line && depth === 0 && deco.plain && deco.named) out.add(line);
       deco = undefined;
       line++;
       lineStart = depth === 0 && !continued;
@@ -584,7 +583,7 @@ export function bareDecoratorLines(text: string): Set<number> {
     }
     if (ch === "\\" && text[i + 1] === "\n") {
       continued = true;
-      if (deco !== undefined) deco.call = true;
+      if (deco !== undefined) deco.plain = false;
       line++;
       i += 2;
       continue;
@@ -592,7 +591,7 @@ export function bareDecoratorLines(text: string): Set<number> {
     const startsStatement = lineStart;
     lineStart = false;
     if (startsStatement && ch === "@") {
-      deco = { line, call: false, named: false };
+      deco = { line, plain: true, named: false };
       prev = "op";
       i++;
       continue;
@@ -605,21 +604,24 @@ export function bareDecoratorLines(text: string): Set<number> {
         i = end;
         continue;
       }
-      if (deco !== undefined) deco.named = true;
+      // A name after a name, `@a b`, is no dotted name.
+      if (deco !== undefined) {
+        if (prev === "atom") deco.plain = false;
+        deco.named = true;
+      }
       prev = "atom";
       i = end;
       continue;
     }
     if (ch === '"' || ch === "'") {
+      if (deco !== undefined) deco.plain = false;
       quote = text.startsWith(ch.repeat(3), i) ? ch.repeat(3) : ch;
       i += quote.length;
       continue;
     }
-    if (ch === "(") {
-      if (deco !== undefined && prev === "atom") deco.call = true;
-      depth++;
-      prev = "op";
-    } else if (ch === "[" || ch === "{") {
+    // Only a dot keeps a decorator a dotted name: a bracket or any other operator ends that.
+    if (deco !== undefined && ch !== ".") deco.plain = false;
+    if (ch === "(" || ch === "[" || ch === "{") {
       depth++;
       prev = "op";
     } else if (ch === ")" || ch === "]" || ch === "}") {
@@ -628,22 +630,8 @@ export function bareDecoratorLines(text: string): Set<number> {
     } else prev = "op";
     i++;
   }
-  if (deco !== undefined && depth === 0 && !deco.call && deco.named) out.add(deco.line);
+  if (deco !== undefined && depth === 0 && deco.plain && deco.named) out.add(deco.line);
   return out;
-}
-
-/** Whether a file's line is a bare decorator (`bareDecoratorLines`), each file read once. */
-export function noCallLines(texts: ReadonlyMap<string, string>): (file: string, line: number) => boolean {
-  const byFile = new Map<string, Set<number>>();
-  return (file, line) => {
-    let lines = byFile.get(file);
-    if (lines === undefined) {
-      const text = texts.get(file);
-      lines = text === undefined ? new Set() : bareDecoratorLines(text);
-      byFile.set(file, lines);
-    }
-    return lines.has(line);
-  };
 }
 
 /**
@@ -656,9 +644,9 @@ export function noCallLines(texts: ReadonlyMap<string, string>): (file: string, 
  * - X is written under a decorator of D's name, resolved to D by a call the tests ran on that
  *   decorator's lines reaching D (applying `@d`, or calling the factory `@d(...)`);
  * - the runtime records W calling X;
- * - X's name is written as called on the call's line, or a line of its span: `x(` or `obj.x (`.
- *   A bare decorator `@obj.x` writes no call, and is no call use at all (`bareDecoratorLines`).
- *   The runtime keeps edges summed over the run, with no
+ * - X's name is written as called on the call's line, or a line of its span: `x(` or `obj.x (`,
+ *   or the line is a bare decorator whose last name is X's, `@obj.x`, a call of `obj.x` there
+ *   (`bareDecoratorLines`). The runtime keeps edges summed over the run, with no
  *   call stack, so a closure that forwarded to several decorated symbols cannot say which one this
  *   call reached; the name written is how `x()` reaches the closure.
  *
@@ -715,15 +703,17 @@ export function throughDecorators(seen: readonly SeenCall[], rows: readonly Symb
     if (found.length > 0) wraps.set(w, found);
   }
   if (wraps.size === 0) return [...seen];
-  const linesOfFile = new Map<string, string[]>();
+  const linesOfFile = new Map<string, { lines: string[]; bare: Set<number> }>();
   const says = (c: SeenCall, name: string): boolean => {
-    let lines = linesOfFile.get(c.file);
-    if (lines === undefined) {
-      lines = (texts.get(c.file) ?? "").split("\n");
-      linesOfFile.set(c.file, lines);
+    let file = linesOfFile.get(c.file);
+    if (file === undefined) {
+      const text = texts.get(c.file) ?? "";
+      file = { lines: text.split("\n"), bare: bareDecoratorLines(text) };
+      linesOfFile.set(c.file, file);
     }
     const called = new RegExp(`(?<![${WORD}])${escaped(name)}[ \\t]*\\(`);
-    return linesOf(c).some((l) => called.test(lines[l - 1] ?? ""));
+    const decorated = new RegExp(`(?<![${WORD}])${escaped(name)}[ \\t]*(#.*)?$`);
+    return linesOf(c).some((l) => called.test(file.lines[l - 1] ?? "") || (file.bare.has(l) && decorated.test(file.lines[l - 1] ?? "")));
   };
   return seen.map((c) => {
     const named = new Map<string, Set<number>>();
@@ -752,21 +742,17 @@ function linesOf(u: Use): number[] {
   return [...out];
 }
 
-/**
- * A use's verdict: a call the tests ran on its line reached X, none did, no test ran a call on its
- * line, or its line writes no call, a bare decorator (`bareDecoratorLines`).
- */
-export type Verdict = "right" | "wrong" | "unjudged" | "no call";
+/** A use's verdict: a call the tests ran on its line reached X, none did, or no test ran a call on its line. */
+export type Verdict = "right" | "wrong" | "unjudged";
 
 /**
  * Judges a use of X on its line, against every call seen there, explicit or implicit: a call
- * Python makes with no call written, such as a property's getter, counts as a call on that line.
- * No call when the line is a bare decorator (`noCall`): this measure is of calls, and applying `@d`
- * is a use that is no call, so it is neither right nor wrong. Otherwise right when any call reached
+ * Python makes with no call written, such as a property's getter, counts as a call on that line,
+ * and so does applying a bare decorator `@d`, a call of `d` on its line. Right when any call reached
  * X, after the roll-up; unjudged when none did but one may have (a call's `unsure` nodes) or when
  * no test ran a call there; wrong when the tests ran calls there and none reached X.
  */
-export function lineJudge(calls: readonly SeenCall[], rolled: ReadonlyMap<number, number>, noCall: (file: string, line: number) => boolean = () => false): (use: Use, x: number) => Verdict {
+export function lineJudge(calls: readonly SeenCall[], rolled: ReadonlyMap<number, number>): (use: Use, x: number) => Verdict {
   const reached = new Map<string, Set<number>>();
   const unsure = new Set<string>();
   for (const c of calls) {
@@ -779,7 +765,6 @@ export function lineJudge(calls: readonly SeenCall[], rolled: ReadonlyMap<number
     }
   }
   return (use, x) => {
-    if (noCall(use.file, use.line)) return "no call";
     const at = `${use.file}:${use.line}`;
     const here = reached.get(at);
     if (here === undefined) return "unjudged";
@@ -828,8 +813,8 @@ export const PYTHON_SAMPLE = { perSplit: 50, seed: 3 } as const;
  * function, a method or a class) that an explicit call seen at runtime reaches from another named
  * symbol; the runtime's uses of X are those calls. They are ordered by file, first line and name,
  * split by how many named symbols share X's simple name (`SPLITS`), and `sample.perSplit` of each
- * split are drawn with `sample.seed`, so names many symbols share are always asked. A call whose
- * every line is a bare decorator (`noCallLines`) writes no call, so it is no use in the key.
+ * split are drawn with `sample.seed`, so names many symbols share are always asked. Applying a bare
+ * decorator is such a call, on the decorator's line.
  */
 export function pythonQuestions(input: {
   rows: readonly SymbolRow[];
@@ -849,9 +834,8 @@ export function pythonQuestions(input: {
     input.rolled,
   );
   const key = new Map<number, Use[]>();
-  const noCall = noCallLines(input.texts);
   for (const c of input.seen) {
-    if (!c.explicit || linesOf(c).every((l) => noCall(c.file, l))) continue;
+    if (!c.explicit) continue;
     const use: Use = { file: c.file, line: c.line, ...(c.lines === undefined ? {} : { lines: c.lines }) };
     for (const x of new Set(c.callees.map((id) => input.rolled.get(id) ?? id))) key.set(x, [...(key.get(x) ?? []), use]);
   }
@@ -895,8 +879,8 @@ export function pythonQuestions(input: {
   return { questions, candidates: candidates.length };
 }
 
-/** One arm's scores where precision is judged on run lines: precision, recall, the answers left unjudged, and those that are no call. */
-export type JudgedScores = ArmScores & { unjudged: number; noCall: number };
+/** One arm's scores where precision is judged on run lines: precision, recall and the answers left unjudged. */
+export type JudgedScores = ArmScores & { unjudged: number };
 export type JudgedGroup = { questions: number; arms: Record<PythonArm, JudgedScores> };
 /**
  * A Python repo's scores: at the named-symbol level, pooled and split by how many symbols share X's
@@ -910,14 +894,13 @@ export type PythonScores = { symbols: { pooled: JudgedGroup; bySharing: Record<S
  * line (`at`) or its file, and X's own unit is left out of the key and of every answer. An answer
  * is right when any of its uses is right (`judge`), wrong when none is right and one is wrong, and
  * unjudged, out of precision and counted apart, when none is right or wrong and one stands on a
- * line no test ran a call on; and no call, out of precision and counted apart too, when every use
- * is on a bare decorator line.
+ * line no test ran a call on.
  * Recall: the key's units an arm answers, of all of them. A question whose key at the named-symbol
  * level is empty is no question. A runtime use the graph misses is reported when one of its lines
  * is an unresolved call site of the graph (`unresolved`) inside that same caller.
  */
 export function scorePython(questions: readonly PythonQuestion[], at: Locator, judge: (use: Use, x: number) => Verdict, unresolved: (file: string, line: number) => boolean): PythonScores {
-  const empty = (): JudgedGroup => ({ questions: 0, arms: Object.fromEntries(PYTHON_ARMS.map((a) => [a, { precision: { n: 0, of: 0 }, recall: { n: 0, of: 0 }, unjudged: 0, noCall: 0 }])) as Record<PythonArm, JudgedScores> });
+  const empty = (): JudgedGroup => ({ questions: 0, arms: Object.fromEntries(PYTHON_ARMS.map((a) => [a, { precision: { n: 0, of: 0 }, recall: { n: 0, of: 0 }, unjudged: 0 }])) as Record<PythonArm, JudgedScores> });
   const scores: PythonScores = { symbols: { pooled: empty(), bySharing: Object.fromEntries(SPLITS.map((s) => [s.label, empty()])) as Record<SplitLabel, JudgedGroup> }, files: empty(), missed: { n: 0, reported: 0, silent: 0 } };
   const symbolOf = (u: Use): string | undefined => at(u.file, u.line)?.toString();
   const fileOf = (u: Use): string => u.file;
@@ -937,20 +920,17 @@ export function scorePython(questions: readonly PythonQuestion[], at: Locator, j
       const answers = byUnit(pythonArmAnswers(q, arm), unit, own);
       let right = 0;
       let wrong = 0;
-      let noCall = 0;
       for (const uses of answers.values()) {
         const verdicts = uses.map((u) => judge(u, q.symbol));
         if (verdicts.includes("right")) right++;
         else if (verdicts.includes("wrong")) wrong++;
-        else if (verdicts.every((v) => v === "no call")) noCall++;
       }
       const found = [...key.keys()].filter((k) => answers.has(k)).length;
       for (const g of groups) {
         const s = g.arms[arm];
         s.precision = { n: s.precision.n + right, of: s.precision.of + right + wrong };
         s.recall = { n: s.recall.n + found, of: s.recall.of + key.size };
-        s.unjudged += answers.size - right - wrong - noCall;
-        s.noCall += noCall;
+        s.unjudged += answers.size - right - wrong;
       }
     }
     return key;
@@ -975,8 +955,6 @@ export function scorePython(questions: readonly PythonQuestion[], at: Locator, j
 /** What each Python arm is, on one line. */
 const PYTHON_ARM_LEGEND = PYTHON_ARMS.map((a) => `${a}: ${PYTHON_ARM_LABELS[a]}`).join("; ");
 
-const NO_CALL_LEGEND = "no call: answers whose every line is a bare decorator, as @d or @obj.x, a use that is no call, left out of precision and of the recall key";
-
 /** A Python repo's scores as a table for a reader, with a line naming what each arm is and one for the graph's misses. */
 export function pythonTable(title: string, scores: PythonScores): string {
   const rows: [string, JudgedGroup][] = [
@@ -984,11 +962,11 @@ export function pythonTable(title: string, scores: PythonScores): string {
     ...SPLITS.map((s): [string, JudgedGroup] => [`named symbols, name shared by ${s.label}`, scores.symbols.bySharing[s.label]]),
     ["files, all", scores.files],
   ];
-  const head = ["questions", ...PYTHON_ARMS.flatMap((a) => [`${a} precision`, `${a} recall`, `${a} unjudged`, `${a} no call`])];
-  const cells = rows.map(([label, g]) => [label, String(g.questions), ...PYTHON_ARMS.flatMap((a) => [format(g.arms[a].precision), format(g.arms[a].recall), String(g.arms[a].unjudged), String(g.arms[a].noCall)])]);
+  const head = ["questions", ...PYTHON_ARMS.flatMap((a) => [`${a} precision`, `${a} recall`, `${a} unjudged`])];
+  const cells = rows.map(([label, g]) => [label, String(g.questions), ...PYTHON_ARMS.flatMap((a) => [format(g.arms[a].precision), format(g.arms[a].recall), String(g.arms[a].unjudged)])]);
   const m = scores.missed;
   const misses = `graph, named symbols: ${m.n} runtime uses missed, reported as unresolved ${format({ n: m.reported, of: m.n })}, neither returned nor reported ${m.silent}`;
-  return [title, PYTHON_ARM_LEGEND, "unjudged: answers on lines where no test ran a call, left out of precision", NO_CALL_LEGEND, ...columns([["", ...head], ...cells]), misses].join("\n");
+  return [title, PYTHON_ARM_LEGEND, "unjudged: answers on lines where no test ran a call, left out of precision", ...columns([["", ...head], ...cells]), misses].join("\n");
 }
 
 /** The graph's calls as uses: every edge that is a call (`callLinks`), from the given files, at its line. */
@@ -1040,7 +1018,7 @@ export async function measurePythonUses(repoDir: string, sha: string, strategy: 
     const seen = throughDecorators(seenCalls(runtime.edges, runtimeNodes(db)), rows, rolled, texts);
     const { questions, candidates } = pythonQuestions({ rows, rolled, at, seen, graph: graphCallUses(db, read), may: graphMayUses(db, read), texts, sample });
     const sites = unresolvedSites(db);
-    const scores = scorePython(questions, at, lineJudge(seen, rolled, noCallLines(texts)), (file, line) => sites.has(`${file}:${line}`));
+    const scores = scorePython(questions, at, lineJudge(seen, rolled), (file, line) => sites.has(`${file}:${line}`));
     return { scores, questions, candidates, seen: seen.length, unmapped: seen.filter((c) => c.callees.length === 0).length };
   });
 }

@@ -1,5 +1,5 @@
 // Who owns a decorator's call (trustmybot/tmb#244), from CODE_GRAPH.md's "What a call is" and
-// "Who owns a call": `@cache()` is a call and `@cache` a use; a decorator's call belongs to what
+// "Who owns a call": `@cache()` is a call, and `@cache` a use in TypeScript but a call in Python; a decorator's call belongs to what
 // encloses the decorated thing, since it runs when that thing is defined: the type for anything
 // inside a type (a method, an accessor, a field, or a parameter of one), the file for a top-level
 // function or type. The graph, the TypeScript compiler's check and Python's own parser must each
@@ -80,7 +80,7 @@ const PY = [
   "    def total(self):", // 10
   "        return top()", // 11: in the method's body, so the method's
   "", // 12
-  "    @cache", // 13: a bare name, a use and not a call
+  "    @cache", // 13: a bare name, in Python a call of `cache`, so the class's
   "    def size(self):", // 14
   "        return 0", // 15
   "",
@@ -163,12 +163,13 @@ describe("TypeScript: a field whose value is a function", () => {
 const hasPython = spawnSync("python3", ["-I", "-c", "pass"]).status === 0;
 
 describe("Python: a decorator's call belongs to what encloses the decorated thing", () => {
-  test("the graph: the top-level function's decorator is the file's call, the method's is the class's", async () => {
+  test("the graph: the top-level function's decorator is the file's call, the methods' are the class's, a bare one's too", async () => {
     const got = await withGraph(repo, sha, {}, (db) => owners(db).filter((o) => o.file === "deco.py"));
     expect(got.map(({ kind, callee, line }) => ({ kind, callee, line }))).toEqual([
       { kind: "file", callee: "cache", line: 4 },
       { kind: "type", callee: "cache", line: 9 },
       { kind: "method", callee: "top", line: 11 },
+      { kind: "type", callee: "cache", line: 13 },
     ]);
   });
 
@@ -178,9 +179,9 @@ describe("Python: a decorator's call belongs to what encloses the decorated thin
     return;
   }
 
-  test("Python's own parser: both decorators' calls are outside every function, and a bare decorator is no call", () => {
+  test("Python's own parser: all three decorators' calls are outside every function, a bare decorator's included", () => {
     const { calls } = groundTruthCounts(pythonGroundTruth(new Map([["deco.py", PY]])));
     // The ground truth counts a class body's calls, outside its methods, for the file.
-    expect(Object.fromEntries(calls)).toEqual({ "deco.py:": 2, "deco.py:9-11": 1 });
+    expect(Object.fromEntries(calls)).toEqual({ "deco.py:": 3, "deco.py:9-11": 1 });
   });
 });
