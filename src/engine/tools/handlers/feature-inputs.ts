@@ -14,7 +14,12 @@ export type FeatureSummary = {
   tasks: string[];
   /** Why it was abandoned; null unless it is. */
   abandonReason: string | null;
+  /** The code graph area it belongs to; null for none. */
+  area: string | null;
 };
+
+/** feature_start's answer: the branch, and a warning when a Feature branch repo had no areas to give it. */
+export type FeatureStartResult = FeatureSummary & { warning?: string };
 
 // --- schemas --------------------------------------------------------------------------------
 
@@ -31,6 +36,8 @@ export const featureStartSchema: InputSchema = {
       description: "The repo to cut it in, only in a workspace.",
       pattern: NOT_BLANK,
     },
+    // No pattern: the handler checks it against the code graph's areas, which a blank never matches.
+    area: { type: "string", description: "Its code graph area." },
   },
   required: ["name"],
   additionalProperties: false,

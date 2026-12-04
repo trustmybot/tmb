@@ -1,6 +1,8 @@
 // Feature branches: the planner names one for the work of a topic, the engine cuts it
 // from the base branch, and each task of that work is cut from its tip and folds back into it.
+import { existsSync } from "node:fs";
 import { type Git, gitFailure, SYSTEM_GIT } from "../../platform/index.ts";
+import { graphDbPath, listAreas, openGraphDb } from "../../graph/index.ts";
 import { refreshLocalMerges, refreshPullRequestStates } from "./pull-request-state.ts";
 import { resolveRepo } from "../../workspace/index.ts";
 import { presetOf, readSettings, reviewModeOf } from "../../workspace/index.ts";
@@ -10,7 +12,7 @@ import { HandlerError } from "../errors.ts";
 import { backupPush, branchRef, isAncestor, moveFeature, type PushOutcome } from "./fold.ts";
 import { validateInput } from "../input.ts";
 import { featureDir, featureTip, fetchedBase, noBaseBranch } from "./feature-branches.ts";
-import { type FeatureDropResult, featureDropSchema, featureListSchema, type FeatureSummary, featureStartSchema, type FeatureUpdateResult, featureUpdateSchema } from "./feature-inputs.ts";
+import { type FeatureDropResult, featureDropSchema, featureListSchema, type FeatureStartResult, type FeatureSummary, featureStartSchema, type FeatureUpdateResult, featureUpdateSchema } from "./feature-inputs.ts";
 
 function summaryOf(store: Store, feature: Feature): FeatureSummary {
   return {
@@ -22,14 +24,31 @@ function summaryOf(store: Store, feature: Feature): FeatureSummary {
     repo: feature.repo,
     tasks: store.listFeatureTasks(feature.id).map((task) => task.id),
     abandonReason: feature.abandonReason,
+    area: feature.area,
   };
 }
+
+/**
+ * The area rule of feature_start in one repo (decision 01M8ZM09EFGR7EFPDXQRCV1MXR): `required` in a
+ * Feature branch repo whose code graph has areas of its own; `known` names every area the graph lists.
+ * A Feature branch repo with no graph, or none but the built-in tests area, starts a branch with no
+ * area and a `warning`: refusing there would block every project before onboarding writes its areas.
+ */
+type AreaRule = { required: boolean; known: string[]; warning: string | undefined; where: string };
+
+/** The states in which a feature branch holds its area: open, its pull request open, or approved. */
+const HOLDS_AREA: ReadonlySet<string> = new Set([FEATURE_OPEN, PR_OPEN, APPROVED]);
 
 /** What a merge of two commits gives: the merged tree, or the files left in conflict. */
 type MergeTree = { kind: "tree"; tree: string } | { kind: "conflicts"; conflicts: string[] };
 
 /** A base merge into a feature branch: its new tip, how it got there, and how to put the branch back. */
 type BaseMerge = { to: string; how: FeatureUpdateResult["how"]; undo: () => void };
+
+/** The summary with the warning, when there is one. */
+function withWarning(summary: FeatureSummary, warning: string | undefined): FeatureStartResult {
+  return warning === undefined ? summary : { ...summary, warning };
+}
 
 /** The states a feature_start on a recorded name reopens: its pull request merged, or closed without a merge. */
 const REOPENED_FROM: ReadonlySet<string> = new Set([MERGED, CLOSED_UNMERGED]);
@@ -43,9 +62,9 @@ export class FeatureService {
     private readonly git: Git = SYSTEM_GIT,
   ) {}
 
-  start(input: unknown): FeatureSummary {
+  start(input: unknown): FeatureStartResult {
     const { store, actor } = this;
-    const { name, repo: named } = validateInput<{ name: string; repo?: string }>("feature_start", featureStartSchema, input);
+    const { name, repo: named, area: given } = validateInput<{ name: string; repo?: string; area?: string }>("feature_start", featureStartSchema, input);
     const repo = resolveRepo(store, this.projectDir(), named);
     requireFirstCommit(repo);
     const dir = repo.dir;
@@ -60,8 +79,11 @@ export class FeatureService {
       );
     }
     this.refuseSecondOpen(repo.name);
+    const rule = this.areaRule(repo.name, presetOf(settings, repo.name)?.id === "feature-branch");
     const recorded = store.findFeature(name);
-    if (recorded !== null) return this.reopen(recorded, repo.name);
+    if (recorded !== null) return this.reopen(recorded, repo.name, given, rule);
+    const area = this.newBranchArea(given, rule);
+    if (area !== null) this.refuseAreaHeld(repo.name, area, null, name);
     const ref = branchRef(name);
     if (this.git.run(dir, ["rev-parse", "--verify", "--quiet", ref]).ok) {
       throw new HandlerError("refused", `the branch ${name} already exists in git; pick another name`);
@@ -75,13 +97,14 @@ export class FeatureService {
     try {
       id = store.transaction(() => {
         this.refuseRecorded(name);
-        return store.createFeature(actor, { name, baseBranch, baseCommit, repo: repo.name });
+        if (area !== null) this.refuseAreaHeld(repo.name, area, null, name);
+        return store.createFeature(actor, { name, baseBranch, baseCommit, repo: repo.name, area });
       });
     } catch (error) {
       this.git.run(dir, ["update-ref", "-d", ref, baseCommit]);
       throw error;
     }
-    return summaryOf(store, store.getFeature(id)!);
+    return withWarning(summaryOf(store, store.getFeature(id)!), area === null ? rule.warning : undefined);
   }
 
   /**
@@ -146,7 +169,7 @@ export class FeatureService {
    * previous round's end from counting again: see settleFeatureByPullRequest and refHolds. The event names
    * the old and new tips as `from` and `to`, as feature_update's does, so lastTipTmbMade counts the reopen's tip.
    */
-  private reopen(feature: Feature, repo: string | null): FeatureSummary {
+  private reopen(feature: Feature, repo: string | null, given: string | undefined, rule: AreaRule): FeatureStartResult {
     const { store, actor } = this;
     // Names are unique in the whole record: one in another repo is that repo's branch, never reopened here.
     if (feature.repo !== repo) {
@@ -159,6 +182,8 @@ export class FeatureService {
       throw new HandlerError("refused", `the feature branch ${feature.name} is still ${feature.state}; start its next task on it with task_start, and finish it before starting it again`);
     }
     if (!REOPENED_FROM.has(feature.state)) throw new HandlerError("refused", `the feature branch ${feature.name} is ${feature.state}; only a merged or closed one is started again`);
+    const area = this.reopenedArea(feature, given, rule);
+    if (area !== null) this.refuseAreaHeld(repo, area, feature.id, null);
     const dir = featureDir(store, this.projectDir(), feature);
     const from = featureTip(dir, feature);
     const base = fetchedBase(dir, feature.baseBranch, `the feature branch ${feature.name}`);
@@ -171,10 +196,12 @@ export class FeatureService {
       store.transaction(() => {
         const now = store.getFeature(feature.id);
         if (now === null || now.state !== feature.state) throw new HandlerError("refused", `the feature branch ${feature.name} moved to ${now?.state ?? "nothing"} while it was started again; call feature_start again`);
+        if (area !== null) this.refuseAreaHeld(repo, area, feature.id, null);
         store.updateFeature(
           actor,
           feature.id,
-          { state: FEATURE_OPEN, baseCommit: base, baseMergedCommit: base },
+          // A branch with no area takes the one it is reopened for; one with an area keeps it.
+          { state: FEATURE_OPEN, baseCommit: base, baseMergedCommit: base, ...(feature.area === null && area !== null ? { area } : {}) },
           { reopened: true, reopened_from: feature.state, from, to: merge.to, how: merge.how },
         );
       });
@@ -182,7 +209,7 @@ export class FeatureService {
       merge.undo();
       throw error;
     }
-    return summaryOf(store, store.getFeature(feature.id)!);
+    return withWarning(summaryOf(store, store.getFeature(feature.id)!), area === null ? rule.warning : undefined);
   }
 
   /** The head commit of the feature's linked pull request as the record holds it, or null when none is known. */
@@ -306,6 +333,80 @@ export class FeatureService {
     );
   }
 
+  /** The area rule in the repo `repo`, from the areas its code graph lists; no graph file lists none. */
+  private areaRule(repo: string | null, featureBranch: boolean): AreaRule {
+    const where = repo === null ? "this project" : `the repo ${repo}`;
+    const file = graphDbPath(this.projectDir(), repo);
+    let areas: { name: string; builtin: boolean }[] = [];
+    if (existsSync(file)) {
+      const db = openGraphDb(this.projectDir(), repo);
+      try {
+        areas = listAreas(db);
+      } finally {
+        db.close();
+      }
+    }
+    const required = featureBranch && areas.some((area) => !area.builtin);
+    const warning =
+      featureBranch && !required
+        ? `${where} has no code graph areas yet, so this feature branch has no area and the one-open-branch-per-area rule does not hold it; once code_graph_area_set writes the areas, a new branch names one`
+        : undefined;
+    return { required, known: areas.map((area) => area.name), warning, where };
+  }
+
+  /** The area a new branch is started for: the one given, checked against the graph's, or null where none is required. */
+  private newBranchArea(given: string | undefined, rule: AreaRule): string | null {
+    if (given !== undefined) return this.knownArea(given, rule);
+    if (rule.required) throw new HandlerError("refused", `a feature branch in ${rule.where} belongs to one code graph area; give area, one of: ${rule.known.join(", ")}`);
+    return null;
+  }
+
+  /**
+   * The area a reopened branch holds: its own, which a given one must match, else the one given; a
+   * branch with no area must be given one where areas are required, and the reopen records it.
+   */
+  private reopenedArea(feature: Feature, given: string | undefined, rule: AreaRule): string | null {
+    if (feature.area !== null) {
+      if (given !== undefined && given !== feature.area) {
+        throw new HandlerError("refused", `the feature branch ${feature.name} belongs to the area ${feature.area}, and keeps it when reopened; reopen it with area ${feature.area} or none, or start the work for ${given} on another name`);
+      }
+      return feature.area;
+    }
+    if (given === undefined && rule.required) {
+      throw new HandlerError("refused", `the feature branch ${feature.name} has no area, and a reopened branch in ${rule.where} takes one; give area, one of: ${rule.known.join(", ")}`);
+    }
+    return given === undefined ? null : this.knownArea(given, rule);
+  }
+
+  private knownArea(given: string, rule: AreaRule): string {
+    if (rule.known.includes(given)) return given;
+    const known = rule.known.length === 0 ? `the code graph of ${rule.where} holds no areas; start it with no area, or write the areas first with code_graph_area_set` : `the areas are: ${rule.known.join(", ")}`;
+    throw new HandlerError("refused", `${JSON.stringify(given)} is not a code graph area of ${rule.where}; ${known}`);
+  }
+
+  /**
+   * Refuses a branch for an area another branch holds open (decision 01M8ZJ1YXBZK9Q8H69JS426BA7),
+   * naming it. A new name (`newName`) for an area whose newest branch merged or closed is refused too,
+   * pointing to reopening that branch, so an area keeps one branch across pull requests.
+   */
+  private refuseAreaHeld(repo: string | null, area: string, except: string | null, newName: string | null): void {
+    const ofArea = this.store.listFeatures().filter((feature) => feature.repo === repo && feature.area === area && feature.id !== except);
+    const holder = ofArea.find((feature) => HOLDS_AREA.has(feature.state));
+    if (holder !== undefined) {
+      throw new HandlerError(
+        "refused",
+        `the area ${area} already has the feature branch ${holder.name}, ${holder.state}; one open branch per area: add the work to it as its next task, or finish it first`,
+      );
+    }
+    const newest = ofArea.at(-1);
+    if (newName !== null && newest !== undefined && REOPENED_FROM.has(newest.state)) {
+      throw new HandlerError(
+        "refused",
+        `the area ${area} has the ${newest.state} feature branch ${newest.name}; an area keeps one branch, so reopen it with feature_start ${newest.name} instead of starting ${newName}`,
+      );
+    }
+  }
+
   private refuseRecorded(name: string): void {
     if (this.store.findFeature(name)) throw new HandlerError("refused", `the record already holds a feature branch ${name}; pick another name`);
   }
@@ -322,7 +423,7 @@ export class FeatureService {
 }
 
 // The operations as the operation table and the command line call them.
-export const featureStart = (store: Store, actor: Actor, input: unknown, context: OperationContext): FeatureSummary => new FeatureService(store, actor, context).start(input);
+export const featureStart = (store: Store, actor: Actor, input: unknown, context: OperationContext): FeatureStartResult => new FeatureService(store, actor, context).start(input);
 export const featureUpdate = (store: Store, actor: Actor, input: unknown, context: OperationContext): FeatureUpdateResult => new FeatureService(store, actor, context).update(input);
 export const featureList = (store: Store, actor: Actor, input: unknown, context?: OperationContext): FeatureSummary[] => new FeatureService(store, actor, context).list(input);
 export const featureDrop = (store: Store, actor: Actor, input: unknown, context: OperationContext): FeatureDropResult => new FeatureService(store, actor, context).drop(input);

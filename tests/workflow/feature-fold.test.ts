@@ -33,7 +33,9 @@ describe("a feature branch collects its tasks", () => {
     const issue = tool(project, "issue_create", { title: "Greet the user" });
     const client = await connect(project);
     try {
-      const feature = await callJson(client, "feature_start", { name: FEATURE });
+      // No code graph has areas here, so the branch starts with no area and the answer warns.
+      const { warning, ...feature } = await callJson(client, "feature_start", { name: FEATURE });
+      expect(warning).toContain("no code graph areas");
       expect(feature).toMatchObject({ name: FEATURE, baseCommit: base, state: "open", tasks: [] });
 
       // 1. A code task: the planner starts it, a worker commits and closes it.

@@ -120,7 +120,7 @@ const DEFINITIONS = {
   feature_start: {
     permission: "feature.start",
     description:
-      "Start a feature branch for one topic, from the base branch's tip, before its first task. Its tasks fold into it; one pull request when the topic is done.",
+      "Start a feature branch from the base tip, or reopen a merged one: one open branch per code graph area. Its tasks fold into it.",
     inputSchema: featureInputs.featureStartSchema,
     run: feature.featureStart,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -128,7 +128,7 @@ const DEFINITIONS = {
   feature_update: {
     permission: "feature.update",
     description:
-      "Merge the base branch (origin's, or local when ahead) into a feature branch and push, before review and when the base moved. A conflict changes nothing and names the files: settle it in a task or ask the Human.",
+      "Merge the base branch (origin's, or local when ahead) into a feature branch and push, before review and when the base moved. A conflict changes nothing and names the files.",
     inputSchema: featureInputs.featureUpdateSchema,
     run: feature.featureUpdate,
     annotations: { readOnlyHint: false, openWorldHint: true },
