@@ -43,7 +43,9 @@ The code graph's rules for the files GitHub Linguist's list and rules call Rust 
   - a symbol of the repo with no definition, such as a derived method;
   - a file rust-analyzer does not load: one `cfg` leaves out, or one in no Cargo workspace;
   - `Self(…)`, which rust-analyzer answers with the implementation, not the type.
-- The layer records what it was built with: `rust-analyzer --version`, and, of each crate a Cargo.lock resolves from a registry, whether Cargo has unpacked it under `$CARGO_HOME/registry/src` (The Cargo Book, "Cargo Home"). A read that finds either changed rebuilds the layer (trustmybot/tmb#325).
+- The layer records what it was built with: `rust-analyzer --version`; of each crate a Cargo.lock resolves from a registry, whether Cargo has unpacked it under `$CARGO_HOME/registry/src`; of each package a Cargo.lock resolves from git, whether Cargo has checked its commit out under `$CARGO_HOME/git/checkouts` (The Cargo Book, "Cargo Home"); and the toolchain rust-analyzer's run sees: `rustc --version`, `rustc --print sysroot`, and whether `<sysroot>/lib/rustlib/src/rust/library` holds the standard library's sources. The `rustc` is the one rust-analyzer finds (`$RUSTC`, else PATH, else `$CARGO_HOME/bin`), asked from the temporary folder with rust-analyzer's environment: no rust-toolchain file of the commit reaches rust-analyzer's scratch folder. A read that finds any of them changed rebuilds the layer (trustmybot/tmb#325, trustmybot/tmb#385).
+  - Edge case 1: a git dependency is found by its commit's short id, a checkout folder whose name is a prefix of the commit, in any repository's folder; that folder's name, a hash of the URL, is not worked out.
+  - Edge case 2: with no `rustc`, the record says `toolchain: none`, and the layer is rebuilt once one is found.
 - Without `rust-analyzer` on PATH, type-based resolution for Rust does not run. Name-based resolution makes the edges, and the layer's note names what is missing.
 
 The coverage test compares the functions and calls with Rust's own parser, rust-analyzer's (`rust-analyzer parse`), through [rust.ts](../../../../../tests/benchmark/rust.ts).

@@ -694,10 +694,12 @@ flowchart LR
 - **A type-based graph is stale when the tool or the installed packages change.** The snapshot records the tool's version, as the tool reports it, and the installed packages it read. A read that finds either changed rebuilds the layer, and the answer's freshness says so. A layer built by name-based resolution rests on neither.
   - **Example.** `npm install` moves a package to a new version. The next read rebuilds the snapshot's TypeScript part.
   - **Edge case 3.** The tool could not run when the snapshot was built. That is recorded too, so the snapshot is rebuilt once the tool can run.
+  - **What else it records.** Go: the `go env` settings that select which files and packages are loaded, such as GOFLAGS, GOOS and GOARCH. Rust: each git dependency in Cargo.lock, held or not in Cargo's git checkouts, and the toolchain rust-analyzer sees, its version, its sysroot and whether the standard library's sources are there (trustmybot/tmb#385).
+  - **Edge case 4.** A Go setting that holds a temporary path, such as GOGCCFLAGS, is left out, so two reads with nothing changed agree. A Rust git dependency is found by its commit's short id. With no `rustc`, the record says so in one line.
 - **tmb installs nothing while it builds a graph.** It never installs a project's dependencies, and it installs a tool only when asked ([where a language's tool comes from](#where-a-languages-tool-comes-from)), and an index is used only for the commit it was made at.
   - **Example 1.** `const c = makeCart(); c.total()`. Name-based resolution has no written type for `c`, so no edge. Type-based resolution asks the compiler, which knows `makeCart` returns a `Cart`, and resolves the call to `Cart.total`.
   - **Example 2.** A Python repo with no virtual environment, on a machine with `python` on the PATH. Type-based resolution resolves the calls inside the repo. A call into a package that Python does not have installed is unresolved.
-  - **Edge case 4.** A call decided only at run time, such as a method picked by a string. Neither resolution resolves it. It is counted as unresolved.
+  - **Edge case 5.** A call decided only at run time, such as a method picked by a string. Neither resolution resolves it. It is counted as unresolved.
 
 ### Type-based resolution per language
 
