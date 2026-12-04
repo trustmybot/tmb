@@ -999,6 +999,8 @@ export type MustVerdicts = {
     rightByMay: number;
     rightByConstructor: number;
     rightThroughWrapper: number;
+    /** Of `rightThroughWrapper`, the edges whose target only an unsure callee reached: the runtime cannot tell it from a same-named decorated def. */
+    throughWrapperUnsure: number;
     notJudged: Record<NotJudgedTarget, number>;
     contradicted: number;
     implicitConfirms: number;
@@ -1010,9 +1012,12 @@ export type MustVerdicts = {
  * What the second row of must-edge precision reads besides the calls and the may edges: each class's
  * own `__init__` and `__new__`, by the class (`ownConstructors`), and the calls the runtime followed
  * through a decorator's wrapper to the decorated function or method, each with the targets it was
- * followed to (`decoratorWrapperCalls`).
+ * followed to, and the ones among them the runtime cannot tell apart (`decoratorWrapperCalls`).
  */
-export type MustEvidence = { ownConstructors?: ReadonlyMap<number, readonly number[]>; throughWrapper?: readonly RuntimeCall[] };
+export type MustEvidence = { ownConstructors?: ReadonlyMap<number, readonly number[]>; throughWrapper?: readonly WrapperCall[] };
+
+/** A call followed through a decorator's wrapper: its callees, and of them the `unsure` ones, several same-named decorated defs any of which the wrapper may have called. */
+export type WrapperCall = Exclude<RuntimeCall, { unmapped: string }> & { unsure?: readonly number[] };
 
 /**
  * Judges each must edge (`graphLinks`) against the calls seen at runtime from its owner node on its
@@ -1025,7 +1030,8 @@ export type MustEvidence = { ownConstructors?: ReadonlyMap<number, readonly numb
  * right by the class's own constructor when the target is a class and a call there, explicit or
  * implicit, reached an `__init__` or `__new__` written in that class itself, never a subclass's or a
  * base's (`evidence.ownConstructors`); right through its decorator's wrapper when a call there from
- * the same owner was followed through a decorator's wrapper to the target (`evidence.throughWrapper`);
+ * the same owner was followed through a decorator's wrapper to the target (`evidence.throughWrapper`),
+ * counted apart as well when only an unsure callee of those calls is the target (`throughWrapperUnsure`);
  * not judged when its target is never what runs (`cannotRun`); else still contradicted, with the
  * count an implicit call confirms.
  */
@@ -1039,9 +1045,9 @@ export function mustEdgeVerdicts(
   evidence: MustEvidence = {},
 ): MustVerdicts {
   const roll = (id: number) => around.get(id) ?? id;
-  const byCaller = (calls: readonly RuntimeCall[]) => {
-    const out = new Map<number, Exclude<RuntimeCall, { unmapped: string }>[]>();
-    for (const c of calls) if (!("unmapped" in c)) out.set(c.caller, [...(out.get(c.caller) ?? []), c]);
+  const byCaller = <C extends RuntimeCall>(calls: readonly C[]) => {
+    const out = new Map<number, Exclude<C, { unmapped: string }>[]>();
+    for (const c of calls) if (!("unmapped" in c)) out.set(c.caller, [...(out.get(c.caller) ?? []), c as Exclude<C, { unmapped: string }>]);
     return out;
   };
   const [explicitBy, implicitBy, wrapperBy] = [byCaller(explicit), byCaller(implicit), byCaller(evidence.throughWrapper ?? [])];
@@ -1051,7 +1057,7 @@ export function mustEdgeVerdicts(
   for (const m of may) mayAt.set(`${m.src}:${m.line}`, [...(mayAt.get(`${m.src}:${m.line}`) ?? []), m.dst]);
   const out: MustVerdicts = {
     asJudged: { right: 0, contradicted: 0, unseen: 0 },
-    withMay: { right: 0, rightByMay: 0, rightByConstructor: 0, rightThroughWrapper: 0, notJudged: { variable: 0, protocol: 0, abstract: 0, unnamedClass: 0 }, contradicted: 0, implicitConfirms: 0, unseen: 0 },
+    withMay: { right: 0, rightByMay: 0, rightByConstructor: 0, rightThroughWrapper: 0, throughWrapperUnsure: 0, notJudged: { variable: 0, protocol: 0, abstract: 0, unnamedClass: 0 }, contradicted: 0, implicitConfirms: 0, unseen: 0 },
   };
   for (const g of must) {
     const ex = (explicitBy.get(g.src) ?? []).filter((c) => covers(c, g.line));
@@ -1066,9 +1072,13 @@ export function mustEdgeVerdicts(
       out.asJudged.contradicted++;
       const why = cannotRun.get(g.dst);
       const here = [...ex, ...im];
+      const through = (wrapperBy.get(g.src) ?? []).filter((c) => covers(c, g.line));
       if ((mayAt.get(`${g.src}:${g.line}`) ?? []).some((dst) => reaches(here, dst))) out.withMay.rightByMay++;
       else if ((evidence.ownConstructors?.get(g.dst) ?? []).some((ctor) => here.some((c) => c.callees.includes(ctor)))) out.withMay.rightByConstructor++;
-      else if (reaches((wrapperBy.get(g.src) ?? []).filter((c) => covers(c, g.line)), g.dst)) out.withMay.rightThroughWrapper++;
+      else if (reaches(through, g.dst)) {
+        out.withMay.rightThroughWrapper++;
+        if (!reaches(through.map((c) => ({ callees: c.callees.filter((id) => !(c.unsure ?? []).includes(id)) })), g.dst)) out.withMay.throughWrapperUnsure++;
+      }
       else if (why !== undefined) out.withMay.notJudged[why]++;
       else {
         out.withMay.contradicted++;
@@ -1095,16 +1105,18 @@ export function ownConstructors(db: Database): Map<number, number[]> {
  * symbol"): each call seen, explicit or implicit, whose caller maps to a node and which reached a
  * function nested in a repo decorator D of X, with the runtime recording that nested function calling
  * X, given with the functions and methods it was followed to, X among them, and the ones it may have
- * reached. A decorator from outside the repo resolves to no D, so no call is followed through it.
+ * reached, which are also given apart as `unsure` (uses.ts `throughDecorators`). A decorator from outside the repo resolves to no D, so no call is followed through it.
  */
-export function decoratorWrapperCalls(db: Database, runtime: RuntimeFile, texts: ReadonlyMap<string, string>, nodes: ReadonlyMap<string, readonly RuntimeNode[]> = runtimeNodes(db)): RuntimeCall[] {
+export function decoratorWrapperCalls(db: Database, runtime: RuntimeFile, texts: ReadonlyMap<string, string>, nodes: ReadonlyMap<string, readonly RuntimeNode[]> = runtimeNodes(db)): WrapperCall[] {
   const rows = symbolRows(db);
   const kind = new Map(rows.map((r) => [r.id, r.kind]));
   const seen = seenCalls(runtime.edges, nodes);
   return throughDecorators(seen, rows, rollUp(rows, CONSTRUCTORS), texts).flatMap((c, i) => {
     const before = new Set(seen[i]!.callees);
-    const followed = [...c.callees, ...(c.unsure ?? [])].filter((id) => !before.has(id) && ROLLED_FUNCTIONS.has(kind.get(id) ?? ""));
-    return c.caller === undefined || followed.length === 0 ? [] : [{ caller: c.caller, line: c.line, callees: followed, ...(c.lines === undefined ? {} : { lines: c.lines }) }];
+    const kept = (id: number) => !before.has(id) && ROLLED_FUNCTIONS.has(kind.get(id) ?? "");
+    const followed = [...c.callees, ...(c.unsure ?? [])].filter(kept);
+    const unsure = (c.unsure ?? []).filter(kept);
+    return c.caller === undefined || followed.length === 0 ? [] : [{ caller: c.caller, line: c.line, callees: followed, ...(c.lines === undefined ? {} : { lines: c.lines }), ...(unsure.length === 0 ? {} : { unsure }) }];
   });
 }
 
@@ -1141,7 +1153,7 @@ export function scoreRuntime(
     `runtime edge recall, must and may edges: ${withMay.n} of ${withMay.of} explicit edges that map to nodes, ${withMay.rolledUp ?? 0} of them by the named symbol around a nested callee (${withMay.n - (withMay.rolledUp ?? 0)} without that roll-up)`,
     `may edges: ${mayLinks.length}; on lines the tests ran, ${may.confirmed} confirmed and ${may.unconfirmed} unconfirmed, ${format({ n: may.confirmed, of: may.confirmed + may.unconfirmed })} confirmed; ${may.notJudged} on lines no test ran, not judged`,
     `runtime must-edge precision, as judged: ${must.asJudged.right} right, ${must.asJudged.contradicted} contradicted, ${format({ n: must.asJudged.right, of: must.asJudged.right + must.asJudged.contradicted })} right; ${must.asJudged.unseen} unseen, on lines where no call from their node was seen, not judged`,
-    `runtime must-edge precision, judged with may edges and without targets that cannot run: ${w.right} right, ${w.rightByMay} right by a may edge, ${w.rightByConstructor} right by the class's own constructor, ${w.rightThroughWrapper} right through its decorator's wrapper, ${w.contradicted} still contradicted (${w.implicitConfirms} of them confirmed by an implicit call), ${format({ n: rightWithMay, of: rightWithMay + w.contradicted })} right; ${Object.values(w.notJudged).reduce((a, b) => a + b, 0)} not judged, a target that is never what runs; ${w.unseen} unseen, not judged`,
+    `runtime must-edge precision, judged with may edges and without targets that cannot run: ${w.right} right, ${w.rightByMay} right by a may edge, ${w.rightByConstructor} right by the class's own constructor, ${w.rightThroughWrapper} right through its decorator's wrapper (${w.throughWrapperUnsure} of them where the runtime cannot tell the target from a same-named decorated def), ${w.contradicted} still contradicted (${w.implicitConfirms} of them confirmed by an implicit call), ${format({ n: rightWithMay, of: rightWithMay + w.contradicted })} right; ${Object.values(w.notJudged).reduce((a, b) => a + b, 0)} not judged, a target that is never what runs; ${w.unseen} unseen, not judged`,
     ...(Object.keys(NOT_JUDGED_TARGETS) as NotJudgedTarget[]).map((k) => `runtime must edges not judged, ${NOT_JUDGED_TARGETS[k]}: ${w.notJudged[k]}`),
     `runtime relation recall: ${relations.symbols.n} of ${relations.symbols.of} relations between named symbols, ${relations.filePairs.n} of ${relations.filePairs.of} file pairs`,
     ...Object.entries(sortCauses(implicit)).map(([via, n]) => `runtime implicit edges, by ${via}: ${n}`),

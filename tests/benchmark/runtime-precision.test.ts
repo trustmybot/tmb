@@ -82,7 +82,7 @@ describe("must edges judged against the calls seen at runtime, as judged", () =>
     expect(mustEdgeVerdicts([{ src: 1, line: 3, dst: 10 }], [], [{ unmapped: "the callee: no node starts on its line" }], [], NO_ROLL, NONE).asJudged).toEqual({ right: 0, contradicted: 0, unseen: 1 });
     expect(mustEdgeVerdicts([], [], [call(1, 3, [10])], [], NO_ROLL, NONE)).toEqual({
       asJudged: { right: 0, contradicted: 0, unseen: 0 },
-      withMay: { right: 0, rightByMay: 0, rightByConstructor: 0, rightThroughWrapper: 0, notJudged: { variable: 0, protocol: 0, abstract: 0, unnamedClass: 0 }, contradicted: 0, implicitConfirms: 0, unseen: 0 },
+      withMay: { right: 0, rightByMay: 0, rightByConstructor: 0, rightThroughWrapper: 0, throughWrapperUnsure: 0, notJudged: { variable: 0, protocol: 0, abstract: 0, unnamedClass: 0 }, contradicted: 0, implicitConfirms: 0, unseen: 0 },
     });
   });
 });
@@ -126,7 +126,7 @@ describe("must edges judged with may edges and without targets that cannot run",
     const ran = [3, 4, 5, 6].map((line) => call(1, line, [99]));
     const got = mustEdgeVerdicts([...must, { src: 1, line: 9, dst: 10 }, { src: 1, line: 10, dst: 13 }], [], [...ran, call(1, 9, [10])], [], NO_ROLL, cannotRun);
     expect(got.asJudged).toEqual({ right: 1, contradicted: 4, unseen: 1 });
-    expect(got.withMay).toEqual({ right: 1, rightByMay: 0, rightByConstructor: 0, rightThroughWrapper: 0, notJudged: { variable: 1, protocol: 1, abstract: 1, unnamedClass: 1 }, contradicted: 0, implicitConfirms: 0, unseen: 1 });
+    expect(got.withMay).toEqual({ right: 1, rightByMay: 0, rightByConstructor: 0, rightThroughWrapper: 0, throughWrapperUnsure: 0, notJudged: { variable: 1, protocol: 1, abstract: 1, unnamedClass: 1 }, contradicted: 0, implicitConfirms: 0, unseen: 1 });
   });
 
   test("a may edge that names what ran is counted before the target's class", () => {
@@ -199,6 +199,30 @@ describe("must edges right by the class's own constructor or through a decorator
     expect(got.withMay).toMatchObject({ rightByMay: 1, rightByConstructor: 1, rightThroughWrapper: 0, notJudged: { unnamedClass: 1 }, contradicted: 0 });
     const wrapperFirst = mustEdgeVerdicts([{ src: 1, line: 4, dst: 20 }], [], [call(1, 4, [99])], [], NO_ROLL, cannotRun, evidence);
     expect(wrapperFirst.withMay).toMatchObject({ rightThroughWrapper: 1, notJudged: { unnamedClass: 0 } });
+  });
+
+  test("an edge right through the wrapper only by an unsure callee is right and counted apart; one a sure callee reached is not", () => {
+    // `a.save()` on line 3 and `b.save()` on line 4 reached the wrapper of one decorator; the runtime cannot tell Tray.save (60) from Rack.save (61).
+    // `seal()` on line 5 reached the wrapper too and was followed to seal (62) alone.
+    const throughWrapper = [
+      { ...call(1, 3, [60, 61]), unsure: [60, 61] },
+      { ...call(1, 4, [60, 61]), unsure: [60, 61] },
+      call(1, 5, [62]),
+    ];
+    const must = [
+      { src: 1, line: 3, dst: 60 },
+      { src: 1, line: 4, dst: 60 }, // the wrong sibling: still right, and unsure
+      { src: 1, line: 5, dst: 62 },
+    ];
+    const got = mustEdgeVerdicts(must, [], [call(1, 3, [51]), call(1, 4, [51]), call(1, 5, [51])], [], NO_ROLL, NONE, { throughWrapper });
+    expect(got.asJudged).toEqual({ right: 0, contradicted: 3, unseen: 0 });
+    expect(got.withMay).toMatchObject({ rightThroughWrapper: 3, throughWrapperUnsure: 2, contradicted: 0 });
+  });
+
+  test("a sure call on the same line that reached the target keeps the edge out of the unsure count", () => {
+    const throughWrapper = [{ ...call(1, 3, [60, 61]), unsure: [60, 61] }, call(1, 3, [60])];
+    const got = mustEdgeVerdicts([{ src: 1, line: 3, dst: 60 }], [], [call(1, 3, [51])], [], NO_ROLL, NONE, { throughWrapper });
+    expect(got.withMay).toMatchObject({ rightThroughWrapper: 1, throughWrapperUnsure: 0 });
   });
 });
 
@@ -428,10 +452,10 @@ describe("scoreRuntime prints both rows of must-edge precision and the classes",
     // level, Gauge, p.start, drain, level.
     expect(got.links).toBe(5);
     expect(got.score.must.asJudged).toEqual({ right: 1, contradicted: 3, unseen: 1 });
-    expect(got.score.must.withMay).toEqual({ right: 1, rightByMay: 1, rightByConstructor: 0, rightThroughWrapper: 0, notJudged: { variable: 0, protocol: 0, abstract: 0, unnamedClass: 1 }, contradicted: 1, implicitConfirms: 1, unseen: 1 });
+    expect(got.score.must.withMay).toEqual({ right: 1, rightByMay: 1, rightByConstructor: 0, rightThroughWrapper: 0, throughWrapperUnsure: 0, notJudged: { variable: 0, protocol: 0, abstract: 0, unnamedClass: 1 }, contradicted: 1, implicitConfirms: 1, unseen: 1 });
     expect(got.score.detail).toContain("runtime must-edge precision, as judged: 1 right, 3 contradicted, 25.0% (1/4) right; 1 unseen, on lines where no call from their node was seen, not judged");
     expect(got.score.detail).toContain(
-      "runtime must-edge precision, judged with may edges and without targets that cannot run: 1 right, 1 right by a may edge, 0 right by the class's own constructor, 0 right through its decorator's wrapper, 1 still contradicted (1 of them confirmed by an implicit call), 66.7% (2/3) right; 1 not judged, a target that is never what runs; 1 unseen, not judged",
+      "runtime must-edge precision, judged with may edges and without targets that cannot run: 1 right, 1 right by a may edge, 0 right by the class's own constructor, 0 right through its decorator's wrapper (0 of them where the runtime cannot tell the target from a same-named decorated def), 1 still contradicted (1 of them confirmed by an implicit call), 66.7% (2/3) right; 1 not judged, a target that is never what runs; 1 unseen, not judged",
     );
     for (const [k, n] of [["variable", 0], ["protocol", 0], ["abstract", 0], ["unnamedClass", 1]] as const) expect(got.score.detail).toContain(`runtime must edges not judged, ${NOT_JUDGED_TARGETS[k]}: ${n}`);
   });
@@ -618,10 +642,10 @@ describe("scoreRuntime counts must edges right by the class's own constructor an
     const got = await score(EDGES);
     // logged twice and probe are right; Part, Shard, fill, drain and peak are contradicted.
     expect(got.must.asJudged).toEqual({ right: 3, contradicted: 5, unseen: 0 });
-    expect(got.must.withMay).toEqual({ right: 3, rightByMay: 0, rightByConstructor: 1, rightThroughWrapper: 1, notJudged: { variable: 0, protocol: 0, abstract: 0, unnamedClass: 1 }, contradicted: 2, implicitConfirms: 0, unseen: 0 });
+    expect(got.must.withMay).toEqual({ right: 3, rightByMay: 0, rightByConstructor: 1, rightThroughWrapper: 1, throughWrapperUnsure: 0, notJudged: { variable: 0, protocol: 0, abstract: 0, unnamedClass: 1 }, contradicted: 2, implicitConfirms: 0, unseen: 0 });
     expect(got.detail).toContain("runtime must-edge precision, as judged: 3 right, 5 contradicted, 37.5% (3/8) right; 0 unseen, on lines where no call from their node was seen, not judged");
     expect(got.detail).toContain(
-      "runtime must-edge precision, judged with may edges and without targets that cannot run: 3 right, 0 right by a may edge, 1 right by the class's own constructor, 1 right through its decorator's wrapper, 2 still contradicted (0 of them confirmed by an implicit call), 71.4% (5/7) right; 1 not judged, a target that is never what runs; 0 unseen, not judged",
+      "runtime must-edge precision, judged with may edges and without targets that cannot run: 3 right, 0 right by a may edge, 1 right by the class's own constructor, 1 right through its decorator's wrapper (0 of them where the runtime cannot tell the target from a same-named decorated def), 2 still contradicted (0 of them confirmed by an implicit call), 71.4% (5/7) right; 1 not judged, a target that is never what runs; 0 unseen, not judged",
     );
   });
 
@@ -634,5 +658,83 @@ describe("scoreRuntime counts must edges right by the class's own constructor an
   test("without the run call applying the decorator, logged is not known as fill's decorator, and fill stays contradicted", async () => {
     const got = await score(EDGES.filter((e) => e.line !== 10));
     expect(got.must.withMay).toMatchObject({ rightThroughWrapper: 0, contradicted: 3 });
+  });
+});
+
+describe("scoreRuntime counts the wrapper edges whose target the runtime cannot tell from a same-named decorated def", () => {
+  const SOURCES: Record<string, string> = {
+    "shelf.py": [
+      "def traced(fn):", // 1
+      "    def inner(*args):", // 2
+      "        return fn(*args)", // 3
+      "    return inner", // 4
+      "", // 5
+      "", // 6
+      "class Tray:", // 7
+      "    @traced", // 8
+      "    def save(self):", // 9
+      "        return 1", // 10
+      "", // 11
+      "    def go(self):", // 12
+      "        self.save()", // 13
+      "", // 14
+      "", // 15
+      "class Rack:", // 16
+      "    @traced", // 17
+      "    def save(self):", // 18
+      "        return 2", // 19
+      "", // 20
+      "    def go(self):", // 21
+      "        self.save()", // 22
+      "", // 23
+      "", // 24
+      "@traced", // 25
+      "def seal():", // 26
+      "    return 3", // 27
+      "", // 28
+      "", // 29
+      "def use():", // 30
+      "    seal()", // 31
+      "",
+    ].join("\n"),
+  };
+  const TRACED: RuntimeEdge["callee"] = ["shelf.py", 1, "traced"];
+  const INNER: RuntimeEdge["callee"] = ["shelf.py", 2, "traced.<locals>.inner"];
+  const answer = (edges: RuntimeEdge[]): RuntimeFile => ({ version: RUNTIME_VERSION, python: "3.12", command: [], tests: { passed: 1, failed: 0, errored: 0, skipped: 0 }, faults: 0, errors: [], edges });
+  const explicit = (caller: RuntimeEdge["caller"], callee: RuntimeEdge["callee"], line: number): RuntimeEdge => ({ caller, callee, line, kind: "explicit", via: "call", count: 1 });
+  const EDGES: RuntimeEdge[] = [
+    // Applying `@traced` to each save and to seal resolves each decorator to traced.
+    explicit(["shelf.py", 7, "Tray"], TRACED, 8),
+    explicit(["shelf.py", 16, "Rack"], TRACED, 17),
+    explicit(["shelf.py", 1, "<module>"], TRACED, 25),
+    // Each `save()` and `seal()` reached traced's inner, which the runtime records calling both saves and seal, with no call stack.
+    explicit(["shelf.py", 12, "Tray.go"], INNER, 13),
+    explicit(["shelf.py", 21, "Rack.go"], INNER, 22),
+    explicit(["shelf.py", 30, "use"], INNER, 31),
+    explicit(INNER, ["shelf.py", 8, "Tray.save"], 3),
+    explicit(INNER, ["shelf.py", 17, "Rack.save"], 3),
+    explicit(INNER, ["shelf.py", 25, "seal"], 3),
+  ];
+  let fixture = { dir: "", commit: "" };
+  beforeAll(() => {
+    fixture = commitFixture("tmb-benchmark-must-unsure-", SOURCES);
+  });
+  afterAll(() => rmSync(fixture.dir, { recursive: true, force: true }));
+
+  const score = (edges: RuntimeEdge[]) => withGraph(fixture.dir, fixture.commit, {}, (db) => scoreRuntime(db, answer(edges), languageTexts(fixture.dir, fixture.commit, PYTHON_FILES)));
+
+  test("the two saves, one name under one decorator in two classes, are right through traced's wrapper and unsure; seal, the only decorated def of its name, is right and not unsure", async () => {
+    const got = await score(EDGES);
+    // The three applications of `@traced` are right; the two `self.save()` and `seal()` are contradicted as judged.
+    expect(got.must.asJudged).toEqual({ right: 3, contradicted: 3, unseen: 0 });
+    expect(got.must.withMay).toEqual({ right: 3, rightByMay: 0, rightByConstructor: 0, rightThroughWrapper: 3, throughWrapperUnsure: 2, notJudged: { variable: 0, protocol: 0, abstract: 0, unnamedClass: 0 }, contradicted: 0, implicitConfirms: 0, unseen: 0 });
+    expect(got.detail).toContain(
+      "runtime must-edge precision, judged with may edges and without targets that cannot run: 3 right, 0 right by a may edge, 0 right by the class's own constructor, 3 right through its decorator's wrapper (2 of them where the runtime cannot tell the target from a same-named decorated def), 0 still contradicted (0 of them confirmed by an implicit call), 100.0% (6/6) right; 0 not judged, a target that is never what runs; 0 unseen, not judged",
+    );
+  });
+
+  test("without the run call applying the decorator to Rack's save, Tray's save is the only decorated save: right and not unsure, and Rack's stays contradicted", async () => {
+    const got = await score(EDGES.filter((e) => e.line !== 17));
+    expect(got.must.withMay).toMatchObject({ rightThroughWrapper: 2, throughWrapperUnsure: 0, contradicted: 1 });
   });
 });
