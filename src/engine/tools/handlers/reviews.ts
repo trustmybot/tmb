@@ -29,9 +29,9 @@ import {
   summaryOf,
   type WaiveResult,
 } from "./review-inputs.ts";
-import { GH_PULL_REQUESTS, type PullRequests } from "./review-pull-requests.ts";
+import { GH_PULL_REQUESTS, headRepositoryOf, pullRequestHead, pullRequestTargetOf, type PullRequests } from "./review-pull-requests.ts";
 import { validateInput } from "../input.ts";
-import { presetOf, readSettings } from "../../workspace/index.ts";
+import { issueRemoteOf, presetOf, readSettings } from "../../workspace/index.ts";
 
 /** The review of a whole feature branch for one caller: its brief, the verdict, the Human's waiver and its pull request. */
 export class FeatureReviewService {
@@ -183,14 +183,16 @@ export class FeatureReviewService {
     }
     const neededLine = neededBy === undefined ? "" : `Opened before the topic is done: ${neededBy} needs this code now.`;
     const body = [given.body?.trim() ?? "", neededLine, mergeStyleLine(store, feature.repo), how].filter((part) => part !== "").join("\n\n");
-    let opened = this.pullRequests.open(dir, ["--base", feature.baseBranch, "--head", feature.name, "--title", given.title, "--body", body]);
+    // On a fork the pull request opens on the issue repository, with the head on origin (trustmybot/tmb#411).
+    const target = pullRequestTargetOf(dir, issueRemoteOf(readSettings(store), feature.repo));
+    let opened = this.pullRequests.open(dir, ["--base", feature.baseBranch, "--head", pullRequestHead(feature.name, target), "--title", given.title, "--body", body], target);
     if (!opened.ok) {
       // A pull request already open from the branch (an earlier feature_pr, or one the Human reopened) is the branch's: record it, open no second one.
-      const existing = this.pullRequests.existing(dir, feature.name);
+      const existing = this.pullRequests.existing(dir, feature.name, target);
       if (existing !== null) opened = { ok: true, url: existing };
     }
     if (!opened.ok) throw new HandlerError("refused", `${feature.name} was pushed to origin, but its pull request did not open: ${opened.why}`);
-    store.updateFeature(actor, feature.id, { state: PR_OPEN, prUrl: opened.url, prHeadCommit: brief.tip }, early);
+    store.updateFeature(actor, feature.id, { state: PR_OPEN, prUrl: opened.url, prHeadCommit: brief.tip, prHeadRepository: headRepositoryOf(dir, target) }, early);
     return { feature: feature.name, url: opened.url, localMerge: null, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: push.detail, markRequired };
   }
 

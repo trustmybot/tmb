@@ -214,6 +214,45 @@ describe("truest mode", () => {
     }
   });
 
+  test("task_pr on a fork opens on the issue repository with the head on origin's owner, finds an open one there, and keeps the arguments as before otherwise (trustmybot/tmb#411)", async () => {
+    const origin = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-truest-origin-")));
+    try {
+      git(origin, "init", "-q", "--bare", "-b", "main");
+      // origin is the Human's copy on GitHub, rewritten to the local bare repository so nothing goes on the network.
+      git(project, "remote", "add", "origin", "https://github.com/me/r.git");
+      git(project, "config", `url.${origin}.insteadOf`, "https://github.com/me/r.git");
+      git(project, "remote", "add", "upstream", "https://github.com/up/r.git");
+      git(project, "push", "-q", "origin", "main");
+      const calls: { args: readonly string[]; target: unknown }[] = [];
+      const listed: { branch: string; target: unknown }[] = [];
+      const pullRequests: PullRequests = {
+        open: (_dir, args, target) => (calls.push({ args, target }), { ok: false, why: "a pull request already exists" }),
+        existing: (_dir, branch, target) => (listed.push({ branch, target }), "https://github.com/up/r/pull/7"),
+      };
+      const service = new TruestService(store, PLANNER, context(), pullRequests);
+
+      const plain = await inReview();
+      review(plain.id, plain.sha, "pass");
+      await service.pr({ id: plain.id, title: "x" });
+      expect(calls[0]!.target).toEqual({});
+      expect(calls[0]!.args.slice(0, 4)).toEqual(["--base", "main", "--head", plain.branch]);
+      expect(listed[0]).toEqual({ branch: plain.branch, target: {} });
+
+      writeSetting(store, HUMAN, "issue_remote", "upstream");
+      const task = await inReview("c.txt");
+      review(task.id, task.sha, "pass");
+      expect(await service.pr({ id: task.id, title: "x" })).toMatchObject({ url: "https://github.com/up/r/pull/7" });
+      const upstream = { repo: { host: "github.com", owner: "up", name: "r" }, headOwner: "me" };
+      expect(calls[1]!.target).toEqual(upstream);
+      expect(calls[1]!.args.slice(0, 4)).toEqual(["--base", "main", "--head", `me:${task.branch}`]);
+      expect(listed[1]).toEqual({ branch: task.branch, target: upstream });
+      expect(git(project, "ls-remote", "origin", `refs/heads/${task.branch}`)).toStartWith(task.sha);
+      expect(store.getTask(task.id)).toMatchObject({ prUrl: "https://github.com/up/r/pull/7" });
+    } finally {
+      rmSync(origin, { recursive: true, force: true });
+    }
+  });
+
   test("the mode is fixed at the task's start: an agile task stays agile when the mode changes", async () => {
     writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
     featureStart(store, HUMAN, { name: "feat/a" }, context());

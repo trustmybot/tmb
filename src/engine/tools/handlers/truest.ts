@@ -10,7 +10,7 @@
 import { runningName } from "../../platform/index.ts";
 import { runGit, SYSTEM_GIT } from "../../platform/index.ts";
 import { requireNotFrozen } from "../../gates/index.ts";
-import { repoOfRow } from "../../workspace/index.ts";
+import { issueRemoteOf, readSettings, repoOfRow } from "../../workspace/index.ts";
 import type { Actor, Run, Store, Task, TaskMove } from "../../record/index.ts";
 import { APPROVED, DONE, endReadyLine, IN_PROGRESS, IN_REVIEW, localMergeCommand, type OperationContext, TRUEST } from "./common.ts";
 import { endTaskRuns, FINISHED, openRunsOf, verdictRunOf } from "../../team/index.ts";
@@ -24,7 +24,7 @@ import { validateInput } from "../input.ts";
 import { markRequiredOn, markReviewed, trySendPendingMarks, waivedLine } from "./marks.ts";
 import { type Finding, summaryOf } from "./review-inputs.ts";
 import { requireUntouchedReview } from "./review-tree.ts";
-import { GH_PULL_REQUESTS, type PullRequests } from "./review-pull-requests.ts";
+import { GH_PULL_REQUESTS, headRepositoryOf, pullRequestHead, pullRequestTargetOf, type PullRequests } from "./review-pull-requests.ts";
 import { mergeStyleLine } from "./reviews.ts";
 import {
   type CheckRunOutcome,
@@ -229,15 +229,17 @@ export class TruestService {
         ? `Reviewed by the tmb reviewer: pass at ${review.to}${onto === null ? "" : `, carried to ${commit} by a rebase onto ${onto} that kept the patch`}.`
         : waivedLine(String(review.to), firstOf(store, review.waivers.filter((waiver) => waiver.commit === review.to).at(-1)));
     const body = [given.body?.trim() ?? "", mergeStyleLine(store, task.repo), how].filter((part) => part !== "").join("\n\n");
-    let opened = this.pullRequests.open(dir, ["--base", baseBranch, "--head", task.branch!, "--title", given.title, "--body", body]);
+    // On a fork the pull request opens on the issue repository, with the head on origin (trustmybot/tmb#411).
+    const target = pullRequestTargetOf(dir, issueRemoteOf(readSettings(store), task.repo));
+    let opened = this.pullRequests.open(dir, ["--base", baseBranch, "--head", pullRequestHead(task.branch!, target), "--title", given.title, "--body", body], target);
     if (!opened.ok) {
       // An earlier task_pr may have opened it before failing: that pull request is this task's.
-      const existing = this.pullRequests.existing(dir, task.branch!);
+      const existing = this.pullRequests.existing(dir, task.branch!, target);
       if (existing !== null) opened = { ok: true, url: existing };
     }
     if (!opened.ok) throw new HandlerError("refused", `${task.branch} was pushed to origin, but its pull request did not open: ${opened.why}`);
     // The task stays in review, with its worktree, while its pull request is open; it closes when the pull request merges (trustmybot/tmb#458).
-    store.updateTask(actor, task.id, { prUrl: opened.url, prHeadCommit: commit });
+    store.updateTask(actor, task.id, { prUrl: opened.url, prHeadCommit: commit, prHeadRepository: headRepositoryOf(dir, target) });
     const markRequired = markRequiredOn(dir, baseBranch);
     return { task: task.id, url: opened.url, localMerge: null, base: baseBranch, branch: task.branch!, commit, coveredBy, rebasedOnto: onto, push: push.detail, cleanupProblems: [], cleanedUp: [], markRequired };
   }

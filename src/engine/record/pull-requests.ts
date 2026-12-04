@@ -23,24 +23,31 @@ export function linkedPullRequestUrl(table: "features" | "tasks", alias: string 
 /** The `remotes` row of the remote repository the pull request is on, when the record holds one. */
 function remoteOfUrl(log: EventLog, url: string): string | null {
   const found = PULL_REQUEST_URL.exec(url.trim());
-  if (found === null) return null;
-  const row = log.db.query("SELECT id FROM remotes WHERE lower(url) = lower(?) ORDER BY id LIMIT 1").get(`${found[1]}/${found[2]}/${found[3]}`) as { id: string } | null;
+  return found === null ? null : remoteRowOf(log, `${found[1]}/${found[2]}/${found[3]}`);
+}
+
+/** The `remotes` row of the repository named host/owner/name, case ignored, when the record holds one. */
+function remoteRowOf(log: EventLog, repository: string): string | null {
+  const row = log.db.query("SELECT id FROM remotes WHERE lower(url) = lower(?) ORDER BY id LIMIT 1").get(repository) as { id: string } | null;
   return row?.id ?? null;
 }
 
 /**
  * Records the pull request tmb opened for a feature branch or a task: makes its row, or, when the
  * record holds one at that address, links it to the opener and marks it open. Its author is NULL:
- * the feature branch or task says who opened it.
+ * the feature branch or task says who opened it. On a fork, `headRepository` (host/owner/name) is
+ * origin's, and its `remotes` row, when the record holds one, is the row's head_remote (trustmybot/tmb#411).
  */
-export function recordOpenedPullRequest(log: EventLog, actor: Actor, opener: PullRequestOpener, url: string, headCommit: string | null): string {
+export function recordOpenedPullRequest(log: EventLog, actor: Actor, opener: PullRequestOpener, url: string, headCommit: string | null, headRepository: string | null = null): string {
+  const headRemote = headRepository === null ? null : remoteRowOf(log, headRepository);
   const link = { feature_id: opener.featureId ?? null, task_id: opener.taskId ?? null };
-  const held = log.db.query("SELECT id, feature_id, task_id, state, head_commit FROM pull_requests WHERE url = ?").get(url) as {
+  const held = log.db.query("SELECT id, feature_id, task_id, state, head_commit, head_remote FROM pull_requests WHERE url = ?").get(url) as {
     id: string;
     feature_id: string | null;
     task_id: string | null;
     state: string;
     head_commit: string | null;
+    head_remote: string | null;
   } | null;
   if (held === null) {
     return log.create(actor, "pull_request", {
@@ -51,6 +58,7 @@ export function recordOpenedPullRequest(log: EventLog, actor: Actor, opener: Pul
       state: "open",
       head_commit: headCommit,
       remote: remoteOfUrl(log, url),
+      ...(headRemote === null ? {} : { head_remote: headRemote }),
     });
   }
   // Only what changes, so a second record of the same pull request writes no event.
@@ -58,6 +66,7 @@ export function recordOpenedPullRequest(log: EventLog, actor: Actor, opener: Pul
   if (held.feature_id !== link.feature_id || held.task_id !== link.task_id) Object.assign(changes, link);
   if (held.state !== "open") changes.state = "open";
   if (headCommit !== null && held.head_commit !== headCommit) changes.head_commit = headCommit;
+  if (headRemote !== null && held.head_remote !== headRemote) changes.head_remote = headRemote;
   if (Object.keys(changes).length > 0) log.update(actor, "pull_request", held.id, changes);
   return held.id;
 }

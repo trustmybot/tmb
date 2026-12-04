@@ -18,6 +18,8 @@ export type FeatureChanges = {
   prUrl?: string | null;
   /** The commit the pull request opened at, when known. */
   prHeadCommit?: string | null;
+  /** On a fork, the head's repository as host/owner/name: origin's, recorded as the pull request's head_remote. */
+  prHeadRepository?: string | null;
   abandonReason?: string | null;
   baseMergedCommit?: string | null;
   /** The base branch's commit a reopened feature branch starts its new round from. */
@@ -113,7 +115,7 @@ export class FeatureRepository {
       const row = this.log.db.query("SELECT repo_id FROM features WHERE id = ?").get(id) as { repo_id: string | null } | null;
       if (row === null) throw new Error(`no feature ${id}`);
       const repoId = row.repo_id ?? repoIdOfName(this.log, actor, null);
-      recordOpenedPullRequest(this.log, actor, { featureId: id, repoId }, prUrl, changes.prHeadCommit ?? null);
+      recordOpenedPullRequest(this.log, actor, { featureId: id, repoId }, prUrl, changes.prHeadCommit ?? null, changes.prHeadRepository ?? null);
     });
   }
 

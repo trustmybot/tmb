@@ -83,6 +83,8 @@ type TaskFields = {
   prUrl?: string | null;
   /** The commit the pull request opened at, when known. */
   prHeadCommit?: string | null;
+  /** On a fork, the head's repository as host/owner/name: origin's, recorded as the pull request's head_remote. */
+  prHeadRepository?: string | null;
   /** A truest task rebased onto a moved base branch now leaves it at the new base. */
   baseCommit?: string | null;
   /** The worktree a worker's host made and tmb adopted as the task's. */
@@ -229,7 +231,7 @@ export class TaskRepository {
         const row = this.log.db.query("SELECT repo_id FROM tasks WHERE id = ?").get(id) as { repo_id: string | null } | null;
         if (row === null) throw new Error(`no task ${id}`);
         const repoId = row.repo_id ?? repoIdOfName(this.log, actor, null);
-        const pullRequestId = recordOpenedPullRequest(this.log, actor, { taskId: id, repoId }, prUrl, changes.prHeadCommit ?? null);
+        const pullRequestId = recordOpenedPullRequest(this.log, actor, { taskId: id, repoId }, prUrl, changes.prHeadCommit ?? null, changes.prHeadRepository ?? null);
         if (move.cause_ref === null) move.cause_ref = pullRequestId;
       }
       const columns = {
