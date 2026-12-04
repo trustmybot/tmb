@@ -85,7 +85,7 @@ export const claudeCodeHarness: HostHarness = {
         // Inside a worker, Claude Code gives the worker's own folder as cwd and keeps CLAUDE_PROJECT_DIR at the main folder.
         return {
           command: wiredCommand(project, "PreToolUse"),
-          input: input(project, "PreToolUse", { ...agentType("worker"), cwd: event.folder, tool_name: "mcp__tmb__task_brief", tool_input: { id: event.task, role: "worker" } }),
+          input: input(project, "PreToolUse", { ...agentType("worker"), cwd: event.folder, tool_name: event.closing === true ? "mcp__tmb__task_close" : "mcp__tmb__task_brief", tool_input: { id: event.task, role: "worker" } }),
           env,
         };
     }

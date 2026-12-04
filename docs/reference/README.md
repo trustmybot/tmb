@@ -257,6 +257,8 @@ For more information, try 'tmb --help'.
 | Worktrees and branches of closed and abandoned tasks still on disk | Removes each on your yes, by the same rules as closing a task: a worktree with work nobody committed stays |
 | The code graph behind its base branch, built by an older indexer, or with files not parsed | `tmb index` |
 | GitHub's CLI installed and signed in | `gh auth login` |
+| For a repo that follows Feature branch with a GitHub origin, the guards only GitHub can enforce on its base, read from branch protection and the rulesets: a pull request with an approval or the `tmb/review` status check, so nothing merges by hand; `tmb/review` required, so a push made with `--no-verify` cannot merge without tmb's pass; and no direct push. With gh missing or signed out, GitHub offline, or an answer of 403 or 404, it says it could not check and why | Shown only: each finding names the setting to turn on in GitHub's Settings > Branches or Rulesets. tmb never changes it, and a missing guard is a warning, never a failure |
+| For a repo that follows Feature branch, each feature branch open, its pull request open or approved, that has no code graph area, by name | Shown only: reopening the branch with `feature_start`, or the next `feature_start`, gives it an area. The branch keeps working meanwhile, and the finding is a warning, never a failure |
 | Other records in a folder above the project or below it | Shown only |
 | Work that went around tmb: since the record was made, the commits on each base branch that are not the record's own, as a count, a share and the newest one's date, and pull requests merged with no task where `gh` is signed in. A commit is the record's own when it, or a branch it merged, is a task's commit or a feature branch's, or it names a pull request the record opened. With no GitHub to ask it counts with git alone and says so; it reads at most 5000 commits per repo and says when it stopped | Shown only: a push typed by hand stays allowed |
 | Ended runs that carry no cost, as a count and a share | Shown only |
@@ -453,7 +455,7 @@ Open, for the Human (trustmybot/tmb#566): whether `feature_pr` and `task_pr` kee
 
 ## Roles and their permissions
 
-Each role holds the permissions in tmb's [permission table](../architecture/PERMISSIONS.md), changed by your grants and revokes. `tmb role grant worker task.abandon` lets the worker abandon its own task; `tmb role revoke planner task.waive` takes waiving away from the planner. Each change is recorded with who made it.
+Each role holds the permissions in tmb's [permission table](../architecture/PERMISSIONS.md), changed by your grants and revokes. `tmb role grant worker task.abandon` lets the worker abandon its own task; `tmb role revoke worker task.abandon` takes it back. Waiving is never granted to a role: only you waive. Each change is recorded with who made it.
 
 - The planner creates and deletes the project's own roles. A role with no permissions granted holds only reading the record and the code graph, and a grant to a role that does not exist is refused.
 - Refused: granting `tmb.uninstall`, `project.remove`, `project.purge`, `project.freeze`, `issue.publish`, `extension.install` or `extension.remove`, which stay yours; revoking reading; changing your own permissions; a permission tmb does not have.
@@ -461,7 +463,7 @@ Each role holds the permissions in tmb's [permission table](../architecture/PERM
 
 ## Steps only you may take
 
-Some commands are rows of yours in the [permission table](../architecture/PERMISSIONS.md): `tmb feature waive`, `tmb task waive`, `tmb role grant`, `tmb role revoke`, `tmb issue publish`, with or without `--note`, `tmb skill install`, `tmb skill remove`, `tmb remove`, `tmb purge`, `tmb freeze` and `tmb unfreeze`. `tmb update` is not one. The planner may also waive and change the branching strategy through tmb's tools, when you ask it to; the record names who waived. The rule is in [ENGINE.md](../architecture/ENGINE.md#ways-into-the-engine).
+Some commands are rows of yours in the [permission table](../architecture/PERMISSIONS.md): `tmb feature waive`, `tmb task waive`, `tmb role grant`, `tmb role revoke`, `tmb issue publish`, with or without `--note`, `tmb skill install`, `tmb skill remove`, `tmb remove`, `tmb purge`, `tmb freeze` and `tmb unfreeze`. `tmb update` is not one. The planner may change the branching strategy through tmb's tools when you ask it to, but it never waives: tmb refuses an agent's waiver. The rule is in [ENGINE.md](../architecture/ENGINE.md#ways-into-the-engine).
 
 - Each runs only on a terminal, and asks you to type yes first. Anything else changes nothing.
 - Without a terminal, as in an agent's shell, it is refused, does nothing and records nothing.

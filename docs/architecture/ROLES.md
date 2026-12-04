@@ -55,7 +55,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 | **Writes only docs tasks** | A change to docs or prompts that changes no behaviour is a docs task. The planner writes it itself, in that task's worktree. The close refuses one that touches a file that is not a docs type ([3_TASKS.md](../flows/3_TASKS.md#docs-task)). |
 | **Keeps the code graph's knowledge** | Records the flows and rules that span files, and writes, redraws and removes the project's areas without asking the Human. Only the planner writes or removes an area. |
 | **Talks to the Human** | Only the planner asks the Human questions and reports to them. It raises main-folder changes as a report and never puts a file back itself. |
-| **Takes the Human's steps only when asked** | It changes a branching strategy already set or waives a review only when the Human asked for it, and never removes tmb ([PERMISSIONS.md](PERMISSIONS.md#3-the-planner-takes-the-humans-steps-only-when-asked)). |
+| **Takes the Human's steps only when asked** | It changes a branching strategy already set only when the Human asked for it, never waives a review (tmb refuses an agent's waiver; the Human waives on a terminal), and never removes tmb ([PERMISSIONS.md](PERMISSIONS.md#3-the-planner-takes-the-humans-steps-only-when-asked)). |
 | **Runs parallel sessions** | With the tmb-parallel-sessions skill ([Parallel sessions](#parallel-sessions)). |
 
 - **Edge case.** A run has no one to answer. The planner applies its defaults ([ENGINE.md](ENGINE.md#unattended-mode)).

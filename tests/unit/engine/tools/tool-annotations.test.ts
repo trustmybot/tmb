@@ -102,7 +102,8 @@ describe("tools out of a role's reach", () => {
       }
     }
     expect(toolsOutOfReach(defaultPermissions("reviewer"))).not.toContain("feature_review");
-    expect(toolsOutOfReach(defaultPermissions("planner"))).toEqual(["feature_review", "task_review"]);
+    // Only the Human waives, so the planner holds neither waiver; the tools stay for the command line.
+    expect(toolsOutOfReach(defaultPermissions("planner"))).toEqual(["feature_review", "feature_waive", "task_review", "task_waive"]);
   });
 
   test("a tool whose action depends on its input stays for a role holding any action it can need", () => {

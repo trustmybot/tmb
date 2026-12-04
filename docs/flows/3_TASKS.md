@@ -98,24 +98,30 @@ Open, for the Human (trustmybot/tmb#306): should the acceptance test be written 
 - **Example 2.** A worker's run ended with its work committed but the task in progress. The planner closes it with the reason "its worker ended before closing", and the issue shows that note.
 - **Edge case 1.** The planner closes a worker's task with no reason. The close is refused and says to pass one; the task stays in progress.
 
+**A worker closes only the task it was started for.** The host's tool gate holds this, because only the host knows the folder a worker calls from; the engine's own close sees role, host and session, which parallel workers share. A worker's `task_close` from inside the worktree of another task in progress is denied, and the reason names that task and its worktree. Paths are compared with symlinks resolved, and a worktree holds only the folders under it, not a sibling whose name starts the same. `task_brief` is never denied, and a denied close adopts no worktree.
+
+- **Example 1.** Two workers run at once. The worker in task B's worktree calls `task_close` for task A. The gate denies it, naming task B; task A stays in progress.
+- **Example 2.** A worker closes its own task from its worktree, or from a folder inside it. The close goes on.
+- **Edge case 2.** A close from a folder in no task's worktree, such as the main folder, cannot be told apart, so it goes on. A call to tmb's MCP server that does not pass through the host's hook is not caught either.
+
 **Checks never fail open.**
 
 - **Example 1.** A check could not run. It is recorded as not run, with the reason, and the task stays in progress.
-- **Edge case 2.** A task with no checks never closes.
+- **Edge case 3.** A task with no checks never closes.
 
 **A close reports three things without refusing.**
 
 - **Example 1.** The commit changes a file the spec does not list. The close names the file and the spec stays as written. The planner or the reviewer checks those names with git.
 - **Example 2.** A file in the main folder changed since the task started. The close lists each one with the command that puts it back, and the planner raises the list to the Human.
 - **Example 3.** The commit changes a file that is not a test and also removes or changes lines in a test file that existed when the task started. The close names each such test file, for the reviewer to judge against the spec ([Guarding against special-cased code](#guarding-against-special-cased-code)). Test files are known by the code graph's test-path convention. Lines only added to a test, a new test file, or a commit that changes only tests are not reported.
-- **Edge case 3.** Any file that is not a test counts as code, docs included: a commit that edits a doc and an existing test line is reported.
-- **Edge case 4.** A test file renamed in the commit counts as deleted, so it is reported.
-- **Edge case 5.** tmb puts nothing back in the main folder, because the change may be the Human's own.
+- **Edge case 4.** Any file that is not a test counts as code, docs included: a commit that edits a doc and an existing test line is reported.
+- **Edge case 5.** A test file renamed in the commit counts as deleted, so it is reported.
+- **Edge case 6.** tmb puts nothing back in the main folder, because the change may be the Human's own.
 
 **Two tasks may change the same file. There is no lock.**
 
 - **Example 1.** A task starts while another task in progress lists the same file. The engine names that task, as information, and starts the new one.
-- **Edge case 6.** Both tasks change the file. git settles it at the fast-forward merge, and a clash holds back the later task's close.
+- **Edge case 7.** Both tasks change the file. git settles it at the fast-forward merge, and a clash holds back the later task's close.
 
 **The issue closes itself.** It closes once it has a task, none is in progress, in review, approved or failed, and every done task's commit is on the base branch: a task branch's pull request merged, or it went done `merged_locally` or `base_holds_change` (the base branch already held its change); a feature-branch task's feature branch merged. tmb checks after each move that can finish the work: a task going done by a merge, a feature branch merging, and a task abandoned. The record names tmb, and a mirrored issue closes on the remote first; a remote that refuses or fails the close leaves the issue open and never fails the move. Where no remote writer is at hand, as when the syncer records a merge, a mirrored issue stays open for the remote to close.
 
@@ -267,11 +273,11 @@ A task on its own branch stays in review while its pull request is open, with it
 - **Example 2.** A task is abandoned. Its work reaches no branch. A new task can name the abandoned task it replaces, so a chain of retries reads as one line.
 - **Edge case 1.** Abandoning keeps what holds work ([3_GIT.md](3_GIT.md#closing-a-task)).
 
-**Review is the default, and a waiver is the Human's call.** The Human waives on a terminal, or asks the planner to waive ([PERMISSIONS.md](../architecture/PERMISSIONS.md#3-the-planner-takes-the-humans-steps-only-when-asked)).
+**Review is the default, and a waiver is the Human's call.** Only the Human waives, on a terminal; tmb refuses an agent's waiver ([PERMISSIONS.md](../architecture/PERMISSIONS.md#3-the-planner-takes-the-humans-steps-only-when-asked)).
 
 - **Example 1.** A task on its own branch is in review. It keeps its worktree. Only a reviewer run records the verdict, and only on the task's current commit.
 - **Example 2.** A feature-branch task closes unreviewed. Its review state is on the feature branch, not the task ([3_WORKFLOW.md](3_WORKFLOW.md#review-state)).
-- **Example 3.** The Human waives a review. A waiver is given per task on its own branch or per feature branch, with a reason, on a terminal with a typed yes. It counts as a pass on the current commit and is kept in the record as a waiver. The planner waives only on the Human's ask.
+- **Example 3.** The Human waives a review. A waiver is given per task on its own branch or per feature branch, with a reason, on a terminal with a typed yes. It counts as a pass on the current commit and is kept in the record as a waiver. An agent's waiver is refused, even on the Human's ask.
 - **Edge case 2.** The repo has no remote, so the reviewed task is approved. The Human merges locally with the command tmb gives, and tmb then counts the work as merged ([3_WORKFLOW.md](3_WORKFLOW.md#a-project-with-no-remote)). An approved task the Human will not merge is abandoned.
 
 **Auditing is a join.** A task's story is its events in order, joined with its runs, check runs and reviews.

@@ -63,7 +63,9 @@ describe("feature branches", () => {
     const project = setUpProject("true");
     const client = await connect(project);
     try {
-      const started = await callJson(client, "feature_start", { name: FEATURE });
+      // No code graph has areas here, so the branch starts with no area and the answer warns.
+      const { warning, ...started } = await callJson(client, "feature_start", { name: FEATURE });
+      expect(warning).toContain("no code graph areas");
       expect(started).toMatchObject({ name: FEATURE, baseBranch: "main", baseCommit: git(project, "rev-parse", "main"), state: "open" });
       expect(git(project, "rev-parse", FEATURE)).toBe(started.baseCommit);
       expect(await callJson(client, "feature_list", {})).toEqual([started]);

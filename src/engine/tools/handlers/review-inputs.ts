@@ -22,7 +22,7 @@ export type ReviewSummary = {
   at: string;
 };
 
-/** A waiver of a feature branch's review; `by` is who waived it: the Human, or the planner on the Human's ask. */
+/** A waiver of a feature branch's review; `by` is who waived it: the Human, as only the Human waives. */
 export type Waiver = { id: string; feature: string; commit: string; reason: string; by: Actor; at: string };
 
 /** One task's commits on the feature branch, the group a reviewer judges it in; `doc` is the design doc the task names, absent when it names none. */

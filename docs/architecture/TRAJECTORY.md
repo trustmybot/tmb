@@ -426,7 +426,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 35` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 36` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -705,6 +705,7 @@ One row per pull request, made when tmb opens the pull request, linked to the fe
 | `state` | TEXT | NOT NULL | Default `'open'`. `open`, `approved`, `pr_open`, `merged`, `closed` or `abandoned` ([ENUMS.md](../contributing/ENUMS.md)); the upgrade to version 31 renamed `ready` to `approved` and `dropped` to `abandoned` |  |
 | `repo_id` | TEXT | nullable | FK → `repos.id`. The repo it was cut in; the project folder itself is the row with path `.` |  |
 | `abandon_reason` | TEXT | nullable | Why it was abandoned. `drop_reason` before version 31 |  |
+| `area` | TEXT | nullable | The code graph area it belongs to, by the area's name in its repo's graph. feature_start sets it, and a reopen of a branch that had none; NULL on branches started before version 36 or where the repo had no areas. One open branch per area ([3_WORKFLOW.md](../flows/3_WORKFLOW.md)) |  |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
 | `updated_at` | TEXT | NOT NULL |  |  |
@@ -874,7 +875,7 @@ Each of the seven tables also has `id` (PK), `created_by` and `created_at`. Each
 | `waivers` | `task_id` | TEXT | nullable | FK → `tasks.id` |
 | | `feature_id` | TEXT | nullable | FK → `features.id`. Exactly one of the two is set |
 | | `commit_sha` | TEXT | NOT NULL | The commit the waiver covers |
-| | `reason` | TEXT | NOT NULL | Why the review is waived. `created_by` names who waived: the Human, or the planner on the Human's ask |
+| | `reason` | TEXT | NOT NULL | Why the review is waived. `created_by` names who waived: the Human. An agent's waiver is refused, so only rows written before that rule name the planner |
 | | `carried_from` | TEXT | nullable | FK → `waivers.id`. The Human's waiver that a rebase carried to this commit, with its reason |
 | `review_marks` | `task_id` | TEXT | nullable | FK → `tasks.id`, for a mark on one task's commit |
 | | `feature_id` | TEXT | nullable | FK → `features.id`. Exactly one of the two is set |

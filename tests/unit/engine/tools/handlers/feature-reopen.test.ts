@@ -228,7 +228,7 @@ describe("after a reopen, the previous round's end", () => {
     expect(store.getFeature(id)!.state).toBe("merged");
   });
 
-  test("feature_pr opens a new pull request, the old review at the old tip covers nothing new, and only the new pull request moves it", () => {
+  test("feature_pr opens a new pull request, the old review at the old tip covers nothing new, and only the new pull request moves it", async () => {
     const origin = path.join(scratch, "origin.git");
     git(scratch, "init", "-q", "--bare", origin);
     git(project, "remote", "add", "origin", origin);
@@ -239,7 +239,10 @@ describe("after a reopen, the previous round's end", () => {
     const service = new FeatureReviewService(store, PLANNER, context(), pullRequests);
 
     const id = featureStart(store, PLANNER, { name: FEATURE }, context()).id;
-    commitOn(FEATURE, "src/round1.ts");
+    // The first round's work is a task folded in: feature_pr takes only a tip tmb made.
+    const started = startTask(["src/round1.ts"], { feature: FEATURE });
+    commitFile(started.worktree, "src/round1.ts");
+    await taskClose(store, WORKER, { id: started.id }, context());
     const oldTip = tip();
     store.appendReview(PLANNER, { featureId: id, commitSha: oldTip, verdict: "pass" });
     expect(service.pr({ feature: FEATURE, title: "Round one" }).url).toBe(OLD_PR);

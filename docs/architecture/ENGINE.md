@@ -35,7 +35,7 @@ Those steps are: waiving a review, of a feature branch or of a task; changing a 
 
 - **Example 1.** The Human waives a review on a terminal and types yes. The command line runs the step.
 - **Example 2.** An agent runs the same command in its shell, which has no terminal. The command line refuses and changes nothing.
-- **Example 3.** The planner waives the same review through tmb's tool, because the Human asked for it. The planner holds that action, so the tool records the waiver under the planner.
+- **Example 3.** The planner calls tmb's waive tool for the same review, even with the Human's ask. No agent role holds that action, so the tool refuses and names the command the Human runs on a terminal.
 - **Edge case: a run with no one to ask.** In unattended mode, such as CI, nothing of the Human's passes. A run with no branching strategy set gets the planner's recommended one; a set one is not changed.
 - **Edge case: the terminal check is not proof.** An agent that writes a script which opens its own terminal can pass it. tmb reads no shell command and builds no stronger check; the host's own permission prompt shows the Human a command before an agent runs it.
 

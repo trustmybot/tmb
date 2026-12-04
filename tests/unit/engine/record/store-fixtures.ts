@@ -75,11 +75,23 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
 }
 
 /**
- * Turns a current database back into what version 34 stored: a role change's permission `task.abandon`
+ * Turns a current database back into what version 35 stored: a feature branch has no `area`, in its row
+ * or in the events that wrote it. The caller sets the user_version.
+ */
+export function downgradeFeatureAreaToV35(db: Database): void {
+  db.run("ALTER TABLE features DROP COLUMN area");
+  rewritingEvents(db, () => {
+    db.run("UPDATE events SET data = json_remove(data, '$.area') WHERE record_kind = 'feature'");
+  });
+}
+
+/**
+ * Turns a current database back into what version 34 stored, after what version 35 stored: a role change's permission `task.abandon`
  * is `task.drop` and `feature.abandon` is `feature.drop`, in its row and in the events that wrote it.
  * The caller sets the user_version.
  */
 export function downgradeAbandonPermissionsToV34(db: Database): void {
+  downgradeFeatureAreaToV35(db);
   db.run("UPDATE role_changes SET permission = 'task.drop' WHERE permission = 'task.abandon'");
   db.run("UPDATE role_changes SET permission = 'feature.drop' WHERE permission = 'feature.abandon'");
   rewritingEvents(db, () => {

@@ -30,7 +30,9 @@ describe("a simple task: recorded, worked, closed and folded into its feature br
       // 2. A worker cannot start the feature branch; the planner can.
       expect(await callRefused(client, "feature_start", { name: FEATURE, role: "worker" })).toBe("the worker may not start a feature branch (feature.start)");
       expect(git(project, "branch", "--list", FEATURE)).toBe("");
-      const feature = await callJson(client, "feature_start", { name: FEATURE });
+      // No code graph has areas here, so the branch starts with no area and the answer warns.
+      const { warning, ...feature } = await callJson(client, "feature_start", { name: FEATURE });
+      expect(warning).toContain("no code graph areas");
       expect(feature).toMatchObject({ name: FEATURE, baseCommit: base, state: "open", tasks: [] });
 
       // 3. A worker cannot start the task; the planner can, and gets its branch and worktree.

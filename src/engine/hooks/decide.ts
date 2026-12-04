@@ -5,6 +5,8 @@
 // judges no file write and reads no shell command: git's pre-push hook holds every push, whatever
 // was typed, and a step only the Human may take runs only on a terminal.
 // A record tmb cannot read denies, so nothing runs unguarded in a project whose record is broken.
+import { realpathSync } from "node:fs";
+import path from "node:path";
 import { adoptWorktree, featureNameInPrompt, reviewTaskIdInPrompt, taskIdInPrompt, taskStartLine, TRUEST, worktreeReady } from "../tools/handlers/index.ts";
 import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
@@ -52,6 +54,8 @@ export type TmbEvent = {
   prompt?: string;
   /** For an agent whose start failed: the host's words for why. */
   error?: string;
+  /** For a worker naming its task: true when the call closes the task, which only that task's worker may do. */
+  closing?: boolean;
   /**
    * What is about to happen: the start prompt of an agent starting or of one whose
    * start failed, or the role of one stopping; for a worker naming its task, the folder it works in.
@@ -102,7 +106,7 @@ export function eventSession(store: Store, host: string, hostSessionId: string |
 }
 
 function recordedEvent(event: TmbEvent): string {
-  return JSON.stringify({ type: event.type, role: event.role, task: event.task, action: event.action });
+  return JSON.stringify({ type: event.type, role: event.role, task: event.task, action: event.action, ...(event.closing === true ? { closing: true } : {}) });
 }
 
 /** What a stop names of its run, in words: its task, its feature branch, or both. */
@@ -131,6 +135,15 @@ function runStart(event: TmbEvent): RunStart {
     ...(event.model === undefined ? {} : { model: event.model }),
     ...(event.runner === undefined ? {} : { runner: event.runner }),
   };
+}
+
+/** `dir` with its symlinks resolved where it exists, so /tmp and /private/tmp compare equal; else only made absolute. */
+function resolvedPath(dir: string): string {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return path.resolve(dir);
+  }
 }
 
 const WORKER: Role = "worker";
@@ -424,6 +437,17 @@ class EventRules {
    * when it recorded a verdict during the run; a created role's agent finished when it names no task
    * or a task no longer open (trustmybot/tmb#437). Any other end is a stop.
    */
+  /** The open task whose worktree holds `folder`, compared resolved and at a path separator; none when no open task's does. */
+  private openTaskHolding(folder: string): { id: string; worktree: string } | undefined {
+    const here = resolvedPath(folder);
+    for (const open of this.store.listTasks(IN_PROGRESS)) {
+      if (open.worktree === null) continue;
+      const worktree = resolvedPath(open.worktree);
+      if (here === worktree || here.startsWith(worktree.endsWith(path.sep) ? worktree : worktree + path.sep)) return { id: open.id, worktree: open.worktree };
+    }
+    return undefined;
+  }
+
   private outcomeOf(run: Run): string {
     if (run.role === WORKER) {
       const task = run.taskId === null ? null : this.store.getTask(run.taskId);
@@ -435,10 +459,24 @@ class EventRules {
     return this.store.getTask(run.taskId)?.state === IN_PROGRESS ? STOPPED : FINISHED;
   }
 
-  /** A worker named its task from a folder: tmb adopts the folder as the task's worktree when its host made it for the worker. Never denies. */
+  /**
+   * A worker named its task from a folder: tmb adopts the folder as the task's worktree when its host
+   * made it for the worker. Only a close is ever denied: one from inside another open task's worktree,
+   * since a worker closes only the task it was started for. A folder in no open task's worktree cannot
+   * say whose worker it is, so a close from there goes on.
+   */
   private workerInFolder(): Decision {
     const { event } = this;
     if (event.task === undefined) return { decision: "allow", reason: "the worker named no task, so no worktree was adopted" };
+    if (event.closing === true) {
+      const owner = this.openTaskHolding(event.action);
+      if (owner !== undefined && owner.id !== event.task) {
+        return {
+          decision: "deny",
+          reason: `the worker's folder ${event.action} is inside task ${owner.id}'s worktree ${owner.worktree}, so it may not close task ${event.task}: a worker closes only the task it was started for. Close task ${event.task} from its own worker.`,
+        };
+      }
+    }
     return { decision: "allow", reason: adoptWorktree(this.store, this.actor, event.projectDir, event.task, event.action).reason };
   }
 }

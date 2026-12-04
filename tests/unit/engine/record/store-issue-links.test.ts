@@ -59,7 +59,7 @@ describe("an upgrade from v25 (trustmybot/tmb#472)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 35 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 36 });
       expect(db.query("SELECT * FROM issues ORDER BY id").all()).toEqual(oldIssues.map((row) => ({ ...row, priority: null, repo_id: null })));
       expect(db.query("SELECT * FROM issue_links").all()).toEqual([]);
       // No row changed, so no event was written.

@@ -135,10 +135,12 @@ describe("truest mode", () => {
     expect(truestCoveredCommits(store)).toEqual([task.sha]);
   });
 
-  test("the planner waives through the tool on the Human's ask, and the record names the planner", async () => {
+  test("only the Human waives: the planner's task_waive is refused, the Human's runs, and the record names the Human", async () => {
     const task = await inReview();
-    const waived = await OPERATIONS.task_waive.run(store, PLANNER, { id: task.id, reason: "the Human said: small" }, context());
-    expect(waived).toMatchObject({ task: task.id, commit: task.sha, by: PLANNER });
+    expect((await refusal(() => OPERATIONS.task_waive.run(store, PLANNER, { id: task.id, reason: "the Human said: small" }, context()))).message).toContain("only the Human waives a review");
+    const HUMAN: Actor = { kind: "human" };
+    const waived = await OPERATIONS.task_waive.run(store, HUMAN, { id: task.id, reason: "small" }, context());
+    expect(waived).toMatchObject({ task: task.id, commit: task.sha, by: HUMAN });
     expect(taskBrief(store, PLANNER, { id: task.id }, context()).review).toMatchObject({ covered: true, coveredBy: "waiver" });
   });
 

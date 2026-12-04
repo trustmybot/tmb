@@ -216,6 +216,22 @@ for (const harness of HARNESSES) {
       for (const decision of decisions) expect(decision.createdBy).toMatchObject({ kind: "agent", host: adapter.id });
     });
 
+    test("a worker's close from inside another open task's worktree is denied in the host's own terms; from its own it goes through", () => {
+      if (!adapter.limits.events.includes("worker-in-folder")) return;
+      const project = newProject();
+      setUp(project);
+      const planner = { kind: "agent", role: "planner", host: adapter.id } as const;
+      const [a, b] = ["a", "b"].map((name) => {
+        const worktree = mkdtempSync(path.join(project, `wt-${name}-`));
+        const id = withStore(project, (store) => store.appendTask(planner, { issueId: store.createIssue(planner, { title: name }), title: name, spec: "{}", state: "in_progress", worktree }));
+        return { id, worktree };
+      });
+      const denied = raise(project, { type: "worker-in-folder", task: a!.id, folder: b!.worktree, closing: true }).deny;
+      expect(denied).toContain(b!.id);
+      expect(raise(project, { type: "worker-in-folder", task: a!.id, folder: b!.worktree }).deny).toBeNull();
+      expect(raise(project, { type: "worker-in-folder", task: a!.id, folder: a!.worktree, closing: true }).deny).toBeNull();
+    });
+
     test("a reviewer started and stopped through the host is recorded as one run of this host", () => {
       if (!adapter.limits.events.includes("before-agent-start")) return;
       const project = newProject();
