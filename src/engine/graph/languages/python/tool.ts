@@ -44,7 +44,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pythonFacts, STUB_EXTENSION, type Uri } from "./facts.ts";
 import { CALLEE_TEXT_MAX, enclosingNamedDef, FIXTURE_NODE, NODE, type ParseNode } from "./syntax.ts";
-import { type Answered, mayEdgeRules, type MayEdgeRule, mustEdgeRules, type NamedCall, NOT_MINE, type PythonCall, ruleContext } from "./rules/registry.ts";
+import { type Answered, innerCallOf, mayEdgeRules, type MayEdgeRule, mustEdgeRules, type NamedCall, NOT_MINE, type PythonCall, ruleContext } from "./rules/registry.ts";
 import { moduleConfigFiles, moduleContributions, PYTHON_MODULES, type PythonModule } from "./modules/registry.ts";
 import { type Exporting, loadPyright, PYRIGHT_DIR, PYRIGHT_HOLDS, TYPESHED_ROOT } from "./load.ts";
 import type { BuiltWith, FoundCopy, LanguageTool, OpenedTool, ToolAnswer, ToolCall, ToolInput, ToolRelease } from "../contract.ts";
@@ -550,7 +550,9 @@ function answerCalls(
      * proven to return a nested def returned, `f(…)(x)`.
      */
     /** Each call answerOf found written as a call of a name or an attribute, with its callee and its site: the call, or a bare decorator. */
-    const calledSites = new Map<number, Answered["call"]>();
+    const calledSites = new Map<number, NamedCall & { site: ParseNode }>();
+    /** Each call of a call's result, `f(…)(x)`, with its inner call as its callee and the outer call as its site: listed for the "every call" pass, never asked for its candidates. */
+    const chainedSites = new Map<number, Answered["call"]>();
     const answerOf = (call: ToolCall, index: number): ToolAnswer => {
       const uri = facts.uriOf(call.path);
       const tree = facts.tree(call.path);
@@ -563,6 +565,8 @@ function answerCalls(
       callOwner = ownerOf(uri, name);
       if (call.name !== written && originalsOf(call.path, tree).get(written) !== call.name) {
         // A call whose callee is no name is recorded at its callee's start by its callee's text.
+        const chained = innerCallOf(facts.text(uri) as string, name, call.name);
+        if (chained !== null) chainedSites.set(index, { file: call.path, uri, callee: chained.inner, site: chained.inner.parent! });
         return answerByRules({ kind: "text", file: call.path, uri, name, recorded: call.name });
       }
       const parent = name.parent;
@@ -583,7 +587,7 @@ function answerCalls(
       if (rule.pass !== "every call") continue;
       const answered: Answered[] = [];
       answers.forEach((answer, index) => {
-        const call = calledSites.get(index);
+        const call = calledSites.get(index) ?? chainedSites.get(index);
         if (call !== undefined) answered.push({ call, answer });
       });
       answers = answers.map((answer, index) => {

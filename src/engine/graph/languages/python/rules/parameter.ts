@@ -124,22 +124,29 @@ const boundArgument = (ctx: RuleContext, site: { file: string; callee: ParseNode
 /**
  * How many of F's first parameters a call fills before its written arguments: none for a plain
  * function or a `staticmethod`; one for a construction, a `classmethod`, or a method called
- * through an instance, `super()` included; none for a method called through its class, as
- * `C.m(obj, x)`, or `__new__` called by its name. Null when it cannot be told: a method called
- * by a bare name, or through a receiver of no known type. `file` is F's own file, where its
- * decorators are written.
+ * through an instance, `super()` included; one for `__call__` run by calling an instance, `obj(x)`,
+ * `C()(x)` or a bare decorator `@obj`, which the caller lists only when its must edge goes to
+ * `__call__`; none for a method called through its class, as `C.m(obj, x)`, or `__new__` called by
+ * its name. Null when it cannot be told: a method called by a bare name that is no instance, or
+ * through a receiver of no known type. `file` is F's own file, where its decorators are written.
  */
 const receiverOffset = (ctx: RuleContext, file: string, callee: ParseNode, fn: ParseNode, construction: boolean): number | null => {
   if (!takesReceiver(ctx, file, fn)) return 0;
   if (construction) return 1;
   if (fn.d.name.d.value === "__new__") return 0;
   if (takesClass(ctx, file, fn)) return 1;
-  if (callee.nodeType !== NODE.MemberAccess) return null;
+  if (callee.nodeType !== NODE.MemberAccess) return fn.d.name.d.value === "__call__" && calledInstance(ctx, callee) ? 1 : null;
   const receiver = callee.d.leftExpr as ParseNode;
   if (receiver.nodeType === NODE.Call && receiver.d.leftExpr.nodeType === NODE.Name && receiver.d.leftExpr.d.value === "super") return 1;
   const type = ctx.facts.typeOf(receiver);
   if (type === undefined || ctx.facts.isUnknownType(type)) return null;
   return ctx.facts.isClassType(type) ? 0 : 1;
+};
+
+/** Whether pyright types a callee as an instance of a class, which Python calls through its class's `__call__`; a function or bound method is none, as `f = obj.__call__`. */
+const calledInstance = (ctx: RuleContext, callee: ParseNode): boolean => {
+  const type = ctx.facts.typeOf(callee);
+  return type !== undefined && !ctx.facts.isUnknownType(type) && ctx.facts.isInstanceType(type);
 };
 
 /** The calls that run each def as their callee, with whether each constructs the def's class: read once per pass, from every call's answer. */

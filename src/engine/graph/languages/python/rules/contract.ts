@@ -31,8 +31,15 @@ export type TextCall = { kind: "text"; file: string; uri: Uri; name: ParseNode; 
 /** A call the rules answer, as the tool read it from the graph's call and pyright's syntax tree. */
 export type PythonCall = NamedCall | TextCall;
 
+/**
+ * A call site as the "every call" pass lists it: where it is written, what it calls, and `site`,
+ * the call written or the bare decorator `@expr`. `callee` is the name or the attribute it ends,
+ * as in NamedCall, or, for a call whose callee is a call, `f(…)(x)` or `C(…)(x)`, that inner call.
+ */
+export type CallSite = Pick<NamedCall, "file" | "uri" | "callee"> & { site: ParseNode };
+
 /** A call the graph recorded at a call site, with the answer every must edge rule and every may edge rule of the call pass gave it. */
-export type Answered = { call: NamedCall & { site: ParseNode }; answer: ToolAnswer };
+export type Answered = { call: CallSite; answer: ToolAnswer };
 
 /**
  * A must edge rule. `answer` reads a call, with the answer the rules before it gave (`soFar`,
@@ -52,7 +59,8 @@ export type MustEdgeRule = {
  * `candidates` reads a call and the answer so far and names the nodes it may call; none leaves the
  * answer as it was. Its pass says when it runs: on "each call", as the call is answered, after its
  * must edges; or on "every call", once every call of the graph has its answer, which `answered`
- * then lists, every call site in the graph's order with its answer (empty on the "each call" pass).
+ * then lists, every call site in the graph's order with its answer, a call of a call's result
+ * included (empty on the "each call" pass).
  * The tool adds the candidates to the answer's may edges, labelled with the rule's name.
  */
 export type MayEdgeRule = {
