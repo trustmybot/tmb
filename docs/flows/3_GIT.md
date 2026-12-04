@@ -21,7 +21,7 @@ flowchart LR
 
 ## tmb has no git guards
 
-**tmb blocks no git command. It guards one thing, the base branch: at [the merge gate](3_WORKFLOW.md#merge-gate) and at [the push gate](#the-push-gate-at-gits-own-hook).**
+**tmb blocks no git command. It guards the base branch, at [the merge gate](3_WORKFLOW.md#merge-gate) and at [the push gate](#the-push-gate-at-gits-own-hook), and at the push gate it keeps a recorded feature branch from being rewritten.**
 
 - **Example 1.** Someone commits directly. tmb does not block the commit.
 - **Example 2.** tmb reads no shell command to find a commit, a merge, a checkout or a push. A list of every way to write a git command has no end.
@@ -129,7 +129,7 @@ flowchart TD
 
 ## The push gate at git's own hook
 
-**The push gate guards the base branch only. It refuses a push to the base branch that brings a commit no pass or Human waiver covers. Every other push is a backup and goes freely, in both modes.** Review gates the merge, at [the pull request step](3_WORKFLOW.md#merge-gate).
+**The push gate guards the base branch, and keeps feature branches from being rewritten. It refuses a push to the base branch that brings a commit no pass or Human waiver covers, and a push that does not fast-forward a feature branch the record holds ([below](#a-feature-branch-is-never-rewritten)). Every other push is a backup and goes freely, in both modes.** Review gates the merge, at [the pull request step](3_WORKFLOW.md#merge-gate).
 
 git runs the repo's pre-push hook on every push and hands it the exact refs and commits. The gate reads no command text, so no shell form can hide a push from it. The hook runs inside the repo being pushed, so the policy is that repo's.
 
@@ -144,16 +144,28 @@ flowchart TD
     D -- yes --> E{"A ref deletes the base branch?"}
     E -- yes --> X1["Denied"]
     E -- no --> G{"A ref pushes to the base branch?"}
-    G -- no --> OK1["Allowed: a feature branch, a task branch or the Human's own branch is a backup"]
+    G -- no --> F{"A ref rewrites, or deletes while open, a recorded feature branch?"}
+    F -- "yes, and it is not tmb's lease push after a reopen" --> X3["Denied"]
+    F -- no --> OK1["Allowed: a feature branch's fast-forward, a task branch or the Human's own branch is a backup"]
     G -- yes --> I{"Every commit it brings is held by a covered tip?"}
     I -- yes --> OK3["Allowed"]
     I -- no --> X2["Denied, naming the commits and the next step"]
 ```
 
-- **Example 1.** The engine pushes a feature branch as a backup. No ref goes to the base branch, so the gate allows it.
+- **Example 1.** The engine pushes a feature branch as a backup. It fast-forwards the branch and no ref goes to the base branch, so the gate allows it.
 - **Example 2.** The Human types a push to the base branch that brings a commit no covered tip holds. The gate denies it and names the commits and the next step.
 - **Example 3.** The rule is the same with one branch per task: a task branch pushed before its review goes freely.
 - **Edge case.** The record file is there but empty. That counts as damaged, so the gate denies the push ([ENGINE.md](../architecture/ENGINE.md#gates-fail-closed)).
+
+### A feature branch is never rewritten
+
+**A push to a feature branch the repo's record holds must fast-forward it: the remote's old tip must be an ancestor of the new one. A force-push is refused, by an agent or by hand. One exception: tmb's own lease push after a squash-merge reopen.**
+
+- **Example 1.** The Human resets a feature branch and types `git push --force`. The new tip does not hold the tip the remote has, so the gate denies it and says to fetch, merge or put the commits on top, and push without forcing.
+- **Example 2.** A reopen after a squash merge moved the branch to the base tip (`moved_to_base`), so its next push does not descend from the old round on the remote. The engine pushes it with a lease on that old tip. The gate allows it only when the remote's old tip is the one the reopen moved away from, and the new tip is the last one tmb made on the branch, both read from the record. A caller cannot claim the exception: no flag or environment variable grants it.
+- **Example 3.** A lease push whose old tip is any other commit, such as one someone else pushed since, is denied.
+- **Example 4.** Deleting a feature branch on the remote is denied while it is open, its pull request is open, or it is approved. A merged, closed or dropped one's copy may be deleted; its rewrite is still denied, since a reopen carries the same branch on.
+- **Edge case.** A branch the record does not hold as a feature branch, or one recorded in another repo, is not judged here. `--no-verify` skips the hook for this rule as for the others.
 
 ### What the gate counts
 
@@ -201,7 +213,7 @@ The health check counts the commits on each base branch that went around tmb. Pl
 
 ## When the base moves after the pull request is open
 
-**An open pull request is never rebased, because that would rewrite what was pushed. Nothing is force-pushed.**
+**An open pull request is never rebased, because that would rewrite what was pushed. Nothing is force-pushed: the push gate refuses a feature branch's force-push, and the one replacement it allows is tmb's lease push after a squash-merge reopen ([the rule](#a-feature-branch-is-never-rewritten)).**
 
 ```mermaid
 flowchart TD
