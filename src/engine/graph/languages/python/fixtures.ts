@@ -40,7 +40,8 @@
 // Each rule is pytest's (docs.pytest.org, "How to use fixtures"), never one repo's. The module only
 // changes what pyright reads, in memory; pyright's answer stands, and nothing on disk changes.
 import path from "node:path";
-import { childrenOf, classBindings, FIXTURE_NODE, linearization, type ParseNode, scopeBindings, scopeBindingNames, SIMPLE_ARGUMENT } from "./syntax.ts";
+import type { PythonFacts, QualifiedClass } from "./facts.ts";
+import { childrenOf, classBindings, FIXTURE_NODE, linearization, type ParseNode, scopeBindings, SIMPLE_ARGUMENT } from "./syntax.ts";
 
 /** A parameter written as a name alone, neither `*args` nor `**kwargs` (pyright's `ParamCategory.Simple`). */
 const SIMPLE_PARAMETER = 0;
@@ -221,33 +222,10 @@ export function pytestDiscovery(configs: ReadonlyMap<string, string>): Discovery
 }
 
 /** A class of the graph that a fixture gives: its file and its name inside the file, outermost first. */
-export type FixtureType = { file: string; qualified: readonly string[] };
+export type FixtureType = QualifiedClass;
 
-/** What the module asks of pyright. Each offset is in the text pyright reads now, in UTF-16 code units. */
-export interface FixtureTool {
-  /** pyright's syntax tree of a file as the commit holds it. */
-  tree(file: string): ParseNode | undefined;
-  /** Gives pyright these texts of these files, and every other file its own text. */
-  show(texts: ReadonlyMap<string, string>): void;
-  /**
-   * The class pyright names at an offset: its type definition, or its definition. A class only when
-   * the answer is exactly one class that is a node of the graph and no function holds it; else null.
-   */
-  classAt(file: string, offset: number, ask: "type" | "definition"): FixtureType | null;
-  /** Whether pyright's type of the expression at an offset is an instance of a class, not a class object such as `type[C]`. */
-  instanceAt(file: string, offset: number): boolean;
-  /**
-   * What a class's base names, by pyright's definition at an offset of the file as the commit holds
-   * it: a class as `classAt` names one; "external" when every declaration is outside the repo; else null.
-   */
-  baseAt(file: string, offset: number): FixtureType | "external" | null;
-  /**
-   * Where pyright's definition at an offset of the file as the commit holds it leads: exactly one
-   * declaration, in a file of the repo, as that file and the offset its range starts at, which is
-   * a def's name, or 0 for a module itself; else null.
-   */
-  definitionAt(file: string, offset: number): { file: string; offset: number } | null;
-}
+/** What the module asks of pyright, through the facts (facts.ts). Each offset is in the text pyright reads now, in UTF-16 code units. */
+export type FixtureTool = Pick<PythonFacts, "tree" | "show" | "classAt" | "instanceAt" | "baseAt" | "definitionAt">;
 
 /** Whether two types are known and the same class. */
 const sameType = (a: FixtureType | null | undefined, b: FixtureType | null | undefined): boolean =>

@@ -44,12 +44,13 @@ import { spawnSync } from "node:child_process";
 import { type Dirent, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, type Stats, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { calledFixtureKey, calledFixtureValues, fixtureFacts, type FixtureType, PYTEST_CONFIG_FILES } from "./fixtures.ts";
-import { bindsInline, childrenOf, enclosingNamedDef, FIXTURE_NODE, lastNameAt, linearization, nestedInFunction, NODE, type ParseNode, scopeBindingNames, scopeOf, SIMPLE_ARGUMENT, writtenTo } from "./syntax.ts";
-import { type ClassFacts, type ClassNode, classChildren, nameMangled, overridesBelow } from "./overrides.ts";
-import { type Def, type DecoratorFacts, decoratedWrapper, factoryReturned, valueDef } from "./decorators.ts";
+import { calledFixtureKey, calledFixtureValues, fixtureFacts, PYTEST_CONFIG_FILES } from "./fixtures.ts";
+import { type Def, type PyType, pythonFacts, type Range, STUB_EXTENSION, type Uri } from "./facts.ts";
+import { bindsInline, childrenOf, enclosingNamedDef, FIXTURE_NODE, lastNameAt, nestedInFunction, NODE, type ParseNode, scopeBindingNames, scopeOf, SIMPLE_ARGUMENT, writtenTo } from "./syntax.ts";
+import { type ClassNode, nameMangled, overridesBelow } from "./overrides.ts";
+import { decoratedWrapper, factoryReturned, valueDef } from "./decorators.ts";
 import { type Exporting, loadPyright, PYRIGHT_DIR, PYRIGHT_HOLDS, TYPESHED_ROOT } from "./load.ts";
-import type { BuiltWith, FoundCopy, LanguageTool, OpenedTool, ToolAnswer, ToolCall, ToolInput, ToolNode, ToolRelease } from "../contract.ts";
+import type { BuiltWith, FoundCopy, LanguageTool, OpenedTool, ToolAnswer, ToolCall, ToolInput, ToolRelease } from "../contract.ts";
 import { oneLine } from "../kit.ts";
 import { npmRelease } from "../npm.ts";
 import { machinePlaces, onPath } from "../tool-kit.ts";
@@ -84,7 +85,7 @@ type Parameter = { file: string; uri: Uri; fn: ParseNode; node: number; param: P
 const ENVIRONMENT_MARK = "pyvenv.cfg";
 
 /** The files of the commit pyright reads besides the `.py` files: the language's stubs, pyright's settings, and pytest's config at the repo's top. */
-export const STUB_EXTENSION = ".pyi";
+export { STUB_EXTENSION };
 const SETTINGS_FILES = new Set(["pyproject.toml", "pyrightconfig.json"]);
 
 /** The folder of an environment that holds its installed packages. */
@@ -96,9 +97,6 @@ const SITE_PACKAGES = "site-packages";
  */
 export const PYRIGHT_PIN: ToolRelease = npmRelease("pyright", "1.1.414", "FPZZb51jepDX4eP7TEYDeNFtmE3WgwkkEcJpvH3/QmUSsj0EAy3LXu+xB4T/FWDejtsXlCfFr/rbWFjwuwuXww==");
 
-type Position = { line: number; character: number };
-type Range = { start: Position; end: Position };
-type Uri = { getFilePath(): string; isEmpty(): boolean };
 /** An alias step `f = recv.m` of a called value's bindings: where it is written, its receiver, and the declarations pyright's definition gives `m` there. */
 type AliasStep = { uri: Uri; receiver: ParseNode; decls: { uri: Uri; range: Range }[] };
 /**
@@ -421,7 +419,6 @@ function answerCalls(
 ): ToolAnswer[] | { unavailable: string } {
   const root = path.resolve(repoDir);
   const tops = topEnvironments(root);
-  const { DefinitionProvider, DefinitionFilter, TypeDefinitionProvider } = part("DefinitionProvider");
   const { AnalyzerService } = part("AnalyzerService");
   const { CommandLineOptions } = part("CommandLineOptions");
   const { ConfigOptions } = part("ConfigOptions");
@@ -431,13 +428,7 @@ function answerCalls(
   const { NoAccessHost } = part("NoAccessHost");
   const { NullConsole } = part("NullConsole");
   const { Uri } = part("Uri");
-  const { CancellationToken } = part("CancellationToken");
-  const { convertOffsetToPosition, convertPositionToOffset } = part("convertOffsetToPosition");
   const { CacheManager } = part("CacheManager");
-  const { findNodeByOffset } = part("findNodeByOffset");
-  const { isClass, isFunction, isOverloaded, isClassInstance, isInstantiableClass, isAnyOrUnknown, isModule, OverloadedType, ClassType } = part("isClass");
-  const { lookUpObjectMember, lookUpClassMember } = part("lookUpObjectMember");
-  const { getImportInfo, getInfoReader } = part("getImportInfo");
 
   const console = new NullConsole();
   const tempFile = new RealTempFile();
@@ -503,188 +494,23 @@ function answerCalls(
     // paths were asked, and keeps what it saw; its settings read again, it finds the packages.
     service.setOptions(options);
     const program = service.backgroundAnalysisProgram.program;
-    const uriOf = (file: string): Uri => Uri.file(path.join(root, file), services);
+    const facts = pythonFacts({ part, program, root, services, commitFiles: commit.files, envRel }, input);
     // Each file is opened, as an editor opens it: pyright keeps an open file's tokens, which each
     // question reads, where it would read a closed file anew for each.
-    for (const [file, text] of input.files) program.setFileOpened(uriOf(file), 1, text);
+    for (const [file, text] of input.files) program.setFileOpened(facts.uriOf(file), 1, text);
 
-    const rel = (uri: Uri): string => path.relative(root, uri.getFilePath()).split(path.sep).join("/");
-    const envPrefix = envRel === null ? null : `${envRel}/`;
-    /** A declaration's file is the repo's when the commit holds it; the environment's are not. */
-    const inRepo = (uri: Uri): boolean => {
-      const file = rel(uri);
-      return commit.files.has(file) && (envPrefix === null || !file.startsWith(envPrefix));
-    };
-
-    const nodesByFile = new Map<string, { index: number; node: ToolNode }[]>();
-    input.nodes.forEach((node, index) => {
-      const here = nodesByFile.get(node.path) ?? [];
-      here.push({ index, node });
-      nodesByFile.set(node.path, here);
-    });
-
-    const lineAt = (offset: number, lines: unknown): number => convertOffsetToPosition(offset, lines).line + 1;
-
-    /** Whether nothing between a node and its file's top makes a scope of its own: the name is the file's. */
-    const fileLevel = (node: ParseNode): boolean => {
-      for (let n = node.parent; n !== undefined; n = n.parent) {
-        if (n.nodeType === NODE.Function || n.nodeType === NODE.Class || n.nodeType === NODE.Lambda || n.nodeType === NODE.Comprehension) return false;
-        if (n.nodeType === NODE.Module) return true;
-      }
-      return false;
-    };
-
-    /**
-     * The node a declaration in the repo is, by "Node labels": a class or a function wherever it
-     * is declared, at the top of its file, in a class or in another function, or a global variable.
-     * Matched by place, so an `@overload` stub
-     * matches the node of its stubs when no definition follows them, and else none, since the
-     * definition that runs is the node: of its name, in its file, its lines overlapping the node's; of
-     * several, the one that starts where the declaration or its name does, when only one does.
-     */
-    const nodesOf = (uri: Uri, range: Range): number[] => {
-      const file = rel(uri);
-      if (!input.files.has(file)) return [];
-      const parsed = program.getParseResults(uri);
-      if (parsed === undefined) return [];
-      const lines = parsed.tokenizerOutput.lines;
-      const offset = convertPositionToOffset(range.start, lines);
-      if (offset === undefined) return [];
-      const name = findNodeByOffset(parsed.parserOutput.parseTree, offset) as ParseNode | undefined;
-      if (name === undefined || name.nodeType !== NODE.Name || name.start !== offset) return [];
-      const owner = name.parent;
-      let declared: ParseNode;
-      if (owner !== undefined && (owner.nodeType === NODE.Function || owner.nodeType === NODE.Class) && owner.d.name === name) {
-        declared = owner;
-      } else if (fileLevel(name)) {
-        declared = name;
-      } else {
-        return [];
-      }
-      const start = lineAt(declared.start, lines);
-      const end = lineAt(declared.start + declared.length, lines);
-      const named = name.d.value as string;
-      const overlapping = (nodesByFile.get(file) ?? []).filter(({ node }) => node.name === named && node.start <= end && node.end >= start);
-      if (overlapping.length <= 1) return overlapping.map(({ index }) => index);
-      const starts = new Set([start, lineAt(name.start, lines)]);
-      const starting = overlapping.filter(({ node }) => starts.has(node.start));
-      return (starting.length === 1 ? starting : overlapping).map(({ index }) => index);
-    };
-
-    // PreferSource is pyright's own "go to definition": a declaration in a stub (`.pyi`) gives way to
-    // its source when pyright finds one, in the repo or its environment, and stands alone when none.
-    const definitionsAt = (uri: Uri, position: Position): { uri: Uri; range: Range }[] =>
-      ((new DefinitionProvider(program, uri, position, DefinitionFilter.PreferSource, CancellationToken.None).getDefinitions() as { uri: Uri; range: Range }[] | undefined) ?? []).filter((d) => !d.uri.isEmpty());
     const answerFrom = (decls: readonly { uri: Uri; range: Range }[]): ToolAnswer => {
       if (decls.length === 0) return UNRESOLVED;
-      const own = decls.filter((d) => inRepo(d.uri));
+      const own = decls.filter((d) => facts.inRepo(d.uri));
       if (own.length === 0) return EXTERNAL;
-      const nodes = new Set(own.flatMap((d) => nodesOf(d.uri, d.range)));
+      const nodes = new Set(own.flatMap((d) => facts.nodesOf(d.uri, d.range)));
       return nodes.size === 1 ? { nodes: [[...nodes][0]!] } : UNRESOLVED;
-    };
-
-    /**
-     * The class pyright names at an offset of a file as it reads it now, for the fixture module: of
-     * its type definition or its definition, exactly one declaration, a class of the repo that is a
-     * node of the graph, held by classes alone up to its file's top, so an import can name it.
-     */
-    const declarationsAt = (file: string, offset: number, ask: "type" | "definition"): { uri: Uri; range: Range }[] => {
-      const uri = uriOf(file);
-      const parsed = program.getParseResults(uri);
-      if (parsed === undefined) return [];
-      const position = convertOffsetToPosition(offset, parsed.tokenizerOutput.lines);
-      const provider = ask === "type" ? new TypeDefinitionProvider(program, uri, position, CancellationToken.None) : new DefinitionProvider(program, uri, position, DefinitionFilter.PreferSource, CancellationToken.None);
-      return ((provider.getDefinitions() as { uri: Uri; range: Range }[] | undefined) ?? []).filter((d) => !d.uri.isEmpty());
-    };
-    /** The syntax node a declaration names, when it is the name of a class or a function: that class or function. */
-    const declaredAt = (uri: Uri, range: Range): ParseNode | null => {
-      const parsed = program.getParseResults(uri);
-      if (parsed === undefined) return null;
-      const at = convertPositionToOffset(range.start, parsed.tokenizerOutput.lines);
-      const name = at === undefined ? undefined : (findNodeByOffset(parsed.parserOutput.parseTree, at) as ParseNode | undefined);
-      const declared = name?.parent;
-      if (name === undefined || declared === undefined || (declared.nodeType !== NODE.Class && declared.nodeType !== NODE.Function) || declared.d.name !== name) return null;
-      return declared;
-    };
-    /** The class of the repo a declaration names: exactly one declaration, in the repo, of a class that is a node of the graph, and that node. */
-    const classDeclared = (decls: readonly { uri: Uri; range: Range }[]): { uri: Uri; declared: ParseNode; index: number } | null => {
-      if (decls.length !== 1 || !inRepo(decls[0]!.uri)) return null;
-      const { uri: declUri, range } = decls[0]!;
-      const indexes = nodesOf(declUri, range);
-      if (indexes.length !== 1) return null;
-      const declared = declaredAt(declUri, range);
-      if (declared === null || declared.nodeType !== NODE.Class) return null;
-      return { uri: declUri, declared, index: indexes[0]! };
-    };
-    const classOf = (decls: readonly { uri: Uri; range: Range }[]): FixtureType | null => {
-      const found = classDeclared(decls);
-      if (found === null) return null;
-      const qualified: string[] = [];
-      for (let n: ParseNode | undefined = found.declared; n !== undefined && n.nodeType !== NODE.Module; n = n.parent) {
-        if (n.nodeType === NODE.Function || n.nodeType === NODE.Lambda) return null;
-        if (n.nodeType === NODE.Class) qualified.unshift(n.d.name.d.value as string);
-      }
-      return { file: rel(found.uri), qualified };
-    };
-    const classAt = (file: string, offset: number, ask: "type" | "definition"): FixtureType | null => classOf(declarationsAt(file, offset, ask));
-    /** Whether pyright's type of the expression at an offset of a file as it reads it now is an instance of a class, for the fixture module: a class object, `type[C]`, is not. */
-    const instanceAt = (file: string, offset: number): boolean => {
-      const parsed = program.getParseResults(uriOf(file));
-      const node = parsed === undefined ? undefined : (findNodeByOffset(parsed.parserOutput.parseTree, offset) as ParseNode | undefined);
-      const type = node === undefined ? undefined : program.evaluator?.getType(node);
-      return type !== undefined && isClassInstance(type);
-    };
-    /** What a class's base names, for the fixture module: a class as classAt names one, "external" when every declaration is outside the repo. */
-    const baseAt = (file: string, offset: number): FixtureType | "external" | null => {
-      const decls = declarationsAt(file, offset, "definition");
-      if (decls.length > 0 && decls.every((d) => !inRepo(d.uri))) return "external";
-      return classOf(decls);
-    };
-    /**
-     * Where pyright's definition at an offset leads, for the fixture module: exactly one declaration,
-     * in a file of the repo, as that file and the offset its range starts at, 0 for a module itself.
-     */
-    const definitionAt = (file: string, offset: number): { file: string; offset: number } | null => {
-      const decls = declarationsAt(file, offset, "definition");
-      if (decls.length !== 1 || !inRepo(decls[0]!.uri)) return null;
-      const parsed = program.getParseResults(decls[0]!.uri);
-      const at = parsed === undefined ? undefined : convertPositionToOffset(decls[0]!.range.start, parsed.tokenizerOutput.lines);
-      return at === undefined ? null : { file: rel(decls[0]!.uri), offset: at };
-    };
-
-    /** The files pyright reads with another text than the commit's, and that text. */
-    const shownNow = new Map<string, string>();
-    let version = 1;
-    const show = (texts: ReadonlyMap<string, string>): void => {
-      const changed: Uri[] = [];
-      for (const file of new Set([...shownNow.keys(), ...texts.keys()])) {
-        const text = texts.get(file) ?? input.files.get(file)!;
-        if ((shownNow.get(file) ?? input.files.get(file)) === text) continue;
-        version += 1;
-        program.setFileOpened(uriOf(file), version, text);
-        changed.push(uriOf(file));
-        if (texts.has(file)) shownNow.set(file, text);
-        else shownNow.delete(file);
-      }
-      // What pyright inferred from a file read before is read again, the files that import it included.
-      if (changed.length > 0) program.markFilesDirty(changed, true);
     };
 
     // The fixture module gives pyright each pytest fixture parameter's type before any call is asked,
     // with pytest's discovery settings read from its config among the settings files, and the
     // fixture each parameter is filled from, for a call of the parameter (calledFixture).
-    const { overlays, called: calledFixtures } = fixtureFacts(
-      input.files,
-      {
-        tree: (file) => program.getParseResults(uriOf(file))?.parserOutput.parseTree as ParseNode | undefined,
-        show,
-        classAt,
-        instanceAt,
-        baseAt,
-        definitionAt,
-      },
-      input.configs,
-    );
+    const { overlays, called: calledFixtures } = fixtureFacts(input.files, facts, input.configs);
 
     /**
      * The names a call written at a name may be recorded by: that name, and the name an import
@@ -706,145 +532,16 @@ function answerCalls(
       return out;
     };
 
-    /** A name's place in its file, as pyright's declarations give one. */
-    const rangeOf = (name: ParseNode, lines: unknown): Range => ({ start: convertOffsetToPosition(name.start, lines), end: convertOffsetToPosition(name.start + name.length, lines) });
-    /** The one node a class or a function declared at this name is, or null. */
-    const nodeNamed = (uri: Uri, name: ParseNode, lines: unknown): number | null => {
-      const indexes = nodesOf(uri, rangeOf(name, lines));
-      return indexes.length === 1 ? indexes[0]! : null;
-    };
-
-    /**
-     * Each class of the repo that is a node, with what the override rule reads of it (overrides.ts):
-     * the parents pyright's definition names each as exactly one class of the repo, as baseAt reads
-     * a parent, and the methods its own body defines. A parent named so by no declaration, such as a
-     * call, a class outside the repo or one of several declarations, makes no link. Read once, on the
-     * first call that needs it.
-     */
-    let repoClasses: Map<ClassNode, ClassFacts> | null = null;
-    /**
-     * Each class of the repo's bases as written, for its method resolution order (orderOf): a class
-     * of the repo by its node, a class outside the repo by its declarations' key (outsideClasses
-     * holds its type); null when a base is unpacked or is no class pyright names as either.
-     */
-    const repoClassBases = new Map<ClassNode, (ClassNode | string)[] | null>();
-    /** Each class of the repo's syntax, by its node, for the construction rule (constructionInit). */
-    const repoClassSyntax = new Map<ClassNode, { uri: Uri; node: ParseNode }>();
-    /** Each class outside the repo a class of the repo names as a base, by its key: the class pyright's type evaluator gives for it, null when it gives none. */
-    const outsideClasses = new Map<string, any>();
-    const classesOfRepo = (): ReadonlyMap<ClassNode, ClassFacts> => {
-      if (repoClasses !== null) return repoClasses;
-      const classes = new Map<ClassNode, ClassFacts>();
-      for (const file of input.files.keys()) {
-        const uri = uriOf(file);
-        const parsed = program.getParseResults(uri);
-        if (parsed === undefined) continue;
-        const lines = parsed.tokenizerOutput.lines;
-        const visit = (n: ParseNode): void => {
-          const own = n.nodeType === NODE.Class ? nodeNamed(uri, n.d.name as ParseNode, lines) : null;
-          if (own !== null) {
-            const parents: ClassNode[] = [];
-            let bases: (ClassNode | string)[] | null = [];
-            for (const arg of n.d.arguments as ParseNode[]) {
-              if (arg.d.name !== undefined) continue;
-              if (arg.d.argCategory !== SIMPLE_ARGUMENT) {
-                bases = null;
-                continue;
-              }
-              // A generic parent, `B[T]`, is the class `B`.
-              let base = arg.d.valueExpr as ParseNode;
-              while (base.nodeType === FIXTURE_NODE.Index) base = base.d.leftExpr as ParseNode;
-              const at = lastNameAt(base);
-              const decls = at === null ? [] : declarationsAt(file, at, "definition");
-              const parent = classDeclared(decls);
-              if (parent !== null) {
-                parents.push(parent.index);
-                bases?.push(parent.index);
-              } else if (decls.length > 0 && decls.every((d) => !inRepo(d.uri))) {
-                const key = decls.map(declKey).sort().join("|");
-                const type = program.evaluator?.getType(base);
-                outsideClasses.set(key, type !== undefined && isInstantiableClass(type) ? type : null);
-                bases?.push(key);
-              } else bases = null;
-            }
-            repoClassBases.set(own, bases);
-            repoClassSyntax.set(own, { uri, node: n });
-            const methods = new Map<string, number[]>();
-            for (const statement of n.d.suite.d.statements as ParseNode[]) {
-              if (statement.nodeType !== NODE.Function) continue;
-              const method = nodeNamed(uri, statement.d.name as ParseNode, lines);
-              const named = statement.d.name.d.value as string;
-              if (method !== null) methods.set(named, [...(methods.get(named) ?? []), method]);
-            }
-            classes.set(own, { parents, methods });
-          }
-          for (const child of childrenOf(n)) visit(child);
-        };
-        visit(parsed.parserOutput.parseTree as ParseNode);
-      }
-      repoClasses = classes;
-      return classes;
-    };
-
-    /** Each class of the repo's direct children, for the override rule; built once, on the first call that needs it. */
-    let repoClassChildren: ReadonlyMap<ClassNode, readonly ClassNode[]> | null = null;
-    const classChildrenOfRepo = (): ReadonlyMap<ClassNode, readonly ClassNode[]> => (repoClassChildren ??= classChildren(classesOfRepo()));
-
-    /** The class of the repo whose own body defines the method a call's must edge goes to, by the declaration pyright named; null when it is no such method. */
-    const methodClass = (decls: readonly { uri: Uri; range: Range }[], must: number): ClassNode | null => {
-      for (const d of decls) {
-        if (!inRepo(d.uri) || !nodesOf(d.uri, d.range).includes(must)) continue;
-        const fn = declaredAt(d.uri, d.range);
-        const cls = fn?.nodeType === NODE.Function ? fn.parent?.parent : undefined;
-        if (cls === undefined || cls.nodeType !== NODE.Class || cls.d.suite !== fn!.parent) return null;
-        const parsed = program.getParseResults(d.uri)!;
-        return nodeNamed(d.uri, cls.d.name as ParseNode, parsed.tokenizerOutput.lines);
-      }
-      return null;
-    };
-
-    /** Whether a declaration is a class, in the repo or outside it; a declaration pyright gives no syntax for counts as one, so it is never taken for a value. */
-    const isClassDeclaration = (d: { uri: Uri; range: Range }): boolean => {
-      if (program.getParseResults(d.uri) === undefined) return true;
-      return declaredAt(d.uri, d.range)?.nodeType === NODE.Class;
-    };
-
-    /**
-     * The class of the repo an expression's value is, as pyright's type evaluator infers its type:
-     * a type variable, such as the Self pyright gives `self` and `cls`, as the class it stands for
-     * (its bound); then exactly one class, an instance of it or the class itself, whose declaration is
-     * one class node of the repo. Null for anything else: a union, a module, an unknown type, a type
-     * variable that stands for no single class, or a class outside the repo.
-     */
-    const valueClass = (expression: ParseNode): ClassNode | null => {
-      const evaluator = program.evaluator;
-      const type = evaluator?.getType(expression);
-      if (type === undefined) return null;
-      const concrete = evaluator.makeTopLevelTypeVarsConcrete(type);
-      if (!isClass(concrete)) return null;
-      const declaration = concrete.shared.declaration as { uri: Uri; range: Range } | undefined;
-      if (declaration === undefined) return null;
-      // A class declared in a stub pyright has read is the class of its source, when it has one.
-      if (declaration.uri.getFilePath().endsWith(STUB_EXTENSION) && program.getParseResults(declaration.uri) !== undefined) {
-        return classDeclared(definitionsAt(declaration.uri, declaration.range.start))?.index ?? null;
-      }
-      return classDeclared([declaration])?.index ?? null;
-    };
-
-    /** A declaration as "go to definition" gives it: one in a stub pyright has read gives way to its source, when it has one. */
-    const sourcesOf = (decl: { uri: Uri; range: Range }): { uri: Uri; range: Range }[] =>
-      decl.uri.getFilePath().endsWith(STUB_EXTENSION) && program.getParseResults(decl.uri) !== undefined ? definitionsAt(decl.uri, decl.range.start) : [decl];
-
     /**
      * The one node a function's declarations are as a named symbol: exactly one declaration, in the
      * repo, of a def held by classes alone up to its file's top, that is a node of the graph. A nested
      * function or a lambda (nestedInFunction) is none, as is anything that is not a function.
      */
     const namedFunctionNode = (decls: readonly { uri: Uri; range: Range }[]): ToolAnswer => {
-      if (decls.length !== 1 || !inRepo(decls[0]!.uri)) return UNRESOLVED;
-      const declared = declaredAt(decls[0]!.uri, decls[0]!.range);
+      if (decls.length !== 1 || !facts.inRepo(decls[0]!.uri)) return UNRESOLVED;
+      const declared = facts.declaredAt(decls[0]!.uri, decls[0]!.range);
       if (declared === null || declared.nodeType !== NODE.Function || nestedInFunction(declared)) return UNRESOLVED;
-      const indexes = nodesOf(decls[0]!.uri, decls[0]!.range);
+      const indexes = facts.nodesOf(decls[0]!.uri, decls[0]!.range);
       return indexes.length === 1 ? { nodes: [indexes[0]!] } : UNRESOLVED;
     };
 
@@ -864,8 +561,8 @@ function answerCalls(
     const usedNode = (d: Def): number | null => {
       const named = nestedInFunction(d.def) ? enclosingNamedDef(d.def) : d.def;
       if (named === null || named.nodeType !== NODE.Function) return null;
-      const uri = uriOf(d.file);
-      const node = nodeNamed(uri, named.d.name as ParseNode, program.getParseResults(uri)!.tokenizerOutput.lines);
+      const uri = facts.uriOf(d.file);
+      const node = facts.nodeNamed(uri, named.d.name as ParseNode);
       return node === null || (named !== d.def && node === callOwner) ? null : node;
     };
 
@@ -875,11 +572,11 @@ function answerCalls(
      * around a nested def. Anything that is not a def is none.
      */
     const functionNode = (decls: readonly { uri: Uri; range: Range }[]): ToolAnswer => {
-      if (decls.length !== 1 || !inRepo(decls[0]!.uri)) return UNRESOLVED;
-      const declared = declaredAt(decls[0]!.uri, decls[0]!.range);
+      if (decls.length !== 1 || !facts.inRepo(decls[0]!.uri)) return UNRESOLVED;
+      const declared = facts.declaredAt(decls[0]!.uri, decls[0]!.range);
       if (declared === null || declared.nodeType !== NODE.Function) return UNRESOLVED;
       if (!nestedInFunction(declared)) return namedFunctionNode(decls);
-      const node = usedNode({ file: rel(decls[0]!.uri), def: declared });
+      const node = usedNode({ file: facts.fileOf(decls[0]!.uri), def: declared });
       return node === null ? UNRESOLVED : { nodes: [node] };
     };
 
@@ -894,184 +591,13 @@ function answerCalls(
      * range is its target's name, the member's name for `self.x` (pyright's binder).
      */
     const aliasedValue = (uri: Uri, range: Range): ParseNode | null => {
-      const value = assignedValue(uri, range);
+      const value = facts.assignedValue(uri, range);
       return value !== null && (value.nodeType === NODE.Name || value.nodeType === NODE.MemberAccess) ? value : null;
-    };
-    /** The name written exactly where a declaration's range starts, or null. */
-    const nameAt = (uri: Uri, range: Range): ParseNode | null => {
-      const parsed = program.getParseResults(uri);
-      if (parsed === undefined) return null;
-      const at = convertPositionToOffset(range.start, parsed.tokenizerOutput.lines);
-      const name = at === undefined ? undefined : (findNodeByOffset(parsed.parserOutput.parseTree, at) as ParseNode | undefined);
-      return name === undefined || name.nodeType !== NODE.Name || name.start !== at ? null : name;
-    };
-    /** The right-hand side of a plain assignment of a single target, `x = <expr>`, `self.x = <expr>` or `x: T = <expr>`, whose target's name a declaration's range starts at; null for any other declaration. */
-    const assignedValue = (uri: Uri, range: Range): ParseNode | null => {
-      const name = nameAt(uri, range);
-      if (name === null) return null;
-      let target: ParseNode = name;
-      if (target.parent?.nodeType === NODE.MemberAccess && target.parent.d.member === target) target = target.parent;
-      if (target.parent?.nodeType === FIXTURE_NODE.TypeAnnotation && target.parent.d.valueExpr === target) target = target.parent;
-      const assignment = target.parent;
-      if (assignment?.nodeType !== FIXTURE_NODE.Assignment || assignment.d.leftExpr !== target) return null;
-      return assignment.d.rightExpr as ParseNode;
-    };
-
-    /**
-     * Every binding of a called value the syntax shows, read without pyright's judgement of which
-     * code is reachable (CODE_GRAPH.md, "A called value resolves by its type"), as declarations at the
-     * name each binds, which boundBy then follows or refuses. `complete` is false when a binding is one
-     * no declaration stands for: a `global` or `nonlocal` statement naming it, a lambda's parameter or
-     * a comprehension's target, or a scope that cannot be read.
-     */
-    type Bindings = { decls: { uri: Uri; range: Range }[]; complete: boolean };
-    /** A declaration by its file and where it starts, so a binding the syntax shows and the declaration pyright gives for it are one. */
-    const declKey = (d: { uri: Uri; range: Range }): string => `${d.uri.getFilePath()}:${d.range.start.line}:${d.range.start.character}`;
-    const NO_BINDINGS: Bindings = { decls: [], complete: true };
-    const INCOMPLETE: Bindings = { decls: [], complete: false };
-    const joined = (each: readonly Bindings[]): Bindings => ({ decls: each.flatMap((b) => b.decls), complete: each.every((b) => b.complete) });
-    const declOf = (uri: Uri, name: ParseNode): { uri: Uri; range: Range } => ({ uri, range: rangeOf(name, program.getParseResults(uri)!.tokenizerOutput.lines) });
-    /** The names `global` and `nonlocal` statements anywhere under a scope name, nested defs included; read once per scope. */
-    const declaredOutside = new Map<ParseNode, Set<string>>();
-    const namesDeclaredOutside = (scope: ParseNode): ReadonlySet<string> => {
-      const known = declaredOutside.get(scope);
-      if (known !== undefined) return known;
-      const names = new Set<string>();
-      const visit = (n: ParseNode): void => {
-        if (n.nodeType === NODE.Global || n.nodeType === NODE.Nonlocal) for (const t of n.d.targets as ParseNode[]) names.add(t.d.value as string);
-        for (const child of childrenOf(n)) visit(child);
-      };
-      visit(scope);
-      declaredOutside.set(scope, names);
-      return names;
-    };
-    /** Whether a scope's own body, not a def or class nested in it, holds a `global` (or `nonlocal`) statement naming `name`. */
-    const declaresOwn = (scope: ParseNode, name: string, kind: number): boolean => {
-      const visit = (n: ParseNode): boolean => {
-        if (n !== scope && (n.nodeType === NODE.Function || n.nodeType === NODE.Class || n.nodeType === NODE.Lambda)) return false;
-        if (n.nodeType === kind && (n.d.targets as ParseNode[]).some((t) => t.d.value === name)) return true;
-        return childrenOf(n).some(visit);
-      };
-      return visit(scope);
-    };
-
-    /**
-     * Every binding of `name` in a def's, class's or module's scope, at any nesting of if, try, with,
-     * for, while or match in it but not in a def or class nested in it (scopeBindingNames), a
-     * parameter of the def included; for a class, every binding of the attribute in its methods too
-     * (attributeWrites). One import that is the name's only binding there is left to pyright, which
-     * follows it; an import beside other bindings is a binding boundBy refuses.
-     */
-    const scopeNameBindings = (uri: Uri, scope: ParseNode, name: string): Bindings => {
-      if (scope.nodeType === NODE.Lambda || scope.nodeType === NODE.Comprehension) return INCOMPLETE;
-      if (namesDeclaredOutside(scope).has(name)) return INCOMPLETE;
-      const entries = scopeBindingNames(scope).filter((e) => e.name.d.value === name);
-      const imported = entries.length === 1 && (entries[0]!.node?.nodeType === FIXTURE_NODE.ImportAs || entries[0]!.node?.nodeType === FIXTURE_NODE.ImportFromAs);
-      const own: Bindings = { decls: imported ? [] : entries.map((e) => declOf(uri, e.name)), complete: true };
-      return scope.nodeType === NODE.Class ? joined([own, attributeWrites(uri, scope, name)]) : own;
-    };
-
-    /**
-     * Each binding of `self.<name>` in a class's methods, `self` being each method's first
-     * parameter: an assignment, annotated or augmented, a for or with target, an unpacking, a `del`,
-     * in the method or in a def or lambda nested in it, as declarations at the attribute's name.
-     */
-    const attributeWrites = (uri: Uri, cls: ParseNode, name: string): Bindings => ({
-      decls: selfWrites(cls)
-        .filter((member) => member.d.value === name)
-        .map((member) => declOf(uri, member)),
-      complete: true,
-    });
-    /** The attribute name of each `self.<name>` binding in a class's methods, as attributeWrites reads them; read once per class. */
-    const selfWritesOf = new Map<ParseNode, ParseNode[]>();
-    const selfWrites = (cls: ParseNode): ParseNode[] => {
-      const known = selfWritesOf.get(cls);
-      if (known !== undefined) return known;
-      const methods: ParseNode[] = [];
-      const collect = (n: ParseNode): void => {
-        if (n.nodeType === NODE.Function) methods.push(n);
-        else if (n.nodeType !== NODE.Class && n.nodeType !== NODE.Lambda) for (const child of childrenOf(n)) collect(child);
-      };
-      for (const statement of cls.d.suite.d.statements as ParseNode[]) collect(statement);
-      const members: ParseNode[] = [];
-      for (const method of methods) {
-        const self = (method.d.params as ParseNode[])[0]?.d.name?.d.value as string | undefined;
-        if (self === undefined) continue;
-        const visit = (n: ParseNode): void => {
-          if (n.nodeType === NODE.MemberAccess && n.d.leftExpr.nodeType === NODE.Name && n.d.leftExpr.d.value === self && writtenTo(n)) members.push(n.d.member as ParseNode);
-          for (const child of childrenOf(n)) visit(child);
-        };
-        visit(method);
-      }
-      selfWritesOf.set(cls, members);
-      return members;
-    };
-    /** The attribute names a class's methods bind on `self` (selfWrites). */
-    const selfBound = (cls: ParseNode): string[] => selfWrites(cls).map((member) => member.d.value as string);
-
-    /**
-     * The bindings of the scope a declaration pyright gave lives in: a def's or class's own name in the
-     * scope around it; `self.x` in its method's class (the class body and its methods); any other
-     * name in its own scope.
-     */
-    const declScopeBindings = (d: { uri: Uri; range: Range }): Bindings => {
-      const name = nameAt(d.uri, d.range);
-      if (name === null) return NO_BINDINGS;
-      const owner = name.parent;
-      if (owner !== undefined && (owner.nodeType === NODE.Function || owner.nodeType === NODE.Class) && owner.d.name === name) {
-        const scope = scopeOf(owner);
-        return scope === undefined ? INCOMPLETE : scopeNameBindings(d.uri, scope, name.d.value as string);
-      }
-      if (owner?.nodeType === NODE.MemberAccess && owner.d.member === name) {
-        let method = scopeOf(owner);
-        while (method !== undefined && method.nodeType === NODE.Lambda) method = scopeOf(method);
-        const cls = method?.nodeType === NODE.Function ? scopeOf(method) : undefined;
-        return cls?.nodeType === NODE.Class ? scopeNameBindings(d.uri, cls, name.d.value as string) : INCOMPLETE;
-      }
-      const scope = scopeOf(name);
-      return scope === undefined ? INCOMPLETE : scopeNameBindings(d.uri, scope, name.d.value as string);
-    };
-
-    /**
-     * The bindings of the scope a name written at a use is looked up in, by Python's scoping: its own
-     * scope, then each def around it and the module, a class's body only for a use written directly
-     * in it; `global` sends it to the module, and `nonlocal` or a lambda's or comprehension's own
-     * binding of it is one no declaration stands for. A name no scope binds has no bindings here.
-     */
-    const useScopeBindings = (uri: Uri, use: ParseNode): Bindings => {
-      const name = use.d.value as string;
-      let scope = scopeOf(use);
-      while (scope !== undefined) {
-        if (scope.nodeType === NODE.Lambda || scope.nodeType === NODE.Comprehension) {
-          if (bindsInline(scope, name)) return INCOMPLETE;
-        } else {
-          if (declaresOwn(scope, name, NODE.Nonlocal)) return INCOMPLETE;
-          if (declaresOwn(scope, name, NODE.Global)) {
-            let module: ParseNode | undefined = scope;
-            while (module !== undefined && module.nodeType !== NODE.Module) module = module.parent;
-            return module === undefined ? INCOMPLETE : scopeNameBindings(uri, module, name);
-          }
-          if (scopeBindingNames(scope).some((e) => e.name.d.value === name)) return scopeNameBindings(uri, scope, name);
-          if (scope.nodeType === NODE.Module) return NO_BINDINGS;
-        }
-        // A class's body is a scope only for what is written directly in it.
-        let up = scopeOf(scope);
-        while (up !== undefined && up.nodeType === NODE.Class) up = scopeOf(up);
-        scope = up;
-      }
-      return NO_BINDINGS;
-    };
-
-    /** The bindings of a called value or an alias step: of each scope pyright's declarations live in, and, for a name, of the scope its use is looked up in. */
-    const syntaxBindings = (decls: readonly { uri: Uri; range: Range }[], use: { uri: Uri; node: ParseNode } | null): Bindings => {
-      const each = decls.filter((d) => inRepo(d.uri)).map(declScopeBindings);
-      if (use !== null && use.node.nodeType === NODE.Name && inRepo(use.uri)) each.push(useScopeBindings(use.uri, use.node));
-      return joined(each);
     };
 
     /** Whether a declaration binds a plain name of its module's own scope, `K = ...` at the top of a file, not an attribute or a name of a def or class. */
     const moduleLevelName = (d: { uri: Uri; range: Range }): boolean => {
-      const name = nameAt(d.uri, d.range);
+      const name = facts.nameAt(d.uri, d.range);
       if (name === null || (name.parent?.nodeType === NODE.MemberAccess && name.parent.d.member === name)) return false;
       return scopeOf(name)?.nodeType === NODE.Module;
     };
@@ -1087,14 +613,14 @@ function answerCalls(
      */
     const writtenAsClass = (uri: Uri, e: ParseNode): boolean => {
       if (e.nodeType === NODE.Name) {
-        const binding = onlyBinding(e);
-        if (binding === null) return bindingsAgreeOnClass(uri, lookedUpBindings(e) ?? []);
+        const binding = facts.onlyBinding(e);
+        if (binding === null) return bindingsAgreeOnClass(uri, facts.lookedUpBindings(e) ?? []);
         if (binding.nodeType === NODE.Class || binding.nodeType === FIXTURE_NODE.ImportAs || binding.nodeType === FIXTURE_NODE.ImportFromAs) return true;
         return binding.nodeType === FIXTURE_NODE.Assignment && scopeOf(binding)?.nodeType === NODE.Module;
       }
       if (e.nodeType !== NODE.MemberAccess) return false;
-      const type = program.evaluator?.getType(e.d.leftExpr as ParseNode);
-      return type !== undefined && isModule(type);
+      const type = facts.typeOf(e.d.leftExpr as ParseNode);
+      return type !== undefined && facts.isModuleType(type);
     };
     /**
      * Whether a called name pyright's definition names as a class of the repo has a binding pyright
@@ -1106,20 +632,20 @@ function answerCalls(
      * (bindingsAgreeOnClass).
      */
     const boundUnseen = (file: string, name: ParseNode, decls: readonly { uri: Uri; range: Range }[]): boolean => {
-      if (!decls.some((d) => inRepo(d.uri) && declaredAt(d.uri, d.range)?.nodeType === NODE.Class)) return false;
-      const use = { uri: uriOf(file), node: name };
-      const read = syntaxBindings(decls, use);
-      const given = new Set(decls.map(declKey));
-      if (read.complete && read.decls.every((d) => given.has(declKey(d)))) return false;
+      if (!decls.some((d) => facts.inRepo(d.uri) && facts.declaredAt(d.uri, d.range)?.nodeType === NODE.Class)) return false;
+      const use = { uri: facts.uriOf(file), node: name };
+      const read = facts.syntaxBindings(decls, use);
+      const given = new Set(decls.map(facts.declKey));
+      if (read.complete && read.decls.every((d) => given.has(facts.declKey(d)))) return false;
       if (!read.complete || !read.decls.every((d) => classOrImportBinding(d.uri, d.range))) return true;
       const bound = boundFunction(decls, MAX_ALIAS_STEPS, use);
       return bound?.kind !== "class";
     };
     /** Whether a declaration is the name a class statement or an import binds: `class C`, `from m import C`, `from m import X as C`, `import m as C`. */
-    const classOrImportBinding = (uri: Uri, range: Range): boolean => declaredAt(uri, range)?.nodeType === NODE.Class || importBinding(uri, range);
+    const classOrImportBinding = (uri: Uri, range: Range): boolean => facts.declaredAt(uri, range)?.nodeType === NODE.Class || importBinding(uri, range);
     /** Whether a declaration is the name an import binds: `from m import C`, `from m import X as C`, `import m as C`. */
     const importBinding = (uri: Uri, range: Range): boolean => {
-      const name = nameAt(uri, range);
+      const name = facts.nameAt(uri, range);
       const statement = name?.parent;
       if (statement?.nodeType === FIXTURE_NODE.ImportFromAs) return (statement.d.alias ?? statement.d.name) === name;
       return statement?.nodeType === FIXTURE_NODE.ImportAs && statement.d.alias === name;
@@ -1135,7 +661,7 @@ function answerCalls(
      */
     const bindingsAgreeOnClass = (uri: Uri, entries: readonly { name: ParseNode }[]): boolean => {
       if (entries.length < 2) return false;
-      const decls = entries.map((e) => declOf(uri, e.name));
+      const decls = entries.map((e) => facts.declOf(uri, e.name));
       if (!decls.every((d) => classOrImportBinding(d.uri, d.range))) return false;
       const bound = boundFunction(decls, MAX_ALIAS_STEPS, null);
       return bound?.kind === "class" && bound.written;
@@ -1153,12 +679,12 @@ function answerCalls(
      * "declared" for a declaration that is the function itself.
      */
     const boundFunction = (given: readonly { uri: Uri; range: Range }[], steps: number, use: { uri: Uri; node: ParseNode } | null, following: ReadonlySet<string> = new Set()): Bound | null => {
-      const read = syntaxBindings(given, use);
+      const read = facts.syntaxBindings(given, use);
       if (!read.complete) return null;
       // An import being followed, met again, gives only what the other bindings give: it adds nothing.
       const seen = new Set<string>(following);
       const decls = [...given, ...read.decls].filter((d) => {
-        const key = declKey(d);
+        const key = facts.declKey(d);
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
@@ -1178,32 +704,32 @@ function answerCalls(
       return b.kind === "external" ? a : null;
     };
     const boundBy = (d: { uri: Uri; range: Range }, steps: number, following: ReadonlySet<string>): Bound | null => {
-      if (!inRepo(d.uri)) return { kind: "external" };
-      const declared = declaredAt(d.uri, d.range);
+      if (!facts.inRepo(d.uri)) return { kind: "external" };
+      const declared = facts.declaredAt(d.uri, d.range);
       if (declared?.nodeType === NODE.Class) return { kind: "class", key: `${d.uri.getFilePath()}:${declared.start}`, decl: d, written: true };
       if (declared !== null) {
         const fn = functionNode([d]);
         return "nodes" in fn ? { kind: "function", node: fn.nodes[0]!, reachedBy: ["declared"], byValue: false } : null;
       }
       // A variable bound to a call proven to give one def or lambda of the repo (valueDef) holds it.
-      const assigned = assignedValue(d.uri, d.range);
+      const assigned = facts.assignedValue(d.uri, d.range);
       if (assigned?.nodeType === NODE.Call) {
         const owner = scopeOf(assigned);
-        const held = owner === undefined ? null : valueDef({ file: rel(d.uri), def: owner }, assigned, decoratorFacts);
+        const held = owner === undefined ? null : valueDef({ file: facts.fileOf(d.uri), def: owner }, assigned, facts);
         const node = held === null ? null : usedNode(held);
         return node === null ? null : { kind: "function", node, reachedBy: ["declared"], byValue: true };
       }
       if (steps === 0) return null;
       // An import leads where pyright's definition of the name it binds leads; only a class is taken so.
       if (importBinding(d.uri, d.range)) {
-        const bound = boundFunction(definitionsAt(d.uri, d.range.start), steps - 1, null, new Set([...following, declKey(d)]));
+        const bound = boundFunction(facts.definitionsAt(d.uri, d.range.start), steps - 1, null, new Set([...following, facts.declKey(d)]));
         return bound?.kind === "class" ? bound : null;
       }
       const value = aliasedValue(d.uri, d.range);
       const at = value === null ? null : lastNameAt(value);
       if (at === null) return null;
-      const position = convertOffsetToPosition(at, program.getParseResults(d.uri)!.tokenizerOutput.lines);
-      const stepDecls = definitionsAt(d.uri, position);
+      const position = facts.positionAt(d.uri, at);
+      const stepDecls = facts.definitionsAt(d.uri, position);
       const bound = boundFunction(stepDecls, steps - 1, { uri: d.uri, node: value! });
       if (bound?.kind === "class") return { ...bound, written: bound.written && moduleLevelName(d) && writtenAsClass(d.uri, value!) };
       if (bound?.kind !== "function") return bound;
@@ -1212,142 +738,12 @@ function answerCalls(
       return { ...bound, reachedBy: bound.reachedBy.map((by) => (by === "declared" ? here : by)) };
     };
 
-    /**
-     * The names each class of the repo binds as an attribute: every binding of its own body, as
-     * scopeBindingNames reads a scope, and every `self.<name>` its methods bind (attributeWrites).
-     * Read once, on the first call that needs it.
-     */
-    let repoClassBindings: Map<ClassNode, Set<string>> | null = null;
-    const classBindingsOfRepo = (): ReadonlyMap<ClassNode, ReadonlySet<string>> => {
-      if (repoClassBindings !== null) return repoClassBindings;
-      const bindings = new Map<ClassNode, Set<string>>();
-      const nameOf = (target: ParseNode): string | null => {
-        const named = target.nodeType === FIXTURE_NODE.TypeAnnotation ? (target.d.valueExpr as ParseNode) : target;
-        return named.nodeType === NODE.Name ? (named.d.value as string) : null;
-      };
-      for (const file of input.files.keys()) {
-        const uri = uriOf(file);
-        const parsed = program.getParseResults(uri);
-        if (parsed === undefined) continue;
-        const lines = parsed.tokenizerOutput.lines;
-        const visit = (n: ParseNode): void => {
-          const own = n.nodeType === NODE.Class ? nodeNamed(uri, n.d.name as ParseNode, lines) : null;
-          if (own !== null) {
-            const names = new Set<string>();
-            for (const { name } of scopeBindingNames(n)) names.add(name.d.value as string);
-            // A bare annotation binds nothing at run time, but it names a class attribute as before.
-            for (const statement of n.d.suite.d.statements as ParseNode[]) {
-              if (statement.nodeType !== FIXTURE_NODE.StatementList) continue;
-              for (const simple of statement.d.statements as ParseNode[]) {
-                const named = simple.nodeType === FIXTURE_NODE.TypeAnnotation ? nameOf(simple) : null;
-                if (named !== null) names.add(named);
-              }
-            }
-            for (const name of selfBound(n)) names.add(name);
-            bindings.set(own, names);
-          }
-          for (const child of childrenOf(n)) visit(child);
-        };
-        visit(parsed.parserOutput.parseTree as ParseNode);
-      }
-      repoClassBindings = bindings;
-      return bindings;
-    };
-
-    /** Each class's method resolution order, of the bases classesOfRepo reads (repoClassBases); null when one cannot be built. */
-    const repoOrders = new Map<ClassNode | string, (ClassNode | string)[] | null>();
-    const orderOf = (cls: ClassNode): (ClassNode | string)[] | null => {
-      classesOfRepo();
-      // A class outside the repo stands for itself alone: what its own bases bind, it is asked for (outsideBinds).
-      return linearization<ClassNode | string>(cls, (key) => (typeof key === "string" ? [] : (repoClassBases.get(key) ?? null)), repoOrders);
-    };
-    /** Whether a class outside the repo has an attribute `name`, from itself or a base other than `object`, which every order ends in; true when pyright gives no class for it. */
-    const outsideBinds = (key: string, name: string): boolean => {
-      const type = outsideClasses.get(key);
-      if (type === null || type === undefined) return true;
-      const member = lookUpClassMember(type, name);
-      return member !== undefined && !(isClass(member.classType) && ClassType.isBuiltIn(member.classType, "object"));
-    };
-
-    /**
-     * Whether an instance of a class of the repo strictly below `start`, at any depth, may find
-     * another `name` than `start` gives: for some such class S, a class that comes before `start` in
-     * S's method resolution order binds `name` (classBindingsOfRepo, outsideBinds). Those are the
-     * classes below `start` on the way to S, and a sibling such as `Mixin` in `class S(Mixin, Start)`.
-     * True when S's order cannot be built: no proof, no edge.
-     */
-    const boundBelow = (start: ClassNode, name: string): boolean => {
-      if (nameMangled(name)) return false;
-      const children = classChildrenOfRepo();
-      const seen = new Set<ClassNode>([start]);
-      const queue = [...(children.get(start) ?? [])];
-      while (queue.length > 0) {
-        const cls = queue.shift()!;
-        if (seen.has(cls)) continue;
-        seen.add(cls);
-        const order = orderOf(cls);
-        const at = order === null ? -1 : order.indexOf(start);
-        if (at === -1) return true;
-        const before = order!.slice(0, at);
-        if (before.some((c) => (typeof c === "string" ? outsideBinds(c, name) : classBindingsOfRepo().get(c)?.has(name)))) return true;
-        queue.push(...(children.get(cls) ?? []));
-      }
-      return false;
-    };
-
-    /** The class of the repo whose body or method holds a declaration, the nearest one up from it; null for none. */
-    const ownerClass = (d: { uri: Uri; range: Range }): ClassNode | null => {
-      const parsed = program.getParseResults(d.uri);
-      const at = parsed === undefined ? undefined : convertPositionToOffset(d.range.start, parsed.tokenizerOutput.lines);
-      let n = at === undefined ? undefined : (findNodeByOffset(parsed!.parserOutput.parseTree, at) as ParseNode | undefined);
-      while (n !== undefined && n.nodeType !== NODE.Class) n = n.parent;
-      return n === undefined ? null : nodeNamed(d.uri, n.d.name as ParseNode, parsed!.tokenizerOutput.lines);
-    };
-
-    /**
-     * Whether a called attribute `recv.attr` may hold another value than the one its bindings give:
-     * an instance of a class of the repo below the receiver's class, the class pyright gives as the
-     * type of `recv`, else each class that holds a declaration of `attr`, may find another `attr`
-     * through its method resolution order (boundBelow). Never for a receiver whose declaration is a
-     * class or for `super()`, which pick no subclass.
-     */
-    const reboundBelow = (file: string, callee: ParseNode, decls: readonly { uri: Uri; range: Range }[]): boolean => {
-      if (callee.nodeType !== NODE.MemberAccess) return false;
-      const receiver = callee.d.leftExpr as ParseNode;
-      if (receiver.nodeType === NODE.Call && receiver.d.leftExpr.nodeType === NODE.Name && receiver.d.leftExpr.d.value === "super") return false;
-      const at = lastNameAt(receiver);
-      if (at !== null && declarationsAt(file, at, "definition").some(isClassDeclaration)) return false;
-      const name = callee.d.member.d.value as string;
-      const start = valueClass(receiver);
-      const starts = start !== null ? [start] : decls.filter((d) => inRepo(d.uri)).map(ownerClass);
-      return starts.some((cls) => cls !== null && boundBelow(cls, name));
-    };
-
-    /** Whether pyright's lookup skips instance attributes: Python looks a special method such as `__call__` up on the class. */
-    const SKIP_INSTANCE_MEMBERS = 16;
-
-    /**
-     * The modules whose classes are the language's own kinds of callable: `builtins` (`type`, the
-     * function class) and `types` (`FunctionType`, `MethodType`, `BuiltinFunctionType` and the
-     * descriptor types). The `__call__` such a class gives runs whatever callable the value holds.
-     */
-    const CALLABLE_KIND_MODULES: ReadonlySet<string> = new Set(["builtins", "types"]);
-
-    /**
-     * Whether the class that gives a called instance its `__call__` is one any callable satisfies, so
-     * the value holds whatever was passed: a class of the language's own callable kinds
-     * (CALLABLE_KIND_MODULES), or a Protocol class (PEP 544), which any object with a matching
-     * `__call__` satisfies, wherever it is declared.
-     */
-    const anyCallableSatisfies = (owner: { shared: { moduleName: string } }): boolean =>
-      ClassType.isProtocolClass(owner) || CALLABLE_KIND_MODULES.has(owner.shared.moduleName);
-
     /** A function node reached by a called value's bindings, with the may edges each alias step `recv.m` gets there, as the direct call `recv.m()` gets them (overridesOf). */
     const boundAnswer = (bound: Extract<Bound, { kind: "function" }>): ToolAnswer => {
       const may = new Set<number>();
       for (const step of bound.reachedBy) {
         if (step === null || step === "declared") continue;
-        for (const node of overridesOf(rel(step.uri), step.receiver, step.decls, bound.node)) may.add(node);
+        for (const node of overridesOf(facts.fileOf(step.uri), step.receiver, step.decls, bound.node)) may.add(node);
       }
       return may.size === 0 ? { nodes: [bound.node] } : { nodes: [bound.node], may: [...may], rule: OVERRIDE_RULE };
     };
@@ -1382,27 +778,27 @@ function answerCalls(
     const calledValue = (file: string, callee: ParseNode, decls: readonly { uri: Uri; range: Range }[]): ToolAnswer => {
       const answer = calledValueByType(file, callee, decls);
       if (answer === UNRESOLVED || callee.nodeType !== NODE.MemberAccess) return answer;
-      return reboundBelow(file, callee, decls) ? UNRESOLVED : answer;
+      return facts.reboundBelow(file, callee, decls) ? UNRESOLVED : answer;
     };
     /** calledValue's answer from the callee's type and bindings, before a class below may rebind a called attribute. */
     const calledValueByType = (file: string, callee: ParseNode, decls: readonly { uri: Uri; range: Range }[]): ToolAnswer => {
-      const type = program.evaluator?.getType(callee);
-      if (type === undefined || isAnyOrUnknown(type)) return UNRESOLVED;
-      const use = { uri: uriOf(file), node: callee };
+      const type = facts.typeOf(callee);
+      if (type === undefined || facts.isUnknownType(type)) return UNRESOLVED;
+      const use = { uri: facts.uriOf(file), node: callee };
       const declarationsOf = (decls: readonly ({ uri: Uri; range: Range } | undefined)[]): { uri: Uri; range: Range }[] | null =>
-        decls.length > 0 && decls.every((d) => d !== undefined) ? decls.flatMap((d) => sourcesOf(d!)) : null;
-      const outside = (decls: readonly { uri: Uri; range: Range }[] | null): boolean => decls !== null && decls.length > 0 && decls.every((d) => !inRepo(d.uri));
+        decls.length > 0 && decls.every((d) => d !== undefined) ? decls.flatMap((d) => facts.sourcesOf(d!)) : null;
+      const outside = (decls: readonly { uri: Uri; range: Range }[] | null): boolean => decls !== null && decls.length > 0 && decls.every((d) => !facts.inRepo(d.uri));
       // A type outside the repo is the answer only when pyright saw every binding the syntax shows.
-      const given = new Set(decls.map(declKey));
+      const given = new Set(decls.map(facts.declKey));
       const unseen = (): boolean => {
-        const read = syntaxBindings(decls, use);
-        return !read.complete || read.decls.some((d) => !given.has(declKey(d)));
+        const read = facts.syntaxBindings(decls, use);
+        return !read.complete || read.decls.some((d) => !given.has(facts.declKey(d)));
       };
-      if (isFunction(type)) {
-        const typed = declarationsOf([type.shared.declaration]);
+      if (facts.isFunctionType(type)) {
+        const typed = declarationsOf([facts.functionDeclaration(type)]);
         if (typed === null) {
           // A lambda, or a callable type pyright writes with no def, such as `typing.cast`'s: only a value every binding is read to hold.
-          const bound = type.shared.declaration === undefined ? boundFunction(decls, MAX_ALIAS_STEPS, use) : null;
+          const bound = facts.functionDeclaration(type) === undefined ? boundFunction(decls, MAX_ALIAS_STEPS, use) : null;
           return bound?.kind === "function" && bound.byValue ? boundAnswer(bound) : UNRESOLVED;
         }
         if (outside(typed)) return unseen() ? UNRESOLVED : EXTERNAL;
@@ -1411,20 +807,19 @@ function answerCalls(
         if (!("nodes" in fn) || bound?.kind !== "function" || bound.node !== fn.nodes[0]) return UNRESOLVED;
         return boundAnswer(bound);
       }
-      if (isOverloaded(type) || isClassInstance(type)) {
+      if (facts.isOverloadedType(type) || facts.isInstanceType(type)) {
         const bound = boundFunction(decls, MAX_ALIAS_STEPS, use);
         if (bound?.kind === "function") return boundAnswer(bound);
       }
-      if (isOverloaded(type)) {
-        const each = [...OverloadedType.getOverloads(type), ...[OverloadedType.getImplementation(type)].filter((f) => f !== undefined && isFunction(f))];
-        return outside(declarationsOf(each.map((f: any) => f.shared.declaration))) && !unseen() ? EXTERNAL : UNRESOLVED;
+      if (facts.isOverloadedType(type)) {
+        return outside(declarationsOf(facts.overloadDeclarations(type))) && !unseen() ? EXTERNAL : UNRESOLVED;
       }
-      if (isClassInstance(type)) {
+      if (facts.isInstanceType(type)) {
         const runs = instanceCall(type);
         if (runs !== "outside") return runs;
         return unseen() || builtFromRepoCallable(decls, use) ? UNRESOLVED : EXTERNAL;
       }
-      if (isInstantiableClass(type)) {
+      if (facts.isClassType(type)) {
         const bound = boundFunction(decls, MAX_ALIAS_STEPS, use);
         if (bound?.kind === "external") return EXTERNAL;
         if (bound?.kind !== "class") return UNRESOLVED;
@@ -1451,20 +846,20 @@ function answerCalls(
       if (!("nodes" in answer) || answer.nodes.length !== 1) return null;
       const name = callee.d.member.d.value as string;
       if (nameMangled(name)) return null;
-      const owner = methodClass(decls, answer.nodes[0]!);
-      const receiverClass = owner === null ? null : valueClass(callee.d.leftExpr as ParseNode);
-      const order = receiverClass === null ? null : orderOf(receiverClass);
+      const owner = facts.methodClass(decls, answer.nodes[0]!);
+      const receiverClass = owner === null ? null : facts.valueClass(callee.d.leftExpr as ParseNode);
+      const order = receiverClass === null ? null : facts.orderOf(receiverClass);
       const at = order === null ? -1 : order.indexOf(owner!);
       if (at === -1) return null;
       for (const cls of order!.slice(0, at)) {
         if (typeof cls === "string") {
-          if (outsideBinds(cls, name)) return [];
+          if (facts.outsideBinds(cls, name)) return [];
           continue;
         }
-        const syntax = repoClassSyntax.get(cls);
+        const syntax = facts.classSyntax(cls);
         if (syntax === undefined) return [];
         const bound = scopeBindingNames(syntax.node).filter((b) => b.name.d.value === name);
-        if (bound.length > 0) return bound.map((b) => declOf(syntax.uri, b.name));
+        if (bound.length > 0) return bound.map((b) => facts.declOf(syntax.uri, b.name));
       }
       return null;
     };
@@ -1481,7 +876,7 @@ function answerCalls(
       const answer = calledValue(file, callee, bindings);
       if (answer !== UNRESOLVED) return answer;
       const bound = boundFunction(bindings, MAX_ALIAS_STEPS, null);
-      return bound?.kind === "function" && bound.byValue && !reboundBelow(file, callee, bindings) ? boundAnswer(bound) : UNRESOLVED;
+      return bound?.kind === "function" && bound.byValue && !facts.reboundBelow(file, callee, bindings) ? boundAnswer(bound) : UNRESOLVED;
     };
     /**
      * What a called instance of a type runs, the `__call__` its class gives through its method
@@ -1490,13 +885,12 @@ function answerCalls(
      * of it is outside the repo, for the caller to prove external. Unresolved when no class gives it,
      * when a class any callable satisfies gives it (anyCallableSatisfies), or for any other declaration.
      */
-    const instanceCall = (type: any): ToolAnswer | "outside" => {
-      const member = lookUpObjectMember(type, "__call__", SKIP_INSTANCE_MEMBERS);
-      if (member === undefined || !isClass(member.classType) || anyCallableSatisfies(member.classType)) return UNRESOLVED;
-      const declared = member.symbol.getDeclarations() as ({ uri: Uri; range: Range } | undefined)[];
+    const instanceCall = (type: PyType): ToolAnswer | "outside" => {
+      const declared = facts.callDeclarations(type);
+      if (declared === null) return UNRESOLVED;
       if (declared.length === 0 || declared.some((d) => d === undefined)) return UNRESOLVED;
-      const called = declared.flatMap((d) => sourcesOf(d!));
-      if (called.length > 0 && called.every((d) => !inRepo(d.uri))) return "outside";
+      const called = declared.flatMap((d) => facts.sourcesOf(d!));
+      if (called.length > 0 && called.every((d) => !facts.inRepo(d.uri))) return "outside";
       return functionNode(heldCall(called));
     };
     /**
@@ -1507,8 +901,8 @@ function answerCalls(
      */
     const heldCall = (called: { uri: Uri; range: Range }[]): { uri: Uri; range: Range }[] => {
       if (called.length <= 1) return called;
-      const read = syntaxBindings(called, null);
-      const held = read.complete ? heldDeclaration([...called, ...read.decls]) : null;
+      const read = facts.syntaxBindings(called, null);
+      const held = read.complete ? facts.heldDeclaration([...called, ...read.decls]) : null;
       return held === null ? called : [held];
     };
 
@@ -1539,10 +933,10 @@ function answerCalls(
      * Unresolved for anything else.
      */
     const calledReturned = (file: string, callee: ParseNode): ToolAnswer => {
-      const receiver = decoratorFacts.receiverClass(file, callee);
-      const named = decoratorFacts.calledDef(file, callee);
-      const g = named !== null && receiver !== null && decoratorFacts.attributeDef(receiver, callee.d.member.d.value as string)?.def !== named.def ? null : named;
-      const w = g === null ? null : factoryReturned(g, decoratorFacts, receiver);
+      const receiver = facts.receiverClass(file, callee);
+      const named = facts.calledDef(file, callee);
+      const g = named !== null && receiver !== null && facts.attributeDef(receiver, callee.d.member.d.value as string)?.def !== named.def ? null : named;
+      const w = g === null ? null : factoryReturned(g, facts, receiver);
       const node = w === null ? null : usedNode(w);
       return node === null ? UNRESOLVED : { nodes: [node] };
     };
@@ -1573,16 +967,14 @@ function answerCalls(
      * them, since the instance holds whatever C's own `__init__` stored. `callee` and `inner` are
      * innerCallOf's.
      */
-    const calledConstruction = (file: string, lines: unknown, callee: ParseNode, inner: ParseNode): ToolAnswer => {
-      const cls = classDeclared(definitionsAt(uriOf(file), convertOffsetToPosition(lastNameAt(callee)!, lines)));
+    const calledConstruction = (file: string, callee: ParseNode, inner: ParseNode): ToolAnswer => {
+      const uri = facts.uriOf(file);
+      const cls = facts.classDeclared(facts.definitionsAt(uri, facts.positionAt(uri, lastNameAt(callee)!)));
       if (cls === null) return UNRESOLVED;
-      const type = program.evaluator?.getType(inner);
-      if (type === undefined || !isClassInstance(type) || valueClass(inner) !== cls.index) return UNRESOLVED;
-      const made = lookUpObjectMember(type, "__new__", SKIP_INSTANCE_MEMBERS);
-      if (made === undefined || !isClass(made.classType) || !ClassType.isBuiltIn(made.classType, "object")) return UNRESOLVED;
-      const meta = type.shared.effectiveMetaclass;
-      const metaCall = meta !== undefined && isClass(meta) ? lookUpClassMember(meta, "__call__") : undefined;
-      if (metaCall === undefined || !isClass(metaCall.classType) || !ClassType.isBuiltIn(metaCall.classType, "type")) return UNRESOLVED;
+      const type = facts.typeOf(inner);
+      if (type === undefined || !facts.isInstanceType(type) || facts.valueClass(inner) !== cls.index) return UNRESOLVED;
+      if (!facts.newFromObject(type)) return UNRESOLVED;
+      if (!facts.metaclassCallFromType(type)) return UNRESOLVED;
       const runs = instanceCall(type);
       return runs === "outside" ? UNRESOLVED : runs;
     };
@@ -1595,11 +987,11 @@ function answerCalls(
      * definition of each argument (provenArgument).
      */
     const builtFromRepoCallable = (decls: readonly { uri: Uri; range: Range }[], use: { uri: Uri; node: ParseNode }): boolean => {
-      const read = syntaxBindings(decls, use);
+      const read = facts.syntaxBindings(decls, use);
       return [...decls, ...read.decls].some((d) => {
-        if (!inRepo(d.uri)) return false;
-        const value = assignedValue(d.uri, d.range);
-        return value !== null && value.nodeType === NODE.Call && !chainArgumentsProven(rel(d.uri), value);
+        if (!facts.inRepo(d.uri)) return false;
+        const value = facts.assignedValue(d.uri, d.range);
+        return value !== null && value.nodeType === NODE.Call && !chainArgumentsProven(facts.fileOf(d.uri), value);
       });
     };
     /** Whether every argument of a call, and of every call its callee is chained from, is written as a plain or keyword argument that provenArgument takes; a starred argument or a keyword-argument unpacking is not. */
@@ -1607,29 +999,10 @@ function answerCalls(
       for (let e: ParseNode | undefined = expression; e !== undefined && (e.nodeType === NODE.Call || e.nodeType === NODE.MemberAccess); e = e.d.leftExpr as ParseNode | undefined) {
         if (e.nodeType !== NODE.Call) continue;
         for (const arg of e.d.args as ParseNode[]) {
-          if (arg.d.argCategory !== SIMPLE_ARGUMENT || !provenArgument(file, arg.d.valueExpr as ParseNode)) return false;
+          if (arg.d.argCategory !== SIMPLE_ARGUMENT || !facts.provenArgument(file, arg.d.valueExpr as ParseNode)) return false;
         }
       }
       return true;
-    };
-    /**
-     * Whether an argument is proven outside the repo or a literal: a number, a string with no
-     * expression in it, or a constant such as `None`; a name whose declarations pyright's definition
-     * gives are all outside the repo, with no binding the syntax shows that pyright did not give
-     * (syntaxBindings); an attribute `a.b` of such a receiver whose declarations are all outside the
-     * repo. Anything else, a parameter, a name of the repo, a call or a lambda among them, is not.
-     */
-    const provenArgument = (file: string, e: ParseNode): boolean => {
-      if (e.nodeType === NODE.Number || e.nodeType === NODE.Constant) return true;
-      if (e.nodeType === NODE.StringList) return (e.d.strings as ParseNode[]).every((part) => part.nodeType === FIXTURE_NODE.String);
-      if (e.nodeType === NODE.MemberAccess && !provenArgument(file, e.d.leftExpr as ParseNode)) return false;
-      if (e.nodeType !== NODE.Name && e.nodeType !== NODE.MemberAccess) return false;
-      const defined = declarationsAt(file, lastNameAt(e)!, "definition");
-      if (defined.length === 0 || defined.some((d) => inRepo(d.uri))) return false;
-      if (e.nodeType === NODE.MemberAccess) return true;
-      const read = syntaxBindings(defined, { uri: uriOf(file), node: e });
-      const given = new Set(defined.map(declKey));
-      return read.complete && read.decls.every((d) => given.has(declKey(d)));
     };
 
     /**
@@ -1642,108 +1015,15 @@ function answerCalls(
     const overridesOf = (file: string, receiver: ParseNode, decls: readonly { uri: Uri; range: Range }[], must: number): number[] => {
       const name = input.nodes[must]!.name;
       if (nameMangled(name)) return [];
-      const owner = methodClass(decls, must);
+      const owner = facts.methodClass(decls, must);
       if (owner === null) return [];
       if (receiver.nodeType === NODE.Call && receiver.d.leftExpr.nodeType === NODE.Name && receiver.d.leftExpr.d.value === "super") return [];
       const at = lastNameAt(receiver);
       if (at !== null) {
-        const defined = declarationsAt(file, at, "definition");
-        if (defined.length === 0 || defined.some(isClassDeclaration)) return [];
+        const defined = facts.declarationsAt(file, at, "definition");
+        if (defined.length === 0 || defined.some(facts.isClassDeclaration)) return [];
       }
-      return overridesBelow(classesOfRepo(), valueClass(receiver) ?? owner, name, must, classChildrenOfRepo());
-    };
-
-    /** The standard library's `overload`, under both modules that give it (The Python Standard Library, `typing.overload`). */
-    const OVERLOAD_NAMES = ["typing.overload", "typing_extensions.overload"] as const;
-    /** Whether a def is an `@overload` stub: one of its decorators is proven the standard library's `overload` where the def is written. */
-    const isOverloadStub = (file: string, fn: ParseNode): boolean =>
-      ((fn.d.decorators as ParseNode[] | undefined) ?? []).some((decorator) => OVERLOAD_NAMES.some((name) => decoratorFacts.isStandard(file, decorator.d.expr as ParseNode, name)));
-    /**
-     * The one declaration a name holds, of the declarations of its bindings: the one declaration
-     * there is; or, when they are all defs of the repo in one scope, every one but the last an
-     * `@overload` stub (isOverloadStub) and the last no stub, that last def, since Python binds the
-     * name to each in turn and the last one stays. Null otherwise: a stub after the definition, two
-     * definitions, or any other binding, such as an assignment or an import.
-     */
-    const heldDeclaration = (decls: readonly { uri: Uri; range: Range }[]): { uri: Uri; range: Range } | null => {
-      const unique = [...new Map(decls.map((d) => [declKey(d), d])).values()];
-      if (unique.length === 1) return unique[0]!;
-      if (unique.length === 0 || unique.some((d) => !inRepo(d.uri))) return null;
-      const defs = unique.map((d) => ({ d, fn: declaredAt(d.uri, d.range) }));
-      if (defs.some(({ fn }) => fn?.nodeType !== NODE.Function)) return null;
-      const scope = scopeOf(defs[0]!.fn!);
-      if (defs.some(({ d, fn }) => d.uri.getFilePath() !== defs[0]!.d.uri.getFilePath() || scopeOf(fn!) !== scope)) return null;
-      defs.sort((a, b) => a.fn!.start - b.fn!.start);
-      const file = rel(defs[0]!.d.uri);
-      const last = defs[defs.length - 1]!;
-      if (isOverloadStub(file, last.fn!) || defs.slice(0, -1).some(({ fn }) => !isOverloadStub(file, fn!))) return null;
-      return last.d;
-    };
-
-    /** What the called-fixture rule (decorators.ts, valueDef) and the overload-stub rule ask pyright. */
-    const decoratorFacts: DecoratorFacts = {
-      defNamed: (file, expr) => {
-        const at = lastNameAt(expr);
-        if (at === null) return null;
-        const decls = declarationsAt(file, at, "definition");
-        if (decls.length === 0 || decls.some((d) => !inRepo(d.uri))) return null;
-        // Every binding the syntax shows of the name, reachable or not, is that one def, or `@overload` stubs before it.
-        const read = syntaxBindings(decls, { uri: uriOf(file), node: expr });
-        const held = read.complete ? heldDeclaration([...decls, ...read.decls]) : null;
-        const declared = held === null ? null : declaredAt(held.uri, held.range);
-        if (declared?.nodeType !== NODE.Function) return null;
-        if (reboundBelow(file, expr, decls)) return null;
-        return { file: rel(held!.uri), def: declared };
-      },
-      isStandard: (file, expr, fullName) => {
-        if ((expr.nodeType !== NODE.Name && expr.nodeType !== NODE.MemberAccess) || !provenArgument(file, expr)) return false;
-        const type = program.evaluator?.getType(expr);
-        if (type === undefined) return false;
-        // typeshed declares some standard functions, such as `typing.cast`, overloaded: each overload must be that function, declared outside the repo.
-        if (isOverloaded(type)) {
-          const each = [...OverloadedType.getOverloads(type), ...[OverloadedType.getImplementation(type)].filter((f) => f !== undefined && isFunction(f))];
-          return each.length > 0 && each.every((f: any) => f.shared.fullName === fullName && f.shared.declaration !== undefined && !inRepo(f.shared.declaration.uri));
-        }
-        return (isFunction(type) || isInstantiableClass(type)) && type.shared.fullName === fullName;
-      },
-      declaredOutside: (scope, name) => namesDeclaredOutside(scope).has(name),
-      calledDef: (file, callee) => {
-        const at = lastNameAt(callee);
-        const decls = at === null ? [] : declarationsAt(file, at, "definition");
-        if (decls.length !== 1 || !inRepo(decls[0]!.uri)) return null;
-        const declared = declaredAt(decls[0]!.uri, decls[0]!.range);
-        return declared?.nodeType === NODE.Function ? { file: rel(decls[0]!.uri), def: declared } : null;
-      },
-      receiverClass: (_file, callee) => {
-        if (callee.nodeType !== NODE.MemberAccess) return null;
-        const receiver = callee.d.leftExpr as ParseNode;
-        // `super()` is the instance the method runs on, of a class below the one pyright names.
-        if (receiver.nodeType === NODE.Call && receiver.d.leftExpr.nodeType === NODE.Name && receiver.d.leftExpr.d.value === "super") return null;
-        const evaluator = program.evaluator;
-        const type = evaluator?.getType(receiver);
-        // A method called on a class itself is given its instance as an argument, not as the receiver.
-        if (type === undefined || !isClassInstance(evaluator.makeTopLevelTypeVarsConcrete(type))) return null;
-        return valueClass(receiver);
-      },
-      attributeDef: (cls, name) => {
-        if (nameMangled(name)) return null;
-        // Python's lookup on an instance walks its class's order, the class included, as nearerBindings walks it (README.md, "What it reads").
-        const order = orderOf(cls);
-        if (order === null) return null;
-        for (const c of order) {
-          if (typeof c === "string") {
-            if (outsideBinds(c, name)) return null;
-            continue;
-          }
-          const syntax = repoClassSyntax.get(c);
-          if (syntax === undefined) return null;
-          const bound = scopeBindingNames(syntax.node).filter((b) => b.name.d.value === name);
-          if (bound.length === 0) continue;
-          const def = bound.length === 1 ? bound[0]!.node : null;
-          return def?.nodeType === NODE.Function ? { file: rel(syntax.uri), def } : null;
-        }
-        return null;
-      },
+      return overridesBelow(facts.classesOfRepo(), facts.valueClass(receiver) ?? owner, name, must, facts.classChildrenOfRepo());
     };
 
     /**
@@ -1764,18 +1044,18 @@ function answerCalls(
       const p = name.d.value as string;
       const bindings = scopeBindingNames(fn).filter((b) => b.name.d.value === p);
       const param = bindings.length === 1 && bindings[0]!.node?.nodeType === FIXTURE_NODE.Parameter ? bindings[0]!.name : null;
-      if (param === null || namesDeclaredOutside(fn).has(p) || comprehensionBinds(fn, p)) return null;
+      if (param === null || facts.declaredOutside(fn, p) || comprehensionBinds(fn, p)) return null;
       const fact = calledFixtures.get(calledFixtureKey(file, param.start));
       if (fact === undefined) return null;
-      const parsed = program.getParseResults(uriOf(fact.file));
-      const at = parsed === undefined ? undefined : (findNodeByOffset(parsed.parserOutput.parseTree, fact.offset) as ParseNode | undefined);
+      const tree = facts.tree(fact.file);
+      const at = tree === undefined ? undefined : facts.nodeAt(tree, fact.offset);
       const fixture = at?.parent;
       if (fixture?.nodeType !== NODE.Function || fixture.d.name !== at) return null;
       const values = calledFixtureValues(fixture);
       if (values === null) return null;
       let held: Def | null = null;
       for (const value of values) {
-        const d = valueDef({ file: fact.file, def: fixture }, value, decoratorFacts);
+        const d = valueDef({ file: fact.file, def: fixture }, value, facts);
         if (d === null || (held !== null && (d.def !== held.def || d.file !== held.file))) return null;
         held = d;
       }
@@ -1807,29 +1087,29 @@ function answerCalls(
     const heldByVariable = (file: string, callee: ParseNode, decls: readonly { uri: Uri; range: Range }[], answer: ToolAnswer): ToolAnswer => {
       if (!("nodes" in answer) || answer.nodes.length !== 1) return answer;
       const variable = answer.nodes[0];
-      const naming = decls.filter((d) => inRepo(d.uri) && nodesOf(d.uri, d.range).includes(variable));
-      if (naming.length === 0 || naming.some((d) => declaredAt(d.uri, d.range) !== null)) return answer;
+      const naming = decls.filter((d) => facts.inRepo(d.uri) && facts.nodesOf(d.uri, d.range).includes(variable));
+      if (naming.length === 0 || naming.some((d) => facts.declaredAt(d.uri, d.range) !== null)) return answer;
       const held = calledValue(file, callee, decls);
       if (!("nodes" in held)) return answer;
-      const type = program.evaluator?.getType(callee);
-      const use = { uri: uriOf(file), node: callee };
-      if (type !== undefined && isClassInstance(type) && boundFunction(decls, MAX_ALIAS_STEPS, use)?.kind !== "function" && !constructedAsTyped(callee, decls, use)) return answer;
+      const type = facts.typeOf(callee);
+      const use = { uri: facts.uriOf(file), node: callee };
+      if (type !== undefined && facts.isInstanceType(type) && boundFunction(decls, MAX_ALIAS_STEPS, use)?.kind !== "function" && !constructedAsTyped(callee, decls, use)) return answer;
       const added = held.nodes.filter((n) => n !== variable);
       if (added.length === 0) return answer;
       return held.may !== undefined && held.may.length > 0 ? { nodes: [variable, ...added], may: held.may, rule: held.rule } : { nodes: [variable, ...added] };
     };
     /** Whether every binding of a called value, each declaration and every binding the syntax shows (syntaxBindings), is `x = C(...)` with `C` pyright's definition names as one class of the repo, the class pyright's type of the callee is. */
     const constructedAsTyped = (callee: ParseNode, decls: readonly { uri: Uri; range: Range }[], use: { uri: Uri; node: ParseNode }): boolean => {
-      const typed = valueClass(callee);
+      const typed = facts.valueClass(callee);
       if (typed === null) return false;
-      const read = syntaxBindings(decls, use);
+      const read = facts.syntaxBindings(decls, use);
       if (!read.complete) return false;
       return [...decls, ...read.decls].every((d) => {
-        if (!inRepo(d.uri)) return false;
-        const value = assignedValue(d.uri, d.range);
+        if (!facts.inRepo(d.uri)) return false;
+        const value = facts.assignedValue(d.uri, d.range);
         if (value?.nodeType !== NODE.Call) return false;
         const at = lastNameAt(value.d.leftExpr as ParseNode);
-        return at !== null && classDeclared(declarationsAt(rel(d.uri), at, "definition"))?.index === typed;
+        return at !== null && facts.classDeclared(facts.declarationsAt(facts.fileOf(d.uri), at, "definition"))?.index === typed;
       });
     };
     /**
@@ -1854,10 +1134,10 @@ function answerCalls(
      * same named symbol adds nothing; the def stays the call's target, and nothing is added twice.
      */
     const wrapperRun = (decls: readonly { uri: Uri; range: Range }[], answer: ToolAnswer): ToolAnswer => {
-      if (!("nodes" in answer) || answer.nodes.length !== 1 || decls.length !== 1 || !inRepo(decls[0]!.uri)) return answer;
-      const declared = declaredAt(decls[0]!.uri, decls[0]!.range);
-      if (declared?.nodeType !== NODE.Function || !nodesOf(decls[0]!.uri, decls[0]!.range).includes(answer.nodes[0]!)) return answer;
-      const wrapper = decoratedWrapper({ file: rel(decls[0]!.uri), def: declared }, decoratorFacts);
+      if (!("nodes" in answer) || answer.nodes.length !== 1 || decls.length !== 1 || !facts.inRepo(decls[0]!.uri)) return answer;
+      const declared = facts.declaredAt(decls[0]!.uri, decls[0]!.range);
+      if (declared?.nodeType !== NODE.Function || !facts.nodesOf(decls[0]!.uri, decls[0]!.range).includes(answer.nodes[0]!)) return answer;
+      const wrapper = decoratedWrapper({ file: facts.fileOf(decls[0]!.uri), def: declared }, facts);
       const node = wrapper === null ? null : usedNode(wrapper);
       return node === null || answer.nodes.includes(node) ? answer : { ...answer, nodes: [...answer.nodes, node] };
     };
@@ -1881,47 +1161,39 @@ function answerCalls(
      * The def is a node no function holds (namedFunctionNode), so a class written in a function adds none.
      */
     const constructionRunsInit = (cls: ClassNode): number | null => {
-      classesOfRepo();
-      const syntax = repoClassSyntax.get(cls);
-      const order = syntax === undefined ? null : orderOf(cls);
+      facts.classesOfRepo();
+      const syntax = facts.classSyntax(cls);
+      const order = syntax === undefined ? null : facts.orderOf(cls);
       if (order === null || syntax === undefined) return null;
-      const evaluator = program.evaluator;
-      const type = evaluator?.getType(syntax.node.d.name);
-      if (type === undefined || !isInstantiableClass(type)) return null;
-      const made = lookUpClassMember(type, "__new__");
-      if (made === undefined || !isClass(made.classType)) return null;
-      // BaseException is the builtins declaration pyright's own lookup gives, never a class matched by its name.
-      const exception = evaluator.getBuiltInType(syntax.node, "BaseException");
-      const fromException = exception !== undefined && isInstantiableClass(exception) && ClassType.isSameGenericClass(made.classType, exception);
-      if (!ClassType.isBuiltIn(made.classType, "object") && !fromException) return null;
-      const meta = type.shared.effectiveMetaclass;
-      const metaCall = meta !== undefined && isClass(meta) ? lookUpClassMember(meta, "__call__") : undefined;
-      if (metaCall === undefined || !isClass(metaCall.classType) || !ClassType.isBuiltIn(metaCall.classType, "type")) return null;
+      const type = facts.typeOf(syntax.node.d.name);
+      if (type === undefined || !facts.isClassType(type)) return null;
+      if (!facts.newFromObjectOrBaseException(type, syntax.node)) return null;
+      if (!facts.metaclassCallFromType(type)) return null;
       const rebound = initRebindings();
       if (rebound.unknown) return null;
       // A rebinding through a metaclass's method may land on any class whose metaclass is not plain `type`.
-      if (rebound.metaclass && !(meta !== undefined && isClass(meta) && ClassType.isBuiltIn(meta, "type"))) return null;
+      if (rebound.metaclass && !facts.metaclassIsType(type)) return null;
       // A rebinding that may land on a class or any class below it reaches every class whose order holds that class.
       if (order.some((key) => typeof key !== "string" && rebound.below.has(key))) return null;
       for (const key of order) {
         if (typeof key === "string") return null;
-        const at = repoClassSyntax.get(key);
-        const bound = classBindingsOfRepo().get(key);
+        const at = facts.classSyntax(key);
+        const bound = facts.classBindingsOfRepo().get(key);
         if (at === undefined || bound === undefined || bound.has("__new__") || rebound.classes.has(key)) return null;
         if (((at.node.d.decorators as ParseNode[] | undefined) ?? []).length > 0 || namesMetaclass(at.uri, at.node)) return null;
         if (!bound.has("__init__")) continue;
         const bindings = scopeBindingNames(at.node).filter((b) => b.name.d.value === "__init__");
         const def = bindings.length === 1 ? bindings[0]!.node : null;
         if (def?.nodeType !== NODE.Function || def.parent !== at.node.d.suite || ((def.d.decorators as ParseNode[] | undefined) ?? []).length > 0) return null;
-        if (selfBound(at.node).includes("__init__")) return null;
-        const fn = namedFunctionNode([declOf(at.uri, def.d.name as ParseNode)]);
+        if (facts.selfBound(at.node).includes("__init__")) return null;
+        const fn = namedFunctionNode([facts.declOf(at.uri, def.d.name as ParseNode)]);
         return "nodes" in fn ? fn.nodes[0]! : null;
       }
       return null;
     };
     /** Whether a class statement names a metaclass, `metaclass=M`, other than the standard library's `type`. */
     const namesMetaclass = (uri: Uri, cls: ParseNode): boolean =>
-      (cls.d.arguments as ParseNode[]).some((arg) => arg.d.name?.d.value === "metaclass" && !decoratorFacts.isStandard(rel(uri), arg.d.valueExpr as ParseNode, "builtins.type"));
+      (cls.d.arguments as ParseNode[]).some((arg) => arg.d.name?.d.value === "metaclass" && !facts.isStandard(facts.fileOf(uri), arg.d.valueExpr as ParseNode, "builtins.type"));
 
     /**
      * Whether an expression is proven a value an import of a library brings in: a name, or an
@@ -1936,49 +1208,11 @@ function answerCalls(
       let root = e;
       while (root.nodeType === NODE.MemberAccess) root = root.d.leftExpr as ParseNode;
       if (root.nodeType !== NODE.Name) return false;
-      const binding = onlyBinding(root);
+      const binding = facts.onlyBinding(root);
       const statement = binding?.nodeType === FIXTURE_NODE.ImportAs ? binding : binding?.nodeType === FIXTURE_NODE.ImportFromAs ? binding.parent : undefined;
       const module = statement?.d.module as ParseNode | undefined;
       if (module === undefined || module.d.leadingDots !== 0) return false;
-      // pyright records an import's resolution as it binds the file; the tree asked is the one it bound.
-      program.getBoundSourceFile(uri);
-      let top: ParseNode = module;
-      while (top.parent !== undefined) top = top.parent;
-      if (program.getParseResults(uri)?.parserOutput.parseTree !== top) return false;
-      const resolution = getImportInfo(module, getInfoReader(program)) as { resolvedUris: Uri[] } | undefined;
-      return resolution !== undefined && resolution.resolvedUris.every((u) => !u.isEmpty() && !inRepo(u));
-    };
-    /**
-     * The one binding of a name that Python's lookup reaches from where it is written (lookedUpBindings);
-     * null when that scope binds it more than once, or when the lookup proves no scope.
-     */
-    const onlyBinding = (name: ParseNode): ParseNode | null => {
-      const entries = lookedUpBindings(name);
-      return entries !== null && entries.length === 1 ? entries[0]!.node : null;
-    };
-    /**
-     * Every binding of a name that Python's lookup reaches from where it is written: of the nearest
-     * scope that binds it, each binding there (scopeBindingNames). A class's body is skipped from a
-     * def, lambda or comprehension nested in it, as Python's lookup skips it, whatever it binds. Null
-     * when a `global` or `nonlocal` statement under the scope names it, a lambda or comprehension
-     * binds it, or no scope of the file does.
-     */
-    const lookedUpBindings = (name: ParseNode): { name: ParseNode; node: ParseNode | null }[] | null => {
-      const written = name.d.value as string;
-      let nested = false;
-      for (let scope = scopeOf(name); scope !== undefined; scope = scopeOf(scope)) {
-        if (scope.nodeType === NODE.Lambda || scope.nodeType === NODE.Comprehension) {
-          if (bindsInline(scope, written)) return null;
-          nested = true;
-          continue;
-        }
-        if (scope.nodeType === NODE.Class && nested) continue;
-        if (namesDeclaredOutside(scope).has(written)) return null;
-        const entries = scopeBindingNames(scope).filter((b) => b.name.d.value === written);
-        if (entries.length > 0) return entries;
-        nested = true;
-      }
-      return null;
+      return facts.importResolvesOutside(uri, module);
     };
     /**
      * The rebindings of `__init__` after a class body, which replace what a construction runs, read
@@ -2005,10 +1239,9 @@ function answerCalls(
       const plainString = (e: ParseNode): string | null =>
         e.nodeType === NODE.StringList && (e.d.strings as ParseNode[]).every((part) => part.nodeType === FIXTURE_NODE.String) ? (e.d.strings as ParseNode[]).map((part) => part.d.value as string).join("") : null;
       for (const file of input.files.keys()) {
-        const uri = uriOf(file);
-        const parsed = program.getParseResults(uri);
-        if (parsed === undefined) continue;
-        const lines = parsed.tokenizerOutput.lines;
+        const uri = facts.uriOf(file);
+        const tree = facts.tree(file);
+        if (tree === undefined) continue;
         /** The method and its class when a name is the first parameter of a method it is written in, a lambda in it included. */
         const firstParameterOf = (name: ParseNode): { method: ParseNode; cls: ParseNode } | null => {
           let method = scopeOf(name);
@@ -2023,15 +1256,15 @@ function answerCalls(
          * or `__class_getitem__`, which Python makes classmethods; an instance otherwise.
          */
         const firstParameterHolds = (method: ParseNode, cls: ParseNode): "made class" | "class or below" | "instance" => {
-          const type = program.evaluator?.getType(cls.d.name as ParseNode);
-          if (type !== undefined && isInstantiableClass(type) && (type.shared.mro as unknown[]).some((m) => isClass(m) && ClassType.isBuiltIn(m, "type"))) return "made class";
+          const type = facts.typeOf(cls.d.name as ParseNode);
+          if (type !== undefined && facts.derivesFromType(type)) return "made class";
           const named = method.d.name.d.value as string;
           if (named === "__init_subclass__" || named === "__class_getitem__") return "class or below";
           const decorators = (method.d.decorators as ParseNode[] | undefined) ?? [];
-          return decorators.some((d) => decoratorFacts.isStandard(rel(uri), d.d.expr as ParseNode, "builtins.classmethod")) ? "class or below" : "instance";
+          return decorators.some((d) => facts.isStandard(facts.fileOf(uri), d.d.expr as ParseNode, "builtins.classmethod")) ? "class or below" : "instance";
         };
         const markBelow = (cls: ParseNode): void => {
-          const own = nodeNamed(uri, cls.d.name as ParseNode, lines);
+          const own = facts.nodeNamed(uri, cls.d.name as ParseNode);
           if (own !== null) found.below.add(own);
           else found.unknown = true;
         };
@@ -2048,7 +1281,7 @@ function answerCalls(
               if (holds === "made class") found.metaclass = true;
               else if (holds === "class or below") markBelow(at.cls);
               else {
-                const own = nodeNamed(uri, at.cls.d.name as ParseNode, lines);
+                const own = facts.nodeNamed(uri, at.cls.d.name as ParseNode);
                 if (own !== null) found.classes.add(own);
                 else found.unknown = true;
               }
@@ -2056,10 +1289,10 @@ function answerCalls(
             }
           }
           const at = lastNameAt(receiver);
-          const decls = at === null ? [] : declarationsAt(file, at, "definition");
-          const cls = classDeclared(decls);
+          const decls = at === null ? [] : facts.declarationsAt(file, at, "definition");
+          const cls = facts.classDeclared(decls);
           if (cls !== null) found.classes.add(cls.index);
-          else if ((decls.length === 0 || decls.some((d) => inRepo(d.uri))) && !importedFromLibrary(uri, receiver)) found.unknown = true;
+          else if ((decls.length === 0 || decls.some((d) => facts.inRepo(d.uri))) && !importedFromLibrary(uri, receiver)) found.unknown = true;
         };
         const visit = (n: ParseNode): void => {
           if (n.nodeType === NODE.MemberAccess && n.d.member.d.value === "__init__" && writtenTo(n)) receiverClass(n.d.leftExpr as ParseNode);
@@ -2073,7 +1306,7 @@ function answerCalls(
           }
           for (const child of childrenOf(n)) visit(child);
         };
-        visit(parsed.parserOutput.parseTree as ParseNode);
+        visit(tree);
       }
       rebindings = found;
       return found;
@@ -2089,21 +1322,21 @@ function answerCalls(
     /** Each call answerOf found written as a call of a name or an attribute, with its callee and its site: the call, or a bare decorator. */
     const calledSites = new Map<number, { file: string; uri: Uri; name: ParseNode; callee: ParseNode; site: ParseNode }>();
     const answerOf = (call: ToolCall, index: number): ToolAnswer => {
-      const uri = uriOf(call.path);
-      const parsed = program.getParseResults(uri);
-      if (parsed === undefined) return UNRESOLVED;
+      const uri = facts.uriOf(call.path);
+      const tree = facts.tree(call.path);
+      if (tree === undefined) return UNRESOLVED;
       // In a file the fixture module gives pyright a copy of, the call is where the copy moved it.
       const pos = overlays.get(call.path)?.toOverlay(call.pos) ?? call.pos;
-      const name = findNodeByOffset(parsed.parserOutput.parseTree, pos) as ParseNode | undefined;
+      const name = facts.nodeAt(tree, pos);
       if (name === undefined || name.nodeType !== NODE.Name || name.start !== pos) return UNRESOLVED;
       const written = name.d.value as string;
       const owner = enclosingNamedDef(name);
-      callOwner = owner === null ? null : nodeNamed(uri, owner.d.name as ParseNode, parsed.tokenizerOutput.lines);
-      if (call.name !== written && originalsOf(call.path, parsed.parserOutput.parseTree).get(written) !== call.name) {
+      callOwner = owner === null ? null : facts.nodeNamed(uri, owner.d.name as ParseNode);
+      if (call.name !== written && originalsOf(call.path, tree).get(written) !== call.name) {
         // A call whose callee is no name is recorded at its callee's start by its callee's text.
-        const chained = innerCallOf(parsed.text as string, name, call.name);
+        const chained = innerCallOf(facts.text(uri) as string, name, call.name);
         if (chained === null) return UNRESOLVED;
-        const constructed = calledConstruction(call.path, parsed.tokenizerOutput.lines, chained.callee, chained.inner);
+        const constructed = calledConstruction(call.path, chained.callee, chained.inner);
         return constructed !== UNRESOLVED ? constructed : calledReturned(call.path, chained.callee);
       }
       const parent = name.parent;
@@ -2122,8 +1355,7 @@ function answerCalls(
      * argument as if it were called there (parameterMayEdges).
      */
     const answerAt = (file: string, uri: Uri, name: ParseNode, callee: ParseNode): ToolAnswer => {
-      const parsed = program.getParseResults(uri)!;
-      const decls = definitionsAt(uri, convertOffsetToPosition(name.start, parsed.tokenizerOutput.lines));
+      const decls = facts.definitionsAt(uri, facts.positionAt(uri, name.start));
       const answer = answerFrom(decls);
       // A class before the def's class in the receiver class's order that binds the attribute another way is what Python's lookup finds.
       const nearer = callee.nodeType === NODE.MemberAccess ? nearerBindings(callee, decls, answer) : null;
@@ -2133,8 +1365,8 @@ function answerCalls(
       // A callee whose declarations are the repo's and name no node, such as a variable, a parameter or
       // an attribute, is a value: its type is asked, and only then, so a call that resolves asks nothing more.
       if (answer === UNRESOLVED) {
-        const own = decls.filter((d) => inRepo(d.uri));
-        if (own.length > 0 && own.every((d) => nodesOf(d.uri, d.range).length === 0)) {
+        const own = decls.filter((d) => facts.inRepo(d.uri));
+        if (own.length > 0 && own.every((d) => facts.nodesOf(d.uri, d.range).length === 0)) {
           // A called fixture parameter is answered before the called-value rule.
           const fixture = callee === name ? calledFixture(file, name) : null;
           return fixture ?? calledValue(file, callee, decls);
@@ -2158,17 +1390,17 @@ function answerCalls(
       if (defNodes === null) {
         defNodes = new Set();
         for (const file of input.files.keys()) {
-          const uri = uriOf(file);
-          const parsed = program.getParseResults(uri);
-          if (parsed === undefined) continue;
+          const uri = facts.uriOf(file);
+          const tree = facts.tree(file);
+          if (tree === undefined) continue;
           const visit = (n: ParseNode): void => {
             if (n.nodeType === NODE.Function || n.nodeType === NODE.Class) {
-              const node = nodeNamed(uri, n.d.name as ParseNode, parsed.tokenizerOutput.lines);
+              const node = facts.nodeNamed(uri, n.d.name as ParseNode);
               if (node !== null) defNodes!.add(node);
             }
             for (const child of childrenOf(n)) visit(child);
           };
-          visit(parsed.parserOutput.parseTree as ParseNode);
+          visit(tree);
         }
       }
       return defNodes.has(index);
@@ -2177,11 +1409,11 @@ function answerCalls(
     /** Whether a def is a method that takes its receiver: a def in a class body, not a `staticmethod`. */
     const takesReceiver = (file: string, fn: ParseNode): boolean =>
       scopeOf(fn)?.nodeType === NODE.Class &&
-      !((fn.d.decorators as ParseNode[] | undefined) ?? []).some((d) => decoratorFacts.isStandard(file, d.d.expr as ParseNode, "builtins.staticmethod"));
+      !((fn.d.decorators as ParseNode[] | undefined) ?? []).some((d) => facts.isStandard(file, d.d.expr as ParseNode, "builtins.staticmethod"));
     /** Whether a method takes its class as its receiver however it is called: a `classmethod`, or one Python makes so. */
     const takesClass = (file: string, fn: ParseNode): boolean =>
       IMPLICIT_CLASSMETHODS.has(fn.d.name.d.value as string) ||
-      ((fn.d.decorators as ParseNode[] | undefined) ?? []).some((d) => decoratorFacts.isStandard(file, d.d.expr as ParseNode, "builtins.classmethod"));
+      ((fn.d.decorators as ParseNode[] | undefined) ?? []).some((d) => facts.isStandard(file, d.d.expr as ParseNode, "builtins.classmethod"));
 
     /**
      * The parameter a called name is, for the parameter rule (CODE_GRAPH.md, "Edges on proof"): the
@@ -2190,21 +1422,20 @@ function answerCalls(
      * a def inside it by `nonlocal`, binds `p` again. Null for anything else.
      */
     const parameterOf = (uri: Uri, name: ParseNode): Parameter | null => {
-      const parsed = program.getParseResults(uri)!;
-      const decls = definitionsAt(uri, convertOffsetToPosition(name.start, parsed.tokenizerOutput.lines));
-      if (decls.length !== 1 || !inRepo(decls[0]!.uri)) return null;
+      const decls = facts.definitionsAt(uri, facts.positionAt(uri, name.start));
+      if (decls.length !== 1 || !facts.inRepo(decls[0]!.uri)) return null;
       const declUri = decls[0]!.uri;
-      const declared = nameAt(declUri, decls[0]!.range);
+      const declared = facts.nameAt(declUri, decls[0]!.range);
       const param = declared?.parent;
       const fn = param?.parent;
       if (param?.nodeType !== FIXTURE_NODE.Parameter || param.d.name !== declared || param.d.category !== SIMPLE_PARAMETER || fn?.nodeType !== NODE.Function) return null;
       const params = fn.d.params as ParseNode[];
       const index = params.indexOf(param);
-      const file = rel(declUri);
+      const file = facts.fileOf(declUri);
       if (index === 0 && takesReceiver(file, fn)) return null;
       const written = declared!.d.value as string;
-      if (scopeBindingNames(fn).filter((b) => b.name.d.value === written).length !== 1 || namesDeclaredOutside(fn).has(written)) return null;
-      const node = nodeNamed(declUri, fn.d.name as ParseNode, program.getParseResults(declUri)!.tokenizerOutput.lines);
+      if (scopeBindingNames(fn).filter((b) => b.name.d.value === written).length !== 1 || facts.declaredOutside(fn, written)) return null;
+      const node = facts.nodeNamed(declUri, fn.d.name as ParseNode);
       return node === null ? null : { file, uri: declUri, fn, node, param, index, name: written };
     };
 
@@ -2253,9 +1484,9 @@ function answerCalls(
       if (callee.nodeType !== NODE.MemberAccess) return null;
       const receiver = callee.d.leftExpr as ParseNode;
       if (receiver.nodeType === NODE.Call && receiver.d.leftExpr.nodeType === NODE.Name && receiver.d.leftExpr.d.value === "super") return 1;
-      const type = program.evaluator?.getType(receiver);
-      if (type === undefined || isAnyOrUnknown(type)) return null;
-      return isInstantiableClass(type) ? 0 : 1;
+      const type = facts.typeOf(receiver);
+      if (type === undefined || facts.isUnknownType(type)) return null;
+      return facts.isClassType(type) ? 0 : 1;
     };
 
     /**
@@ -2313,7 +1544,7 @@ function answerCalls(
         // A def or class below a bare decorator is written by its name.
         const declared = value.parent;
         if (value.nodeType === NODE.Name && (declared?.nodeType === NODE.Function || declared?.nodeType === NODE.Class) && declared.d.name === value) {
-          const node = nodeNamed(uri, value, program.getParseResults(uri)!.tokenizerOutput.lines);
+          const node = facts.nodeNamed(uri, value);
           return node === null ? [] : [node];
         }
         if (value.nodeType !== NODE.Name && value.nodeType !== NODE.MemberAccess) return [];
@@ -2322,7 +1553,7 @@ function answerCalls(
           if (passedOn !== null) return steps < MAX_PARAMETER_STEPS ? [...candidatesOf(passedOn, steps + 1, seen)] : [];
         }
         const owner = enclosingNamedDef(value);
-        callOwner = owner === null ? null : nodeNamed(uri, owner.d.name as ParseNode, program.getParseResults(uri)!.tokenizerOutput.lines);
+        callOwner = owner === null ? null : facts.nodeNamed(uri, owner.d.name as ParseNode);
         const name = value.nodeType === NODE.MemberAccess ? (value.d.member as ParseNode) : value;
         const answer = answerAt(file, uri, name, value);
         const node = "nodes" in answer ? answer.nodes.find(isDefNode) : undefined;

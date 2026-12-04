@@ -6,35 +6,10 @@
 // named symbol around it: tool.ts maps it there (CODE_GRAPH.md, "Granularity").
 import { childrenOf, FIXTURE_NODE, type ParseNode, scopeBindingNames, SIMPLE_ARGUMENT } from "./syntax.ts";
 import type { ClassNode } from "./overrides.ts";
+import type { Def, PythonFacts } from "./facts.ts";
 
-/** A def of the repo, or a lambda of it: its file and its syntax node. */
-export type Def = { file: string; def: ParseNode };
-
-/** What the rules ask pyright, through tool.ts. */
-export interface DecoratorFacts {
-  /** The one def of the repo a name or attribute written in `file` holds, proven by pyright's definition and every binding of it; null otherwise. */
-  defNamed(file: string, expr: ParseNode): Def | null;
-  /** Whether a name or attribute written in `file` is proven to be the standard library's object of this full name, such as `typing.overload`, declared outside the repo. */
-  isStandard(file: string, expr: ParseNode, fullName: string): boolean;
-  /** Whether a `global` or `nonlocal` statement anywhere under a scope, nested defs included, names `name`, so a binding may come from elsewhere. */
-  declaredOutside(scope: ParseNode, name: string): boolean;
-  /** The one def of the repo a call's callee written in `file` resolves to, as the tool resolves any call to one declaration: pyright's definition, statically bound, so an override in a subclass does not matter; null otherwise. */
-  calledDef(file: string, callee: ParseNode): Def | null;
-  /**
-   * The class of the repo an instance of which a called attribute `recv.attr` written in `file` is
-   * called on, by pyright's type of `recv`: exactly one class of the repo. Null for anything else: a
-   * callee that is no attribute, `super()`, a class itself, a union, a class outside the repo or an
-   * unknown type.
-   */
-  receiverClass(file: string, callee: ParseNode): ClassNode | null;
-  /**
-   * The def Python's attribute lookup finds for `name` on an instance of the class `cls`: the first
-   * class on `cls`'s method resolution order, `cls` included, that binds `name` in its own body binds
-   * it by exactly one def. Null when that class binds it any other way, such as an assignment or an
-   * import, when no class binds it, or when the order cannot be built.
-   */
-  attributeDef(cls: ClassNode, name: string): Def | null;
-}
+/** What the rules ask pyright, through the facts (facts.ts). */
+export type DecoratorFacts = Pick<PythonFacts, "defNamed" | "isStandard" | "declaredOutside" | "calledDef" | "receiverClass" | "attributeDef">;
 
 /** The builtins a decorator may name that leave the function a call of the method runs as it was. */
 const PASS_THROUGH_BUILTINS = ["builtins.staticmethod", "builtins.classmethod"] as const;
