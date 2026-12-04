@@ -252,7 +252,7 @@ function refuseReviewWithOpenTasks(store: Store, feature: Feature): void {
 /**
  * Refuses a reviewer acting in a session that ran one of the branch's tasks: a worker run in it, or the
  * task made in it. A reviewer whose session is unknown is not refused. Nor is one in a planner's session:
- * on a host whose subagents share their planner's session, as Claude Code's do, the record cannot tell
+ * on a host whose subagents share their planner's session, the record cannot tell
  * the reviewer subagent from the worker subagents there, and their runs are each a run of their own.
  */
 function refuseReviewerWhoWrote(store: Store, actor: Actor, feature: Feature): void {
