@@ -159,33 +159,27 @@ describe("a pull request is a pull_requests row linked to its feature branch or 
     expect(s.pullRequestUrls()).toEqual([pr(8)]);
   });
 
-  test("a fork's pull request names the upstream as its remote and origin as its head_remote, when the record holds both (trustmybot/tmb#411)", () => {
+  test("a fork's pull request names the upstream as its remote and origin as its head_remote (trustmybot/tmb#411)", () => {
     const s = (store = openTestStore());
-    const syncer: Actor = { kind: "tmb", source: "syncer" };
-    const upstream = s.mirror.remoteOf(syncer, TMB);
-    const fork = s.mirror.remoteOf(syncer, "github.com/me/tmb");
+    const upstream = s.mirror.remoteOf({ kind: "tmb", source: "syncer" }, TMB);
     const headRemotes = () => peek((db) => db.query("SELECT url, remote, head_remote FROM pull_requests ORDER BY url").all());
     const feature = s.createFeature(PLANNER, { name: "feat/fork", baseBranch: "dev", baseCommit: "abc1234" });
-    // Case is ignored, as GitHub ignores it.
-    s.updateFeature(PLANNER, feature, { state: "pr_open", prUrl: pr(9), prHeadCommit: "abc1234", prHeadRepository: "github.com/Me/TMB" });
+    s.updateFeature(PLANNER, feature, { state: "pr_open", prUrl: pr(9), prHeadCommit: "abc1234", prHeadRemote: "github.com/me/tmb" });
     const issue = s.createIssue(PLANNER, { title: "Work", body: "" });
     const task = s.appendTask(PLANNER, { issueId: issue, title: "Truest" });
-    s.updateTask(WORKER, task, { prUrl: pr(10), prHeadCommit: "abc1234", prHeadRepository: "github.com/me/tmb" });
-    // An origin the record holds no row of leaves head_remote empty; not a fork leaves it as before.
-    const other = s.createFeature(PLANNER, { name: "feat/unknown", baseBranch: "dev", baseCommit: "abc1234" });
-    s.updateFeature(PLANNER, other, { state: "pr_open", prUrl: pr(11), prHeadCommit: "abc1234", prHeadRepository: "github.com/nobody/tmb" });
+    s.updateTask(WORKER, task, { prUrl: pr(10), prHeadCommit: "abc1234", prHeadRemote: "github.com/me/tmb" });
+    // Not a fork: no head_remote, as before.
     const plain = s.createFeature(PLANNER, { name: "feat/plain", baseBranch: "dev", baseCommit: "abc1234" });
-    s.updateFeature(PLANNER, plain, { state: "pr_open", prUrl: pr(12), prHeadCommit: "abc1234" });
+    s.updateFeature(PLANNER, plain, { state: "pr_open", prUrl: pr(11), prHeadCommit: "abc1234" });
     expect(headRemotes()).toEqual([
-      { url: pr(10), remote: upstream, head_remote: fork },
+      { url: pr(10), remote: upstream, head_remote: "github.com/me/tmb" },
       { url: pr(11), remote: upstream, head_remote: null },
-      { url: pr(12), remote: upstream, head_remote: null },
-      { url: pr(9), remote: upstream, head_remote: fork },
+      { url: pr(9), remote: upstream, head_remote: "github.com/me/tmb" },
     ]);
 
-    // The same write again changes nothing on the row.
+    // The same write again, or in another case as GitHub ignores case, changes nothing on the row.
     const events = peek(pullRequestEvents);
-    s.updateFeature(PLANNER, feature, { prUrl: pr(9), prHeadCommit: "abc1234", prHeadRepository: "github.com/me/tmb" });
+    s.updateFeature(PLANNER, feature, { prUrl: pr(9), prHeadCommit: "abc1234", prHeadRemote: "github.com/Me/TMB" });
     expect(peek(pullRequestEvents)).toBe(events);
 
     const before = peek(snapshot);

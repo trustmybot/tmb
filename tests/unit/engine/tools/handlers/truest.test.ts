@@ -248,6 +248,7 @@ describe("truest mode", () => {
       expect(listed[1]).toEqual({ branch: task.branch, target: upstream });
       expect(git(project, "ls-remote", "origin", `refs/heads/${task.branch}`)).toStartWith(task.sha);
       expect(store.getTask(task.id)).toMatchObject({ prUrl: "https://github.com/up/r/pull/7" });
+      expect(store.mirror.pullRequestAt("https://github.com/up/r/pull/7")).toMatchObject({ task_id: task.id, head_remote: "github.com/me/r" });
     } finally {
       rmSync(origin, { recursive: true, force: true });
     }

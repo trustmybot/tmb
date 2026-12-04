@@ -29,7 +29,7 @@ import {
   summaryOf,
   type WaiveResult,
 } from "./review-inputs.ts";
-import { GH_PULL_REQUESTS, headRepositoryOf, pullRequestHead, pullRequestTargetOf, type PullRequests } from "./review-pull-requests.ts";
+import { GH_PULL_REQUESTS, headRemoteOf, pullRequestHead, pullRequestTargetOf, type PullRequests } from "./review-pull-requests.ts";
 import { validateInput } from "../input.ts";
 import { issueRemoteOf, presetOf, readSettings } from "../../workspace/index.ts";
 
@@ -192,7 +192,7 @@ export class FeatureReviewService {
       if (existing !== null) opened = { ok: true, url: existing };
     }
     if (!opened.ok) throw new HandlerError("refused", `${feature.name} was pushed to origin, but its pull request did not open: ${opened.why}`);
-    store.updateFeature(actor, feature.id, { state: PR_OPEN, prUrl: opened.url, prHeadCommit: brief.tip, prHeadRepository: headRepositoryOf(dir, target) }, early);
+    store.updateFeature(actor, feature.id, { state: PR_OPEN, prUrl: opened.url, prHeadCommit: brief.tip, prHeadRemote: headRemoteOf(dir, target) }, early);
     return { feature: feature.name, url: opened.url, localMerge: null, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: push.detail, markRequired };
   }
 

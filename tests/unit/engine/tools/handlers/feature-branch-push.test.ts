@@ -237,9 +237,7 @@ describe("feature_pr on a fork (trustmybot/tmb#411)", () => {
   test("with issue_remote naming another repository, it opens there with the head on origin's owner, and records both sides", () => {
     const { origin } = useFork();
     writeSetting(store, HUMAN, "issue_remote", "upstream");
-    const syncer = { kind: "tmb", source: "syncer" } as const;
-    const upstream = store.mirror.remoteOf(syncer, "github.com/up/r");
-    const fork = store.mirror.remoteOf(syncer, "github.com/me/r");
+    const upstream = store.mirror.remoteOf({ kind: "tmb", source: "syncer" }, "github.com/up/r");
     const fake = targetedPullRequests("https://github.com/Up/R/pull/5");
 
     expect(openIt(fake.pullRequests).url).toBe("https://github.com/Up/R/pull/5");
@@ -249,7 +247,7 @@ describe("feature_pr on a fork (trustmybot/tmb#411)", () => {
     expect(createArguments(call!.args, call!.target).slice(0, 4)).toEqual(["pr", "create", "--repo", "Up/R"]);
     // The push still goes to origin.
     expect(git(origin, "rev-parse", `refs/heads/${FEATURE}`)).toBe(tip());
-    expect(pullRequestRows()).toEqual([{ url: "https://github.com/Up/R/pull/5", remote: upstream, head_remote: fork }]);
+    expect(pullRequestRows()).toEqual([{ url: "https://github.com/Up/R/pull/5", remote: upstream, head_remote: "github.com/me/r" }]);
   });
 
   test("on a fork, a pull request already open is found on the upstream, by origin's owner", () => {

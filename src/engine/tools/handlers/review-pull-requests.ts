@@ -32,8 +32,8 @@ export function pullRequestTargetOf(projectDir: string, issueRemote: string | nu
   return same ? {} : { repo: upstream, headOwner: origin.owner };
 }
 
-/** On a fork, the head's repository as the record names it, host/owner/name: origin's; null otherwise. */
-export function headRepositoryOf(projectDir: string, target: PullRequestTarget): string | null {
+/** On a fork, the repository its branch is in, origin, as head_remote names it: host/owner/name; null otherwise. */
+export function headRemoteOf(projectDir: string, target: PullRequestTarget): string | null {
   const origin = target.headOwner === undefined ? null : githubRepoOf(projectDir);
   return origin === null ? null : `${origin.host}/${origin.owner}/${origin.name}`;
 }

@@ -24,7 +24,7 @@ import { validateInput } from "../input.ts";
 import { markRequiredOn, markReviewed, trySendPendingMarks, waivedLine } from "./marks.ts";
 import { type Finding, summaryOf } from "./review-inputs.ts";
 import { requireUntouchedReview } from "./review-tree.ts";
-import { GH_PULL_REQUESTS, headRepositoryOf, pullRequestHead, pullRequestTargetOf, type PullRequests } from "./review-pull-requests.ts";
+import { GH_PULL_REQUESTS, headRemoteOf, pullRequestHead, pullRequestTargetOf, type PullRequests } from "./review-pull-requests.ts";
 import { mergeStyleLine } from "./reviews.ts";
 import {
   type CheckRunOutcome,
@@ -239,7 +239,7 @@ export class TruestService {
     }
     if (!opened.ok) throw new HandlerError("refused", `${task.branch} was pushed to origin, but its pull request did not open: ${opened.why}`);
     // The task stays in review, with its worktree, while its pull request is open; it closes when the pull request merges (trustmybot/tmb#458).
-    store.updateTask(actor, task.id, { prUrl: opened.url, prHeadCommit: commit, prHeadRepository: headRepositoryOf(dir, target) });
+    store.updateTask(actor, task.id, { prUrl: opened.url, prHeadCommit: commit, prHeadRemote: headRemoteOf(dir, target) });
     const markRequired = markRequiredOn(dir, baseBranch);
     return { task: task.id, url: opened.url, localMerge: null, base: baseBranch, branch: task.branch!, commit, coveredBy, rebasedOnto: onto, push: push.detail, cleanupProblems: [], cleanedUp: [], markRequired };
   }
