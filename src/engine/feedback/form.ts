@@ -146,3 +146,99 @@ export async function readBugForm(fetchForm: () => Promise<string>): Promise<Bug
     return parseForm(builtInBugForm, "built-in copy", reason);
   }
 }
+
+/**
+ * An answer to an issue form, by field id: text for an input, a textarea or a dropdown; the
+ * options picked for a multi-select dropdown; the labels of the boxes ticked for checkboxes.
+ */
+export type FormAnswers = Record<string, string | string[]>;
+
+/** An answer the form cannot take: an unknown field id, an option or a box the field lacks. */
+export class FormAnswerError extends Error {
+  constructor(
+    message: string,
+    /** The field id the bad answer names. */
+    readonly fieldId: string,
+    /** What would have been accepted: the form's field ids, or the field's options or boxes. */
+    readonly valid: string[],
+  ) {
+    super(message);
+    this.name = "FormAnswerError";
+  }
+}
+
+/** A fence longer than any run of backticks in `text`. */
+export function fenceFor(text: string): string {
+  const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map((match) => match[0].length));
+  return "`".repeat(longest + 1);
+}
+
+function quoted(values: string[]): string {
+  return values.length === 0 ? "none" : values.map((value) => `"${value}"`).join(", ");
+}
+
+function optionTexts(field: IssueFormField): string[] {
+  return field.options.map((option) => (typeof option === "string" ? option : option.label));
+}
+
+/** The answer's text as GitHub writes it, after checking it against the field; "" for none. */
+function answerText(field: IssueFormField, answer: string | string[] | undefined): string {
+  if (answer === undefined) return "";
+  if (field.type === "dropdown") {
+    const picked = (typeof answer === "string" ? [answer] : answer).map((option) => option.trim()).filter((option) => option !== "");
+    const options = optionTexts(field);
+    for (const option of picked) {
+      if (!options.includes(option)) throw new FormAnswerError(`"${option}" is not an option of the dropdown "${field.id}": its options are ${quoted(options)}`, field.id, options);
+    }
+    return picked.join(", ");
+  }
+  if (typeof answer !== "string") throw new FormAnswerError(`the ${field.type} "${field.id}" takes one text answer, not a list`, field.id, []);
+  return answer.trim();
+}
+
+/** The labels ticked, after checking each is one of the field's boxes. */
+function tickedBoxes(field: IssueFormField, answer: string | string[] | undefined): Set<string> {
+  if (answer === undefined) return new Set();
+  const boxes = optionTexts(field);
+  if (typeof answer === "string") throw new FormAnswerError(`the checkboxes "${field.id}" take the list of box labels ticked, not one text: its boxes are ${quoted(boxes)}`, field.id, boxes);
+  for (const label of answer) {
+    if (!boxes.includes(label)) throw new FormAnswerError(`"${label}" is not a box of the checkboxes "${field.id}": its boxes are ${quoted(boxes)}`, field.id, boxes);
+  }
+  return new Set(answer);
+}
+
+/**
+ * The issue body GitHub writes when `form` is submitted with `answers`: each field in the form's
+ * order under `### <label>`, `_No response_` for an empty answer, a textarea with `render` in a
+ * fence, checkboxes as `- [x]`/`- [ ]` lines. Markdown blocks ask nothing and are not written.
+ * `missingRequired` names the required fields left empty and those with a required box unticked.
+ * Throws a FormAnswerError for an unknown field id, a dropdown option or a box the field lacks.
+ */
+export function formIssueBody(form: IssueForm, answers: FormAnswers): { body: string; missingRequired: string[] } {
+  const ids = form.fields.map((field) => field.id);
+  for (const id of Object.keys(answers)) {
+    if (!ids.includes(id)) throw new FormAnswerError(`the form has no field "${id}": its fields are ${quoted(ids)}`, id, ids);
+  }
+  const missingRequired: string[] = [];
+  const sections = form.fields.map((field) => {
+    const answer = Object.hasOwn(answers, field.id) ? answers[field.id] : undefined;
+    if (field.type === "checkboxes") {
+      const ticked = tickedBoxes(field, answer);
+      const boxes = field.options.map((option) => (typeof option === "string" ? { label: option, required: false } : option));
+      const unticked = boxes.some((box) => box.required && !ticked.has(box.label)) || (field.required && ticked.size === 0);
+      if (unticked) missingRequired.push(field.id);
+      return `### ${field.label}\n\n${boxes.map((box) => `- [${ticked.has(box.label) ? "x" : " "}] ${box.label}`).join("\n")}`;
+    }
+    const value = answerText(field, answer);
+    if (value === "") {
+      if (field.required) missingRequired.push(field.id);
+      return `### ${field.label}\n\n_No response_`;
+    }
+    if (field.render !== null) {
+      const fence = fenceFor(value);
+      return `### ${field.label}\n\n${fence}${field.render}\n${value}\n${fence}`;
+    }
+    return `### ${field.label}\n\n${value}`;
+  });
+  return { body: sections.join("\n\n"), missingRequired };
+}
