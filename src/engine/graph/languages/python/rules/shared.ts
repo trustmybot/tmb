@@ -439,7 +439,9 @@ export const OR_OPERATOR = 37;
  * def or class of the repo that answerAt reads it to, as if it were called where it is written, so a
  * variable bound to a function gives the function and a class gives itself, not its `__init__`.
  * `a or b` and `a if c else b` give the candidates of both branches, since either is the value.
- * Anything else gives nothing: a call, `functools.partial(...)`, a literal, a subscript. A name
+ * Any other value, or one of those that names no def or class, gives the `__call__` of each class of
+ * the repo pyright types it as an instance of (instanceCalls); anything else gives nothing: a
+ * function-typed call, `functools.partial(...)`, a literal, a subscript of no such type. A name
  * `parameterValue` takes, a parameter the caller follows its own way, gives what it returns; it
  * returns null for a name it does not take.
  * A call of the value runs the def or class it names itself, so that candidate comes with the value
@@ -641,8 +643,9 @@ const callersOf = (ctx: RuleContext, answered: readonly Answered[]): Map<number,
  * nothing (valueCandidates). An argument that is a parameter of its own def by the same test
  * is followed to that def's callers, at most MAX_PARAMETER_STEPS steps; a parameter reached again
  * in no fewer steps than before ends the walk there, so the candidates are those of every path of
- * at most that many steps, whatever order the callers are listed in. Anything else gives nothing: a
- * call, a literal, a subscript. Each candidate comes with the value it was named by, as the call
+ * at most that many steps, whatever order the callers are listed in. A value pyright types as an
+ * instance of a class of the repo with `__call__` gives that `__call__` (valueCandidates); anything
+ * else gives nothing: a literal, a call or a subscript of no such type. Each candidate comes with the value it was named by, as the call
  * runs it (MayCandidate). The call stays unresolved; its may edges are labelled with the number of
  * candidates.
  */
