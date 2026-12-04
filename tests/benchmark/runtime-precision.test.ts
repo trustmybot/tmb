@@ -5,7 +5,7 @@
 // fixture is invented, and every expectation written from the rule by hand.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { BASE_LAYER } from "../../src/engine/graph/database/db.ts";
@@ -21,7 +21,10 @@ setDefaultTimeout(30_000);
 /** A folder of the given files, committed, and its commit. */
 function commitFixture(prefix: string, sources: Record<string, string>): { dir: string; commit: string } {
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), prefix)));
-  for (const [file, text] of Object.entries(sources)) writeFileSync(path.join(dir, file), text);
+  for (const [file, text] of Object.entries(sources)) {
+    mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    writeFileSync(path.join(dir, file), text);
+  }
   for (const args of [["init", "-q"], ["add", "."], ["commit", "-q", "-m", "fixture"]]) {
     const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: dir, encoding: "utf8" });
     if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
@@ -88,12 +91,12 @@ describe("must edges judged against the calls seen at runtime, as judged", () =>
 });
 
 describe("must edges judged with may edges and without targets that cannot run", () => {
-  test("a contradicted must edge to a base-class method is right when a may edge of the same node and line names the override a call there reached", () => {
-    // `pump.start()` on line 3: a must edge to Pump.start (10), may edges to Rotary.start (11) and Piston.start (12); the tests ran Rotary.start.
-    const must = [{ src: 1, line: 3, dst: 10 }];
+  test("a contradicted must edge to a base-class method is right when a may edge of the same call names the override a call there reached", () => {
+    // `pump.start()` on line 3 at position 40: a must edge to Pump.start (10), may edges to Rotary.start (11) and Piston.start (12); the tests ran Rotary.start.
+    const must = [{ src: 1, line: 3, pos: 40, dst: 10 }];
     const may = [
-      { src: 1, line: 3, dst: 11 },
-      { src: 1, line: 3, dst: 12 },
+      { src: 1, line: 3, pos: 40, dst: 11 },
+      { src: 1, line: 3, pos: 40, dst: 12 },
     ];
     const got = mustEdgeVerdicts(must, may, [call(1, 3, [11])], [], NO_ROLL, NONE);
     // The row as judged does not move.
@@ -101,16 +104,44 @@ describe("must edges judged with may edges and without targets that cannot run",
     expect(got.withMay).toMatchObject({ right: 0, rightByMay: 1, contradicted: 0 });
   });
 
-  test("an implicit call reaching the may edge's target, or a def nested in it, counts too", () => {
-    const must = [{ src: 1, line: 3, dst: 10 }];
-    expect(mustEdgeVerdicts(must, [{ src: 1, line: 3, dst: 11 }], [], [call(1, 3, [11])], NO_ROLL, NONE).withMay.rightByMay).toBe(1);
-    expect(mustEdgeVerdicts(must, [{ src: 1, line: 3, dst: 11 }], [call(1, 3, [31])], [], new Map([[31, 11]]), NONE).withMay.rightByMay).toBe(1);
+  test("with two calls on one line, a may edge of the other call does not clear a contradicted must edge; one of the same call does", () => {
+    // `self.maker(p.start())` on line 5: `self.maker` at position 40 has a must edge to Cog (10), but Gear (11) ran;
+    // `p.start` at position 51 has a must edge to Pump.start (20) and a may edge to Rotary.start (21), which ran.
+    const must = [
+      { src: 1, line: 5, pos: 40, dst: 10 },
+      { src: 1, line: 5, pos: 51, dst: 20 },
+    ];
+    const ran = [call(1, 5, [11]), call(1, 5, [21])];
+    expect(mustEdgeVerdicts(must, [{ src: 1, line: 5, pos: 51, dst: 21 }], ran, [], NO_ROLL, NONE).withMay).toMatchObject({ rightByMay: 1, contradicted: 1 });
+    // A may edge of `self.maker`'s own call that names Gear clears it.
+    const both = [
+      { src: 1, line: 5, pos: 51, dst: 21 },
+      { src: 1, line: 5, pos: 40, dst: 11 },
+    ];
+    expect(mustEdgeVerdicts(must, both, ran, [], NO_ROLL, NONE).withMay).toMatchObject({ rightByMay: 2, contradicted: 0 });
   });
 
-  test("it stays contradicted when no may edge does: none there, one of another line or node, or one whose target no call reached", () => {
-    const must = [{ src: 1, line: 3, dst: 10 }];
+  test("with no position on the must edge or on the may edge, the may edge clears nothing", () => {
     const ran = [call(1, 3, [11])];
-    for (const may of [[], [{ src: 1, line: 4, dst: 11 }], [{ src: 2, line: 3, dst: 11 }], [{ src: 1, line: 3, dst: 12 }]]) {
+    for (const [g, m] of [
+      [{ src: 1, line: 3, dst: 10 }, { src: 1, line: 3, pos: 40, dst: 11 }],
+      [{ src: 1, line: 3, pos: 40, dst: 10 }, { src: 1, line: 3, dst: 11 }],
+      [{ src: 1, line: 3, pos: null, dst: 10 }, { src: 1, line: 3, pos: null, dst: 11 }],
+    ]) {
+      expect(mustEdgeVerdicts([g!], [m!], ran, [], NO_ROLL, NONE).withMay).toMatchObject({ rightByMay: 0, contradicted: 1 });
+    }
+  });
+
+  test("an implicit call reaching the may edge's target, or a def nested in it, counts too", () => {
+    const must = [{ src: 1, line: 3, pos: 40, dst: 10 }];
+    expect(mustEdgeVerdicts(must, [{ src: 1, line: 3, pos: 40, dst: 11 }], [], [call(1, 3, [11])], NO_ROLL, NONE).withMay.rightByMay).toBe(1);
+    expect(mustEdgeVerdicts(must, [{ src: 1, line: 3, pos: 40, dst: 11 }], [call(1, 3, [31])], [], new Map([[31, 11]]), NONE).withMay.rightByMay).toBe(1);
+  });
+
+  test("it stays contradicted when no may edge does: none there, one of another line, node or position, or one whose target no call reached", () => {
+    const must = [{ src: 1, line: 3, pos: 40, dst: 10 }];
+    const ran = [call(1, 3, [11])];
+    for (const may of [[], [{ src: 1, line: 4, pos: 40, dst: 11 }], [{ src: 2, line: 3, pos: 40, dst: 11 }], [{ src: 1, line: 3, pos: 41, dst: 11 }], [{ src: 1, line: 3, pos: 40, dst: 12 }]]) {
       expect(mustEdgeVerdicts(must, may, ran, [], NO_ROLL, NONE).withMay).toMatchObject({ rightByMay: 0, contradicted: 1 });
     }
   });
@@ -130,7 +161,7 @@ describe("must edges judged with may edges and without targets that cannot run",
   });
 
   test("a may edge that names what ran is counted before the target's class", () => {
-    const got = mustEdgeVerdicts([{ src: 1, line: 3, dst: 10 }], [{ src: 1, line: 3, dst: 11 }], [call(1, 3, [11])], [], NO_ROLL, new Map([[10, "abstract" as const]]));
+    const got = mustEdgeVerdicts([{ src: 1, line: 3, pos: 40, dst: 10 }], [{ src: 1, line: 3, pos: 40, dst: 11 }], [call(1, 3, [11])], [], NO_ROLL, new Map([[10, "abstract" as const]]));
     expect(got.withMay).toMatchObject({ rightByMay: 1, rightByConstructor: 0, rightThroughWrapper: 0, notJudged: { abstract: 0 } });
   });
 
@@ -157,6 +188,18 @@ describe("must edges right by the class's own constructor or through a decorator
     // The row as judged does not move.
     expect(got.asJudged).toEqual({ right: 0, contradicted: 2, unseen: 0 });
     expect(got.withMay).toMatchObject({ rightByConstructor: 2, notJudged: { unnamedClass: 0 }, contradicted: 0 });
+  });
+
+  test("a contradicted edge straight to a class's own __init__ is right by the class's own constructor when a call there started it, and stays contradicted when calls stand there and none did", () => {
+    // Part (20) writes its own __init__ (21): line 3 started it by an implicit call, line 4 ran only another node.
+    const own = new Map([[20, [21]]]);
+    const must = [
+      { src: 1, line: 3, dst: 21 },
+      { src: 1, line: 4, dst: 21 },
+    ];
+    const got = mustEdgeVerdicts(must, [], [call(1, 4, [99])], [call(1, 3, [21])], NO_ROLL, NONE, { ownConstructors: own });
+    expect(got.asJudged).toEqual({ right: 0, contradicted: 2, unseen: 0 });
+    expect(got.withMay).toMatchObject({ rightByConstructor: 1, contradicted: 1 });
   });
 
   test("a subclass's or a base's constructor does not count, nor one reached on another line, and with none reached the class stays in its not-judged class", () => {
@@ -192,10 +235,10 @@ describe("must edges right by the class's own constructor or through a decorator
     const own = new Map([[20, [21]]]);
     const cannotRun = new Map<number, NotJudgedTarget>([[20, "unnamedClass"]]);
     const evidence = { ownConstructors: own, throughWrapper: [call(1, 3, [20]), call(1, 4, [20])] };
-    const must = [3, 4, 5].map((line) => ({ src: 1, line, dst: 20 }));
+    const must = [3, 4, 5].map((line) => ({ src: 1, line, pos: 40, dst: 20 }));
     // Line 3: a may edge names what ran and the constructor ran too; line 4: the constructor and the wrapper; line 5: the class's not-judged class alone.
     const ran = [call(1, 3, [11, 21]), call(1, 4, [21]), call(1, 5, [99])];
-    const got = mustEdgeVerdicts(must, [{ src: 1, line: 3, dst: 11 }], ran, [], NO_ROLL, cannotRun, evidence);
+    const got = mustEdgeVerdicts(must, [{ src: 1, line: 3, pos: 40, dst: 11 }], ran, [], NO_ROLL, cannotRun, evidence);
     expect(got.withMay).toMatchObject({ rightByMay: 1, rightByConstructor: 1, rightThroughWrapper: 0, notJudged: { unnamedClass: 1 }, contradicted: 0 });
     const wrapperFirst = mustEdgeVerdicts([{ src: 1, line: 4, dst: 20 }], [], [call(1, 4, [99])], [], NO_ROLL, cannotRun, evidence);
     expect(wrapperFirst.withMay).toMatchObject({ rightThroughWrapper: 1, notJudged: { unnamedClass: 0 } });
@@ -325,6 +368,12 @@ describe("targets that are never what runs, read from a built graph", () => {
       "", // 32
       "", // 33
       "limit = 3", // 34
+      "", // 35
+      "", // 36
+      "def mold():", // 37
+      "    class Bit:", // 38
+      "        pass", // 39
+      "    return Bit()", // 40
       "",
     ].join("\n"),
   };
@@ -364,8 +413,11 @@ describe("targets that are never what runs, read from a built graph", () => {
       "tanks.py Tank.level": "variable",
       "tanks.py BigTank": "judged",
       "tanks.py build": "judged",
-      "tanks.py Part": "unnamedClass",
-      "tanks.py Part.__init__": "unnamedClass",
+      // A class defined inside a function that writes its own __init__ is judged: the runtime names its __init__.
+      "tanks.py Part": "judged",
+      "tanks.py Part.__init__": "judged",
+      // One that writes no __init__ or __new__ of its own is not.
+      "tanks.py Bit": "unnamedClass",
       "tanks.py limit": "variable",
     });
   });
@@ -553,6 +605,81 @@ describe("targets that are never what runs, through the aliases a file's imports
   });
 });
 
+describe("Protocol and abstractmethod count only from the standard library's modules", () => {
+  const SOURCES: Record<string, string> = {
+    "kit/__init__.py": "",
+    "kit/typing.py": ["class Protocol:", "    pass", ""].join("\n"),
+    "kit/abc.py": ["def other(f):", "    return f", ""].join("\n"),
+    "loose.py": [
+      "from kit import typing", // 1
+      "from kit import abc", // 2
+      "", // 3
+      "", // 4
+      "class Valve(typing.Protocol):", // 5
+      "    def shut(self):", // 6
+      "        return 1", // 7
+      "", // 8
+      "", // 9
+      "class Pump:", // 10
+      "    @abc.abstractmethod", // 11
+      "    def start(self):", // 12
+      "        return 0", // 13
+      "",
+    ].join("\n"),
+    "kit/near.py": [
+      "from . import typing", // 1
+      "from . import abc", // 2
+      "", // 3
+      "", // 4
+      "class Gate(typing.Protocol):", // 5
+      "    def open(self):", // 6
+      "        return 1", // 7
+      "", // 8
+      "", // 9
+      "class Fan:", // 10
+      "    @abc.abstractmethod", // 11
+      "    def spin(self):", // 12
+      "        return 0", // 13
+      "",
+    ].join("\n"),
+    "plain.py": [
+      "import typing", // 1
+      "import abc", // 2
+      "", // 3
+      "", // 4
+      "class Sink(typing.Protocol):", // 5
+      "    def put(self, x): ...", // 6
+      "", // 7
+      "", // 8
+      "class Motor:", // 9
+      "    @abc.abstractmethod", // 10
+      "    def run(self): ...", // 11
+      "",
+    ].join("\n"),
+  };
+  let fixture = { dir: "", commit: "" };
+  beforeAll(() => {
+    fixture = commitFixture("tmb-benchmark-must-stdlib-", SOURCES);
+  });
+  afterAll(() => rmSync(fixture.dir, { recursive: true, force: true }));
+
+  test("a base `typing.Protocol` or a decorator `abc.abstractmethod` whose `typing` or `abc` a repo package or a relative import binds is judged; a plain `import typing` or `import abc` is not", async () => {
+    const got = await withGraph(fixture.dir, fixture.commit, {}, (db) => {
+      const cannotRun = targetsThatCannotRun(db, languageTexts(fixture.dir, fixture.commit, PYTHON_FILES));
+      const rows = db.query("SELECT id, path, qualified_name AS qualified FROM symbols WHERE layer = ? AND kind = 'method'").all(BASE_LAYER) as { id: number; path: string; qualified: string }[];
+      return Object.fromEntries(rows.map((r) => [`${r.path} ${r.qualified}`, cannotRun.get(r.id) ?? "judged"]));
+    });
+    expect(got).toMatchObject({
+      "loose.py Valve.shut": "judged",
+      "loose.py Pump.start": "judged",
+      "kit/near.py Gate.open": "judged",
+      "kit/near.py Fan.spin": "judged",
+      "plain.py Sink.put": "protocol",
+      "plain.py Motor.run": "abstract",
+    });
+  });
+});
+
 describe("scoreRuntime counts must edges right by the class's own constructor and through a decorator's wrapper", () => {
   const SOURCES: Record<string, string> = {
     "works.py": [
@@ -647,6 +774,13 @@ describe("scoreRuntime counts must edges right by the class's own constructor an
     expect(got.detail).toContain(
       "runtime must-edge precision, judged with may edges and without targets that cannot run: 3 right, 0 right by a may edge, 1 right by the class's own constructor, 1 right through its decorator's wrapper (0 of them where the runtime cannot tell the target from a same-named decorated def), 2 still contradicted (0 of them confirmed by an implicit call), 71.4% (5/7) right; 1 not judged, a target that is never what runs; 0 unseen, not judged",
     );
+  });
+
+  test("Part, a class defined inside a function with its own __init__, stays contradicted when a call stood on its line and that __init__ never started; Shard, with none of its own, stays not judged", async () => {
+    const PART_LINE = 42;
+    const got = await score([...EDGES.filter((e) => !(e.caller === BUILD && e.line === PART_LINE)), explicit(BUILD, ["works.py", 25, "probe"], PART_LINE)]);
+    expect(got.must.asJudged).toEqual({ right: 3, contradicted: 5, unseen: 0 });
+    expect(got.must.withMay).toMatchObject({ rightByConstructor: 0, rightThroughWrapper: 1, notJudged: { unnamedClass: 1 }, contradicted: 3 });
   });
 
   test("without the record of the wrapper calling fill, fill stays contradicted", async () => {
