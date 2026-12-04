@@ -11,7 +11,7 @@ import { adoptWorktree, featureNameInPrompt, reviewTaskIdInPrompt, taskIdInPromp
 import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { hostRole } from "../workspace/index.ts";
-import { FINISHED, type RunStart, STOPPED, startTaskRun } from "../team/index.ts";
+import { FINISHED, type RunStart, STOPPED, startRunAfter, startTaskRun } from "../team/index.ts";
 import { type Actor, IN_PROGRESS, MAIN_AGENT, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type RoleName, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource } from "../record/index.ts";
 
 export { MAIN_AGENT, UNNAMED_AGENT };
@@ -211,9 +211,14 @@ class EventRules {
 
   /** The task a created role's run names for this prompt: its task_id= line's task, only when that task is open. */
   private createdRunTask(prompt: string): string | undefined {
-    const taskId = taskIdInPrompt(prompt);
-    const task = taskId === null ? null : this.store.getTask(taskId);
+    const task = this.promptTask(prompt);
     return task !== null && task.state === IN_PROGRESS ? task.id : undefined;
+  }
+
+  /** The task of the prompt's task_id= line, in any state, or null when it names none in the record. */
+  private promptTask(prompt: string) {
+    const taskId = taskIdInPrompt(prompt);
+    return taskId === null ? null : this.store.getTask(taskId);
   }
 
   /**
@@ -303,12 +308,18 @@ class EventRules {
    * The reviewer may start on any change; its start is recorded as a run, which a review needs. The
    * run names what the start prompt names (trustmybot/tmb#459): the feature branch of its
    * feature= line, the task of its review_task= or task_id= line, or nothing, as for a name not in the record.
+   * A start that names something first stops this host's earlier open reviewer runs on it, as a
+   * worker's does on its task: their agents are gone, and while two are open no stop there ends either.
    */
   private reviewerStart(): Decision {
     const frozen = this.frozen("a reviewer's start");
     if (frozen !== null) return frozen;
     const target = this.reviewTarget();
-    const runId = this.store.appendRun(this.actor, { role: REVIEWER, ...target, ...runStart(this.event) });
+    const { host } = this.event;
+    const sameTarget = (run: Run) =>
+      target.featureId !== undefined ? run.featureId === target.featureId : target.taskId !== undefined && run.featureId === null && run.taskId === target.taskId;
+    const earlier = (run: Run) => run.createdBy.kind === "agent" && run.createdBy.host === host && sameTarget(run);
+    const runId = startRunAfter(this.store, this.actor, { role: REVIEWER, ...target, ...runStart(this.event) }, earlier);
     this.run = runId;
     const names = target.featureId !== undefined ? ` on feature branch ${target.featureId}` : target.taskId !== undefined ? ` on task ${target.taskId}` : "";
     return { decision: "allow", reason: `reviewer run ${runId} started${names}` };
@@ -332,17 +343,18 @@ class EventRules {
   /**
    * What a stop names of its run (a worker's or created role's task, a reviewer's task or feature
    * branch): the task the event names, else what its agent's start prompt named, read as the start
-   * read it (a created role's task only when open, as createdStart). Nothing when the stop names nothing.
+   * read it; for a created role, the task_id= line's task in any state, matched in runStop against
+   * the task its run recorded. Nothing when the stop names nothing.
    */
   private stopTarget(role: RoleName): { taskId?: string; featureId?: string } {
     const { event } = this;
     if (event.task !== undefined) return { taskId: event.task };
     if (event.prompt === undefined) return {};
     if (role === REVIEWER) return this.reviewTarget(event.prompt);
-    // A created role's start named a task only when it was open, so a stop names one by the same rule.
+    // The task's state may have changed since the start, so the stop names it whatever its state now.
     if (role !== WORKER) {
-      const openTask = this.createdRunTask(event.prompt);
-      return openTask === undefined ? {} : { taskId: openTask };
+      const task = this.promptTask(event.prompt);
+      return task === null ? {} : { taskId: task.id };
     }
     const taskId = taskIdInPrompt(event.prompt);
     return taskId === null ? {} : { taskId };
@@ -354,24 +366,36 @@ class EventRules {
    * several would record a false end, and a start left without an end is shown as a finding
    * instead. For a stop that names nothing, a run its task's close or drop ended while that one was
    * open makes the stop as unsure (trustmybot/tmb#459): it may be that run's agent stopping, not the open run's.
+   * A created role's run names its task only when the task was in progress at its start, so a stop
+   * naming a task with no open run on it ends, by the same rules, its role's one open run that names no task.
    */
   private runStop(role: RoleName): Decision {
     const { event } = this;
     const target = this.stopTarget(role);
     const named = target.taskId !== undefined || target.featureId !== undefined;
+    let untargeted = false;
     const ownHost = (run: Run) => run.createdBy.kind === "agent" && run.createdBy.host === event.host;
     // A stop ends only a run its own host started: another host's run is not this host's to end.
-    const open = this.store
+    let open = this.store
       .openRuns(role, target.taskId)
       .filter(ownHost)
       .filter((run) => target.featureId === undefined || run.featureId === target.featureId);
+    if (open.length === 0 && role !== WORKER && role !== REVIEWER && target.taskId !== undefined) {
+      open = this.store.openRuns(role).filter((run) => ownHost(run) && run.taskId === null);
+      untargeted = true;
+    }
     if (open.length === 0) return this.lateCost(role, target);
     if (open.length !== 1) {
-      const names = named ? `the stop names ${describeTarget(target)}, which they share` : "the stop names no task";
+      const names = untargeted
+        ? `the stop names ${describeTarget(target)}, on which none is open, and they name no task`
+        : named
+          ? `the stop names ${describeTarget(target)}, which they share`
+          : "the stop names no task";
       return { decision: "allow", reason: `${open.length} ${role} runs are open and ${names}, so none was ended` };
     }
     const run = open[0]!;
-    if (!named) {
+    // A run that names no task is as unsure to be the stop's as when the stop names none.
+    if (!named || untargeted) {
       const endedWithTask = this.store
         .runsEndedSince(role, run.startedAt)
         .find((other) => ownHost(other) && other.taskId !== null && this.store.getTask(other.taskId)?.state !== IN_PROGRESS);
