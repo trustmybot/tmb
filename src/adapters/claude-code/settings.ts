@@ -5,8 +5,11 @@ import path from "node:path";
 import { deleteFile, ignoreInGit, isObject, type JsonObject, readJsonObject, writeJsonObject } from "../common/index.ts";
 import { ENABLED_SERVERS_KEY, FILES, SERVER_KEY } from "./host.ts";
 
+/** tmb's task_close tool as Claude Code names it: the one naming call the gate may deny. */
+export const TASK_CLOSE_TOOL = `mcp__${SERVER_KEY}__task_close`;
+
 /** tmb's own tools a worker names its task with, as Claude Code names them; the first call tells tmb the worker's folder. */
-export const TASK_NAMING_TOOLS = [`mcp__${SERVER_KEY}__task_brief`, `mcp__${SERVER_KEY}__task_close`] as const;
+export const TASK_NAMING_TOOLS = [`mcp__${SERVER_KEY}__task_brief`, TASK_CLOSE_TOOL] as const;
 
 /**
  * The tools whose calls raise a tmb event: subagent starts and a worker naming its task. tmb

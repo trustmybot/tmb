@@ -117,6 +117,56 @@ describe("hook pre-tool-use", () => {
     });
   });
 
+  describe("a worker's task_close from a task's worktree", () => {
+    const PLANNER = { kind: "agent", role: "planner", host: "claude-code" } as const;
+    const WORKER = { agent_id: "a1", agent_type: "worker" };
+
+    /** An open task whose worktree folder exists in the project. */
+    function openTask(name: string): { id: string; worktree: string } {
+      const worktree = path.join(project, ".tmb", "worktrees", name);
+      mkdirSync(worktree, { recursive: true });
+      const opened = openProjectStore(project, { create: true });
+      if (!opened.ok) throw opened.error;
+      try {
+        const issueId = opened.store.createIssue(PLANNER, { title: "goal" });
+        return { id: opened.store.appendTask(PLANNER, { issueId, title: name, spec: "{}", state: "in_progress", worktree }), worktree };
+      } finally {
+        opened.store.close();
+      }
+    }
+
+    // Inside a worker, Claude Code keeps CLAUDE_PROJECT_DIR at the main folder and gives the worker's folder as cwd.
+    function call(tool: string, taskId: string, cwd: string): string {
+      process.env.CLAUDE_PROJECT_DIR = project;
+      return preToolUse(tool, { id: taskId.toLowerCase(), role: "worker" }, { ...WORKER, cwd });
+    }
+
+    test("denies a close of task A from inside open task B's worktree, in Claude Code's form, naming B", () => {
+      const a = openTask("a");
+      const b = openTask("b");
+      const output = JSON.parse(call("mcp__tmb__task_close", a.id, b.worktree));
+      expect(output).toEqual({
+        hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: expect.any(String) },
+      });
+      expect(output.hookSpecificOutput.permissionDecisionReason).toContain(b.id);
+      expect(JSON.parse(gateDecisions()[0]!.event)).toMatchObject({ type: "worker-in-folder", task: a.id, closing: true });
+    });
+
+    test("allows a close from the task's own worktree or from the main folder, with no output", () => {
+      const a = openTask("a");
+      openTask("b");
+      expect(call("mcp__tmb__task_close", a.id, a.worktree)).toBe("");
+      expect(call("mcp__tmb__task_close", a.id, project)).toBe("");
+    });
+
+    test("never denies task_brief, and sends no closing field for it", () => {
+      const a = openTask("a");
+      const b = openTask("b");
+      expect(call("mcp__tmb__task_brief", a.id, b.worktree)).toBe("");
+      expect(JSON.parse(gateDecisions()[0]!.event)).toEqual({ type: "worker-in-folder", role: "worker", task: a.id, action: b.worktree });
+    });
+  });
+
   test("still throws on input that is not JSON", () => {
     expect(() => adapter.answerHook("pre-tool-use", "{ not json", ATTENDED)).toThrow();
   });
