@@ -78,7 +78,7 @@ describe("events", () => {
     s.liftFreeze(HUMAN, freeze, "2026-11-18T00:00:02.000Z");
     s.recordFeedbackReport(PLANNER, { route: "issue", url: "https://github.com/trustmybot/tmb/issues/1", detail: { title: "t" } });
     s.recordImport(HUMAN, { source: "plugin", repo: "web", detail: { repo: "web", ids: {} } });
-    s.recordRoleChange(HUMAN, { role: "worker", permission: "task.drop", change: "grant" });
+    s.recordRoleChange(HUMAN, { role: "worker", permission: "task.abandon", change: "grant" });
     const designer = s.createRole(PLANNER, { name: "designer", purpose: "Draws the screens", prompt: "You draw screens." });
     s.createRole(PLANNER, { name: "tester", purpose: "Tests", prompt: "You test." });
     s.deleteRole(PLANNER, designer);

@@ -79,7 +79,7 @@ describe("feature_abandon", () => {
   });
 
   test("the Human may drop one; a worker and the reviewer are refused; a reason is required", () => {
-    expect(refusal(() => OPERATIONS.feature_abandon.run(store, WORKER, { feature: FEATURE, reason: "x" }, context())).message).toContain("the worker may not drop a feature branch (feature.drop)");
+    expect(refusal(() => OPERATIONS.feature_abandon.run(store, WORKER, { feature: FEATURE, reason: "x" }, context())).message).toContain("the worker may not abandon a feature branch (feature.abandon)");
     expect(refusal(() => OPERATIONS.feature_abandon.run(store, REVIEWER, { feature: FEATURE, reason: "x" }, context())).code).toBe("refused");
     expect(refusal(() => featureDrop(store, PLANNER, { feature: FEATURE }, context())).code).toBe("invalid_input");
     expect(refusal(() => featureDrop(store, PLANNER, { feature: FEATURE, reason: "  " }, context())).code).toBe("invalid_input");
@@ -111,7 +111,7 @@ describe("feature_abandon", () => {
   test("a branch with an open task is refused; a dropped branch takes no task, no base and no pull request", () => {
     const task = taskStart(store, PLANNER, { issue_id: issueId, kind: "code", feature: FEATURE, intent: "Add it", files: ["src/a"], criteria: ["SC1: x"] }, context());
     expect(refusal(() => featureDrop(store, PLANNER, { feature: FEATURE, reason: "x" }, context())).message).toContain(`tasks still in progress or in review (${task.id} in_progress)`);
-    store.updateTask(HUMAN, task.id, { state: "abandoned", move: { cause: "dropped", causeRef: null, note: "dropped by hand" } });
+    store.updateTask(HUMAN, task.id, { state: "abandoned", move: { cause: "abandoned", causeRef: null, note: "dropped by hand" } });
 
     featureDrop(store, PLANNER, { feature: FEATURE, reason: "the goal changed" }, context());
     const start = { issue_id: issueId, kind: "code", feature: FEATURE, intent: "More", files: ["src/a"], criteria: ["SC1: x"] };

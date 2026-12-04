@@ -47,22 +47,22 @@ describe("team_role_change and the agent files", () => {
   test("a grant stops the worker's agent file denying the tool, and a revoke denies it again", async () => {
     expect(deniedLine()).toContain("mcp__tmb__task_abandon");
 
-    const granted = await session.call("team_role_change", { for_role: "worker", permission: "task.drop", change: "grant" });
+    const granted = await session.call("team_role_change", { for_role: "worker", permission: "task.abandon", change: "grant" });
     expect(granted.isError).toBeFalsy();
     expect(deniedLine()).not.toContain("mcp__tmb__task_abandon");
 
-    const revoked = await session.call("team_role_change", { for_role: "worker", permission: "task.drop", change: "revoke" });
+    const revoked = await session.call("team_role_change", { for_role: "worker", permission: "task.abandon", change: "revoke" });
     expect(revoked.isError).toBeFalsy();
     expect(deniedLine()).toContain("mcp__tmb__task_abandon");
   });
 
   test("a grant that changes nothing rewrites nothing", async () => {
-    await session.call("team_role_change", { for_role: "worker", permission: "task.drop", change: "grant" });
+    await session.call("team_role_change", { for_role: "worker", permission: "task.abandon", change: "grant" });
     expect(rewrites).toBe(1);
     const before = readFileSync(workerFile(), "utf8");
 
     // An edited agent file is kept on any rewrite, so the listener's calls, not the file, show whether one ran.
-    const again = await session.call("team_role_change", { for_role: "worker", permission: "task.drop", change: "grant" });
+    const again = await session.call("team_role_change", { for_role: "worker", permission: "task.abandon", change: "grant" });
     expect(JSON.parse(text(again)).changed).toBe(false);
     expect(rewrites).toBe(1);
     expect(readFileSync(workerFile(), "utf8")).toBe(before);
@@ -72,7 +72,7 @@ describe("team_role_change and the agent files", () => {
     const edited = `${readFileSync(workerFile(), "utf8")}\nEdited by hand.\n`;
     writeFileSync(workerFile(), edited);
 
-    const granted = await session.call("team_role_change", { for_role: "worker", permission: "task.drop", change: "grant" });
+    const granted = await session.call("team_role_change", { for_role: "worker", permission: "task.abandon", change: "grant" });
     expect(granted.isError).toBeFalsy();
     expect(JSON.parse(text(granted)).changed).toBe(true);
     expect(rewrites).toBe(1);

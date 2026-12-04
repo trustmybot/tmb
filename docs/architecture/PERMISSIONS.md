@@ -28,9 +28,9 @@ flowchart LR
 | `extension.install`, `extension.remove` | Install a project skill or a published extension and attach it to roles, or uninstall it ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-humans-approval)). Planned for published extensions (trustmybot/tmb#112) | ✓ | | | |
 | `settings.branching-strategy` | Choose or change the branching strategy (was `settings.review-mode`, which a stored grant still reads as) | ✓ | ✓ where none is set; a change on the Human's ask | | |
 | `feature.waive`, `task.waive` | Waive a review | ✓ | ✓ on the Human's ask | | |
-| `issue.create`, `issue.update`, `issue.note`, `feature.start`, `feature.update`, `feature.drop`, `feature.pr`, `settings.set`, `team.role_create`, `team.role_delete`, `feedback.send` | Issues and their notes and decisions, feature branches and their pull requests, other settings, the project's roles, feedback to tmb | ✓ | ✓ | | |
+| `issue.create`, `issue.update`, `issue.note`, `feature.start`, `feature.update`, `feature.abandon`, `feature.pr`, `settings.set`, `team.role_create`, `team.role_delete`, `feedback.send` | Issues and their notes and decisions, feature branches and their pull requests, other settings, the project's roles, feedback to tmb | ✓ | ✓ | | |
 | `doc.manage` | Add, update or retire a design doc with the `doc` tool; listing the docs is `record.read` | ✓ | ✓ | | |
-| `task.start`, `task.drop`, `task.pr`, `code_graph.write` | Start, reopen or abandon a task, open its pull request, the code graph's knowledge | | ✓ | | |
+| `task.start`, `task.abandon`, `task.pr`, `code_graph.write` | Start, reopen or abandon a task, open its pull request, the code graph's knowledge | | ✓ | | |
 | `task.close` | Close a task, or mark it failed | | ✓ any task | ✓ its own | |
 | `review.record` | Record a review verdict | | | | ✓ |
 | `skill.eval` | Evaluate a skill: run its cases with it and without it in a throwaway copy of the project, and read the result | | ✓ | | |
@@ -73,7 +73,7 @@ flowchart LR
 
 - **Example 1.** The planner creates `designer` with the permission `task.close`. A designer agent holds reading the record and the code graph, and closing a task, only.
 - **Example 2.** The planner later grants `designer` the permission `issue.note`, then deletes the role when the work is done. Its grants go with it, so a role made again under that name starts with none.
-- **Example 3.** The Human runs `tmb role list`, then `tmb role grant worker task.drop` on a terminal and types yes. The worker may now abandon its own task.
+- **Example 3.** The Human runs `tmb role list`, then `tmb role grant worker task.abandon` on a terminal and types yes. The worker may now abandon its own task.
 - **Edge case.** A role's permissions are tmb's defaults, plus the project's grants, minus its revokes, and the newest change to one permission wins. So an update that changes a default keeps the project's change.
 
 ## 5. What no one can change

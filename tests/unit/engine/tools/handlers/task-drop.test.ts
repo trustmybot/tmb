@@ -109,13 +109,13 @@ describe("task_abandon", () => {
 
     const last = store.history(started.id).at(-1)!;
     expect(last.type).toBe("updated");
-    expect(last.data).toEqual({ state: "abandoned", cause: "dropped", cause_ref: null, note: "the approach is wrong", abandon_reason: "the approach is wrong" });
+    expect(last.data).toEqual({ state: "abandoned", cause: "abandoned", cause_ref: null, note: "the approach is wrong", abandon_reason: "the approach is wrong" });
     expect(last.actor).toEqual(PLANNER);
   });
 
   test("the Human may drop a task; a worker and the reviewer are refused", () => {
     const started = taskStart(store, PLANNER, spec(), context());
-    expect(refusal(() => OPERATIONS.task_abandon.run(store, WORKER, { id: started.id, reason: "x" }, context())).message).toContain("the worker may not drop a task (task.drop)");
+    expect(refusal(() => OPERATIONS.task_abandon.run(store, WORKER, { id: started.id, reason: "x" }, context())).message).toContain("the worker may not abandon a task (task.abandon)");
     expect(refusal(() => OPERATIONS.task_abandon.run(store, REVIEWER, { id: started.id, reason: "x" }, context())).code).toBe("refused");
     expect(store.getTask(started.id)!.state).toBe("in_progress");
     expect(taskDrop(store, HUMAN, { id: started.id, reason: "nobody will finish it" }, context()).brief.state).toBe("abandoned");

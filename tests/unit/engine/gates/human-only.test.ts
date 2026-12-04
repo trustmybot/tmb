@@ -15,7 +15,7 @@ describe("humanOnlyStep", () => {
     expect(humanOnlyStep(["freeze", "--reason", "x"])).toMatchObject({ permission: "project.freeze", command: "tmb freeze" });
     expect(humanOnlyStep(["freeze"])?.permission).toBe("project.freeze");
     expect(humanOnlyStep(["unfreeze"])).toMatchObject({ permission: "project.freeze", command: "tmb unfreeze" });
-    expect(humanOnlyStep(["role", "grant", "worker", "task.drop"])?.permission).toBe("permissions.manage");
+    expect(humanOnlyStep(["role", "grant", "worker", "task.abandon"])?.permission).toBe("permissions.manage");
     expect(humanOnlyStep(["role", "revoke", "planner", "task.waive"])?.command).toBe("tmb role revoke");
     expect(humanOnlyStep(["skill", "install", "tidy-css", "--role", "worker"])).toMatchObject({ permission: "extension.install", command: "tmb skill install" });
     expect(humanOnlyStep(["skill", "remove", "tidy-css"])).toMatchObject({ permission: "extension.remove", command: "tmb skill remove" });

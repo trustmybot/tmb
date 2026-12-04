@@ -75,7 +75,7 @@ export const roleChangeSchema: InputSchema = {
   type: "object",
   properties: {
     for_role: { type: "string", description: "worker or a role the project created." },
-    permission: { type: "string", description: "The permission, as task.drop." },
+    permission: { type: "string", description: "The permission, as task.abandon." },
     change: { type: "string", enum: ["grant", "revoke"], description: "grant or revoke it." },
   },
   required: ["for_role", "permission", "change"],

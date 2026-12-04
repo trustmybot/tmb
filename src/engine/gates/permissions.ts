@@ -29,12 +29,12 @@ export const PERMISSIONS = {
   "doc.manage": "add, update or retire a design doc",
   "feature.start": "start a feature branch",
   "feature.update": "bring the base branch into a feature branch",
-  "feature.drop": "drop a feature branch",
+  "feature.abandon": "abandon a feature branch",
   "feature.pr": "open a feature branch's pull request",
   "feature.waive": "waive a feature branch's review",
   "task.start": "start a task",
   "task.close": "close a task",
-  "task.drop": "drop a task",
+  "task.abandon": "abandon a task",
   "task.pr": "open a task's pull request",
   "task.waive": "waive a task's review",
   "review.record": "record a review verdict",
@@ -71,7 +71,7 @@ const SHARED_WITH_PLANNER: readonly Permission[] = [
   "doc.manage",
   "feature.start",
   "feature.update",
-  "feature.drop",
+  "feature.abandon",
   "feature.pr",
   "feature.waive",
   "task.waive",
@@ -88,7 +88,7 @@ const SHARED_WITH_PLANNER: readonly Permission[] = [
  * knowledge. The Human holds none of these, and none is granted to the Human: an edit there would
  * change work under an agent that does not know of it, so the Human asks the planner instead.
  */
-const PLANNER_AND_AGENTS: readonly Permission[] = ["task.start", "task.close", "task.drop", "task.pr", "code_graph.write"];
+const PLANNER_AND_AGENTS: readonly Permission[] = ["task.start", "task.close", "task.abandon", "task.pr", "code_graph.write"];
 
 /** The permissions tmb gives each role it ships, on top of what every role may do: one entry for each of the record's SHIPPED_ROLES, which isShippedRole reads. */
 export const DEFAULT_ROLES: Readonly<Record<RoleName, readonly Permission[]>> = {

@@ -74,7 +74,7 @@ describe("tmb role grant and revoke", () => {
     const denied = () => readFileSync(workerFile, "utf8").split("\n").find((line) => line.startsWith("disallowedTools:")) ?? "";
     expect(denied()).toContain("mcp__tmb__task_abandon");
 
-    expect(human(["role", "grant", "worker", "task.drop"], project)).toContain("Granted task.drop to worker.");
+    expect(human(["role", "grant", "worker", "task.abandon"], project)).toContain("Granted task.abandon to worker.");
     expect(denied()).not.toContain("mcp__tmb__task_abandon");
 
     // tmb keeps an agent file the Human edited, so the file is made stale instead: text tmb no longer
@@ -82,10 +82,10 @@ describe("tmb role grant and revoke", () => {
     const unchecked = readFileSync(workerFile, "utf8").split("\n").filter((line) => !line.startsWith(CHECKSUM_LINE_PREFIX)).join("\n");
     const stale = withTmbChecksum(`${unchecked}\nText tmb no longer writes.\n`);
     writeFileSync(workerFile, stale);
-    expect(human(["role", "grant", "worker", "task.drop"], project)).toContain("worker already holds task.drop; nothing was recorded.");
+    expect(human(["role", "grant", "worker", "task.abandon"], project)).toContain("worker already holds task.abandon; nothing was recorded.");
     expect(readFileSync(workerFile, "utf8")).toBe(stale);
 
-    expect(human(["role", "revoke", "worker", "task.drop"], project)).toContain("Revoked task.drop from worker.");
+    expect(human(["role", "revoke", "worker", "task.abandon"], project)).toContain("Revoked task.abandon from worker.");
     expect(denied()).toContain("mcp__tmb__task_abandon");
 
     expect(() => human(["role", "grant", "worker", "graph.write"], project)).toThrow("graph.write is now code_graph.write");

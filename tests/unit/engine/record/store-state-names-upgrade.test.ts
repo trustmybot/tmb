@@ -37,7 +37,7 @@ function writeRecord(s: Store): void {
   s.updateTask(PLANNER, approvedTask, { state: "in_review", move: { cause: "checks_passed", causeRef: null } });
   s.updateTask(PLANNER, approvedTask, { state: "approved", move: { cause: "passed_no_remote", causeRef: null } });
   const abandonedTask = task("abandoned");
-  s.updateTask(PLANNER, abandonedTask, { state: "abandoned", move: { cause: "dropped", causeRef: null, note: "not needed" }, abandonReason: "not needed" });
+  s.updateTask(PLANNER, abandonedTask, { state: "abandoned", move: { cause: "abandoned", causeRef: null, note: "not needed" }, abandonReason: "not needed" });
   const failed = task("failed");
   s.updateTask(PLANNER, failed, { state: "failed", move: { cause: "environment_broken", causeRef: null, note: "no network" } });
 }
@@ -95,7 +95,7 @@ describe("an upgrade from v30 to the adopted state names", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 34 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 35 });
       expect(snapshot(db)).toEqual(expected);
       expect(db.query("SELECT * FROM events ORDER BY id").all()).toEqual(v30.events);
     });

@@ -110,7 +110,7 @@ describe("a failed agent-file write", () => {
   test("after team_role_change on a shipped role, nothing is marked", async () => {
     await session.call("team_role_create", DESIGNER);
     writeError = new Error("permission denied");
-    const changed = await session.call("team_role_change", { for_role: "worker", permission: "task.drop", change: "grant" });
+    const changed = await session.call("team_role_change", { for_role: "worker", permission: "task.abandon", change: "grant" });
     expect(changed.isError).toBeFalsy();
     expect(agents()[0]!.state).toBe("installed");
   });
