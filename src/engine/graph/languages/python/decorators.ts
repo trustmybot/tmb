@@ -5,6 +5,7 @@
 // wrapper a decorated def's name holds (README.md, "A call of a decorated def"). A def nested in a function, or a lambda, that a value is proven to hold is a use of the
 // named symbol around it: tool.ts maps it there (CODE_GRAPH.md, "Granularity").
 import { childrenOf, FIXTURE_NODE, type ParseNode, scopeBindingNames, SIMPLE_ARGUMENT } from "./fixtures.ts";
+import type { ClassNode } from "./overrides.ts";
 
 /** A def of the repo, or a lambda of it: its file and its syntax node. */
 export type Def = { file: string; def: ParseNode };
@@ -19,6 +20,20 @@ export interface DecoratorFacts {
   declaredOutside(scope: ParseNode, name: string): boolean;
   /** The one def of the repo a call's callee written in `file` resolves to, as the tool resolves any call to one declaration: pyright's definition, statically bound, so an override in a subclass does not matter; null otherwise. */
   calledDef(file: string, callee: ParseNode): Def | null;
+  /**
+   * The class of the repo an instance of which a called attribute `recv.attr` written in `file` is
+   * called on, by pyright's type of `recv`: exactly one class of the repo. Null for anything else: a
+   * callee that is no attribute, `super()`, a class itself, a union, a class outside the repo or an
+   * unknown type.
+   */
+  receiverClass(file: string, callee: ParseNode): ClassNode | null;
+  /**
+   * The def Python's attribute lookup finds for `name` on an instance of the class `cls`: the first
+   * class on `cls`'s method resolution order, `cls` included, that binds `name` in its own body binds
+   * it by exactly one def. Null when that class binds it any other way, such as an assignment or an
+   * import, when no class binds it, or when the order cannot be built.
+   */
+  attributeDef(cls: ClassNode, name: string): Def | null;
 }
 
 /** The builtins a decorator may name that leave the function a call of the method runs as it was. */
@@ -78,7 +93,7 @@ export function decoratedWrapper(f: Def, facts: DecoratorFacts): Def | null {
       if (facts.isStandard(f.file, expr.d.leftExpr as ParseNode, WRAPS)) continue;
       const factory = undecorated(facts.defNamed(f.file, expr.d.leftExpr as ParseNode));
       // The def D the factory returns was read by nestedReturned: undecorated or decorated by `functools.wraps(…)` alone.
-      applier = factory === null || !plainFunction(factory.def) ? null : sameNested(factory, facts);
+      applier = factory === null || !plainFunction(factory.def) ? null : sameNested(factory, facts, null);
     } else {
       if (PASS_THROUGH_BUILTINS.some((name) => facts.isStandard(f.file, expr, name))) continue;
       applier = undecorated(facts.defNamed(f.file, expr));
@@ -103,7 +118,7 @@ function decoratorShape(g: Def, facts: DecoratorFacts): "argument" | Def | null 
   if (returns === null || returns.length === 0) return null;
   const parameter = valueParameter(g.def, facts);
   if (parameter !== null && returns.every((r) => isName(throughCasts(g.file, r.d.expr as ParseNode | undefined, facts), parameter))) return "argument";
-  return sameNested(g, facts);
+  return sameNested(g, facts, null);
 }
 
 /** Whether a def is one whose call runs its body and returns what it returns: a def, not async. */
@@ -117,13 +132,14 @@ const undecorated = (d: Def | null): Def | null => (d !== null && decoratorsOf(d
 /**
  * The nested def W a call of G returns, from every `return` of G's own body, one at least: each
  * gives (a) the same def nested directly in G (nestedReturned), or (b) read through `typing.cast`, a
- * call whose callee resolves to one def H of the repo (DecoratorFacts.calledDef), undecorated, not
- * async and no generator, that returns W by this same reading. All returns lead to the one same W,
- * through at most `calls` returned calls; a def met again on the chain, a cycle, proves nothing.
- * Null when G yields, a return gives a parameter or anything else, or two give different things.
+ * call whose callee resolves to one def H of the repo (receivedDef), undecorated, not async and no
+ * generator, that returns W by this same reading. All returns lead to the one same W, through at
+ * most `calls` returned calls; a def met again on the chain, a cycle, proves nothing. Null when G
+ * yields, a return gives a parameter or anything else, or two give different things. `receiver` is
+ * the class of the instance G is called on, when the call is proven made on one; null otherwise.
  * The caller has checked G itself.
  */
-function sameNested(g: Def, facts: DecoratorFacts, calls = MAX_RETURNED_CALLS, chain: ReadonlySet<ParseNode> = new Set()): Def | null {
+function sameNested(g: Def, facts: DecoratorFacts, receiver: ClassNode | null, calls = MAX_RETURNED_CALLS, chain: ReadonlySet<ParseNode> = new Set()): Def | null {
   const returns = ownReturns(g.def);
   if (returns === null || returns.length === 0) return null;
   const onChain = new Set([...chain, g.def]);
@@ -131,21 +147,46 @@ function sameNested(g: Def, facts: DecoratorFacts, calls = MAX_RETURNED_CALLS, c
   for (const r of returns) {
     const value = r.d.expr as ParseNode | undefined;
     const nested = nestedReturned(g, value, facts);
-    const w = nested !== null ? { file: g.file, def: nested } : returnedCall(g, value, facts, calls, onChain);
+    const w = nested !== null ? { file: g.file, def: nested } : returnedCall(g, value, facts, receiver, calls, onChain);
     if (w === null || (found !== null && w.def !== found.def)) return null;
     found = w;
   }
   return found;
 }
 
-/** The nested def a return value of G gives when it is a call, read through `typing.cast`, of one def H of the repo that sameNested proves returns it; null for anything else, a def already on the chain, or no call left to follow. */
-function returnedCall(g: Def, value: ParseNode | undefined, facts: DecoratorFacts, calls: number, onChain: ReadonlySet<ParseNode>): Def | null {
+/** The nested def a return value of G gives when it is a call, read through `typing.cast`, of one def H of the repo (receivedDef) that sameNested proves returns it; null for anything else, a def already on the chain, or no call left to follow. */
+function returnedCall(g: Def, value: ParseNode | undefined, facts: DecoratorFacts, receiver: ClassNode | null, calls: number, onChain: ReadonlySet<ParseNode>): Def | null {
   if (calls === 0) return null;
   const call = throughCasts(g.file, value, facts);
   if (call?.nodeType !== FIXTURE_NODE.Call) return null;
-  const h = undecorated(facts.calledDef(g.file, call.d.leftExpr as ParseNode));
+  const step = receivedDef(g, call.d.leftExpr as ParseNode, facts, receiver);
+  const h = undecorated(step.def);
   if (h === null || !plainFunction(h.def) || onChain.has(h.def)) return null;
-  return sameNested(h, facts, calls - 1, onChain);
+  return sameNested(h, facts, step.receiver, calls - 1, onChain);
+}
+
+/**
+ * The def a callee written in G's own body runs, and the class of the instance it is called on.
+ * `self.attr` or `cls.attr`, on G's first parameter when G is a method, is looked up from
+ * `receiver`, the class of the instance G is called on (DecoratorFacts.attributeDef), since a
+ * subclass may bind `attr` another way than the class G is written in; the next step keeps that
+ * class. With no such class, or a first parameter G binds again, it is no def. Any other callee is
+ * pyright's definition (DecoratorFacts.calledDef), whose own instance is not known.
+ */
+function receivedDef(g: Def, callee: ParseNode, facts: DecoratorFacts, receiver: ClassNode | null): { def: Def | null; receiver: ClassNode | null } {
+  const own = ownParameter(g.def);
+  const onOwn = own !== null && callee.nodeType === FIXTURE_NODE.MemberAccess && isName(callee.d.leftExpr as ParseNode, own);
+  if (!onOwn) return { def: facts.calledDef(g.file, callee), receiver: null };
+  const rebound = scopeBindingNames(g.def).filter((b) => b.name.d.value === own).length !== 1 || facts.declaredOutside(g.def, own);
+  if (receiver === null || rebound) return { def: null, receiver: null };
+  return { def: facts.attributeDef(receiver, callee.d.member.d.value as string), receiver };
+}
+
+/** The name of a method's first parameter, `self` or `cls` by convention, written as a plain name; null for a def that is no method or has none. */
+function ownParameter(fn: ParseNode): string | null {
+  if (fn.nodeType !== FIXTURE_NODE.Function || !isMethod(fn)) return null;
+  const p = (fn.d.params as ParseNode[])[0];
+  return p === undefined || p.d.category !== SIMPLE_PARAMETER || p.d.name === undefined ? null : (p.d.name.d.value as string);
 }
 
 /**
@@ -189,16 +230,18 @@ const isName = (e: ParseNode | undefined, name: string): boolean => e?.nodeType 
  * directly in G, or through returned calls of other defs of the repo), or G has one `return`, whose
  * value is a lambda written in it. Two returns giving different things, a return of anything else,
  * or no return prove nothing. A caller that holds a call `g(…)(x)`, or a decorator line `@g(args)`,
- * learns from it what the second call runs.
+ * learns from it what the second call runs. `receiver` is the class of the instance the call of G is
+ * made on (DecoratorFacts.receiverClass), which a step on G's `self` or `cls` is looked up from;
+ * null when it is not known, as for a value held in a variable, and such a step proves nothing.
  */
-export function factoryReturned(g: Def, facts: DecoratorFacts): Def | null {
+export function factoryReturned(g: Def, facts: DecoratorFacts, receiver: ClassNode | null = null): Def | null {
   const fn = g.def;
   if (fn.nodeType !== FIXTURE_NODE.Function || fn.d.isAsync === true || decoratorsOf(fn).length > 0) return null;
   const returns = ownReturns(fn);
   if (returns === null || returns.length === 0) return null;
   const values = returns.map((r) => r.d.expr as ParseNode | undefined);
   if (values.length === 1 && values[0]?.nodeType === FIXTURE_NODE.Lambda) return { file: g.file, def: values[0] };
-  return sameNested(g, facts);
+  return sameNested(g, facts, receiver);
 }
 
 /**

@@ -18,7 +18,7 @@ import { laneOf, recheckAreas, recheckConcepts } from "./knowledge/index.ts";
 import { type CopySearch, findCopy } from "./tooling/index.ts";
 
 /** Bumped whenever extraction changes what it returns, so cached parses and built layers are redone. */
-export const EXTRACTOR_VERSION = 75;
+export const EXTRACTOR_VERSION = 76;
 /** The rule that makes the only may edges a tool gives today: dispatch to an override (CODE_GRAPH.md, "Edges on proof"). */
 const OVERRIDE_RULE: MayEdgeRule = "override";
 /** Files larger than this are kept as files and not parsed. */

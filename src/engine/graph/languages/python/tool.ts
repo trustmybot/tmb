@@ -1589,12 +1589,13 @@ function answerCalls(
      * The answer for a call whose callee is a call of a function, `f(…)(x)` or `m.f(…)(x)` (README.md,
      * "Calls"): Python runs what `f(…)` returned. Only when the inner callee resolves to one def G of
      * the repo (DecoratorFacts.calledDef) that is proven to return a def nested in a function, or a
-     * lambda (factoryReturned): a must edge to the named symbol around it (usedNode). Unresolved for
-     * anything else.
+     * lambda (factoryReturned): a must edge to the named symbol around it (usedNode). A step on G's
+     * `self` or `cls` is looked up from the class of the instance `m` is (DecoratorFacts.receiverClass).
+     * Unresolved for anything else.
      */
     const calledReturned = (file: string, callee: ParseNode): ToolAnswer => {
       const g = decoratorFacts.calledDef(file, callee);
-      const w = g === null ? null : factoryReturned(g, decoratorFacts);
+      const w = g === null ? null : factoryReturned(g, decoratorFacts, decoratorFacts.receiverClass(file, callee));
       const node = w === null ? null : usedNode(w);
       return node === null ? UNRESOLVED : { nodes: [node] };
     };
@@ -1765,6 +1766,36 @@ function answerCalls(
         if (decls.length !== 1 || !inRepo(decls[0]!.uri)) return null;
         const declared = declaredAt(decls[0]!.uri, decls[0]!.range);
         return declared?.nodeType === NODE.Function ? { file: rel(decls[0]!.uri), def: declared } : null;
+      },
+      receiverClass: (_file, callee) => {
+        if (callee.nodeType !== NODE.MemberAccess) return null;
+        const receiver = callee.d.leftExpr as ParseNode;
+        // `super()` is the instance the method runs on, of a class below the one pyright names.
+        if (receiver.nodeType === NODE.Call && receiver.d.leftExpr.nodeType === NODE.Name && receiver.d.leftExpr.d.value === "super") return null;
+        const evaluator = program.evaluator;
+        const type = evaluator?.getType(receiver);
+        // A method called on a class itself is given its instance as an argument, not as the receiver.
+        if (type === undefined || !isClassInstance(evaluator.makeTopLevelTypeVarsConcrete(type))) return null;
+        return valueClass(receiver);
+      },
+      attributeDef: (cls, name) => {
+        if (nameMangled(name)) return null;
+        // Python's lookup on an instance walks its class's order, the class included, as nearerBindings walks it (README.md, "What it reads").
+        const order = orderOf(cls);
+        if (order === null) return null;
+        for (const c of order) {
+          if (typeof c === "string") {
+            if (outsideBinds(c, name)) return null;
+            continue;
+          }
+          const syntax = repoClassSyntax.get(c);
+          if (syntax === undefined) return null;
+          const bound = scopeBindingNames(syntax.node).filter((b) => b.name.d.value === name);
+          if (bound.length === 0) continue;
+          const def = bound.length === 1 ? bound[0]!.node : null;
+          return def?.nodeType === NODE.Function ? { file: rel(syntax.uri), def } : null;
+        }
+        return null;
       },
     };
 

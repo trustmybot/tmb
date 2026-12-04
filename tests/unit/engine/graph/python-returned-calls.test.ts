@@ -2,7 +2,8 @@
 // (src/engine/graph/languages/python/README.md, "A call of a decorated def" and "Calls"): a function G
 // returns the nested def W when every `return` of its own body, read through `typing.cast`, gives
 // the same def nested directly in G, or a call of one def H of the repo, by pyright's definition,
-// that returns W by the same reading, at most four calls deep and with no cycle. The reading serves
+// or, for `self.attr`, by Python's lookup from the class of the outer call's receiver, that returns
+// W by the same reading, at most four calls deep and with no cycle. The reading serves
 // a factory's value (`run = make(); run()`), a decorated def's wrapper, a decorator line's second
 // call (`@app.get("/")`) and a written call of a call's result (`make(1)(x)`); each reaches the named
 // symbol around W, never W itself. Each expectation is read off Python's semantics, not off the
@@ -331,8 +332,87 @@ const VIEWS = lines(
   "    return 0",
 );
 
+const GROUPS = lines(
+  "import typing",
+  "",
+  "from pkg.routes import Routes",
+  "",
+  "",
+  "def lazy(func):",
+  "    def deferred(*a):",
+  "        return func(*a)",
+  "",
+  "    return deferred",
+  "",
+  "",
+  "class Group(Routes):",
+  "    route = lazy(Routes.route)",
+  "",
+  "",
+  "class Own(Routes):",
+  "    def route(self, uri):",
+  "        def own_decorator(fn):",
+  "            return fn",
+  "",
+  "        return own_decorator",
+  "",
+  "",
+  "class Chained(Routes):",
+  "    def first(self, uri):",
+  "        return self.get(uri)",
+  "",
+  "",
+  "class GroupChained(Group):",
+  "    def first(self, uri):",
+  "        return self.get(uri)",
+  "",
+  "",
+  "g: Group = Group()",
+  "r: Routes = Routes()",
+  "o: Own = Own()",
+  "c: Chained = Chained()",
+  "gc: GroupChained = GroupChained()",
+  "",
+  "",
+  '@g.get("/")',
+  "def on_group():",
+  "    return 0",
+  "",
+  "",
+  '@r.get("/")',
+  "def on_routes():",
+  "    return 0",
+  "",
+  "",
+  '@o.get("/")',
+  "def on_own():",
+  "    return 0",
+  "",
+  "",
+  '@c.first("/")',
+  "def on_chained():",
+  "    return 0",
+  "",
+  "",
+  '@gc.first("/")',
+  "def on_group_chained():",
+  "    return 0",
+  "",
+  "",
+  "def views(u: typing.Union[Routes, Group], n: typing.Union[Routes, int], x: Missing, fn):",
+  '    g.get("/")(fn)  # group chained call',
+  '    r.get("/")(fn)  # routes chained call',
+  '    u.get("/")(fn)  # union',
+  '    n.get("/")(fn)  # outside union',
+  '    x.get("/")(fn)  # unknown',
+  '    Routes.get(r, "/")(fn)  # no receiver',
+  '    handler = r.get("/")',
+  "    handler(fn)  # held",
+  "    return 0",
+);
+
 describe("what a call of a repo function returns, followed through returned calls", () => {
-  const files = { "pkg/__init__.py": "", "pkg/helper.py": HELPER, "pkg/routes.py": ROUTES, "pkg/factories.py": FACTORIES, "pkg/negatives.py": NEGATIVES, "pkg/views.py": VIEWS };
+  const files = { "pkg/__init__.py": "", "pkg/helper.py": HELPER, "pkg/routes.py": ROUTES, "pkg/factories.py": FACTORIES, "pkg/negatives.py": NEGATIVES, "pkg/views.py": VIEWS, "pkg/groups.py": GROUPS };
   let rows: CallRow[] = [];
 
   beforeAll(async () => {
@@ -348,7 +428,7 @@ describe("what a call of a repo function returns, followed through returned call
   });
 
   test("a subclass that overrides a method on the chain does not stop the must edge", () => {
-    // `Overriding.route` returns a lambda; `get` still binds `self.route` statically to `Routes.route`.
+    // `Overriding.route` returns a lambda; `self.route` in `get` is looked up from `Routes`, `app`'s class, which defines `route`.
     expect(reached(rows, files, "pkg/views.py", "get", '@app.get("/")')).toContain("pkg/routes.py:Routes.route");
   });
 
@@ -400,5 +480,26 @@ describe("what a call of a repo function returns, followed through returned call
     expect(reached(rows, files, "pkg/negatives.py", "step4()", "# four steps")).toEqual(["pkg/negatives.py:step0"]);
     expect(reached(rows, files, "pkg/negatives.py", "step5()", "# five steps")).toBe("unresolved");
     expect(reached(rows, files, "pkg/negatives.py", "loop_a()", "# cycle")).toBe("unresolved");
+  });
+
+  test("a step on `self` is looked up from the outer call's receiver class: `Group` binds `route` by an assignment, so `@g.get(\"/\")` gains no `Routes.route`", () => {
+    expect(reached(rows, files, "pkg/groups.py", "get", '@g.get("/")')).toEqual(["pkg/routes.py:Routes.get"]);
+    expect(reached(rows, files, "pkg/groups.py", "get", '@r.get("/")')).toEqual(["pkg/routes.py:Routes.get", "pkg/routes.py:Routes.route"]);
+    expect(reached(rows, files, "pkg/groups.py", 'g.get("/")', "# group chained call")).toBe("unresolved");
+    expect(reached(rows, files, "pkg/groups.py", 'r.get("/")', "# routes chained call")).toEqual(["pkg/routes.py:Routes.route"]);
+  });
+
+  test("the receiver's class overriding the stepped method by a def is the step; later steps on `self` keep the same receiver class", () => {
+    expect(reached(rows, files, "pkg/groups.py", "get", '@o.get("/")')).toEqual(["pkg/groups.py:Own.route", "pkg/routes.py:Routes.get"]);
+    expect(reached(rows, files, "pkg/groups.py", "first", '@c.first("/")')).toEqual(["pkg/groups.py:Chained.first", "pkg/routes.py:Routes.route"]);
+    expect(reached(rows, files, "pkg/groups.py", "first", '@gc.first("/")')).toEqual(["pkg/groups.py:GroupChained.first"]);
+  });
+
+  test("a step on `self` proves nothing for a union, an unknown receiver, a receiver that is a class, or a value held in a variable", () => {
+    expect(reached(rows, files, "pkg/groups.py", 'u.get("/")', "# union")).toBe("unresolved");
+    expect(reached(rows, files, "pkg/groups.py", 'n.get("/")', "# outside union")).toBe("unresolved");
+    expect(reached(rows, files, "pkg/groups.py", 'x.get("/")', "# unknown")).toBe("unresolved");
+    expect(reached(rows, files, "pkg/groups.py", 'Routes.get(r, "/")', "# no receiver")).toBe("unresolved");
+    expect(reached(rows, files, "pkg/groups.py", "handler", "# held")).toBe("unresolved");
   });
 });
