@@ -273,11 +273,11 @@ A task on its own branch stays in review while its pull request is open, with it
 - **Example 2.** A task is abandoned. Its work reaches no branch. A new task can name the abandoned task it replaces, so a chain of retries reads as one line.
 - **Edge case 1.** Abandoning keeps what holds work ([3_GIT.md](3_GIT.md#closing-a-task)).
 
-**Review is the default, and a waiver is the Human's call.** The Human waives on a terminal, or asks the planner to waive ([PERMISSIONS.md](../architecture/PERMISSIONS.md#3-the-planner-takes-the-humans-steps-only-when-asked)).
+**Review is the default, and a waiver is the Human's call.** Only the Human waives, on a terminal; tmb refuses an agent's waiver ([PERMISSIONS.md](../architecture/PERMISSIONS.md#3-the-planner-takes-the-humans-steps-only-when-asked)).
 
 - **Example 1.** A task on its own branch is in review. It keeps its worktree. Only a reviewer run records the verdict, and only on the task's current commit.
 - **Example 2.** A feature-branch task closes unreviewed. Its review state is on the feature branch, not the task ([3_WORKFLOW.md](3_WORKFLOW.md#review-state)).
-- **Example 3.** The Human waives a review. A waiver is given per task on its own branch or per feature branch, with a reason, on a terminal with a typed yes. It counts as a pass on the current commit and is kept in the record as a waiver. The planner waives only on the Human's ask.
+- **Example 3.** The Human waives a review. A waiver is given per task on its own branch or per feature branch, with a reason, on a terminal with a typed yes. It counts as a pass on the current commit and is kept in the record as a waiver. An agent's waiver is refused, even on the Human's ask.
 - **Edge case 2.** The repo has no remote, so the reviewed task is approved. The Human merges locally with the command tmb gives, and tmb then counts the work as merged ([3_WORKFLOW.md](3_WORKFLOW.md#a-project-with-no-remote)). An approved task the Human will not merge is abandoned.
 
 **Auditing is a join.** A task's story is its events in order, joined with its runs, check runs and reviews.

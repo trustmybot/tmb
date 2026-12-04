@@ -875,7 +875,7 @@ Each of the seven tables also has `id` (PK), `created_by` and `created_at`. Each
 | `waivers` | `task_id` | TEXT | nullable | FK → `tasks.id` |
 | | `feature_id` | TEXT | nullable | FK → `features.id`. Exactly one of the two is set |
 | | `commit_sha` | TEXT | NOT NULL | The commit the waiver covers |
-| | `reason` | TEXT | NOT NULL | Why the review is waived. `created_by` names who waived: the Human, or the planner on the Human's ask |
+| | `reason` | TEXT | NOT NULL | Why the review is waived. `created_by` names who waived: the Human. An agent's waiver is refused, so only rows written before that rule name the planner |
 | | `carried_from` | TEXT | nullable | FK → `waivers.id`. The Human's waiver that a rebase carried to this commit, with its reason |
 | `review_marks` | `task_id` | TEXT | nullable | FK → `tasks.id`, for a mark on one task's commit |
 | | `feature_id` | TEXT | nullable | FK → `features.id`. Exactly one of the two is set |
