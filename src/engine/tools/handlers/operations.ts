@@ -113,7 +113,7 @@ export const issueCreateSchema: InputSchema = {
   properties: {
     title: { type: "string", description: "Short.", pattern: NOT_BLANK },
     body: { type: "string", description: "Goal and context." },
-    milestone: { type: "string", description: "If any." },
+    milestone: { type: "string", description: "Milestone title; made in the issue's repo when it has none by that title." },
     priority: { type: "string", description: "Its priority.", enum: ISSUE_PRIORITIES },
     type: { type: "string", description: "Such as bug or feature.", pattern: NOT_BLANK },
     labels: { type: "array", description: "From the project's labels.", items: TEXTS },
@@ -159,7 +159,7 @@ export const issueUpdateSchema: InputSchema = {
     state: { type: "string", description: "closed once done or abandoned.", enum: ISSUE_STATES },
     title: { type: "string", description: "A new title.", pattern: NOT_BLANK },
     body: { type: "string", description: "A new body." },
-    milestone: { type: "string", description: "\"\" clears it." },
+    milestone: { type: "string", description: "Milestone title, made in the issue's repo when it has none by that title; a mirrored issue takes only one its remote has. \"\" clears it." },
     priority: { type: "string", description: "\"\" clears it.", enum: ["", ...ISSUE_PRIORITIES] },
     type: { type: "string", description: "\"\" clears it." },
     labels: { type: "array", description: "Replaces the list.", items: TEXTS },

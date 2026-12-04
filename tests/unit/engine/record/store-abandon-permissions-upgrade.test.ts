@@ -41,7 +41,7 @@ function downgradeToV34(): void {
 
 describe("an upgrade from v34 to the abandon permission names", () => {
   test("a v34 record holding task.drop and feature.drop role changes opens upgraded with them task.abandon and feature.abandon and every other row the same; its events stay as written and a rebuild gives the same rows", () => {
-    expect(SCHEMA_VERSION).toBe(36);
+    expect(SCHEMA_VERSION).toBe(37);
     const current = openTestStore();
     const written = writeRecord(current);
     const expected = peek(snapshot);
@@ -65,7 +65,7 @@ describe("an upgrade from v34 to the abandon permission names", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 36 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 37 });
       expect(snapshot(db)).toEqual(expected);
       expect(db.query("SELECT * FROM events ORDER BY id").all()).toEqual(v34.events);
     });
