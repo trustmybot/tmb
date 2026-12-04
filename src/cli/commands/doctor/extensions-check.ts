@@ -2,7 +2,7 @@
 // project skills whose skill file is gone, and skill folders or agent files the record does not
 // hold, which no work is routed to. It reads only and is a warning at most.
 import path from "node:path";
-import { extensionDrift, type ExtensionDiskHost, noDrift, PROJECT_SKILL_SOURCE, type Settings, type Store } from "../../../engine/index.ts";
+import { extensionDrift, type ExtensionDiskHost, noDrift, PROJECT_SKILL_SOURCE, type Settings, shellWord, type Store } from "../../../engine/index.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { finding, plural } from "./use.ts";
 
@@ -15,13 +15,13 @@ function diskHostOf(env: DoctorEnv, settings: Settings): ExtensionDiskHost | nul
   return { skills: adapter.projectSkills, files: adapter.teamFiles };
 }
 
-/** The vet command for a published skill's recorded source, `<url>#<path>@<sha>`, at its commit. */
+/** The vet command for a published skill's recorded source, `<url>#<path>@<sha>`, at its commit, quoted as vet's install line is. */
 function vetCommandOf(tmb: string, source: string): string {
   const at = source.lastIndexOf("@");
   const hash = source.lastIndexOf("#", at);
   if (at === -1 || hash === -1) return `${tmb} skill vet --from <git url>`;
   const folder = source.slice(hash + 1, at);
-  return `${tmb} skill vet --from ${source.slice(0, hash)}${folder === "" ? "" : ` --path ${folder}`} --ref ${source.slice(at + 1)}`;
+  return `${tmb} skill vet --from ${shellWord(source.slice(0, hash))}${folder === "" ? "" : ` --path ${shellWord(folder)}`} --ref ${source.slice(at + 1)}`;
 }
 
 /**
