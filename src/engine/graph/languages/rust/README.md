@@ -14,7 +14,7 @@ The code graph's rules for the files GitHub Linguist's list and rules call Rust 
 - A field node is data on a type or a module (trustmybot/tmb#312):
   - A named field of a struct or a union declared at file level or in a `mod` body is a field node `S.f`, held by its type's node (items/structs.html, items/unions.html). `pub struct Cart { pub items: Vec<Item>, count: usize }` gives `Cart.items` and `Cart.count`.
   - A `const` or a `static` in a `mod` body is a field `m.X`, held by the module. An associated constant in an implementation is a field `T.X`, held and named as that implementation's methods are: by the type's node when the scope declares the type, else by the file and the type's last path segment. In an implementation of a trait for a type it is the type's. An associated constant in a trait is `Tr.X`, with or without a value (items/associated-items.html#associated-constants).
-  - A field is exported when it is `pub` in any form, `pub(crate)` and `pub(in path)` included; a trait's constant follows its trait. Its signature is its declaration on one line, clipped.
+  - A field is exported as every Rust node is, when it is plain `pub`, never `pub(crate)`, `pub(super)`, `pub(self)` or `pub(in path)`; a trait's constant follows its trait. Its signature is its declaration on one line, clipped.
   - Edge case 1: a tuple struct's positional fields are no nodes. Nor is an enum variant, or a variant's named fields.
   - Edge case 2: a field of function type, `on_change: fn(u8) -> bool`, stays a field and is no callable node.
   - Edge case 3: a type, a constant or an implementation inside a function, or inside any block, has no field nodes, a `mod` there included.

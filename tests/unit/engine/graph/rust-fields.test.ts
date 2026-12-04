@@ -30,7 +30,7 @@ const RUST = [
   "    /// The picked items.", // 5
   "    pub items: Vec<Item>,", // 6: with a doc
   "    #[serde(skip)]", // 7
-  "    pub(crate) count: usize,", // 8: starts at its attribute, pub in another form
+  "    pub(crate) count: usize,", // 8: starts at its attribute, a restricted pub
   "    on_change: fn(u8) -> bool,", // 9: a field of function type, no callable
   "    owner: Box<", // 10: a field over lines
   "        Owner,", // 11
@@ -191,7 +191,7 @@ describe("every Rust field is a node", () => {
     expect(names).not.toContain("IN_FN");
   });
 
-  test("a field's doc, signature and export come from its declaration: exported when `pub` in any form; a trait's constant follows its trait", () => {
+  test("a field's doc, signature and export come from its declaration: exported when plain `pub`; a trait's constant follows its trait", () => {
     const field = (name: string) => fieldsOf(extract(RUST).symbols).find((s) => s.qualified_name === name)!;
     expect(field("Cart.items").doc).toBe("The picked items.");
     expect(field("Cart.count").doc).toBe("");
@@ -199,7 +199,7 @@ describe("every Rust field is a node", () => {
     expect(field("Cart.items").signature).toBe("pub items: Vec<Item>");
     expect(field("Cart.owner").signature).toBe("owner: Box< Owner, >");
     expect(field("Cart.items").exported).toBe(1);
-    expect(field("Cart.count").exported).toBe(1);
+    expect(field("Cart.count").exported).toBe(0);
     expect(field("Cart.on_change").exported).toBe(0);
     expect(field("Bits.int").exported).toBe(1);
     expect(field("Bits.float").exported).toBe(0);
@@ -209,6 +209,51 @@ describe("every Rust field is a node", () => {
     expect(field("Cart.CAP").exported).toBe(0);
     expect(field("Priced.RATE").exported).toBe(1);
     expect(field("Cart.CURRENCY").exported).toBe(0);
+  });
+
+  test("a field is exported only for plain `pub`: each restricted form and no visibility are not exported", () => {
+    const text = [
+      "pub struct Gate {",
+      "    pub open: u8,",
+      "    pub(crate) krate: u8,",
+      "    pub(super) sup: u8,",
+      "    pub(self) own: u8,",
+      "    pub(in crate::shop) path: u8,",
+      "    none: u8,",
+      "}",
+      "pub mod shop {",
+      "    pub const OPEN: u8 = 0;",
+      "    pub(crate) const KRATE: u8 = 0;",
+      "    pub(in crate::shop) static PATH: u8 = 0;",
+      "}",
+      "impl Gate {",
+      "    pub const MAX: u8 = 0;",
+      "    pub(super) const SUP: u8 = 0;",
+      "}",
+      "trait Hidden {",
+      "    const H: u8 = 0;",
+      "}",
+      "pub trait Shown {",
+      "    const S: u8 = 0;",
+      "}",
+      "",
+    ].join("\n");
+    const exported = Object.fromEntries(fieldsOf(extract(text).symbols).map((s) => [s.qualified_name, s.exported]));
+    expect(exported).toEqual({
+      "Gate.open": 1,
+      "Gate.krate": 0,
+      "Gate.sup": 0,
+      "Gate.own": 0,
+      "Gate.path": 0,
+      "Gate.none": 0,
+      "shop.OPEN": 1,
+      "shop.KRATE": 0,
+      "shop.PATH": 0,
+      "Gate.MAX": 1,
+      "Gate.SUP": 0,
+      "Hidden.H": 0,
+      "Shown.S": 1,
+    });
   });
 
   test("a comment after code on its line is no doc of the field below it", () => {

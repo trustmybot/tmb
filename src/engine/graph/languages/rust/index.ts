@@ -135,8 +135,6 @@ function docAbove(item: Node): string {
 /** Whether an item is public, `pub` with no restriction (visibility-and-privacy.html). */
 const isPub = (item: Node): boolean => named(item).some((c) => c.type === 'visibility_modifier' && c.text === 'pub');
 
-/** Whether an item is `pub` in any form, `pub(crate)` and `pub(in path)` included (visibility-and-privacy.html): a field's export. */
-const isPubInAnyForm = (item: Node): boolean => named(item).some((c) => c.type === 'visibility_modifier' && c.text.startsWith('pub'));
 
 /** Whether a node is inside a block, a function's body or a block expression (expressions/block-expr.html): an item there is local to it. */
 function inBlockExpression(node: Node): boolean {
@@ -428,7 +426,7 @@ function extractRust(root: Node, src: string, out: Collector, moduleSymbol: numb
         if (FIELD_HOLDERS.has(t) && fields?.type === 'field_declaration_list' && !inBlockExpression(node)) {
           for (const f of named(fields)) {
             const own = f.type === 'field_declaration' ? f.childForFieldName('name')?.text : undefined;
-            if (own) symbolOf(NODE_LABELS.field, `${qualified(name)}.${own}`, f, symbol, isPubInAnyForm(f), undefined, clip(oneLine(f.text), SIGNATURE_MAX));
+            if (own) symbolOf(NODE_LABELS.field, `${qualified(name)}.${own}`, f, symbol, isPub(f), undefined, clip(oneLine(f.text), SIGNATURE_MAX));
           }
         }
         // A module's items are named through it, as a type's members are (CODE_GRAPH.md, "Kinds of
@@ -466,9 +464,9 @@ function extractRust(root: Node, src: string, out: Collector, moduleSymbol: numb
       // (items/associated-items.html#associated-constants). A call in its value still belongs to
       // what holds it, and no edge reaches the field.
       const holder = node.parent.parent?.type;
-      if (holder === MOD_ITEM) symbolOf(NODE_LABELS.field, qualified(name), node, at.container, isPubInAnyForm(node));
+      if (holder === MOD_ITEM) symbolOf(NODE_LABELS.field, qualified(name), node, at.container, isPub(node));
       else if (at.member !== null) {
-        symbolOf(NODE_LABELS.field, `${at.member.name}.${name}`, node, at.member.symbol ?? moduleSymbol, holder === TRAIT_ITEM ? at.member.exported : isPubInAnyForm(node));
+        symbolOf(NODE_LABELS.field, `${at.member.name}.${name}`, node, at.member.symbol ?? moduleSymbol, holder === TRAIT_ITEM ? at.member.exported : isPub(node));
       }
     } else if (t === 'closure_expression') {
       // A closure (expressions/closure-expr.html) is a function with no name, owned by the nearest named node.
