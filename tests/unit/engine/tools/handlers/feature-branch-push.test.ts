@@ -112,9 +112,10 @@ describe("feature_pr while a task on the branch is open", () => {
     const abandoned = startTask(["src/b"]);
     taskDrop(store, PLANNER, { id: abandoned.id, reason: "not needed" }, context());
     const open = startTask(["src/c"]);
-    // A commit only on the feature branch, waived, so a push the refusal should not make would show on origin.
+    // A commit only on the feature branch, covered, so a push the refusal should not make would show on origin. It is
+    // recorded as a waiver straight in the record: feature_waive refuses a tip tmb did not make, and this test is about the open task.
     git(project, "update-ref", `refs/heads/${FEATURE}`, git(project, "commit-tree", `${tip()}^{tree}`, "-p", tip(), "-m", "unpushed"));
-    waive();
+    store.recordWaiver(HUMAN, { featureId: store.findFeature(FEATURE)!.id, commitSha: tip(), reason: "the Human waived it", detail: { feature: FEATURE } });
     const onOrigin = git(origin, "rev-parse", `refs/heads/${FEATURE}`);
     expect(onOrigin).not.toBe(tip());
     const events = featureEvents().length;

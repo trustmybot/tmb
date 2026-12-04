@@ -57,13 +57,14 @@ describe("the freeze at the tools", () => {
     await OPERATIONS.issue_note.run(store, PLANNER, { issue_id: issueId, kind: "note", body: "frozen for the release" });
     expect(store.listComments(issueId).map((entry) => entry.body)).toContain("frozen for the release");
 
+    // The review waits for no task on the branch to be open, so the drop comes first.
+    await OPERATIONS.task_abandon.run(store, PLANNER, { id: toDrop.id, reason: "not needed" }, context());
+    expect(store.getTask(toDrop.id)!.state).toBe("abandoned");
+
     const run = store.appendRun(REVIEWER, { role: "reviewer" });
     await OPERATIONS.feature_review.run(store, REVIEWER, { feature: FEATURE, commit: tip, verdict: "pass" }, context());
     store.endRun(REVIEWER, run);
     await OPERATIONS.feature_waive.run(store, HUMAN, { feature: FEATURE, reason: "small" }, context());
-
-    await OPERATIONS.task_abandon.run(store, PLANNER, { id: toDrop.id, reason: "not needed" }, context());
-    expect(store.getTask(toDrop.id)!.state).toBe("abandoned");
 
     await OPERATIONS.feature_start.run(store, PLANNER, { name: "feat/other" }, context());
     expect(store.findFeature("feat/other")).toBeTruthy();
