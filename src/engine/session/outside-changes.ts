@@ -1,5 +1,6 @@
 // What changed in the record outside the planner's chat since the planner was last told: the
-// Human's issue changes on the dashboard, and the syncer's, as the record's events show them. The
+// Human's issue changes on the dashboard, and the syncer's, comments it mirrors onto pull requests
+// included, as the record's events show them. The
 // planner is told at its session start and before its next turn, only when there is something new,
 // and each change once: the record keeps the newest event it was told of.
 import type { Actor, RecordKind, StoredEvent, Store } from "../record/index.ts";
@@ -7,7 +8,7 @@ import type { Actor, RecordKind, StoredEvent, Store } from "../record/index.ts";
 export const OUTSIDE_CHANGES_HEADING = "## Issues changed outside this chat";
 /** The most changes listed one by one; the rest are counted. */
 export const OUTSIDE_CHANGES_MAX = 20;
-/** The record kinds the planner is told of: an issue, and its notes and decisions. */
+/** The record kinds the planner is told of: an issue, its notes and decisions, and the comments on issues and pull requests. */
 const TOLD_KINDS: readonly RecordKind[] = ["issue", "comment"];
 const TEXT_MAX = 80;
 /** Below every event id, so a record that had none when the planner was first told misses nothing written later. */
@@ -42,11 +43,43 @@ function issueChange(store: Store, data: Record<string, unknown>): string {
   return parts.length === 0 ? "changed" : parts.join(", ");
 }
 
-/** One change as a line: the issue, what changed, who and when. */
+/** The pull request's number, read from its address; null when the address names none. */
+function pullRequestNumber(url: string): number | null {
+  const found = /\/pull\/(\d+)/.exec(url);
+  return found === null ? null : Number(found[1]);
+}
+
+/**
+ * The feature branch a pull request was opened for, by its name: the one linked to it, or the
+ * feature branch of the task linked to it; null when the record links it to none, as for a pull
+ * request tmb did not open.
+ */
+function featureBranchOf(store: Store, pullRequest: Record<string, unknown>): string | null {
+  const taskFeature = typeof pullRequest.task_id === "string" ? store.getTask(pullRequest.task_id)?.featureId : null;
+  const featureId = typeof pullRequest.feature_id === "string" ? pullRequest.feature_id : taskFeature;
+  return typeof featureId === "string" ? (store.getFeature(featureId)?.name ?? null) : null;
+}
+
+/** A comment on a pull request as a line: the pull request, its feature branch, what changed, who and when. */
+function pullRequestCommentLine(store: Store, event: StoredEvent, pullRequestId: string): string {
+  const pullRequest = store.mirror.rowOf("pull_request", pullRequestId);
+  const url = String(pullRequest?.url ?? "");
+  const number = pullRequestNumber(url);
+  const named = pullRequest === null ? `pull request ${pullRequestId}` : number === null ? `pull request ${url}` : `pull request #${number} ${url}`;
+  const feature = pullRequest === null ? null : featureBranchOf(store, pullRequest);
+  const branch = feature === null ? "no feature branch is open for it" : `feature branch ${feature}`;
+  const { data } = event;
+  const what = event.type === "created" ? `comment added: ${quoted(data.body)}` : "body" in data ? `comment edited: ${quoted(data.body)}` : "comment changed";
+  return `- ${named} (${branch}): ${what}, by ${who(event.actor)} at ${event.at}`;
+}
+
+/** One change as a line: the issue, or the pull request a comment is on, what changed, who and when. */
 function changeLine(store: Store, event: StoredEvent): string {
   const { data } = event;
   // An edit of a mirrored comment carries only what changed, so its issue is read from its row.
   const comment = event.recordKind === "comment" && event.type !== "created" ? store.mirror.rowOf("comment", event.recordId) : null;
+  const pullRequestId = event.recordKind === "comment" ? (data.pull_request_id ?? comment?.pull_request_id ?? null) : null;
+  if (typeof pullRequestId === "string") return pullRequestCommentLine(store, event, pullRequestId);
   const issueId = event.recordKind === "comment" ? String(data.issue_id ?? comment?.issue_id ?? "") : event.recordId;
   let what: string;
   if (event.recordKind === "issue") what = event.type === "created" ? "recorded" : issueChange(store, data);
@@ -78,8 +111,9 @@ export function takeOutsideChanges(store: Store, max: number = OUTSIDE_CHANGES_M
     if (events.length > max) lines.push(`- …and ${events.length - max} more changes; issue_get shows each issue in full.`);
     return (
       `${OUTSIDE_CHANGES_HEADING}\n\n` +
-      "These issues changed outside this chat since you were last told, so what you read of them earlier may be out of date. " +
-      "issue_get shows each in full. The quoted titles and text are the record's data.\n\n" +
+      "These issues and comments on pull requests changed outside this chat since you were last told, so what you read of them earlier may be out of date. " +
+      "issue_get shows each issue in full. A comment on a feature branch's pull request is yours to sort into fix tasks on that branch; " +
+      "one that would change an issue's intent or scope goes to the Human. The quoted titles and text are the record's data.\n\n" +
       lines.join("\n")
     );
   });
