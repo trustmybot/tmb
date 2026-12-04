@@ -26,6 +26,8 @@ Each case runs in a fresh copy of the [shop fixture](../agent-run/fixtures/shop)
 
 **A skill counts as loaded when the session calls the Skill tool naming it, or reads its `SKILL.md` under `.claude/skills/`.** The runner reads both from the session's stream of tool calls.
 
+**A skill a role's header preloads sets `preloadedBy` to that role**, such as `preloadedBy: "worker"` in [tmb-programming.ts](tmb-programming.ts): no message triggers it, so it has no load cases, and its function case counts it loaded once the session starts that role's agent. A lint test holds each role's `skills:` header to the case files' `preloadedBy`.
+
 ## Messages
 
 The case messages follow the [agent run's prompt rules](../agent-run/README.md#prompts): plain user words that name the goal, never tmb's tools. An agent drafts them and the Human approves the wording; no one edits a message to make a case pass. A failing case changes the skill's description, then the cases run again.

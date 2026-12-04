@@ -1,6 +1,6 @@
 ---
 name: tmb-recovery
-description: Gets tmb's work moving again after a step failed or stalled, by finding who acts and which tool to call next. Use when task_close or feature_update is refused, the reviewer failed a branch, a check or a review comment fails an open pull request, a run never ended, a task or feature branch nobody will finish, or the Human says work is "stuck", "hanging" or "failing again". Not for a failure that is tmb's own fault rather than the project's - that is the tmb-feedback skill.
+description: Gets tmb's work moving again after a step failed or stalled, by finding who acts and which tool to call next. Use when task_close or feature_update is refused, the reviewer failed a branch, a check or a review comment fails an open pull request, a run never ended, a task or feature branch nobody will finish, or the Human says work is "stuck", "hanging" or "failing again". Do NOT use for a failure that is tmb's own fault rather than the project's (use tmb-feedback instead).
 metadata:
   mcp-server: tmb
 ---
@@ -63,14 +63,14 @@ Result: the task is fast-forward merged into the feature branch.
 
 ## Troubleshooting
 
-Error: `feature_abandon`: the pull request is open
+Error: `the feature branch <name> has an open pull request (…), which GitHub could still merge; close the pull request first, …`
 Cause: tmb never closes the Human's pull request.
 Solution: ask the Human to close it, then abandon again.
 
-Error: `task_close` by you: a reason is needed
+Error: `the planner closes a worker's task only with a reason: pass reason, …`
 Cause: you are closing a worker's task.
 Solution: pass `reason` with why the worker did not.
 
-Error: `feature_abandon` refused: a task is in progress or in review
+Error: `the feature branch <name> has tasks still in progress or in review (…); close or abandon them first`
 Cause: the branch still has work on it.
 Solution: close or abandon that task first (Step 4).

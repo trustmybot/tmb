@@ -1,6 +1,6 @@
 ---
 name: tmb-planning
-description: Plans a change from the user's request to its pull request - scope, spec, worker, review. Use before every new task, even a small one, and whenever the user says "add", "build", "fix", "make it", "this is broken" or asks "is the worker done?". Covers scoping from the code graph, a spec with provable criteria, checking on a running worker, and the review and pull request. Do NOT use for a refused close, a failed review or a stalled run (use tmb-recovery instead), or for writing a docs task once it is started (use tmb-docs instead).
+description: Plans a change from the user's request to its pull request - scope, spec, worker, review. Use before every new task, even a small one, and whenever the user says "add", "build", "fix", "make it", "this is broken" or asks "is the worker done?". Covers scoping from the code graph, a spec with provable criteria, checking on a running worker, and the review and pull request. Do NOT use for a refused close, a failed review or a stalled run (use tmb-recovery instead), for writing a docs task once it is started (use tmb-docs instead), or for the review and pull request on GitHub Flow or trunk-based development, where each task gets its own (use tmb-truest instead).
 metadata:
   mcp-server: tmb
 ---
@@ -80,9 +80,9 @@ The project's checks pass on the tip, and each new check runs and fails only for
 
 #### Step 7: Start the task
 Call MCP tool: `task_start`
-Parameters: issue_id, kind (`code` or `docs`), feature, intent, files, criteria, checks (from Step 5), replaces (an abandoned task this one takes over)
+Parameters: issue_id, kind (`code` or `docs`), feature, intent, files, criteria, checks, doc (from Step 5), replaces (an abandoned task this one takes over)
 Wait for: the task id, its worktree, and the open tasks that share a file with this one, as information: git settles an overlap at the fast-forward merge.
-A code task: start the worker with the brief's `task_id=<id>` line at the head of its prompt. A docs task: write it yourself with the tmb-docs skill.
+A code task: start the worker with the brief's `task_id=<id>` line at the head of its prompt. A docs task: write it yourself with the tmb-docs skill. Steps 11 to 13 are for the Feature branch strategy; on GitHub Flow or trunk-based development, follow the tmb-truest skill from here.
 
 ### Phase 2: While the task runs
 
@@ -114,7 +114,7 @@ Wait for: the base branch brought in; a conflict changes nothing and names the f
 Call MCP tool: `feature_brief`
 Parameters: feature
 Wait for: the `feature=<name>` line
-Start the reviewer with that line at the head of its prompt. A fail: one task per blocking finding (back to Phase 1), then review again. The reviewer judges the branch when the topic is done, never mid-way but to open an early pull request with `needed_by`, and again at each new tip after a fail or a base merge.
+Start the reviewer with that line at the head of its prompt. A fail: one task per blocking finding (back to Phase 1), then review again. The reviewer judges the branch when the topic is done, never mid-way, except to open an early pull request with `needed_by`, and again at each new tip after a fail or a base merge.
 On a pass, judge the design fit: each group in the brief names its task's design `doc`; read it and check the task's commits follow it. A task that names no doc is judged against its issue's decisions. A misfit is one task per finding, like a fail.
 
 #### Step 13: Open the pull request

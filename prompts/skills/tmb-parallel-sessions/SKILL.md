@@ -16,7 +16,14 @@ For each issue the Human named:
 Call MCP tool: `issue_get`
 Parameters: id (each issue the Human named)
 Wait for: its text and decisions; the newest decision is the one in force.
-When the Human says "the open issues" without naming them, call `issue_list` and confirm the list with the Human first. A goal not yet recorded: record it with `issue_create`, titled in the Human's words.
+When the Human says "the open issues" without naming them:
+Call MCP tool: `issue_list`
+Parameters: none (state defaults to open)
+Wait for: the open issues; confirm the list with the Human first.
+For a goal not yet recorded:
+Call MCP tool: `issue_create`
+Parameters: title (in the Human's words), body
+Wait for: the new issue's id.
 
 ### Step 2: Scope each issue's likely files
 Call MCP tool: `code_graph_scope`
