@@ -5,7 +5,7 @@ tmb's settings: where each one lives, who may set it and what it does. The user'
 ```mermaid
 flowchart LR
     subgraph P["Per project, in the workspace"]
-        S["The eleven keys"]
+        S["The thirteen keys"]
     end
     subgraph M["Per machine, in the home folder"]
         F["The feedback program"]
@@ -20,13 +20,13 @@ flowchart LR
 
 **A setting lives where its owner is: the project, the person's machine, or one run.**
 
-- **Project settings** are the eleven [keys](#keys). They belong to the workspace and are the same for every session in it.
+- **Project settings** are the thirteen [keys](#keys). They belong to the workspace and are the same for every session in it.
 - **Machine settings** belong to the person, not the project ([Kept per machine](#kept-per-machine-not-in-the-record)).
 - **Environment variables** hold for one run ([Environment variables](#environment-variables)).
 
 ## Project settings live in a config file
 
-**The eleven project keys live in one TOML file, `.tmb/config.toml`, in the workspace, beside the record. tmb reads a setting from that file and never from the record. The record holds only the history of the work.**
+**The thirteen project keys live in one TOML file, `.tmb/config.toml`, in the workspace, beside the record. tmb reads a setting from that file and never from the record. The record holds only the history of the work.**
 
 ```mermaid
 flowchart LR
@@ -70,6 +70,8 @@ tmb writes the file whole, through a temp file it renames over the old one: the 
 | `issue_sync` | string: `open` \| `all` \| `off` | unset, read as `open`. A record that says `on` reads as `all` | the Human, by the planner's card; the planner via `settings_set` on the Human's word | How much of the remote's issues comes in ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). `open`: the issues open on the remote, and their later closes. `all`: open and closed. `off`: the syncer reads nothing from the remote, and a change to a mirrored issue is still written to the remote first. |
 | `role_models` | object: `{"<role>": {"model": string, "effort"?: string}}` | unset: each role runs on its header's default pair. Onboarding offers the pair the host's adapter recommends | the Human, by the planner's card; the planner via `settings_set` on the Human's word | The model and effort each role's subagents run on ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)). The names are the host's and are stored as given. `effort` is optional: a pair without it sets only the model, and the host picks the effort. The model `session` runs the role on the session's model and effort. A role left out runs on its header's pair, or the session's when it has no header. |
 | `labels` | object: `{"groups": {"<group>": {"at_most"?: integer, "labels": {"<group>/<value>": description}}}, "mapping"?: {"<project's label>": "<group>/<value>"}}` | unset: tmb's default list, defined in code and never in the record ([The labels list](#the-labels-list)) | the Human; the planner via `settings_set` on the Human's word | The project's issue labels ([ISSUES.md](ISSUES.md#the-list-is-a-setting)). Each write is checked against the rules; a hand-edited list that fails them reads as the default, and `tmb doctor` names it. |
+| `account` | string: a GitHub login, `^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$` | unset: every issue is the user's | the planner via `settings_set` on the Human's word | The user's login on the remote, for a repo shared with others (trustmybot/tmb#411). |
+| `issue_remote` | string: a git remote's name, such as `upstream`, or an `owner/name` | unset: issues come from origin | the planner via `settings_set` on the Human's word | Where issues come from, such as the upstream of a fork (trustmybot/tmb#411). A remote's name reads that remote's URL; an `owner/name` is that repository on origin's host. A repo of a workspace may name its own in `repos`. |
 | `repos` | object: `{"<repo path>": policy}` | unset in a single-repo project. In a multi-repo workspace `tmb init` fills it with the repos it finds | `tmb init`; the planner via `settings_set` | One policy per folder of a workspace, by its path from the workspace folder. |
 
 ### The `repos` policy
@@ -83,6 +85,7 @@ A repo is named by its path inside the workspace, relative and with forward slas
 | `shared_folders` | string[] | The folders the repo's task worktrees link from its main folder. |
 | `branching_strategy` | a built preset | The repo's own branching strategy. A repo that names none follows the workspace's `branching_strategy`. Set and changed as the workspace's is; an older `review_mode` reads as the workspace key does. |
 | `graph_resolution` | `name-based` \| `type-based` | The repo's own resolution for the code graph's edges. A repo that names none follows the workspace's. |
+| `issue_remote` | a git remote's name or an `owner/name` | Where the repo's own issues come from, as the workspace key `issue_remote`. |
 | `exempt` | `true` | tmb does no work in the repo and wires nothing in it. |
 | `git` | `false` only | The folder is not a repo: tmb records it and leaves it alone. It takes no other field. |
 
@@ -161,4 +164,4 @@ labels.mapping."Billing Bug" = "area/billing"
 
 ## Planned: more in the config file
 
-- **For a repo shared with others** (trustmybot/tmb#411): the user's account on the remote, and which remote repository issues come from, such as the upstream of a fork. The record reads both and stores neither.
+- **For a repo shared with others** (trustmybot/tmb#411): the syncer, pull requests and the planner's issue views use `account` and `issue_remote`. Today the settings are stored and resolved, and nothing reads them yet.
