@@ -631,6 +631,16 @@ describe("may edges judged against the calls seen at runtime", () => {
     expect(mayEdgeVerdicts([may(5, 10), may(7, 10), may(9, 11), may(10, 10)], calls)).toEqual({ confirmed: 2, unconfirmed: 1, notJudged: 1 });
   });
 
+  test("a call that reached a nested def or a lambda confirms a may edge to the named symbol around it, by the roll-up runtime edge recall reads", () => {
+    // 21 is a lambda written in the function 20 (namedAround's map); 22 is a nested def with no named symbol around it.
+    const around = new Map([[21, 20]]);
+    expect(mayEdgeVerdicts([may(3, 20), may(5, 20), may(7, 22)], [ran(3, [21]), ran(5, [22]), ran(7, [21])], around)).toEqual({ confirmed: 1, unconfirmed: 2, notJudged: 0 });
+    // Without the roll-up the runtime callee must be the candidate itself.
+    expect(mayEdgeVerdicts([may(3, 20)], [ran(3, [21])])).toEqual({ confirmed: 0, unconfirmed: 1, notJudged: 0 });
+    // A callee that is the candidate itself still confirms it with the roll-up given.
+    expect(mayEdgeVerdicts([may(3, 21)], [ran(3, [21])], around)).toEqual({ confirmed: 1, unconfirmed: 0, notJudged: 0 });
+  });
+
   test("no may edges is nothing judged", () => {
     expect(mayEdgeVerdicts([], [ran(3, [10])])).toEqual({ confirmed: 0, unconfirmed: 0, notJudged: 0 });
   });

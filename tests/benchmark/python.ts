@@ -766,16 +766,22 @@ export type MayVerdicts = { confirmed: number; unconfirmed: number; notJudged: n
  * explicit or implicit, stands on, a call that spans lines standing on each line of its span. On such
  * a line a may edge is confirmed when a call there reached its target, and unconfirmed when none did;
  * a may edge on a line no test ran is not judged. Unconfirmed is not wrong: the tests may pass no
- * value of the class that would take it.
+ * value of the class that would take it. A call reached a target when a callee of it is the target
+ * or, by `around` ({@link namedAround}, the roll-up runtime edge recall reads), a nested def or a
+ * lambda whose named symbol around it is the target, the node the graph gives such a value.
  */
-export function mayEdgeVerdicts(may: readonly MayLink[], calls: readonly RanCall[]): MayVerdicts {
+export function mayEdgeVerdicts(may: readonly MayLink[], calls: readonly RanCall[], around?: ReadonlyMap<number, number>): MayVerdicts {
   const reached = new Map<string, Set<number>>();
   for (const c of calls) {
     const [first, last] = c.lines ?? [c.line, c.line];
     for (const l of new Set([c.line, ...Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i)])) {
       const at = `${c.file}:${l}`;
       const here = reached.get(at) ?? new Set<number>();
-      for (const id of c.callees) here.add(id);
+      for (const id of c.callees) {
+        here.add(id);
+        const named = around?.get(id);
+        if (named !== undefined) here.add(named);
+      }
       reached.set(at, here);
     }
   }
@@ -1197,12 +1203,12 @@ export function scoreRuntime(
   const mayLinks = graphMayLinks(db, nodes);
   const withMay = runtimeEdgeRecall(calls, [...links, ...mayLinks.map(({ src, line, dst }) => ({ src, line, dst }))], around);
   const ran = ranCalls(runtime.edges, nodes);
-  const may = mayEdgeVerdicts(mayLinks, ran);
+  const may = mayEdgeVerdicts(mayLinks, ran, around);
   // The same verdicts per rule that made the may edges, each rule apart.
   const mayRules = [...new Set(mayLinks.map((m) => m.rule ?? "unknown"))].sort();
   const mayByRule = mayRules.map((rule) => {
     const of = mayLinks.filter((m) => (m.rule ?? "unknown") === rule);
-    const v = mayEdgeVerdicts(of, ran);
+    const v = mayEdgeVerdicts(of, ran, around);
     return `may edges, rule ${rule}: ${of.length}; on lines the tests ran, ${v.confirmed} confirmed and ${v.unconfirmed} unconfirmed, ${format({ n: v.confirmed, of: v.confirmed + v.unconfirmed })} confirmed; ${v.notJudged} on lines no test ran, not judged`;
   });
   // Must-edge precision against the same calls, shown only: as judged, and judged with may edges and without targets that cannot run.
