@@ -312,6 +312,84 @@ const CHAIN: Record<string, string> = {
   ),
 };
 
+/**
+ * A plain function stored on a class and called through an instance is bound to it (Python's
+ * descriptor rule): the instance takes its first parameter and the written arguments bind after it.
+ * Read on the class itself it is not bound, and neither is a staticmethod.
+ */
+const BOUND: Record<string, string> = {
+  "bound.py": lines(
+    "def save():",
+    "    return 1",
+    "",
+    "",
+    "def load():",
+    "    return 2",
+    "",
+    "",
+    "def g(a, b):",
+    "    a()  # site:g_a",
+    "    return b()  # site:g_b",
+    "",
+    "",
+    "class K:",
+    "    h = g",
+    "",
+    "",
+    "K().h(save)",
+    "",
+    "",
+    "def f(x, cb):",
+    "    x()  # site:f_x",
+    "    return cb()  # site:f_cb",
+    "",
+    "",
+    "class Configured:",
+    "    @classmethod",
+    "    def configure(cls):",
+    "        cls.handler = f",
+    "",
+    "    def go(self):",
+    "        return self.handler(save)",
+    "",
+    "",
+    "def u(a, b=None):",
+    "    a()  # site:u_a",
+    "",
+    "",
+    "class OnClass:",
+    "    h = u",
+    "",
+    "",
+    "OnClass.h(save)",
+    "",
+    "",
+    "class Static:",
+    "    @staticmethod",
+    "    def m(a, b):",
+    "        a()  # site:m_a",
+    "        return b()  # site:m_b",
+    "",
+    "",
+    "Static().m(save, load)",
+    "",
+    "",
+    "def w(a, b):",
+    "    a()  # site:w_a",
+    "    return b()  # site:w_b",
+    "",
+    "",
+    "class Mixed:",
+    "    h = w",
+    "",
+    "    def __init__(self):",
+    "        self.h = w",
+    "",
+    "",
+    "Mixed().h(save, b=load)  # site:mixed",
+  ),
+};
+
 /** Branches of `or` and of a conditional expression passed as arguments: the shared value reading gives the parameter rule both. */
 const BRANCHES: Record<string, string> = {
   "branches.py": lines(
@@ -392,6 +470,31 @@ describe("may edges of a call of an attribute that holds a callable, Python, typ
     const { db, rows } = await typeBased(CHAIN);
     expect(at(rows, CHAIN, "chain.py", "go_step")).toEqual(["each (1)"]);
     expect(at(rows, CHAIN, "chain.py", "each_fn", "parameter")).toEqual(["save (1)"]);
+    db.close();
+  });
+
+  test("a plain function stored on the class and called through an instance binds the written arguments after the instance", async () => {
+    const { db, rows } = await typeBased(BOUND);
+    expect(at(rows, BOUND, "bound.py", "g_b", "parameter")).toEqual(["save (1)"]);
+    expect(at(rows, BOUND, "bound.py", "g_a", "parameter")).toEqual([]);
+    expect(at(rows, BOUND, "bound.py", "f_cb", "parameter")).toEqual(["save (1)"]);
+    expect(at(rows, BOUND, "bound.py", "f_x", "parameter")).toEqual([]);
+    db.close();
+  });
+
+  test("an attribute stored both on the class and on the instance binds no positional argument, and a keyword argument by its name", async () => {
+    const { db, rows } = await typeBased(BOUND);
+    expect(callAt(db, BOUND, "bound.py", "mixed")).toContainEqual({ dst: "w", call_state: "resolved" });
+    expect(at(rows, BOUND, "bound.py", "w_a", "parameter")).toEqual([]);
+    expect(at(rows, BOUND, "bound.py", "w_b", "parameter")).toEqual(["load (1)"]);
+    db.close();
+  });
+
+  test("a function read on the class itself, or a staticmethod read through an instance, binds the written arguments from the first parameter", async () => {
+    const { db, rows } = await typeBased(BOUND);
+    expect(at(rows, BOUND, "bound.py", "u_a", "parameter")).toEqual(["save (1)"]);
+    expect(at(rows, BOUND, "bound.py", "m_a", "parameter")).toEqual(["save (1)"]);
+    expect(at(rows, BOUND, "bound.py", "m_b", "parameter")).toEqual(["load (1)"]);
     db.close();
   });
 });

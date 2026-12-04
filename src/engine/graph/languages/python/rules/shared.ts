@@ -520,9 +520,9 @@ const IMPLICIT_CLASSMETHODS: ReadonlySet<string> = new Set(["__init_subclass__",
  * A call site that runs a def, with whether it constructs the def's class, and `namedBy`, the
  * expression that names the def as the call runs it: the callee written at a call with a must edge,
  * or, at a call with a may edge, the value that gave the def (CalledValue), since the callee there,
- * a parameter's name, says nothing of the receiver.
+ * a parameter's name, says nothing of the receiver; `namedIn` is the file it is written in.
  */
-type Caller = { call: Answered["call"]; construction: boolean; namedBy: ParseNode };
+type Caller = { call: Answered["call"]; construction: boolean; namedBy: ParseNode; namedIn: string };
 
 /** Whether a method takes its class as its receiver however it is called: a `classmethod`, or one Python makes so. */
 export const takesClass = (ctx: RuleContext, file: string, fn: ParseNode): boolean =>
@@ -537,14 +537,14 @@ export const takesClass = (ctx: RuleContext, file: string, fn: ParseNode): boole
  * `construction` is true when the call constructs F's class, so F, its `__init__` or `__new__`,
  * gets the new instance or the class first.
  */
-const boundArgument = (ctx: RuleContext, { call: site, construction, namedBy }: Caller, p: Parameter): ParseNode | null => {
+const boundArgument = (ctx: RuleContext, { call: site, construction, namedBy, namedIn }: Caller, p: Parameter): ParseNode | null => {
   const params = p.fn.d.params as ParseNode[];
   // A bare `/` ends the positional-only parameters; `*` or `*args` starts the keyword-only ones.
   const slash = params.findIndex((q) => q.d.category === SIMPLE_PARAMETER && q.d.name === undefined);
   const star = params.findIndex((q) => q.d.category === ARGS_PARAMETER);
   const positional = star === -1 || p.index < star;
   const byKeyword = p.index > slash;
-  const offset = receiverOffset(ctx, p.file, namedBy, p.fn, construction);
+  const offset = receiverOffset(ctx, p.file, namedBy, namedIn, p.fn, construction);
   if (site.site.nodeType === FIXTURE_NODE.Decorator) {
     const decorated = site.site.parent;
     return positional && offset !== null && p.index - offset === 0 && decorated !== undefined ? (decorated.d.name as ParseNode) : null;
@@ -560,16 +560,17 @@ const boundArgument = (ctx: RuleContext, { call: site, construction, namedBy }: 
   return at >= 0 && at < written.length ? (written[at]!.d.valueExpr as ParseNode) : null;
 };
 /**
- * How many of F's first parameters a call fills before its written arguments: none for a plain
- * function or a `staticmethod`; one for a construction, a `classmethod`, or a method called
- * through an instance, `super()` included; one for `__call__` run by calling an instance, `obj(x)`,
- * `C()(x)` or a bare decorator `@obj`, which the caller lists only when its must edge goes to
- * `__call__`; none for a method called through its class, as `C.m(obj, x)`, or `__new__` called by
- * its name. Null when it cannot be told: a method called by a bare name that is no instance, or
- * through a receiver of no known type. `file` is F's own file, where its decorators are written.
+ * How many of F's first parameters a call fills before its written arguments: for a plain function
+ * or a `staticmethod`, as storedFunctionOffset reads it; one for a construction, a `classmethod`, or
+ * a method called through an instance, `super()` included; one for `__call__` run by calling an
+ * instance, `obj(x)`, `C()(x)` or a bare decorator `@obj`, which the caller lists only when its must
+ * edge goes to `__call__`; none for a method called through its class, as `C.m(obj, x)`, or
+ * `__new__` called by its name. Null when it cannot be told: a method called by a bare name that is
+ * no instance, or through a receiver of no known type. `file` is F's own file, where its decorators
+ * are written; `calleeFile` the one `callee` is written in.
  */
-const receiverOffset = (ctx: RuleContext, file: string, callee: ParseNode, fn: ParseNode, construction: boolean): number | null => {
-  if (!takesReceiver(ctx, file, fn)) return 0;
+const receiverOffset = (ctx: RuleContext, file: string, callee: ParseNode, calleeFile: string, fn: ParseNode, construction: boolean): number | null => {
+  if (!takesReceiver(ctx, file, fn)) return storedFunctionOffset(ctx, callee, calleeFile, fn);
   if (construction) return 1;
   if (fn.d.name.d.value === "__new__") return 0;
   if (takesClass(ctx, file, fn)) return 1;
@@ -579,6 +580,44 @@ const receiverOffset = (ctx: RuleContext, file: string, callee: ParseNode, fn: P
   const type = ctx.facts.typeOf(receiver);
   if (type === undefined || ctx.facts.isUnknownType(type)) return null;
   return ctx.facts.isClassType(type) ? 0 : 1;
+};
+
+/**
+ * How many of a plain function's or a `staticmethod`'s first parameters a call fills before its
+ * written arguments, by Python's descriptor rule (Data model, "Implementing Descriptors"): a plain
+ * function found on a class and read through an instance is bound to it, so the instance takes the
+ * first parameter; a `staticmethod` and an instance attribute are not bound. None for a function
+ * called by a bare name, or read on anything that is no instance: a class itself, as `K.h(x)`, or a
+ * module. Read through an instance of a class K of the repo (valueClass), the stores to the
+ * attribute in K's class tree (attributeStores) decide: one when every store is on the class and
+ * none wraps its value in `staticmethod(...)`, none when no store is, and none when the def Python's
+ * lookup finds on K is F itself, a `staticmethod` of K's tree. Null when it cannot be told: a
+ * receiver of no known type or of no one class of the repo, an attribute both stores reach, or one
+ * no store or def of the tree binds.
+ */
+const storedFunctionOffset = (ctx: RuleContext, callee: ParseNode, calleeFile: string, fn: ParseNode): number | null => {
+  const { facts } = ctx;
+  if (callee.nodeType !== NODE.MemberAccess) return 0;
+  const receiver = callee.d.leftExpr as ParseNode;
+  const type = facts.typeOf(receiver);
+  if (type === undefined || facts.isUnknownType(type)) return null;
+  // receiverClass reads `self` typed as Self as the class it stands for, and is null for a class itself or `super()`.
+  const cls = facts.receiverClass(calleeFile, callee);
+  if (cls === null) return facts.isModuleType(type) || facts.isClassType(type) || facts.valueClass(receiver) !== null ? 0 : null;
+  const name = callee.d.member.d.value as string;
+  if (facts.attributeDef(cls, name)?.def === fn) return 0;
+  let bound = false;
+  let unbound = false;
+  for (const each of facts.classTree(cls)) {
+    for (const store of facts.attributeStores(each, name)) {
+      const value = store.value;
+      const static_ = value.nodeType === NODE.Call && facts.isStandard(facts.fileOf(store.uri), value.d.leftExpr as ParseNode, "builtins.staticmethod");
+      if (store.onClass && !static_) bound = true;
+      else unbound = true;
+    }
+  }
+  if (bound === unbound) return null;
+  return bound ? 1 : 0;
 };
 
 /**
@@ -614,14 +653,14 @@ const callersOf = (ctx: RuleContext, answered: readonly Answered[]): Map<number,
   for (const { call, answer, called } of answered) {
     const ran = "nodes" in answer ? calledDef(ctx, answer.nodes) : null;
     if (ran !== null) {
-      runs(ran.node, { call, construction: false, namedBy: call.callee });
-      if (ran.init !== null) runs(ran.init, { call, construction: true, namedBy: call.callee });
+      runs(ran.node, { call, construction: false, namedBy: call.callee, namedIn: call.file });
+      if (ran.init !== null) runs(ran.init, { call, construction: true, namedBy: call.callee, namedIn: call.file });
     }
-    if ("may" in answer) for (const node of answer.may?.find((g) => g.rule === OVERRIDE_RULE)?.nodes ?? []) runs(node, { call, construction: false, namedBy: call.callee });
+    if ("may" in answer) for (const node of answer.may?.find((g) => g.rule === OVERRIDE_RULE)?.nodes ?? []) runs(node, { call, construction: false, namedBy: call.callee, namedIn: call.file });
     for (const { node, called: by } of called) {
       if (by === null) continue;
-      runs(node, { call, construction: false, namedBy: by.value });
-      if (by.init !== null) runs(by.init, { call, construction: true, namedBy: by.value });
+      runs(node, { call, construction: false, namedBy: by.value, namedIn: by.file });
+      if (by.init !== null) runs(by.init, { call, construction: true, namedBy: by.value, namedIn: by.file });
     }
   }
   callersRead.set(answered, callers);

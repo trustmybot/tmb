@@ -89,7 +89,14 @@ export type MustEdgeRule = {
  * values (Answered's `called`) of every rule of the pass, until a round adds nothing; so a rule of
  * the pass must name no fewer candidates when `answered` holds more, and its outcome may not hang
  * on the order of `answered`. `soFar` is the call's answer before the pass, with the candidates the
- * rules before it in the pass named in the same round.
+ * rules before it in the pass named in the same round. The parameter rule and the attribute rule
+ * read `soFar`'s may edges, to name none for a call that already has some, and still name no fewer
+ * when `answered` holds more, because no rule before either in the pass names a candidate for a call
+ * it reads: the parameter rule reads only a call of a bare name, the attribute rule only a call of
+ * an attribute, and the modules' rules run after both (registry.ts, mayEdgeRules). So for them a
+ * call's `soFar` holds the same may edges every round, the answer before the pass, and neither the
+ * order of the rules nor what a round adds changes what their guard sees. A rule placed before them,
+ * or a module's rule, that reads `soFar`'s may edges would have to show the same.
  * The tool adds the candidates to the answer's may edges, labelled with the rule's name.
  */
 export type MayEdgeRule = {
