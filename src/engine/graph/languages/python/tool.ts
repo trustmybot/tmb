@@ -46,7 +46,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { calledFixtureKey, calledFixtureValues, childrenOf, FIXTURE_NODE, fixtureFacts, type FixtureType, linearization, PYTEST_CONFIG_FILES, scopeBindingNames, SIMPLE_ARGUMENT } from "./fixtures.ts";
 import { type ClassFacts, type ClassNode, classChildren, nameMangled, overridesBelow } from "./overrides.ts";
-import { type Def, type DecoratorFacts, decoratedWrapper, valueDef } from "./decorators.ts";
+import { type Def, type DecoratorFacts, decoratedWrapper, factoryReturned, valueDef } from "./decorators.ts";
 import { type Exporting, loadPyright, PYRIGHT_DIR, PYRIGHT_HOLDS, TYPESHED_ROOT } from "./load.ts";
 import type { BuiltWith, FoundCopy, LanguageTool, OpenedTool, ToolAnswer, ToolCall, ToolInput, ToolNode, ToolRelease } from "../contract.ts";
 import { oneLine } from "../kit.ts";
@@ -1570,6 +1570,51 @@ function answerCalls(
     };
 
     /**
+     * The inner call of a call whose callee is a call, `f(…)(x)` or `m.f(…)(x)`, with the inner
+     * call's callee, a name or a dotted name ending in `name`; null for any other shape. `row` is the
+     * call's name as the built-in parser recorded it, its callee's text on one line, and must be the
+     * inner call's whole text, never cut short, so the answer is this outer call's.
+     */
+    const innerCallOf = (text: string, name: ParseNode, row: string): { callee: ParseNode; inner: ParseNode } | null => {
+      let callee = name;
+      while (callee.parent?.nodeType === NODE.MemberAccess && callee.parent.d.leftExpr === callee) callee = callee.parent;
+      const inner = callee.parent;
+      if (inner?.nodeType !== NODE.Call || inner.d.leftExpr !== callee) return null;
+      const outer = inner.parent;
+      if (outer?.nodeType !== NODE.Call || outer.d.leftExpr !== inner) return null;
+      const written = oneLine(text.slice(inner.start, inner.start + inner.length));
+      return written.length > CALLEE_TEXT_MAX || written !== row ? null : { callee, inner };
+    };
+    /**
+     * The answer for a call whose callee is a call of a function, `f(…)(x)` or `m.f(…)(x)` (README.md,
+     * "Calls"): Python runs what `f(…)` returned. Only when the inner callee resolves to one def G of
+     * the repo (DecoratorFacts.calledDef) that is proven to return a def nested in a function, or a
+     * lambda (factoryReturned): a must edge to the named symbol around it (usedNode). Unresolved for
+     * anything else.
+     */
+    const calledReturned = (file: string, callee: ParseNode): ToolAnswer => {
+      const g = decoratorFacts.calledDef(file, callee);
+      const w = g === null ? null : factoryReturned(g, decoratorFacts);
+      const node = w === null ? null : usedNode(w);
+      return node === null ? UNRESOLVED : { nodes: [node] };
+    };
+    /**
+     * A decorator line's call `@g(args)` with the named symbol around the def `g` is proven to return
+     * appended as a must edge (README.md, "A call of a decorated def"): Python runs `g(args)`, then
+     * its result with the decorated def, so the line runs that def too. Only for a resolved call
+     * whose callee resolves to one def G of the repo (DecoratorFacts.calledDef) proven to return a
+     * def nested in a function, or a lambda (factoryReturned), by usedNode, so the line written in
+     * that same named symbol adds nothing; nothing is added twice.
+     */
+    const decoratorCallRun = (file: string, callee: ParseNode, answer: ToolAnswer): ToolAnswer => {
+      const site = callee.parent;
+      if (!("nodes" in answer) || site?.nodeType !== NODE.Call || site.parent?.nodeType !== FIXTURE_NODE.Decorator || site.parent.d.expr !== site) return answer;
+      const run = calledReturned(file, callee);
+      if (!("nodes" in run) || answer.nodes.includes(run.nodes[0]!)) return answer;
+      return { ...answer, nodes: [...answer.nodes, run.nodes[0]!] };
+    };
+
+    /**
      * The answer for a call whose callee is a construction, `C(…)(x)` or `m.C(…)(x)` (README.md,
      * "Calls"): Python runs `__call__` on the new instance. Only when the inner call's callee is a
      * name or a dotted name whose definition is exactly one class C of the repo (classDeclared),
@@ -1577,19 +1622,10 @@ function answerCalls(
      * may make the construction give another value: C gets `__new__` from `object` and its metaclass
      * gets `__call__` from `type`. The answer is then the `__call__` a called instance of C runs
      * (instanceCall), a must edge; unresolved for anything else, a `__call__` outside the repo among
-     * them, since the instance holds whatever C's own `__init__` stored. `row` is the call's name as
-     * the built-in parser recorded it, its callee's text on one line, and must be the inner call's.
+     * them, since the instance holds whatever C's own `__init__` stored. `callee` and `inner` are
+     * innerCallOf's.
      */
-    const calledConstruction = (file: string, text: string, lines: unknown, name: ParseNode, row: string): ToolAnswer => {
-      let callee = name;
-      while (callee.parent?.nodeType === NODE.MemberAccess && callee.parent.d.leftExpr === callee) callee = callee.parent;
-      const inner = callee.parent;
-      if (inner?.nodeType !== NODE.Call || inner.d.leftExpr !== callee) return UNRESOLVED;
-      const outer = inner.parent;
-      if (outer?.nodeType !== NODE.Call || outer.d.leftExpr !== inner) return UNRESOLVED;
-      // The row is this outer call's only when its name is the inner call's whole text, never cut short.
-      const written = oneLine(text.slice(inner.start, inner.start + inner.length));
-      if (written.length > CALLEE_TEXT_MAX || written !== row) return UNRESOLVED;
+    const calledConstruction = (file: string, lines: unknown, callee: ParseNode, inner: ParseNode): ToolAnswer => {
       const cls = classDeclared(definitionsAt(uriOf(file), convertOffsetToPosition(lastNameAt(callee)!, lines)));
       if (cls === null) return UNRESOLVED;
       const type = program.evaluator?.getType(inner);
@@ -1723,6 +1759,13 @@ function answerCalls(
         return (isFunction(type) || isInstantiableClass(type)) && type.shared.fullName === fullName;
       },
       declaredOutside: (scope, name) => namesDeclaredOutside(scope).has(name),
+      calledDef: (file, callee) => {
+        const at = lastNameAt(callee);
+        const decls = at === null ? [] : declarationsAt(file, at, "definition");
+        if (decls.length !== 1 || !inRepo(decls[0]!.uri)) return null;
+        const declared = declaredAt(decls[0]!.uri, decls[0]!.range);
+        return declared?.nodeType === NODE.Function ? { file: rel(decls[0]!.uri), def: declared } : null;
+      },
     };
 
     /**
@@ -2062,7 +2105,8 @@ function answerCalls(
      * call asked only when a name is written there and that name is what the call calls, alone or
      * after a dot. Another call there, one whose callee is no name such as `f()()` or `h[k]()`, is
      * not the one it answers for: that is unresolved, but for a called construction `C(…)(x)`
-     * (calledConstruction).
+     * (calledConstruction) and a call of what a function proven to return a nested def returned,
+     * `f(…)(x)` (calledReturned).
      */
     const answerOf = (call: ToolCall): ToolAnswer => {
       const uri = uriOf(call.path);
@@ -2073,9 +2117,14 @@ function answerCalls(
       const name = findNodeByOffset(parsed.parserOutput.parseTree, pos) as ParseNode | undefined;
       if (name === undefined || name.nodeType !== NODE.Name || name.start !== pos) return UNRESOLVED;
       const written = name.d.value as string;
+      const owner = enclosingNamedDef(name);
+      callOwner = owner === null ? null : nodeNamed(uri, owner.d.name as ParseNode, parsed.tokenizerOutput.lines);
       if (call.name !== written && originalsOf(call.path, parsed.parserOutput.parseTree).get(written) !== call.name) {
         // A call whose callee is no name is recorded at its callee's start by its callee's text.
-        return calledConstruction(call.path, parsed.text as string, parsed.tokenizerOutput.lines, name, call.name);
+        const chained = innerCallOf(parsed.text as string, name, call.name);
+        if (chained === null) return UNRESOLVED;
+        const constructed = calledConstruction(call.path, parsed.tokenizerOutput.lines, chained.callee, chained.inner);
+        return constructed !== UNRESOLVED ? constructed : calledReturned(call.path, chained.callee);
       }
       const parent = name.parent;
       // What is called: the name, or the attribute it ends; and where: a written call of it, or a bare
@@ -2085,8 +2134,6 @@ function answerCalls(
       const called = (site?.nodeType === NODE.Call && site.d.leftExpr === callee) || (site?.nodeType === FIXTURE_NODE.Decorator && site.d.expr === callee);
       if (!called) return UNRESOLVED;
       const decls = definitionsAt(uri, convertOffsetToPosition(pos, parsed.tokenizerOutput.lines));
-      const owner = enclosingNamedDef(name);
-      callOwner = owner === null ? null : nodeNamed(uri, owner.d.name as ParseNode, parsed.tokenizerOutput.lines);
       const answer = answerFrom(decls);
       // A class before the def's class in the receiver class's order that binds the attribute another way is what Python's lookup finds.
       const nearer = callee.nodeType === NODE.MemberAccess ? nearerBindings(callee, decls, answer) : null;
@@ -2108,7 +2155,8 @@ function answerCalls(
       const constructed = writtenAsClass(uri, callee) ? constructionInit(held) : held;
       // Every call site runs the wrapper a decorated def's name holds, a decorator line's too: the written
       // call of `@f(args)` and the bare `@g` are calls like any other (CODE_GRAPH.md, "A decorator's calls").
-      const valued = wrapperRun(decls, constructed);
+      // A decorator line `@g(args)` also runs, with the decorated def, what `g(args)` is proven to return.
+      const valued = decoratorCallRun(call.path, callee, wrapperRun(decls, constructed));
       if (!("nodes" in answer) || answer.nodes.length !== 1 || callee.nodeType !== NODE.MemberAccess) return valued;
       const may = overridesOf(call.path, callee.d.leftExpr as ParseNode, decls, answer.nodes[0]);
       return may.length === 0 ? valued : { ...valued, may: [...new Set([...may, ...("may" in valued ? (valued.may ?? []) : [])])] };
