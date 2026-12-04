@@ -91,7 +91,7 @@ describe("an upgrade from v31 to the adopted table names", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 36 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 37 });
       expect(tableNames(db)).toEqual([
         "comments",
         "gate_decisions",

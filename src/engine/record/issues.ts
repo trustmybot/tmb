@@ -1,6 +1,7 @@
 // Issues, their comments and pull requests' comments, and the word search over them and their tasks.
 import type { Actor } from "./actor.ts";
 import { type EventLog, actorOf } from "./event-log.ts";
+import { PROJECT_FOLDER_PATH, repoIdOfPath } from "./repos.ts";
 import { type DocState, ISSUE_LINK_KINDS, type PullRequestState, ISSUE_PRIORITIES, type IssueLinkKind, ValueError, assertOneOf } from "./values.ts";
 
 export const SNIPPET_MAX = 200;
@@ -112,6 +113,10 @@ export type SearchHit = IssueSearchHit | DocSearchHit | PullRequestCommentHit;
 /** `id` is for a record copied from elsewhere, such as a migration, that keeps an id made for it beforehand. */
 /** The facts the record sets on an issue as well as the remote (trustmybot/tmb#402); null clears one. */
 export type IssueFields = { priority?: string | null; type?: string | null; labels?: string[]; assignees?: string[]; repoId?: string | null };
+/**
+ * `milestone` names a milestone by its title: the record sets `milestone_id` to the `milestones` row of
+ * the issue's repo with that title, made with no remote when there is none; null clears it.
+ */
 export type NewIssue = IssueFields & { id?: string; title: string; body?: string; milestone?: string | null };
 export type IssueChanges = IssueFields & { title?: string; body?: string; state?: IssueState; milestone?: string | null };
 /** A note or a decision on an issue, or on a pull request in its place: exactly one of `issueId` and `pullRequestId` (trustmybot/tmb#411). */
@@ -138,11 +143,11 @@ type SummaryRow = Pick<IssueRow, "id" | "title" | "state" | "milestone" | "body"
 type LinkRow = { id: string; issue_id: string; kind: IssueLinkKind; target_id: string; created_by: string; created_at: string };
 type CommentRow = { id: string; issue_id: string | null; pull_request_id: string | null; kind: CommentKind; body: string; remote_author: string | null; created_by: string; created_at: string };
 
-/** An issue's milestone by name: a mirrored milestone's title, else the name the issue was given. */
+/** An issue's milestone by name: the title of the `milestones` row its `milestone_id` points at. */
 const ISSUE_COLUMNS =
-  "issues.id, issues.title, issues.body, issues.state, COALESCE(milestones.title, issues.milestone) AS milestone, issues.priority, issues.type, issues.labels, issues.assignees, issues.repo_id, issues.remote_url, issues.remote_gone_at, issues.created_by, issues.created_at, issues.updated_at";
+  "issues.id, issues.title, issues.body, issues.state, milestones.title AS milestone, issues.priority, issues.type, issues.labels, issues.assignees, issues.repo_id, issues.remote_url, issues.remote_gone_at, issues.created_by, issues.created_at, issues.updated_at";
 const SUMMARY_COLUMNS =
-  "issues.id, issues.title, issues.state, COALESCE(milestones.title, issues.milestone) AS milestone, issues.body, issues.priority, issues.type, issues.labels, issues.assignees, issues.remote_url";
+  "issues.id, issues.title, issues.state, milestones.title AS milestone, issues.body, issues.priority, issues.type, issues.labels, issues.assignees, issues.remote_url";
 const ISSUES_FROM = "issues LEFT JOIN milestones ON milestones.id = issues.milestone_id";
 /** Priority order: the list's values in order, then a value off it, then none. */
 const PRIORITY_RANK = `CASE ${ISSUE_PRIORITIES.map((priority, rank) => `WHEN issues.priority = '${priority}' THEN ${rank}`).join(" ")} WHEN issues.priority IS NOT NULL THEN ${ISSUE_PRIORITIES.length} ELSE ${ISSUE_PRIORITIES.length + 1} END`;
@@ -293,14 +298,26 @@ export class IssueRepository {
   createIssue(actor: Actor, issue: NewIssue): string {
     const facts = factsData({ ...issue, repoId: issue.repoId ?? this.soleRepo() ?? undefined });
     this.assertRepo(facts.repo_id);
-    return this.log.create(actor, "issue", { title: issue.title, body: issue.body ?? "", milestone: issue.milestone ?? null, ...facts }, issue.id);
+    return this.log.transaction(() => {
+      const milestone = issue.milestone == null ? {} : { milestone_id: this.milestoneIdOf(actor, (facts.repo_id as string | undefined) ?? null, issue.milestone) };
+      return this.log.create(actor, "issue", { title: issue.title, body: issue.body ?? "", ...milestone, ...facts }, issue.id);
+    });
   }
 
   updateIssue(actor: Actor, id: string, changes: IssueChanges): void {
-    const { priority, type, labels, assignees, repoId, ...rest } = changes;
+    const { priority, type, labels, assignees, repoId, milestone, ...rest } = changes;
     const facts = factsData({ priority, type, labels, assignees, repoId });
     this.assertRepo(facts.repo_id);
-    this.log.update(actor, "issue", id, { ...rest, ...facts });
+    this.log.transaction(() => {
+      const data: Record<string, unknown> = { ...rest, ...facts };
+      if (milestone === null) data.milestone_id = null;
+      else if (milestone !== undefined) {
+        const held = this.log.db.query("SELECT repo_id FROM issues WHERE id = ?").get(id) as { repo_id: string | null } | null;
+        if (held === null) throw new ValueError(`no issue ${id} in the record`);
+        data.milestone_id = this.milestoneIdOf(actor, repoId === undefined ? held.repo_id : repoId, milestone);
+      }
+      this.log.update(actor, "issue", id, data);
+    });
   }
 
   getIssue(id: string): Issue | null {
@@ -367,6 +384,18 @@ export class IssueRepository {
   }
 
   /** The record's repo when it holds exactly one, else null. */
+  /**
+   * The `milestones` row of the repo `repoId` names titled `title`, mirrored or not; one is made with
+   * no remote when the repo has none by that title. An issue that names no repo takes the project
+   * folder's, as the upgrade to version 37 does.
+   */
+  private milestoneIdOf(actor: Actor, repoId: string | null, title: string): string {
+    if (title.trim() === "") throw new ValueError(`a milestone's title must be non-blank, got ${JSON.stringify(title)}`);
+    const repo = repoId ?? repoIdOfPath(this.log, actor, PROJECT_FOLDER_PATH);
+    const held = this.log.db.query("SELECT id FROM milestones WHERE repo_id = ? AND title = ?").get(repo, title) as { id: string } | null;
+    return held?.id ?? this.log.create(actor, "milestone", { title, state: "open", repo_id: repo });
+  }
+
   private soleRepo(): string | null {
     const rows = this.log.db.query("SELECT id FROM repos LIMIT 2").all() as { id: string }[];
     return rows.length === 1 ? rows[0]!.id : null;

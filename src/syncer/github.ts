@@ -153,7 +153,7 @@ export const DETAILS_BATCH = 100;
 
 /**
  * What a list leaves out, for up to DETAILS_BATCH items by the REST lists' `node_id`: who closed an
- * issue, and who merged or closed a pull request, the issues it closes, its review decision and
+ * issue, its parent and the issues it is blocked by, and who merged or closed a pull request, the issues it closes, its review decision and
  * the state of the checks on its head commit.
  */
 export const DETAILS_QUERY = `query($ids: [ID!]!) {
@@ -162,6 +162,8 @@ export const DETAILS_QUERY = `query($ids: [ID!]!) {
       id
       state
       timelineItems(itemTypes: [CLOSED_EVENT], last: 1) { nodes { ... on ClosedEvent { actor { login } } } }
+      parent { id }
+      blockedBy(first: 50) { nodes { id } }
     }
     ... on PullRequest {
       id
@@ -183,6 +185,15 @@ const lastCloser = (node: Json): string | null => {
   return Array.isArray(events) && events.length > 0 ? login(events[events.length - 1]?.actor) : null;
 };
 
+/** An issue node's parent and blocked-by issues, by remote id; a field the answer leaves out is left out, so its links are left as they are. */
+function issueLinks(raw: Json): Pick<RemoteDetails, "parent" | "blockedBy"> {
+  const links: Pick<RemoteDetails, "parent" | "blockedBy"> = {};
+  if (raw.parent !== undefined) links.parent = raw.parent === null ? null : textOrNull(raw.parent.id);
+  const blockers = raw.blockedBy?.nodes;
+  if (Array.isArray(blockers)) links.blockedBy = blockers.map((one) => text(one?.id)).filter((id) => id !== "");
+  return links;
+}
+
 /** One node of the batched answer as the reader's plain value; null for a node that is not an issue or a pull request. */
 export function toDetails(node: unknown): RemoteDetails | null {
   if (node === null || typeof node !== "object") return null;
@@ -190,7 +201,7 @@ export function toDetails(node: unknown): RemoteDetails | null {
   const remoteId = text(raw.id);
   if (remoteId === "") return null;
   if (raw.reviewDecision === undefined && raw.closingIssuesReferences === undefined) {
-    return { remoteId, closedBy: raw.state === "CLOSED" ? lastCloser(raw) : null };
+    return { remoteId, closedBy: raw.state === "CLOSED" ? lastCloser(raw) : null, ...issueLinks(raw) };
   }
   const closedBy = raw.state === "MERGED" ? login(raw.mergedBy) : raw.state === "CLOSED" ? lastCloser(raw) : null;
   const references = raw.closingIssuesReferences?.nodes;

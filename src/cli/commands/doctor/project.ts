@@ -9,7 +9,7 @@ import { AREA_LESS_CHECK, areaLessCheck } from "./area-less-check.ts";
 import { finding, holdsRecord, oneLine, recordCheck, type RecordState } from "./record-check.ts";
 import { checkoutChecks, graphChecks, openTasksCheck, remoteSyncCheck, settingsCheck, unfinishedCheck } from "./state-checks.ts";
 import type { Check, DoctorEnv, Finding, ProjectPlace, RecordContext } from "./types.ts";
-import { workAroundCheck } from "./use.ts";
+import { skippedGateCheck, workAroundCheck } from "./use.ts";
 import { unwiredWorktreesCheck } from "./unwired-check.ts";
 import { costCheck, repoOfTasksCheck } from "./whole-record-checks.ts";
 import { hostFilesChecks, programTieCheck, wiredCommand } from "./wiring-checks.ts";
@@ -50,6 +50,8 @@ const RECORD_CHECKS: readonly Check<RecordContext>[] = [
   { name: AREA_LESS_CHECK, run: ({ store, settings }) => areaLessCheck(store, settings) },
   // Whether tmb is used and its record is whole (trustmybot/tmb#257).
   { name: "work around tmb", run: ({ env, projectDir, store, settings }) => workAroundCheck(env, projectDir, store, settings) },
+  // A merged pull request whose head no review passed and no waiver names (trustmybot/tmb#70).
+  { name: "skipped review gate", run: ({ projectDir, store, settings }) => skippedGateCheck(projectDir, store, settings) },
   { name: "run costs", run: ({ store }) => costCheck(store) },
   { name: "task repos", run: ({ env, store, settings }) => repoOfTasksCheck(env, store, settings) },
   { name: "unwired sessions", run: ({ env, projectDir, store, settings }) => unwiredWorktreesCheck(env, projectDir, store, settings, wiredCommand(env, projectDir, settings)) },
