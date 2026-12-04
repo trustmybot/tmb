@@ -310,11 +310,6 @@ export function pythonFacts({ part, program, root, services, commitFiles, envRel
   const definitionsAt = (uri: Uri, position: Position): { uri: Uri; range: Range }[] =>
     ((new DefinitionProvider(program, uri, position, DefinitionFilter.PreferSource, CancellationToken.None).getDefinitions() as { uri: Uri; range: Range }[] | undefined) ?? []).filter((d) => !d.uri.isEmpty());
 
-  /**
-   * The class pyright names at an offset of a file as it reads it now, for the fixture module: of
-   * its type definition or its definition, exactly one declaration, a class of the repo that is a
-   * node of the graph, held by classes alone up to its file's top, so an import can name it.
-   */
   const declarationsAt = (file: string, offset: number, ask: "type" | "definition"): { uri: Uri; range: Range }[] => {
     const uri = uriOf(file);
     const parsed = program.getParseResults(uri);
@@ -353,6 +348,11 @@ export function pythonFacts({ part, program, root, services, commitFiles, envRel
     }
     return { file: rel(found.uri), qualified };
   };
+  /**
+   * The class pyright names at an offset of a file as it reads it now, for the fixture module: of
+   * its type definition or its definition, exactly one declaration, a class of the repo that is a
+   * node of the graph, held by classes alone up to its file's top, so an import can name it.
+   */
   const classAt = (file: string, offset: number, ask: "type" | "definition"): QualifiedClass | null => classOf(declarationsAt(file, offset, ask));
   /** Whether pyright's type of the expression at an offset of a file as it reads it now is an instance of a class, for the fixture module: a class object, `type[C]`, is not. */
   const instanceAt = (file: string, offset: number): boolean => {

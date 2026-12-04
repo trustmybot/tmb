@@ -1,0 +1,93 @@
+// The two contracts of the Python code graph's rules (README.md, "Layout"), and the context the tool
+// gives every rule. A must edge rule reads one call and answers it, or says it is not its call; a
+// may edge rule reads one call and the answer the must edge rules gave, and names its candidates.
+// The tool walks the registry's lists (registry.ts) and names no rule; a rule names no other rule
+// and reaches another rule's answer only through the context.
+import type { CalledFixtures } from "../fixtures.ts";
+import type { Declaration, PythonFacts, Uri } from "../facts.ts";
+import type { ParseNode } from "../syntax.ts";
+import type { MayEdgeRule as MayEdgeRuleName, ToolAnswer, ToolInput } from "../../contract.ts";
+
+/** What a must edge rule says of a call that is not its own: the walk goes on with the answer as it was. */
+export const NOT_MINE: unique symbol = Symbol("not mine");
+export type NotMine = typeof NOT_MINE;
+
+/**
+ * A call of a name, or of an attribute ending in it, written where it is in a file: `name` is the
+ * name written at the call's position, `callee` the name or the attribute it ends, and `decls` the
+ * declarations pyright's definition gives the name there. `site` is the call written, or the bare
+ * decorator `@expr` Python calls with the def or class below; null for an expression read as if it
+ * were called there (RuleContext.answerAt).
+ */
+export type NamedCall = { kind: "named"; file: string; uri: Uri; name: ParseNode; callee: ParseNode; decls: readonly Declaration[]; site: ParseNode | null };
+
+/**
+ * A call whose recorded name is not the name written at its position: a call whose callee is no
+ * name, which the built-in parser records at its callee's start by its callee's text (`recorded`),
+ * such as `f(…)(x)` or `C(…)(x)`.
+ */
+export type TextCall = { kind: "text"; file: string; uri: Uri; name: ParseNode; recorded: string };
+
+/** A call the rules answer, as the tool read it from the graph's call and pyright's syntax tree. */
+export type PythonCall = NamedCall | TextCall;
+
+/** A call the graph recorded at a call site, with the answer every must edge rule and every may edge rule of the call pass gave it. */
+export type Answered = { call: NamedCall & { site: ParseNode }; answer: ToolAnswer };
+
+/**
+ * A must edge rule. `answer` reads a call, with the answer the rules before it gave (`soFar`,
+ * unresolved before any), and gives its own answer or NOT_MINE. A `final` rule's answer is the
+ * call's: no rule after it runs, and no may edge rule of the "each call" pass. Any other rule's
+ * answer is the answer so far the rules after it read, as a rule that appends a node to it does.
+ */
+export type MustEdgeRule = {
+  /** What it answers, for a reader. */
+  name: string;
+  final: boolean;
+  answer(call: PythonCall, soFar: ToolAnswer, ctx: RuleContext): ToolAnswer | NotMine;
+};
+
+/**
+ * A may edge rule, by the name its may edges carry (MayEdgeRule in languages/contract.ts).
+ * `candidates` reads a call and the answer so far and names the nodes it may call; none leaves the
+ * answer as it was. Its pass says when it runs: on "each call", as the call is answered, after its
+ * must edges; or on "every call", once every call of the graph has its answer, which `answered`
+ * then lists, every call site in the graph's order with its answer (empty on the "each call" pass).
+ * The tool adds the candidates to the answer's may edges, labelled with the rule's name.
+ */
+export type MayEdgeRule = {
+  name: MayEdgeRuleName;
+  pass: "each call" | "every call";
+  candidates(call: PythonCall, soFar: ToolAnswer, ctx: RuleContext, answered: readonly Answered[]): readonly number[];
+};
+
+/**
+ * What every rule is given: the facts, the tool's input, and what rules share without naming each
+ * other. The tool gives the first part (ToolContext); the registry adds what one rule asks of another.
+ */
+export type RuleContext = {
+  /** Every question a rule asks about the code. */
+  facts: PythonFacts;
+  /** The graph's files, nodes and calls, as the tool was given them. */
+  input: ToolInput;
+  /** The fixture each pytest fixture parameter is filled from, as the fixture module read it (fixtureFacts). */
+  calledFixtures: CalledFixtures;
+  /** The named symbol the call being answered is written in (enclosingNamedDef), by its node; null when it is written in none. */
+  callOwner(): number | null;
+  /**
+   * What a call of `callee`, the name `name` or an attribute ending in it, written where it is in
+   * a file, resolves to, by every must edge rule and every may edge rule of the "each call" pass:
+   * the reading the parameter rule gives an argument as if it were called there.
+   */
+  answerAt(file: string, uri: Uri, name: ParseNode, callee: ParseNode): ToolAnswer;
+  /** The called-value rule's answer for a callee with these declarations (called-value.ts). */
+  calledValue(file: string, callee: ParseNode, decls: readonly Declaration[]): ToolAnswer;
+  /** An answer with the `__init__` a construction runs appended, by the construction rule (construction-init.ts). */
+  constructionInit(answer: ToolAnswer): ToolAnswer;
+  /** The override rule's may edges of a call `recv.m(...)` whose must edge goes to `must` (override.ts). */
+  overridesOf(file: string, receiver: ParseNode, decls: readonly Declaration[], must: number): number[];
+};
+
+/** The part of the context the tool gives: the rest is what rules ask of each other, which the registry adds. */
+export type ToolContext = Pick<RuleContext, "facts" | "input" | "calledFixtures" | "callOwner" | "answerAt">;
+

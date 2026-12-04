@@ -190,10 +190,27 @@ The rule, its examples and its edge cases are in CODE_GRAPH.md, [A decorator's c
 
 ## Layout
 
-Type-based resolution is three layers, each importing only the ones below it:
+Type-based resolution is four layers, each importing only the ones below it:
 
-- [tool.ts](tool.ts), the tool: it chooses the Python environment, serves pyright the commit's files, opens pyright's program over them, and, for now, holds the rules that answer each call. A rule reads the code only through the facts. It may import every file here.
+- [tool.ts](tool.ts), the tool: it chooses the Python environment, serves pyright the commit's files, opens pyright's program over them, reads each call off pyright's syntax tree, and walks the rules' registry to answer it. It holds no rule's logic and imports, of the rules folder, the registry alone.
+- [rules/](rules/), the rules: one file per rule, each exporting one rule object of one of two contracts, [rules/contract.ts](rules/contract.ts), listed in [rules/registry.ts](rules/registry.ts). A helper two or more rules share is in [rules/shared.ts](rules/shared.ts). A rule reads the code only through the facts; no rule file imports the tool or another rule's file, and a rule that needs another rule's answer asks the context for it.
 - [facts.ts](facts.ts), the facts: `PythonFacts`, every question a rule asks about the code, such as what pyright's definition names, the type its evaluator gives, every binding of a name the syntax shows, or a class's method resolution order, and `pythonFacts`, which builds them from the opened program and the graph's nodes. No member names a repo, a framework or a rule. Its caches live as long as one opened program. It imports the syntax helpers, [overrides.ts](overrides.ts) and the contract's types, never the tool or a rule module.
 - [syntax.ts](syntax.ts), the syntax helpers: pyright's node kinds and what a syntax tree alone shows, such as a scope's bindings or a method resolution order built from bases. It imports nothing of this folder.
 
 The rule modules, [decorators.ts](decorators.ts), [fixtures.ts](fixtures.ts) and [overrides.ts](overrides.ts), import at most the syntax helpers, each other's types and the facts' types, and take the facts they need as an argument (`DecoratorFacts` and `FixtureTool` are picks of `PythonFacts`); none imports the tool. [index.ts](index.ts), the tree-sitter reading, imports the tool alone.
+
+### The two contracts
+
+- A must edge rule (`MustEdgeRule`) reads a call and the answer the rules before it gave, and gives its own answer or `NOT_MINE`. A final rule's answer is the call's and ends the walk; any other rule's answer, such as one that appends the `__init__` a construction runs, is the answer so far the rules after it read.
+- A may edge rule (`MayEdgeRule`), named by the rule its may edges carry (`override`, `parameter`), reads a call and the answer so far and names its candidates, which the tool adds as may edges. Its pass is "each call", as the call is answered, or "every call", once every call has its answer, which it is then given: the parameter rule needs the callers of a def, known only then.
+- Both are given the context (`RuleContext`): the facts, the tool's input, what the fixture module read, the named symbol the call is written in, `answerAt`, which reads an expression as if it were called where it is written, and the answers one rule asks of another: the called-value rule's, the construction rule's and the override rule's.
+
+### The registry and its order
+
+[rules/registry.ts](rules/registry.ts) lists the rules in the order of precedence, which its comment explains. Must edge rules: a call of a construction; the definition pyright names; attribute lookup in method resolution order; a class name bound where pyright does not see; a called fixture parameter; a called value; then the rules that append to the answer: what a module-level variable holds, the `__init__` a construction runs, the wrapper a decorated def's name holds, and what a call returns, which also answers a call of a call the construction rule left. May edge rules: dispatch to an override, on each call; a call of a parameter, on every call.
+
+### How to add a rule
+
+1. Write one file in [rules/](rules/) that exports one rule object of one of the two contracts, with a doc comment: what it answers, one example, and the section of this README or CODE_GRAPH.md that states its rule.
+2. Read the code only through `ctx.facts`; a helper another rule already has goes to [rules/shared.ts](rules/shared.ts), a question about the code to [facts.ts](facts.ts), and another rule's answer comes through the context.
+3. Add one line to the list in [rules/registry.ts](rules/registry.ts), at the place its precedence asks, and say why in the list's comment.

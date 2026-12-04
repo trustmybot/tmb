@@ -51,6 +51,9 @@ export type ParseNode = { nodeType: number; start: number; length: number; paren
 /** An argument written as a value alone, not unpacked (pyright's `ArgCategory.Simple`). */
 export const SIMPLE_ARGUMENT = 0;
 
+/** The longest a call's text is kept as its name when its callee is no name (index.ts records it so; calledConstruction reads it back). */
+export const CALLEE_TEXT_MAX = 80;
+
 /** A node's children, in pyright's tree. */
 export function childrenOf(node: ParseNode): ParseNode[] {
   const out: ParseNode[] = [];
