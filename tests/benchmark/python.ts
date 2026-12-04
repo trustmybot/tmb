@@ -19,6 +19,7 @@ import { JUDGE, judgeDeclarations, NOT_WRITTEN, type NotWritten } from "./python
 import type { RuntimeEdge, RuntimeEnd, RuntimeFile } from "./python_runtime.ts";
 import { type Causes, classifiedCallSites, fileRecall, functionRecall, type GraphCall, type GraphLink, edgeRecall, resolvedCallSites, type GroundTruthCall, type RelationNode, type RuntimeCall, runtimeEdgeRecall, runtimeRelationRecall, sortCauses, format, typeRecall, type Strategy, type StrategyScores } from "./score.ts";
 import type { Measured } from "./typescript.ts";
+import { rollUp, seenCalls, symbolRows, throughDecorators } from "./uses.ts";
 
 const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["python"]);
 
@@ -851,15 +852,20 @@ export function classBases(signature: string): string[] {
 
 /**
  * Each node of the graph that is never what runs, with why ({@link NOT_JUDGED_TARGETS}), read from the
- * graph alone: a variable node; a method of a class whose signature lists `typing.Protocol`,
- * `typing_extensions.Protocol`, or a bare `Protocol` its file imports from one of them; a method
- * whose decorator call, owned by its class on the method's own lines, is `abc.abstractmethod` or a
- * bare `abstractmethod` its file imports from abc, resolved to no node of the repo; a class, or its
- * `__init__` or `__new__`, defined inside a function, or whose class chain, its bases the graph links
- * to classes of the repo, writes no `__init__` and no `__new__`. A class or a decorator of the repo
- * merely named like one of these is none of them.
+ * graph and the import aliases of its files (`importAliases`): a variable node; a method of a class
+ * whose signature lists `typing.Protocol`, `typing_extensions.Protocol`, a bare `Protocol` its file
+ * imports from one of them, a name its file imports as an alias of that `Protocol`
+ * (`from typing import Protocol as P`, then `P`), or `Protocol` behind an alias its file gives one of
+ * those modules (`import typing as t`, then `t.Protocol[...]`); a method whose decorator call, owned
+ * by its class on the method's own lines and resolved to no node of the repo, is `abc.abstractmethod`,
+ * a bare `abstractmethod` its file imports from abc, a name alias of it
+ * (`from abc import abstractmethod as am`), or `abstractmethod` behind an alias of abc
+ * (`import abc as a`, then `@a.abstractmethod`); a class, or its `__init__` or `__new__`, defined
+ * inside a function, or whose class chain, its bases the graph links to classes of the repo, writes no
+ * `__init__` and no `__new__`. A class or a decorator of the repo merely named or aliased like one of
+ * these, imported from a repo module, is none of them.
  */
-export function targetsThatCannotRun(db: Database): Map<number, NotJudgedTarget> {
+export function targetsThatCannotRun(db: Database, texts: ReadonlyMap<string, string>): Map<number, NotJudgedTarget> {
   const symbols = db.query("SELECT id, path, kind, name, signature, start_line AS start, end_line AS end, parent_id AS parent FROM symbols WHERE layer = ?").all(BASE_LAYER) as {
     id: number;
     path: string;
@@ -875,11 +881,16 @@ export function targetsThatCannotRun(db: Database): Map<number, NotJudgedTarget>
     .query(
       `SELECT e.src_id AS src, e.dst_id AS dst, e.dst_name AS name, e.kind, e.line, e.hint, e.call_state AS state, s.path,
               EXISTS (SELECT 1 FROM edges r WHERE r.layer = e.layer AND r.src_id = e.src_id AND r.kind = e.kind AND r.dst_name = e.dst_name AND r.line IS e.line AND r.pos IS e.pos AND r.call_state = 'resolved') AS ofResolved
-         FROM edges e JOIN symbols s ON s.id = e.src_id WHERE e.layer = ? AND (e.kind IN ('imports', 'instantiates') OR e.dst_name = 'abstractmethod')`,
+         FROM edges e JOIN symbols s ON s.id = e.src_id WHERE e.layer = ? AND (e.kind IN ('imports', 'instantiates') OR (e.kind = 'calls' AND e.dst_id IS NULL))`,
     )
     .all(BASE_LAYER) as { src: number; dst: number | null; name: string; kind: string; line: number | null; hint: string | null; state: string | null; path: string; ofResolved: number }[];
   const imported = new Set(edges.filter((e) => e.kind === "imports" && e.hint !== null).map((e) => `${e.path}:${e.name}:${e.hint}`));
   const importsFrom = (file: string, name: string, modules: Iterable<string>) => [...modules].some((m) => imported.has(`${file}:${name}:${m}`));
+  const aliases = importAliases(db, texts);
+  /** Whether a file binds `local` to the name `name` of one of `modules`, by `from m import name as local`. */
+  const aliasOfName = (file: string, local: string, name: string, modules: ReadonlySet<string>) => (aliases.get(file)?.get(local) ?? []).some((a) => a.from && a.name === name && modules.has(a.module));
+  /** Whether a file binds `local` to one of `modules` itself, by `import m as local`. */
+  const aliasOfModule = (file: string, local: string, modules: ReadonlySet<string>) => (aliases.get(file)?.get(local) ?? []).some((a) => !a.from && modules.has(a.module));
   // A class's bases in the repo: its own instantiates rows, with no state and of no resolved call.
   const bases = new Map<number, number[]>();
   for (const e of edges)
@@ -888,12 +899,17 @@ export function targetsThatCannotRun(db: Database): Map<number, NotJudgedTarget>
   const children = new Map<number, string[]>();
   for (const s of symbols) if (s.parent !== null && s.kind === NODE_LABELS.method) children.set(s.parent, [...(children.get(s.parent) ?? []), s.name]);
   const isProtocol = (cls: (typeof symbols)[number]) =>
-    classBases(cls.signature).some((b) => [...PROTOCOL_MODULES].some((m) => b === `${m}.Protocol`) || (b === "Protocol" && importsFrom(cls.path, "Protocol", PROTOCOL_MODULES)));
-  const abstractAt = new Set(
-    edges
-      .filter((e) => e.kind === "calls" && e.name === "abstractmethod" && e.dst === null && e.line !== null && (e.hint === ABSTRACT_MODULE || (e.hint === null && importsFrom(e.path, "abstractmethod", [ABSTRACT_MODULE]))))
-      .map((e) => `${e.src}:${e.line}`),
-  );
+    classBases(cls.signature).some((b) => {
+      const [head, ...rest] = b.split(".");
+      if (rest.length === 0) return (b === "Protocol" && importsFrom(cls.path, "Protocol", PROTOCOL_MODULES)) || aliasOfName(cls.path, b, "Protocol", PROTOCOL_MODULES);
+      return rest.length === 1 && rest[0] === "Protocol" && (PROTOCOL_MODULES.has(head!) || aliasOfModule(cls.path, head!, PROTOCOL_MODULES));
+    });
+  const abc: ReadonlySet<string> = new Set([ABSTRACT_MODULE]);
+  const isAbstractCall = (e: (typeof edges)[number]) =>
+    e.name === "abstractmethod"
+      ? e.hint === ABSTRACT_MODULE || (e.hint === null ? importsFrom(e.path, "abstractmethod", abc) : aliasOfModule(e.path, e.hint, abc))
+      : e.hint === null && aliasOfName(e.path, e.name, "abstractmethod", abc);
+  const abstractAt = new Set(edges.filter((e) => e.kind === "calls" && e.dst === null && e.line !== null && isAbstractCall(e)).map((e) => `${e.src}:${e.line}`));
   const isAbstract = (m: (typeof symbols)[number]) => {
     if (m.parent === null || m.start === null) return false;
     for (let line = m.start; line <= (m.end ?? m.start); line++) if (abstractAt.has(`${m.parent}:${line}`)) return true;
@@ -927,11 +943,76 @@ export function targetsThatCannotRun(db: Database): Map<number, NotJudgedTarget>
   return out;
 }
 
+/** A name an import statement binds with `as`: the module, the name imported from it (the module itself for `import m as local`), and whether it is a `from` import. */
+export type ImportAlias = { module: string; name: string; from: boolean };
+
+/**
+ * The names each file binds with `as` at an import the graph stores, by file and local name:
+ * `import typing as t` binds `t` to the module typing, `from abc import abstractmethod as am` binds
+ * `am` to abc's `abstractmethod`. The graph stores each import's module, the name imported and the
+ * statement's first line, not the local name, so that is read from the statement's text in the
+ * committed file, through its closing parenthesis or its last continued line, comments left out.
+ */
+export function importAliases(db: Database, texts: ReadonlyMap<string, string>): Map<string, Map<string, ImportAlias[]>> {
+  const rows = db
+    .query("SELECT DISTINCT s.path, e.dst_name AS name, e.hint AS module, e.line FROM edges e JOIN symbols s ON s.id = e.src_id WHERE e.layer = ? AND e.kind = 'imports' AND e.hint IS NOT NULL AND e.line IS NOT NULL")
+    .all(BASE_LAYER) as { path: string; name: string; module: string; line: number }[];
+  const out = new Map<string, Map<string, ImportAlias[]>>();
+  const lines = new Map<string, string[]>();
+  for (const r of rows) {
+    const text = texts.get(r.path);
+    if (text === undefined) continue;
+    if (!lines.has(r.path)) lines.set(r.path, text.split("\n"));
+    const statement = importStatement(lines.get(r.path)!, r.line);
+    const from = /^from\b/.test(statement);
+    // In a `from` import, the names bound start after its `import` keyword.
+    const names = from ? statement.slice(statement.search(/\bimport\b/) + "import".length) : statement.slice("import".length);
+    const written = new RegExp(`(?<![\\w.])${r.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s+as\\s+([A-Za-z_]\\w*)`, "g");
+    for (const m of names.matchAll(written)) {
+      const inFile = out.get(r.path) ?? new Map<string, ImportAlias[]>();
+      inFile.set(m[1]!, [...(inFile.get(m[1]!) ?? []), { module: from ? r.module : r.name, name: r.name, from }]);
+      out.set(r.path, inFile);
+    }
+  }
+  return out;
+}
+
+/** The import statement that starts at the 1-based line `first`, its lines joined, comments left out: through its closing parenthesis, or while a line ends with a backslash. */
+function importStatement(lines: readonly string[], first: number): string {
+  let out = "";
+  let depth = 0;
+  for (let n = first; n <= lines.length; n++) {
+    const line = lines[n - 1]!.replace(/#.*$/, "");
+    for (const ch of line) depth += ch === "(" ? 1 : ch === ")" ? -1 : 0;
+    const continued = /\\\s*$/.test(line);
+    out += ` ${line.replace(/\\\s*$/, "")}`;
+    if (depth <= 0 && !continued) break;
+  }
+  return out.trim();
+}
+
 /** How the must edges stand against the calls seen at runtime, as judged and judged with may edges and without targets that cannot run. */
 export type MustVerdicts = {
   asJudged: { right: number; contradicted: number; unseen: number };
-  withMay: { right: number; rightByMay: number; notJudged: Record<NotJudgedTarget, number>; contradicted: number; implicitConfirms: number; unseen: number };
+  withMay: {
+    right: number;
+    rightByMay: number;
+    rightByConstructor: number;
+    rightThroughWrapper: number;
+    notJudged: Record<NotJudgedTarget, number>;
+    contradicted: number;
+    implicitConfirms: number;
+    unseen: number;
+  };
 };
+
+/**
+ * What the second row of must-edge precision reads besides the calls and the may edges: each class's
+ * own `__init__` and `__new__`, by the class (`ownConstructors`), and the calls the runtime followed
+ * through a decorator's wrapper to the decorated function or method, each with the targets it was
+ * followed to (`decoratorWrapperCalls`).
+ */
+export type MustEvidence = { ownConstructors?: ReadonlyMap<number, readonly number[]>; throughWrapper?: readonly RuntimeCall[] };
 
 /**
  * Judges each must edge (`graphLinks`) against the calls seen at runtime from its owner node on its
@@ -939,9 +1020,14 @@ export type MustVerdicts = {
  * call there reached its target, or a node that rolls up to the same named symbol (`around`, as
  * runtime edge recall rolls a nested callee up); contradicted when a call, explicit or implicit,
  * stands there and no explicit one did; unseen when none stands there. Then each contradicted edge is
- * judged again: right by a may edge when a may edge of the same owner and line names a target a call
- * there reached, explicit or implicit, after the same roll-up; not judged when its target is never
- * what runs (`cannotRun`); else still contradicted, with the count an implicit call confirms.
+ * judged again, the first rule that holds deciding it: right by a may edge when a may edge of the same
+ * owner and line names a target a call there reached, explicit or implicit, after the same roll-up;
+ * right by the class's own constructor when the target is a class and a call there, explicit or
+ * implicit, reached an `__init__` or `__new__` written in that class itself, never a subclass's or a
+ * base's (`evidence.ownConstructors`); right through its decorator's wrapper when a call there from
+ * the same owner was followed through a decorator's wrapper to the target (`evidence.throughWrapper`);
+ * not judged when its target is never what runs (`cannotRun`); else still contradicted, with the
+ * count an implicit call confirms.
  */
 export function mustEdgeVerdicts(
   must: readonly GraphLink[],
@@ -950,6 +1036,7 @@ export function mustEdgeVerdicts(
   implicit: readonly RuntimeCall[],
   around: ReadonlyMap<number, number>,
   cannotRun: ReadonlyMap<number, NotJudgedTarget>,
+  evidence: MustEvidence = {},
 ): MustVerdicts {
   const roll = (id: number) => around.get(id) ?? id;
   const byCaller = (calls: readonly RuntimeCall[]) => {
@@ -957,14 +1044,14 @@ export function mustEdgeVerdicts(
     for (const c of calls) if (!("unmapped" in c)) out.set(c.caller, [...(out.get(c.caller) ?? []), c]);
     return out;
   };
-  const [explicitBy, implicitBy] = [byCaller(explicit), byCaller(implicit)];
+  const [explicitBy, implicitBy, wrapperBy] = [byCaller(explicit), byCaller(implicit), byCaller(evidence.throughWrapper ?? [])];
   const covers = (c: { line: number; lines?: readonly [number, number] }, line: number) => c.line === line || (c.lines !== undefined && line >= c.lines[0] && line <= c.lines[1]);
   const reaches = (calls: readonly { callees: readonly number[] }[], dst: number) => calls.some((c) => c.callees.some((id) => id === dst || roll(id) === roll(dst)));
   const mayAt = new Map<string, number[]>();
   for (const m of may) mayAt.set(`${m.src}:${m.line}`, [...(mayAt.get(`${m.src}:${m.line}`) ?? []), m.dst]);
   const out: MustVerdicts = {
     asJudged: { right: 0, contradicted: 0, unseen: 0 },
-    withMay: { right: 0, rightByMay: 0, notJudged: { variable: 0, protocol: 0, abstract: 0, unnamedClass: 0 }, contradicted: 0, implicitConfirms: 0, unseen: 0 },
+    withMay: { right: 0, rightByMay: 0, rightByConstructor: 0, rightThroughWrapper: 0, notJudged: { variable: 0, protocol: 0, abstract: 0, unnamedClass: 0 }, contradicted: 0, implicitConfirms: 0, unseen: 0 },
   };
   for (const g of must) {
     const ex = (explicitBy.get(g.src) ?? []).filter((c) => covers(c, g.line));
@@ -978,7 +1065,10 @@ export function mustEdgeVerdicts(
     } else {
       out.asJudged.contradicted++;
       const why = cannotRun.get(g.dst);
-      if ((mayAt.get(`${g.src}:${g.line}`) ?? []).some((dst) => reaches([...ex, ...im], dst))) out.withMay.rightByMay++;
+      const here = [...ex, ...im];
+      if ((mayAt.get(`${g.src}:${g.line}`) ?? []).some((dst) => reaches(here, dst))) out.withMay.rightByMay++;
+      else if ((evidence.ownConstructors?.get(g.dst) ?? []).some((ctor) => here.some((c) => c.callees.includes(ctor)))) out.withMay.rightByConstructor++;
+      else if (reaches((wrapperBy.get(g.src) ?? []).filter((c) => covers(c, g.line)), g.dst)) out.withMay.rightThroughWrapper++;
       else if (why !== undefined) out.withMay.notJudged[why]++;
       else {
         out.withMay.contradicted++;
@@ -989,10 +1079,40 @@ export function mustEdgeVerdicts(
   return out;
 }
 
-/** Runtime edge recall of a graph against a runtime answer, per call site and per relation, with the lines that explain it. */
+/** Each class's own `__init__` and `__new__`, the methods of those names whose parent is the class itself, by the class. */
+export function ownConstructors(db: Database): Map<number, number[]> {
+  const rows = db
+    .query(`SELECT m.id, m.parent_id AS parent FROM symbols m JOIN symbols c ON c.id = m.parent_id WHERE m.layer = ? AND m.kind = ? AND c.kind = ? AND m.name IN (${[...CONSTRUCTORS].map(() => "?").join(", ")})`)
+    .all(BASE_LAYER, NODE_LABELS.method, NODE_LABELS.type, ...CONSTRUCTORS) as { id: number; parent: number }[];
+  const out = new Map<number, number[]>();
+  for (const r of rows) out.set(r.parent, [...(out.get(r.parent) ?? []), r.id]);
+  return out;
+}
+
+/**
+ * The calls the runtime followed through a decorator's wrapper to a decorated function or method, as
+ * the "what uses X" benchmark follows them (uses.ts `throughDecorators`, README "A call of a decorated
+ * symbol"): each call seen, explicit or implicit, whose caller maps to a node and which reached a
+ * function nested in a repo decorator D of X, with the runtime recording that nested function calling
+ * X, given with the functions and methods it was followed to, X among them, and the ones it may have
+ * reached. A decorator from outside the repo resolves to no D, so no call is followed through it.
+ */
+export function decoratorWrapperCalls(db: Database, runtime: RuntimeFile, texts: ReadonlyMap<string, string>, nodes: ReadonlyMap<string, readonly RuntimeNode[]> = runtimeNodes(db)): RuntimeCall[] {
+  const rows = symbolRows(db);
+  const kind = new Map(rows.map((r) => [r.id, r.kind]));
+  const seen = seenCalls(runtime.edges, nodes);
+  return throughDecorators(seen, rows, rollUp(rows, CONSTRUCTORS), texts).flatMap((c, i) => {
+    const before = new Set(seen[i]!.callees);
+    const followed = [...c.callees, ...(c.unsure ?? [])].filter((id) => !before.has(id) && ROLLED_FUNCTIONS.has(kind.get(id) ?? ""));
+    return c.caller === undefined || followed.length === 0 ? [] : [{ caller: c.caller, line: c.line, callees: followed, ...(c.lines === undefined ? {} : { lines: c.lines }) }];
+  });
+}
+
+/** Runtime edge recall of a graph against a runtime answer, per call site and per relation, with the lines that explain it; `texts`, the repo's committed Python files, give import aliases and decorators. */
 export function scoreRuntime(
   db: Database,
   runtime: RuntimeFile,
+  texts: ReadonlyMap<string, string>,
 ): { recall: ReturnType<typeof runtimeEdgeRecall>; withMay: ReturnType<typeof runtimeEdgeRecall>; may: MayVerdicts; must: MustVerdicts; relations: ReturnType<typeof runtimeRelationRecall>; detail: string[] } {
   const nodes = runtimeNodes(db);
   const calls = runtimeCalls(runtime.edges, nodes);
@@ -1004,8 +1124,12 @@ export function scoreRuntime(
   const withMay = runtimeEdgeRecall(calls, [...links, ...mayLinks.map(({ src, line, dst }) => ({ src, line, dst }))], around);
   const may = mayEdgeVerdicts(mayLinks, ranCalls(runtime.edges, nodes));
   // Must-edge precision against the same calls, shown only: as judged, and judged with may edges and without targets that cannot run.
-  const must = mustEdgeVerdicts(links, mayLinks, calls, runtimeCalls(runtime.edges, nodes, new Set(["implicit"])), around, targetsThatCannotRun(db));
+  const must = mustEdgeVerdicts(links, mayLinks, calls, runtimeCalls(runtime.edges, nodes, new Set(["implicit"])), around, targetsThatCannotRun(db, texts), {
+    ownConstructors: ownConstructors(db),
+    throughWrapper: decoratorWrapperCalls(db, runtime, texts, nodes),
+  });
   const w = must.withMay;
+  const rightWithMay = w.right + w.rightByMay + w.rightByConstructor + w.rightThroughWrapper;
   const relations = runtimeRelationRecall(calls, links, relationNodes(db));
   const explicit = runtime.edges.filter((e) => e.kind === "explicit");
   const implicit: Causes = {};
@@ -1017,7 +1141,7 @@ export function scoreRuntime(
     `runtime edge recall, must and may edges: ${withMay.n} of ${withMay.of} explicit edges that map to nodes, ${withMay.rolledUp ?? 0} of them by the named symbol around a nested callee (${withMay.n - (withMay.rolledUp ?? 0)} without that roll-up)`,
     `may edges: ${mayLinks.length}; on lines the tests ran, ${may.confirmed} confirmed and ${may.unconfirmed} unconfirmed, ${format({ n: may.confirmed, of: may.confirmed + may.unconfirmed })} confirmed; ${may.notJudged} on lines no test ran, not judged`,
     `runtime must-edge precision, as judged: ${must.asJudged.right} right, ${must.asJudged.contradicted} contradicted, ${format({ n: must.asJudged.right, of: must.asJudged.right + must.asJudged.contradicted })} right; ${must.asJudged.unseen} unseen, on lines where no call from their node was seen, not judged`,
-    `runtime must-edge precision, judged with may edges and without targets that cannot run: ${w.right} right, ${w.rightByMay} right by a may edge, ${w.contradicted} still contradicted (${w.implicitConfirms} of them confirmed by an implicit call), ${format({ n: w.right + w.rightByMay, of: w.right + w.rightByMay + w.contradicted })} right; ${Object.values(w.notJudged).reduce((a, b) => a + b, 0)} not judged, a target that is never what runs; ${w.unseen} unseen, not judged`,
+    `runtime must-edge precision, judged with may edges and without targets that cannot run: ${w.right} right, ${w.rightByMay} right by a may edge, ${w.rightByConstructor} right by the class's own constructor, ${w.rightThroughWrapper} right through its decorator's wrapper, ${w.contradicted} still contradicted (${w.implicitConfirms} of them confirmed by an implicit call), ${format({ n: rightWithMay, of: rightWithMay + w.contradicted })} right; ${Object.values(w.notJudged).reduce((a, b) => a + b, 0)} not judged, a target that is never what runs; ${w.unseen} unseen, not judged`,
     ...(Object.keys(NOT_JUDGED_TARGETS) as NotJudgedTarget[]).map((k) => `runtime must edges not judged, ${NOT_JUDGED_TARGETS[k]}: ${w.notJudged[k]}`),
     `runtime relation recall: ${relations.symbols.n} of ${relations.symbols.of} relations between named symbols, ${relations.filePairs.n} of ${relations.filePairs.of} file pairs`,
     ...Object.entries(sortCauses(implicit)).map(([via, n]) => `runtime implicit edges, by ${via}: ${n}`),
@@ -1107,7 +1231,7 @@ export async function measurePython(repoDir: string, sha: string, strategy: Stra
     }
     const groundTruth = groundTruthEdges(ref, answers, scored);
     const byGroundTruth = edgeRecall(groundTruth.calls, edges);
-    const byRuntime = runtime === undefined ? null : scoreRuntime(db, runtime);
+    const byRuntime = runtime === undefined ? null : scoreRuntime(db, runtime, texts);
     const scores: StrategyScores = {
       fileRecall: { n: files.n, of: files.of },
       typeRecall: { n: types.n, of: types.of },
