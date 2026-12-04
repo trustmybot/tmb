@@ -823,7 +823,7 @@ export const NOT_JUDGED_TARGETS = {
   variable: "a variable, whose value runs (`s = attrs`, then `s()`)",
   protocol: "a method of a class with Protocol among its bases, whose implementations run",
   abstract: "a method decorated with abstractmethod, whose overrides run",
-  unnamedClass: "a class, or its __init__ or __new__, the runtime cannot name: defined inside a function, or with no __init__ or __new__ written in its class chain in the repo",
+  unnamedClass: "a class, or its __init__ or __new__, the runtime cannot name: a class defined inside a function that writes no __init__ or __new__ of its own, or a class defined elsewhere with no __init__ or __new__ written in its class chain in the repo",
 } as const;
 
 /** One of {@link NOT_JUDGED_TARGETS}. */
