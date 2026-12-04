@@ -5,7 +5,7 @@ setDefaultTimeout(30_000);
 // 01M8ZM09EFGR7EFPDXQRCV1MXR, item 4). It only warns: the task always starts, and a missing or
 // unreadable code graph adds nothing. Runs against real git repositories in a temporary folder.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { featureStart, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { graphAreaUpsert } from "../../../../../src/engine/tools/handlers/graph-areas.ts";
@@ -90,6 +90,9 @@ describe("task_start and another branch's area", () => {
 
   test("a code graph that cannot be read adds nothing and never fails task_start", async () => {
     await twoBranches();
+    // The write-ahead log would still hold the areas' pages, so it goes too.
+    rmSync(`${graphDbPath(project)}-wal`, { force: true });
+    rmSync(`${graphDbPath(project)}-shm`, { force: true });
     writeFileSync(graphDbPath(project), "this is not a database, it only looks like one ".repeat(200));
     const started = startTask(["src/login/session.ts"], { feature: FEATURE });
     expect(store.getTask(started.id)!.state).toBe("in_progress");

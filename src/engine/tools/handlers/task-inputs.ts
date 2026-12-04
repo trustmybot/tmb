@@ -104,7 +104,14 @@ export const NOT_ON_REOPEN = ["issue_id", "kind", "feature", "repo", "replaces",
  * `notLinked` names the shared folders the repo's main folder lacks, so the task's worktree has no
  * link to them: the main folder's dependencies are not installed (trustmybot/tmb#286).
  */
-export type TaskStartResult = { id: string; branch: string; worktree: string; brief: TaskBrief; sharedFiles: SharedFile[]; notLinked?: string[] };
+/**
+ * `areaWarnings` names each code graph area of the task's files that another feature branch holds
+ * open, as information: the task still starts (decision 01M8ZM09EFGR7EFPDXQRCV1MXR).
+ */
+export type TaskStartResult = { id: string; branch: string; worktree: string; brief: TaskBrief; sharedFiles: SharedFile[]; notLinked?: string[]; areaWarnings?: AreaWarning[] };
+
+/** An area of the task's files that the feature branch `feature`, not the task's own, holds; `message` says what to do. */
+export type AreaWarning = { area: string; feature: string; message: string };
 
 
 // --- task_brief ---------------------------------------------------------------------------

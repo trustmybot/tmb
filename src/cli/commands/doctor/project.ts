@@ -5,6 +5,7 @@ import { projectRootOf, runningName } from "../../../engine/index.ts";
 import { ghCheck, otherRecordsCheck } from "./place-checks.ts";
 import { extensionsCheck } from "./extensions-check.ts";
 import { GITHUB_GUARD_CHECK, githubGuardCheck } from "./github-guard-check.ts";
+import { AREA_LESS_CHECK, areaLessCheck } from "./area-less-check.ts";
 import { finding, holdsRecord, oneLine, recordCheck, type RecordState } from "./record-check.ts";
 import { checkoutChecks, graphChecks, openTasksCheck, remoteSyncCheck, settingsCheck, unfinishedCheck } from "./state-checks.ts";
 import type { Check, DoctorEnv, Finding, ProjectPlace, RecordContext } from "./types.ts";
@@ -45,6 +46,8 @@ const RECORD_CHECKS: readonly Check<RecordContext>[] = [
   { name: "remote sync", run: ({ env, projectDir, store, settings }) => remoteSyncCheck(env, projectDir, store, settings) },
   // The rules only GitHub can enforce on a Feature branch base; a report only, never a failure.
   { name: GITHUB_GUARD_CHECK, run: ({ env, projectDir, settings }) => githubGuardCheck(env, projectDir, settings) },
+  // The open feature branches no area holds; a report only, never a failure.
+  { name: AREA_LESS_CHECK, run: ({ store, settings }) => areaLessCheck(store, settings) },
   // Whether tmb is used and its record is whole (trustmybot/tmb#257).
   { name: "work around tmb", run: ({ env, projectDir, store, settings }) => workAroundCheck(env, projectDir, store, settings) },
   { name: "run costs", run: ({ store }) => costCheck(store) },

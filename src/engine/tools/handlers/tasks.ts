@@ -9,9 +9,10 @@ import { type Repo, resolveRepo, repoOfRow, workingRepos } from "../../workspace
 import { noBranchingStrategy, presetOf, readSettings, type ReviewMode, reviewModeOf, type Settings, sharedFoldersOf } from "../../workspace/index.ts";
 import { SharedFolders } from "../../workspace/index.ts";
 import { type Actor, type Feature, OPEN as ISSUE_OPEN, type Role, type Store, type Task, clip } from "../../record/index.ts";
-import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, FAILED, type FailureCause, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, type OperationContext, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
+import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, FAILED, type FailureCause, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, type OperationContext, PR_OPEN, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
 import { endTaskRuns, FINISHED, STOPPED } from "../../team/index.ts";
 import { HandlerError } from "../errors.ts";
+import { graphDbPath, mainAreasOfPaths, openGraphDb, TESTS_AREA } from "../../graph/index.ts";
 import { featureForTask, featureTip, noBaseBranch } from "./feature-branches.ts";
 import { backupPush, isAncestor, moveFeature, rebaseOnto } from "./fold.ts";
 import { branchHoldsWork, checkoutLeftAlone, removeTaskCheckout } from "./fold-checkout-cleanup.ts";
@@ -25,12 +26,14 @@ import { truestBase } from "./truest-base.ts";
 import { changedFilesOf, reviewGroupsOf, reviewQueueTasks } from "./review-queue.ts";
 import { briefOf, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskWorktreePath, worktreeReady } from "./task-brief.ts";
 import { type CheckRunOutcome, checkCommit, closeChecks, closeFindings, type CloseFindings, closeResult, committedHead, recordFindings, requireHeadAt, type TaskCloseResult, undoRebaseAndRethrow } from "./task-close.ts";
-import { type TaskDropResult, type TaskFailResult, type TaskKind, type TaskListState, type TaskStartResult, type TaskSummary, NEW_TASK_FIELDS, NOT_ON_REOPEN, taskBriefSchema, taskCloseSchema, taskDropSchema, taskListSchema, taskStartSchema } from "./task-inputs.ts";
+import { type AreaWarning, type TaskDropResult, type TaskFailResult, type TaskKind, type TaskListState, type TaskStartResult, type TaskSummary, NEW_TASK_FIELDS, NOT_ON_REOPEN, taskBriefSchema, taskCloseSchema, taskDropSchema, taskListSchema, taskStartSchema } from "./task-inputs.ts";
 
 export { type OperationContext, TASK_BRANCH_PREFIX } from "./common.ts";
 
 /** The review mode a close records when the project has none set: agile is the default. */
 const DEFAULT_REVIEW_MODE = "agile";
+/** The feature branch states that hold their area, as feature_start counts them. */
+const HOLDS_AREA: ReadonlySet<string> = new Set([FEATURE_OPEN, PR_OPEN, APPROVED]);
 /** The role whose close of a task needs a reason. */
 const PLANNER = "planner";
 
@@ -198,7 +201,8 @@ export class TaskService {
       dropMainFolderSnapshot(dir, id);
       throw error;
     }
-    return { id, branch, worktree, brief: briefOf(store, requireTask(store, id), projectDir), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }) };
+    const warnings = this.areaWarnings(spec.files, repo.name, feature?.id ?? null);
+    return { id, branch, worktree, brief: briefOf(store, requireTask(store, id), projectDir), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }), ...warnings };
   }
 
   /**
@@ -262,7 +266,8 @@ export class TaskService {
       }
       throw error;
     }
-    return { id, branch, worktree, brief: briefOf(store, requireTask(store, id), projectDir), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }) };
+    const warnings = this.areaWarnings(spec.files, task.repo, task.featureId);
+    return { id, branch, worktree, brief: briefOf(store, requireTask(store, id), projectDir), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }), ...warnings };
   }
 
   brief(input: unknown): TaskBrief {
@@ -522,6 +527,44 @@ export class TaskService {
       }
     }
     return shared;
+  }
+
+  /**
+   * The main areas of the task's files that another feature branch of the repo holds (open, pr_open
+   * or approved), each naming that branch; empty answers add no field. It only warns, never refuses
+   * (decision 01M8ZM09EFGR7EFPDXQRCV1MXR), so no graph, or one that cannot be read, adds nothing.
+   * Tests go with every branch, so their area never warns.
+   */
+  private areaWarnings(files: readonly string[], repo: string | null, ownFeature: string | null): { areaWarnings?: AreaWarning[] } {
+    const areas = this.mainAreas(files, repo).filter((area) => area !== TESTS_AREA);
+    if (areas.length === 0) return {};
+    const holders = this.store.listFeatures().filter((feature) => feature.repo === repo && feature.id !== ownFeature && feature.area !== null && HOLDS_AREA.has(feature.state));
+    const warnings = areas.flatMap((area) =>
+      holders
+        .filter((feature) => feature.area === area)
+        .map((feature) => ({
+          area,
+          feature: feature.name,
+          message: `files of this task are in the area ${area}, which the feature branch ${feature.name} holds (${feature.state}): that work belongs on ${feature.name}, or split it into a task there; this task started anyway`,
+        })),
+    );
+    return warnings.length === 0 ? {} : { areaWarnings: warnings };
+  }
+
+  /** The main area of each of `files` in the repo's code graph; none when there is no graph or it cannot be read. */
+  private mainAreas(files: readonly string[], repo: string | null): string[] {
+    try {
+      if (!existsSync(graphDbPath(this.projectDir(), repo))) return [];
+      const db = openGraphDb(this.projectDir(), repo);
+      try {
+        return mainAreasOfPaths(db, files);
+      } finally {
+        db.close();
+      }
+    } catch {
+      // A warning is best effort: a graph that cannot be read must never fail task_start.
+      return [];
+    }
   }
 
   /**
