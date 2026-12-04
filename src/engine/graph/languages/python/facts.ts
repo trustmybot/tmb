@@ -174,6 +174,8 @@ export interface Types {
   derivesFromType(type: PyType): boolean;
   /** The class of the repo an expression's value is, as pyright's type evaluator infers its type; null for anything else. */
   valueClass(expression: ParseNode): ClassNode | null;
+  /** The class of the repo that is the metaclass of the class object an expression's value is, a type variable read as the class it stands for: its effective metaclass, one class node of the repo; null for anything else, `type` and a metaclass outside the repo among them. */
+  metaclassOf(expression: ParseNode): ClassNode | null;
   /**
    * Each class of the repo an expression's value may be an instance of whose instance a call runs
    * through `__call__`, by pyright's type of it: one per member of a union, a type variable read as
@@ -1181,6 +1183,14 @@ export function pythonFacts({ part, program, root, services, commitFiles, envRel
     },
     derivesFromType: (type) => isInstantiableClass(type) && ((type as any).shared.mro as unknown[]).some((m) => isClass(m) && ClassType.isBuiltIn(m, "type")),
     valueClass,
+    metaclassOf: (expression) => {
+      const evaluator = program.evaluator;
+      const type = evaluator?.getType(expression);
+      if (type === undefined) return null;
+      const concrete = evaluator.makeTopLevelTypeVarsConcrete(type);
+      const meta = isInstantiableClass(concrete) ? concrete.shared.effectiveMetaclass : undefined;
+      return meta !== undefined && isClass(meta) ? classOfType(meta) : null;
+    },
     calledInstanceClasses,
     declKey,
     declOf,

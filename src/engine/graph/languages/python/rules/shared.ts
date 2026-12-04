@@ -587,44 +587,102 @@ const isSuperCall = (receiver: ParseNode): boolean => receiver.nodeType === NODE
 
 /**
  * How many of a plain function's or a `staticmethod`'s first parameters a call fills before its
- * written arguments, by Python's descriptor rule (Data model, "Implementing Descriptors"), only on
- * proof; null, so only keyword arguments bind, for any callee no proof below reads.
- * None, the function unbound: a bare name every binding of which is F itself or an import of it
- * (defNamed); an attribute read on a module or on a class object, `K.h(x)` or `cls.h(x)` in a
- * classmethod; or, read through an instance, an attribute every store of which in the class tree
- * is on the instance or wraps its value in `staticmethod(...)`, or whose def Python's lookup finds
- * is F itself, a `staticmethod`.
+ * written arguments, by Python's descriptor rule (Data model, "Implementing Descriptors"), read from
+ * the value that reaches the call, not the path it is read through, and only on proof; null, so
+ * only keyword arguments bind, for any callee no proof below reads.
+ * None, the function unbound: a bare name, an attribute of a module, or an attribute of a class
+ * object, `K.h(x)` or `cls.h(x)` in a classmethod, every binding of which holds F unbound
+ * (holdsUnbound); or, read through an instance, an attribute whose def Python's lookup finds is F
+ * itself, a `staticmethod`, or every store of which in the class tree is on the instance or wraps
+ * its value in `staticmethod(...)`, each value holding F unbound. A class object whose metaclass, a
+ * class of the repo, binds the attribute is none: Python may pass the class first.
  * One, the function bound to the instance: read through an instance of one class K of the repo
  * (receiverClass), or through `super()` of a class whose base pyright names as K (valueClass),
- * every store to the attribute in K's class tree (attributeStores) is on the class and unwrapped.
- * Null for the rest: a bare name that is a variable or a parameter, a call result, a subscript, a
- * receiver of unknown or union type, an attribute both kinds of store reach, or one no store binds.
+ * every store to the attribute in K's class tree (attributeStores) is on the class and unwrapped,
+ * its value holding F unbound.
+ * Null for the rest: a binding or a store of any other value, a bound method `K().h`, a call
+ * result, a parameter; a receiver of unknown or union type; an attribute both kinds of store
+ * reach, or one no store binds. `steps` bounds the aliases followed, as MAX_ALIAS_STEPS does.
  */
-const storedFunctionOffset = (ctx: RuleContext, callee: ParseNode, calleeFile: string, fn: ParseNode): number | null => {
+const storedFunctionOffset = (ctx: RuleContext, callee: ParseNode, calleeFile: string, fn: ParseNode, steps = MAX_ALIAS_STEPS): number | null => {
   const { facts } = ctx;
-  if (callee.nodeType === NODE.Name) return facts.defNamed(calleeFile, callee)?.def === fn ? 0 : null;
+  if (callee.nodeType === NODE.Name) return holdsUnbound(ctx, calleeFile, callee, fn, steps) ? 0 : null;
   if (callee.nodeType !== NODE.MemberAccess) return null;
   const receiver = callee.d.leftExpr as ParseNode;
   const type = facts.typeOf(receiver);
   if (type === undefined || facts.isUnknownType(type)) return null;
-  if (facts.isModuleType(type) || facts.isClassObject(receiver)) return 0;
+  const name = callee.d.member.d.value as string;
+  if (facts.isModuleType(type)) return holdsUnbound(ctx, calleeFile, callee, fn, steps) ? 0 : null;
+  if (facts.isClassObject(receiver)) {
+    const meta = facts.metaclassOf(receiver);
+    if (meta !== null && facts.classTree(meta).some((c) => facts.classBindingsOfRepo().get(c)?.has(name))) return null;
+    return holdsUnbound(ctx, calleeFile, callee, fn, steps) ? 0 : null;
+  }
   // receiverClass reads `self` typed as Self as the class it stands for, and is null for `super()`.
   const cls = isSuperCall(receiver) ? facts.valueClass(receiver) : facts.receiverClass(calleeFile, callee);
   if (cls === null) return null;
-  const name = callee.d.member.d.value as string;
   if (facts.attributeDef(cls, name)?.def === fn) return 0;
   let bound = false;
   let unbound = false;
   for (const each of facts.classTree(cls)) {
     for (const store of facts.attributeStores(each, name)) {
-      const value = store.value;
-      const static_ = value.nodeType === NODE.Call && facts.isStandard(facts.fileOf(store.uri), value.d.leftExpr as ParseNode, "builtins.staticmethod");
-      if (store.onClass && !static_) bound = true;
+      const file = facts.fileOf(store.uri);
+      const wrapped = staticmethodArgument(ctx, file, store.value);
+      if (steps === 0 || storedFunctionOffset(ctx, wrapped ?? store.value, file, fn, steps - 1) !== 0) return null;
+      if (store.onClass && wrapped === null) bound = true;
       else unbound = true;
     }
   }
   if (bound === unbound) return null;
   return bound ? 1 : 0;
+};
+
+/**
+ * Whether every binding of a name or attribute written in `file` holds F unbound: pyright's
+ * declarations of it, all in the repo, and every binding the syntax shows in their scopes and the
+ * scope the use is looked up in (syntaxBindings), with no class below the receiver's that may bind
+ * it again (reboundBelow). See bindingsHoldUnbound for what each binding must be.
+ */
+const holdsUnbound = (ctx: RuleContext, file: string, expr: ParseNode, fn: ParseNode, steps: number): boolean => {
+  const { facts } = ctx;
+  const at = lastNameAt(expr);
+  if (at === null) return false;
+  const decls = facts.declarationsAt(file, at, "definition");
+  return bindingsHoldUnbound(ctx, decls, { uri: facts.uriOf(file), node: expr }, fn, steps) && !facts.reboundBelow(file, expr, decls);
+};
+/**
+ * Whether declarations, and every binding the syntax shows beside them, each hold F unbound: F's
+ * own def, `@overload` stubs before it read as it (heldDeclaration); an import that leads, by
+ * pyright's definition of the name it binds, to bindings that hold F unbound; or an assignment
+ * whose value is a name or attribute that storedFunctionOffset reads as F unbound, or such a value
+ * in `staticmethod(...)`. Any other binding, a declaration outside the repo, or one no declaration
+ * stands for, holds no proof.
+ */
+const bindingsHoldUnbound = (ctx: RuleContext, decls: readonly Declaration[], use: { uri: Uri; node: ParseNode } | null, fn: ParseNode, steps: number): boolean => {
+  const { facts } = ctx;
+  if (decls.length === 0 || decls.some((d) => !facts.inRepo(d.uri))) return false;
+  const read = facts.syntaxBindings(decls, use);
+  if (!read.complete) return false;
+  const all = [...new Map([...decls, ...read.decls].map((d) => [facts.declKey(d), d])).values()];
+  const held = facts.heldDeclaration(all);
+  if (held !== null && facts.declaredAt(held.uri, held.range) === fn) return true;
+  return all.every((d) => {
+    if (!facts.inRepo(d.uri)) return false;
+    const declared = facts.declaredAt(d.uri, d.range);
+    if (declared !== null) return declared === fn;
+    if (steps === 0) return false;
+    if (importBinding(ctx, d.uri, d.range)) return bindingsHoldUnbound(ctx, facts.definitionsAt(d.uri, d.range.start), null, fn, steps - 1);
+    const value = facts.assignedValue(d.uri, d.range);
+    if (value === null) return false;
+    const file = facts.fileOf(d.uri);
+    return storedFunctionOffset(ctx, staticmethodArgument(ctx, file, value) ?? value, file, fn, steps - 1) === 0;
+  });
+};
+/** The one value a call `staticmethod(v)` wraps, `staticmethod` proven the standard library's where it is written; null for any other value. */
+const staticmethodArgument = (ctx: RuleContext, file: string, value: ParseNode): ParseNode | null => {
+  if (value.nodeType !== NODE.Call || !ctx.facts.isStandard(file, value.d.leftExpr as ParseNode, "builtins.staticmethod")) return null;
+  const args = value.d.args as ParseNode[];
+  return args.length === 1 && args[0]!.d.argCategory === SIMPLE_ARGUMENT && args[0]!.d.name === undefined ? (args[0]!.d.valueExpr as ParseNode) : null;
 };
 
 /**

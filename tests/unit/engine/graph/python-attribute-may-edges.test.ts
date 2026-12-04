@@ -519,6 +519,135 @@ const SHAPES: Record<string, string> = {
   ),
 };
 
+/**
+ * A plain function reached through a module variable, a class attribute, an instance attribute or
+ * a metaclass, read off Python's descriptor rule by the value each holds, not the path it is read
+ * through: a value that is the def itself, or the def in `staticmethod(...)`, is called unbound; a
+ * bound method `K().h` stored anywhere, or a function found on a class's metaclass, gets its
+ * instance or class first, so no written argument binds to the def's first parameter there.
+ */
+const HELD: Record<string, string> = {
+  "mod.py": lines(
+    "def save():",
+    "    return 1",
+    "",
+    "",
+    "def load():",
+    "    return 2",
+    "",
+    "",
+    "def g1(a, b=None):",
+    "    a()  # site:g1_a",
+    "",
+    "",
+    "class K1:",
+    "    h = g1",
+    "",
+    "",
+    "bm = K1().h",
+    "",
+    "",
+    "def g2(a, b=None):",
+    "    a()  # site:g2_a",
+    "",
+    "",
+    "class K2:",
+    "    h = g2",
+    "",
+    "",
+    "class Holder2:",
+    "    h = K2().h",
+    "",
+    "",
+    "def g3(a, b=None):",
+    "    a()  # site:g3_a",
+    "",
+    "",
+    "class K3:",
+    "    h = g3",
+    "",
+    "",
+    "class Keeper:",
+    "    def __init__(self):",
+    "        self.cb = K3().h",
+    "",
+    "    def go(self):",
+    "        return self.cb(save)",
+    "",
+    "",
+    "def g6(a, b=None):",
+    "    a()  # site:g6_a",
+    "",
+    "",
+    "class M6(type):",
+    "    h = g6",
+    "",
+    "",
+    "class K6(metaclass=M6):",
+    "    pass",
+    "",
+    "",
+    "K6.h(save)",
+    "",
+    "",
+    "def p1(a, b=None):",
+    "    a()  # site:p1_a",
+    "",
+    "",
+    "def p2(a, b=None):",
+    "    a()  # site:p2_a",
+    "",
+    "",
+    "class PK:",
+    "    h = p2",
+    "",
+    "",
+    "def p4(a, b=None):",
+    "    a()  # site:p4_a",
+    "",
+    "",
+    "class PI:",
+    "    def __init__(self):",
+    "        self.cb = p4",
+    "",
+    "    def go(self):",
+    "        return self.cb(save)",
+    "",
+    "",
+    "def p5(a, b=None):",
+    "    a()  # site:p5_a",
+    "    return b()  # site:p5_b",
+    "",
+    "",
+    "class PB:",
+    "    h = p5",
+    "",
+    "",
+    "PB().h(save)",
+    "",
+    "",
+    "def p6(a, b=None):",
+    "    a()  # site:p6_a",
+    "",
+    "",
+    "p6alias = p6",
+  ),
+  "user.py": lines(
+    "import mod",
+    "from mod import save, bm, Holder2",
+    "",
+    "mod.bm(save)",
+    "bm(save)",
+    "mod.Holder2.h(save)",
+    "Holder2.h(save)",
+    "mod.Keeper().go()",
+    "mod.p1(save)",
+    "mod.PK.h(save)",
+    "mod.PI().go()",
+    "mod.p6alias(save)",
+  ),
+};
+
 /** Branches of `or` and of a conditional expression passed as arguments: the shared value reading gives the parameter rule both. */
 const BRANCHES: Record<string, string> = {
   "branches.py": lines(
@@ -653,10 +782,32 @@ describe("may edges of a call of an attribute that holds a callable, Python, typ
     db.close();
   });
 
-  test("a call result, a subscript, a conditional expression and a def's name rebound in a loop bind no positional argument to the first parameter", async () => {
+  test("a call result, a subscript and a conditional expression bind no positional argument to the first parameter; a def's name rebound to a bound method in a loop gets no may edge, its first, unbound pass missed by choice", async () => {
     const { db, rows } = await typeBased(SHAPES);
     expect(at(rows, SHAPES, "shapes.py", "rg_a", "parameter")).toEqual([]);
     expect(at(rows, SHAPES, "shapes.py", "lg_a", "parameter")).toEqual([]);
+    db.close();
+  });
+
+  test("a bound method held by a module variable, its import or a class attribute binds no positional argument to the first parameter", async () => {
+    const { db, rows } = await typeBased(HELD);
+    expect(at(rows, HELD, "mod.py", "g1_a", "parameter")).toEqual([]);
+    expect(at(rows, HELD, "mod.py", "g2_a", "parameter")).toEqual([]);
+    db.close();
+  });
+
+  test("a bound method stored on the instance, and a function found on the class's metaclass, bind no positional argument to the first parameter", async () => {
+    const { db, rows } = await typeBased(HELD);
+    expect(at(rows, HELD, "mod.py", "g3_a", "parameter")).toEqual([]);
+    expect(at(rows, HELD, "mod.py", "g6_a", "parameter")).toEqual([]);
+    db.close();
+  });
+
+  test("the def read through a module, a class, an instance store of the def or a module alias of it binds from the first parameter; through an instance of its class, from the second", async () => {
+    const { db, rows } = await typeBased(HELD);
+    for (const site of ["p1_a", "p2_a", "p4_a", "p6_a"]) expect([site, at(rows, HELD, "mod.py", site, "parameter")]).toEqual([site, ["save (1)"]]);
+    expect(at(rows, HELD, "mod.py", "p5_a", "parameter")).toEqual([]);
+    expect(at(rows, HELD, "mod.py", "p5_b", "parameter")).toEqual(["save (1)"]);
     db.close();
   });
 });
