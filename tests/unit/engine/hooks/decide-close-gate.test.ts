@@ -59,6 +59,22 @@ describe("the close gate", () => {
     expect(gateDecisions().map((decision) => decision.decision)).toEqual(["deny", "deny"]);
   });
 
+  test("marks the ownership deny with the task whose worktree holds the folder, and no other answer", () => {
+    const a = task("a");
+    const b = task("b");
+    expect(close(a.id, b.worktree)).toMatchObject({ decision: "deny", worktreeOwner: b.id });
+    expect(close(a.id, a.worktree)).not.toHaveProperty("worktreeOwner");
+  });
+
+  test("of nested worktrees, the deepest holds the folder", () => {
+    const outer = task("outer");
+    const inner = task(path.join("outer", "inner"));
+    const folder = path.join(inner.worktree, "src");
+    expect(close(inner.id, folder).decision).toBe("allow");
+    expect(close(outer.id, folder)).toMatchObject({ decision: "deny", worktreeOwner: inner.id });
+    expect(close(inner.id, path.join(outer.worktree, "src"))).toMatchObject({ decision: "deny", worktreeOwner: outer.id });
+  });
+
   test("denies through a symlink to another task's worktree, since paths are compared resolved", () => {
     const a = task("a");
     const b = task("b");

@@ -7,7 +7,8 @@ import {
   detectBaseBranch,
   emptySyncRow,
   gitFailure,
-  githubRepoOf,
+  issueRemoteOf,
+  issueRepoOf,
   issueSyncOf,
   openProjectStore,
   readSettings,
@@ -115,14 +116,16 @@ export async function syncProject(projectDir: string, options: SyncOptions = {})
   if (!opened.ok) return [{ repo: ".", remote: null, ok: false, cannot: "no_record", why: opened.error.message }];
   const store = opened.store;
   try {
-    const mode = issueSyncOf(readSettings(store));
+    const settings = readSettings(store);
+    const mode = issueSyncOf(settings);
     if (mode === "off") return [{ repo: ".", remote: null, ok: false, cannot: "off", why: "issue sync is off" }];
     const policies = workspaceRepos(store);
     const repos = policies === null ? [{ path: ".", dir: projectDir }] : workingRepos(policies).map((name) => ({ path: name, dir: repoDirOf(projectDir, name) }));
     const outcomes: SyncOutcome[] = [];
     for (const repo of repos) {
       const baseBranch = (): string | null => baseBranchOf(store, projectDir, repo.path, repo.dir);
-      outcomes.push(await syncRepo(store, repo.path, repo.dir, options, mode === "open", baseBranch));
+      const issueRemote = issueRemoteOf(settings, policies === null ? null : repo.path);
+      outcomes.push(await syncRepo(store, repo.path, repo.dir, options, mode === "open", baseBranch, issueRemote));
     }
     return outcomes;
   } catch (error) {
@@ -168,11 +171,13 @@ function fetchBase(store: Store, remote: string, dir: string, base: string, git:
 /**
  * `openOnly`: the Human chose only the open issues, so closed ones never held are not copied in.
  * `baseBranch` names the repo's base branch, asked only after a poll that records a merge.
+ * `issueRemote`: the repo's issue_remote; one that names no GitHub repository leaves the repo unread, never origin's.
+ * The fetch after a merge still targets the repo's own git dir and origin's base branch, which issue_remote does not change.
  */
-async function syncRepo(store: Store, path: string, dir: string, options: SyncOptions, openOnly: boolean, baseBranch: () => string | null): Promise<SyncOutcome> {
+async function syncRepo(store: Store, path: string, dir: string, options: SyncOptions, openOnly: boolean, baseBranch: () => string | null, issueRemote: string | null): Promise<SyncOutcome> {
   const clock = options.now ?? (() => new Date());
-  const repo: Repo | null = githubRepoOf(dir);
-  if (repo === null) return { repo: path, remote: null, ok: false, cannot: "not_github", why: "origin names no GitHub repository" };
+  const repo: Repo | null = issueRepoOf(dir, issueRemote);
+  if (repo === null) return { repo: path, remote: null, ok: false, cannot: "not_github", why: issueRemote === null ? "origin names no GitHub repository" : `issue_remote ${issueRemote} names no GitHub repository` };
   const remote = `${repo.host}/${repo.owner}/${repo.name}`;
   const started = clock();
   const by = options.by ?? `${process.pid}@${os.hostname()}`;

@@ -6,7 +6,7 @@ import { HUMAN, Paint } from "../../program/index.ts";
 import { wiredProgramAt } from "../../updates/index.ts";
 import { DEFAULT_PROGRAM_NAME, type SetupFlags, SetupError, type SetupOptions } from "./options.ts";
 
-export const NO_SETTINGS: Settings = { host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null };
+export const NO_SETTINGS: Settings = { host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null, account: null, issue_remote: null };
 
 export abstract class SetupRun {
   protected readonly projectDir: string;

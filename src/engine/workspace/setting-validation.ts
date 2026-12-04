@@ -4,7 +4,7 @@ import { RESOLUTION_STRATEGIES, type ResolutionStrategy } from "../graph/index.t
 import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/index.ts";
 import { AXIS_LABELS, isWorkflowPresetId, nearestBuiltPreset, unbuiltAxes, WORKFLOW_PRESETS } from "./workflow-presets.ts";
 import { renamedHint, STRATEGY_KEY_BEFORE_RENAME, STRATEGY_RENAMED_TEXT, strategyRenamed } from "./setting-renames.ts";
-import { BRANCHING_STRATEGIES, type BranchingStrategy, HOST_ROLES, type HostRole, type HostRoles, ISSUE_SYNC_MODES, type IssueSync, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type SettingValues } from "./setting-types.ts";
+import { ACCOUNT_PATTERN, BRANCHING_STRATEGIES, type BranchingStrategy, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_MODES, type IssueSync, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type SettingValues } from "./setting-types.ts";
 
 export class SettingError extends Error {
   override name = "SettingError";
@@ -59,6 +59,22 @@ function branchingStrategy(value: unknown): BranchingStrategy {
 function resolutionStrategy(value: unknown): ResolutionStrategy {
   if (!RESOLUTION_STRATEGIES.includes(value as ResolutionStrategy)) throw new SettingError(`graph resolution must be ${RESOLUTION_STRATEGIES.join(" or ")}, got ${JSON.stringify(value)}`);
   return value as ResolutionStrategy;
+}
+
+/** Checks a GitHub login for the account setting. Throws SettingError. */
+function account(value: unknown): string {
+  if (typeof value !== "string" || !new RegExp(ACCOUNT_PATTERN).test(value)) {
+    throw new SettingError(`account must be a GitHub login: letters, digits and hyphens, up to 39, not starting with a hyphen (${ACCOUNT_PATTERN}), got ${JSON.stringify(value)}`);
+  }
+  return value;
+}
+
+/** Checks where issues come from: a git remote's name, such as upstream, or an owner/name. Throws SettingError. */
+function issueRemote(value: unknown): string {
+  if (typeof value !== "string" || !new RegExp(ISSUE_REMOTE_PATTERN).test(value)) {
+    throw new SettingError(`issue remote must be a git remote's name, such as upstream, or an owner/name, such as octo/shop (${ISSUE_REMOTE_PATTERN}), got ${JSON.stringify(value)}`);
+  }
+  return value;
 }
 
 /** Checks one host role. Throws SettingError. */
@@ -195,6 +211,7 @@ function repoPolicies(value: unknown): RepoPolicies {
     if (fields.shared_folders !== undefined) policy.shared_folders = atKey([...at, "shared_folders"], () => folderList(fields.shared_folders));
     if (fields.branching_strategy !== undefined) policy.branching_strategy = atKey([...at, "branching_strategy"], () => branchingStrategy(fields.branching_strategy));
     if (fields.graph_resolution !== undefined) policy.graph_resolution = atKey([...at, "graph_resolution"], () => resolutionStrategy(fields.graph_resolution));
+    if (fields.issue_remote !== undefined) policy.issue_remote = atKey([...at, "issue_remote"], () => issueRemote(fields.issue_remote));
     if (policy.exempt !== true && policy.base_branch === undefined) throw new SettingError(`the repo ${name} needs a base_branch, or exempt: true`, at);
     repos[name] = policy;
   }
@@ -288,6 +305,10 @@ export function validateSetting<N extends SettingName>(name: N, value: unknown):
       return roleModels(value) as SettingValues[N];
     case "labels":
       return labelList(value) as SettingValues[N];
+    case "account":
+      return account(value) as SettingValues[N];
+    case "issue_remote":
+      return issueRemote(value) as SettingValues[N];
   }
   if ((name as string) === STRATEGY_KEY_BEFORE_RENAME) throw new SettingError(`${STRATEGY_RENAMED_TEXT}; set branching_strategy instead`);
   throw new SettingError(`unknown setting ${JSON.stringify(name)}; the settings are ${SETTING_NAMES.join(", ")}`);

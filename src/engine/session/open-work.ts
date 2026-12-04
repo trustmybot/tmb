@@ -1,7 +1,8 @@
 // The open work in the record a new session is told: open issues, open tasks and tasks in review,
 // so the session resumes from the record rather than from any earlier conversation, and the extensions
 // whose wiring failed, so a broken install is never silent (trustmybot/tmb#468).
-import { type Store, clip } from "../record/index.ts";
+import { type Store, clip, othersAssignees } from "../record/index.ts";
+import { readSettings } from "../workspace/index.ts";
 
 export const OPEN_WORK_HEADING = "## Open work in the record";
 export const OPEN_WORK_MAX = 20;
@@ -14,9 +15,11 @@ function openIssues(store: Store, max: number): string {
   // Ids sort in time order, so the newest issues come last in the store's list.
   const open = store.listIssues({ state: "open" }).reverse();
   if (open.length === 0) return "No open issues.";
+  const { account } = readSettings(store);
   const lines = open.slice(0, max).map((issue) => {
     const decision = store.newestDecision(issue.id);
-    return `- ${issue.id} ${issue.title}${decision ? ` (decision: ${clip(decision.body)})` : ""}`;
+    const others = othersAssignees(issue.assignees, account);
+    return `- ${issue.id} ${issue.title}${others ? ` (assigned to ${others.join(", ")})` : ""}${decision ? ` (decision: ${clip(decision.body)})` : ""}`;
   });
   if (open.length > max) lines.push(`- …and ${open.length - max} older open issues; issue_list shows them all.`);
   return `Newest first:\n\n${lines.join("\n")}`;

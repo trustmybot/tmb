@@ -9,6 +9,7 @@ import path from "node:path";
 import { openProjectStore } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { OPEN_WORK_MAX, openWork } from "../../../../src/engine/session/index.ts";
+import { writeSetting } from "../../../../src/engine/workspace/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -45,6 +46,29 @@ describe("the open tasks at session start", () => {
     const issue = store.createIssue(PLANNER, { title: "Goal" });
     const task = store.appendTask(PLANNER, { issueId: issue, title: "Work", state: "in_progress" });
     expect(taskLine(task)).toBe(`- ${task} Work (issue ${issue}, worktree none)`);
+  });
+});
+
+describe("issues assigned to someone else at session start (trustmybot/tmb#411)", () => {
+  const issueLine = (issueId: string) => openWork(store, OPEN_WORK_MAX).split("\n").find((line) => line.startsWith(`- ${issueId} `));
+
+  test("with the account set, an issue assigned only to others is marked with its assignees", () => {
+    writeSetting(store, HUMAN, "account", "carol");
+    const issue = store.createIssue(PLANNER, { title: "Theirs", assignees: ["alice", "bob"] });
+    expect(issueLine(issue)).toBe(`- ${issue} Theirs (assigned to alice, bob)`);
+  });
+
+  test("an issue assigned to the account, in another case, or to no one is not marked", () => {
+    writeSetting(store, HUMAN, "account", "carol");
+    const mine = store.createIssue(PLANNER, { title: "Mine", assignees: ["alice", "Carol"] });
+    const nobody = store.createIssue(PLANNER, { title: "Nobody's" });
+    expect(issueLine(mine)).toBe(`- ${mine} Mine`);
+    expect(issueLine(nobody)).toBe(`- ${nobody} Nobody's`);
+  });
+
+  test("with the account unset, an assigned issue's line is unchanged", () => {
+    const issue = store.createIssue(PLANNER, { title: "Theirs", assignees: ["alice"] });
+    expect(issueLine(issue)).toBe(`- ${issue} Theirs`);
   });
 });
 

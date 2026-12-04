@@ -193,6 +193,17 @@ export function issueRefOf(remoteUrl: string | null): string | null {
   return found ? `${found[1]}/${found[2]}#${found[3]}` : null;
 }
 
+/**
+ * The assignees of an issue that is someone else's, or null when it is the user's: it is someone
+ * else's when `account` is set, it has an assignee, and none of its assignees is `account`. Logins
+ * compare case-insensitively, as GitHub's do (trustmybot/tmb#411).
+ */
+export function othersAssignees(assignees: readonly string[], account: string | null): string[] | null {
+  if (account === null || assignees.length === 0) return null;
+  const mine = account.toLowerCase();
+  return assignees.some((login) => login.toLowerCase() === mine) ? null : [...assignees];
+}
+
 /** Flattens whitespace and cuts text to at most SNIPPET_MAX characters, marking a cut with an ellipsis. */
 export function clip(text: string): string {
   const flat = text.replace(/\s+/g, " ").trim();

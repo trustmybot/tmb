@@ -317,7 +317,7 @@ describe("TOML", () => {
       shared_folders: [],
       graph_resolution: "type-based",
       repos: {
-        "apps/web": { base_branch: "main", checks: ["bun test"], shared_folders: ["node_modules"], branching_strategy: "feature-branch", graph_resolution: "name-based" },
+        "apps/web": { base_branch: "main", checks: ["bun test"], shared_folders: ["node_modules"], branching_strategy: "feature-branch", graph_resolution: "name-based", issue_remote: "octo/shop" },
         api: { exempt: true },
         "docs folder": { git: false },
         "empty.policy": {},
@@ -332,6 +332,8 @@ describe("TOML", () => {
         },
         mapping: { "Bug Report": "status/triage", "needs/triage": "status/triage" },
       },
+      account: "octo-cat",
+      issue_remote: "upstream",
     };
     const table = settings as unknown as TomlTable;
     expect(roundTrip(table)).toEqual(table);

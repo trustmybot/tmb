@@ -114,7 +114,7 @@ Wait for: the base branch brought in; a conflict changes nothing and names the f
 Call MCP tool: `feature_brief`
 Parameters: feature
 Wait for: the `feature=<name>` line
-Start the reviewer with that line at the head of its prompt. A fail: one task per blocking finding (back to Phase 1), then review again. The reviewer judges the branch when the topic is done, never mid-way, except to open an early pull request with `needed_by`, and again at each new tip after a fail or a base merge.
+Start the reviewer with that line at the head of its prompt. A fail: one task per blocking finding (back to Phase 1), then review again. The reviewer judges the branch when the topic is done, never mid-way, and again at each new tip after a fail or a base merge. `feature_review` is refused while a task is open, so an early pull request with a task still open needs the Human's waiver.
 On a pass, judge the design fit: each group in the brief names its task's design `doc`; read it and check the task's commits follow it. A task that names no doc is judged against its issue's decisions. A misfit is one task per finding, like a fail.
 
 #### Step 13: Open the pull request
@@ -177,7 +177,7 @@ Solution: pass `feature`; a request that adds to an open branch's work goes on t
 
 Error: `feature_pr` is refused: `<n> task(s) on <feature> are not done yet`
 Cause: the topic is not done; a pull request opens when it is.
-Solution: wait for the tasks, or, when another branch needs this one's code now, pass `needed_by` with that branch's name.
+Solution: wait for the tasks, or, when another branch needs this one's code now, pass `needed_by` with that branch's name. The tip still needs a pass or the Human's waiver; with a task open, only the waiver can hold it.
 
 Error: `feature_start` is refused: `this session already has the open feature branch <name> in <repo>`
 Cause: one planner session carries one topic at a time in each repo.

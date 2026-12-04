@@ -48,6 +48,7 @@ export {
   type IssueSummary,
   type IssuePage,
   issueRefOf,
+  othersAssignees,
   ISSUE_PAGE_DEFAULT,
   ISSUE_PAGE_MAX,
   type NewCheckRun,

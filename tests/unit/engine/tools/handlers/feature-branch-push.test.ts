@@ -1,8 +1,14 @@
 // A task's close pushes the feature branch to origin as a backup. Runs against real git repositories in a temporary folder.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import path from "node:path";
+import { writeSetting } from "../../../../../src/engine/index.ts";
 import {
+  createArguments,
   FeatureReviewService,
+  listArguments,
+  listedPullRequest,
+  type PullRequestTarget,
   featurePr,
   featureStart,
   featureWaive,
@@ -180,5 +186,117 @@ describe("feature_pr while a task on the branch is open", () => {
     expect(featurePr(store, PLANNER, { feature: FEATURE, title: "The goal" }, context()).url).toBeNull();
     expect(store.findFeature(FEATURE)).toMatchObject({ state: "approved" });
     expect(featureEvents().at(-1)!.data).not.toHaveProperty("needed_by");
+  });
+});
+
+/**
+ * A fork (trustmybot/tmb#411): origin is the Human's copy on GitHub, rewritten to a local bare repository
+ * so the push needs no network, and the remote `upstream` is the repository issues come from.
+ */
+function useFork(): { origin: string } {
+  const origin = path.join(scratch, "origin.git");
+  git(scratch, "init", "-q", "--bare", origin);
+  git(project, "remote", "add", "origin", "https://github.com/me/r.git");
+  git(project, "config", `url.${origin}.insteadOf`, "https://github.com/me/r.git");
+  git(project, "remote", "add", "upstream", "https://github.com/Up/R.git");
+  return { origin };
+}
+
+/** A fake GitHub that keeps each call's arguments and target; `opens` false makes the create fail, as when one is open already. */
+function targetedPullRequests(url: string, opens = true) {
+  const opened: { args: readonly string[]; target: PullRequestTarget }[] = [];
+  const listed: { branch: string; target: PullRequestTarget }[] = [];
+  const pullRequests: PullRequests = {
+    open: (_dir, args, target) => (opened.push({ args, target }), opens ? { ok: true, url } : { ok: false, why: "a pull request already exists" }),
+    existing: (_dir, branch, target) => (listed.push({ branch, target }), url),
+  };
+  return { pullRequests, opened, listed };
+}
+
+const UP = { host: "github.com", owner: "Up", name: "R" };
+
+describe("feature_pr on a fork (trustmybot/tmb#411)", () => {
+  beforeEach(() => {
+    featureStart(store, HUMAN, { name: FEATURE }, context());
+  });
+
+  const openIt = (pullRequests: PullRequests) => {
+    startTask(["src/c"]);
+    featureWaive(store, HUMAN, { feature: FEATURE, reason: "the Human waived it" }, context());
+    return new FeatureReviewService(store, PLANNER, context(), pullRequests).pr({ feature: FEATURE, title: "The goal", needed_by: "feat/other" });
+  };
+  const pullRequestRows = () => {
+    const db = new Database(path.join(project, ".tmb", "trajectory.db"), { readonly: true });
+    try {
+      return db.query("SELECT url, remote, head_remote FROM pull_requests").all();
+    } finally {
+      db.close();
+    }
+  };
+
+  test("with issue_remote naming another repository, it opens there with the head on origin's owner, and records both sides", () => {
+    const { origin } = useFork();
+    writeSetting(store, HUMAN, "issue_remote", "upstream");
+    const upstream = store.mirror.remoteOf({ kind: "tmb", source: "syncer" }, "github.com/up/r");
+    const fake = targetedPullRequests("https://github.com/Up/R/pull/5");
+
+    expect(openIt(fake.pullRequests).url).toBe("https://github.com/Up/R/pull/5");
+    const [call] = fake.opened;
+    expect(call!.target).toEqual({ repo: UP, headOwner: "me" });
+    expect(call!.args.slice(0, 4)).toEqual(["--base", "main", "--head", `me:${FEATURE}`]);
+    expect(createArguments(call!.args, call!.target).slice(0, 4)).toEqual(["pr", "create", "--repo", "Up/R"]);
+    // The push still goes to origin.
+    expect(git(origin, "rev-parse", `refs/heads/${FEATURE}`)).toBe(tip());
+    expect(pullRequestRows()).toEqual([{ url: "https://github.com/Up/R/pull/5", remote: upstream, head_remote: "github.com/me/r" }]);
+  });
+
+  test("on a fork, a pull request already open is found on the upstream, by origin's owner", () => {
+    useFork();
+    writeSetting(store, HUMAN, "issue_remote", "upstream");
+    const fake = targetedPullRequests("https://github.com/Up/R/pull/6", false);
+    expect(openIt(fake.pullRequests).url).toBe("https://github.com/Up/R/pull/6");
+    expect(fake.listed).toEqual([{ branch: FEATURE, target: { repo: UP, headOwner: "me" } }]);
+    expect(store.findFeature(FEATURE)).toMatchObject({ state: "pr_open", prUrl: "https://github.com/Up/R/pull/6" });
+  });
+
+  test("with issue_remote unset, or naming origin's own repository in another case, the arguments are as before", () => {
+    useFork();
+    for (const issueRemote of [null, "ME/r"]) {
+      if (issueRemote !== null) writeSetting(store, HUMAN, "issue_remote", issueRemote);
+      const fake = targetedPullRequests("https://github.com/me/r/pull/1", false);
+      store.updateFeature(HUMAN, store.findFeature(FEATURE)!.id, { state: "open" });
+      openIt(fake.pullRequests);
+      expect(fake.opened[0]!.target).toEqual({});
+      expect(fake.opened[0]!.args.slice(0, 4)).toEqual(["--base", "main", "--head", FEATURE]);
+      expect(fake.listed).toEqual([{ branch: FEATURE, target: {} }]);
+    }
+  });
+});
+
+describe("gh's arguments for a pull request's target", () => {
+  const FORK: PullRequestTarget = { repo: UP, headOwner: "me" };
+
+  test("with no repository, the create and the list are as before", () => {
+    expect(createArguments(["--base", "main", "--head", "b"], {})).toEqual(["pr", "create", "--base", "main", "--head", "b"]);
+    expect(listArguments("b", {})).toEqual(["pr", "list", "--head", "b", "--state", "open", "--json", "url", "--jq", ".[0].url"]);
+    expect(listedPullRequest("https://github.com/me/r/pull/1\n", {})).toBe("https://github.com/me/r/pull/1");
+    expect(listedPullRequest("", {})).toBeNull();
+  });
+
+  test("on a fork, both name the upstream, and a host other than github.com is named too", () => {
+    expect(createArguments(["--head", "me:b"], FORK)).toEqual(["pr", "create", "--repo", "Up/R", "--head", "me:b"]);
+    expect(listArguments("b", FORK)).toEqual(["pr", "list", "--repo", "Up/R", "--head", "b", "--state", "open", "--json", "url,headRepositoryOwner"]);
+    expect(listArguments("b", { repo: { host: "ghe.example.com", owner: "Up", name: "R" }, headOwner: "me" })).toContain("ghe.example.com/Up/R");
+  });
+
+  test("on a fork, the list keeps only a pull request whose head is on origin's owner, case ignored", () => {
+    const listed = JSON.stringify([
+      { url: "https://github.com/Up/R/pull/1", headRepositoryOwner: { login: "someone" } },
+      { url: "https://github.com/Up/R/pull/2", headRepositoryOwner: { login: "ME" } },
+    ]);
+    expect(listedPullRequest(listed, FORK)).toBe("https://github.com/Up/R/pull/2");
+    expect(listedPullRequest(JSON.stringify([{ url: "https://github.com/Up/R/pull/1", headRepositoryOwner: { login: "someone" } }]), FORK)).toBeNull();
+    expect(listedPullRequest("[]", FORK)).toBeNull();
+    expect(listedPullRequest("not json", FORK)).toBeNull();
   });
 });
