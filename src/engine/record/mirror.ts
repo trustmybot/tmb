@@ -166,6 +166,11 @@ export class MirrorRepository {
     return this.log.db.query(`${withRemoteText("pull_requests")} WHERE pull_requests.url = ?`).get(url) as MirroredRow | null;
   }
 
+  /** The feature branch's current pull request row, the newest linked to it; null when it has none. */
+  currentPullRequestOf(featureId: string): MirroredRow | null {
+    return this.log.db.query(`${withRemoteText("pull_requests")} WHERE pull_requests.feature_id = ? ORDER BY pull_requests.id DESC LIMIT 1`).get(featureId) as MirroredRow | null;
+  }
+
   /**
    * The pull request the record holds with this number on this remote, the one tmb made when it
    * opened it included; null when it holds none. Found by its address, which the remote's text and

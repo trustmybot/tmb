@@ -362,7 +362,9 @@ function keepDetails(store: Store, remote: string, row: SyncRow | undefined, ask
 
 /**
  * After a whole read, the held rows the remote no longer listed: each issue and pull request is asked
- * for directly, since only that tells deleted from moved, up to GONE_CHECKS_MAX a poll. A milestone
+ * for directly, since only that tells deleted from moved, up to GONE_CHECKS_MAX a poll. One moved
+ * under the same remote id is moved in place; one that came back under a new id is marked gone and
+ * the answer held as its own row, an issue's linked to the old as its duplicate. A milestone
  * missing from the whole list is gone. When only the open issues were read, a held closed issue is
  * not looked for, and one held open that is there and closed takes its close.
  */
@@ -381,6 +383,7 @@ async function checkGone(store: Store, folder: Folder, repo: Repo, remote: strin
       const item = await readItem({ repo, ask, kind, number });
       if (!item.ok) return;
       if (item.gone) folder.markGone(kind, held.id, at);
+      else if (item.item.remote !== remote && item.item.remoteId !== held.remoteId) folder.replaced(kind, held.id, item.item, at);
       else if (item.item.remote !== remote) folder.moved(kind, held.id, item.item);
       else if (kind === "issue") folder.fold({ issues: [item.item as RemoteIssue], comments: [], pullRequests: [], milestones: [] });
     }

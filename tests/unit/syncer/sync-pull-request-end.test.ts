@@ -87,6 +87,19 @@ describe("a pull request's end moves its feature branch", () => {
     });
   });
 
+  test("a pull request whose url changed after a rename is still the feature's, found by its remote id, and its merge moves it", () => {
+    withStore((store) => {
+      const id = featureAt(store, "pr_open");
+      new Folder(store, ".").fold(prIs("open"));
+      const renamed = "https://github.com/trustmybot/renamed/pull/2";
+      const merged = prIs("merged");
+      merged.pullRequests[0] = { ...merged.pullRequests[0]!, url: renamed, remote: "github.com/trustmybot/renamed" };
+      new Folder(store, ".").fold(merged);
+      expect(store.mirror.findMirrored("pull_request", "P2")).toMatchObject({ feature_id: id, url: renamed, state: "merged" });
+      expect(store.getFeature(id)!.state).toBe("merged");
+    });
+  });
+
   test("an older pull request's close moves nothing once the feature has another one, and the current one's merge moves it", () => {
     withStore((store) => {
       const current = "https://github.com/trustmybot/tmb/pull/3";

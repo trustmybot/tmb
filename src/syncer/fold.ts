@@ -208,11 +208,37 @@ export class Folder {
     this.count.updated += 1;
   }
 
-  /** Writes a held row's move to another remote repository, found by asking for it directly. */
+  /** Writes a held row's move to another remote repository under the same remote id, found by asking for it directly. */
   moved(kind: "issue" | "pull_request", id: string, item: RemoteItem): void {
     const address = kind === "issue" ? "remote_url" : "url";
     this.store.mirror.updateMirrored(syncerActor(null), kind, id, { [address]: item.url, ...remoteColumns(item) });
     this.count.updated += 1;
+  }
+
+  /**
+   * Writes a held row's move to another remote repository that came back under a new remote id: the
+   * held row is marked gone, the answer is folded as the row of its own id, new or already held, and
+   * for an issue the new row is linked to the old as `duplicate_of`, written as tmb's syncer. A pull
+   * request gets no link: `duplicate_of` links issues only. A link the engine refuses is skipped.
+   */
+  replaced(kind: "issue" | "pull_request", id: string, item: RemoteItem, at: string): void {
+    this.store.transaction(() => {
+      this.markGone(kind, id, at);
+      if (kind === "pull_request") {
+        this.fold({ issues: [], comments: [], pullRequests: [item as RemotePullRequest], milestones: [] });
+        return;
+      }
+      this.fold({ issues: [item as RemoteIssue], comments: [], pullRequests: [], milestones: [] });
+      const next = this.store.mirror.findMirrored("issue", item.remoteId);
+      if (next === null) return;
+      const linked = (this.store.getIssue(next.id)?.links ?? []).some((link) => link.issueId === next.id && link.kind === "duplicate_of" && link.targetId === id);
+      if (linked) return;
+      try {
+        this.store.linkIssues(next.id, "duplicate_of", id, syncerActor(null));
+      } catch (error) {
+        if (!(error instanceof ValueError)) throw error;
+      }
+    });
   }
 
   private repo(): string {
@@ -351,7 +377,7 @@ export class Folder {
     // folded is not applied again. A merge makes the truest task it belongs to done, naming who merged
     // it; a close without a merge leaves the task in review (trustmybot/tmb#458).
     const ended = held === null || held.state !== pullRequest.state;
-    if (featureId !== null && ended && pullRequest.state !== "open") settleFeatureByPullRequest(this.store, syncerActor(null), featureId, pullRequest.url, pullRequest.state);
+    if (featureId !== null && ended && pullRequest.state !== "open") settleFeatureByPullRequest(this.store, syncerActor(null), featureId, pullRequest.url, pullRequest.state, pullRequest.remoteId);
     if (taskId !== null && ended && pullRequest.state === "merged") settleTaskByPullRequest(this.store, syncerActor(details?.closedBy ?? null), taskId, pullRequest.url, pullRequest.state);
   }
 }
