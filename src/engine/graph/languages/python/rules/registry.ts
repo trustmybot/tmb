@@ -15,7 +15,7 @@ import { parameterRule } from "./parameter.ts";
 import { unseenBindingRule } from "./unseen-binding.ts";
 import { wrapperRunRule } from "./wrapper-run.ts";
 
-export { type Answered, type MayEdgeRule, type MustEdgeRule, type NamedCall, NOT_MINE, type PythonCall, type RuleContext, type ToolContext } from "./contract.ts";
+export { type Answered, type MayCandidate, type MayEdgeRule, type MustEdgeRule, type NamedCall, NOT_MINE, type PythonCall, type RuleContext, type ToolContext } from "./contract.ts";
 /** The inner call of a call of a call's result, `f(…)(x)`, as the rules read it: the tool lists that call site for the "every call" pass by it. */
 export { innerCallOf } from "./shared.ts";
 

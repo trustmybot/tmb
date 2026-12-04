@@ -11,8 +11,8 @@
  */
 import type { Uri } from "../facts.ts";
 import { FIXTURE_NODE, NODE, type ParseNode, SIMPLE_ARGUMENT } from "../syntax.ts";
-import type { Answered, MayEdgeRule, RuleContext } from "./contract.ts";
-import { isDefNode, OVERRIDE_RULE, type Parameter, parameterOf, SIMPLE_PARAMETER, takesReceiver, valueCandidates } from "./shared.ts";
+import type { Answered, MayCandidate, MayEdgeRule, RuleContext } from "./contract.ts";
+import { calledDef, OVERRIDE_RULE, type Parameter, parameterOf, SIMPLE_PARAMETER, takesReceiver, valueCandidates } from "./shared.ts";
 
 /** The rule of the may edges of a call of a parameter (CODE_GRAPH.md, "Edges on proof"). */
 const PARAMETER_RULE = "parameter";
@@ -22,12 +22,15 @@ const MAX_PARAMETER_STEPS = 4;
 const ARGS_PARAMETER = 1;
 const UNPACKED_LIST = 1;
 const UNPACKED_DICTIONARY = 2;
-/** The methods a construction `C(...)` runs with what it builds first: the new instance, or the class. */
-const CONSTRUCTORS: ReadonlySet<string> = new Set(["__init__", "__new__"]);
 /** The methods Python makes classmethods without a decorator (Data model, "Customizing class creation"). */
 const IMPLICIT_CLASSMETHODS: ReadonlySet<string> = new Set(["__init_subclass__", "__class_getitem__"]);
-/** A call site that runs a def, with whether it constructs the def's class. */
-type Caller = { call: Answered["call"]; construction: boolean };
+/**
+ * A call site that runs a def, with whether it constructs the def's class, and `namedBy`, the
+ * expression that names the def as the call runs it: the callee written at a call with a must edge,
+ * or, at a call with a may edge, the value that gave the def (CalledValue), since the callee there,
+ * a parameter's name, says nothing of the receiver.
+ */
+type Caller = { call: Answered["call"]; construction: boolean; namedBy: ParseNode };
 
 /** Whether a method takes its class as its receiver however it is called: a `classmethod`, or one Python makes so. */
 const takesClass = (ctx: RuleContext, file: string, fn: ParseNode): boolean =>
@@ -42,14 +45,14 @@ const takesClass = (ctx: RuleContext, file: string, fn: ParseNode): boolean =>
  * `construction` is true when the call constructs F's class, so F, its `__init__` or `__new__`,
  * gets the new instance or the class first.
  */
-const boundArgument = (ctx: RuleContext, site: { file: string; callee: ParseNode; site: ParseNode }, p: Parameter, construction: boolean): ParseNode | null => {
+const boundArgument = (ctx: RuleContext, { call: site, construction, namedBy }: Caller, p: Parameter): ParseNode | null => {
   const params = p.fn.d.params as ParseNode[];
   // A bare `/` ends the positional-only parameters; `*` or `*args` starts the keyword-only ones.
   const slash = params.findIndex((q) => q.d.category === SIMPLE_PARAMETER && q.d.name === undefined);
   const star = params.findIndex((q) => q.d.category === ARGS_PARAMETER);
   const positional = star === -1 || p.index < star;
   const byKeyword = p.index > slash;
-  const offset = receiverOffset(ctx, p.file, site.callee, p.fn, construction);
+  const offset = receiverOffset(ctx, p.file, namedBy, p.fn, construction);
   if (site.site.nodeType === FIXTURE_NODE.Decorator) {
     const decorated = site.site.parent;
     return positional && offset !== null && p.index - offset === 0 && decorated !== undefined ? (decorated.d.name as ParseNode) : null;
@@ -92,28 +95,37 @@ const calledInstance = (ctx: RuleContext, callee: ParseNode): boolean => {
   return type !== undefined && !ctx.facts.isUnknownType(type) && ctx.facts.isInstanceType(type);
 };
 
-/** The calls that run each def as their callee, with whether each constructs the def's class: read once per pass, from every call's answer. */
+/**
+ * The calls that run each def, with whether each constructs the def's class and what names the def
+ * there: read once per round of the pass, from every call's answer. A call runs the def or class its
+ * must edges name, a class's `__init__` or `__new__` after it, and each override its may edges by
+ * dispatch name, each named by the callee written at the call; and each candidate the "every call"
+ * pass named for it with a value the call runs it by (Answered's `called`), whatever rule named it,
+ * a module's included, named by that value. A candidate that comes with no value, the named symbol
+ * around a lambda or a nested def passed, is not run by the call: it gives no caller.
+ */
 const callersRead = new WeakMap<readonly Answered[], Map<number, Caller[]>>();
 const callersOf = (ctx: RuleContext, answered: readonly Answered[]): Map<number, Caller[]> => {
   const known = callersRead.get(answered);
   if (known !== undefined) return known;
   const callers = new Map<number, Caller[]>();
-  const runs = (node: number, call: Answered["call"], construction: boolean): void => {
+  const runs = (node: number, caller: Caller): void => {
     const each = callers.get(node) ?? [];
-    each.push({ call, construction });
+    each.push(caller);
     callers.set(node, each);
   };
-  for (const { call, answer } of answered) {
-    if ("nodes" in answer) {
-      // The def or class the callee names, first after a variable that holds it; a class's `__init__` follows it.
-      const target = answer.nodes.find((n) => isDefNode(ctx, n));
-      if (target !== undefined) {
-        runs(target, call, false);
-        const init = answer.nodes[answer.nodes.indexOf(target) + 1];
-        if (init !== undefined && CONSTRUCTORS.has(ctx.input.nodes[init]!.name) && isDefNode(ctx, init)) runs(init, call, true);
-      }
+  for (const { call, answer, called } of answered) {
+    const ran = "nodes" in answer ? calledDef(ctx, answer.nodes) : null;
+    if (ran !== null) {
+      runs(ran.node, { call, construction: false, namedBy: call.callee });
+      if (ran.init !== null) runs(ran.init, { call, construction: true, namedBy: call.callee });
     }
-    if ("may" in answer) for (const node of answer.may?.find((g) => g.rule === OVERRIDE_RULE)?.nodes ?? []) runs(node, call, false);
+    if ("may" in answer) for (const node of answer.may?.find((g) => g.rule === OVERRIDE_RULE)?.nodes ?? []) runs(node, { call, construction: false, namedBy: call.callee });
+    for (const { node, called: by } of called) {
+      if (by === null) continue;
+      runs(node, { call, construction: false, namedBy: by.value });
+      if (by.init !== null) runs(by.init, { call, construction: true, namedBy: by.value });
+    }
   }
   callersRead.set(answered, callers);
   return callers;
@@ -122,45 +134,55 @@ const callersOf = (ctx: RuleContext, answered: readonly Answered[]): Map<number,
 /**
  * The parameter rule's may edges (CODE_GRAPH.md, "Edges on proof"): a call of a parameter `p`
  * of a def F (parameterOf) that no proof resolves gets a may edge to each function, method or
- * class the repo's callers pass for `p`. The callers are the calls with a must edge to F, or a
- * may edge to it by dispatch to an override; each binds its argument by Python's rule
- * (boundArgument), a call of an instance whose must edge goes to `__call__` after the receiver.
+ * class the repo's callers pass for `p`. The callers are the calls that run F (callersOf): by a
+ * must edge, by a may edge to an override, or by a may edge the "every call" pass named with the
+ * value the call runs F by; each binds its argument by Python's rule (boundArgument), after the
+ * receiver that the callee, or that value, binds.
  * An argument, and `p`'s default, is a candidate when it is a name or an attribute that answerAt
  * reads, as if it were called there, to a def or a class of the repo: the first such node of its
  * answer, so a variable bound to a function gives the function and a class gives itself, not its
  * `__init__`. A lambda, or the name of a def nested in a function, gives the named symbol around
  * it, the def the call is written in included, since it may recurse; at a module's top it gives
  * nothing (valueCandidates). An argument that is a parameter of its own def by the same test
- * is followed to that def's callers, at most MAX_PARAMETER_STEPS steps; a parameter reached twice
- * ends the walk. Anything else gives nothing: a call, a literal, a subscript. The call stays
- * unresolved; its may edges are labelled with the number of candidates.
+ * is followed to that def's callers, at most MAX_PARAMETER_STEPS steps; a parameter reached again
+ * in no fewer steps than before ends the walk there, so the candidates are those of every path of
+ * at most that many steps, whatever order the callers are listed in. Anything else gives nothing: a
+ * call, a literal, a subscript. Each candidate comes with the value it was named by, as the call
+ * runs it (MayCandidate). The call stays unresolved; its may edges are labelled with the number of
+ * candidates.
  */
-const parameterMayEdges = (ctx: RuleContext, p: Parameter, answered: readonly Answered[]): Set<number> => {
+const parameterMayEdges = (ctx: RuleContext, p: Parameter, answered: readonly Answered[]): MayCandidate[] => {
   const callers = callersOf(ctx, answered);
-  const candidatesOf = (p: Parameter, steps: number, seen: Set<string>): Set<number> => {
-    const found = new Set<number>();
+  const found: MayCandidate[] = [];
+  const add = (candidate: MayCandidate): void => {
+    if (!found.some((c) => c.node === candidate.node && c.called?.value === candidate.called?.value)) found.push(candidate);
+  };
+  // The fewest steps each parameter was walked from: one reached again in no fewer adds nothing.
+  const walked = new Map<string, number>();
+  const walk = (p: Parameter, steps: number): void => {
     const key = `${p.node}:${p.name}`;
-    if (seen.has(key)) return found;
-    seen.add(key);
+    const before = walked.get(key);
+    if (before !== undefined && before <= steps) return;
+    walked.set(key, steps);
     const take = (file: string, uri: Uri, value: ParseNode, use: ParseNode): void => {
-      for (const node of argumentCandidates(file, uri, value, use, steps, seen)) found.add(node);
+      // An argument that is a parameter of its own def is followed to that def's callers.
+      const candidates = valueCandidates(ctx, file, uri, value, (name) => {
+        const passedOn = parameterOf(ctx, uri, name, use);
+        if (passedOn === null) return null;
+        if (steps < MAX_PARAMETER_STEPS) walk(passedOn, steps + 1);
+        return [];
+      });
+      for (const candidate of candidates) add(candidate);
     };
     const defaultValue = p.param.d.defaultValue as ParseNode | undefined;
     if (defaultValue !== undefined) take(p.file, p.uri, defaultValue, defaultValue);
-    for (const { call: site, construction } of callers.get(p.node) ?? []) {
-      const value = boundArgument(ctx, site, p, construction);
-      if (value !== null) take(site.file, site.uri, value, site.site);
+    for (const caller of callers.get(p.node) ?? []) {
+      const value = boundArgument(ctx, caller, p);
+      if (value !== null) take(caller.call.file, caller.call.uri, value, caller.call.site);
     }
-    return found;
   };
-  // An argument that is a parameter of its own def is followed to that def's callers.
-  const argumentCandidates = (file: string, uri: Uri, value: ParseNode, use: ParseNode, steps: number, seen: Set<string>): readonly number[] =>
-    valueCandidates(ctx, file, uri, value, (name) => {
-      const passedOn = parameterOf(ctx, uri, name, use);
-      if (passedOn === null) return null;
-      return steps < MAX_PARAMETER_STEPS ? [...candidatesOf(passedOn, steps + 1, seen)] : [];
-    });
-  return candidatesOf(p, 0, new Set());
+  walk(p, 0);
+  return found;
 };
 
 export const parameterRule: MayEdgeRule = {
@@ -169,6 +191,6 @@ export const parameterRule: MayEdgeRule = {
   candidates: (call, soFar, ctx, answered) => {
     if (call.kind !== "named" || call.site === null || call.callee !== call.name || !("state" in soFar) || soFar.state !== "unresolved" || soFar.may !== undefined) return [];
     const p = parameterOf(ctx, call.uri, call.name, call.site);
-    return p === null ? [] : [...parameterMayEdges(ctx, p, answered)];
+    return p === null ? [] : parameterMayEdges(ctx, p, answered);
   },
 };

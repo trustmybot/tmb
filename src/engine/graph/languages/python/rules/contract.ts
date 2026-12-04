@@ -38,8 +38,28 @@ export type PythonCall = NamedCall | TextCall;
  */
 export type CallSite = Pick<NamedCall, "file" | "uri" | "callee"> & { site: ParseNode };
 
-/** A call the graph recorded at a call site, with the answer every must edge rule and every may edge rule of the call pass gave it. */
-export type Answered = { call: CallSite; answer: ToolAnswer };
+/**
+ * The value a call runs a candidate by, when it runs it itself with the arguments written at the
+ * call: `value`, the expression written in `file` that named the candidate, decides the receiver
+ * those arguments bind after (a method read through an instance, through its class, a class, an
+ * instance); `init` is the `__init__` or `__new__` a class's construction runs, null for none.
+ */
+export type CalledValue = { file: string; uri: Uri; value: ParseNode; init: number | null };
+
+/**
+ * A node a may edge rule names for a call. `called` is the value the call runs it by (CalledValue),
+ * or null when the call does not run the node itself with its arguments: the named symbol around a
+ * lambda or a nested def passed as a value, which the lambda's or def's own call runs. A node may
+ * come more than once, once per value that named it; it is one may edge.
+ */
+export type MayCandidate = { node: number; called: CalledValue | null };
+
+/**
+ * A call the graph recorded at a call site, with the answer every must edge rule and every may edge
+ * rule of the call pass gave it, and `called`, the candidates the "every call" pass named for it
+ * with the value the call runs each by: what makes the call a caller of that candidate.
+ */
+export type Answered = { call: CallSite; answer: ToolAnswer; called: readonly MayCandidate[] };
 
 /**
  * A must edge rule. `answer` reads a call, with the answer the rules before it gave (`soFar`,
@@ -63,12 +83,19 @@ export type MustEdgeRule = {
  * must edges; or on "every call", once every call of the graph has its answer, which `answered`
  * then lists, every call site in the graph's order with its answer, a call of a call's result
  * included (empty on the "each call" pass).
+ * The "every call" pass is a least fixed point: a may edge a rule of it names makes the call a
+ * caller of the candidate, which another call's candidates may follow. The tool asks the pass in
+ * rounds, each given `answered` as the round before left it, with the may edges and the called
+ * values (Answered's `called`) of every rule of the pass, until a round adds nothing; so a rule of
+ * the pass must name no fewer candidates when `answered` holds more, and its outcome may not hang
+ * on the order of `answered`. `soFar` is the call's answer before the pass, with the candidates the
+ * rules before it in the pass named in the same round.
  * The tool adds the candidates to the answer's may edges, labelled with the rule's name.
  */
 export type MayEdgeRule = {
   name: MayEdgeRuleName;
   pass: "each call" | "every call";
-  candidates(call: PythonCall, soFar: ToolAnswer, ctx: RuleContext, answered: readonly Answered[]): readonly number[];
+  candidates(call: PythonCall, soFar: ToolAnswer, ctx: RuleContext, answered: readonly Answered[]): readonly MayCandidate[];
 };
 
 /**

@@ -46,7 +46,8 @@ export const overrideRule: MayEdgeRule & { overridesOf: typeof overridesOf } = {
     if (call.kind !== "named") return [];
     const answer = answerFrom(ctx, call.decls);
     if (!("nodes" in answer) || answer.nodes.length !== 1 || call.callee.nodeType !== NODE.MemberAccess) return [];
-    return overridesOf(ctx, call.file, call.callee.d.leftExpr as ParseNode, call.decls, answer.nodes[0]);
+    // The parameter rule reads this rule's callers itself, by the callee written at the call (parameter.ts, callersOf).
+    return overridesOf(ctx, call.file, call.callee.d.leftExpr as ParseNode, call.decls, answer.nodes[0]).map((node) => ({ node, called: null }));
   },
   overridesOf,
 };

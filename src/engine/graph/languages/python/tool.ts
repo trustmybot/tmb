@@ -44,7 +44,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pythonFacts, STUB_EXTENSION, type Uri } from "./facts.ts";
 import { CALLEE_TEXT_MAX, enclosingNamedDef, FIXTURE_NODE, NODE, type ParseNode } from "./syntax.ts";
-import { type Answered, innerCallOf, mayEdgeRules, type MayEdgeRule, mustEdgeRules, type NamedCall, NOT_MINE, type PythonCall, ruleContext } from "./rules/registry.ts";
+import { type Answered, innerCallOf, type MayCandidate, mayEdgeRules, type MayEdgeRule, mustEdgeRules, type NamedCall, NOT_MINE, type PythonCall, ruleContext } from "./rules/registry.ts";
 import { moduleConfigFiles, moduleContributions, PYTHON_MODULES, type PythonModule } from "./modules/registry.ts";
 import { type Exporting, loadPyright, PYRIGHT_DIR, PYRIGHT_HOLDS, TYPESHED_ROOT } from "./load.ts";
 import type { BuiltWith, FoundCopy, LanguageTool, OpenedTool, ToolAnswer, ToolCall, ToolInput, ToolRelease } from "../contract.ts";
@@ -60,14 +60,26 @@ const UNRESOLVED: ToolAnswer = { state: "unresolved" };
  * An answer with a may edge rule's candidates added to its may edges, in the group labelled with the
  * rule's name, beside every other rule's group; none leaves it as it was.
  */
-const withMayEdges = (answer: ToolAnswer, rule: MayEdgeRule, candidates: readonly number[]): ToolAnswer => {
+const withMayEdges = (answer: ToolAnswer, rule: MayEdgeRule, candidates: readonly MayCandidate[]): ToolAnswer => {
   if (candidates.length === 0 || "call" in answer) return answer;
   const groups = answer.may ?? [];
   const own = groups.find((g) => g.rule === rule.name);
-  const [first, ...more] = [...new Set([...(own?.nodes ?? []), ...candidates])] as [number, ...number[]];
+  const [first, ...more] = [...new Set([...(own?.nodes ?? []), ...candidates.map((c) => c.node)])] as [number, ...number[]];
   const group = { rule: rule.name, nodes: [first, ...more] as const };
   return { ...answer, may: own === undefined ? [...groups, group] : groups.map((g) => (g === own ? group : g)) };
 };
+
+/** How many may edges an answer has, each rule's counted apart. */
+const mayEdgeCount = (answer: ToolAnswer): number => ("may" in answer ? (answer.may ?? []).reduce((n, g) => n + g.nodes.length, 0) : 0);
+
+/**
+ * How many rounds the "every call" pass runs at most (rules/contract.ts, MayEdgeRule). A round may
+ * make a call a caller through a may edge the round before named, so a chain of such callers N long
+ * takes N rounds, and one more that adds nothing ends the pass. Each round only adds may edges its
+ * rules license, so the cap bounds the work, not correctness: a longer chain keeps every may edge
+ * found and lacks the rest, as any call the rules cannot follow does.
+ */
+const MAX_EVERY_CALL_ROUNDS = 8;
 
 /**
  * A Python virtual environment is a folder that holds this file (PEP 405), which every tool that
@@ -590,19 +602,43 @@ function answerCalls(
       return answerByRules(named);
     };
 
-    let answers = input.calls.map(answerOf);
-    // A may edge rule of the "every call" pass reads every call site with its answer, once all are answered.
-    for (const rule of mayRules) {
-      if (rule.pass !== "every call") continue;
+    const beforePass = input.calls.map(answerOf);
+    // The "every call" pass reads every call site with its answer, once all are answered, in rounds
+    // to its least fixed point (rules/contract.ts, MayEdgeRule). Each round reads only what the round
+    // before left, never what it adds itself, so the order calls are listed in does not change it.
+    const everyCall = mayRules.filter((rule) => rule.pass === "every call");
+    let answers = beforePass;
+    let called: (readonly MayCandidate[])[] = answers.map(() => []);
+    for (let round = 0; round < MAX_EVERY_CALL_ROUNDS && everyCall.length > 0; round++) {
       const answered: Answered[] = [];
       answers.forEach((answer, index) => {
         const call = calledSites.get(index) ?? chainedSites.get(index);
-        if (call !== undefined) answered.push({ call, answer });
+        if (call !== undefined) answered.push({ call, answer, called: called[index]! });
       });
+      let added = false;
+      const nextCalled = called.map((c) => [...c]);
       answers = answers.map((answer, index) => {
         const call = calledSites.get(index);
-        return call === undefined ? answer : withMayEdges(answer, rule, rule.candidates(call, answer, ctx, answered));
+        if (call === undefined) return answer;
+        let soFar = beforePass[index]!;
+        let grown = answer;
+        for (const rule of everyCall) {
+          const candidates = rule.candidates(call, soFar, ctx, answered);
+          soFar = withMayEdges(soFar, rule, candidates);
+          const more = withMayEdges(grown, rule, candidates);
+          if (mayEdgeCount(more) > mayEdgeCount(grown)) added = true;
+          grown = more;
+          const runs = nextCalled[index]!;
+          for (const candidate of candidates) {
+            if (candidate.called === null || runs.some((c) => c.node === candidate.node && c.called?.value === candidate.called?.value)) continue;
+            runs.push(candidate);
+            added = true;
+          }
+        }
+        return grown;
       });
+      called = nextCalled;
+      if (!added) break;
     }
     return answers;
   } finally {

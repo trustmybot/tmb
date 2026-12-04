@@ -153,6 +153,10 @@ const RECEIVERS: Record<string, string> = {
     "    cb(obj, fn)  # site:run_unbound_cb",
     "",
     "",
+    "def run_hook(cb, fn):",
+    "    cb(fn)  # site:run_hook_cb",
+    "",
+    "",
     "def build(kind, fn):",
     "    return kind(fn)  # site:build_kind",
     "",
@@ -163,7 +167,7 @@ const RECEIVERS: Record<string, string> = {
     "    run_unbound(Worker.each, worker, load)",
     "    build(Task, save)",
     "    hook = Hook()",
-    "    run(hook, tick)",
+    "    run_hook(hook, tick)",
   ),
 };
 
@@ -293,6 +297,7 @@ describe("callers through may edges for the parameter rule, Python, type-based r
     expect(at(rows, RECEIVERS, "receivers.py", "Worker.each")).toEqual(["load (2)", "save (2)"]);
     expect(at(rows, RECEIVERS, "receivers.py", "build_kind")).toEqual(["Task (1)"]);
     expect(at(rows, RECEIVERS, "receivers.py", "Task.__init__")).toEqual(["save (1)"]);
+    expect(at(rows, RECEIVERS, "receivers.py", "run_hook_cb")).toEqual(["Hook.__call__ (1)"]);
     expect(at(rows, RECEIVERS, "receivers.py", "Hook.__call__")).toEqual(["tick (1)"]);
     db.close();
   });

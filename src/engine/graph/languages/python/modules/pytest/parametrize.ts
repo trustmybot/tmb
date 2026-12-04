@@ -27,7 +27,7 @@
 import { calledFixtureKey, type ParametrizedTests } from "./fixtures.ts";
 import type { Uri } from "../../facts.ts";
 import { FIXTURE_NODE, NODE, type ParseNode, SIMPLE_ARGUMENT, scopeOf } from "../../syntax.ts";
-import type { MayEdgeRule, RuleContext } from "../../rules/contract.ts";
+import type { MayCandidate, MayEdgeRule, RuleContext } from "../../rules/contract.ts";
 import { parameterOf, valueCandidates } from "../../rules/shared.ts";
 
 /** The name the parametrize rule's may edges carry. */
@@ -174,7 +174,8 @@ const markAt = (ctx: RuleContext, file: string, offset: number): ParseNode | nul
  * parameter rule reads one (parameterOf): not `*args`, `**kwargs` or the receiver, not named by
  * `global` or `nonlocal`, not bound again before the call. Each value a mark that is
  * `pytest.mark.parametrize` writes for `p` (markValues) is read as the parameter rule reads an
- * argument (valueCandidates). It runs on the "every call" pass: the called-value rule, which
+ * argument (valueCandidates), with the value written in the mark as what the call runs it by, so
+ * the call is a caller of that def for the parameter rule. It runs on the "every call" pass: the called-value rule, which
  * answers a call of a parameter, ends the walk of an "each call" pass first.
  */
 export const parametrizeRule = (parametrized: ParametrizedTests): MayEdgeRule => ({
@@ -188,15 +189,16 @@ export const parametrizeRule = (parametrized: ParametrizedTests): MayEdgeRule =>
     if (marks === undefined) return [];
     const p = parameterOf(ctx, call.uri, call.name, call.site);
     if (p === null || p.fn !== fn) return [];
-    const found = new Set<number>();
+    const found: MayCandidate[] = [];
     for (const { file, offset } of marks) {
       const uri = ctx.facts.uriOf(file);
       const mark = markAt(ctx, file, offset);
       if (mark === null || pytestName(ctx, uri, mark.d.leftExpr as ParseNode) !== PARAMETRIZE) continue;
       for (const written of markValues(ctx, uri, mark, p.name)) {
-        for (const node of valueCandidates(ctx, ctx.facts.fileOf(written.uri), written.uri, written.value, () => null)) found.add(node);
+        // Each comes with the value written in the mark, which the test's call of `p` runs it by.
+        found.push(...valueCandidates(ctx, ctx.facts.fileOf(written.uri), written.uri, written.value, () => null));
       }
     }
-    return [...found];
+    return found;
   },
 });

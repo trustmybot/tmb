@@ -9,7 +9,7 @@ import type { Declaration, Def, PyType, Range, Uri } from "../facts.ts";
 import { bodyNamedDef, CALLEE_TEXT_MAX, childrenOf, enclosingNamedDef, FIXTURE_NODE, lastNameAt, nestedInFunction, NODE, type ParseNode, scopeBindingNames, scopeOf } from "../syntax.ts";
 import type { ToolAnswer } from "../../contract.ts";
 import { oneLine } from "../../kit.ts";
-import type { RuleContext } from "./contract.ts";
+import type { MayCandidate, RuleContext } from "./contract.ts";
 
 export const UNRESOLVED: ToolAnswer = { state: "unresolved" };
 export const EXTERNAL: ToolAnswer = { state: "external" };
@@ -326,6 +326,20 @@ export const isDefNode = (ctx: RuleContext, index: number): boolean => {
   return defNodes.has(index);
 };
 
+/** The methods a construction `C(...)` runs with what it builds first: the new instance, or the class. */
+const CONSTRUCTORS: ReadonlySet<string> = new Set(["__init__", "__new__"]);
+/**
+ * What an answer's nodes run when called: the def or class they name, first after a variable that
+ * holds it, and for a class the `__init__` or `__new__` the construction rule put after it (null
+ * for none). Null when they name no def or class.
+ */
+export const calledDef = (ctx: RuleContext, nodes: readonly number[]): { node: number; init: number | null } | null => {
+  const node = nodes.find((n) => isDefNode(ctx, n));
+  if (node === undefined) return null;
+  const init = nodes[nodes.indexOf(node) + 1];
+  return { node, init: init !== undefined && CONSTRUCTORS.has(ctx.input.nodes[init]!.name) && isDefNode(ctx, init) ? init : null };
+};
+
 /** Whether a def is a method that takes its receiver: a def in a class body, not a `staticmethod`. */
 export const takesReceiver = (ctx: RuleContext, file: string, fn: ParseNode): boolean =>
   scopeOf(fn)?.nodeType === NODE.Class &&
@@ -421,29 +435,35 @@ const nestedDefNamed = (ctx: RuleContext, uri: Uri, name: ParseNode): Def | null
  * Anything else gives nothing: a call, `functools.partial(...)`, a literal, a subscript. A name
  * `parameterValue` takes, a parameter the caller follows its own way, gives what it returns; it
  * returns null for a name it does not take.
+ * A call of the value runs the def or class it names itself, so that candidate comes with the value
+ * as its CalledValue, a class with the `__init__` or `__new__` its construction runs; the named
+ * symbol around a lambda or a nested def is not what the call runs, and comes with none.
  */
-export const valueCandidates = (ctx: RuleContext, file: string, uri: Uri, value: ParseNode, parameterValue: (name: ParseNode) => readonly number[] | null): readonly number[] => {
+export const valueCandidates = (ctx: RuleContext, file: string, uri: Uri, value: ParseNode, parameterValue: (name: ParseNode) => readonly MayCandidate[] | null): readonly MayCandidate[] => {
   const declared = value.parent;
   if (value.nodeType === NODE.Name && (declared?.nodeType === NODE.Function || declared?.nodeType === NODE.Class) && declared.d.name === value) {
     const node = ctx.facts.nodeNamed(uri, value);
-    return node === null ? [] : [node];
+    const answer = node === null ? null : ctx.constructionInit({ nodes: [node] });
+    const ran = answer !== null && "nodes" in answer ? calledDef(ctx, answer.nodes) : null;
+    return ran === null ? [] : [{ node: ran.node, called: { file, uri, value, init: ran.init } }];
   }
   // A lambda is the named symbol around it, the graph's node for what it runs.
-  if (value.nodeType === NODE.Lambda) return nodeOrNone(valueSymbolOf(ctx, { file, def: value }));
+  if (value.nodeType === NODE.Lambda) return rolledUp(valueSymbolOf(ctx, { file, def: value }));
   if (value.nodeType !== NODE.Name && value.nodeType !== NODE.MemberAccess) return [];
   if (value.nodeType === NODE.Name) {
     const followed = parameterValue(value);
     if (followed !== null) return followed;
     const nested = nestedDefNamed(ctx, uri, value);
-    if (nested !== null) return nodeOrNone(valueSymbolOf(ctx, nested));
+    if (nested !== null) return rolledUp(valueSymbolOf(ctx, nested));
   }
   // answerAt reads it by the named symbol it is written in, the one around `value`.
   const name = value.nodeType === NODE.MemberAccess ? (value.d.member as ParseNode) : value;
   const answer = ctx.answerAt(file, uri, name, value);
-  const node = "nodes" in answer ? answer.nodes.find((n) => isDefNode(ctx, n)) : undefined;
-  return node === undefined ? [] : [node];
+  const ran = "nodes" in answer ? calledDef(ctx, answer.nodes) : null;
+  return ran === null ? [] : [{ node: ran.node, called: { file, uri, value, init: ran.init } }];
 };
-const nodeOrNone = (node: number | null): number[] => (node === null ? [] : [node]);
+/** The named symbol around a lambda or a nested def as a candidate: a call of the value runs the lambda or the def, not it. */
+const rolledUp = (node: number | null): MayCandidate[] => (node === null ? [] : [{ node, called: null }]);
 /**
  * The named symbol a lambda or nested def written as a value stands for as a may edge candidate:
  * the one whose body evaluates it (bodyNamedDef), so one written in a def's decorator, default or
