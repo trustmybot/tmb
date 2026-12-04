@@ -122,7 +122,7 @@ describe("the permission table", () => {
     expect(PERMISSIONS["task.abandon"]).toBe("abandon a task");
     expect(PERMISSIONS["feature.abandon"]).toBe("abandon a feature branch");
     expect(Object.keys(PERMISSIONS)).not.toContain("task.drop");
-    expect(Object.keys(PERMISSIONS)).not.toContain("feature.abandon");
+    expect(Object.keys(PERMISSIONS)).not.toContain("feature.drop");
     expect(OPERATIONS.task_abandon.permission).toBe("task.abandon");
     expect(OPERATIONS.feature_abandon.permission).toBe("feature.abandon");
   });
@@ -216,7 +216,7 @@ describe("a project's grants and revokes", () => {
     expect(change("worker", "record.read", "revoke")).toContain("every role may do");
     expect(change("human", "task.waive", "revoke")).toContain("the Human's own permissions");
     expect(change("worker", "task.anything")).toContain("is no permission");
-    for (const old of ["task.drop", "feature.abandon"]) {
+    for (const old of ["task.drop", "feature.drop"]) {
       const refused = change("worker", old);
       expect(refused).toContain(`"${old}" is no permission; the permissions are `);
       expect(refused).toContain("task.abandon");
