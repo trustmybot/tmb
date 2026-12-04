@@ -183,7 +183,7 @@ The graph uses one set of node labels for every language. Each language module m
 | Constructor | The method that runs when an object is made | Yes, as a method |
 | Accessor | A method that is called like a field: a getter or a setter | Yes, as a method |
 | Unnamed function | A callable written as a value with no name | Yes, hidden: a function or a method, marked unnamed |
-| Field | Data stored on a type or on each of its objects | TypeScript, JavaScript, Python, Java, Go, C and C++. Planned (trustmybot/tmb#312): the other languages, and read and write edges |
+| Field | Data stored on a type or on each of its objects | TypeScript, JavaScript, Python, Java, Go, C, C++ and Rust. Planned (trustmybot/tmb#312): the other languages, and read and write edges |
 | Global variable | A constant or variable declared outside any type or function, each name a destructuring binds included | Yes |
 | Data source | A place the code reads or writes data: a table, a bucket, a collection, a queue ([Data sources](#data-sources)) | A table, a database and a queue. Planned (trustmybot/tmb#398): a bucket and a collection |
 | Local | A variable, a parameter or a statement inside a callable; a name bound by a block, a loop or a catch at file level, when the language's scope rule hides it from the rest of the file | No |
@@ -599,7 +599,7 @@ The cases of [Node labels](#node-labels). How two languages write each node labe
 - **The language's scope rule decides what is a global variable.** A name the whole file can see is a node, wherever it is written.
   - **Example 1.** TypeScript: `for (const x of xs)` at file level hides `x` from the rest of the file, so `x` is a local.
   - **Example 2.** TypeScript: `var x` inside a file-level block is seen by the whole file, so `x` is a node. Python: a file-level `for x in xs` binds a module name, so `x` is a node.
-  - **Edge case 2.** A TypeScript `namespace` holds members, so it is a type, and a variable in it is a field (trustmybot/tmb#312). A Rust `mod` written inside a file is the same: a type node that holds its functions.
+  - **Edge case 2.** A TypeScript `namespace` holds members, so it is a type, and a variable in it is a field (trustmybot/tmb#312). A Rust `mod` written inside a file is the same: a type node that holds its functions, and its constants and statics as fields.
 - **A member is always inside its type.**
   - **Example 1.** A class `Cart` with a method `total` gives two nodes in either language: the type `Cart` and the method `Cart.total`.
   - **Example 2.** Python's `@property def items(self)` is read as `cart.items`, with no call marks. It is an accessor, so it is a method node. The data behind it, `self._items`, is the field.
@@ -622,6 +622,13 @@ The cases of [Node labels](#node-labels). How two languages write each node labe
     - **Edge case 5.** A variable of a named C++ namespace, `namespace shop { int open; }`. A namespace is a type node, so `shop.open` is a field. An `extern` declaration with no initial value is no node. A variable at file level, or in an unnamed namespace at file level, stays a global variable. A lambda in a namespace variable's initial value is an unnamed function, as for a member.
     - **Edge case 6.** No field: an enumerator, a type or an alias declared in the class (`typedef`, `using`), a friend and a using-declaration.
     - **Edge case 7.** A type declared inside a function, `int f() { struct node { int v; } n; }`, is a node, but it has no field nodes: inside a function every name but a function's or a type's is a local.
+  - **A Rust field is a named field of a struct or a union, or a constant or a static of a module, an implementation or a trait.** A struct's or a union's field, declared at file level or in a `mod` body, is held by its type and named through it. A constant or a static is held and named as its container's functions are ([Rust](../../src/engine/graph/languages/rust/README.md)).
+    - **Example.** `pub struct Cart { pub items: Vec<Item>, count: usize }` gives `Cart.items` and `Cart.count`. `impl Cart { const CAP: usize = 8; }` gives `Cart.CAP`, `mod store { pub const OPEN: bool = true; }` gives `store.OPEN`, and `trait Priced { const CURRENCY: &'static str; }` gives `Priced.CURRENCY`, with or without a value.
+    - **Edge case 1.** A tuple struct's positional fields, `struct Item(u8, String);`, are no nodes. Nor is an enum variant, or a variant's named fields, as `side` in `Square { side: u8 }`.
+    - **Edge case 2.** An associated constant of an implementation for a type the scope does not declare, `impl other::Remote { const KIND: u8 = 1; }`, is held by the file and named by the type's last path segment, `Remote.KIND`, as that implementation's methods are. In an implementation of a trait for a type, it is the type's.
+    - **Edge case 3.** A file-level `const` or `static` stays a global variable. One in a block is a local, and a type, a module or an implementation inside a function has no field nodes.
+    - **Edge case 4.** A field of function type, `on_change: fn(u8) -> bool`, stays a field and is no callable node.
+    - **Edge case 5.** A field only a macro writes is no node, and two declarations of one name under `cfg` are two nodes of one name, as two methods are.
   - **Edge case 3.** A method written outside its type's body, as Go's `func (c Cart) Total()` or a C++ `Cart::total` in another file. It is still named through its type, `Cart.Total`. It is held by the type when the same file declares the type, else by its file.
   - **Edge case 4.** A method listed in a type that has no name, as Go's `func f(x interface{ M() })`. No type node can hold it, so it is no node.
 - **A C or C++ conditional is read as the compiler reads it: one group.** Name-based resolution runs no preprocessor and does not know which group is live. Where an `#if` cuts a construct in two, it reads its first group and skips the others, so the function around it is still a node.

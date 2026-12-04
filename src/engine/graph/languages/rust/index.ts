@@ -1,6 +1,7 @@
 // Rust, read through tree-sitter (trustmybot/tmb#354): its functions, the methods of its impl blocks
 // and traits, its types, traits and inline modules, the closures in them, its global constants
-// and statics, and the calls each makes. The kinds follow CODE_GRAPH.md's "Node labels"; each
+// and statics, the fields of its structs, unions, modules, implementations and traits, and the
+// calls each makes. The kinds follow CODE_GRAPH.md's "Node labels"; each
 // rule below names the page of the Rust Reference (https://doc.rust-lang.org/reference/) it reads.
 // Name-based resolution makes only the edges those rules prove inside one file; the rest is the tool's.
 import rustWasm from 'tree-sitter-rust/tree-sitter-rust.wasm' with { type: 'file' };
@@ -36,6 +37,18 @@ const FUNCTION_ITEMS: ReadonlySet<string> = new Set(['function_item', 'function_
 
 /** A constant and a static item (items/constant-items.html, items/static-items.html): a global variable at a file's top level. */
 const DATA_ITEMS: ReadonlySet<string> = new Set(['const_item', 'static_item']);
+
+/** The structs and unions (items/structs.html, items/unions.html) whose named fields are field nodes; an enum's variants are none. */
+const FIELD_HOLDERS: ReadonlySet<string> = new Set(['struct_item', 'union_item']);
+
+/** The containers whose constants and statics are fields (items/modules.html, items/associated-items.html#associated-constants). */
+const DATA_FIELD_HOLDERS: ReadonlySet<string> = new Set([MOD_ITEM, IMPL_ITEM, TRAIT_ITEM]);
+
+/** The name of an unnamed constant, `const _` (items/constant-items.html#unnamed-constant): it declares no name. */
+const UNNAMED = '_';
+
+/** The longest a field's signature is kept. */
+const SIGNATURE_MAX = 200;
 
 /** The node types an outer attribute is written as before an item (attributes.html). */
 const OUTER_ATTRIBUTE = 'attribute_item';
@@ -77,14 +90,21 @@ const isInnerDoc = (n: Node): boolean => RUST_COMMENTS.includes(n.type) && named
 
 // The outer attributes and comments written right before an item, nearest first. Outer attributes,
 // doc comments among them, belong to the item that follows them, across blank lines and plain
-// comments (attributes.html, comments.html#doc-comments).
+// comments (attributes.html, comments.html#doc-comments). A comment written after code on its line,
+// as after the field before, `a: u8, // note`, or after a struct's `{`, is that code's, not the item's.
 function leading(item: Node): Node[] {
   const out: Node[] = [];
   for (let prev = item.previousSibling; prev; prev = prev.previousSibling) {
-    if (prev.type === OUTER_ATTRIBUTE || (RUST_COMMENTS.includes(prev.type) && !isInnerDoc(prev))) out.push(prev);
+    if (prev.type === OUTER_ATTRIBUTE || (RUST_COMMENTS.includes(prev.type) && !isInnerDoc(prev) && !trailsCode(prev))) out.push(prev);
     else break;
   }
   return out;
+}
+
+/** Whether a comment starts on the row where the code before it ends. */
+function trailsCode(comment: Node): boolean {
+  const before = comment.previousSibling;
+  return before !== null && !RUST_COMMENTS.includes(before.type) && before.endPosition.row === comment.startPosition.row;
 }
 
 /** Where an item starts: at its first outer attribute or doc comment, else at the item. */
@@ -114,6 +134,15 @@ function docAbove(item: Node): string {
 
 /** Whether an item is public, `pub` with no restriction (visibility-and-privacy.html). */
 const isPub = (item: Node): boolean => named(item).some((c) => c.type === 'visibility_modifier' && c.text === 'pub');
+
+/** Whether an item is `pub` in any form, `pub(crate)` and `pub(in path)` included (visibility-and-privacy.html): a field's export. */
+const isPubInAnyForm = (item: Node): boolean => named(item).some((c) => c.type === 'visibility_modifier' && c.text.startsWith('pub'));
+
+/** Whether a node is inside a block, a function's body or a block expression (expressions/block-expr.html): an item there is local to it. */
+function inBlockExpression(node: Node): boolean {
+  for (let a = node.parent; a; a = a.parent) if (a.type === 'block') return true;
+  return false;
+}
 
 /** The node an implementation is for, its `Self` (items/implementations.html), with references, pointers and type arguments taken off. */
 function implSelf(impl: Node): Node | null {
@@ -326,12 +355,12 @@ function genericNames(item: Node): string[] {
 function extractRust(root: Node, src: string, out: Collector, moduleSymbol: number): void {
   // Each declaration is its own symbol, by its place: two items of one name, such as two impls'
   // methods or two cfg'd functions, stay two.
-  const symbolOf = (kind: NodeLabel, name: string, item: Node, parent: number, exported: boolean, reach?: 'nested' | 'member'): number =>
+  const symbolOf = (kind: NodeLabel, name: string, item: Node, parent: number, exported: boolean, reach?: 'nested' | 'member', signature?: string): number =>
     out.symbol(
       {
         kind,
         qualified_name: name,
-        signature: signatureOf(item, src),
+        signature: signature ?? signatureOf(item, src),
         doc: docAbove(item),
         start_line: itemStart(item),
         end_line: endLine(item),
@@ -392,6 +421,16 @@ function extractRust(root: Node, src: string, out: Collector, moduleSymbol: numb
       if (name) {
         const symbol = symbolOf(NODE_LABELS.type, qualified(name), node, at.container, isPub(node), reach);
         nodeOf.set(node.id, symbol);
+        // A named field of a struct or a union is a field of its type (items/structs.html,
+        // items/unions.html); a tuple struct's fields have no names, and a type inside a block has
+        // no field nodes, as every other name in a function is a local. A field gives no edge.
+        const fields = node.childForFieldName('body');
+        if (FIELD_HOLDERS.has(t) && fields?.type === 'field_declaration_list' && !inBlockExpression(node)) {
+          for (const f of named(fields)) {
+            const own = f.type === 'field_declaration' ? f.childForFieldName('name')?.text : undefined;
+            if (own) symbolOf(NODE_LABELS.field, `${qualified(name)}.${own}`, f, symbol, isPubInAnyForm(f), undefined, clip(oneLine(f.text), SIGNATURE_MAX));
+          }
+        }
         // A module's items are named through it, as a type's members are (CODE_GRAPH.md, "Kinds of
         // symbol"); a trait's are its members.
         inner = {
@@ -420,6 +459,16 @@ function extractRust(root: Node, src: string, out: Collector, moduleSymbol: numb
         const symbol = symbolOf(NODE_LABELS.globalVariable, name, node, moduleSymbol, isPub(node));
         nodeOf.set(node.id, symbol);
         inner = { ...at, scope: symbol, owner: symbol };
+      }
+    } else if (DATA_ITEMS.has(t) && name && name !== UNNAMED && node.parent?.type === 'declaration_list' && DATA_FIELD_HOLDERS.has(node.parent.parent?.type ?? '') && !inBlockExpression(node)) {
+      // A constant or a static of a module is a field of the module; an associated constant is a
+      // field of the type or the trait, named and held as its functions are
+      // (items/associated-items.html#associated-constants). A call in its value still belongs to
+      // what holds it, and no edge reaches the field.
+      const holder = node.parent.parent?.type;
+      if (holder === MOD_ITEM) symbolOf(NODE_LABELS.field, qualified(name), node, at.container, isPubInAnyForm(node));
+      else if (at.member !== null) {
+        symbolOf(NODE_LABELS.field, `${at.member.name}.${name}`, node, at.member.symbol ?? moduleSymbol, holder === TRAIT_ITEM ? at.member.exported : isPubInAnyForm(node));
       }
     } else if (t === 'closure_expression') {
       // A closure (expressions/closure-expr.html) is a function with no name, owned by the nearest named node.
